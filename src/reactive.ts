@@ -192,8 +192,13 @@ function run(node: Computation) {
     node.value = value;
   } else if (node.equals === false || !node.equals(node.value, value)) {
     node.value = value;
+    // whoever is reading this memo right now (listener) already gets the new value
     const obs = node.observers;
-    if (obs !== null) for (let i = 0; i < obs.length; i++) stale(obs[i]!, DIRTY);
+    if (obs !== null)
+      for (let i = 0; i < obs.length; i++) {
+        const o = obs[i]!;
+        if (o !== listener) stale(o, DIRTY);
+      }
   }
 }
 

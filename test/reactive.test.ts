@@ -1,0 +1,148 @@
+import { describe, expect, test } from "bun:test";
+import { batch, createRoot, effect, memo, onCleanup, signal, untrack } from "../src/reactive";
+
+describe("reactive", () => {
+  test("signal reads and writes", () => {
+    const s = signal(1);
+    expect(s()).toBe(1);
+    s.set(2);
+    expect(s()).toBe(2);
+    s.update((n) => n + 1);
+    expect(s.peek()).toBe(3);
+  });
+
+  test("effect re-runs only on change", () => {
+    const s = signal(0);
+    const seen: number[] = [];
+    createRoot(() => effect(() => seen.push(s())));
+    s.set(1);
+    s.set(1); // same value: does not trigger
+    s.set(2);
+    expect(seen).toEqual([0, 1, 2]);
+  });
+
+  test("memo is lazy and cached", () => {
+    const s = signal(2);
+    let runs = 0;
+    const sq = createRoot(() => memo(() => (runs++, s() * s())));
+    expect(runs).toBe(0);
+    expect(sq()).toBe(4);
+    expect(sq()).toBe(4);
+    expect(runs).toBe(1);
+    s.set(3);
+    expect(sq()).toBe(9);
+    expect(runs).toBe(2);
+  });
+
+  test("glitch-free diamond: effect runs once with consistent values", () => {
+    const a = signal(1);
+    const b = createRoot(() => memo(() => a() * 2));
+    const c = createRoot(() => memo(() => a() * 3));
+    const seen: string[] = [];
+    createRoot(() => effect(() => seen.push(`${b()}+${c()}`)));
+    a.set(2);
+    expect(seen).toEqual(["2+3", "4+6"]);
+  });
+
+  test("memo with equal value stops propagation", () => {
+    const n = signal(1);
+    const parity = createRoot(() => memo(() => n() % 2));
+    let runs = 0;
+    createRoot(() => effect(() => (parity(), runs++)));
+    n.set(3);
+    n.set(5);
+    expect(runs).toBe(1);
+    n.set(6);
+    expect(runs).toBe(2);
+  });
+
+  test("batch groups writes", () => {
+    const a = signal(0);
+    const b = signal(0);
+    let runs = 0;
+    createRoot(() => effect(() => (a(), b(), runs++)));
+    batch(() => {
+      a.set(1);
+      b.set(1);
+    });
+    expect(runs).toBe(2);
+  });
+
+  test("dynamic dependencies", () => {
+    const cond = signal(true);
+    const a = signal("a");
+    const b = signal("b");
+    const seen: string[] = [];
+    createRoot(() => effect(() => seen.push(cond() ? a() : b())));
+    cond.set(false);
+    a.set("A"); // no longer a dependency
+    b.set("B");
+    expect(seen).toEqual(["a", "b", "B"]);
+  });
+
+  test("untrack does not create a dependency", () => {
+    const a = signal(0);
+    let runs = 0;
+    createRoot(() => effect(() => (untrack(a), runs++)));
+    a.set(1);
+    expect(runs).toBe(1);
+  });
+
+  test("onCleanup and child effects are disposed on re-run", () => {
+    const outer = signal(0);
+    const inner = signal(0);
+    const log: string[] = [];
+    createRoot(() =>
+      effect(() => {
+        const o = outer();
+        onCleanup(() => log.push(`cleanup ${o}`));
+        effect(() => log.push(`inner ${o}:${inner()}`));
+      }),
+    );
+    inner.set(1);
+    outer.set(1);
+    inner.set(2);
+    expect(log).toEqual(["inner 0:0", "inner 0:1", "cleanup 0", "inner 1:1", "inner 1:2"]);
+  });
+
+  test("no zombie children: parent runs before child", () => {
+    const user = signal<{ name: string } | null>({ name: "kaik" });
+    const seen: string[] = [];
+    createRoot(() =>
+      effect(() => {
+        if (user() === null) return;
+        effect(() => seen.push(user()!.name)); // would throw if it ran after null
+      }),
+    );
+    expect(() => user.set(null)).not.toThrow();
+    expect(seen).toEqual(["kaik"]);
+  });
+
+  test("disposing the root stops everything", () => {
+    const s = signal(0);
+    let runs = 0;
+    const dispose = createRoot((d) => {
+      effect(() => (s(), runs++));
+      return d;
+    });
+    dispose();
+    s.set(1);
+    expect(runs).toBe(1);
+  });
+
+  test("many observers: O(1) removal stays correct", () => {
+    const sel = signal(0);
+    const roots: (() => void)[] = [];
+    const hits = new Array(1000).fill(0);
+    for (let i = 0; i < 1000; i++)
+      roots.push(createRoot((d) => (effect(() => sel() === i && hits[i]++), d)));
+    for (let i = 0; i < 1000; i += 2) roots[i]!();
+    sel.set(1);
+    sel.set(2); // disposed
+    sel.set(3);
+    expect(hits[1]).toBe(1);
+    expect(hits[2]).toBe(0);
+    expect(hits[3]).toBe(1);
+    expect(hits[0]).toBe(1); // ran only on creation
+  });
+});
