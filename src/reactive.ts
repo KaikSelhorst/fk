@@ -1,0 +1,391 @@
+// fk reactive core: signals, memos and effects with glitch-free push-pull
+// propagation (CLEAN/CHECK/DIRTY states) and O(1) dependency removal.
+
+const CLEAN = 0;
+const CHECK = 1;
+const DIRTY = 2;
+
+export interface Owner {
+  owner: Owner | null;
+  owned: Owner[] | null;
+  cleanups: (() => void)[] | null;
+  context: Record<symbol, unknown> | null;
+  disposed: boolean;
+}
+
+export type Equals<T> = ((a: T, b: T) => boolean) | false;
+
+class Computation<T = any> implements Owner {
+  owner: Owner | null = null;
+  owned: Owner[] | null = null;
+  cleanups: (() => void)[] | null = null;
+  context: Record<symbol, unknown> | null = null;
+  disposed = false;
+
+  sources: Computation[] | null = null;
+  sourceSlots: number[] | null = null;
+  observers: Computation[] | null = null;
+  observerSlots: number[] | null = null;
+
+  state: number;
+  /** id of the last run that read this node (cheap read deduplication) */
+  seenBy = 0;
+  runId = 0;
+
+  constructor(
+    public value: T,
+    public fn: ((prev: T) => T) | null,
+    public effect: boolean,
+    public equals: Equals<T>,
+  ) {
+    this.state = fn === null ? CLEAN : DIRTY;
+  }
+}
+
+let currentOwner: Owner | null = null;
+let listener: Computation | null = null;
+let cursor = 0;
+let newSources: Computation[] | null = null;
+let runCounter = 0;
+let batchDepth = 0;
+let flushing = false;
+const queue: Computation[] = [];
+
+const defaultEquals = <T>(a: T, b: T) => a === b;
+
+// ---------------------------------------------------------------------------
+// Dependency tracking
+// ---------------------------------------------------------------------------
+
+function track(src: Computation) {
+  const l = listener!;
+  if (src.seenBy === l.runId) return;
+  src.seenBy = l.runId;
+  if (newSources === null) {
+    const s = l.sources;
+    if (s !== null && s[cursor] === src) {
+      cursor++;
+      return;
+    }
+    newSources = [src];
+  } else {
+    newSources.push(src);
+  }
+}
+
+function link(node: Computation, src: Computation) {
+  const i = node.sources!.length;
+  node.sources!.push(src);
+  if (src.observers === null) {
+    node.sourceSlots!.push(0);
+    src.observers = [node];
+    src.observerSlots = [i];
+  } else {
+    node.sourceSlots!.push(src.observers.length);
+    src.observers.push(node);
+    src.observerSlots!.push(i);
+  }
+}
+
+function unlink(node: Computation, i: number) {
+  const src = node.sources![i]!;
+  const slot = node.sourceSlots![i]!;
+  const obs = src.observers!;
+  const oslots = src.observerSlots!;
+  const lastObs = obs.pop()!;
+  const lastSlot = oslots.pop()!;
+  if (slot < obs.length) {
+    obs[slot] = lastObs;
+    oslots[slot] = lastSlot;
+    lastObs.sourceSlots![lastSlot] = slot;
+  }
+}
+
+function unlinkFrom(node: Computation, from: number) {
+  const s = node.sources;
+  if (s === null) return;
+  for (let i = from; i < s.length; i++) unlink(node, i);
+  s.length = from;
+  node.sourceSlots!.length = from;
+}
+
+// ---------------------------------------------------------------------------
+// Read / write / propagation
+// ---------------------------------------------------------------------------
+
+function read<T>(node: Computation<T>): T {
+  if (node.fn !== null && node.state !== CLEAN) updateIfNecessary(node);
+  if (listener !== null && listener !== node) track(node);
+  return node.value;
+}
+
+function write<T>(node: Computation<T>, value: T) {
+  if (node.equals !== false && node.equals(node.value, value)) return;
+  node.value = value;
+  const obs = node.observers;
+  if (obs !== null && obs.length > 0) {
+    for (let i = 0; i < obs.length; i++) stale(obs[i]!, DIRTY);
+    if (batchDepth === 0) flush();
+  }
+}
+
+function stale(node: Computation, state: number) {
+  if (node.state >= state) return;
+  if (node.state === CLEAN && node.effect) queue.push(node);
+  node.state = state;
+  const obs = node.observers;
+  if (obs !== null) for (let i = 0; i < obs.length; i++) stale(obs[i]!, CHECK);
+}
+
+function updateIfNecessary(node: Computation) {
+  if (node.disposed) {
+    node.state = CLEAN;
+    return;
+  }
+  if (node.state === CHECK) {
+    const s = node.sources;
+    if (s !== null) {
+      for (let i = 0; i < s.length; i++) {
+        const src = s[i]!;
+        if (src.fn !== null) {
+          updateIfNecessary(src);
+          if (node.state === DIRTY) break;
+        }
+      }
+    }
+  }
+  if (node.state === DIRTY) run(node);
+  else node.state = CLEAN;
+}
+
+function run(node: Computation) {
+  cleanNode(node, false);
+  const prevOwner = currentOwner;
+  const prevListener = listener;
+  const prevCursor = cursor;
+  const prevNew = newSources;
+  currentOwner = listener = node;
+  cursor = 0;
+  newSources = null;
+  node.runId = ++runCounter;
+  node.state = CLEAN;
+  let value: any;
+  try {
+    value = node.fn!(node.value);
+  } finally {
+    // reconcile dependencies: keep the stable prefix, replace only the tail
+    if (newSources !== null) {
+      if (node.sources === null) {
+        node.sources = [];
+        node.sourceSlots = [];
+      } else unlinkFrom(node, cursor);
+      for (let i = 0; i < newSources.length; i++) link(node, newSources[i]!);
+    } else if (node.sources !== null && cursor < node.sources.length) {
+      unlinkFrom(node, cursor);
+    }
+    currentOwner = prevOwner;
+    listener = prevListener;
+    cursor = prevCursor;
+    newSources = prevNew;
+  }
+  if (node.effect) {
+    node.value = value;
+  } else if (node.equals === false || !node.equals(node.value, value)) {
+    node.value = value;
+    const obs = node.observers;
+    if (obs !== null) for (let i = 0; i < obs.length; i++) stale(obs[i]!, DIRTY);
+  }
+}
+
+/** Runs dirty ancestors first, avoiding "zombie children". */
+function runTop(node: Computation) {
+  if (node.state === CLEAN || node.disposed) return;
+  let stack: Computation[] | null = null;
+  for (let o = node.owner; o !== null; o = o.owner) {
+    if (o.disposed) return;
+    if (o instanceof Computation && o.state !== CLEAN) (stack ??= []).push(o);
+  }
+  if (stack !== null) {
+    for (let i = stack.length - 1; i >= 0; i--) {
+      const a = stack[i]!;
+      if (!a.disposed) updateIfNecessary(a);
+    }
+  }
+  if (!node.disposed) updateIfNecessary(node);
+}
+
+function flush() {
+  if (flushing) return;
+  flushing = true;
+  let error: unknown = null;
+  try {
+    for (let i = 0; i < queue.length; i++) {
+      try {
+        runTop(queue[i]!);
+      } catch (e) {
+        error ??= e;
+      }
+    }
+  } finally {
+    queue.length = 0;
+    flushing = false;
+  }
+  if (error !== null) throw error;
+}
+
+// ---------------------------------------------------------------------------
+// Ownership / cleanup
+// ---------------------------------------------------------------------------
+
+function cleanNode(o: Owner, unsubscribe: boolean) {
+  const owned = o.owned;
+  if (owned !== null) {
+    o.owned = null;
+    for (let i = 0; i < owned.length; i++) disposeOwner(owned[i]!);
+  }
+  const cleanups = o.cleanups;
+  if (cleanups !== null) {
+    o.cleanups = null;
+    for (let i = 0; i < cleanups.length; i++) cleanups[i]!();
+  }
+  if (unsubscribe && o instanceof Computation && o.sources !== null) {
+    unlinkFrom(o, 0);
+    o.sources = o.sourceSlots = null;
+  }
+}
+
+function disposeOwner(o: Owner) {
+  if (o.disposed) return;
+  o.disposed = true;
+  cleanNode(o, true);
+}
+
+function adopt(o: Owner) {
+  o.owner = currentOwner;
+  if (currentOwner !== null) (currentOwner.owned ??= []).push(o);
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+export interface Signal<T> {
+  (): T;
+  set(value: T): void;
+  update(fn: (prev: T) => T): void;
+  peek(): T;
+}
+
+export interface Options<T> {
+  equals?: Equals<T>;
+}
+
+/** Reactive value. `count()` reads (and tracks), `count.set(v)` writes. */
+export function signal<T>(value: T, options?: Options<T>): Signal<T> {
+  const node = new Computation<T>(value, null, false, options?.equals ?? defaultEquals);
+  const s = (() => read(node)) as Signal<T>;
+  s.set = (v) => write(node, v);
+  s.update = (fn) => write(node, fn(node.value));
+  s.peek = () => node.value;
+  return s;
+}
+
+/** Derived value, lazy and cached. */
+export function memo<T>(fn: (prev: T | undefined) => T, options?: Options<T>): () => T {
+  const node = new Computation<T>(undefined as T, fn as (p: T) => T, false, options?.equals ?? defaultEquals);
+  adopt(node);
+  return () => read(node);
+}
+
+/** Side effect; runs immediately and whenever its dependencies change. */
+export function effect<T>(fn: (prev: T | undefined) => T, initial?: T): () => void {
+  const node = new Computation<T>(initial as T, fn as (p: T) => T, true, false);
+  adopt(node);
+  run(node);
+  return () => disposeOwner(node);
+}
+
+/** Groups writes: effects run only once at the end. */
+export function batch<T>(fn: () => T): T {
+  batchDepth++;
+  try {
+    return fn();
+  } finally {
+    if (--batchDepth === 0) flush();
+  }
+}
+
+/** Runs without tracking dependencies. */
+export function untrack<T>(fn: () => T): T {
+  if (listener === null) return fn();
+  const prev = listener;
+  listener = null;
+  try {
+    return fn();
+  } finally {
+    listener = prev;
+  }
+}
+
+/** Creates a root scope that is only destroyed manually via `dispose`. */
+export function createRoot<T>(fn: (dispose: () => void) => T, parent: Owner | null = currentOwner): T {
+  const root: Owner = { owner: parent, owned: null, cleanups: null, context: null, disposed: false };
+  const prevOwner = currentOwner;
+  const prevListener = listener;
+  currentOwner = root;
+  listener = null;
+  try {
+    return fn(() => disposeOwner(root));
+  } finally {
+    currentOwner = prevOwner;
+    listener = prevListener;
+  }
+}
+
+export function onCleanup(fn: () => void): void {
+  if (currentOwner !== null) (currentOwner.cleanups ??= []).push(fn);
+}
+
+export function getOwner(): Owner | null {
+  return currentOwner;
+}
+
+export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
+  const prevOwner = currentOwner;
+  const prevListener = listener;
+  currentOwner = owner;
+  listener = null;
+  try {
+    return fn();
+  } finally {
+    currentOwner = prevOwner;
+    listener = prevListener;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Context
+// ---------------------------------------------------------------------------
+
+export interface Context<T> {
+  id: symbol;
+  defaultValue: T;
+}
+
+export function runWithContext<T, R>(ctx: Context<T>, value: T, fn: () => R): R {
+  const o: Owner = { owner: null, owned: null, cleanups: null, context: { [ctx.id]: value }, disposed: false };
+  adopt(o);
+  return runWithOwner(o, fn);
+}
+
+export function useContext<T>(ctx: Context<T>): T {
+  for (let o = currentOwner; o !== null; o = o.owner) {
+    if (o.context !== null && ctx.id in o.context) return o.context[ctx.id] as T;
+  }
+  return ctx.defaultValue;
+}
+
+/** Reads a value that may be static or a reactive getter. */
+export function access<T>(v: T | (() => T)): T {
+  return typeof v === "function" ? (v as () => T)() : v;
+}
