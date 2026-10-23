@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "Preserve",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "fk",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "fk": ["./src/index.ts"],
+      "fk/jsx-runtime": ["./src/jsx-runtime.ts"],
+      "fk/jsx-dev-runtime": ["./src/jsx-dev-runtime.ts"]
+    }
+  }
+}
