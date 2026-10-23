@@ -1,0 +1,5 @@
+node_modules
+dist
+dist-prof
+# output of the latest run (results worth keeping go in results/<stage>/)
+results.json
