@@ -4,7 +4,16 @@
   "type": "module",
   "description": "Reactive, Virtual DOM-free web framework built for Bun.",
   "module": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./jsx-runtime": "./src/jsx-runtime.ts",
+    "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts"
+  },
+  "bin": { "fk": "./bin/fk.ts" },
   "scripts": {
-    "test": "bun test"
+    "dev": "bun bin/fk.ts dev example/index.html",
+    "build": "bun bin/fk.ts build example/index.html",
+    "test": "bun test",
+    "bench": "bun bench/reactive.ts"
   }
 }
