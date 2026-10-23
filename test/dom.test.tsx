@@ -1,0 +1,210 @@
+import { container, fire } from "./dom-shim";
+import { describe, expect, test } from "bun:test";
+import { createContext, For, render, Show, signal, useContext, onCleanup } from "fk";
+
+describe("dom", () => {
+  test("static elements and attributes", () => {
+    const root = container();
+    render(
+      <div id="a" class="box" hidden>
+        hi <b>world</b>
+      </div>,
+      root,
+    );
+    expect(root.innerHTML).toBe('<div id="a" class="box" hidden>hi <b>world</b></div>');
+  });
+
+  test("reactive text and attribute update the same node", () => {
+    const root = container();
+    const n = signal(1);
+    render(<p title={() => `t${n()}`}>{n}</p>, root);
+    const p = root.firstChild!;
+    const txt = p.firstChild;
+    n.set(2);
+    expect(root.innerHTML).toBe('<p title="t2">2</p>');
+    expect(p.firstChild).toBe(txt); // same text node
+  });
+
+  test("components run only once", () => {
+    const root = container();
+    const n = signal(0);
+    let runs = 0;
+    const C = () => (runs++, <span>{n}</span>);
+    render(<C />, root);
+    n.set(1);
+    n.set(2);
+    expect(runs).toBe(1);
+    expect(root.innerHTML).toBe("<span>2</span>");
+  });
+
+  test("delegated events", () => {
+    const root = container();
+    const n = signal(0);
+    render(<button onClick={() => n.update((x) => x + 1)}>{n}</button>, root);
+    fire(root.firstChild, "click");
+    fire(root.firstChild, "click");
+    expect(root.textContent).toBe("2");
+  });
+
+  test("dynamic region between siblings", () => {
+    const root = container();
+    const items = signal(["a", "b"]);
+    render(
+      <ul>
+        <li>start</li>
+        {() => items().map((x) => <li>{x}</li>)}
+        <li>end</li>
+      </ul>,
+      root,
+    );
+    items.set(["c"]);
+    expect(root.innerHTML).toBe("<ul><li>start</li><li>c</li><li>end</li></ul>");
+    items.set([]);
+    expect(root.innerHTML).toBe("<ul><li>start</li><li>end</li></ul>");
+  });
+
+  test("Show toggles and disposes the inactive branch", () => {
+    const root = container();
+    const on = signal(false);
+    let cleanups = 0;
+    const Child = () => {
+      onCleanup(() => cleanups++);
+      return <b>yes</b>;
+    };
+    render(
+      <div>
+        <Show when={on} fallback={<i>no</i>}>
+          <Child />
+        </Show>
+      </div>,
+      root,
+    );
+    expect(root.innerHTML).toBe("<div><i>no</i></div>");
+    on.set(true);
+    expect(root.innerHTML).toBe("<div><b>yes</b></div>");
+    on.set(false);
+    expect(cleanups).toBe(1);
+    expect(root.innerHTML).toBe("<div><i>no</i></div>");
+  });
+
+  test("Context respects parent → child order", () => {
+    const root = container();
+    const Ctx = createContext("default");
+    const Read = () => <span>{useContext(Ctx)}</span>;
+    render(
+      <div>
+        <Read />
+        <Ctx.Provider value="injected">
+          <p>
+            <Read />
+          </p>
+        </Ctx.Provider>
+      </div>,
+      root,
+    );
+    expect(root.innerHTML).toBe("<div><span>default</span><p><span>injected</span></p></div>");
+  });
+
+  test("SVG uses the correct namespace", () => {
+    const root = container();
+    render(
+      <svg>
+        <circle r="5" />
+      </svg>,
+      root,
+    );
+    const circle = root.firstChild!.firstChild as any;
+    expect(circle.namespaceURI).toBe("http://www.w3.org/2000/svg");
+  });
+
+  test("reactive style and classList", () => {
+    const root = container();
+    const on = signal(false);
+    render(<div classList={{ a: on }} style={{ color: () => (on() ? "red" : undefined) }} />, root);
+    on.set(true);
+    expect(root.innerHTML).toBe('<div class="a" style="color: red;"></div>');
+  });
+});
+
+describe("For", () => {
+  const setup = () => {
+    const root = container();
+    const list = signal<string[]>([]);
+    let created = 0;
+    render(
+      <ul>
+        <For each={list} fallback={<li>empty</li>}>
+          {(x, i) => (created++, <li>{() => `${i()}:${x}`}</li>)}
+        </For>
+      </ul>,
+      root,
+    );
+    const ul = root.firstChild!;
+    const lis = () => [...(ul as any).childNodes].filter((n: any) => n.nodeType === 1);
+    return { root, list, lis, created: () => created };
+  };
+
+  test("fallback, insertion and removal", () => {
+    const { root, list } = setup();
+    expect(root.textContent).toBe("empty");
+    list.set(["a", "b", "c"]);
+    expect(root.innerHTML).toBe("<ul><li>0:a</li><li>1:b</li><li>2:c</li></ul>");
+    list.set(["a", "c"]);
+    expect(root.innerHTML).toBe("<ul><li>0:a</li><li>1:c</li></ul>");
+    list.set([]);
+    expect(root.textContent).toBe("empty");
+  });
+
+  test("reordering preserves nodes and does not recreate rows", () => {
+    const { list, lis, created } = setup();
+    list.set(["a", "b", "c", "d", "e"]);
+    const [a, b, c, d, e] = lis();
+    list.set(["e", "b", "c", "d", "a"]); // swap the ends
+    expect(lis()).toEqual([e, b, c, d, a]);
+    list.set(["b", "c", "d", "a", "e"].reverse());
+    expect(lis()).toEqual([e, a, d, c, b]);
+    expect(lis().map((n: any) => n.textContent)).toEqual(["0:e", "1:a", "2:d", "3:c", "4:b"]);
+    expect(created()).toBe(5);
+  });
+
+  test("mix of insertions, removals and moves", () => {
+    const { list, lis } = setup();
+    list.set(["a", "b", "c", "d"]);
+    const [, b, , d] = lis();
+    list.set(["x", "d", "b", "y"]);
+    const now = lis();
+    expect(now.map((n: any) => n.textContent)).toEqual(["0:x", "1:d", "2:b", "3:y"]);
+    expect(now[1]).toBe(d);
+    expect(now[2]).toBe(b);
+  });
+
+  test("duplicate items and multi-node rows", () => {
+    const root = container();
+    const list = signal(["a", "a", "b"]);
+    render(
+      <div>
+        <For each={list}>{(x) => [<i>{x}</i>, <b>!</b>]}</For>
+      </div>,
+      root,
+    );
+    expect(root.textContent).toBe("a!a!b!");
+    list.set(["b", "a"]);
+    expect(root.textContent).toBe("b!a!");
+    list.set(["a", "b", "a", "a"]);
+    expect(root.textContent).toBe("a!b!a!a!");
+  });
+
+  test("randomized test against the expected result", () => {
+    const { list, lis } = setup();
+    const pool = "abcdefghijklmnop".split("");
+    let seed = 42;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    for (let round = 0; round < 300; round++) {
+      const next = pool.filter(() => rand() > 0.4).sort(() => rand() - 0.5);
+      list.set(next);
+      const got = lis().map((n: any) => n.textContent);
+      const want = next.length ? next.map((x, i) => `${i}:${x}`) : ["empty"];
+      expect(got).toEqual(want);
+    }
+  });
+});
