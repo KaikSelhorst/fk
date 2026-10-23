@@ -1,0 +1,612 @@
+// fk renderer: turns JSX descriptors into real DOM (no Virtual DOM).
+// Each reactive expression becomes an effect that updates exactly the affected node.
+
+import {
+  access,
+  batch,
+  createRoot,
+  effect,
+  getOwner,
+  memo,
+  onCleanup,
+  runWithContext,
+  runWithOwner,
+  signal,
+  untrack,
+  type Context,
+  type Signal,
+} from "./reactive";
+
+// ---------------------------------------------------------------------------
+// Descriptors
+// ---------------------------------------------------------------------------
+
+export type Component<P = {}> = (props: P) => any;
+
+/**
+ * Descriptor created by JSX. It is materialized top-down (parents before
+ * children), which makes Context and ownership work correctly.
+ */
+export class FkElement {
+  constructor(
+    readonly type: string | Component<any>,
+    readonly props: Record<string, any>,
+  ) {}
+}
+
+export const Fragment = (props: { children?: any }) => props.children;
+
+export function h(type: string | Component<any>, props?: Record<string, any> | null, ...children: any[]): FkElement {
+  const p = props ? { ...props } : {};
+  if (children.length) p.children = children.length === 1 ? children[0] : children;
+  return new FkElement(type, p);
+}
+
+// ---------------------------------------------------------------------------
+// Insertion
+// ---------------------------------------------------------------------------
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+let inSVG = false;
+
+const text = (v: string) => document.createTextNode(v);
+
+/** Inserts any renderable value into `parent`, before `before`. */
+export function insert(parent: Node, value: any, before: Node | null = null): void {
+  if (value == null || value === true || value === false) return;
+  if (value instanceof FkElement) {
+    const t = value.type;
+    if (typeof t === "string") parent.insertBefore(createElement(t, value.props), before);
+    else insert(parent, untrack(() => t(value.props)), before);
+    return;
+  }
+  switch (typeof value) {
+    case "string":
+    case "number":
+    case "bigint":
+      parent.insertBefore(text(String(value)), before);
+      return;
+    case "function":
+      region(parent, value, before);
+      return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) insert(parent, value[i], before);
+    return;
+  }
+  if (value.nodeType !== undefined) {
+    parent.insertBefore(value, before);
+    return;
+  }
+  parent.insertBefore(text(String(value)), before);
+}
+
+function isText(v: unknown): v is string | number | bigint {
+  const t = typeof v;
+  return t === "string" || t === "number" || t === "bigint";
+}
+
+function unwrap(v: any): any {
+  while (typeof v === "function") v = v();
+  return v;
+}
+
+/** Dynamic region between `first` and an invisible end marker. */
+function region(parent: Node, fn: () => any, before: Node | null) {
+  const end = text("");
+  parent.insertBefore(end, before);
+  let first: Node = end;
+  let textNode: Text | null = null;
+  const svg = inSVG;
+  effect(() => {
+    const v = unwrap(fn());
+    untrack(() => {
+      const p = end.parentNode!;
+      if (isText(v)) {
+        const s = String(v);
+        if (textNode !== null && first === textNode && textNode.nextSibling === end) {
+          if (textNode.data !== s) textNode.data = s;
+          return;
+        }
+        clearRange(p, first, end);
+        textNode = text(s);
+        p.insertBefore(textNode, end);
+        first = textNode;
+        return;
+      }
+      clearRange(p, first, end);
+      textNode = null;
+      const prevSibling = end.previousSibling;
+      const prevSVG = inSVG;
+      inSVG = svg;
+      try {
+        insert(p, v, end);
+      } finally {
+        inSVG = prevSVG;
+      }
+      first = (prevSibling !== null ? prevSibling.nextSibling : p.firstChild) ?? end;
+    });
+  });
+}
+
+/** Region that is the element's only child: no markers, uses textContent. */
+function exclusiveRegion(el: Element, fn: () => any) {
+  const svg = inSVG;
+  effect(() => {
+    const v = unwrap(fn());
+    untrack(() => {
+      if (isText(v)) {
+        const s = String(v);
+        const f = el.firstChild;
+        if (f !== null && f === el.lastChild && f.nodeType === 3) {
+          if ((f as Text).data !== s) (f as Text).data = s;
+        } else el.textContent = s;
+        return;
+      }
+      el.textContent = "";
+      const prevSVG = inSVG;
+      inSVG = svg;
+      try {
+        insert(el, v, null);
+      } finally {
+        inSVG = prevSVG;
+      }
+    });
+  });
+}
+
+function clearRange(parent: Node, from: Node, end: Node) {
+  while (from !== end) {
+    const next = from.nextSibling!;
+    parent.removeChild(from);
+    from = next;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Elements and properties
+// ---------------------------------------------------------------------------
+
+function createElement(tag: string, props: Record<string, any>): Element {
+  const svg = inSVG || tag === "svg";
+  const el = svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag);
+  let ref: ((el: Element) => void) | undefined;
+  for (const key in props) {
+    if (key === "children") continue;
+    if (key === "ref") {
+      ref = props.ref;
+      continue;
+    }
+    setProp(el, key, props[key], svg);
+  }
+  const c = props.children;
+  if (c != null) {
+    if (isText(c)) el.textContent = String(c);
+    else {
+      const prevSVG = inSVG;
+      inSVG = svg && tag !== "foreignObject";
+      try {
+        if (typeof c === "function") exclusiveRegion(el, c);
+        else insert(el, c, null);
+      } finally {
+        inSVG = prevSVG;
+      }
+    }
+  }
+  if (ref !== undefined) ref(el);
+  return el;
+}
+
+const PROPERTIES = new Set([
+  "value",
+  "checked",
+  "selected",
+  "muted",
+  "indeterminate",
+  "defaultValue",
+  "defaultChecked",
+  "innerHTML",
+  "textContent",
+  "innerText",
+  "srcObject",
+]);
+
+function setProp(el: Element, key: string, value: any, svg: boolean) {
+  // events: onClick, onInput, on:custom-event
+  if (key.charCodeAt(0) === 111 && key.charCodeAt(1) === 110 && typeof value === "function") {
+    if (key.charCodeAt(2) === 58 /* : */) {
+      el.addEventListener(key.slice(3), (e) => batch(() => value.call(el, e)));
+      return;
+    }
+    const name = key.slice(2).toLowerCase();
+    if (DELEGATED.has(name)) {
+      (el as any)["$$" + name] = value;
+      delegate(name);
+    } else el.addEventListener(name, (e) => batch(() => value.call(el, e)));
+    return;
+  }
+  if (key === "style" && value !== null && typeof value === "object") {
+    const style = (el as HTMLElement).style;
+    for (const k in value) {
+      const v = value[k];
+      if (typeof v === "function") effect(() => setStyle(style, k, v()));
+      else setStyle(style, k, v);
+    }
+    return;
+  }
+  if (key === "classList" && value !== null && typeof value === "object") {
+    const list = el.classList;
+    for (const k in value) {
+      const v = value[k];
+      if (typeof v === "function") effect(() => list.toggle(k, !!v()));
+      else if (v) list.add(k);
+    }
+    return;
+  }
+  if (typeof value === "function") effect(() => assign(el, key, value(), svg));
+  else assign(el, key, value, svg);
+}
+
+function setStyle(style: CSSStyleDeclaration, key: string, value: any) {
+  if (key.includes("-")) {
+    if (value == null || value === false) style.removeProperty(key);
+    else style.setProperty(key, String(value));
+  } else (style as any)[key] = value == null || value === false ? "" : value;
+}
+
+function assign(el: Element, key: string, value: any, svg: boolean) {
+  if (key === "class" || key === "className") {
+    if (svg) el.setAttribute("class", value ?? "");
+    else (el as HTMLElement).className = value ?? "";
+    return;
+  }
+  if (key === "style") {
+    if (value == null) el.removeAttribute("style");
+    else if (typeof value === "string") (el as HTMLElement).style.cssText = value;
+    else for (const k in value) setStyle((el as HTMLElement).style, k, value[k]);
+    return;
+  }
+  if (PROPERTIES.has(key)) {
+    (el as any)[key] = value ?? "";
+    return;
+  }
+  if (key === "htmlFor") key = "for";
+  if (value == null || value === false) el.removeAttribute(key);
+  else el.setAttribute(key, value === true ? "" : String(value));
+}
+
+// ---------------------------------------------------------------------------
+// Event delegation: a single listener on document per event type
+// ---------------------------------------------------------------------------
+
+const DELEGATED = new Set([
+  "click",
+  "dblclick",
+  "contextmenu",
+  "input",
+  "change",
+  "beforeinput",
+  "submit",
+  "keydown",
+  "keyup",
+  "mousedown",
+  "mouseup",
+  "mousemove",
+  "pointerdown",
+  "pointerup",
+  "pointermove",
+  "touchstart",
+  "touchend",
+  "touchmove",
+  "focusin",
+  "focusout",
+]);
+const installed = new Set<string>();
+
+function delegate(name: string) {
+  if (installed.has(name)) return;
+  installed.add(name);
+  document.addEventListener(name, dispatch);
+}
+
+function dispatch(e: Event) {
+  const key = "$$" + e.type;
+  let node: any = e.target;
+  Object.defineProperty(e, "currentTarget", { configurable: true, get: () => node ?? document });
+  batch(() => {
+    while (node != null) {
+      const handler = node[key];
+      if (handler !== undefined && !node.disabled) {
+        handler.call(node, e);
+        if (e.cancelBubble) return;
+      }
+      node = node.parentNode ?? node.host ?? null;
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// High-level API
+// ---------------------------------------------------------------------------
+
+/** Mounts the app into `container`. Returns a function that unmounts it. */
+export function render(code: any, container: Element): () => void {
+  return createRoot((dispose) => {
+    insert(container, typeof code === "function" && !(code instanceof FkElement) ? untrack(code) : code);
+    return () => {
+      dispose();
+      container.textContent = "";
+    };
+  }, null);
+}
+
+/** Resolves `value` into DOM nodes right away (useful for refs and Providers). */
+export function resolve(value: any): DocumentFragment {
+  const frag = document.createDocumentFragment();
+  insert(frag, value, null);
+  return frag;
+}
+
+/** Runs after the current component has been inserted into the DOM. */
+export function onMount(fn: () => void): void {
+  const owner = getOwner();
+  queueMicrotask(() => {
+    if (owner === null || !owner.disposed) runWithOwner(owner, () => untrack(fn));
+  });
+}
+
+export function createContext<T>(defaultValue: T): Context<T> & { Provider: Component<{ value: T; children?: any }> } {
+  const ctx: Context<T> = { id: Symbol("fk.context"), defaultValue };
+  return {
+    ...ctx,
+    Provider: (props) => runWithContext(ctx, props.value, () => resolve(props.children)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Control flow
+// ---------------------------------------------------------------------------
+
+/** Renders `children` when `when` is truthy. Disposes the inactive branch. */
+export function Show<T>(props: {
+  when: T | (() => T);
+  fallback?: any;
+  children?: any | ((value: NonNullable<T>) => any);
+}) {
+  const c = props.children;
+  const keyed = typeof c === "function" && c.length > 0;
+  const cond = memo(() => access(props.when), keyed ? undefined : { equals: (a, b) => !a === !b });
+  return () => {
+    const v = cond();
+    if (v) return keyed ? untrack(() => c(v)) : c;
+    return props.fallback ?? null;
+  };
+}
+
+interface Row {
+  item: any;
+  first: Node;
+  last: Node;
+  dispose: () => void;
+  index: Signal<number> | undefined;
+  oldIndex: number;
+  next: Row | undefined;
+  used: boolean;
+}
+
+/**
+ * Keyed list (by item identity). Reuses existing nodes and uses the longest
+ * increasing subsequence (LIS) to make the minimum number of DOM moves.
+ */
+export function For<T>(props: {
+  each: readonly T[] | null | undefined | (() => readonly T[] | null | undefined);
+  fallback?: any;
+  children: (item: T, index: () => number) => any;
+}) {
+  const end = text("");
+  const root = document.createDocumentFragment();
+  root.appendChild(end);
+  const owner = getOwner();
+  const render = props.children;
+  const withIndex = render.length > 1;
+  let rows: Row[] = [];
+  let fallback: { first: Node; dispose: () => void } | null = null;
+
+  const createRow = (item: T, i: number, target: Node): Row =>
+    createRoot((dispose) => {
+      const index = withIndex ? signal(i) : undefined;
+      const prevLast = target.lastChild;
+      insert(target, render(item, index!), null);
+      let first = prevLast !== null ? prevLast.nextSibling : target.firstChild;
+      let last = target.lastChild;
+      if (first === null || first !== last || first.nodeType !== 1) {
+        const s = text("");
+        target.insertBefore(s, first);
+        last = target.appendChild(text(""));
+        first = s;
+      }
+      return { item, first, last: last!, dispose, index, oldIndex: 0, next: undefined, used: false };
+    }, owner);
+
+  const createRows = (list: readonly T[], from: number, to: number, out: Row[]) => {
+    const frag = document.createDocumentFragment();
+    for (let i = from; i <= to; i++) out[i] = createRow(list[i]!, i, frag);
+    return frag;
+  };
+
+  const showFallback = (parent: Node) => {
+    if (fallback !== null || props.fallback == null) return;
+    createRoot((dispose) => {
+      const prev = end.previousSibling;
+      insert(parent, props.fallback, end);
+      fallback = { first: (prev !== null ? prev.nextSibling : parent.firstChild) ?? end, dispose };
+    }, owner);
+  };
+
+  const hideFallback = (parent: Node) => {
+    if (fallback === null) return;
+    clearRange(parent, fallback.first, end);
+    fallback.dispose();
+    fallback = null;
+  };
+
+  effect(() => {
+    const list = access(props.each) ?? [];
+    untrack(() => reconcile(end.parentNode!, list));
+  });
+
+  onCleanup(() => {
+    for (let i = 0; i < rows.length; i++) rows[i]!.dispose();
+    if (fallback !== null) fallback.dispose();
+  });
+
+  function reconcile(parent: Node, list: readonly T[]) {
+    const old = rows;
+    const n = list.length;
+
+    if (n === 0) {
+      if (old.length > 0) {
+        if (parent.firstChild === old[0]!.first && parent.lastChild === end) {
+          parent.textContent = ""; // fast path: the list owns the parent
+          parent.appendChild(end);
+        } else clearRange(parent, old[0]!.first, end);
+        for (let i = 0; i < old.length; i++) old[i]!.dispose();
+        rows = [];
+      }
+      showFallback(parent);
+      return;
+    }
+    hideFallback(parent);
+
+    const next: Row[] = new Array(n);
+    if (old.length === 0) {
+      parent.insertBefore(createRows(list, 0, n - 1, next), end);
+      rows = next;
+      return;
+    }
+
+    // identical prefix and suffix
+    let start = 0;
+    let oldEnd = old.length - 1;
+    let newEnd = n - 1;
+    while (start <= oldEnd && start <= newEnd && old[start]!.item === list[start]) {
+      next[start] = old[start]!;
+      start++;
+    }
+    while (start <= oldEnd && start <= newEnd && old[oldEnd]!.item === list[newEnd]) {
+      next[newEnd--] = old[oldEnd--]!;
+    }
+
+    if (start > oldEnd) {
+      if (start <= newEnd) {
+        const before = newEnd + 1 < n ? next[newEnd + 1]!.first : end;
+        parent.insertBefore(createRows(list, start, newEnd, next), before);
+      }
+    } else if (start > newEnd) {
+      for (let i = start; i <= oldEnd; i++) removeRow(parent, old[i]!);
+    } else {
+      const map = new Map<any, Row>();
+      for (let i = oldEnd; i >= start; i--) {
+        const r = old[i]!;
+        r.oldIndex = i;
+        r.used = false;
+        r.next = map.get(r.item);
+        map.set(r.item, r);
+      }
+      const len = newEnd - start + 1;
+      const sources = new Int32Array(len).fill(-1);
+      for (let j = start; j <= newEnd; j++) {
+        const item = list[j];
+        const r = map.get(item);
+        if (r !== undefined) {
+          if (r.next !== undefined) map.set(item, r.next);
+          else map.delete(item);
+          r.next = undefined;
+          r.used = true;
+          next[j] = r;
+          sources[j - start] = r.oldIndex;
+        }
+      }
+      for (let i = start; i <= oldEnd; i++) if (!old[i]!.used) removeRow(parent, old[i]!);
+
+      const stable = lis(sources);
+      let k = stable.length - 1;
+      let anchor: Node = newEnd + 1 < n ? next[newEnd + 1]!.first : end;
+      for (let j = newEnd; j >= start; j--) {
+        let r = next[j];
+        if (r === undefined) {
+          const frag = document.createDocumentFragment();
+          r = next[j] = createRow(list[j]!, j, frag);
+          parent.insertBefore(frag, anchor);
+        } else if (k >= 0 && stable[k] === j - start) {
+          k--;
+        } else moveRow(parent, r, anchor);
+        anchor = r.first;
+      }
+    }
+
+    if (withIndex) for (let i = 0; i < n; i++) next[i]!.index!.set(i);
+    rows = next;
+  }
+
+  return root;
+}
+
+function moveRow(parent: Node, r: Row, before: Node) {
+  if (r.first === r.last) {
+    if (r.first.nextSibling !== before) parent.insertBefore(r.first, before);
+    return;
+  }
+  let node = r.first;
+  for (;;) {
+    const next = node.nextSibling!;
+    parent.insertBefore(node, before);
+    if (node === r.last) break;
+    node = next;
+  }
+}
+
+function removeRow(parent: Node, r: Row) {
+  let node = r.first;
+  for (;;) {
+    const next = node.nextSibling!;
+    parent.removeChild(node);
+    if (node === r.last) break;
+    node = next;
+  }
+  r.dispose();
+}
+
+/** Indices (into `arr`) of the longest increasing subsequence, ignoring -1. */
+function lis(arr: Int32Array): number[] {
+  const prev = new Int32Array(arr.length);
+  const result: number[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    const v = arr[i]!;
+    if (v < 0) continue;
+    const last = result.length - 1;
+    if (last < 0 || arr[result[last]!]! < v) {
+      prev[i] = last >= 0 ? result[last]! : -1;
+      result.push(i);
+      continue;
+    }
+    let lo = 0;
+    let hi = last;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (arr[result[mid]!]! < v) lo = mid + 1;
+      else hi = mid;
+    }
+    if (v < arr[result[lo]!]!) {
+      prev[i] = lo > 0 ? result[lo - 1]! : -1;
+      result[lo] = i;
+    }
+  }
+  let u = result.length;
+  let v = result[u - 1]!;
+  while (u-- > 0) {
+    result[u] = v;
+    v = prev[v]!;
+  }
+  return result;
+}
