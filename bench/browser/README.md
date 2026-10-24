@@ -36,4 +36,5 @@ messages over stdin/stdout through WSL interop, without exposing any port.
 ## Results history
 
 Each optimization stage stores its numbers in `results/<stage>/`. The starting
-point is `results/baseline/`: 1x CPU, 4x CPU and the fk CPU profile.
+point is `results/baseline/` (v0.1.0); `results/v0.2.0/` follows the same layout:
+1x CPU, 4x CPU and the fk CPU profile.
