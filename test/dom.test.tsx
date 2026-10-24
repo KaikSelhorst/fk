@@ -46,6 +46,27 @@ describe("dom", () => {
     expect(root.textContent).toBe("2");
   });
 
+  test("non-delegated and custom events run batched handlers", () => {
+    const root = container();
+    const a = signal(0);
+    const b = signal(0);
+    let runs = 0;
+    render(
+      <div
+        onMouseEnter={() => (a.update((x) => x + 1), b.update((x) => x + 1))}
+        on:custom={function (this: Element) { a.set(this === root.firstChild ? 10 : -1); }}
+      >
+        {() => (runs++, `${a()}-${b()}`)}
+      </div>,
+      root,
+    );
+    fire(root.firstChild, "mouseenter");
+    expect(root.textContent).toBe("1-1");
+    expect(runs).toBe(2); // one initial run + one batched update
+    fire(root.firstChild, "custom");
+    expect(root.textContent).toBe("10-1");
+  });
+
   test("dynamic region between siblings", () => {
     const root = container();
     const items = signal(["a", "b"]);

@@ -375,6 +375,27 @@ export function untrack<T>(fn: () => T): T {
   }
 }
 
+/** Same as `untrack(() => fn(arg))`, without allocating a closure (hot paths). */
+export function untrackWith<A>(fn: (arg: A) => void, arg: A): void {
+  const prev = listener;
+  listener = null;
+  try {
+    fn(arg);
+  } finally {
+    listener = prev;
+  }
+}
+
+/** Same as `batch(() => fn.call(self, arg))`, without allocating closures (event handlers). */
+export function batchCall(fn: Function, self: unknown, arg: unknown): void {
+  batchDepth++;
+  try {
+    fn.call(self, arg);
+  } finally {
+    if (--batchDepth === 0) flush();
+  }
+}
+
 /** Creates a root scope that is only destroyed manually via `dispose`. */
 export function createRoot<T>(fn: (dispose: () => void) => T, parent: Owner | null = currentOwner): T {
   const root: Owner = { owner: parent, owned: null, cleanups: null, context: null, disposed: false };

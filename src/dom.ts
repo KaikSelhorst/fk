@@ -3,7 +3,6 @@
 
 import {
   access,
-  batch,
   createRoot,
   effect,
   getOwner,
@@ -13,6 +12,8 @@ import {
   runWithOwner,
   signal,
   untrack,
+  untrackWith,
+  batchCall,
   type Context,
   type Signal,
 } from "./reactive";
@@ -98,61 +99,56 @@ function region(parent: Node, fn: () => any, before: Node | null) {
   let first: Node = end;
   let textNode: Text | null = null;
   const svg = inSVG;
-  effect(() => {
-    const v = unwrap(fn());
-    untrack(() => {
-      const p = end.parentNode!;
-      if (isText(v)) {
-        const s = String(v);
-        if (textNode !== null && first === textNode && textNode.nextSibling === end) {
-          if (textNode.data !== s) textNode.data = s;
-          return;
-        }
-        clearRange(p, first, end);
-        textNode = text(s);
-        p.insertBefore(textNode, end);
-        first = textNode;
+  const update = (v: any) => {
+    const p = end.parentNode!;
+    if (isText(v)) {
+      const s = String(v);
+      if (textNode !== null && first === textNode && textNode.nextSibling === end) {
+        if (textNode.data !== s) textNode.data = s;
         return;
       }
       clearRange(p, first, end);
-      textNode = null;
-      const prevSibling = end.previousSibling;
-      const prevSVG = inSVG;
-      inSVG = svg;
-      try {
-        insert(p, v, end);
-      } finally {
-        inSVG = prevSVG;
-      }
-      first = (prevSibling !== null ? prevSibling.nextSibling : p.firstChild) ?? end;
-    });
-  });
+      textNode = text(s);
+      p.insertBefore(textNode, end);
+      first = textNode;
+      return;
+    }
+    clearRange(p, first, end);
+    textNode = null;
+    const prevSibling = end.previousSibling;
+    const prevSVG = inSVG;
+    inSVG = svg;
+    try {
+      insert(p, v, end);
+    } finally {
+      inSVG = prevSVG;
+    }
+    first = (prevSibling !== null ? prevSibling.nextSibling : p.firstChild) ?? end;
+  };
+  effect(() => untrackWith(update, unwrap(fn())));
 }
 
-/** Region that is the element's only child: no markers, uses textContent. */
 function exclusiveRegion(el: Element, fn: () => any) {
   const svg = inSVG;
-  effect(() => {
-    const v = unwrap(fn());
-    untrack(() => {
-      if (isText(v)) {
-        const s = String(v);
-        const f = el.firstChild;
-        if (f !== null && f === el.lastChild && f.nodeType === 3) {
-          if ((f as Text).data !== s) (f as Text).data = s;
-        } else el.textContent = s;
-        return;
-      }
-      el.textContent = "";
-      const prevSVG = inSVG;
-      inSVG = svg;
-      try {
-        insert(el, v, null);
-      } finally {
-        inSVG = prevSVG;
-      }
-    });
-  });
+  const update = (v: any) => {
+    if (isText(v)) {
+      const s = String(v);
+      const f = el.firstChild;
+      if (f !== null && f === el.lastChild && f.nodeType === 3) {
+        if ((f as Text).data !== s) (f as Text).data = s;
+      } else el.textContent = s;
+      return;
+    }
+    el.textContent = "";
+    const prevSVG = inSVG;
+    inSVG = svg;
+    try {
+      insert(el, v, null);
+    } finally {
+      inSVG = prevSVG;
+    }
+  };
+  effect(() => untrackWith(update, unwrap(fn())));
 }
 
 function clearRange(parent: Node, from: Node, end: Node) {
@@ -215,14 +211,19 @@ function setProp(el: Element, key: string, value: any, svg: boolean) {
   // events: onClick, onInput, on:custom-event
   if (key.charCodeAt(0) === 111 && key.charCodeAt(1) === 110 && typeof value === "function") {
     if (key.charCodeAt(2) === 58 /* : */) {
-      el.addEventListener(key.slice(3), (e) => batch(() => value.call(el, e)));
+      const name = key.slice(3);
+      (el as any)["$$on" + name] = value;
+      el.addEventListener(name, direct);
       return;
     }
     const name = key.slice(2).toLowerCase();
     if (DELEGATED.has(name)) {
       (el as any)["$$" + name] = value;
       delegate(name);
-    } else el.addEventListener(name, (e) => batch(() => value.call(el, e)));
+    } else {
+      (el as any)["$$on" + name] = value;
+      el.addEventListener(name, direct);
+    }
     return;
   }
   if (key === "style" && value !== null && typeof value === "object") {
@@ -310,19 +311,27 @@ function delegate(name: string) {
 }
 
 function dispatch(e: Event) {
+  batchCall(bubble, null, e);
+}
+
+/** Walks from the target up to the root, calling the delegated handlers. */
+function bubble(e: Event) {
   const key = "$$" + e.type;
   let node: any = e.target;
   Object.defineProperty(e, "currentTarget", { configurable: true, get: () => node ?? document });
-  batch(() => {
-    while (node != null) {
-      const handler = node[key];
-      if (handler !== undefined && !node.disabled) {
-        handler.call(node, e);
-        if (e.cancelBubble) return;
-      }
-      node = node.parentNode ?? node.host ?? null;
+  while (node != null) {
+    const handler = node[key];
+    if (handler !== undefined && !node.disabled) {
+      handler.call(node, e);
+      if (e.cancelBubble) return;
     }
-  });
+    node = node.parentNode ?? node.host ?? null;
+  }
+}
+
+/** Shared listener for non-delegated events; the handler lives on the element. */
+function direct(this: any, e: Event) {
+  batchCall(this["$$on" + e.type], this, e);
 }
 
 // ---------------------------------------------------------------------------
