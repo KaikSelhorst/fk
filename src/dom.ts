@@ -485,38 +485,48 @@ export function For<T>(props: {
       return;
     }
 
-    // identical prefix and suffix
-    let start = 0;
-    let oldEnd = old.length - 1;
-    let newEnd = n - 1;
-    while (start <= oldEnd && start <= newEnd && old[start]!.item === list[start]) {
-      next[start] = old[start]!;
-      start++;
-    }
-    while (start <= oldEnd && start <= newEnd && old[oldEnd]!.item === list[newEnd]) {
-      next[newEnd--] = old[oldEnd--]!;
+    // trim identical ends, and resolve rows that swapped ends (the common
+    // "swap two rows" case) without building a map
+    let os = 0;
+    let ns = 0;
+    let oe = old.length - 1;
+    let ne = n - 1;
+    for (;;) {
+      while (os <= oe && ns <= ne && old[os]!.item === list[ns]) next[ns++] = old[os++]!;
+      while (os <= oe && ns <= ne && old[oe]!.item === list[ne]) next[ne--] = old[oe--]!;
+      if (os < oe && ns < ne && old[os]!.item === list[ne] && old[oe]!.item === list[ns]) {
+        const a = old[os++]!;
+        const b = old[oe--]!;
+        const anchor = ne + 1 < n ? next[ne + 1]!.first : end;
+        moveRow(parent, b, a.first);
+        moveRow(parent, a, anchor);
+        next[ns++] = b;
+        next[ne--] = a;
+        continue;
+      }
+      break;
     }
 
-    if (start > oldEnd) {
-      if (start <= newEnd) {
-        const before = newEnd + 1 < n ? next[newEnd + 1]!.first : end;
-        parent.insertBefore(createRows(list, start, newEnd, next), before);
+    if (os > oe) {
+      if (ns <= ne) {
+        const before = ne + 1 < n ? next[ne + 1]!.first : end;
+        parent.insertBefore(createRows(list, ns, ne, next), before);
       }
-    } else if (start > newEnd) {
-      for (let i = start; i <= oldEnd; i++) removeRow(parent, old[i]!);
+    } else if (ns > ne) {
+      for (let i = os; i <= oe; i++) removeRow(parent, old[i]!);
     } else {
       const map = new Map<any, Row>();
-      for (let i = oldEnd; i >= start; i--) {
+      for (let i = oe; i >= os; i--) {
         const r = old[i]!;
         r.oldIndex = i;
         r.used = false;
         r.next = map.get(r.item);
         map.set(r.item, r);
       }
-      const len = newEnd - start + 1;
+      const len = ne - ns + 1;
       const sources = new Int32Array(len).fill(-1);
       let reused = 0;
-      for (let j = start; j <= newEnd; j++) {
+      for (let j = ns; j <= ne; j++) {
         const item = list[j];
         const r = map.get(item);
         if (r !== undefined) {
@@ -525,40 +535,36 @@ export function For<T>(props: {
           r.next = undefined;
           r.used = true;
           next[j] = r;
-          sources[j - start] = r.oldIndex;
+          sources[j - ns] = r.oldIndex;
           reused++;
         }
       }
 
       if (reused === 0) {
         // nothing survives: drop the old rows in bulk and insert the new ones at once
-        const anchor = newEnd + 1 < n ? next[newEnd + 1]!.first : end;
-        if (start === 0 && oldEnd === old.length - 1 && parent.firstChild === old[0]!.first && parent.lastChild === end) {
+        const anchor = ne + 1 < n ? next[ne + 1]!.first : end;
+        if (os === 0 && oe === old.length - 1 && parent.firstChild === old[0]!.first && parent.lastChild === end) {
           parent.textContent = "";
           parent.appendChild(end);
-        } else clearRange(parent, old[start]!.first, old[oldEnd]!.last.nextSibling!);
-        for (let i = start; i <= oldEnd; i++) old[i]!.dispose();
-        parent.insertBefore(createRows(list, start, newEnd, next), anchor);
-        if (withIndex) for (let i = 0; i < n; i++) next[i]!.index!.set(i);
-        rows = next;
-        return;
-      }
-
-      for (let i = start; i <= oldEnd; i++) if (!old[i]!.used) removeRow(parent, old[i]!);
-
-      const stable = lis(sources);
-      let k = stable.length - 1;
-      let anchor: Node = newEnd + 1 < n ? next[newEnd + 1]!.first : end;
-      for (let j = newEnd; j >= start; j--) {
-        let r = next[j];
-        if (r === undefined) {
-          const frag = document.createDocumentFragment();
-          r = next[j] = createRow(list[j]!, j, frag);
-          parent.insertBefore(frag, anchor);
-        } else if (k >= 0 && stable[k] === j - start) {
-          k--;
-        } else moveRow(parent, r, anchor);
-        anchor = r.first;
+        } else clearRange(parent, old[os]!.first, old[oe]!.last.nextSibling!);
+        for (let i = os; i <= oe; i++) old[i]!.dispose();
+        parent.insertBefore(createRows(list, ns, ne, next), anchor);
+      } else {
+        for (let i = os; i <= oe; i++) if (!old[i]!.used) removeRow(parent, old[i]!);
+        const stable = lis(sources);
+        let k = stable.length - 1;
+        let anchor: Node = ne + 1 < n ? next[ne + 1]!.first : end;
+        for (let j = ne; j >= ns; j--) {
+          let r = next[j];
+          if (r === undefined) {
+            const frag = document.createDocumentFragment();
+            r = next[j] = createRow(list[j]!, j, frag);
+            parent.insertBefore(frag, anchor);
+          } else if (k >= 0 && stable[k] === j - ns) {
+            k--;
+          } else moveRow(parent, r, anchor);
+          anchor = r.first;
+        }
       }
     }
 

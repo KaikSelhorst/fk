@@ -167,6 +167,18 @@ describe("For", () => {
     expect(created()).toBe(5);
   });
 
+  test("swapping rows keeps every node and fixes indices", () => {
+    const { list, lis, created } = setup();
+    const items = "abcdefgh".split("");
+    list.set(items);
+    const nodes = lis();
+    list.set(["a", "g", "c", "d", "e", "f", "b", "h"]); // swap 1 and 6
+    expect(lis()).toEqual([nodes[0], nodes[6], nodes[2], nodes[3], nodes[4], nodes[5], nodes[1], nodes[7]]);
+    list.set(["h", "g", "f", "e", "d", "c", "b", "a"]); // nested swaps (full reverse)
+    expect(lis().map((n: any) => n.textContent)).toEqual(["0:h", "1:g", "2:f", "3:e", "4:d", "5:c", "6:b", "7:a"]);
+    expect(created()).toBe(8);
+  });
+
   test("mix of insertions, removals and moves", () => {
     const { list, lis } = setup();
     list.set(["a", "b", "c", "d"]);
