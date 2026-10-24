@@ -12,6 +12,7 @@ bun run.ts --runs 3 --only fk,solid             # subset
 bun run.ts --throttle 4                         # 4x slower CPU
 bun run.ts --browser chromium                   # local Chromium (optional CHROME=/path)
 bun run.ts --report results/baseline/script-1x.json   # reprint a saved report
+bun prof.ts                                     # CPU profile of fk per operation
 ```
 
 On WSL the default is **Windows Edge**, with a throwaway temporary profile.
