@@ -58,6 +58,8 @@ something update on its own, pass a function:
 - `memo(fn)` creates a lazy, cached derived value
 - `effect(fn)` creates a side effect and returns its `dispose` function
 - `batch(fn)` groups writes; event handlers already run inside a batch
+- `selector(source)` returns `isSelected(key)`, which only re-runs the readers of the
+  previous and the next key (O(1) selection in large lists)
 - `untrack(fn)`, `onCleanup(fn)`, `createRoot(fn)`, `access(v)`
 
 **DOM** (`src/dom.ts`)

@@ -9,6 +9,7 @@ export {
   getOwner,
   runWithOwner,
   useContext,
+  selector,
   access,
   type Signal,
   type Owner,

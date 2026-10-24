@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { batch, createRoot, effect, memo, onCleanup, signal, untrack } from "../src/reactive";
+import { batch, createRoot, effect, memo, onCleanup, selector, signal, untrack } from "../src/reactive";
 
 describe("reactive", () => {
   test("signal reads and writes", () => {
@@ -144,5 +144,31 @@ describe("reactive", () => {
     expect(hits[2]).toBe(0);
     expect(hits[3]).toBe(1);
     expect(hits[0]).toBe(1); // ran only on creation
+  });
+  test("selector only re-runs the previous and the next key", () => {
+    const selected = signal(1);
+    const runs = new Array(100).fill(0);
+    const states = new Array(100).fill(false);
+    createRoot(() => {
+      const isSelected = selector(selected);
+      for (let i = 0; i < 100; i++) effect(() => (runs[i]++, (states[i] = isSelected(i))));
+    });
+    expect(states[1]).toBe(true);
+    selected.set(5);
+    expect(states[1]).toBe(false);
+    expect(states[5]).toBe(true);
+    expect(runs.reduce((a, b) => a + b, 0)).toBe(102); // 100 initial runs + 2
+    selected.set(5);
+    expect(runs.reduce((a, b) => a + b, 0)).toBe(102);
+  });
+
+  test("selector unsubscribes disposed readers", () => {
+    const selected = signal(0);
+    let runs = 0;
+    const isSelected = createRoot(() => selector(selected));
+    const dispose = createRoot((d) => (effect(() => (runs++, isSelected(1))), d));
+    dispose();
+    selected.set(1);
+    expect(runs).toBe(1);
   });
 });

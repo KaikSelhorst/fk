@@ -310,6 +310,49 @@ export function effect<T>(fn: (prev: T | undefined) => T, initial?: T): () => vo
   return () => disposeOwner(node);
 }
 
+/**
+ * Efficient "is this the selected key?" check. `isSelected(key)` only re-runs
+ * the computations reading the previous and the next key, instead of every
+ * reader of `source`. O(1) per change instead of O(n).
+ */
+export function selector<K>(source: () => K): (key: K) => boolean {
+  const subs = new Map<K, Set<Computation>>();
+  let current: K;
+  let ready = false;
+  const notify = (key: K) => {
+    const s = subs.get(key);
+    if (s !== undefined) for (const c of s) stale(c, DIRTY);
+  };
+  const node = new Computation<K>(undefined as K, (prev) => {
+    const value = source();
+    current = value;
+    if (ready && prev !== value) {
+      notify(prev);
+      notify(value);
+    }
+    return value;
+  }, true, false);
+  adopt(node);
+  run(node);
+  ready = true;
+  return (key: K) => {
+    const l = listener;
+    if (l !== null) {
+      let s = subs.get(key);
+      if (s === undefined) subs.set(key, (s = new Set()));
+      if (!s.has(l)) {
+        s.add(l);
+        const set = s;
+        (l.cleanups ??= []).push(() => {
+          set.delete(l);
+          if (set.size === 0 && subs.get(key) === set) subs.delete(key);
+        });
+      }
+    }
+    return key === current;
+  };
+}
+
 /** Groups writes: effects run only once at the end. */
 export function batch<T>(fn: () => T): T {
   batchDepth++;
