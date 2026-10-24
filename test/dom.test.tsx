@@ -179,6 +179,18 @@ describe("For", () => {
     expect(created()).toBe(8);
   });
 
+  test("indices stay correct after inserting and removing in the middle", () => {
+    const { list, lis } = setup();
+    const texts = () => lis().map((n: any) => n.textContent);
+    list.set(["a", "b", "c", "d"]);
+    list.set(["a", "x", "b", "c", "d"]);
+    expect(texts()).toEqual(["0:a", "1:x", "2:b", "3:c", "4:d"]);
+    list.set(["a", "c", "d"]);
+    expect(texts()).toEqual(["0:a", "1:c", "2:d"]);
+    list.set(["a", "c", "d", "e"]);
+    expect(texts()).toEqual(["0:a", "1:c", "2:d", "3:e"]);
+  });
+
   test("mix of insertions, removals and moves", () => {
     const { list, lis } = setup();
     list.set(["a", "b", "c", "d"]);

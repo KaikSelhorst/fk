@@ -491,9 +491,16 @@ export function For<T>(props: {
     let ns = 0;
     let oe = old.length - 1;
     let ne = n - 1;
+    // rows outside [lo, hi] keep their position, so their index is unchanged
+    let lo = -1;
+    let hi = -1;
     for (;;) {
       while (os <= oe && ns <= ne && old[os]!.item === list[ns]) next[ns++] = old[os++]!;
       while (os <= oe && ns <= ne && old[oe]!.item === list[ne]) next[ne--] = old[oe--]!;
+      if (lo < 0) {
+        lo = ns;
+        hi = n === old.length ? ne : n - 1;
+      }
       if (os < oe && ns < ne && old[os]!.item === list[ne] && old[oe]!.item === list[ns]) {
         const a = old[os++]!;
         const b = old[oe--]!;
@@ -568,7 +575,7 @@ export function For<T>(props: {
       }
     }
 
-    if (withIndex) for (let i = 0; i < n; i++) next[i]!.index!.set(i);
+    if (withIndex) for (let i = lo; i <= hi; i++) next[i]!.index!.set(i);
     rows = next;
   }
 
