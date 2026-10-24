@@ -1,5 +1,5 @@
 // Idiomatic fk, using only the framework's current API.
-import { signal, render, For, batch, type Signal } from "fk";
+import { signal, selector, render, For, batch, type Signal } from "fk";
 import { buildLabels } from "../../shared/data";
 
 interface Row { id: number; label: Signal<string> }
@@ -7,6 +7,7 @@ const build = (n: number): Row[] => buildLabels(n).map((d) => ({ id: d.id, label
 
 const data = signal<Row[]>([]);
 const selected = signal(-1);
+const isSelected = selector(selected);
 
 const actions = {
   run: () => data.set(build(1000)),
@@ -48,7 +49,7 @@ const App = () => (
       <tbody>
         <For each={data}>
           {(row) => (
-            <tr class={() => (selected() === row.id ? "danger" : "")}>
+            <tr class={() => (isSelected(row.id) ? "danger" : "")}>
               <td class="col-md-1">{row.id}</td>
               <td class="col-md-4"><a onClick={() => selected.set(row.id)}>{row.label}</a></td>
               <td class="col-md-1">
