@@ -178,6 +178,29 @@ describe("For", () => {
     expect(now[2]).toBe(b);
   });
 
+  test("replacing every item clears in bulk and keeps sibling content", () => {
+    const { list, lis, created } = setup();
+    list.set(["a", "b", "c"]);
+    list.set(["x", "y"]);
+    expect(lis().map((n: any) => n.textContent)).toEqual(["0:x", "1:y"]);
+    expect(created()).toBe(5);
+
+    const root = container();
+    const items = signal(["a", "b"]);
+    render(
+      <ul>
+        <li>head</li>
+        <For each={items}>{(x) => <li>{x}</li>}</For>
+        <li>tail</li>
+      </ul>,
+      root,
+    );
+    items.set(["c", "d", "e"]);
+    expect(root.innerHTML).toBe("<ul><li>head</li><li>c</li><li>d</li><li>e</li><li>tail</li></ul>");
+    items.set(["f"]);
+    expect(root.innerHTML).toBe("<ul><li>head</li><li>f</li><li>tail</li></ul>");
+  });
+
   test("duplicate items and multi-node rows", () => {
     const root = container();
     const list = signal(["a", "a", "b"]);

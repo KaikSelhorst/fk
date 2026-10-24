@@ -515,6 +515,7 @@ export function For<T>(props: {
       }
       const len = newEnd - start + 1;
       const sources = new Int32Array(len).fill(-1);
+      let reused = 0;
       for (let j = start; j <= newEnd; j++) {
         const item = list[j];
         const r = map.get(item);
@@ -525,8 +526,24 @@ export function For<T>(props: {
           r.used = true;
           next[j] = r;
           sources[j - start] = r.oldIndex;
+          reused++;
         }
       }
+
+      if (reused === 0) {
+        // nothing survives: drop the old rows in bulk and insert the new ones at once
+        const anchor = newEnd + 1 < n ? next[newEnd + 1]!.first : end;
+        if (start === 0 && oldEnd === old.length - 1 && parent.firstChild === old[0]!.first && parent.lastChild === end) {
+          parent.textContent = "";
+          parent.appendChild(end);
+        } else clearRange(parent, old[start]!.first, old[oldEnd]!.last.nextSibling!);
+        for (let i = start; i <= oldEnd; i++) old[i]!.dispose();
+        parent.insertBefore(createRows(list, start, newEnd, next), anchor);
+        if (withIndex) for (let i = 0; i < n; i++) next[i]!.index!.set(i);
+        rows = next;
+        return;
+      }
+
       for (let i = start; i <= oldEnd; i++) if (!old[i]!.used) removeRow(parent, old[i]!);
 
       const stable = lis(sources);
