@@ -246,6 +246,29 @@ describe("For", () => {
     expect(root.innerHTML).toBe("<ul><li>head</li><li>f</li><li>tail</li></ul>");
   });
 
+  test("row cleanups run on removal, replacement and unmount", () => {
+    const root = container();
+    const list = signal(["a", "b", "c"]);
+    const cleaned: string[] = [];
+    const unmount = render(
+      <ul>
+        <For each={list}>
+          {(x) => {
+            onCleanup(() => cleaned.push(x));
+            return <li>{x}</li>;
+          }}
+        </For>
+      </ul>,
+      root,
+    );
+    list.set(["a", "c"]);
+    expect(cleaned).toEqual(["b"]);
+    list.set(["x"]);
+    expect(cleaned.sort()).toEqual(["a", "b", "c"]);
+    unmount();
+    expect(cleaned).toContain("x");
+  });
+
   test("duplicate items and multi-node rows", () => {
     const root = container();
     const list = signal(["a", "a", "b"]);

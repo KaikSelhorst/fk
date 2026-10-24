@@ -259,7 +259,8 @@ function cleanNode(o: Owner, unsubscribe: boolean) {
   }
 }
 
-function disposeOwner(o: Owner) {
+/** Disposes an owner and everything it owns (computations, cleanups). */
+export function disposeOwner(o: Owner): void {
   if (o.disposed) return;
   o.disposed = true;
   cleanNode(o, true);

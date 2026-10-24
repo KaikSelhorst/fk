@@ -4,6 +4,7 @@
 import {
   access,
   createRoot,
+  disposeOwner,
   effect,
   getOwner,
   memo,
@@ -15,6 +16,7 @@ import {
   untrackWith,
   batchCall,
   type Context,
+  type Owner,
   type Signal,
 } from "./reactive";
 
@@ -392,11 +394,11 @@ export function Show<T>(props: {
   };
 }
 
-interface Row {
+/** A rendered list row. It is also the owner of everything the row creates. */
+interface Row extends Owner {
   item: any;
   first: Node;
   last: Node;
-  dispose: () => void;
   index: Signal<number> | undefined;
   oldIndex: number;
   next: Row | undefined;
@@ -421,21 +423,32 @@ export function For<T>(props: {
   let rows: Row[] = [];
   let fallback: { first: Node; dispose: () => void } | null = null;
 
-  const createRow = (item: T, i: number, target: Node): Row =>
-    createRoot((dispose) => {
-      const index = withIndex ? signal(i) : undefined;
-      const prevLast = target.lastChild;
-      insert(target, render(item, index!), null);
-      let first = prevLast !== null ? prevLast.nextSibling : target.firstChild;
-      let last = target.lastChild;
-      if (first === null || first !== last || first.nodeType !== 1) {
-        const s = text("");
-        target.insertBefore(s, first);
-        last = target.appendChild(text(""));
-        first = s;
-      }
-      return { item, first, last: last!, dispose, index, oldIndex: 0, next: undefined, used: false };
-    }, owner);
+  const fill = (row: Row, target: Node) => {
+    const prevLast = target.lastChild;
+    insert(target, render(row.item, row.index!), null);
+    let first = prevLast !== null ? prevLast.nextSibling : target.firstChild;
+    let last = target.lastChild;
+    if (first === null || first !== last || first.nodeType !== 1) {
+      const s = text("");
+      target.insertBefore(s, first);
+      last = target.appendChild(text(""));
+      first = s;
+    }
+    row.first = first;
+    row.last = last!;
+  };
+
+  const createRow = (item: T, i: number, target: Node): Row => {
+    const row: Row = {
+      owner, owned: null, cleanups: null, context: null, disposed: false,
+      item, first: end, last: end, index: undefined, oldIndex: 0, next: undefined, used: false,
+    };
+    runWithOwner(row, () => {
+      if (withIndex) row.index = signal(i);
+      fill(row, target);
+    });
+    return row;
+  };
 
   const createRows = (list: readonly T[], from: number, to: number, out: Row[]) => {
     const frag = document.createDocumentFragment();
@@ -465,7 +478,7 @@ export function For<T>(props: {
   });
 
   onCleanup(() => {
-    for (let i = 0; i < rows.length; i++) rows[i]!.dispose();
+    for (let i = 0; i < rows.length; i++) disposeOwner(rows[i]!);
     if (fallback !== null) fallback.dispose();
   });
 
@@ -479,7 +492,7 @@ export function For<T>(props: {
           parent.textContent = ""; // fast path: the list owns the parent
           parent.appendChild(end);
         } else clearRange(parent, old[0]!.first, end);
-        for (let i = 0; i < old.length; i++) old[i]!.dispose();
+        for (let i = 0; i < old.length; i++) disposeOwner(old[i]!);
         rows = [];
       }
       showFallback(parent);
@@ -563,7 +576,7 @@ export function For<T>(props: {
           parent.textContent = "";
           parent.appendChild(end);
         } else clearRange(parent, old[os]!.first, old[oe]!.last.nextSibling!);
-        for (let i = os; i <= oe; i++) old[i]!.dispose();
+        for (let i = os; i <= oe; i++) disposeOwner(old[i]!);
         parent.insertBefore(createRows(list, ns, ne, next), anchor);
       } else {
         for (let i = os; i <= oe; i++) if (!old[i]!.used) removeRow(parent, old[i]!);
@@ -613,7 +626,7 @@ function removeRow(parent: Node, r: Row) {
     if (node === r.last) break;
     node = next;
   }
-  r.dispose();
+  disposeOwner(r);
 }
 
 /** Indices (into `arr`) of the longest increasing subsequence, ignoring -1. */
