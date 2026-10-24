@@ -83,6 +83,9 @@ something update on its own, pass a function:
   with fast paths for inserting or removing at the ends and for clearing.
 - **Small**: the whole example, framework included, is ~5 kB gzipped.
 
+See `bench/browser/` for a comparison against vanilla JS, Solid, React, Svelte
+and Vue, and `OPTIMIZATIONS.md` for what can still be improved.
+
 ## Layout
 
 ```
@@ -92,6 +95,7 @@ src/jsx-runtime.ts   JSX runtime used by Bun (jsxImportSource: "fk")
 bin/fk.ts            CLI: dev (Bun.serve + HMR) and build (Bun.build)
 example/             example app
 test/                tests with a custom minimal DOM (no jsdom)
+bench/               reactive core benchmark and browser benchmark
 ```
 
 ## Using it in another project

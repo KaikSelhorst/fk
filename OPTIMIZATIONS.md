@@ -1,0 +1,230 @@
+# fk — What can be optimized
+
+This document combines the browser benchmark results (`bench/browser/`) with
+the fk CPU profile (`bench/browser/prof.ts`). Each optimization lists the
+problem, the measured evidence, the solution, the estimated gain and the effort.
+
+> Gains are **estimates** derived from the profile. The real number only comes
+> after implementing the change and running `bun run bench` again.
+
+---
+
+## 1. Where fk stands today
+
+Edge 156 (headless, Windows), 10 runs per test (median). **script** = framework
+time (JS + DOM, no layout/paint). Geometric mean; 1.00 = plain JavaScript.
+
+| | script (1x CPU) | script (4x CPU) | total (4x CPU) | memory (1k rows) | bundle gzip |
+|---|---|---|---|---|---|
+| vanilla | 1.00 | 1.00 | 1.02 | 0.8 MB | 1.2 kB |
+| **Solid** | **1.41** | **1.63** | 1.19 | 4.0 MB | 7.1 kB |
+| Svelte 5 | 2.05 | 2.00 | 1.20 | 6.2 MB | 20.3 kB |
+| **fk** | **2.13** | **2.07** | 1.21 | **2.6 MB** | **4.8 kB** |
+| Vue 3 | 3.42 | 3.54 | 1.33 | 7.3 MB | 23.2 kB |
+| React 19 | 5.51 | 5.30 | 1.72 | 6.4 MB | 66.0 kB |
+
+### fk vs Solid, per operation (script, 4x CPU, in ms)
+
+| operation | vanilla | fk | Solid | fk/Solid |
+|---|---|---|---|---|
+| create 1,000 rows | 18.0 | 42.1 | 23.6 | **1.78×** |
+| replace 1,000 rows | 36.7 | 82.9 | 53.1 | **1.56×** |
+| update every 10th row | 2.1 | 3.0 | 3.0 | 1.00× |
+| select row | 0.9 | 2.9 | 2.3 | 1.26× |
+| swap 2 rows | 0.9 | 3.1 | 2.6 | 1.19× |
+| remove row | 0.8 | 1.9 | 2.4 | **0.79×** (fk wins) |
+| create 10,000 rows | 249.1 | 392.7 | 258.3 | **1.52×** |
+| append 1,000 to 1,000 | 22.7 | 44.6 | 26.4 | **1.69×** |
+| clear 1,000 rows | 23.1 | 26.2 | 24.9 | 1.05× |
+
+**Takeaway:** fk is already on par with Solid for updates. **The whole gap is
+in creating and replacing rows**, and the profile shows why.
+
+### fk CPU profile (self time, 1x CPU)
+
+```
+create 1,000 rows — 7.45 ms
+  24.2%  insertBefore        (native: inserting every node, one by one)
+  11.1%  insert              (fk: resolving JSX descriptors)
+  10.4%  createElement       (fk)
+   9.1%  setProp             (fk: applying each prop)
+   8.0%  createElement       (native)
+   7.2%  assign              (fk: setAttribute/className)
+   ...   link, run, signal, effect (reactive core: ~9% combined)
+
+replace 1,000 rows — 13.67 ms
+  35.0%  removeChild         (native: removes the 1,000 old rows one by one)
+  16.8%  insertBefore
+   ...
+
+select row — 1.01 ms
+  55.4%  (garbage collector)
+  21.9%  assign              (1,000 class effects re-run; only 2 change)
+```
+
+---
+
+## 2. Optimizations, by priority
+
+Legend: impact 🔥🔥🔥 high · 🔥🔥 medium · 🔥 low | effort: S (hours), M (1–2 days), L (a week or more)
+
+### Priority 1: high impact, low effort
+
+#### 1.1 `For`: fast path when no row is reused 🔥🔥🔥 · S
+- **Problem:** when the whole list is swapped for new items ("replace"),
+  `reconcile` goes through the generic diff and calls `removeRow` on every old
+  row: 1,000 `removeChild` calls.
+- **Evidence:** `removeChild` = **35% (4.8 ms)** of "replace".
+- **Solution:** if no old item appears in the new list and the `For` is the
+  parent's only content, clear with `parent.textContent = ""` (as "clear"
+  already does). Otherwise, remove with a `Range` (`range.setStartBefore(first);
+  range.setEndBefore(end); range.deleteContents()`), a single native operation.
+- **Estimated gain:** −30 to −35% on "replace", which would bring fk level with Solid on that operation.
+
+#### 1.2 `selector()` primitive 🔥🔥 · S
+- **Problem:** `class={() => selected() === row.id ? "danger" : ""}` creates
+  1,000 effects depending on the same signal; each selection re-runs all 1,000,
+  and only 2 of them change.
+- **Evidence:** "select" = 0.7 ms vs 0.3 ms for Solid (1x CPU); `assign` takes
+  22% and GC 55% of the time.
+- **Solution:** `const isSelected = selector(selected)`, which keeps a
+  `Map<key, Set<observer>>` and notifies only the old and the new key. O(1)
+  per selection. Same idea as Solid's `createSelector`.
+- **Estimated gain:** selection ~3× faster, on par with Solid. Also lowers
+  memory (1,000 fewer subscriptions on the `selected` signal).
+
+#### 1.3 Remove allocations from hot paths 🔥 · S
+- `region` and `exclusiveRegion` create a new closure on every run
+  (`untrack(() => { ... })`). Set `listener = null` directly instead, with the
+  update function created only once.
+- Event delegation (`dispatch`) calls `Object.defineProperty` and creates a
+  `batch` closure on every event. Increment/decrement `batchDepth` directly.
+- `setProp` creates `(e) => batch(() => ...)` for non-delegated events: 2
+  closures per element. A single shared wrapper can read the handler from a
+  property on the element.
+- **Estimated gain:** −5 to −10% GC on updates; small, but free.
+
+### Priority 2: the big gap, DOM creation
+
+#### 2.1 Template cloning 🔥🔥🔥 · L
+- **Problem:** for each row, fk creates 8 elements with `createElement`,
+  applies each prop through `setProp`/`assign` and inserts each node with
+  `insertBefore`. Solid and Svelte do **one** `cloneNode(true)` of a prebuilt
+  `<template>` and only fill in the dynamic parts.
+- **Evidence:** `insertBefore` (24%) + `createElement` (18%) + `setProp`/`assign`
+  (16%) + `insert` (11%) = **~70% of creation time**.
+- **Possible approaches:**
+
+  | approach | how it works | pros | cons |
+  |---|---|---|---|
+  | **a) Bun build plugin** | a `Bun.plugin` with `onLoad` on `.tsx` turns static JSX into `template("<tr><td>...")` + `cloneNode` + paths (`firstChild.nextSibling`) to the dynamic points | maximum gain; user code does not change | needs a custom JSX parser, since `Bun.Transpiler` does not expose the AST; the biggest effort on this list |
+  | **b) `html` tagged template API** | `` html`<tr><td>${id}</td></tr>` ``: a `TemplateStringsArray` has a stable identity per call site, so it can be parsed once, cached as a `<template>` and cloned | no compilation, little code (~200 lines) | different syntax from JSX (an extra API) |
+  | **c) runtime shape cache** | in `For`, the first row is created normally and records the static "shape" of the descriptor; later rows with the same shape clone the DOM and only rebind the dynamic parts | transparent to the user | fragile (conditional shapes), cost of comparing shapes |
+
+- **Recommendation:** **(a)**, implemented incrementally: first only native
+  elements with static props/children, everything else keeps the current path.
+  This is what puts fk at Solid's level for creation.
+- **Estimated gain:** −40 to −60% on create, replace and append.
+
+#### 2.2 `FkElement` descriptors create garbage 🔥 · M
+- **Problem:** every JSX element allocates an `FkElement` + its `props` object,
+  which become garbage right after the DOM is created. This lazy ordering is
+  needed for Context, so the DOM cannot be created eagerly.
+- **Evidence:** GC shows up at 4% in "replace".
+- **Solution:** goes away with 2.1 (the compiler emits direct calls, no
+  descriptors). Without a compiler, the `props` object can double as the
+  descriptor (`props.$type = type`), saving one allocation per element.
+
+### Priority 3: memory
+
+fk already uses less memory than every other framework (2.6 MB), but that is
+still ~1.8 kB per row above plain JavaScript.
+
+#### 3.1 Lighter reactive nodes 🔥🔥 · M
+- **Problem:** the `Computation` class has 17 fields and is used for signals,
+  memos and effects. A signal does not need `owner`, `owned`, `cleanups`,
+  `context`, `sources`, `sourceSlots`, `state`, `fn`, `runId`...
+- **Solution:** split into `SignalNode` (value, observers, slots, equals) and
+  `Computation`. The renderer's "leaf" effects (text, attribute), which never
+  have children, can skip `owned`/`cleanups`/`context`.
+- **Estimated gain:** −30 to −40% memory per row.
+
+#### 3.2 Signals with 4 closures 🔥🔥 · S/M
+- **Problem:** `signal()` creates 4 functions (getter, `set`, `update`, `peek`) + the node.
+- **Solutions:** (a) return a `[get, set]` tuple like Solid (2 closures); or
+  (b) an object with `.value` and methods on the prototype, with
+  `insert`/`setProp` treating `instanceof Signal` as reactive (keeps `{count}`
+  working, but `count()` becomes `count.value`). (b) is the leanest, but it
+  changes the API.
+
+#### 3.3 `For` rows with too many objects 🔥 · S
+- **Problem:** each row creates the `createRoot` owner + the `Row` object + the `dispose` closure.
+- **Solution:** make the `Row` itself the owner (implementing the `Owner` interface).
+
+### Priority 4: lists (`For`)
+
+#### 4.1 Map-free diff for small changes 🔥 · S
+- **Problem:** "swap 2 rows" trims the prefix/suffix and then builds a `Map` +
+  `Int32Array` + LIS for the middle (998 items) because of 2 swaps.
+- **Evidence:** 3.1 ms vs 0.9 ms for plain JavaScript (4x CPU).
+- **Solution:** before the `Map`, test the classic udomdiff/ivi cases: crossed
+  ends (a swap) and a single moved item. Only fall back to LIS if those do not
+  resolve the diff.
+
+#### 4.2 O(n) index updates 🔥 · S
+- When `children` uses `index`, every `reconcile` calls `index.set(i)` on all n
+  rows. Only the changed `start..newEnd` range needs updating.
+
+### Priority 5: reactive core
+
+The core is already fast: ~35 ns per node and 1M writes in 380 ms on a chain of
+10 memos (`bun run bench`). In the browser profile it is only ~9% of creation.
+
+- **5.1** `stale()` is recursive. An explicit stack avoids *stack overflows* on
+  deep graphs (>10k levels) and is slightly faster. 🔥 · S
+- **5.2** `runTop()` walks the owner chain for every effect in a flush. A flag
+  set when an ancestor is dirty lets the common case skip that walk. 🔥 · S
+- **5.3** Signals holding objects/arrays require a fresh copy on every change
+  (`[...list, item]`). A `store()` primitive with per-property reactivity would
+  avoid this for large lists. More a feature than an optimization. 🔥🔥 · L
+
+### Priority 6: bundle
+
+Already the smallest (4.8 kB gzip including the example). Still possible:
+- `"sideEffects": false` in `package.json`, so tree-shaking drops `For`/`Show`/
+  context when they are unused.
+- Mangling internal properties (`observerSlots`, `sourceSlots`...) via short
+  names or `#private`: −10 to −15%.
+
+---
+
+## 3. Suggested plan
+
+| order | optimization | effort | operation helped | expected gain |
+|---|---|---|---|---|
+| 1 | 1.1 `For` fast path | S | replace | −30% |
+| 2 | 1.2 `selector()` | S | select | −60% |
+| 3 | 1.3 + 3.3 + 4.1 + 4.2 | S | updates and swaps | −10 to −20% |
+| 4 | 3.1 + 3.2 lighter nodes | M | memory | −30 to −40% |
+| 5 | 2.1 template cloning | L | create, replace, append | −40 to −60% |
+
+With items 1–3 (a few hours), fk should pass Svelte and get close to Solid
+everywhere **except** creation. Item 5 is what closes that gap.
+
+---
+
+## 4. Measuring again
+
+```bash
+cd bench/browser
+bun run bench                        # every framework, 1x CPU
+bun run.ts --throttle 4              # 4x slower CPU
+bun run.ts --runs 5 --only fk,solid  # quick comparison
+bun prof.ts                          # fk CPU profile per operation
+```
+
+The results behind this analysis (baseline) are in `bench/browser/results/baseline/`.
+
+**Environment caveat:** headless Edge on Windows, driven from WSL. Painting is
+slow in this mode and dominates the "total" column, so compare frameworks by
+the **script** column.
