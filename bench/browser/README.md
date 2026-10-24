@@ -11,6 +11,7 @@ bun run bench                                   # build + every framework, 10 ru
 bun run.ts --runs 3 --only fk,solid             # subset
 bun run.ts --throttle 4                         # 4x slower CPU
 bun run.ts --browser chromium                   # local Chromium (optional CHROME=/path)
+bun run.ts --report results/baseline/script-1x.json   # reprint a saved report
 ```
 
 On WSL the default is **Windows Edge**, with a throwaway temporary profile.
@@ -30,3 +31,8 @@ messages over stdin/stdout through WSL interop, without exposing any port.
 - Each framework is compiled with its own compiler (Babel for Solid,
   svelte/compiler, vue/compiler-sfc) through `Bun.build` plugins, in
   production mode.
+
+## Results history
+
+Each optimization stage stores its numbers in `results/<stage>/`. The starting
+point is `results/baseline/`: 1x CPU, 4x CPU and the fk CPU profile.
