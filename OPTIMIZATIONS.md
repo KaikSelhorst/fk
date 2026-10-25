@@ -15,12 +15,34 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 |---|---|---|---|
 | v0.1.0 | baseline | 2.13 / 2.07 | — |
 | v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | 1.35 / 1.40 (Solid: 1.60 / 1.31) | 1,347 B |
-| v0.3.0 | 3.1, 3.2, 3.4 (new) | 1.67 / **1.63** (Solid: 2.96* / 1.69) | **875 B** (Solid: 866 B) |
+| v0.3.0 | 3.1, 3.2, 3.4 (new) | 1.67 / 1.63 (Solid: 2.96* / 1.69) | 875 B (Solid: 866 B) |
+| v0.4.0 | 2.1 template compiler | **1.60 / 1.37** (Solid: 1.76 / 1.56) | 875 B (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
 1,000 rows" in it, vs 5.4 ms in its own release run). Use the A/B below for
 the fk change, and the 4x run for the comparison with other frameworks.
+
+### v0.4.0, measured
+
+Template compiler (2.1). fk time relative to plain JS in the same run, script
+time, **4x CPU** (the cleanest comparison with Solid):
+
+| operation | v0.3.0 | v0.4.0 | Solid (v0.4.0 run) |
+|---|---|---|---|
+| create 1,000 rows | 1.69× | **1.25×** | 1.04× |
+| replace 1,000 rows | 1.39× | **1.21×** | 1.24× |
+| create 10,000 rows | 1.79× | **1.35×** | 1.18× |
+| append 1,000 to 1,000 | 1.87× | **1.36×** | 1.24× |
+| updates (update/select/swap/remove/clear) | — | unchanged | — |
+
+- fk has the best geometric mean of the frameworks in both v0.4.0 runs (1x:
+  1.60 vs Solid 1.76; 4x: 1.37 vs Solid 1.56).
+- Profile of "create 1,000 rows": native `cloneNode` + `insertBefore` are now
+  ~49% of the time (the same work plain JS does), and `createElement`/`setProp`
+  per element are gone. What is left on fk's side: wiring (`$child`, `setProp`,
+  `_wire`) and one signal per label.
+- Memory per row is unchanged: descriptors were garbage, not retained memory.
 
 ### v0.3.0, measured
 
@@ -189,7 +211,7 @@ Legend: impact 🔥🔥🔥 high · 🔥🔥 medium · 🔥 low | effort: S (hou
 
 ### Priority 2: the big gap, DOM creation
 
-#### 2.1 Template cloning 🔥🔥🔥 · L
+#### 2.1 Template cloning 🔥🔥🔥 · L · ✅ v0.4.0
 - **Problem:** for each row, fk creates 8 elements with `createElement`,
   applies each prop through `setProp`/`assign` and inserts each node with
   `insertBefore`. Solid and Svelte do **one** `cloneNode(true)` of a prebuilt
@@ -299,7 +321,7 @@ Already the smallest (4.8 kB gzip including the example). Still possible:
 |---|---|---|---|
 | ✅ v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | S | updates and lists on par with Solid |
 | ✅ v0.3.0 | 3.1, 3.2, 3.4 (5.1, 5.2, 2.2 measured and dropped) | M | −35% memory per row |
-| v0.4.0 | 2.1 template cloning (Bun build plugin) | L | creation on par with Solid |
+| ✅ v0.4.0 | 2.1 template cloning (Bun build plugin) | L | creation close to Solid (1.25× vs 1.04× plain JS) |
 | later | 5.3 `store()`, 6 bundle, SSR + hydration, dev warning for `{count()}` | M–L | features that also help performance |
 
 ---
