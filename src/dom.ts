@@ -366,19 +366,25 @@ function countElements(n: Node): number {
   return count;
 }
 
-/** Parses `html` once (on first use) and returns a function that clones it. */
+/**
+ * Parses `html` once (on first use) and returns a function that clones it.
+ * `svg`: 0 = HTML, 1 = SVG fragment, 2 = namespace decided by where it is
+ * rendered (tags like <a> exist in both).
+ */
 export function $template(html: string, svg: number, elements: number): () => Node {
-  let proto: Node | null = null;
+  const protos: (Node | null)[] = [null, null];
   return () => {
+    const asSvg = svg === 1 || (svg === 2 && inSVG) ? 1 : 0;
+    let proto = protos[asSvg]!;
     if (proto === null) {
       const t = document.createElement("template");
-      t.innerHTML = svg ? `<svg>${html}</svg>` : html;
+      t.innerHTML = asSvg ? `<svg>${html}</svg>` : html;
       let node = t.content.firstChild!;
-      if (svg) node = node.firstChild!;
+      if (asSvg) node = node.firstChild!;
       // the compiler already avoids invalid nesting; this catches anything it missed
       if (countElements(node) !== elements)
         throw new Error(`fk: the HTML parser restructured a compiled template (invalid nesting?): ${html}`);
-      proto = node;
+      proto = protos[asSvg] = node;
     }
     return proto.cloneNode(true);
   };
