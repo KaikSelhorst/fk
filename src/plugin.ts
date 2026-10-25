@@ -1,0 +1,39 @@
+// Bun plugin that runs the fk JSX compiler on .tsx/.jsx files.
+//
+//   Bun.build({ plugins: [fk()] })                 // builds
+//   bunfig.toml: [serve.static] plugins = ["fk/plugin"]   // dev server
+//   bunfig.toml: [test] preload = [...]            // tests (Bun.plugin(fk()))
+//
+// Set FK_COMPILE=0 to disable it (everything then goes through the JSX runtime).
+import type { BunPlugin } from "bun";
+import { compile } from "./compiler";
+
+export interface FkPluginOptions {
+  /** Files to compile (default: every .tsx/.jsx outside node_modules). */
+  filter?: RegExp;
+  /** Module the compiled code imports its helpers from (default: "fk"). */
+  module?: string;
+}
+
+const PRAGMA = /@jsxImportSource\s+(\S+)/;
+
+export function fk(options: FkPluginOptions = {}): BunPlugin {
+  const module = options.module ?? "fk";
+  return {
+    name: "fk",
+    setup(build) {
+      build.onLoad({ filter: options.filter ?? /\.[jt]sx$/ }, async ({ path }) => {
+        const source = await Bun.file(path).text();
+        const loader = path.endsWith(".tsx") ? "tsx" : "jsx";
+        const pragma = PRAGMA.exec(source);
+        const skip =
+          process.env.FK_COMPILE === "0" ||
+          path.includes("/node_modules/") ||
+          (pragma !== null && pragma[1] !== module);
+        return { contents: skip ? source : compile(source, { module }), loader };
+      });
+    },
+  };
+}
+
+export default fk();

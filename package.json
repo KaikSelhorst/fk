@@ -7,13 +7,17 @@
   "exports": {
     ".": "./src/index.ts",
     "./jsx-runtime": "./src/jsx-runtime.ts",
-    "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts"
+    "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
+    "./plugin": "./src/plugin.ts",
+    "./compiler": "./src/compiler.ts"
   },
-  "bin": { "fk": "./bin/fk.ts" },
+  "bin": {
+    "fk": "./bin/fk.ts"
+  },
   "scripts": {
     "dev": "bun bin/fk.ts dev example/index.html",
     "build": "bun bin/fk.ts build example/index.html",
-    "test": "bun test",
+    "test": "bun test && FK_COMPILE=0 bun test",
     "bench": "bun bench/reactive.ts"
   }
 }

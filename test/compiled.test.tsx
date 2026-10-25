@@ -1,0 +1,100 @@
+// Runs in both modes (compiled by test/preload.ts, or FK_COMPILE=0): the same
+// JSX must produce the same DOM through templates and through the runtime.
+import { container } from "./dom-shim";
+import { describe, expect, test } from "bun:test";
+import { FkElement, FkTemplate, render, signal } from "fk";
+
+const compiled = process.env.FK_COMPILE !== "0";
+const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
+
+describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
+  test("the right path is in use", () => {
+    const el = <div>x</div>;
+    expect(el instanceof (compiled ? FkTemplate : FkElement)).toBe(true);
+  });
+
+  test("static markup, attributes and entities", () => {
+    const root = container();
+    render(
+      <section class="a" data-x="1">
+        <label htmlFor="i" className="l">Name &amp; age</label>
+        <input id="i" disabled />
+      </section>,
+      root,
+    );
+    expect(html(root)).toBe('<section class="a" data-x="1"><label for="i" class="l">Name & age</label><input id="i" disabled></input></section>');
+  });
+
+  test("dynamic attributes, text and siblings stay reactive", () => {
+    const root = container();
+    const n = signal(1);
+    render(
+      <p title={() => `t${n()}`}>
+        a {n} b {() => n() * 2}
+      </p>,
+      root,
+    );
+    n.set(2);
+    expect(html(root)).toBe('<p title="t2">a 2 b 4</p>');
+  });
+
+  test("values are evaluated where the JSX is written", () => {
+    const root = container();
+    const n = signal(1);
+    let runs = 0;
+    // a function returning JSX with a static read re-runs when the read changes
+    render(<div>{() => (runs++, <span>{n()}</span>)}</div>, root);
+    n.set(2);
+    expect(html(root)).toBe("<div><span>2</span></div>");
+    expect(runs).toBe(2);
+  });
+
+  test("refs run after their children, deepest first", () => {
+    const order: string[] = [];
+    render(
+      <div ref={() => order.push("div")}>
+        <span ref={() => order.push("span")}>
+          <b ref={() => order.push("b")} />
+        </span>
+        <i ref={() => order.push("i")} />
+      </div>,
+      container(),
+    );
+    expect(order).toEqual(["b", "span", "i", "div"]);
+  });
+
+  test("invalid HTML nesting still renders as written", () => {
+    const root = container();
+    render(
+      <div>
+        <table>
+          <tr>
+            <td>cell</td>
+          </tr>
+        </table>
+        <p>
+          text<div>block</div>
+        </p>
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><table><tr><td>cell</td></tr></table><p>text<div>block</div></p></div>");
+  });
+
+  test("ambiguous tags take the namespace of where they render", () => {
+    const Link = () => <a href="#">x</a>;
+    const root = container();
+    render(
+      <div>
+        <Link />
+        <svg>
+          <Link />
+        </svg>
+      </div>,
+      root,
+    );
+    const div = root.firstChild as any;
+    expect(div.firstChild.namespaceURI).not.toBe("http://www.w3.org/2000/svg");
+    expect(div.lastChild.firstChild.namespaceURI).toBe("http://www.w3.org/2000/svg");
+  });
+});

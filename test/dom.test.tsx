@@ -78,10 +78,12 @@ describe("dom", () => {
       </ul>,
       root,
     );
+    // compiled templates anchor regions on a comment marker; ignore it here
+    const html = () => root.innerHTML.replace(/<!---->/g, "");
     items.set(["c"]);
-    expect(root.innerHTML).toBe("<ul><li>start</li><li>c</li><li>end</li></ul>");
+    expect(html()).toBe("<ul><li>start</li><li>c</li><li>end</li></ul>");
     items.set([]);
-    expect(root.innerHTML).toBe("<ul><li>start</li><li>end</li></ul>");
+    expect(html()).toBe("<ul><li>start</li><li>end</li></ul>");
   });
 
   test("Show toggles and disposes the inactive branch", () => {
