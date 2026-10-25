@@ -1,6 +1,11 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { resolve, relative } from "node:path";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, relative } from "node:path";
+import { fk } from "../src/plugin";
+
+const PLUGIN = resolve(import.meta.dir, "../src/plugin.ts");
 
 const [command, entry = "index.html", ...rest] = Bun.argv.slice(2);
 const flag = (name: string, fallback: string) => {
@@ -10,6 +15,24 @@ const flag = (name: string, fallback: string) => {
 
 switch (command) {
   case "dev": {
+    // The dev server only loads bundler plugins from bunfig.toml, so the CLI
+    // re-runs itself with a config that enables the fk compiler.
+    if (!process.env.FK_DEV_SERVER) {
+      const own = resolve("bunfig.toml");
+      let config = own;
+      if (!existsSync(own)) {
+        config = join(mkdtempSync(join(tmpdir(), "fk-dev-")), "bunfig.toml");
+        writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\n`);
+      } else if (!/\[serve\.static\][^[]*plugins/.test(await Bun.file(own).text())) {
+        console.warn('\x1b[33mfk\x1b[0m bunfig.toml found: add `[serve.static] plugins = ["fk/plugin"]` to compile JSX templates in dev');
+      }
+      const child = Bun.spawn([process.execPath, `--config=${config}`, import.meta.path, ...Bun.argv.slice(2)], {
+        env: { ...process.env, FK_DEV_SERVER: "1" },
+        stdio: ["inherit", "inherit", "inherit"],
+      });
+      process.on("SIGINT", () => child.kill("SIGINT"));
+      process.exit(await child.exited);
+    }
     const html = (await import(resolve(entry))).default;
     const server = Bun.serve({
       port: Number(flag("port", "3000")),
@@ -29,6 +52,7 @@ switch (command) {
       minify: true,
       sourcemap: "linked",
       define: { "process.env.NODE_ENV": '"production"' },
+      plugins: [fk()],
     });
     if (!result.success) {
       for (const log of result.logs) console.error(log);

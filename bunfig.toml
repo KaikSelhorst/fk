@@ -1,2 +1,7 @@
 [test]
 preload = ["./test/preload.ts"]
+
+# compile JSX templates in the dev server (fk dev); projects using the
+# package write plugins = ["fk/plugin"]
+[serve.static]
+plugins = ["./src/plugin.ts"]
