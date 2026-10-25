@@ -7,7 +7,7 @@ the production build.
 ```bash
 bun run dev     # development server at http://localhost:3000
 bun run build   # minified build in dist/
-bun test        # tests
+bun run test    # tests, compiled and uncompiled
 bun run bench   # reactive core benchmark
 ```
 
@@ -50,6 +50,39 @@ something update on its own, pass a function:
 | `{count()}` | **static**: read only once |
 | `class={() => (on() ? "a" : "b")}` | reactive attribute |
 | `when={() => n() > 5}` | reactive condition |
+
+## Compiler
+
+`fk dev` and `fk build` run a small JSX compiler (a Bun plugin) that turns the
+static parts of your JSX into templates: the HTML is parsed once and cloned
+with `cloneNode`, and only the dynamic parts are wired afterwards.
+
+```tsx
+<tr class={cls}><td class="col-md-1">{row.id}</td>...</tr>
+// becomes (roughly) one cloned <tr> plus a few bindings:
+_$tpl(_tmpl$1, _wire$1, [cls, row.id])
+```
+
+- **Same semantics** as plain JSX: expressions are evaluated where they are
+  written; only DOM creation is deferred and done by cloning.
+- **Safe by default**: anything it cannot compile (spread props, nesting the
+  HTML parser would restructure such as `<tr>` directly in `<table>`, parse
+  errors) is left as plain JSX and goes through the runtime as before.
+- **Optional**: without the plugin everything still works through the JSX
+  runtime. Set `FK_COMPILE=0` to turn it off.
+
+Using it in your own setup:
+
+```ts
+import { fk } from "fk/plugin";
+await Bun.build({ entrypoints: ["index.html"], outdir: "dist", plugins: [fk()] });
+```
+
+```toml
+# bunfig.toml (Bun's dev server and tests)
+[serve.static]
+plugins = ["fk/plugin"]
+```
 
 ## API
 
@@ -94,6 +127,8 @@ and Vue, and `OPTIMIZATIONS.md` for what can still be improved.
 src/reactive.ts      signals, memos, effects, ownership, context
 src/dom.ts           renderer, events, Show, For, render
 src/jsx-runtime.ts   JSX runtime used by Bun (jsxImportSource: "fk")
+src/compiler.ts      JSX → template compiler
+src/plugin.ts        Bun plugin running the compiler
 bin/fk.ts            CLI: dev (Bun.serve + HMR) and build (Bun.build)
 example/             example app
 test/                tests with a custom minimal DOM (no jsdom)
