@@ -1,6 +1,6 @@
 // Runs in both modes (compiled by test/preload.ts, or FK_COMPILE=0): the same
 // JSX must produce the same DOM through templates and through the runtime.
-import { container } from "./dom-shim";
+import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { FkElement, FkTemplate, render, signal } from "fk";
 
@@ -47,6 +47,32 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     n.set(2);
     expect(html(root)).toBe("<div><span>2</span></div>");
     expect(runs).toBe(2);
+  });
+
+  test("events, classes and attributes behave the same", () => {
+    const root = container();
+    const on = signal(false);
+    const log: string[] = [];
+    const maybe: any = undefined;
+    render(
+      <div>
+        <button class={() => (on() ? "on" : "off")} onClick={() => on.set(!on())} title={() => String(on())}>
+          b
+        </button>
+        <span onClick={maybe} onMouseEnter={() => log.push("enter")} on:custom={() => log.push("custom")} />
+        <svg class={() => (on() ? "s-on" : "s-off")} />
+      </div>,
+      root,
+    );
+    const [button, span, svg] = (root.firstChild as any).childNodes;
+    fire(button, "click");
+    fire(span, "click"); // no handler: nothing happens
+    fire(span, "mouseenter");
+    fire(span, "custom");
+    expect(button.className).toBe("on");
+    expect(button.getAttribute("title")).toBe("true");
+    expect(svg.getAttribute("class")).toBe("s-on");
+    expect(log).toEqual(["enter", "custom"]);
   });
 
   test("refs run after their children, deepest first", () => {

@@ -8,6 +8,8 @@
 //   props, nesting the HTML parser would restructure, parse errors...) is left
 //   as plain JSX, which Bun compiles through fk's JSX runtime as before.
 
+import { DELEGATED } from "./events";
+
 export interface CompileOptions {
   /** Module the runtime helpers are imported from. */
   module?: string;
@@ -153,6 +155,8 @@ class Compiler {
   private i = 0;
   private hoisted: string[] = [];
   private id = 0;
+  /** delegated event types used in this module */
+  private delegated = new Set<string>();
 
   constructor(
     private src: string,
@@ -162,7 +166,10 @@ class Compiler {
   run(): string {
     const out = this.js(false);
     if (this.id === 0) return this.src; // nothing compiled: keep the file byte-for-byte
-    const helpers = ["$tpl", "$template", "$prop", "$child", "$insert", "$ref"].map((h) => `${h} as _${h}`).join(", ");
+    const helpers = ["$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate"]
+      .map((h) => `${h} as _${h}`)
+      .join(", ");
+    if (this.delegated.size > 0) this.hoisted.push(`_$delegate(${[...this.delegated].map((e) => JSON.stringify(e)).join(", ")});`);
     // appended at the end so line numbers above stay intact (imports and
     // function declarations are hoisted)
     return `${out}\n;import { ${helpers} } from ${JSON.stringify(this.module)};\n${this.hoisted.join("\n")}\n`;
@@ -474,6 +481,33 @@ class Compiler {
     return true;
   }
 
+  /**
+   * Code for a dynamic prop. The kind of prop (event, class, property,
+   * attribute) is resolved here instead of on every element at runtime; the
+   * helpers fall back to the generic path for values that are not functions
+   * where the runtime would (e.g. `onClick={undefined}`).
+   */
+  private binding(el: string, name: string, v: string, svg: boolean, dynamicNs: boolean): string {
+    const key = JSON.stringify(name);
+    // only `class` depends on the namespace (className vs the class attribute)
+    const isClass = name === "class" || name === "className";
+    if ((dynamicNs && isClass) || name === "style" || name === "classList")
+      return `_$prop(${el}, ${key}, ${v}, ${dynamicNs ? "_s" : svg});`;
+    if (name.startsWith("on:")) return `_$listen(${el}, ${JSON.stringify(name.slice(3))}, ${v}, ${key});`;
+    if (name.startsWith("on") && name.length > 2) {
+      const event = name.slice(2).toLowerCase();
+      if (DELEGATED.has(event)) {
+        this.delegated.add(event);
+        return `_$on(${el}, ${JSON.stringify("$$" + event)}, ${v}, ${key});`;
+      }
+      return `_$listen(${el}, ${JSON.stringify(event)}, ${v}, ${key});`;
+    }
+    if (PROPERTIES.has(name)) return `_$property(${el}, ${key}, ${v});`;
+    if (isClass && !svg) return `_$class(${el}, ${v});`;
+    const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
+    return `_$attr(${el}, ${JSON.stringify(attr)}, ${v});`;
+  }
+
   private template(root: ElementNode): string {
     const n = ++this.id;
     const values: string[] = [];
@@ -519,7 +553,7 @@ class Compiler {
         }
         if (a.kind === "expr" || PROPERTIES.has(name)) {
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
-          ops.push(`_$prop(${ref(path)}, ${JSON.stringify(name)}, ${value(code)}, ${svgArg(svg)});`);
+          ops.push(this.binding(ref(path), name, value(code), svg, svgMode === 2));
           continue;
         }
         const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;

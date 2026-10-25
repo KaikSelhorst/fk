@@ -69,7 +69,24 @@ describe("compiler", () => {
   test("DOM properties are always set at runtime", () => {
     const out = compile(`const el = <input value="x" />;`);
     expect(templates(out)).toEqual(["<input>"]);
-    expect(out).toContain('_$prop(r, "value", v[0], false)');
+    expect(out).toContain('_$property(r, "value", v[0])');
+  });
+
+  test("prop kinds are resolved at compile time", () => {
+    const out = compile(`const el = <a class={c} title={t} onClick={f} onMouseEnter={g} on:custom={h} style={s}>x</a>;`);
+    expect(out).toContain('_$attr(r, "title", v[1])');
+    expect(out).toContain('_$on(r, "$$click", v[2], "onClick")');
+    expect(out).toContain('_$listen(r, "mouseenter", v[3], "onMouseEnter")');
+    expect(out).toContain('_$listen(r, "custom", v[4], "on:custom")');
+    expect(out).toContain("_$delegate(\"click\");");
+    // <a> can be SVG: only `class` depends on the namespace, so only it stays generic
+    expect(out).toContain('_$prop(r, "class", v[0], _s)');
+    expect(out).toContain('_$prop(r, "style", v[5], _s)');
+    const div = compile(`const el = <div class={c} style={s} />;`);
+    expect(div).toContain("_$class(r, v[0])");
+    expect(div).toContain('_$prop(r, "style", v[1], false)');
+    const svg = compile(`const el = <svg class={c} />;`);
+    expect(svg).toContain('_$attr(r, "class", v[0])');
   });
 
   test("svg: roots, svg-only fragments and ambiguous tags", () => {

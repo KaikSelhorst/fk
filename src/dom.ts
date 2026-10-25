@@ -21,6 +21,7 @@ import {
   type Owner,
   type Signal,
 } from "./reactive";
+import { DELEGATED } from "./events";
 
 // ---------------------------------------------------------------------------
 // Descriptors
@@ -318,37 +319,13 @@ function assign(el: Element, key: string, value: any, svg: boolean) {
     (el as any)[key] = value ?? "";
     return;
   }
-  if (key === "htmlFor") key = "for";
-  if (value == null || value === false) el.removeAttribute(key);
-  else el.setAttribute(key, value === true ? "" : String(value));
+  setAttribute(el, key === "htmlFor" ? "for" : key, value);
 }
 
 // ---------------------------------------------------------------------------
 // Event delegation: a single listener on document per event type
 // ---------------------------------------------------------------------------
 
-const DELEGATED = new Set([
-  "click",
-  "dblclick",
-  "contextmenu",
-  "input",
-  "change",
-  "beforeinput",
-  "submit",
-  "keydown",
-  "keyup",
-  "mousedown",
-  "mouseup",
-  "mousemove",
-  "pointerdown",
-  "pointerup",
-  "pointermove",
-  "touchstart",
-  "touchend",
-  "touchmove",
-  "focusin",
-  "focusout",
-]);
 const installed = new Set<string>();
 
 function delegate(name: string) {
@@ -454,6 +431,60 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean) {
   } finally {
     inSVG = prevSVG;
   }
+}
+
+/** class on an HTML element (resolved by the compiler). */
+export function $class(el: HTMLElement, value: any) {
+  if (typeof value === "function") bind(updateClassName, el, value, "", false);
+  else el.className = value ?? "";
+}
+
+/** Plain attribute (resolved by the compiler). */
+export function $attr(el: Element, name: string, value: any) {
+  if (typeof value === "function") bind(updateAttribute, el, value, name, false);
+  else setAttribute(el, name, value);
+}
+
+/** DOM property such as `value` or `checked` (resolved by the compiler). */
+export function $property(el: Element, name: string, value: any) {
+  if (typeof value === "function") bind(updateProperty, el, value, name, false);
+  else (el as any)[name] = value ?? "";
+}
+
+/** Delegated event; `key` is "$$" + event name. Non-functions fall back to props. */
+export function $on(el: Element, key: string, value: any, prop: string) {
+  if (typeof value === "function") (el as any)[key] = value;
+  else setProp(el, prop, value, false);
+}
+
+/** Non-delegated event, with a listener on the element. */
+export function $listen(el: Element, name: string, value: any, prop: string) {
+  if (typeof value === "function") {
+    (el as any)["$$on" + name] = value;
+    el.addEventListener(name, direct);
+  } else setProp(el, prop, value, false);
+}
+
+/** Installs the document listeners for delegated events (once per module). */
+export function $delegate(...names: string[]) {
+  if (typeof document !== "undefined") for (const name of names) delegate(name);
+}
+
+function updateClassName(this: Binding) {
+  (this.el as HTMLElement).className = this.src() ?? "";
+}
+
+function updateAttribute(this: Binding) {
+  setAttribute(this.el, this.key, this.src());
+}
+
+function updateProperty(this: Binding) {
+  this.el[this.key] = this.src() ?? "";
+}
+
+function setAttribute(el: Element, key: string, value: any) {
+  if (value == null || value === false) el.removeAttribute(key);
+  else el.setAttribute(key, value === true ? "" : String(value));
 }
 
 export function $ref(el: Element, fn: unknown) {
