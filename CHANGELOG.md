@@ -6,6 +6,33 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-14
+
+Memory release: each rendered list row now retains 35% less JavaScript memory.
+
+### Changed
+
+- Dependency, owner and cleanup arrays are allocated at their exact size (a
+  growing array reserves room for 17 items, and most hold one or two).
+- Signals use a lean node type instead of the full computation class.
+- `selector` stores a single reader per key without allocating a `Set`.
+- Signal methods (`set`, `update`, `peek`) are created on first use; detached
+  use such as `onClick={count.set}` keeps working.
+
+### Added
+
+- `bench/browser/memory.ts`: per-row memory breakdown from heap snapshots,
+  split into framework JS objects and native DOM/layout objects.
+
+### Performance
+
+- JS heap retained per row (1,000 rows): **1,347 → 875 bytes** (Solid 866,
+  Svelte 884, React 1,452, Vue 1,671). Total heap with 1,000 rows: 2.67 → 2.2 MB.
+- Controlled A/B against v0.2.0 (same session, 3 alternated runs): create
+  1,000 rows −10%, append −8%, create 10,000 rows −8%; updates unchanged.
+- Bundle: 5.5 kB gzip (was 5.2 kB).
+- Raw numbers in `bench/browser/results/v0.3.0/`.
+
 ## [0.2.0] - 2026-11-08
 
 ### Added
@@ -62,6 +89,7 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/KaikSelhorst/fk/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/KaikSelhorst/fk/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/KaikSelhorst/fk/releases/tag/v0.1.0
