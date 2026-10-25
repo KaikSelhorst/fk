@@ -6,6 +6,42 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-22
+
+Compiler release: static JSX is now cloned from templates instead of being
+built element by element.
+
+### Added
+
+- JSX compiler (`fk/compiler`) and Bun plugin (`fk/plugin`): static markup
+  becomes a template parsed once and cloned with `cloneNode`; only the dynamic
+  parts are wired. Same semantics as the JSX runtime: expressions are
+  evaluated where they are written.
+- Anything the compiler cannot handle safely (spread props, nesting the HTML
+  parser would restructure, parse errors) is left as plain JSX for the
+  runtime. `FK_COMPILE=0` turns the compiler off.
+- `fk dev` and `fk build` use the compiler automatically.
+- The test suite runs twice, compiled and uncompiled (`bun run test`).
+
+### Performance (script time, same-run geometric mean, × the fastest)
+
+| | 1x CPU | 4x CPU |
+|---|---|---|
+| vanilla | 1.00 | 1.00 |
+| **fk** | **1.60** | **1.37** |
+| Solid | 1.76 | 1.56 |
+| Svelte | 2.44 | 2.00 |
+| Vue | 3.85 | 3.34 |
+| React | 6.04 | 4.90 |
+
+- Creating rows, relative to plain JS (4x CPU): create 1,000 rows 1.69× → 1.25×
+  (Solid 1.04×), create 10,000 rows 1.79× → 1.35× (Solid 1.18×), append
+  1.87× → 1.36× (Solid 1.24×). fk now beats Solid on replacing rows.
+- Memory per row unchanged (875 bytes): JSX descriptors were short-lived, so
+  templates cut allocation and garbage, not retained memory.
+- Bundle: 6.1 kB gzip (was 5.5 kB), template runtime and wiring included.
+- Raw numbers in `bench/browser/results/v0.4.0/`.
+
 ## [0.3.0] - 2026-11-14
 
 Memory release: each rendered list row now retains 35% less JavaScript memory.
@@ -89,7 +125,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/KaikSelhorst/fk/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/KaikSelhorst/fk/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/KaikSelhorst/fk/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/KaikSelhorst/fk/releases/tag/v0.1.0
