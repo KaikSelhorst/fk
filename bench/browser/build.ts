@@ -1,6 +1,7 @@
 // Builds each implementation with Bun.build (minified, production mode).
 import type { BunPlugin } from "bun";
 import { rmSync } from "node:fs";
+import { fk } from "../../src/plugin";
 
 export const FRAMEWORKS = ["vanilla", "fk", "solid", "react", "svelte", "vue"] as const;
 
@@ -28,6 +29,9 @@ export const svelte: BunPlugin = {
     });
   },
 };
+
+/** fk's own compiler, applied to the fk implementation only. */
+export const fkCompiler = fk({ filter: /frameworks\/fk\/.*\.tsx$/ });
 
 export const vue: BunPlugin = {
   name: "vue",
@@ -59,7 +63,7 @@ export async function build() {
         __VUE_PROD_DEVTOOLS__: "false",
         __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
       },
-      plugins: [solid, svelte, vue],
+      plugins: [fkCompiler, solid, svelte, vue],
     });
     if (!r.success) {
       console.error(`failed to build ${fw}:`, ...r.logs);

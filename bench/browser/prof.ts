@@ -2,6 +2,7 @@
 // Usage: bun prof.ts [--browser edge|chromium] [--iterations 15]
 import { join } from "node:path";
 import { defaultBrowser, openBrowser, serveDir } from "./cdp";
+import { fkCompiler } from "./build";
 
 const args = Bun.argv.slice(2);
 const opt = (n: string, d: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1]! : d);
@@ -17,6 +18,7 @@ const r = await Bun.build({
   target: "browser",
   minify: { whitespace: true, syntax: true, identifiers: false },
   define: { "process.env.NODE_ENV": '"production"' },
+  plugins: [fkCompiler],
 });
 if (!r.success) throw new AggregateError(r.logs);
 await Bun.write(join(outdir, "index.html"), (await Bun.file("shared/page.html").text()).replace("__NAME__", FW).replace("__EXT__", "js"));

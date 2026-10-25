@@ -3,7 +3,7 @@
 // Usage: bun memory.ts [--framework fk] [--rows 1000] [--browser edge|chromium]
 import { join } from "node:path";
 import { defaultBrowser, openBrowser, serveDir } from "./cdp";
-import { solid, svelte, vue } from "./build";
+import { fkCompiler, solid, svelte, vue } from "./build";
 
 const args = Bun.argv.slice(2);
 const opt = (n: string, d: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1]! : d);
@@ -25,7 +25,7 @@ const r = await Bun.build({
     __VUE_PROD_DEVTOOLS__: "false",
     __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
   },
-  plugins: [solid, svelte, vue],
+  plugins: [fkCompiler, solid, svelte, vue],
 });
 if (!r.success) throw new AggregateError(r.logs);
 const page = await Bun.file(join(import.meta.dir, "shared/page.html")).text();
