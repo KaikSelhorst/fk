@@ -9,7 +9,42 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 
 ---
 
-## 1. Where fk stands today
+## Progress
+
+| version | done | script geomean (1x / 4x CPU) |
+|---|---|---|
+| v0.1.0 | baseline | 2.13 / 2.07 |
+| v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | **1.35 / 1.40** (Solid: 1.60 / 1.31) |
+
+### v0.2.0, measured
+
+fk time relative to plain JS **in the same run** (removes machine variance
+between runs), script time, 1x CPU:
+
+| operation | v0.1.0 | v0.2.0 | change | Solid (v0.2.0 run) |
+|---|---|---|---|---|
+| create 1,000 rows | 2.59× | 1.64× | −37% | 1.03× |
+| replace 1,000 rows | 2.34× | 1.34× | −43% | 1.28× |
+| update every 10th row | 1.86× | 1.33× | −28% | 1.50× |
+| select row | 3.50× | 0.50× | −86% | 1.50× |
+| swap 2 rows | 3.75× | 1.00× | −73% | 2.75× |
+| remove row | 1.00× | 1.33× | +33% | 2.67× |
+| create 10,000 rows | 2.45× | 2.02× | −18% | 1.26× |
+| append 1,000 to 1,000 | 2.21× | 1.73× | −22% | 1.17× |
+| clear 1,000 rows | 1.14× | 1.10× | −4% | 1.07× |
+
+- Sub-millisecond operations (select, swap, remove) are close to the timer
+  resolution (~0.1 ms), so their ratios are noisy; the trend is what matters.
+- The profile confirms each change: the 1,000 `removeChild` calls (35% of
+  "replace") and the 1,000 class re-runs on "select" are gone.
+- **What remains is creation**: `insertBefore` + `createElement` + `setProp`/`assign`
+  are still ~65% of "create 1,000 rows". Only template cloning (2.1) fixes that.
+
+Raw numbers: `bench/browser/results/v0.2.0/`.
+
+---
+
+## 1. Baseline (v0.1.0)
 
 Edge 156 (headless, Windows), 10 runs per test (median). **script** = framework
 time (JS + DOM, no layout/paint). Geometric mean; 1.00 = plain JavaScript.
@@ -70,7 +105,7 @@ Legend: impact 🔥🔥🔥 high · 🔥🔥 medium · 🔥 low | effort: S (hou
 
 ### Priority 1: high impact, low effort
 
-#### 1.1 `For`: fast path when no row is reused 🔥🔥🔥 · S
+#### 1.1 `For`: fast path when no row is reused 🔥🔥🔥 · S · ✅ v0.2.0
 - **Problem:** when the whole list is swapped for new items ("replace"),
   `reconcile` goes through the generic diff and calls `removeRow` on every old
   row: 1,000 `removeChild` calls.
@@ -81,7 +116,7 @@ Legend: impact 🔥🔥🔥 high · 🔥🔥 medium · 🔥 low | effort: S (hou
   range.setEndBefore(end); range.deleteContents()`), a single native operation.
 - **Estimated gain:** −30 to −35% on "replace", which would bring fk level with Solid on that operation.
 
-#### 1.2 `selector()` primitive 🔥🔥 · S
+#### 1.2 `selector()` primitive 🔥🔥 · S · ✅ v0.2.0
 - **Problem:** `class={() => selected() === row.id ? "danger" : ""}` creates
   1,000 effects depending on the same signal; each selection re-runs all 1,000,
   and only 2 of them change.
@@ -93,7 +128,7 @@ Legend: impact 🔥🔥🔥 high · 🔥🔥 medium · 🔥 low | effort: S (hou
 - **Estimated gain:** selection ~3× faster, on par with Solid. Also lowers
   memory (1,000 fewer subscriptions on the `selected` signal).
 
-#### 1.3 Remove allocations from hot paths 🔥 · S
+#### 1.3 Remove allocations from hot paths 🔥 · S · ✅ v0.2.0
 - `region` and `exclusiveRegion` create a new closure on every run
   (`untrack(() => { ... })`). Set `listener = null` directly instead, with the
   update function created only once.
@@ -157,13 +192,13 @@ still ~1.8 kB per row above plain JavaScript.
   working, but `count()` becomes `count.value`). (b) is the leanest, but it
   changes the API.
 
-#### 3.3 `For` rows with too many objects 🔥 · S
+#### 3.3 `For` rows with too many objects 🔥 · S · ✅ v0.2.0
 - **Problem:** each row creates the `createRoot` owner + the `Row` object + the `dispose` closure.
 - **Solution:** make the `Row` itself the owner (implementing the `Owner` interface).
 
 ### Priority 4: lists (`For`)
 
-#### 4.1 Map-free diff for small changes 🔥 · S
+#### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
 - **Problem:** "swap 2 rows" trims the prefix/suffix and then builds a `Map` +
   `Int32Array` + LIS for the middle (998 items) because of 2 swaps.
 - **Evidence:** 3.1 ms vs 0.9 ms for plain JavaScript (4x CPU).
@@ -171,7 +206,7 @@ still ~1.8 kB per row above plain JavaScript.
   ends (a swap) and a single moved item. Only fall back to LIS if those do not
   resolve the diff.
 
-#### 4.2 O(n) index updates 🔥 · S
+#### 4.2 O(n) index updates 🔥 · S · ✅ v0.2.0
 - When `children` uses `index`, every `reconcile` calls `index.set(i)` on all n
   rows. Only the changed `start..newEnd` range needs updating.
 
@@ -198,18 +233,14 @@ Already the smallest (4.8 kB gzip including the example). Still possible:
 
 ---
 
-## 3. Suggested plan
+## 3. Roadmap
 
-| order | optimization | effort | operation helped | expected gain |
-|---|---|---|---|---|
-| 1 | 1.1 `For` fast path | S | replace | −30% |
-| 2 | 1.2 `selector()` | S | select | −60% |
-| 3 | 1.3 + 3.3 + 4.1 + 4.2 | S | updates and swaps | −10 to −20% |
-| 4 | 3.1 + 3.2 lighter nodes | M | memory | −30 to −40% |
-| 5 | 2.1 template cloning | L | create, replace, append | −40 to −60% |
-
-With items 1–3 (a few hours), fk should pass Svelte and get close to Solid
-everywhere **except** creation. Item 5 is what closes that gap.
+| version | items | effort | goal |
+|---|---|---|---|
+| ✅ v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | S | updates and lists on par with Solid |
+| v0.3.0 | 3.1 lighter nodes, 3.2 signal closures, 5.1, 5.2, 2.2 | M | −30 to −40% memory, cheaper core |
+| v0.4.0 | 2.1 template cloning (Bun build plugin) | L | creation on par with Solid |
+| later | 5.3 `store()`, 6 bundle, SSR + hydration, dev warning for `{count()}` | M–L | features that also help performance |
 
 ---
 
