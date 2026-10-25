@@ -3,6 +3,8 @@
 
 import {
   access,
+  bind,
+  type Binding,
   createRoot,
   disposeOwner,
   effect,
@@ -150,27 +152,50 @@ function region(parent: Node, fn: () => any, before: Node | null, marker?: Node)
   effect(() => untrackWith(update, unwrap(fn())));
 }
 
+/** Region that is the element's only child: no markers, uses textContent. */
 function exclusiveRegion(el: Element, fn: () => any) {
-  const svg = inSVG;
-  const update = (v: any) => {
-    if (isText(v)) {
-      const s = String(v);
-      const f = el.firstChild;
-      if (f !== null && f === el.lastChild && f.nodeType === 3) {
-        if ((f as Text).data !== s) (f as Text).data = s;
-      } else el.textContent = s;
-      return;
-    }
-    el.textContent = "";
-    const prevSVG = inSVG;
-    inSVG = svg;
-    try {
-      insert(el, v, null);
-    } finally {
-      inSVG = prevSVG;
-    }
-  };
-  effect(() => untrackWith(update, unwrap(fn())));
+  bind(updateChild, el, fn, "", inSVG);
+}
+
+// Shared update functions for bindings: `this` is the Binding (see reactive.ts).
+function updateChild(this: Binding) {
+  const v = unwrap(this.src());
+  const el = this.el as Element;
+  if (isText(v)) {
+    const s = String(v);
+    const f = el.firstChild;
+    if (f !== null && f === el.lastChild && f.nodeType === 3) {
+      if ((f as Text).data !== s) (f as Text).data = s;
+    } else el.textContent = s;
+    return;
+  }
+  this.tmp = v;
+  untrackWith(replaceChildren, this);
+  this.tmp = undefined;
+}
+
+function replaceChildren(b: Binding) {
+  const el = b.el as Element;
+  el.textContent = "";
+  const prevSVG = inSVG;
+  inSVG = b.svg;
+  try {
+    insert(el, b.tmp, null);
+  } finally {
+    inSVG = prevSVG;
+  }
+}
+
+function updateProp(this: Binding) {
+  assign(this.el, this.key, this.src(), this.svg);
+}
+
+function updateStyle(this: Binding) {
+  setStyle(this.el, this.key, this.src());
+}
+
+function updateToggle(this: Binding) {
+  (this.el as DOMTokenList).toggle(this.key, !!this.src());
 }
 
 function clearRange(parent: Node, from: Node, end: Node) {
@@ -252,7 +277,7 @@ function setProp(el: Element, key: string, value: any, svg: boolean) {
     const style = (el as HTMLElement).style;
     for (const k in value) {
       const v = value[k];
-      if (typeof v === "function") effect(() => setStyle(style, k, v()));
+      if (typeof v === "function") bind(updateStyle, style, v, k, false);
       else setStyle(style, k, v);
     }
     return;
@@ -261,12 +286,12 @@ function setProp(el: Element, key: string, value: any, svg: boolean) {
     const list = el.classList;
     for (const k in value) {
       const v = value[k];
-      if (typeof v === "function") effect(() => list.toggle(k, !!v()));
+      if (typeof v === "function") bind(updateToggle, list, v, k, false);
       else if (v) list.add(k);
     }
     return;
   }
-  if (typeof value === "function") effect(() => assign(el, key, value(), svg));
+  if (typeof value === "function") bind(updateProp, el, value, key, svg);
   else assign(el, key, value, svg);
 }
 

@@ -53,6 +53,25 @@ class Computation<T = any> extends Source<T> implements Owner {
   }
 }
 
+/**
+ * A DOM binding: an effect whose update function is shared by every binding of
+ * its kind and reads its target from the node itself (`this`), so no closure is
+ * allocated per binding. `run()` calls `node.fn(...)` as a method.
+ */
+export class Binding<T = any> extends Computation<T> {
+  /** scratch slot for the update function */
+  tmp: any = undefined;
+  constructor(
+    fn: (this: Binding<T>, prev: T) => T,
+    public el: any,
+    public src: () => any,
+    public key: string,
+    public svg: boolean,
+  ) {
+    super(undefined as T, fn as (prev: T) => T, true, false);
+  }
+}
+
 let currentOwner: Owner | null = null;
 let listener: Computation | null = null;
 let cursor = 0;
@@ -414,6 +433,13 @@ export function selector<K>(source: () => K): (key: K) => boolean {
     }
     return key === current;
   };
+}
+
+/** Creates a closure-free DOM binding (see `Binding`) and runs it once. */
+export function bind(fn: (this: Binding, prev: any) => any, el: any, src: () => any, key: string, svg: boolean): void {
+  const node = new Binding(fn, el, src, key, svg);
+  adopt(node);
+  run(node);
 }
 
 /** Groups writes: effects run only once at the end. */
