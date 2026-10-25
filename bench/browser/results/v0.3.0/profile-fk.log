@@ -1,0 +1,67 @@
+
+## create 1,000 rows — 8.13 ms/iteration (self time)
+   26.8%    2.179 ms  insertBefore
+   12.1%    0.984 ms  createElement
+   11.2%    0.912 ms  createElement  main.js:1
+   10.8%    0.881 ms  assign  main.js:1
+    6.4%    0.520 ms  setProp  main.js:1
+    6.0%    0.488 ms  insert  main.js:1
+    4.4%    0.355 ms  (anonymous)  main.js:1
+    3.3%    0.265 ms  update  main.js:1
+    2.6%    0.213 ms  run  main.js:1
+    2.4%    0.196 ms  fill  main.js:1
+    1.6%    0.132 ms  effect  main.js:1
+    1.3%    0.109 ms  setAttribute
+    1.3%    0.105 ms  buildLabels  main.js:1
+    1.3%    0.104 ms  createRow  main.js:1
+
+## replace 1,000 rows — 13.43 ms/iteration (self time)
+   37.4%    5.025 ms  reconcile  main.js:1
+   14.2%    1.902 ms  insertBefore
+    8.8%    1.183 ms  assign  main.js:1
+    7.1%    0.955 ms  createElement
+    5.3%    0.708 ms  createElement  main.js:1
+    5.1%    0.683 ms  insert  main.js:1
+    3.3%    0.447 ms  (garbage collector)
+    2.5%    0.337 ms  setProp  main.js:1
+    2.0%    0.265 ms  update  main.js:1
+    1.9%    0.251 ms  setAttribute
+    1.7%    0.223 ms  cleanNode  main.js:1
+    1.6%    0.217 ms  run  main.js:1
+    1.5%    0.195 ms  (anonymous)  main.js:1
+    1.3%    0.169 ms  buildLabels  main.js:1
+
+## update every 10th row — 1.12 ms/iteration (self time)
+   39.3%    0.438 ms  (garbage collector)
+   24.8%    0.277 ms  update  main.js:1
+   10.7%    0.119 ms  (anonymous)  main.js:1
+    7.2%    0.081 ms  
+    4.3%    0.048 ms  runTop  main.js:1
+    3.7%    0.042 ms  click
+    2.7%    0.031 ms  write  main.js:1
+    2.2%    0.024 ms  flush  main.js:1
+    2.2%    0.024 ms  batch  main.js:1
+    0.9%    0.010 ms  bubble  main.js:1
+    0.7%    0.008 ms  get  main.js:1
+    0.5%    0.005 ms  stale  main.js:1
+    0.4%    0.004 ms  updateIfNecessary  main.js:1
+    0.3%    0.003 ms  untrackWith  main.js:1
+
+## select row — 1.21 ms/iteration (self time)
+   81.0%    0.984 ms  (garbage collector)
+    6.1%    0.074 ms  
+    5.4%    0.065 ms  querySelector
+    2.7%    0.033 ms  dispatch  main.js:1
+    2.3%    0.028 ms  assign  main.js:1
+    2.2%    0.026 ms  get  main.js:1
+    0.4%    0.005 ms  bubble  main.js:1
+
+## clear 1,000 rows — 6.45 ms/iteration (self time)
+   78.1%    5.032 ms  reconcile  main.js:1
+   14.0%    0.902 ms  (garbage collector)
+    3.1%    0.201 ms  cleanNode  main.js:1
+    1.6%    0.100 ms  
+    1.1%    0.073 ms  disposeOwner  main.js:1
+    1.0%    0.067 ms  click
+    1.0%    0.067 ms  unlinkFrom  main.js:1
+    0.1%    0.003 ms  bubble  main.js:1
