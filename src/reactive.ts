@@ -73,15 +73,14 @@ function track(src: Computation) {
   }
 }
 
-function link(node: Computation, src: Computation) {
-  const i = node.sources!.length;
-  node.sources!.push(src);
+/** Subscribes `node` to `src`, recording the slots for O(1) removal. */
+function subscribe(node: Computation, src: Computation, i: number) {
   if (src.observers === null) {
-    node.sourceSlots!.push(0);
+    node.sourceSlots![i] = 0;
     src.observers = [node];
     src.observerSlots = [i];
   } else {
-    node.sourceSlots!.push(src.observers.length);
+    node.sourceSlots![i] = src.observers.length;
     src.observers.push(node);
     src.observerSlots!.push(i);
   }
@@ -176,10 +175,21 @@ function run(node: Computation) {
     // reconcile dependencies: keep the stable prefix, replace only the tail
     if (newSources !== null) {
       if (node.sources === null) {
-        node.sources = [];
-        node.sourceSlots = [];
-      } else unlinkFrom(node, cursor);
-      for (let i = 0; i < newSources.length; i++) link(node, newSources[i]!);
+        // first run: allocate the arrays at their exact size (a growing array
+        // reserves room for 17 items, and most computations have one source)
+        const n = newSources.length;
+        node.sources = n === 1 ? newSources : newSources.slice();
+        node.sourceSlots = n === 1 ? [0] : new Array(n);
+        for (let i = 0; i < n; i++) subscribe(node, newSources[i]!, i);
+      } else {
+        unlinkFrom(node, cursor);
+        for (let i = 0; i < newSources.length; i++) {
+          const j = node.sources.length;
+          node.sources.push(newSources[i]!);
+          node.sourceSlots!.push(0);
+          subscribe(node, newSources[i]!, j);
+        }
+      }
     } else if (node.sources !== null && cursor < node.sources.length) {
       unlinkFrom(node, cursor);
     }
@@ -268,7 +278,9 @@ export function disposeOwner(o: Owner): void {
 
 function adopt(o: Owner) {
   o.owner = currentOwner;
-  if (currentOwner !== null) (currentOwner.owned ??= []).push(o);
+  if (currentOwner === null) return;
+  if (currentOwner.owned === null) currentOwner.owned = [o];
+  else currentOwner.owned.push(o);
 }
 
 // ---------------------------------------------------------------------------
@@ -344,10 +356,12 @@ export function selector<K>(source: () => K): (key: K) => boolean {
       if (!s.has(l)) {
         s.add(l);
         const set = s;
-        (l.cleanups ??= []).push(() => {
+        const cleanup = () => {
           set.delete(l);
           if (set.size === 0 && subs.get(key) === set) subs.delete(key);
-        });
+        };
+        if (l.cleanups === null) l.cleanups = [cleanup];
+        else l.cleanups.push(cleanup);
       }
     }
     return key === current;
@@ -413,7 +427,9 @@ export function createRoot<T>(fn: (dispose: () => void) => T, parent: Owner | nu
 }
 
 export function onCleanup(fn: () => void): void {
-  if (currentOwner !== null) (currentOwner.cleanups ??= []).push(fn);
+  if (currentOwner === null) return;
+  if (currentOwner.cleanups === null) currentOwner.cleanups = [fn];
+  else currentOwner.cleanups.push(fn);
 }
 
 export function getOwner(): Owner | null {

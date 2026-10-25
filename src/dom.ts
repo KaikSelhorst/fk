@@ -447,6 +447,10 @@ export function For<T>(props: {
       if (withIndex) row.index = signal(i);
       fill(row, target);
     });
+    // a row's children are known once it is built: trim the arrays that grew
+    // with spare capacity (lists can have thousands of rows)
+    if (row.owned !== null && row.owned.length > 1) row.owned = row.owned.slice();
+    if (row.cleanups !== null && row.cleanups.length > 1) row.cleanups = row.cleanups.slice();
     return row;
   };
 
