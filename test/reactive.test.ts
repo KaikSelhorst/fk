@@ -162,6 +162,19 @@ describe("reactive", () => {
     expect(runs.reduce((a, b) => a + b, 0)).toBe(102);
   });
 
+  test("selector handles several readers of the same key", () => {
+    const selected = signal(0);
+    const seen: string[] = [];
+    const isSelected = createRoot(() => selector(selected));
+    const disposeA = createRoot((d) => (effect(() => seen.push(`a:${isSelected(1)}`)), d));
+    createRoot(() => effect(() => seen.push(`b:${isSelected(1)}`)));
+    createRoot(() => effect(() => seen.push(`c:${isSelected(1)}`)));
+    selected.set(1);
+    disposeA();
+    selected.set(2);
+    expect(seen).toEqual(["a:false", "b:false", "c:false", "a:true", "b:true", "c:true", "b:false", "c:false"]);
+  });
+
   test("selector unsubscribes disposed readers", () => {
     const selected = signal(0);
     let runs = 0;

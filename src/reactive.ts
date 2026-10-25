@@ -342,12 +342,24 @@ export function effect<T>(fn: (prev: T | undefined) => T, initial?: T): () => vo
  * reader of `source`. O(1) per change instead of O(n).
  */
 export function selector<K>(source: () => K): (key: K) => boolean {
-  const subs = new Map<K, Set<Computation>>();
+  // one reader per key is the common case (a list row), so a key maps to the
+  // reader itself and only upgrades to a Set when a second reader shows up
+  const subs = new Map<K, Computation | Set<Computation>>();
   let current: K;
   let ready = false;
   const notify = (key: K) => {
     const s = subs.get(key);
-    if (s !== undefined) for (const c of s) stale(c, DIRTY);
+    if (s === undefined) return;
+    if (s instanceof Set) for (const c of s) stale(c, DIRTY);
+    else stale(s, DIRTY);
+  };
+  const unsubscribe = (key: K, l: Computation) => {
+    const s = subs.get(key);
+    if (s === l) subs.delete(key);
+    else if (s instanceof Set) {
+      s.delete(l);
+      if (s.size === 0) subs.delete(key);
+    }
   };
   const node = new Computation<K>(undefined as K, (prev) => {
     const value = source();
@@ -364,15 +376,16 @@ export function selector<K>(source: () => K): (key: K) => boolean {
   return (key: K) => {
     const l = listener;
     if (l !== null) {
-      let s = subs.get(key);
-      if (s === undefined) subs.set(key, (s = new Set()));
-      if (!s.has(l)) {
-        s.add(l);
-        const set = s;
-        const cleanup = () => {
-          set.delete(l);
-          if (set.size === 0 && subs.get(key) === set) subs.delete(key);
-        };
+      const s = subs.get(key);
+      let added = true;
+      if (s === undefined) subs.set(key, l);
+      else if (s instanceof Set) {
+        if (s.has(l)) added = false;
+        else s.add(l);
+      } else if (s !== l) subs.set(key, new Set([s, l]));
+      else added = false;
+      if (added) {
+        const cleanup = () => unsubscribe(key, l);
         if (l.cleanups === null) l.cleanups = [cleanup];
         else l.cleanups.push(cleanup);
       }
