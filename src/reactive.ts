@@ -15,37 +15,48 @@ export interface Owner {
 
 export type Equals<T> = ((a: T, b: T) => boolean) | false;
 
-class Computation<T = any> implements Owner {
+/** Anything that can be read and observed. Signals use this lean node directly. */
+class Source<T = any> {
+  observers: Computation[] | null = null;
+  observerSlots: number[] | null = null;
+  /** signals are always CLEAN; only computations change state */
+  state: number = CLEAN;
+  /** id of the last run that read this node (cheap read deduplication) */
+  seenBy = 0;
+
+  constructor(
+    public value: T,
+    public equals: Equals<T>,
+  ) {}
+}
+
+/** A memo or an effect: a source that also depends on other sources and owns children. */
+class Computation<T = any> extends Source<T> implements Owner {
   owner: Owner | null = null;
   owned: Owner[] | null = null;
   cleanups: (() => void)[] | null = null;
   context: Record<symbol, unknown> | null = null;
   disposed = false;
 
-  sources: Computation[] | null = null;
+  sources: Source[] | null = null;
   sourceSlots: number[] | null = null;
-  observers: Computation[] | null = null;
-  observerSlots: number[] | null = null;
-
-  state: number;
-  /** id of the last run that read this node (cheap read deduplication) */
-  seenBy = 0;
   runId = 0;
 
   constructor(
-    public value: T,
-    public fn: ((prev: T) => T) | null,
+    value: T,
+    public fn: (prev: T) => T,
     public effect: boolean,
-    public equals: Equals<T>,
+    equals: Equals<T>,
   ) {
-    this.state = fn === null ? CLEAN : DIRTY;
+    super(value, equals);
+    this.state = DIRTY;
   }
 }
 
 let currentOwner: Owner | null = null;
 let listener: Computation | null = null;
 let cursor = 0;
-let newSources: Computation[] | null = null;
+let newSources: Source[] | null = null;
 let runCounter = 0;
 let batchDepth = 0;
 let flushing = false;
@@ -57,7 +68,7 @@ const defaultEquals = <T>(a: T, b: T) => a === b;
 // Dependency tracking
 // ---------------------------------------------------------------------------
 
-function track(src: Computation) {
+function track(src: Source) {
   const l = listener!;
   if (src.seenBy === l.runId) return;
   src.seenBy = l.runId;
@@ -74,7 +85,7 @@ function track(src: Computation) {
 }
 
 /** Subscribes `node` to `src`, recording the slots for O(1) removal. */
-function subscribe(node: Computation, src: Computation, i: number) {
+function subscribe(node: Computation, src: Source, i: number) {
   if (src.observers === null) {
     node.sourceSlots![i] = 0;
     src.observers = [node];
@@ -112,13 +123,13 @@ function unlinkFrom(node: Computation, from: number) {
 // Read / write / propagation
 // ---------------------------------------------------------------------------
 
-function read<T>(node: Computation<T>): T {
-  if (node.fn !== null && node.state !== CLEAN) updateIfNecessary(node);
+function read<T>(node: Source<T>): T {
+  if (node.state !== CLEAN) updateIfNecessary(node as Computation<T>);
   if (listener !== null && listener !== node) track(node);
   return node.value;
 }
 
-function write<T>(node: Computation<T>, value: T) {
+function write<T>(node: Source<T>, value: T) {
   if (node.equals !== false && node.equals(node.value, value)) return;
   node.value = value;
   const obs = node.observers;
@@ -146,9 +157,9 @@ function updateIfNecessary(node: Computation) {
     if (s !== null) {
       for (let i = 0; i < s.length; i++) {
         const src = s[i]!;
-        if (src.fn !== null) {
-          updateIfNecessary(src);
-          if (node.state === DIRTY) break;
+        if (src.state !== CLEAN) {
+          updateIfNecessary(src as Computation);
+          if ((node.state as number) === DIRTY) break; // the source run may have dirtied us
         }
       }
     }
@@ -170,24 +181,26 @@ function run(node: Computation) {
   node.state = CLEAN;
   let value: any;
   try {
-    value = node.fn!(node.value);
+    value = node.fn(node.value);
   } finally {
     // reconcile dependencies: keep the stable prefix, replace only the tail
-    if (newSources !== null) {
+    // (the cast is needed: TS cannot see that track() assigns newSources)
+    const added = newSources as Source[] | null;
+    if (added !== null) {
       if (node.sources === null) {
         // first run: allocate the arrays at their exact size (a growing array
         // reserves room for 17 items, and most computations have one source)
-        const n = newSources.length;
-        node.sources = n === 1 ? newSources : newSources.slice();
+        const n = added.length;
+        node.sources = n === 1 ? added : added.slice();
         node.sourceSlots = n === 1 ? [0] : new Array(n);
-        for (let i = 0; i < n; i++) subscribe(node, newSources[i]!, i);
+        for (let i = 0; i < n; i++) subscribe(node, added[i]!, i);
       } else {
         unlinkFrom(node, cursor);
-        for (let i = 0; i < newSources.length; i++) {
+        for (let i = 0; i < added.length; i++) {
           const j = node.sources.length;
-          node.sources.push(newSources[i]!);
+          node.sources.push(added[i]!);
           node.sourceSlots!.push(0);
-          subscribe(node, newSources[i]!, j);
+          subscribe(node, added[i]!, j);
         }
       }
     } else if (node.sources !== null && cursor < node.sources.length) {
@@ -300,7 +313,7 @@ export interface Options<T> {
 
 /** Reactive value. `count()` reads (and tracks), `count.set(v)` writes. */
 export function signal<T>(value: T, options?: Options<T>): Signal<T> {
-  const node = new Computation<T>(value, null, false, options?.equals ?? defaultEquals);
+  const node = new Source<T>(value, options?.equals ?? defaultEquals);
   const s = (() => read(node)) as Signal<T>;
   s.set = (v) => write(node, v);
   s.update = (fn) => write(node, fn(node.value));
