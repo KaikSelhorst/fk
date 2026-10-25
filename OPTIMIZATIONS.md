@@ -11,10 +11,58 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 
 ## Progress
 
-| version | done | script geomean (1x / 4x CPU) |
-|---|---|---|
-| v0.1.0 | baseline | 2.13 / 2.07 |
-| v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | **1.35 / 1.40** (Solid: 1.60 / 1.31) |
+| version | done | script geomean (1x / 4x CPU) | JS heap per row |
+|---|---|---|---|
+| v0.1.0 | baseline | 2.13 / 2.07 | — |
+| v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | 1.35 / 1.40 (Solid: 1.60 / 1.31) | 1,347 B |
+| v0.3.0 | 3.1, 3.2, 3.4 (new) | 1.67 / **1.63** (Solid: 2.96* / 1.69) | **875 B** (Solid: 866 B) |
+
+\* Geometric means are only comparable **within** a run: the v0.3.0 session
+ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
+1,000 rows" in it, vs 5.4 ms in its own release run). Use the A/B below for
+the fk change, and the 4x run for the comparison with other frameworks.
+
+### v0.3.0, measured
+
+**Memory** (`bench/browser/memory.ts`, heap snapshot diff, 1,000 rows), JS
+bytes retained per row:
+
+| step | bytes/row |
+|---|---|
+| v0.2.0 | 1,347 |
+| 3.4 exact-size arrays | 1,095 |
+| 3.1 lean signal nodes | 1,055 |
+| single-reader `selector` keys | 959 |
+| 3.2 signal methods on first use | **875** |
+| *Solid / Svelte / React / Vue* | *866 / 884 / 1,452 / 1,671* |
+
+**Speed**, controlled A/B against v0.2.0 (same session, 3 alternated runs,
+median, script time):
+
+| operation | v0.2.0 | v0.3.0 | change |
+|---|---|---|---|
+| create 1,000 rows | 8.8 ms | 7.9 ms | −10% |
+| replace 1,000 rows | 15.3 ms | 14.6 ms | −5% |
+| create 10,000 rows | 81.7 ms | 75.3 ms | −8% |
+| append 1,000 to 1,000 | 8.0 ms | 7.4 ms | −8% |
+| update / select / swap / remove / clear | — | — | unchanged |
+
+**Measured and dropped:**
+
+- **5.1 iterative `stale()`**: an explicit-stack version handled graphs over
+  50,000 levels deep, but every variant (global counter, depth argument,
+  hybrid) made the common path 5–12% slower on the core benchmark. Real apps
+  do not build graphs that deep, and Solid has the same limit.
+- **5.2 `runTop()` shortcut**: the owner walk is ~4 levels per row and does
+  not show up in the profile.
+- **2.2 cheaper JSX descriptors**: they are short-lived garbage, not retained
+  memory, and template cloning (2.1) removes them entirely.
+
+**Open methodology issue:** in 3 of the last 4 runs at 1x CPU, Solid showed
+2–5 ms on update/select/swap (normally 0.3–0.6 ms), while every other
+framework looked normal. It does not happen at 4x CPU. Until it is understood,
+compare against Solid using the 4x run.
+
 
 ### v0.2.0, measured
 
@@ -161,7 +209,7 @@ Legend: impact 🔥🔥🔥 high · 🔥🔥 medium · 🔥 low | effort: S (hou
   This is what puts fk at Solid's level for creation.
 - **Estimated gain:** −40 to −60% on create, replace and append.
 
-#### 2.2 `FkElement` descriptors create garbage 🔥 · M
+#### 2.2 `FkElement` descriptors create garbage 🔥 · M · ❌ dropped (see Progress)
 - **Problem:** every JSX element allocates an `FkElement` + its `props` object,
   which become garbage right after the DOM is created. This lazy ordering is
   needed for Context, so the DOM cannot be created eagerly.
@@ -175,7 +223,7 @@ Legend: impact 🔥🔥🔥 high · 🔥🔥 medium · 🔥 low | effort: S (hou
 fk already uses less memory than every other framework (2.6 MB), but that is
 still ~1.8 kB per row above plain JavaScript.
 
-#### 3.1 Lighter reactive nodes 🔥🔥 · M
+#### 3.1 Lighter reactive nodes 🔥🔥 · M · ✅ v0.3.0
 - **Problem:** the `Computation` class has 17 fields and is used for signals,
   memos and effects. A signal does not need `owner`, `owned`, `cleanups`,
   `context`, `sources`, `sourceSlots`, `state`, `fn`, `runId`...
@@ -184,17 +232,29 @@ still ~1.8 kB per row above plain JavaScript.
   have children, can skip `owned`/`cleanups`/`context`.
 - **Estimated gain:** −30 to −40% memory per row.
 
-#### 3.2 Signals with 4 closures 🔥🔥 · S/M
+#### 3.2 Signals with 4 closures 🔥🔥 · S/M · ✅ v0.3.0
 - **Problem:** `signal()` creates 4 functions (getter, `set`, `update`, `peek`) + the node.
 - **Solutions:** (a) return a `[get, set]` tuple like Solid (2 closures); or
   (b) an object with `.value` and methods on the prototype, with
   `insert`/`setProp` treating `instanceof Signal` as reactive (keeps `{count}`
   working, but `count()` becomes `count.value`). (b) is the leanest, but it
   changes the API.
+- **Done in v0.3.0, without changing the API:** the getter gets a shared
+  prototype whose `set`/`update`/`peek` are lazy accessors; the first access
+  creates the closure (bound to the node, so detached use still works) and
+  caches it on the signal. Signals that only use one method pay for one closure.
 
 #### 3.3 `For` rows with too many objects 🔥 · S · ✅ v0.2.0
 - **Problem:** each row creates the `createRoot` owner + the `Row` object + the `dispose` closure.
 - **Solution:** make the `Row` itself the owner (implementing the `Owner` interface).
+
+#### 3.4 Arrays that grow with spare capacity 🔥🔥 · S · ✅ v0.3.0
+- **Problem:** found with `memory.ts`, not in the original analysis. Arrays
+  created empty and grown with `push` reserve room for 17 items; most
+  dependency, owner and cleanup arrays hold one or two.
+- **Solution:** allocate them at their exact size on first use, and trim a
+  `For` row's arrays once the row is built.
+- **Measured gain:** 1,347 → 1,095 bytes per row (−19%), the biggest single step.
 
 ### Priority 4: lists (`For`)
 
@@ -216,9 +276,9 @@ The core is already fast: ~35 ns per node and 1M writes in 380 ms on a chain of
 10 memos (`bun run bench`). In the browser profile it is only ~9% of creation.
 
 - **5.1** `stale()` is recursive. An explicit stack avoids *stack overflows* on
-  deep graphs (>10k levels) and is slightly faster. 🔥 · S
+  deep graphs (>10k levels) and is slightly faster. ❌ measured, dropped in v0.3.0 (see Progress). 🔥 · S
 - **5.2** `runTop()` walks the owner chain for every effect in a flush. A flag
-  set when an ancestor is dirty lets the common case skip that walk. 🔥 · S
+  set when an ancestor is dirty lets the common case skip that walk. ❌ measured, dropped in v0.3.0 (see Progress). 🔥 · S
 - **5.3** Signals holding objects/arrays require a fresh copy on every change
   (`[...list, item]`). A `store()` primitive with per-property reactivity would
   avoid this for large lists. More a feature than an optimization. 🔥🔥 · L
@@ -238,7 +298,7 @@ Already the smallest (4.8 kB gzip including the example). Still possible:
 | version | items | effort | goal |
 |---|---|---|---|
 | ✅ v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | S | updates and lists on par with Solid |
-| v0.3.0 | 3.1 lighter nodes, 3.2 signal closures, 5.1, 5.2, 2.2 | M | −30 to −40% memory, cheaper core |
+| ✅ v0.3.0 | 3.1, 3.2, 3.4 (5.1, 5.2, 2.2 measured and dropped) | M | −35% memory per row |
 | v0.4.0 | 2.1 template cloning (Bun build plugin) | L | creation on par with Solid |
 | later | 5.3 `store()`, 6 bundle, SSR + hydration, dev warning for `{count()}` | M–L | features that also help performance |
 
