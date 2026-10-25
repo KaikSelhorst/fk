@@ -54,6 +54,26 @@ class MNode {
     this.childNodes = [];
     if (v != null && v !== "") this.appendChild(new MText(String(v)));
   }
+  cloneNode(deep = false): MNode {
+    const copy = this.shallowClone();
+    if (deep) for (const c of this.childNodes) copy.appendChild(c.cloneNode(true));
+    return copy;
+  }
+  protected shallowClone(): MNode {
+    return new MNode(this.nodeType, this.nodeName);
+  }
+}
+
+class MComment extends MNode {
+  constructor(public data: string) {
+    super(8, "#comment");
+  }
+  override get textContent() {
+    return "";
+  }
+  protected override shallowClone() {
+    return new MComment(this.data);
+  }
 }
 
 class MText extends MNode {
@@ -65,6 +85,9 @@ class MText extends MNode {
   }
   override set textContent(v: string) {
     this.data = v;
+  }
+  protected override shallowClone() {
+    return new MText(this.data);
   }
 }
 
@@ -138,8 +161,23 @@ class MElement extends MNode {
   addEventListener(type: string, fn: Function) {
     (this.listeners[type] ??= []).push(fn);
   }
+  /** `<template>` contents (a fragment), like the real DOM */
+  content: MNode | null = this.nodeName === "TEMPLATE" ? new MNode(11, "#document-fragment") : null;
   get innerHTML(): string {
     return this.childNodes.map(serialize).join("");
+  }
+  set innerHTML(html: string) {
+    const target = this.content ?? this;
+    for (const c of target.childNodes) c.parentNode = null;
+    target.childNodes = [];
+    parseHTML(html, target, this.namespaceURI === SVG_NS && this.nodeName !== "FOREIGNOBJECT");
+  }
+  protected override shallowClone() {
+    const el = new MElement(this.nodeName.toLowerCase(), this.namespaceURI);
+    if (this.namespaceURI === SVG_NS) el.nodeName = this.nodeName;
+    for (const [k, v] of this.attributes) el.attributes.set(k, v);
+    el.style.cssText = this.style.cssText;
+    return el;
   }
   get outerHTML(): string {
     return serialize(this);
@@ -148,6 +186,7 @@ class MElement extends MNode {
 
 function serialize(n: MNode): string {
   if (n instanceof MText) return n.data;
+  if (n instanceof MComment) return `<!--${n.data}-->`;
   if (n instanceof MElement) {
     const tag = n.nodeName.toLowerCase();
     let attrs = [...n.attributes].map(([k, v]) => (v === "" ? ` ${k}` : ` ${k}="${v}"`)).join("");
@@ -156,6 +195,38 @@ function serialize(n: MNode): string {
     return `<${tag}${attrs}>${n.innerHTML}</${tag}>`;
   }
   return n.childNodes.map(serialize).join("");
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
+const decode = (s: string) => s.replace(/&(#\d+|[a-z]+);/gi, (m, e) => (e[0] === "#" ? String.fromCharCode(+e.slice(1)) : (ENTITIES[e] ?? m)));
+
+/** Small HTML parser: enough for the templates the fk compiler emits. */
+function parseHTML(html: string, root: MNode, svg: boolean) {
+  const stack: { node: MNode; svg: boolean }[] = [{ node: root, svg }];
+  const re = /<!--([\s\S]*?)-->|<!>|<\/([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:\s+[^\s/>=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
+  for (const m of html.matchAll(re)) {
+    const top = stack[stack.length - 1]!;
+    if (m[1] !== undefined || m[0] === "<!>") top.node.appendChild(new MComment(m[1] ?? ""));
+    else if (m[2] !== undefined) {
+      const tag = m[2].toLowerCase();
+      for (let i = stack.length - 1; i > 0; i--)
+        if (stack[i]!.node.nodeName.toLowerCase() === tag) {
+          stack.length = i;
+          break;
+        }
+    } else if (m[3] !== undefined) {
+      const tag = m[3];
+      const inSvg = top.svg || tag.toLowerCase() === "svg";
+      const el = new MElement(inSvg ? tag : tag.toLowerCase(), inSvg ? SVG_NS : null);
+      for (const a of (m[4] ?? "").matchAll(/([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g))
+        el.setAttribute(a[1]!, decode(a[2] ?? a[3] ?? a[4] ?? ""));
+      top.node.appendChild(el);
+      const selfClosing = m[5] === "/" || (!inSvg && VOID.has(tag.toLowerCase()));
+      if (!selfClosing) stack.push({ node: el, svg: inSvg && tag !== "foreignObject" });
+    } else if (m[6] !== undefined) top.node.appendChild(new MText(decode(m[6])));
+  }
 }
 
 class MDocument extends MNode {
@@ -172,6 +243,9 @@ class MDocument extends MNode {
   }
   createTextNode(v: string) {
     return new MText(v);
+  }
+  createComment(v: string) {
+    return new MComment(v);
   }
   createDocumentFragment() {
     return new MNode(11, "#document-fragment");
