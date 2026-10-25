@@ -312,13 +312,35 @@ export interface Options<T> {
 }
 
 /** Reactive value. `count()` reads (and tracks), `count.set(v)` writes. */
+const NODE = Symbol("fk.signal");
+
+/** Defines `name` on the signal itself the first time it is read. */
+function lazyMethod(name: string, make: (node: Source) => Function): PropertyDescriptor {
+  return {
+    configurable: true,
+    get(this: any) {
+      const fn = make(this[NODE]);
+      Object.defineProperty(this, name, { value: fn, configurable: true, writable: true });
+      return fn;
+    },
+  };
+}
+
+// Signal methods are created on first use: most signals only ever use one of
+// them, and each method is a closure bound to the node (so `onClick={s.set}`
+// works without `this`).
+const SignalProto = Object.create(Function.prototype, {
+  set: lazyMethod("set", (node) => (v: unknown) => write(node, v)),
+  update: lazyMethod("update", (node) => (fn: (v: unknown) => unknown) => write(node, fn(node.value))),
+  peek: lazyMethod("peek", (node) => () => node.value),
+});
+
 export function signal<T>(value: T, options?: Options<T>): Signal<T> {
   const node = new Source<T>(value, options?.equals ?? defaultEquals);
-  const s = (() => read(node)) as Signal<T>;
-  s.set = (v) => write(node, v);
-  s.update = (fn) => write(node, fn(node.value));
-  s.peek = () => node.value;
-  return s;
+  const s = (() => read(node)) as any;
+  s[NODE] = node;
+  Object.setPrototypeOf(s, SignalProto);
+  return s as Signal<T>;
 }
 
 /** Derived value, lazy and cached. */

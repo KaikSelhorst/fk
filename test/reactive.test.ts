@@ -11,6 +11,18 @@ describe("reactive", () => {
     expect(s.peek()).toBe(3);
   });
 
+  test("signal methods work detached and belong to each signal", () => {
+    const a = signal(1);
+    const b = signal(10);
+    const { set, update, peek } = a;
+    set(2);
+    update((n) => n * 3);
+    expect(peek()).toBe(6);
+    expect(b()).toBe(10);
+    expect(a.set).toBe(set); // created once, then reused
+    expect(a.set).not.toBe(b.set);
+  });
+
   test("effect re-runs only on change", () => {
     const s = signal(0);
     const seen: number[] = [];
