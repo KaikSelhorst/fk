@@ -4,7 +4,7 @@ import { rmSync } from "node:fs";
 
 export const FRAMEWORKS = ["vanilla", "fk", "solid", "react", "svelte", "vue"] as const;
 
-const solid: BunPlugin = {
+export const solid: BunPlugin = {
   name: "solid",
   setup(b) {
     b.onLoad({ filter: /frameworks\/solid\/.*\.tsx$/ }, async ({ path }) => {
@@ -18,7 +18,7 @@ const solid: BunPlugin = {
   },
 };
 
-const svelte: BunPlugin = {
+export const svelte: BunPlugin = {
   name: "svelte",
   setup(b) {
     b.onLoad({ filter: /\.svelte$/ }, async ({ path }) => {
@@ -29,7 +29,7 @@ const svelte: BunPlugin = {
   },
 };
 
-const vue: BunPlugin = {
+export const vue: BunPlugin = {
   name: "vue",
   setup(b) {
     b.onLoad({ filter: /\.vue$/ }, async ({ path }) => {

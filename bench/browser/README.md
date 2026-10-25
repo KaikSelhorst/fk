@@ -13,6 +13,7 @@ bun run.ts --throttle 4                         # 4x slower CPU
 bun run.ts --browser chromium                   # local Chromium (optional CHROME=/path)
 bun run.ts --report results/baseline/script-1x.json   # reprint a saved report
 bun prof.ts                                     # CPU profile of fk per operation
+bun memory.ts --framework solid                 # JS heap retained per row (heap snapshots)
 ```
 
 On WSL the default is **Windows Edge**, with a throwaway temporary profile.
@@ -28,7 +29,9 @@ messages over stdin/stdout through WSL interop, without exposing any port.
   Vue and Svelte apply their updates there), but not style, layout or paint.
 - **total**: from the click to the painted frame.
 - Median of N runs; the DOM is validated after each run (a wrong result aborts).
-- Memory: JS heap after GC with 1,000 rows.
+- Memory: JS heap after GC with 1,000 rows. `memory.ts` goes further: it diffs
+  heap snapshots with 0 and 1,000 rows and reports what each row retains, split
+  into framework JS objects and native DOM/layout objects.
 - Each framework is compiled with its own compiler (Babel for Solid,
   svelte/compiler, vue/compiler-sfc) through `Bun.build` plugins, in
   production mode.

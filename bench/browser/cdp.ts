@@ -93,6 +93,7 @@ export class CDP {
   private id = 0;
   private pending = new Map<number, { res: (v: any) => void; rej: (e: any) => void }>();
   private waiters = new Map<string, (() => void)[]>();
+  private listeners = new Map<string, (params: any) => void>();
   session: string | undefined;
   constructor(private t: Transport) {
     t.onMessage((raw) => {
@@ -103,6 +104,7 @@ export class CDP {
         this.pending.delete(msg.id);
         msg.error ? p.rej(new Error(msg.error.message)) : p.res(msg.result);
       } else {
+        this.listeners.get(msg.method)?.(msg.params);
         const list = this.waiters.get(msg.method);
         if (list) {
           this.waiters.delete(msg.method);
@@ -117,6 +119,11 @@ export class CDP {
     const sessionId = browser ? undefined : this.session;
     this.t.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     return new Promise((res, rej) => this.pending.set(id, { res, rej }));
+  }
+  /** Subscribes to every occurrence of an event (one listener per event). */
+  on(event: string, fn: ((params: any) => void) | null) {
+    if (fn) this.listeners.set(event, fn);
+    else this.listeners.delete(event);
   }
   once(event: string) {
     return new Promise<void>((r) => this.waiters.set(event, [...(this.waiters.get(event) ?? []), r]));

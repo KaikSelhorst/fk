@@ -1,0 +1,109 @@
+vanilla, 1000 rows, bytes retained per row:
+  JS heap       80   (framework objects, closures, arrays, strings)
+  native     11417   (DOM + layout, mostly the same for every framework)
+
+  bytes/row  objs/row  type     name
+         36       1.8  concatenated string (string)
+         24       2.0  string   (string)
+         20       1.0  object   Object
+          0       1.0  number   (number)
+
+fk, 1000 rows, bytes retained per row:
+  JS heap     1347   (framework objects, closures, arrays, strings)
+  native     11939   (DOM + layout, mostly the same for every framework)
+
+  bytes/row  objs/row  type     name
+        336       6.0  array    (object elements)
+        228       3.0  object   Computation
+        168       6.0  closure  
+         96       6.0  object   Array
+         80       2.0  object   Object
+         74       1.0  array    
+         56       2.0  closure  onClick
+         43       4.0  string   (string)
+         32       1.0  object   system / Context / scope @40335
+         32       1.0  object   system / Context / scope @40385
+         28       1.0  closure  s
+         28       1.0  closure  update
+         28       1.0  closure  class
+         24       1.0  object   system / Context / scope @45265
+         20       1.0  object   system / Context / scope @45251
+         20       1.0  object   system / Context / scope @39689
+         20       1.0  object   system / Context / scope @33909
+         18       0.9  concatenated string (string)
+         16       1.0  object   Set
+          0       3.0  number   (number)
+
+solid, 1000 rows, bytes retained per row:
+  JS heap      866   (framework objects, closures, arrays, strings)
+  native     11348   (DOM + layout, mostly the same for every framework)
+
+  bytes/row  objs/row  type     name
+        160       5.0  object   Object
+        140       5.0  closure  
+        114       1.0  array    
+         96       6.0  object   Array
+         96       6.0  array    (object elements)
+         36       1.8  concatenated string (string)
+         28       1.0  closure  setter
+         28       1.0  object   system / Context / scope @56151
+         24       1.0  object   system / Context / scope @55161
+         24       1.0  closure  native_bind
+         24       2.0  string   (string)
+         20       1.0  object   system / Context / scope @38275
+         20       1.0  object   system / Context / scope @55089
+         20       1.0  object   system / Context / scope @33883
+         20       1.0  object   system / Context / scope @33869
+         16       1.0  object   Set
+          0       1.0  number   (number)
+
+react, 1000 rows, bytes retained per row:
+  JS heap     1452   (framework objects, closures, arrays, strings)
+  native     12397   (DOM + layout, mostly the same for every framework)
+
+  bytes/row  objs/row  type     name
+        936       9.0  object   FiberNode
+        380      15.0  object   Object
+         56       2.0  closure  onClick
+         24       1.0  array    (object elements)
+         24       1.0  object   system / Context / scope @75425
+         24       1.2  concatenated string (string)
+         16       1.0  object   Array
+          0       1.0  number   (number)
+         -7       2.0  string   (string)
+
+svelte, 1000 rows, bytes retained per row:
+  JS heap      884   (framework objects, closures, arrays, strings)
+  native     11293   (DOM + layout, mostly the same for every framework)
+
+  bytes/row  objs/row  type     name
+        280       7.0  object   Object
+        169       2.0  array    (object elements)
+        168       6.0  closure  
+         52       1.0  object   system / Context / scope @35531
+         48       3.0  object   Array
+         33       3.9  string   (string)
+         32       1.0  object   system / Context / scope @52155
+         28       1.4  concatenated string (string)
+         20       1.0  object   system / Context / scope @54693
+         20       1.0  object   system / Context / scope @40101
+         20       1.0  object   Row
+         14       0.0  array    
+          0       2.9  number   (number)
+
+vue, 1000 rows, bytes retained per row:
+  JS heap     1672   (framework objects, closures, arrays, strings)
+  native     12246   (DOM + layout, mostly the same for every framework)
+
+  bytes/row  objs/row  type     name
+       1116      14.0  object   Object
+        160       6.0  array    (object elements)
+        112       7.0  object   Array
+         56       2.0  closure  invoker
+         56       2.0  closure  onClick
+         55       5.0  string   (string)
+         48       2.0  object   system / Context / scope @38583
+         24       1.2  concatenated string (string)
+         24       3.0  number   (number)
+         20       1.0  object   system / Context / scope @56789
+
