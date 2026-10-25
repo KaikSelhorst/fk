@@ -37,6 +37,19 @@ export class FkElement {
   ) {}
 }
 
+/**
+ * A JSX tree compiled by the fk compiler: cloned from a template parsed once,
+ * then wired with its dynamic parts. Its values are evaluated eagerly (where
+ * the JSX is written) and the DOM is created lazily, exactly like FkElement.
+ */
+export class FkTemplate {
+  constructor(
+    readonly clone: () => Node,
+    readonly wire: ((root: any, values: any[]) => void) | null,
+    readonly values: any[] | null,
+  ) {}
+}
+
 export const Fragment = (props: { children?: any }) => props.children;
 
 export function h(type: string | Component<any>, props?: Record<string, any> | null, ...children: any[]): FkElement {
@@ -57,6 +70,12 @@ const text = (v: string) => document.createTextNode(v);
 /** Inserts any renderable value into `parent`, before `before`. */
 export function insert(parent: Node, value: any, before: Node | null = null): void {
   if (value == null || value === true || value === false) return;
+  if (value instanceof FkTemplate) {
+    const root = value.clone();
+    if (value.wire !== null) value.wire(root, value.values!);
+    parent.insertBefore(root, before);
+    return;
+  }
   if (value instanceof FkElement) {
     const t = value.type;
     if (typeof t === "string") parent.insertBefore(createElement(t, value.props), before);
@@ -95,9 +114,10 @@ function unwrap(v: any): any {
 }
 
 /** Dynamic region between `first` and an invisible end marker. */
-function region(parent: Node, fn: () => any, before: Node | null) {
-  const end = text("");
-  parent.insertBefore(end, before);
+function region(parent: Node, fn: () => any, before: Node | null, marker?: Node) {
+  // a compiled template already has a marker in place: reuse it as the end
+  const end = marker ?? text("");
+  if (marker === undefined) parent.insertBefore(end, before);
   let first: Node = end;
   let textNode: Text | null = null;
   const svg = inSVG;
@@ -334,6 +354,79 @@ function bubble(e: Event) {
 /** Shared listener for non-delegated events; the handler lives on the element. */
 function direct(this: any, e: Event) {
   batchCall(this["$$on" + e.type], this, e);
+}
+
+// ---------------------------------------------------------------------------
+// Compiled templates (code emitted by src/compiler.ts; not meant to be hand-written)
+// ---------------------------------------------------------------------------
+
+function countElements(n: Node): number {
+  let count = n.nodeType === 1 ? 1 : 0;
+  for (let c = n.firstChild; c !== null; c = c.nextSibling) count += countElements(c);
+  return count;
+}
+
+/** Parses `html` once (on first use) and returns a function that clones it. */
+export function $template(html: string, svg: number, elements: number): () => Node {
+  let proto: Node | null = null;
+  return () => {
+    if (proto === null) {
+      const t = document.createElement("template");
+      t.innerHTML = svg ? `<svg>${html}</svg>` : html;
+      let node = t.content.firstChild!;
+      if (svg) node = node.firstChild!;
+      // the compiler already avoids invalid nesting; this catches anything it missed
+      if (countElements(node) !== elements)
+        throw new Error(`fk: the HTML parser restructured a compiled template (invalid nesting?): ${html}`);
+      proto = node;
+    }
+    return proto.cloneNode(true);
+  };
+}
+
+export function $tpl(clone: () => Node, wire: ((root: any, values: any[]) => void) | null, values: any[] | null) {
+  return new FkTemplate(clone, wire, values);
+}
+
+/** Dynamic attribute/property/event, same rules as JSX props. */
+export function $prop(el: Element, key: string, value: any, svg: boolean) {
+  setProp(el, key, value, svg);
+}
+
+/** The element's only child, same rules as JSX children. */
+export function $child(el: Element, c: any, svg: boolean) {
+  if (c == null) return;
+  if (isText(c)) {
+    el.textContent = String(c);
+    return;
+  }
+  const prevSVG = inSVG;
+  inSVG = svg;
+  try {
+    if (typeof c === "function") exclusiveRegion(el, c);
+    else insert(el, c, null);
+  } finally {
+    inSVG = prevSVG;
+  }
+}
+
+/** A child among static siblings, inserted at a `<!>` marker. */
+export function $insert(parent: Node, value: any, marker: Node, svg: boolean) {
+  const prevSVG = inSVG;
+  inSVG = svg;
+  try {
+    if (typeof value === "function") region(parent, value, null, marker);
+    else {
+      insert(parent, value, marker);
+      parent.removeChild(marker);
+    }
+  } finally {
+    inSVG = prevSVG;
+  }
+}
+
+export function $ref(el: Element, fn: unknown) {
+  if (typeof fn === "function") fn(el);
 }
 
 // ---------------------------------------------------------------------------
