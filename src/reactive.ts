@@ -9,7 +9,8 @@ export interface Owner {
   owner: Owner | null;
   owned: Owner[] | null;
   cleanups: (() => void)[] | null;
-  context: Record<symbol, unknown> | null;
+  /** only owners created by a context Provider carry one */
+  context?: Record<symbol, unknown> | null;
   disposed: boolean;
 }
 
@@ -35,7 +36,6 @@ class Computation<T = any> extends Source<T> implements Owner {
   owner: Owner | null = null;
   owned: Owner[] | null = null;
   cleanups: (() => void)[] | null = null;
-  context: Record<symbol, unknown> | null = null;
   disposed = false;
 
   sources: Source[] | null = null;
@@ -59,8 +59,6 @@ class Computation<T = any> extends Source<T> implements Owner {
  * allocated per binding. `run()` calls `node.fn(...)` as a method.
  */
 export class Binding<T = any> extends Computation<T> {
-  /** scratch slot for the update function */
-  tmp: any = undefined;
   constructor(
     fn: (this: Binding<T>, prev: T) => T,
     public el: any,
@@ -540,7 +538,8 @@ export function runWithContext<T, R>(ctx: Context<T>, value: T, fn: () => R): R 
 
 export function useContext<T>(ctx: Context<T>): T {
   for (let o = currentOwner; o !== null; o = o.owner) {
-    if (o.context !== null && ctx.id in o.context) return o.context[ctx.id] as T;
+    const c = o.context;
+    if (c != null && ctx.id in c) return c[ctx.id] as T;
   }
   return ctx.defaultValue;
 }

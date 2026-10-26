@@ -170,9 +170,9 @@ function updateChild(this: Binding) {
     } else el.textContent = s;
     return;
   }
-  this.tmp = v;
+  // an effect's value is unused: borrow it to pass `v` without a closure
+  this.value = v;
   untrackWith(replaceChildren, this);
-  this.tmp = undefined;
 }
 
 function replaceChildren(b: Binding) {
@@ -181,7 +181,7 @@ function replaceChildren(b: Binding) {
   const prevSVG = inSVG;
   inSVG = b.svg;
   try {
-    insert(el, b.tmp, null);
+    insert(el, b.value, null);
   } finally {
     inSVG = prevSVG;
   }
