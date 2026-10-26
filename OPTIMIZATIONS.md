@@ -17,12 +17,26 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | 1.35 / 1.40 (Solid: 1.60 / 1.31) | 1,347 B |
 | v0.3.0 | 3.1, 3.2, 3.4 (new) | 1.67 / 1.63 (Solid: 2.96* / 1.69) | 875 B (Solid: 866 B) |
 | v0.4.0 | 2.1 template compiler | 1.60 / 1.37 (Solid: 1.76 / 1.56) | 875 B (Solid: 866 B) |
-| v0.5.0 | 7.1–7.4 compiled bindings | **1.34 / 1.33** (Solid: 3.19* / 1.49) | **750 B** (Solid: 866 B) |
+| v0.5.0 | 7.1–7.4 compiled bindings | 1.34 / 1.33 (Solid: 3.19* / 1.49) | 750 B (Solid: 866 B) |
+| v0.6.0 | 8.2–8.4 | 1.33 / noisy† (Solid: 2.19 / 1.91) | **630 B** (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
 1,000 rows" in it, vs 5.4 ms in its own release run). Use the A/B below for
 the fk change, and the 4x run for the comparison with other frameworks.
+
+### v0.6.0, measured
+
+- JS heap per row: 750 → 630 bytes (selector without closures: 746 → 698;
+  interleaved dependency arrays: 698 → 630).
+- A/B (same session): `For` rows without a closure: create/replace −4%.
+- † The 4x run of this release was noisy for fk's sub-millisecond operations
+  (select 3.5 ms vs 1.6 ms before). A same-session A/B against v0.5.0 showed
+  no difference (select 1.4/1.1 vs 0.9/2.1 ms): it was noise.
+- The new profiler (`profile-fk-deep.log`) shows why those operations are so
+  noisy: **50–72% of their time is garbage collection** of what the setup step
+  (creating 1,000 rows) left behind.
+- Dropped: placeholder text node in templates (8.1).
 
 ### v0.5.0, measured
 
@@ -320,6 +334,16 @@ still ~1.8 kB per row above plain JavaScript.
 - Dropped fields computations never use; skip cleanup when nothing is owned
   (−4 to −14% on memo propagation in `bench/core`).
 
+### Priority 8: v0.6.0
+
+#### 8.1 Placeholder text node in templates · ❌ dropped
+- `<td> </td>` in the template, so text values only change `.data`. A/B: create
+  unchanged, replace ~9% slower (two more nodes to clone and remove per row).
+
+#### 8.2 `For` rows without a closure · ✅ v0.6.0
+#### 8.3 Closure-free `selector` unsubscription · ✅ v0.6.0
+#### 8.4 Interleaved dependency arrays · ✅ v0.6.0
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
@@ -365,7 +389,7 @@ Already the smallest (4.8 kB gzip including the example). Still possible:
 | ✅ v0.3.0 | 3.1, 3.2, 3.4 (5.1, 5.2, 2.2 measured and dropped) | M | −35% memory per row |
 | ✅ v0.4.0 | 2.1 template cloning (Bun build plugin) | L | creation close to Solid (1.25× vs 1.04× plain JS) |
 | ✅ v0.5.0 | 7.1–7.4 compiled bindings | M | less runtime work per element |
-| v0.6.0 | text node in templates, leaner `For` rows, closure-free `selector`, single-dependency fast path, startup benchmark | M | creation and memory |
+| ✅ v0.6.0 | 8.2–8.4, startup benchmark, deep profiler | M | −16% memory per row |
 | later | 5.3 `store()`, 6 bundle, SSR + hydration, dev warning for `{count()}` | M–L | features that also help performance |
 
 ---
