@@ -13,6 +13,7 @@ import {
   onCleanup,
   runWithContext,
   runWithOwner,
+  runWithOwnerArgs,
   signal,
   untrack,
   untrackWith,
@@ -601,13 +602,10 @@ export function For<T>(props: {
 
   const createRow = (item: T, i: number, target: Node): Row => {
     const row: Row = {
-      owner, owned: null, cleanups: null, context: null, disposed: false,
-      item, first: end, last: end, index: undefined, oldIndex: 0, next: undefined, used: false,
+      owner, owned: null, cleanups: null, disposed: false,
+      item, first: end, last: end, index: withIndex ? signal(i) : undefined, oldIndex: 0, next: undefined, used: false,
     };
-    runWithOwner(row, () => {
-      if (withIndex) row.index = signal(i);
-      fill(row, target);
-    });
+    runWithOwnerArgs(row, fill, row, target);
     // a row's children are known once it is built: trim the arrays that grew
     // with spare capacity (lists can have thousands of rows)
     if (row.owned !== null && row.owned.length > 1) row.owned = row.owned.slice();

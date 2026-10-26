@@ -509,6 +509,20 @@ export function getOwner(): Owner | null {
   return currentOwner;
 }
 
+/** Same as `runWithOwner(owner, () => fn(a, b))`, without allocating a closure (hot paths). */
+export function runWithOwnerArgs<A, B>(owner: Owner | null, fn: (a: A, b: B) => void, a: A, b: B): void {
+  const prevOwner = currentOwner;
+  const prevListener = listener;
+  currentOwner = owner;
+  listener = null;
+  try {
+    fn(a, b);
+  } finally {
+    currentOwner = prevOwner;
+    listener = prevListener;
+  }
+}
+
 export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
   const prevOwner = currentOwner;
   const prevListener = listener;
