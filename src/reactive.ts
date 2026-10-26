@@ -186,7 +186,8 @@ function updateIfNecessary(node: Computation) {
 }
 
 function run(node: Computation) {
-  cleanNode(node, false);
+  // most memos own nothing: skip the call
+  if (node.owned !== null || node.cleanups !== null) cleanNode(node, false);
   const prevOwner = currentOwner;
   const prevListener = listener;
   const prevCursor = cursor;
