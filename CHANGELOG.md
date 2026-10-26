@@ -6,6 +6,44 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
+Bindings release: less runtime work and memory per element.
+
+### Changed
+
+- The compiler resolves the kind of each prop at build time: delegated events
+  become a direct assignment, `class` writes `className`, attributes and DOM
+  properties go straight to the DOM. Delegation is registered once per module.
+- DOM bindings (text, attributes, classes, styles) share their update functions
+  and keep their target on the node itself: no closure per binding.
+- `className` is only written when it changes (writing it invalidates styles
+  even when the value is the same).
+- Computations no longer carry fields they never use, and skip cleanup when
+  they own nothing.
+
+### Added
+
+- `bench/core`: reactive core comparison with Solid and Preact signals.
+
+### Performance
+
+| script time, geometric mean, × the fastest (4x CPU) | v0.4.0 | v0.5.0 |
+|---|---|---|
+| **fk** | 1.37 | **1.33** |
+| Solid | 1.56 | 1.49 |
+| Svelte | 2.00 | 1.69 |
+
+- fk relative to plain JS in the same run (4x CPU): create 1,000 rows
+  1.25× → 1.06×, create 10,000 rows 1.35× → 1.20×, append 1.36× → 1.06×.
+  fk is now level with Solid on creating 10,000 rows (310 vs 303 ms) and
+  ahead on append and clear; Solid still leads on creating 1,000 rows.
+- CPU profile of "create 1,000 rows": 6.15 → 4.87 ms.
+- JS heap retained per row: 875 → **750 bytes** (Solid 866, Svelte 884).
+- Reactive core (`bench/core`, geometric mean): fk 1.06, Preact 1.25, Solid
+  2.60. Preact still leads on long memo chains.
+- Raw numbers in `bench/browser/results/v0.5.0/`.
+
 ## [0.4.0] - 2026-11-22
 
 Compiler release: static JSX is now cloned from templates instead of being
@@ -125,7 +163,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/KaikSelhorst/fk/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/KaikSelhorst/fk/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/KaikSelhorst/fk/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/KaikSelhorst/fk/compare/v0.1.0...v0.2.0
