@@ -75,6 +75,25 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(log).toEqual(["enter", "custom"]);
   });
 
+  test("an only child switches between text, nothing and elements", () => {
+    const root = container();
+    const v = signal<any>("a");
+    render(<p>{v}</p>, root);
+    expect(html(root)).toBe("<p>a</p>");
+    v.set(null);
+    expect(html(root)).toBe("<p></p>");
+    v.set(<b>x</b>);
+    expect(html(root)).toBe("<p><b>x</b></p>");
+    v.set(5);
+    expect(html(root)).toBe("<p>5</p>");
+    const empty = container();
+    render(<p>{null}</p>, empty);
+    expect(html(empty)).toBe("<p></p>");
+    const el = container();
+    render(<p>{<i>static</i>}</p>, el);
+    expect(html(el)).toBe("<p><i>static</i></p>");
+  });
+
   test("refs run after their children, deepest first", () => {
     const order: string[] = [];
     render(
