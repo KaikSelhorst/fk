@@ -78,7 +78,8 @@ export class Binding<T = any> extends Computation<T> {
 let currentOwner: Owner | null = null;
 let listener: Computation | null = null;
 let cursor = 0;
-let newSources: Source[] | null = null;
+/** sources read in this run past the stable prefix, already interleaved as [source, 0, …] */
+let newSources: (Source | number)[] | null = null;
 let runCounter = 0;
 let batchDepth = 0;
 let flushing = false;
@@ -100,9 +101,10 @@ function track(src: Source) {
       cursor++;
       return;
     }
-    newSources = [src];
+    // built in the final interleaved shape, so a first run adopts it as is
+    newSources = [src, 0];
   } else {
-    newSources.push(src);
+    newSources.push(src, 0);
   }
 }
 
@@ -210,25 +212,21 @@ function run(node: Computation) {
   } finally {
     // reconcile dependencies: keep the stable prefix, replace only the tail
     // (the cast is needed: TS cannot see that track() assigns newSources)
-    const added = newSources as Source[] | null;
+    const added = newSources as (Source | number)[] | null;
     if (added !== null) {
       if (node.sources === null) {
-        // first run: allocate the array at its exact size (a growing array
-        // reserves room for 17 items, and most computations have one source)
-        const n = added.length;
-        const s: (Source | number)[] = n === 1 ? [added[0]!, 0] : new Array(2 * n);
-        node.sources = s;
-        for (let i = 0; i < n; i++) {
-          s[2 * i] = added[i]!;
-          subscribe(node, added[i]!, i);
-        }
+        // first run: adopt the tracking array itself when it is the literal
+        // [source, 0] (one source: exact size, no copy, no garbage); a longer
+        // one grew by push and has spare capacity, so keep an exact copy
+        node.sources = added.length === 2 ? added : added.slice();
+        for (let i = 0; i < added.length; i += 2) subscribe(node, added[i] as Source, i >> 1);
       } else {
         unlinkFrom(node, cursor);
         const s = node.sources;
-        for (let i = 0; i < added.length; i++) {
+        for (let i = 0; i < added.length; i += 2) {
           const j = s.length >> 1;
           s.push(added[i]!, 0);
-          subscribe(node, added[i]!, j);
+          subscribe(node, added[i] as Source, j);
         }
       }
     } else if (node.sources !== null && cursor < node.sources.length >> 1) {
