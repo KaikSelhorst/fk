@@ -8,7 +8,8 @@ const DIRTY = 2;
 export interface Owner {
   owner: Owner | null;
   owned: Owner[] | null;
-  cleanups: (() => void)[] | null;
+  /** functions, or a Selector followed by its key (see selector) */
+  cleanups: unknown[] | null;
   /** only owners created by a context Provider carry one */
   context?: Record<symbol, unknown> | null;
   disposed: boolean;
@@ -35,7 +36,7 @@ class Source<T = any> {
 class Computation<T = any> extends Source<T> implements Owner {
   owner: Owner | null = null;
   owned: Owner[] | null = null;
-  cleanups: (() => void)[] | null = null;
+  cleanups: unknown[] | null = null;
   disposed = false;
 
   sources: Source[] | null = null;
@@ -292,7 +293,11 @@ function cleanNode(o: Owner, unsubscribe: boolean) {
   const cleanups = o.cleanups;
   if (cleanups !== null) {
     o.cleanups = null;
-    for (let i = 0; i < cleanups.length; i++) cleanups[i]!();
+    for (let i = 0; i < cleanups.length; i++) {
+      const c = cleanups[i];
+      if (typeof c === "function") c();
+      else (c as Selector<unknown>).unsubscribe(cleanups[++i], o as Computation);
+    }
   }
   if (unsubscribe && o instanceof Computation && o.sources !== null) {
     unlinkFrom(o, 0);
@@ -381,32 +386,40 @@ export function effect<T>(fn: (prev: T | undefined) => T, initial?: T): () => vo
  * the computations reading the previous and the next key, instead of every
  * reader of `source`. O(1) per change instead of O(n).
  */
-export function selector<K>(source: () => K): (key: K) => boolean {
+/** Subscriptions of a selector; also stored in readers' cleanups (no closure per reader). */
+class Selector<K> {
   // one reader per key is the common case (a list row), so a key maps to the
   // reader itself and only upgrades to a Set when a second reader shows up
-  const subs = new Map<K, Computation | Set<Computation>>();
-  let current: K;
-  let ready = false;
-  const notify = (key: K) => {
-    const s = subs.get(key);
+  subs = new Map<K, Computation | Set<Computation>>();
+
+  notify(key: K) {
+    const s = this.subs.get(key);
     if (s === undefined) return;
     if (s instanceof Set) for (const c of s) stale(c, DIRTY);
     else stale(s, DIRTY);
-  };
-  const unsubscribe = (key: K, l: Computation) => {
-    const s = subs.get(key);
-    if (s === l) subs.delete(key);
+  }
+
+  unsubscribe(key: K, l: Computation) {
+    const s = this.subs.get(key);
+    if (s === l) this.subs.delete(key);
     else if (s instanceof Set) {
       s.delete(l);
-      if (s.size === 0) subs.delete(key);
+      if (s.size === 0) this.subs.delete(key);
     }
-  };
+  }
+}
+
+export function selector<K>(source: () => K): (key: K) => boolean {
+  const sel = new Selector<K>();
+  const subs = sel.subs;
+  let current: K;
+  let ready = false;
   const node = new Computation<K>(undefined as K, (prev) => {
     const value = source();
     current = value;
     if (ready && prev !== value) {
-      notify(prev);
-      notify(value);
+      sel.notify(prev);
+      sel.notify(value);
     }
     return value;
   }, true, false);
@@ -424,10 +437,10 @@ export function selector<K>(source: () => K): (key: K) => boolean {
         else s.add(l);
       } else if (s !== l) subs.set(key, new Set([s, l]));
       else added = false;
+      // the pair (selector, key) in the reader's cleanups unsubscribes it on re-run/dispose
       if (added) {
-        const cleanup = () => unsubscribe(key, l);
-        if (l.cleanups === null) l.cleanups = [cleanup];
-        else l.cleanups.push(cleanup);
+        if (l.cleanups === null) l.cleanups = [sel, key];
+        else l.cleanups.push(sel, key);
       }
     }
     return key === current;
