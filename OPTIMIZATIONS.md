@@ -18,7 +18,8 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.3.0 | 3.1, 3.2, 3.4 (new) | 1.67 / 1.63 (Solid: 2.96* / 1.69) | 875 B (Solid: 866 B) |
 | v0.4.0 | 2.1 template compiler | 1.60 / 1.37 (Solid: 1.76 / 1.56) | 875 B (Solid: 866 B) |
 | v0.5.0 | 7.1–7.4 compiled bindings | 1.34 / 1.33 (Solid: 3.19* / 1.49) | 750 B (Solid: 866 B) |
-| v0.6.0 | 8.2–8.4 | 1.33 / noisy† (Solid: 2.19 / 1.91) | **630 B** (Solid: 866 B) |
+| v0.6.0 | 8.2–8.4 | 1.33 / noisy† (Solid: 2.19 / 1.91) | 630 B (Solid: 866 B) |
+| v0.7.0 | 9.1, 9.3 | **1.37 / 1.44** (Solid: 1.63 / 2.00) | **630 B** (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
@@ -343,6 +344,31 @@ still ~1.8 kB per row above plain JavaScript.
 #### 8.2 `For` rows without a closure · ✅ v0.6.0
 #### 8.3 Closure-free `selector` unsubscription · ✅ v0.6.0
 #### 8.4 Interleaved dependency arrays · ✅ v0.6.0
+
+### Priority 9: v0.7.0 (from the deep profile)
+
+#### 9.1 Adopt the tracking array as the dependency list · ✅ v0.7.0
+- The first run built `[source]` and then a separate `[source, slot]` array.
+  Now tracking builds the interleaved shape directly and a first run adopts it.
+  A/B on `bench/core`: selection −15%, deep chain −11%.
+
+#### 9.2 Template values in fields instead of an array · ❌ dropped
+- One allocation per row instead of two. A/B: create 1,000 unchanged, create
+  10,000 and append not better (GC timing noisy, no sign of a gain).
+
+#### 9.3 Compare text updates with the last written value · ✅ v0.7.0
+- Avoids reading `.data` back from the DOM. A/B: "update every 10th row" −18%.
+
+#### 9.4 Cheaper signal creation · ❌ no change
+- Measured in V8: signal with lazy methods via `setPrototypeOf` 165 ns, three
+  eager closures 79 ns, getter + node only 22 ns; `bind()` with a prototype set
+  once 154 ns. The only cheap options cost ~100 B per row (eager closures) or a
+  breaking API change (`.value`), so the current design stays.
+
+#### 9.5 Force a GC before each benchmark measurement · ❌ dropped
+- Meant to stop operations paying for the setup's garbage. It made the next
+  operation slower for every framework (plain JS: create 1,000 rows 4.0 → 6.4 ms
+  in the same session), likely because a full GC discards compiled code.
 
 ### Priority 4: lists (`For`)
 
