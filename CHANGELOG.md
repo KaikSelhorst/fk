@@ -6,6 +6,35 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
+Memory release: 16% less memory per row, and two new benchmark tools.
+
+### Changed
+
+- Dependencies and their slots live in one interleaved array (`[source, slot, …]`)
+  instead of two, on both sides of each subscription.
+- `selector` readers unsubscribe through a (selector, key) pair stored in their
+  cleanups instead of a closure each.
+- `For` builds rows without allocating a closure per row.
+
+### Added
+
+- `bench/browser/startup.ts`: cold-load first paint and script time.
+- `bench/browser/prof.ts` profiles all nine operations, splits the time into
+  native / framework / benchmark / GC and reports inclusive time per function.
+
+### Performance
+
+- JS heap retained per row: 750 → **630 bytes** (Solid 866, Svelte 884).
+- Reactive core (`bench/core`): selection in 10k rows −15%, deep memo chain
+  −7%; geometric mean fk 1.04, Preact 1.27, Solid 2.61.
+- Startup (4x CPU, cold load): first paint 104 ms, level with plain JS
+  (Solid 112, Svelte 128, Vue 124, React 164); 2.7 ms of script.
+- Tried and dropped: a placeholder text node in templates (creation unchanged,
+  replacing rows ~9% slower in A/B).
+- Raw numbers in `bench/browser/results/v0.6.0/`.
+
 ## [0.5.0] - 2026-11-29
 
 Bindings release: less runtime work and memory per element.
@@ -163,7 +192,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/KaikSelhorst/fk/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/KaikSelhorst/fk/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/KaikSelhorst/fk/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/KaikSelhorst/fk/compare/v0.2.0...v0.3.0
