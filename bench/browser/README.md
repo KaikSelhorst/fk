@@ -14,6 +14,7 @@ bun run.ts --browser chromium                   # local Chromium (optional CHROM
 bun run.ts --report results/baseline/script-1x.json   # reprint a saved report
 bun prof.ts                                     # CPU profile of fk per operation
 bun memory.ts --framework solid                 # JS heap retained per row (heap snapshots)
+bun startup.ts                                  # cold load: first paint and script time
 ```
 
 On WSL the default is **Windows Edge**, with a throwaway temporary profile.
