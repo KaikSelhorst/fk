@@ -306,7 +306,7 @@ function setStyle(style: CSSStyleDeclaration, key: string, value: any) {
 function assign(el: Element, key: string, value: any, svg: boolean) {
   if (key === "class" || key === "className") {
     if (svg) el.setAttribute("class", value ?? "");
-    else (el as HTMLElement).className = value ?? "";
+    else setClassName(el as HTMLElement, value);
     return;
   }
   if (key === "style") {
@@ -436,7 +436,7 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean) {
 /** class on an HTML element (resolved by the compiler). */
 export function $class(el: HTMLElement, value: any) {
   if (typeof value === "function") bind(updateClassName, el, value, "", false);
-  else el.className = value ?? "";
+  else setClassName(el, value);
 }
 
 /** Plain attribute (resolved by the compiler). */
@@ -471,7 +471,13 @@ export function $delegate(...names: string[]) {
 }
 
 function updateClassName(this: Binding) {
-  (this.el as HTMLElement).className = this.src() ?? "";
+  setClassName(this.el, this.src());
+}
+
+/** Writing className invalidates styles even when unchanged: skip equal values. */
+function setClassName(el: HTMLElement, value: any) {
+  const v = value ?? "";
+  if (el.className !== v) el.className = v;
 }
 
 function updateAttribute(this: Binding) {
