@@ -142,6 +142,49 @@ describe("reactive", () => {
     expect(runs).toBe(1);
   });
 
+  test("randomized dynamic dependencies and disposals stay consistent", () => {
+    let seed = 7;
+    const rand = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+    const signals = Array.from({ length: 12 }, (_, i) => signal(i));
+    // each effect reads a pseudo-random subset that changes with the values
+    const effects = Array.from({ length: 50 }, (_, k) => {
+      const state = { sum: 0, runs: 0, disposed: false, dispose: () => {} };
+      state.dispose = createRoot((d) => {
+        effect(() => {
+          state.runs++;
+          let sum = 0;
+          const first = signals[k % 12]!();
+          for (let j = 0; j < 1 + (first % 4); j++) sum += signals[(k + first + j * 5) % 12]!();
+          state.sum = sum;
+        });
+        return d;
+      });
+      return state;
+    });
+    const expected = (k: number) => {
+      let sum = 0;
+      const first = signals[k % 12]!.peek();
+      for (let j = 0; j < 1 + (first % 4); j++) sum += signals[(k + first + j * 5) % 12]!.peek();
+      return sum;
+    };
+    for (let step = 0; step < 400; step++) {
+      signals[rand(12)]!.set(rand(20));
+      if (step % 40 === 0) {
+        const e = effects[rand(50)]!;
+        e.dispose();
+        e.disposed = true;
+      }
+      effects.forEach((e, k) => {
+        if (!e.disposed) expect(e.sum).toBe(expected(k));
+      });
+    }
+    const runs = effects.map((e) => e.runs);
+    for (const s of signals) s.set(s.peek() + 100);
+    effects.forEach((e, k) => {
+      if (e.disposed) expect(e.runs).toBe(runs[k]);
+    });
+  });
+
   test("many observers: O(1) removal stays correct", () => {
     const sel = signal(0);
     const roots: (() => void)[] = [];

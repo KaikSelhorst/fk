@@ -19,8 +19,12 @@ export type Equals<T> = ((a: T, b: T) => boolean) | false;
 
 /** Anything that can be read and observed. Signals use this lean node directly. */
 class Source<T = any> {
-  observers: Computation[] | null = null;
-  observerSlots: number[] | null = null;
+  /**
+   * Observers interleaved with their slots: [observer, slot, observer, slot…].
+   * `slot` is the position of this source in the observer's `sources`. One
+   * array instead of two (a list row has thousands of these).
+   */
+  observers: (Computation | number)[] | null = null;
   /** signals are always CLEAN; only computations change state */
   state: number = CLEAN;
   /** id of the last run that read this node (cheap read deduplication) */
@@ -39,8 +43,8 @@ class Computation<T = any> extends Source<T> implements Owner {
   cleanups: unknown[] | null = null;
   disposed = false;
 
-  sources: Source[] | null = null;
-  sourceSlots: number[] | null = null;
+  /** Sources interleaved with their slots: [source, slot, …] (see Source.observers). */
+  sources: (Source | number)[] | null = null;
   runId = 0;
 
   constructor(
@@ -92,7 +96,7 @@ function track(src: Source) {
   src.seenBy = l.runId;
   if (newSources === null) {
     const s = l.sources;
-    if (s !== null && s[cursor] === src) {
+    if (s !== null && s[cursor * 2] === src) {
       cursor++;
       return;
     }
@@ -102,39 +106,41 @@ function track(src: Source) {
   }
 }
 
-/** Subscribes `node` to `src`, recording the slots for O(1) removal. */
+/** Subscribes `node` to `src` as its dependency number `i`, recording slots for O(1) removal. */
 function subscribe(node: Computation, src: Source, i: number) {
-  if (src.observers === null) {
-    node.sourceSlots![i] = 0;
-    src.observers = [node];
-    src.observerSlots = [i];
+  const obs = src.observers;
+  if (obs === null) {
+    node.sources![2 * i + 1] = 0;
+    src.observers = [node, i];
   } else {
-    node.sourceSlots![i] = src.observers.length;
-    src.observers.push(node);
-    src.observerSlots!.push(i);
+    node.sources![2 * i + 1] = obs.length >> 1;
+    obs.push(node, i);
   }
 }
 
+/** Removes dependency number `i` of `node`: swap-remove from the source's observers. */
 function unlink(node: Computation, i: number) {
-  const src = node.sources![i]!;
-  const slot = node.sourceSlots![i]!;
+  const s = node.sources!;
+  const src = s[2 * i] as Source;
+  const slot = s[2 * i + 1] as number;
   const obs = src.observers!;
-  const oslots = src.observerSlots!;
-  const lastObs = obs.pop()!;
-  const lastSlot = oslots.pop()!;
-  if (slot < obs.length) {
-    obs[slot] = lastObs;
-    oslots[slot] = lastSlot;
-    lastObs.sourceSlots![lastSlot] = slot;
+  const last = obs.length - 2;
+  if (2 * slot < last) {
+    const lastObs = obs[last] as Computation;
+    const lastSlot = obs[last + 1] as number;
+    obs[2 * slot] = lastObs;
+    obs[2 * slot + 1] = lastSlot;
+    lastObs.sources![2 * lastSlot + 1] = slot;
   }
+  obs.length = last;
 }
 
 function unlinkFrom(node: Computation, from: number) {
   const s = node.sources;
   if (s === null) return;
-  for (let i = from; i < s.length; i++) unlink(node, i);
-  s.length = from;
-  node.sourceSlots!.length = from;
+  const count = s.length >> 1;
+  for (let i = from; i < count; i++) unlink(node, i);
+  s.length = from * 2;
 }
 
 // ---------------------------------------------------------------------------
@@ -152,7 +158,7 @@ function write<T>(node: Source<T>, value: T) {
   node.value = value;
   const obs = node.observers;
   if (obs !== null && obs.length > 0) {
-    for (let i = 0; i < obs.length; i++) stale(obs[i]!, DIRTY);
+    for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation, DIRTY);
     if (batchDepth === 0) flush();
   }
 }
@@ -162,7 +168,7 @@ function stale(node: Computation, state: number) {
   if (node.state === CLEAN && node.effect) queue.push(node);
   node.state = state;
   const obs = node.observers;
-  if (obs !== null) for (let i = 0; i < obs.length; i++) stale(obs[i]!, CHECK);
+  if (obs !== null) for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation, CHECK);
 }
 
 function updateIfNecessary(node: Computation) {
@@ -173,8 +179,8 @@ function updateIfNecessary(node: Computation) {
   if (node.state === CHECK) {
     const s = node.sources;
     if (s !== null) {
-      for (let i = 0; i < s.length; i++) {
-        const src = s[i]!;
+      for (let i = 0; i < s.length; i += 2) {
+        const src = s[i] as Source;
         if (src.state !== CLEAN) {
           updateIfNecessary(src as Computation);
           if ((node.state as number) === DIRTY) break; // the source run may have dirtied us
@@ -207,22 +213,25 @@ function run(node: Computation) {
     const added = newSources as Source[] | null;
     if (added !== null) {
       if (node.sources === null) {
-        // first run: allocate the arrays at their exact size (a growing array
+        // first run: allocate the array at its exact size (a growing array
         // reserves room for 17 items, and most computations have one source)
         const n = added.length;
-        node.sources = n === 1 ? added : added.slice();
-        node.sourceSlots = n === 1 ? [0] : new Array(n);
-        for (let i = 0; i < n; i++) subscribe(node, added[i]!, i);
+        const s: (Source | number)[] = n === 1 ? [added[0]!, 0] : new Array(2 * n);
+        node.sources = s;
+        for (let i = 0; i < n; i++) {
+          s[2 * i] = added[i]!;
+          subscribe(node, added[i]!, i);
+        }
       } else {
         unlinkFrom(node, cursor);
+        const s = node.sources;
         for (let i = 0; i < added.length; i++) {
-          const j = node.sources.length;
-          node.sources.push(added[i]!);
-          node.sourceSlots!.push(0);
+          const j = s.length >> 1;
+          s.push(added[i]!, 0);
           subscribe(node, added[i]!, j);
         }
       }
-    } else if (node.sources !== null && cursor < node.sources.length) {
+    } else if (node.sources !== null && cursor < node.sources.length >> 1) {
       unlinkFrom(node, cursor);
     }
     currentOwner = prevOwner;
@@ -237,8 +246,8 @@ function run(node: Computation) {
     // whoever is reading this memo right now (listener) already gets the new value
     const obs = node.observers;
     if (obs !== null)
-      for (let i = 0; i < obs.length; i++) {
-        const o = obs[i]!;
+      for (let i = 0; i < obs.length; i += 2) {
+        const o = obs[i] as Computation;
         if (o !== listener) stale(o, DIRTY);
       }
   }
@@ -301,7 +310,7 @@ function cleanNode(o: Owner, unsubscribe: boolean) {
   }
   if (unsubscribe && o instanceof Computation && o.sources !== null) {
     unlinkFrom(o, 0);
-    o.sources = o.sourceSlots = null;
+    o.sources = null;
   }
 }
 
