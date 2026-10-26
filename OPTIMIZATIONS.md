@@ -16,12 +16,36 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.1.0 | baseline | 2.13 / 2.07 | — |
 | v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | 1.35 / 1.40 (Solid: 1.60 / 1.31) | 1,347 B |
 | v0.3.0 | 3.1, 3.2, 3.4 (new) | 1.67 / 1.63 (Solid: 2.96* / 1.69) | 875 B (Solid: 866 B) |
-| v0.4.0 | 2.1 template compiler | **1.60 / 1.37** (Solid: 1.76 / 1.56) | 875 B (Solid: 866 B) |
+| v0.4.0 | 2.1 template compiler | 1.60 / 1.37 (Solid: 1.76 / 1.56) | 875 B (Solid: 866 B) |
+| v0.5.0 | 7.1–7.4 compiled bindings | **1.34 / 1.33** (Solid: 3.19* / 1.49) | **750 B** (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
 1,000 rows" in it, vs 5.4 ms in its own release run). Use the A/B below for
 the fk change, and the 4x run for the comparison with other frameworks.
+
+### v0.5.0, measured
+
+fk relative to plain JS in the same run, script time, 4x CPU:
+
+| operation | v0.4.0 | v0.5.0 | Solid (v0.5.0 run) |
+|---|---|---|---|
+| create 1,000 rows | 1.25× | **1.06×** | 0.83× |
+| replace 1,000 rows | 1.21× | **1.07×** | 1.07× |
+| create 10,000 rows | 1.35× | **1.20×** | 1.17× |
+| append 1,000 to 1,000 | 1.36× | **1.06×** | 1.10× |
+| clear 1,000 rows | 1.02× | **0.84×** | 0.91× |
+
+(Plain JS was unusually slow on create/clear in this run, hence ratios below 1.)
+
+- CPU profile of "create 1,000 rows": 6.15 → 4.87 ms; native `cloneNode` +
+  `insertBefore` are now more than half of it.
+- JS heap per row: 875 → 750 bytes.
+- Reactive core vs Solid and Preact signals (`bench/core`): fk has the best
+  geometric mean (1.06 vs Preact 1.25, Solid 2.60); Preact leads on long memo
+  chains (deep chain: 46 vs 40 ms).
+- \* The Solid 1x anomaly showed up again in this run (select 4.3 ms, swap
+  6.4 ms); compare with Solid using the 4x column.
 
 ### v0.4.0, measured
 
@@ -278,6 +302,24 @@ still ~1.8 kB per row above plain JavaScript.
   `For` row's arrays once the row is built.
 - **Measured gain:** 1,347 → 1,095 bytes per row (−19%), the biggest single step.
 
+### Priority 7: compiled bindings (found in the v0.4.0 profile)
+
+#### 7.1 Resolve prop kinds at compile time 🔥🔥 · S · ✅ v0.5.0
+- `setProp`/`assign` decided per element, at runtime, whether a prop is an
+  event, a class or an attribute. The compiler knows it: it now emits direct
+  event assignments, `className` writes and `setAttribute` calls.
+
+#### 7.2 Closure-free bindings 🔥🔥 · M · ✅ v0.5.0
+- Every reactive text/attribute created an effect plus a closure. Bindings now
+  store their target on the node and share one update function per kind.
+
+#### 7.3 Skip unchanged `className` writes 🔥 · S · ✅ v0.5.0
+- Each new row wrote `className = ""`, which invalidates styles for nothing.
+
+#### 7.4 Leaner computations 🔥 · S · ✅ v0.5.0
+- Dropped fields computations never use; skip cleanup when nothing is owned
+  (−4 to −14% on memo propagation in `bench/core`).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
@@ -322,6 +364,8 @@ Already the smallest (4.8 kB gzip including the example). Still possible:
 | ✅ v0.2.0 | 1.1, 1.2, 1.3, 3.3, 4.1, 4.2 | S | updates and lists on par with Solid |
 | ✅ v0.3.0 | 3.1, 3.2, 3.4 (5.1, 5.2, 2.2 measured and dropped) | M | −35% memory per row |
 | ✅ v0.4.0 | 2.1 template cloning (Bun build plugin) | L | creation close to Solid (1.25× vs 1.04× plain JS) |
+| ✅ v0.5.0 | 7.1–7.4 compiled bindings | M | less runtime work per element |
+| v0.6.0 | text node in templates, leaner `For` rows, closure-free `selector`, single-dependency fast path, startup benchmark | M | creation and memory |
 | later | 5.3 `store()`, 6 bundle, SSR + hydration, dev warning for `{count()}` | M–L | features that also help performance |
 
 ---
