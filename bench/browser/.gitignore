@@ -4,3 +4,4 @@ dist-prof
 # output of the latest run (results worth keeping go in results/<stage>/)
 results.json
 startup.json
+dist-lists
