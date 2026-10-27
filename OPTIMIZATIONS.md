@@ -20,7 +20,8 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.5.0 | 7.1–7.4 compiled bindings | 1.34 / 1.33 (Solid: 3.19* / 1.49) | 750 B (Solid: 866 B) |
 | v0.6.0 | 8.2–8.4 | 1.33 / noisy† (Solid: 2.19 / 1.91) | 630 B (Solid: 866 B) |
 | v0.7.0 | 9.1, 9.3 | 1.37 / 1.44 (Solid: 1.63 / 2.00) | 630 B (Solid: 866 B) |
-| v0.8.0 | 10.1, 10.2 (new APIs) | **1.34 / 1.29** (Solid: 1.45 / 1.81) | 638 B (Solid: 866 B) |
+| v0.8.0 | 10.1, 10.2 (new APIs) | 1.34 / 1.29 (Solid: 1.45 / 1.81) | 638 B (Solid: 866 B) |
+| v0.9.0 | 11.1 signals as objects (`.value`) | **1.16 / 1.42** (Solid: 1.69 / 2.17) | **590 B** (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
@@ -387,6 +388,17 @@ still ~1.8 kB per row above plain JavaScript.
   was 10–50% slower than signals in every operation of the benchmark and used
   803 vs 638 bytes per row: every read goes through a proxy trap. Kept out of
   the release; the code is on the local `feat/keyed-lists` branch.
+
+### Priority 11: API change (v0.9.0)
+
+#### 11.1 Signals and memos as objects with `.value` · ✅ v0.9.0
+- Before, a signal was a getter function with lazily created methods, which
+  needed `setPrototypeOf` (165 ns per signal in V8, see 9.4). Now the signal is
+  the reactive node itself: one object, no closure, no prototype change.
+- Measured (A/B against v0.8.0): JS heap per row 638 → 590 bytes; reactive core
+  in Bun −13 to −21% on four of five scenarios (the fifth unchanged); the full
+  browser benchmark was a tie in A/B, with no loss.
+- Breaking change; migration table in the CHANGELOG.
 
 ### Priority 4: lists (`For`)
 
