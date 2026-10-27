@@ -23,12 +23,12 @@ import { signal, memo, render, Show, For } from "fk";
 
 function Counter() {
   const count = signal(0);
-  const double = memo(() => count() * 2);
+  const double = memo(() => count.value * 2);
   return (
     <div>
       <p>{count} × 2 = {double}</p>
-      <button onClick={() => count.update((n) => n + 1)}>+1</button>
-      <Show when={() => count() > 5}>
+      <button onClick={() => count.value++}>+1</button>
+      <Show when={() => count.value > 5}>
         <b>over 5!</b>
       </Show>
     </div>
@@ -38,18 +38,18 @@ function Counter() {
 render(<Counter />, document.getElementById("app")!);
 ```
 
-### The one rule: reactive things are *functions*
+### The one rule: pass the signal, or a function
 
-Bun compiles `{x}` into a plain call, so the value is read right away. To make
-something update on its own, pass a function:
+Bun compiles `{x}` into a plain expression, so it is evaluated right away. To
+make something update on its own, pass the signal itself or a function:
 
 | You write | Result |
 | --- | --- |
-| `{count}` | reactive (a signal is already a function) |
-| `{() => count() * 2}` | reactive |
-| `{count()}` | **static**: read only once |
-| `class={() => (on() ? "a" : "b")}` | reactive attribute |
-| `when={() => n() > 5}` | reactive condition |
+| `{count}` | reactive (the signal itself) |
+| `{() => count.value * 2}` | reactive |
+| `{count.value}` | **static**: read only once |
+| `class={() => (on.value ? "a" : "b")}` | reactive attribute |
+| `when={() => n.value > 5}` | reactive condition |
 
 ## Compiler
 
@@ -87,8 +87,10 @@ plugins = ["fk/plugin"]
 ## API
 
 **Reactivity** (`src/reactive.ts`)
-- `signal(v)` returns a getter `s()` with the methods `s.set(v)`, `s.update(fn)` and `s.peek()`
-- `memo(fn)` creates a lazy, cached derived value
+- `signal(v)` returns a signal: `s.value` reads (and tracks), `s.value = x` writes,
+  `s.peek()` reads without tracking. The signal is the reactive node itself (one object)
+- `memo(fn)` creates a lazy, cached derived value, read with `m.value` (read-only)
+- `isSignal(v)` tells signals and memos apart from other values
 - `effect(fn)` creates a side effect and returns its `dispose` function
 - `batch(fn)` groups writes; event handlers already run inside a batch
 - `selector(source)` returns `isSelected(key)`, which only re-runs the readers of the
@@ -98,10 +100,11 @@ plugins = ["fk/plugin"]
 **DOM** (`src/dom.ts`)
 - `render(<App />, el)` mounts the app and returns a function that unmounts it
 - `<Show when fallback>` renders conditionally and disposes the inactive branch
-- `<For each fallback>{(item, index) => ...}</For>` is a keyed list (by item identity)
+- `<For each fallback>{(item, index) => ...}</For>` is a keyed list (by item identity);
+  `index` is a signal (`index.value`)
 - `<For each by={(item) => item.id}>{(item, index) => ...}</For>` matches rows by key;
-  `item` is then a getter, updated when a row gets a new object with the same key
-- `<Index each>{(item, i) => ...}</Index>` is a list by position; `item` is a getter
+  `item` is then a signal (`item.value`), updated when a row gets a new object with the same key
+- `<Index each>{(item, i) => ...}</Index>` is a list by position; `item` is a signal
 - `createContext(defaultValue)`, `<Ctx.Provider value>`, `useContext(Ctx)`
 - `onMount(fn)` and `ref={(el) => ...}`
 - Special props: `onClick` (delegated), `on:event` (direct listener),

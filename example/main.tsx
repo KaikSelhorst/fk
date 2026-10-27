@@ -1,21 +1,21 @@
-import { signal, memo, render, For, Show, createContext, useContext } from "fk";
+import { signal, memo, render, For, Show, createContext, useContext, type Signal } from "fk";
 
 const Theme = createContext("light");
 
 function Counter() {
   const count = signal(0);
-  const double = memo(() => count() * 2);
+  const double = memo(() => count.value * 2);
   console.log("Counter ran (only once!)");
   return (
     <section class="card">
       <h2>Counter</h2>
-      {/* passing the signal (without calling it) makes the text reactive */}
+      {/* passing the signal itself (not count.value) makes the text reactive */}
       <p>
         Value: <b>{count}</b> · double: <b>{double}</b>
       </p>
-      <button onClick={() => count.update((n) => n + 1)}>+1</button>
-      <button onClick={() => count.set(0)}>reset</button>
-      <Show when={() => count() >= 5} fallback={<small>get to 5…</small>}>
+      <button onClick={() => count.value++}>+1</button>
+      <button onClick={() => (count.value = 0)}>reset</button>
+      <Show when={() => count.value >= 5} fallback={<small>get to 5…</small>}>
         <small class="ok">🎉 reached 5!</small>
       </Show>
     </section>
@@ -25,28 +25,28 @@ function Counter() {
 interface Todo {
   id: number;
   text: string;
-  done: () => boolean;
+  done: Signal<boolean>;
   toggle: () => void;
 }
 
 let nextId = 1;
 function makeTodo(text: string): Todo {
   const done = signal(false);
-  return { id: nextId++, text, done, toggle: () => done.update((d) => !d) };
+  return { id: nextId++, text, done, toggle: () => (done.value = !done.value) };
 }
 
 function Todos() {
   const theme = useContext(Theme);
   const todos = signal<Todo[]>([makeTodo("Learn signals"), makeTodo("Build with Bun")]);
   const draft = signal("");
-  const remaining = memo(() => todos().filter((t) => !t.done()).length);
+  const remaining = memo(() => todos.value.filter((t) => !t.done.value).length);
 
   const add = (e: SubmitEvent) => {
     e.preventDefault();
-    const text = draft().trim();
+    const text = draft.value.trim();
     if (!text) return;
-    todos.update((list) => [...list, makeTodo(text)]);
-    draft.set("");
+    todos.value = [...todos.value, makeTodo(text)];
+    draft.value = "";
   };
 
   return (
@@ -56,7 +56,7 @@ function Todos() {
         <input
           placeholder="new todo"
           value={draft}
-          onInput={(e: InputEvent) => draft.set((e.currentTarget as HTMLInputElement).value)}
+          onInput={(e: InputEvent) => (draft.value = (e.currentTarget as HTMLInputElement).value)}
         />
         <button>add</button>
       </form>
@@ -64,17 +64,17 @@ function Todos() {
         <For each={todos} fallback={<li class="muted">nothing here</li>}>
           {(todo, i) => (
             <li classList={{ done: todo.done }}>
-              <span class="muted">{() => i() + 1}.</span>
+              <span class="muted">{() => i.value + 1}.</span>
               <label>
                 <input type="checkbox" checked={todo.done} onChange={todo.toggle} /> {todo.text}
               </label>
-              <button onClick={() => todos.update((l) => l.filter((t) => t !== todo))}>×</button>
+              <button onClick={() => (todos.value = todos.value.filter((t) => t !== todo))}>×</button>
             </li>
           )}
         </For>
       </ul>
       <p class="muted">{remaining} remaining</p>
-      <button onClick={() => todos.update((l) => [...l].reverse())}>reverse</button>
+      <button onClick={() => (todos.value = [...todos.value].reverse())}>reverse</button>
     </section>
   );
 }
