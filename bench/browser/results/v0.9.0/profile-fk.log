@@ -1,0 +1,14 @@
+128 |   once(event: string) {
+129 |     return new Promise<void>((r) => this.waiters.set(event, [...(this.waiters.get(event) ?? []), r]));
+130 |   }
+131 |   async eval<T = any>(expression: string): Promise<T> {
+132 |     const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+133 |     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+                                            ^
+error: TypeError: Cannot read properties of null (reading 'click')
+    at window.click (<anonymous>:2:50)
+    at <anonymous>:4:48
+    at <anonymous>:4:114
+      at eval (/home/kaik/development/alone/fk/bench/browser/cdp.ts:133:39)
+
+Bun v1.4.4 (Linux x64)
