@@ -6,7 +6,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.8.0] - 2026-12-15
+## [0.8.0] - 2026-11-15
 
 Lists release: two new ways to render lists.
 
@@ -36,7 +36,7 @@ Lists release: two new ways to render lists.
   row, so it did not ship.
 - Raw numbers in `bench/browser/results/v0.8.0/`.
 
-## [0.7.0] - 2026-12-10
+## [0.7.0] - 2026-11-10
 
 ### Changed
 
@@ -59,7 +59,7 @@ Lists release: two new ways to render lists.
   every framework).
 - Raw numbers in `bench/browser/results/v0.7.0/`.
 
-## [0.6.0] - 2026-12-06
+## [0.6.0] - 2026-11-06
 
 Memory release: 16% less memory per row, and two new benchmark tools.
 
@@ -88,7 +88,7 @@ Memory release: 16% less memory per row, and two new benchmark tools.
   replacing rows ~9% slower in A/B).
 - Raw numbers in `bench/browser/results/v0.6.0/`.
 
-## [0.5.0] - 2026-11-29
+## [0.5.0] - 2026-10-30
 
 Bindings release: less runtime work and memory per element.
 
@@ -126,7 +126,7 @@ Bindings release: less runtime work and memory per element.
   2.60. Preact still leads on long memo chains.
 - Raw numbers in `bench/browser/results/v0.5.0/`.
 
-## [0.4.0] - 2026-11-22
+## [0.4.0] - 2026-10-23
 
 Compiler release: static JSX is now cloned from templates instead of being
 built element by element.
@@ -162,7 +162,7 @@ built element by element.
 - Bundle: 6.1 kB gzip (was 5.5 kB), template runtime and wiring included.
 - Raw numbers in `bench/browser/results/v0.4.0/`.
 
-## [0.3.0] - 2026-11-14
+## [0.3.0] - 2026-10-15
 
 Memory release: each rendered list row now retains 35% less JavaScript memory.
 
@@ -189,7 +189,7 @@ Memory release: each rendered list row now retains 35% less JavaScript memory.
 - Bundle: 5.5 kB gzip (was 5.2 kB).
 - Raw numbers in `bench/browser/results/v0.3.0/`.
 
-## [0.2.0] - 2026-11-08
+## [0.2.0] - 2026-10-09
 
 ### Added
 
@@ -220,7 +220,7 @@ Memory release: each rendered list row now retains 35% less JavaScript memory.
 - Memory with 1,000 rows: 2.7 MB. Bundle: 5.2 kB gzip (was 4.8 kB).
 - Raw numbers in `bench/browser/results/v0.2.0/`.
 
-## [0.1.0] - 2026-11-03
+## [0.1.0] - 2026-10-04
 
 First version.
 
