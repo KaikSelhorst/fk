@@ -6,6 +6,29 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Changed
+
+- Dependency tracking builds its list directly in the final interleaved shape,
+  and a first run adopts it as is: no throwaway array per computation.
+- Text updates compare with the last written value instead of reading `.data`
+  back from the DOM.
+
+### Performance
+
+- Reactive core (`bench/core`, A/B): selection in 10k rows −15%, deep memo chain
+  −11%, chain of 10 memos −6%. Geometric mean: fk 1.01, Preact 1.31, Solid 2.73.
+- "Update every 10th row": ~18% faster (A/B, CPU profile).
+- Script time, geometric mean × the fastest: 1x fk 1.37 (Solid 1.63), 4x fk 1.44
+  (Solid 2.00, Svelte 2.67).
+- Measured and dropped: template values in fields (no gain), a cheaper signal
+  creation without changing the API (none found: `setPrototypeOf` costs 165 ns
+  per signal in V8, but the alternatives cost memory or the API), and forcing a
+  GC before each benchmark measurement (it slows down the next operation for
+  every framework).
+- Raw numbers in `bench/browser/results/v0.7.0/`.
+
 ## [0.6.0] - 2026-12-06
 
 Memory release: 16% less memory per row, and two new benchmark tools.
@@ -192,7 +215,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/KaikSelhorst/fk/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/KaikSelhorst/fk/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/KaikSelhorst/fk/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/KaikSelhorst/fk/compare/v0.3.0...v0.4.0
