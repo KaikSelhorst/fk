@@ -820,6 +820,85 @@ export function For<T>(props: {
   return root;
 }
 
+/**
+ * List by position: row `i` always shows `each[i]`. Rows are never moved; when
+ * the item at a position changes, only that row's `item` signal is updated.
+ * Best for lists whose items are replaced in place (primitives, refetched data).
+ */
+export function Index<T>(props: {
+  each: ListSource<T>;
+  fallback?: any;
+  children: (item: () => T, index: number) => any;
+}): Node {
+  const end = text("");
+  const root = document.createDocumentFragment();
+  root.appendChild(end);
+  const owner = getOwner();
+  const render = props.children;
+  let rows: Row[] = [];
+  const fallback = listFallback(end, owner, () => props.fallback);
+
+  const fill = (row: Row, target: Node) => {
+    placeRow(row, target, render(row.value!, row.oldIndex));
+  };
+
+  effect(() => {
+    const list = access(props.each) ?? [];
+    untrack(() => reconcile(end.parentNode!, list));
+  });
+
+  onCleanup(() => {
+    for (let i = 0; i < rows.length; i++) disposeOwner(rows[i]!);
+    fallback.dispose();
+  });
+
+  function reconcile(parent: Node, list: readonly T[]) {
+    const n = list.length;
+    const old = rows.length;
+    if (n === 0) {
+      if (old > 0) {
+        if (parent.firstChild === rows[0]!.first && parent.lastChild === end) {
+          parent.textContent = "";
+          parent.appendChild(end);
+        } else clearRange(parent, rows[0]!.first, end);
+        for (let i = 0; i < old; i++) disposeOwner(rows[i]!);
+        rows = [];
+      }
+      fallback.show(parent);
+      return;
+    }
+    fallback.hide(parent);
+    const common = n < old ? n : old;
+    for (let i = 0; i < common; i++) {
+      const r = rows[i]!;
+      if (r.item !== list[i]) {
+        r.item = list[i];
+        r.value!.set(list[i]);
+      }
+    }
+    if (n > old) {
+      const frag = document.createDocumentFragment();
+      for (let i = old; i < n; i++) {
+        const row: Row = {
+          owner, owned: null, cleanups: null, disposed: false,
+          item: list[i], key: undefined, value: signal(list[i]),
+          first: end, last: end, index: undefined, oldIndex: i, next: undefined, used: false,
+        };
+        runWithOwnerArgs(row, fill, row, frag);
+        trimRow(row);
+        rows.push(row);
+      }
+      parent.insertBefore(frag, end);
+    } else if (n < old) {
+      clearRange(parent, rows[n]!.first, end);
+      for (let i = n; i < old; i++) disposeOwner(rows[i]!);
+      rows.length = n;
+    }
+  }
+
+  return root;
+}
+
 function moveRow(parent: Node, r: Row, before: Node) {
   if (r.first === r.last) {
     if (r.first.nextSibling !== before) parent.insertBefore(r.first, before);

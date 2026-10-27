@@ -1,6 +1,6 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { createContext, For, render, Show, signal, useContext, onCleanup } from "fk";
+import { createContext, For, Index, render, Show, signal, useContext, onCleanup } from "fk";
 
 describe("dom", () => {
   test("static elements and attributes", () => {
@@ -345,3 +345,51 @@ describe("For with by (key function)", () => {
   });
 });
 
+describe("Index", () => {
+  test("rows stay at their position and only their item changes", () => {
+    const root = container();
+    const list = signal(["a", "b", "c"]);
+    let created = 0;
+    render(
+      <ul>
+        <Index each={list}>{(item, i) => (created++, <li>{() => `${i}:${item()}`}</li>)}</Index>
+      </ul>,
+      root,
+    );
+    const lis = () => [...(root.firstChild as any).childNodes].filter((n: any) => n.nodeType === 1);
+    const before = lis();
+    list.set(["c", "b", "a"]);
+    expect(lis()).toEqual(before); // same nodes, nothing moved
+    expect(lis().map((n: any) => n.textContent)).toEqual(["0:c", "1:b", "2:a"]);
+    list.set(["x", "y", "z", "w"]);
+    expect(lis().map((n: any) => n.textContent)).toEqual(["0:x", "1:y", "2:z", "3:w"]);
+    list.set(["x"]);
+    expect(lis().map((n: any) => n.textContent)).toEqual(["0:x"]);
+    expect(created).toBe(4);
+  });
+
+  test("fallback and cleanup of removed positions", () => {
+    const root = container();
+    const list = signal<string[]>([]);
+    const cleaned: number[] = [];
+    render(
+      <ul>
+        <Index each={list} fallback={<li>empty</li>}>
+          {(item, i) => {
+            onCleanup(() => cleaned.push(i));
+            return <li>{item}</li>;
+          }}
+        </Index>
+      </ul>,
+      root,
+    );
+    expect(root.textContent).toBe("empty");
+    list.set(["a", "b", "c"]);
+    expect(root.textContent).toBe("abc");
+    list.set(["a"]);
+    expect(cleaned).toEqual([1, 2]);
+    list.set([]);
+    expect(root.textContent).toBe("empty");
+    expect(cleaned).toEqual([1, 2, 0]);
+  });
+});

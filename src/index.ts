@@ -39,5 +39,6 @@ export {
   $delegate,
   Show,
   For,
+  Index,
   type Component,
 } from "./dom";
