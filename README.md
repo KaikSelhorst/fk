@@ -98,11 +98,27 @@ plugins = ["fk/plugin"]
 **DOM** (`src/dom.ts`)
 - `render(<App />, el)` mounts the app and returns a function that unmounts it
 - `<Show when fallback>` renders conditionally and disposes the inactive branch
-- `<For each fallback>{(item, index) => ...}</For>` is a keyed list
+- `<For each fallback>{(item, index) => ...}</For>` is a keyed list (by item identity)
+- `<For each by={(item) => item.id}>{(item, index) => ...}</For>` matches rows by key;
+  `item` is then a getter, updated when a row gets a new object with the same key
+- `<Index each>{(item, i) => ...}</Index>` is a list by position; `item` is a getter
 - `createContext(defaultValue)`, `<Ctx.Provider value>`, `useContext(Ctx)`
 - `onMount(fn)` and `ref={(el) => ...}`
 - Special props: `onClick` (delegated), `on:event` (direct listener),
   `classList={{ active: signal }}`, `style={{ color: () => ... }}`
+
+## Choosing a list
+
+| | use it when | cost |
+|---|---|---|
+| `For` | you keep the same objects and change the list (add, remove, reorder) | fastest to create rows |
+| `For by` | data arrives as new objects with stable ids (APIs, immutable updates) and rows have their own state | rows survive refetches; reordering moves them |
+| `Index` | lists of primitives, or where the position matters, not the identity | nothing ever moves; only changed positions update |
+
+Measured on 1,000 rows (CPU 4x, `bench/browser/lists.ts`): refetching the same
+data as new objects takes 26 ms with `For`, which recreates every row, and
+7.6 ms with `For by` or `Index`; creating the rows costs more with them
+(15–16 ms vs 11 ms), since each row gets a signal for its item.
 
 ## Why it is fast
 
