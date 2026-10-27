@@ -25,8 +25,8 @@ const Table = () => (
         <For each={data} by={(r: Row) => r.id}>
           {(row: () => Row) => (
             <tr>
-              <td>{() => row().id}</td>
-              <td>{() => row().label}</td>
+              <td>{() => row.value.id}</td>
+              <td>{() => row.value.label}</td>
             </tr>
           )}
         </For>
@@ -34,8 +34,8 @@ const Table = () => (
         <Index each={data}>
           {(row) => (
             <tr>
-              <td>{() => row().id}</td>
-              <td>{() => row().label}</td>
+              <td>{() => row.value.id}</td>
+              <td>{() => row.value.label}</td>
             </tr>
           )}
         </Index>
@@ -47,9 +47,9 @@ const Table = () => (
 render(<Table />, document.getElementById("main")!);
 
 (window as any).ops = {
-  load: () => data.set(make(1000)),
-  clear: () => data.set([]),
-  "refetch, unchanged": () => data.set(make(1000)),
-  "refetch, 1 in 10 changed": () => data.set(make(1000, (i) => i % 10 === 0)),
-  "refetch, reversed": () => data.set(make(1000).reverse()),
+  load: () => (data.value = make(1000)),
+  clear: () => (data.value = []),
+  "refetch, unchanged": () => (data.value = make(1000)),
+  "refetch, 1 in 10 changed": () => (data.value = make(1000, (i) => i % 10 === 0)),
+  "refetch, reversed": () => (data.value = make(1000).reverse()),
 };

@@ -17,10 +17,10 @@ describe("dom", () => {
   test("reactive text and attribute update the same node", () => {
     const root = container();
     const n = signal(1);
-    render(<p title={() => `t${n()}`}>{n}</p>, root);
+    render(<p title={() => `t${n.value}`}>{n}</p>, root);
     const p = root.firstChild!;
     const txt = p.firstChild;
-    n.set(2);
+    n.value = 2;
     expect(root.innerHTML).toBe('<p title="t2">2</p>');
     expect(p.firstChild).toBe(txt); // same text node
   });
@@ -31,8 +31,8 @@ describe("dom", () => {
     let runs = 0;
     const C = () => (runs++, <span>{n}</span>);
     render(<C />, root);
-    n.set(1);
-    n.set(2);
+    n.value = 1;
+    n.value = 2;
     expect(runs).toBe(1);
     expect(root.innerHTML).toBe("<span>2</span>");
   });
@@ -40,7 +40,7 @@ describe("dom", () => {
   test("delegated events", () => {
     const root = container();
     const n = signal(0);
-    render(<button onClick={() => n.update((x) => x + 1)}>{n}</button>, root);
+    render(<button onClick={() => n.value = ((x) => x + 1)(n.value)}>{n}</button>, root);
     fire(root.firstChild, "click");
     fire(root.firstChild, "click");
     expect(root.textContent).toBe("2");
@@ -53,10 +53,10 @@ describe("dom", () => {
     let runs = 0;
     render(
       <div
-        onMouseEnter={() => (a.update((x) => x + 1), b.update((x) => x + 1))}
-        on:custom={function (this: Element) { a.set(this === root.firstChild ? 10 : -1); }}
+        onMouseEnter={() => (a.value = ((x) => x + 1)(a.value), b.value = ((x) => x + 1)(b.value))}
+        on:custom={function (this: Element) { a.value = this === root.firstChild ? 10 : -1; }}
       >
-        {() => (runs++, `${a()}-${b()}`)}
+        {() => (runs++, `${a.value}-${b.value}`)}
       </div>,
       root,
     );
@@ -73,16 +73,16 @@ describe("dom", () => {
     render(
       <ul>
         <li>start</li>
-        {() => items().map((x) => <li>{x}</li>)}
+        {() => items.value.map((x) => <li>{x}</li>)}
         <li>end</li>
       </ul>,
       root,
     );
     // compiled templates anchor regions on a comment marker; ignore it here
     const html = () => root.innerHTML.replace(/<!---->/g, "");
-    items.set(["c"]);
+    items.value = ["c"];
     expect(html()).toBe("<ul><li>start</li><li>c</li><li>end</li></ul>");
-    items.set([]);
+    items.value = [];
     expect(html()).toBe("<ul><li>start</li><li>end</li></ul>");
   });
 
@@ -103,9 +103,9 @@ describe("dom", () => {
       root,
     );
     expect(root.innerHTML).toBe("<div><i>no</i></div>");
-    on.set(true);
+    on.value = true;
     expect(root.innerHTML).toBe("<div><b>yes</b></div>");
-    on.set(false);
+    on.value = false;
     expect(cleanups).toBe(1);
     expect(root.innerHTML).toBe("<div><i>no</i></div>");
   });
@@ -143,8 +143,8 @@ describe("dom", () => {
   test("reactive style and classList", () => {
     const root = container();
     const on = signal(false);
-    render(<div classList={{ a: on }} style={{ color: () => (on() ? "red" : undefined) }} />, root);
-    on.set(true);
+    render(<div classList={{ a: on }} style={{ color: () => (on.value ? "red" : undefined) }} />, root);
+    on.value = true;
     expect(root.innerHTML).toBe('<div class="a" style="color: red;"></div>');
   });
 });
@@ -157,7 +157,7 @@ describe("For", () => {
     render(
       <ul>
         <For each={list} fallback={<li>empty</li>}>
-          {(x, i) => (created++, <li>{() => `${i()}:${x}`}</li>)}
+          {(x, i) => (created++, <li>{() => `${i.value}:${x}`}</li>)}
         </For>
       </ul>,
       root,
@@ -170,21 +170,21 @@ describe("For", () => {
   test("fallback, insertion and removal", () => {
     const { root, list } = setup();
     expect(root.textContent).toBe("empty");
-    list.set(["a", "b", "c"]);
+    list.value = ["a", "b", "c"];
     expect(root.innerHTML).toBe("<ul><li>0:a</li><li>1:b</li><li>2:c</li></ul>");
-    list.set(["a", "c"]);
+    list.value = ["a", "c"];
     expect(root.innerHTML).toBe("<ul><li>0:a</li><li>1:c</li></ul>");
-    list.set([]);
+    list.value = [];
     expect(root.textContent).toBe("empty");
   });
 
   test("reordering preserves nodes and does not recreate rows", () => {
     const { list, lis, created } = setup();
-    list.set(["a", "b", "c", "d", "e"]);
+    list.value = ["a", "b", "c", "d", "e"];
     const [a, b, c, d, e] = lis();
-    list.set(["e", "b", "c", "d", "a"]); // swap the ends
+    list.value = ["e", "b", "c", "d", "a"]; // swap the ends
     expect(lis()).toEqual([e, b, c, d, a]);
-    list.set(["b", "c", "d", "a", "e"].reverse());
+    list.value = ["b", "c", "d", "a", "e"].reverse();
     expect(lis()).toEqual([e, a, d, c, b]);
     expect(lis().map((n: any) => n.textContent)).toEqual(["0:e", "1:a", "2:d", "3:c", "4:b"]);
     expect(created()).toBe(5);
@@ -193,11 +193,11 @@ describe("For", () => {
   test("swapping rows keeps every node and fixes indices", () => {
     const { list, lis, created } = setup();
     const items = "abcdefgh".split("");
-    list.set(items);
+    list.value = items;
     const nodes = lis();
-    list.set(["a", "g", "c", "d", "e", "f", "b", "h"]); // swap 1 and 6
+    list.value = ["a", "g", "c", "d", "e", "f", "b", "h"]; // swap 1 and 6
     expect(lis()).toEqual([nodes[0], nodes[6], nodes[2], nodes[3], nodes[4], nodes[5], nodes[1], nodes[7]]);
-    list.set(["h", "g", "f", "e", "d", "c", "b", "a"]); // nested swaps (full reverse)
+    list.value = ["h", "g", "f", "e", "d", "c", "b", "a"]; // nested swaps (full reverse)
     expect(lis().map((n: any) => n.textContent)).toEqual(["0:h", "1:g", "2:f", "3:e", "4:d", "5:c", "6:b", "7:a"]);
     expect(created()).toBe(8);
   });
@@ -205,20 +205,20 @@ describe("For", () => {
   test("indices stay correct after inserting and removing in the middle", () => {
     const { list, lis } = setup();
     const texts = () => lis().map((n: any) => n.textContent);
-    list.set(["a", "b", "c", "d"]);
-    list.set(["a", "x", "b", "c", "d"]);
+    list.value = ["a", "b", "c", "d"];
+    list.value = ["a", "x", "b", "c", "d"];
     expect(texts()).toEqual(["0:a", "1:x", "2:b", "3:c", "4:d"]);
-    list.set(["a", "c", "d"]);
+    list.value = ["a", "c", "d"];
     expect(texts()).toEqual(["0:a", "1:c", "2:d"]);
-    list.set(["a", "c", "d", "e"]);
+    list.value = ["a", "c", "d", "e"];
     expect(texts()).toEqual(["0:a", "1:c", "2:d", "3:e"]);
   });
 
   test("mix of insertions, removals and moves", () => {
     const { list, lis } = setup();
-    list.set(["a", "b", "c", "d"]);
+    list.value = ["a", "b", "c", "d"];
     const [, b, , d] = lis();
-    list.set(["x", "d", "b", "y"]);
+    list.value = ["x", "d", "b", "y"];
     const now = lis();
     expect(now.map((n: any) => n.textContent)).toEqual(["0:x", "1:d", "2:b", "3:y"]);
     expect(now[1]).toBe(d);
@@ -227,8 +227,8 @@ describe("For", () => {
 
   test("replacing every item clears in bulk and keeps sibling content", () => {
     const { list, lis, created } = setup();
-    list.set(["a", "b", "c"]);
-    list.set(["x", "y"]);
+    list.value = ["a", "b", "c"];
+    list.value = ["x", "y"];
     expect(lis().map((n: any) => n.textContent)).toEqual(["0:x", "1:y"]);
     expect(created()).toBe(5);
 
@@ -242,9 +242,9 @@ describe("For", () => {
       </ul>,
       root,
     );
-    items.set(["c", "d", "e"]);
+    items.value = ["c", "d", "e"];
     expect(root.innerHTML).toBe("<ul><li>head</li><li>c</li><li>d</li><li>e</li><li>tail</li></ul>");
-    items.set(["f"]);
+    items.value = ["f"];
     expect(root.innerHTML).toBe("<ul><li>head</li><li>f</li><li>tail</li></ul>");
   });
 
@@ -263,9 +263,9 @@ describe("For", () => {
       </ul>,
       root,
     );
-    list.set(["a", "c"]);
+    list.value = ["a", "c"];
     expect(cleaned).toEqual(["b"]);
-    list.set(["x"]);
+    list.value = ["x"];
     expect(cleaned.sort()).toEqual(["a", "b", "c"]);
     unmount();
     expect(cleaned).toContain("x");
@@ -281,9 +281,9 @@ describe("For", () => {
       root,
     );
     expect(root.textContent).toBe("a!a!b!");
-    list.set(["b", "a"]);
+    list.value = ["b", "a"];
     expect(root.textContent).toBe("b!a!");
-    list.set(["a", "b", "a", "a"]);
+    list.value = ["a", "b", "a", "a"];
     expect(root.textContent).toBe("a!b!a!a!");
   });
 
@@ -294,7 +294,7 @@ describe("For", () => {
     const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
     for (let round = 0; round < 300; round++) {
       const next = pool.filter(() => rand() > 0.4).sort(() => rand() - 0.5);
-      list.set(next);
+      list.value = next;
       const got = lis().map((n: any) => n.textContent);
       const want = next.length ? next.map((x, i) => `${i}:${x}`) : ["empty"];
       expect(got).toEqual(want);
@@ -311,7 +311,7 @@ describe("For with by (key function)", () => {
     render(
       <ul>
         <For each={list} by={(r: Item) => r.id}>
-          {(item: () => Item) => (created++, <li>{() => item().name}</li>)}
+          {(item: { value: Item }) => (created++, <li>{() => item.value.name}</li>)}
         </For>
       </ul>,
       root,
@@ -322,10 +322,10 @@ describe("For with by (key function)", () => {
 
   test("rows survive new objects with the same key and show the new data", () => {
     const { list, lis, created } = setup();
-    list.set([{ id: 1, name: "a" }, { id: 2, name: "b" }, { id: 3, name: "c" }]);
+    list.value = [{ id: 1, name: "a" }, { id: 2, name: "b" }, { id: 3, name: "c" }];
     const before = lis();
     // a refetch: every object is new, ids are the same, one name changed
-    list.set([{ id: 1, name: "a" }, { id: 2, name: "B" }, { id: 3, name: "c" }]);
+    list.value = [{ id: 1, name: "a" }, { id: 2, name: "B" }, { id: 3, name: "c" }];
     expect(lis()).toEqual(before);
     expect(lis().map((n: any) => n.textContent)).toEqual(["a", "B", "c"]);
     expect(created()).toBe(3);
@@ -333,9 +333,9 @@ describe("For with by (key function)", () => {
 
   test("reorders, inserts and removes by key", () => {
     const { list, lis, created } = setup();
-    list.set([1, 2, 3, 4].map((id) => ({ id, name: `n${id}` })));
+    list.value = [1, 2, 3, 4].map((id) => ({ id, name: `n${id}` }));
     const [a, b, , d] = lis();
-    list.set([4, 2, 5, 1].map((id) => ({ id, name: `m${id}` })));
+    list.value = [4, 2, 5, 1].map((id) => ({ id, name: `m${id}` }));
     const now = lis();
     expect(now.map((n: any) => n.textContent)).toEqual(["m4", "m2", "m5", "m1"]);
     expect(now[0]).toBe(d);
@@ -352,18 +352,18 @@ describe("Index", () => {
     let created = 0;
     render(
       <ul>
-        <Index each={list}>{(item, i) => (created++, <li>{() => `${i}:${item()}`}</li>)}</Index>
+        <Index each={list}>{(item, i) => (created++, <li>{() => `${i}:${item.value}`}</li>)}</Index>
       </ul>,
       root,
     );
     const lis = () => [...(root.firstChild as any).childNodes].filter((n: any) => n.nodeType === 1);
     const before = lis();
-    list.set(["c", "b", "a"]);
+    list.value = ["c", "b", "a"];
     expect(lis()).toEqual(before); // same nodes, nothing moved
     expect(lis().map((n: any) => n.textContent)).toEqual(["0:c", "1:b", "2:a"]);
-    list.set(["x", "y", "z", "w"]);
+    list.value = ["x", "y", "z", "w"];
     expect(lis().map((n: any) => n.textContent)).toEqual(["0:x", "1:y", "2:z", "3:w"]);
-    list.set(["x"]);
+    list.value = ["x"];
     expect(lis().map((n: any) => n.textContent)).toEqual(["0:x"]);
     expect(created).toBe(4);
   });
@@ -384,11 +384,11 @@ describe("Index", () => {
       root,
     );
     expect(root.textContent).toBe("empty");
-    list.set(["a", "b", "c"]);
+    list.value = ["a", "b", "c"];
     expect(root.textContent).toBe("abc");
-    list.set(["a"]);
+    list.value = ["a"];
     expect(cleaned).toEqual([1, 2]);
-    list.set([]);
+    list.value = [];
     expect(root.textContent).toBe("empty");
     expect(cleaned).toEqual([1, 2, 0]);
   });

@@ -1,70 +1,71 @@
 import { describe, expect, test } from "bun:test";
-import { batch, createRoot, effect, memo, onCleanup, selector, signal, untrack } from "../src/reactive";
+import { batch, createRoot, effect, isSignal, memo, onCleanup, selector, signal, untrack } from "../src/reactive";
 
 describe("reactive", () => {
   test("signal reads and writes", () => {
     const s = signal(1);
-    expect(s()).toBe(1);
-    s.set(2);
-    expect(s()).toBe(2);
-    s.update((n) => n + 1);
+    expect(s.value).toBe(1);
+    s.value = 2;
+    expect(s.value).toBe(2);
+    s.value = ((n) => n + 1)(s.value);
     expect(s.peek()).toBe(3);
   });
 
-  test("signal methods work detached and belong to each signal", () => {
+  test("signals and memos are objects with .value", () => {
     const a = signal(1);
-    const b = signal(10);
-    const { set, update, peek } = a;
-    set(2);
-    update((n) => n * 3);
-    expect(peek()).toBe(6);
-    expect(b()).toBe(10);
-    expect(a.set).toBe(set); // created once, then reused
-    expect(a.set).not.toBe(b.set);
+    const double = createRoot(() => memo(() => a.value * 2));
+    a.value = 3;
+    a.value++;
+    expect(a.value).toBe(4);
+    expect(a.peek()).toBe(4);
+    expect(double.value).toBe(8);
+    expect(isSignal(a) && isSignal(double)).toBe(true);
+    expect(isSignal(() => 1)).toBe(false);
+    expect(() => ((double as { value: number }).value = 1)).toThrow(/read-only/);
   });
 
   test("effect re-runs only on change", () => {
     const s = signal(0);
     const seen: number[] = [];
-    createRoot(() => effect(() => seen.push(s())));
-    s.set(1);
-    s.set(1); // same value: does not trigger
-    s.set(2);
+    createRoot(() => effect(() => seen.push(s.value)));
+    s.value = 1;
+    s.value = 1; // same value: does not trigger
+    s.value = 2;
     expect(seen).toEqual([0, 1, 2]);
   });
 
   test("memo is lazy and cached", () => {
     const s = signal(2);
     let runs = 0;
-    const sq = createRoot(() => memo(() => (runs++, s() * s())));
+    const sq = createRoot(() => memo(() => (runs++, s.value * s.value)));
     expect(runs).toBe(0);
-    expect(sq()).toBe(4);
-    expect(sq()).toBe(4);
+    expect(sq.value).toBe(4);
+    expect(sq.value).toBe(4);
     expect(runs).toBe(1);
-    s.set(3);
-    expect(sq()).toBe(9);
+    s.value = 3;
+    expect(sq.value).toBe(9);
     expect(runs).toBe(2);
   });
 
   test("glitch-free diamond: effect runs once with consistent values", () => {
     const a = signal(1);
-    const b = createRoot(() => memo(() => a() * 2));
-    const c = createRoot(() => memo(() => a() * 3));
+    const b = createRoot(() => memo(() => a.value * 2));
+    const c = createRoot(() => memo(() => a.value * 3));
     const seen: string[] = [];
-    createRoot(() => effect(() => seen.push(`${b()}+${c()}`)));
-    a.set(2);
+    createRoot(() => effect(() => seen.push(`${b.value}+${c.value}`)));
+    a.value = 2;
     expect(seen).toEqual(["2+3", "4+6"]);
   });
 
   test("memo with equal value stops propagation", () => {
     const n = signal(1);
-    const parity = createRoot(() => memo(() => n() % 2));
+    const parity = createRoot(() => memo(() => n.value % 2));
     let runs = 0;
-    createRoot(() => effect(() => (parity(), runs++)));
-    n.set(3);
-    n.set(5);
+    createRoot(() => effect(() => (parity.value, runs++)));
+    n.value = 3;
+    n.value = 5;
     expect(runs).toBe(1);
-    n.set(6);
+    n.value = 6;
     expect(runs).toBe(2);
   });
 
@@ -72,10 +73,10 @@ describe("reactive", () => {
     const a = signal(0);
     const b = signal(0);
     let runs = 0;
-    createRoot(() => effect(() => (a(), b(), runs++)));
+    createRoot(() => effect(() => (a.value, b.value, runs++)));
     batch(() => {
-      a.set(1);
-      b.set(1);
+      a.value = 1;
+      b.value = 1;
     });
     expect(runs).toBe(2);
   });
@@ -85,18 +86,18 @@ describe("reactive", () => {
     const a = signal("a");
     const b = signal("b");
     const seen: string[] = [];
-    createRoot(() => effect(() => seen.push(cond() ? a() : b())));
-    cond.set(false);
-    a.set("A"); // no longer a dependency
-    b.set("B");
+    createRoot(() => effect(() => seen.push(cond.value ? a.value : b.value)));
+    cond.value = false;
+    a.value = "A"; // no longer a dependency
+    b.value = "B";
     expect(seen).toEqual(["a", "b", "B"]);
   });
 
   test("untrack does not create a dependency", () => {
     const a = signal(0);
     let runs = 0;
-    createRoot(() => effect(() => (untrack(a), runs++)));
-    a.set(1);
+    createRoot(() => effect(() => (untrack(() => a.value), runs++)));
+    a.value = 1;
     expect(runs).toBe(1);
   });
 
@@ -106,14 +107,14 @@ describe("reactive", () => {
     const log: string[] = [];
     createRoot(() =>
       effect(() => {
-        const o = outer();
+        const o = outer.value;
         onCleanup(() => log.push(`cleanup ${o}`));
-        effect(() => log.push(`inner ${o}:${inner()}`));
+        effect(() => log.push(`inner ${o}:${inner.value}`));
       }),
     );
-    inner.set(1);
-    outer.set(1);
-    inner.set(2);
+    inner.value = 1;
+    outer.value = 1;
+    inner.value = 2;
     expect(log).toEqual(["inner 0:0", "inner 0:1", "cleanup 0", "inner 1:1", "inner 1:2"]);
   });
 
@@ -122,11 +123,11 @@ describe("reactive", () => {
     const seen: string[] = [];
     createRoot(() =>
       effect(() => {
-        if (user() === null) return;
-        effect(() => seen.push(user()!.name)); // would throw if it ran after null
+        if (user.value === null) return;
+        effect(() => seen.push(user.value!.name)); // would throw if it ran after null
       }),
     );
-    expect(() => user.set(null)).not.toThrow();
+    expect(() => user.value = null).not.toThrow();
     expect(seen).toEqual(["kaik"]);
   });
 
@@ -134,11 +135,11 @@ describe("reactive", () => {
     const s = signal(0);
     let runs = 0;
     const dispose = createRoot((d) => {
-      effect(() => (s(), runs++));
+      effect(() => (s.value, runs++));
       return d;
     });
     dispose();
-    s.set(1);
+    s.value = 1;
     expect(runs).toBe(1);
   });
 
@@ -153,8 +154,8 @@ describe("reactive", () => {
         effect(() => {
           state.runs++;
           let sum = 0;
-          const first = signals[k % 12]!();
-          for (let j = 0; j < 1 + (first % 4); j++) sum += signals[(k + first + j * 5) % 12]!();
+          const first = signals[k % 12]!.value;
+          for (let j = 0; j < 1 + (first % 4); j++) sum += signals[(k + first + j * 5) % 12]!.value;
           state.sum = sum;
         });
         return d;
@@ -168,7 +169,7 @@ describe("reactive", () => {
       return sum;
     };
     for (let step = 0; step < 400; step++) {
-      signals[rand(12)]!.set(rand(20));
+      signals[rand(12)]!.value = rand(20);
       if (step % 40 === 0) {
         const e = effects[rand(50)]!;
         e.dispose();
@@ -179,7 +180,7 @@ describe("reactive", () => {
       });
     }
     const runs = effects.map((e) => e.runs);
-    for (const s of signals) s.set(s.peek() + 100);
+    for (const s of signals) s.value = s.peek() + 100;
     effects.forEach((e, k) => {
       if (e.disposed) expect(e.runs).toBe(runs[k]);
     });
@@ -190,11 +191,11 @@ describe("reactive", () => {
     const roots: (() => void)[] = [];
     const hits = new Array(1000).fill(0);
     for (let i = 0; i < 1000; i++)
-      roots.push(createRoot((d) => (effect(() => sel() === i && hits[i]++), d)));
+      roots.push(createRoot((d) => (effect(() => sel.value === i && hits[i]++), d)));
     for (let i = 0; i < 1000; i += 2) roots[i]!();
-    sel.set(1);
-    sel.set(2); // disposed
-    sel.set(3);
+    sel.value = 1;
+    sel.value = 2; // disposed
+    sel.value = 3;
     expect(hits[1]).toBe(1);
     expect(hits[2]).toBe(0);
     expect(hits[3]).toBe(1);
@@ -209,11 +210,11 @@ describe("reactive", () => {
       for (let i = 0; i < 100; i++) effect(() => (runs[i]++, (states[i] = isSelected(i))));
     });
     expect(states[1]).toBe(true);
-    selected.set(5);
+    selected.value = 5;
     expect(states[1]).toBe(false);
     expect(states[5]).toBe(true);
     expect(runs.reduce((a, b) => a + b, 0)).toBe(102); // 100 initial runs + 2
-    selected.set(5);
+    selected.value = 5;
     expect(runs.reduce((a, b) => a + b, 0)).toBe(102);
   });
 
@@ -224,9 +225,9 @@ describe("reactive", () => {
     const disposeA = createRoot((d) => (effect(() => seen.push(`a:${isSelected(1)}`)), d));
     createRoot(() => effect(() => seen.push(`b:${isSelected(1)}`)));
     createRoot(() => effect(() => seen.push(`c:${isSelected(1)}`)));
-    selected.set(1);
+    selected.value = 1;
     disposeA();
-    selected.set(2);
+    selected.value = 2;
     expect(seen).toEqual(["a:false", "b:false", "c:false", "a:true", "b:true", "c:true", "b:false", "c:false"]);
   });
 
@@ -236,7 +237,7 @@ describe("reactive", () => {
     const isSelected = createRoot(() => selector(selected));
     const dispose = createRoot((d) => (effect(() => (runs++, isSelected(1))), d));
     dispose();
-    selected.set(1);
+    selected.value = 1;
     expect(runs).toBe(1);
   });
 });

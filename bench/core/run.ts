@@ -20,9 +20,12 @@ const fkLib: Lib = {
   name: "fk",
   signal: (v) => {
     const s = fk.signal(v);
-    return [s, s.set];
+    return [() => s.value, (x) => (s.value = x)];
   },
-  memo: (fn) => fk.memo(fn),
+  memo: (fn) => {
+    const c = fk.memo(fn);
+    return () => c.value;
+  },
   effect: (fn) => void fk.effect(fn),
   batch: (fn) => fk.batch(fn),
   root: (fn) => fk.createRoot((dispose) => (fn(), dispose()), null),

@@ -4,6 +4,7 @@
 import {
   access,
   bind,
+  isSignal,
   type Binding,
   createRoot,
   disposeOwner,
@@ -20,6 +21,7 @@ import {
   batchCall,
   type Context,
   type Owner,
+  type ReadonlySignal,
   type Signal,
 } from "./reactive";
 import { DELEGATED } from "./events";
@@ -96,6 +98,10 @@ export function insert(parent: Node, value: any, before: Node | null = null): vo
       region(parent, value, before);
       return;
   }
+  if (isSignal(value)) {
+    region(parent, value, before);
+    return;
+  }
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) insert(parent, value[i], before);
     return;
@@ -113,12 +119,24 @@ function isText(v: unknown): v is string | number | bigint {
 }
 
 function unwrap(v: any): any {
-  while (typeof v === "function") v = v();
-  return v;
+  for (;;) {
+    if (typeof v === "function") v = v();
+    else if (isSignal(v)) v = v.value;
+    else return v;
+  }
 }
 
+/** Reads a binding source: a getter or a signal. */
+function get(src: any): any {
+  return typeof src === "function" ? src() : src.value;
+}
+
+/** Whether a value is reactive (a getter or a signal). */
+function reactive(v: unknown): boolean {
+  return typeof v === "function" || isSignal(v);
+}
 /** Dynamic region between `first` and an invisible end marker. */
-function region(parent: Node, fn: () => any, before: Node | null, marker?: Node) {
+function region(parent: Node, fn: any, before: Node | null, marker?: Node) {
   // a compiled template already has a marker in place: reuse it as the end
   const end = marker ?? text("");
   if (marker === undefined) parent.insertBefore(end, before);
@@ -151,11 +169,11 @@ function region(parent: Node, fn: () => any, before: Node | null, marker?: Node)
     }
     first = (prevSibling !== null ? prevSibling.nextSibling : p.firstChild) ?? end;
   };
-  effect(() => untrackWith(update, unwrap(fn())));
+  effect(() => untrackWith(update, unwrap(get(fn))));
 }
 
 /** Region that is the element's only child: no markers, uses textContent. */
-function exclusiveRegion(el: Element, fn: () => any) {
+function exclusiveRegion(el: Element, fn: any) {
   bind(updateChild, el, fn, "", inSVG);
 }
 
@@ -163,7 +181,7 @@ function exclusiveRegion(el: Element, fn: () => any) {
 // Returns the text it wrote, which run() keeps as the next `prev`: comparing
 // with it avoids reading `.data` back from the DOM.
 function updateChild(this: Binding, prev: unknown) {
-  const v = unwrap(this.src());
+  const v = unwrap(get(this.src));
   const el = this.el as Element;
   if (isText(v)) {
     const s = String(v);
@@ -175,7 +193,7 @@ function updateChild(this: Binding, prev: unknown) {
   }
   // borrow the (otherwise unused) value slot to pass `v` without a closure;
   // returning undefined resets it afterwards
-  this.value = v;
+  this.val = v;
   untrackWith(replaceChildren, this);
   return undefined;
 }
@@ -186,22 +204,22 @@ function replaceChildren(b: Binding) {
   const prevSVG = inSVG;
   inSVG = b.svg;
   try {
-    insert(el, b.value, null);
+    insert(el, b.val, null);
   } finally {
     inSVG = prevSVG;
   }
 }
 
 function updateProp(this: Binding) {
-  assign(this.el, this.key, this.src(), this.svg);
+  assign(this.el, this.key, get(this.src), this.svg);
 }
 
 function updateStyle(this: Binding) {
-  setStyle(this.el, this.key, this.src());
+  setStyle(this.el, this.key, get(this.src));
 }
 
 function updateToggle(this: Binding) {
-  (this.el as DOMTokenList).toggle(this.key, !!this.src());
+  (this.el as DOMTokenList).toggle(this.key, !!get(this.src));
 }
 
 function clearRange(parent: Node, from: Node, end: Node) {
@@ -235,7 +253,7 @@ function createElement(tag: string, props: Record<string, any>): Element {
       const prevSVG = inSVG;
       inSVG = svg && tag !== "foreignObject";
       try {
-        if (typeof c === "function") exclusiveRegion(el, c);
+        if (reactive(c)) exclusiveRegion(el, c);
         else insert(el, c, null);
       } finally {
         inSVG = prevSVG;
@@ -283,7 +301,7 @@ function setProp(el: Element, key: string, value: any, svg: boolean) {
     const style = (el as HTMLElement).style;
     for (const k in value) {
       const v = value[k];
-      if (typeof v === "function") bind(updateStyle, style, v, k, false);
+      if (reactive(v)) bind(updateStyle, style, v, k, false);
       else setStyle(style, k, v);
     }
     return;
@@ -292,12 +310,12 @@ function setProp(el: Element, key: string, value: any, svg: boolean) {
     const list = el.classList;
     for (const k in value) {
       const v = value[k];
-      if (typeof v === "function") bind(updateToggle, list, v, k, false);
+      if (reactive(v)) bind(updateToggle, list, v, k, false);
       else if (v) list.add(k);
     }
     return;
   }
-  if (typeof value === "function") bind(updateProp, el, value, key, svg);
+  if (reactive(value)) bind(updateProp, el, value, key, svg);
   else assign(el, key, value, svg);
 }
 
@@ -416,7 +434,7 @@ export function $child(el: Element, c: any, svg: boolean) {
   const prevSVG = inSVG;
   inSVG = svg;
   try {
-    if (typeof c === "function") exclusiveRegion(el, c);
+    if (reactive(c)) exclusiveRegion(el, c);
     else insert(el, c, null);
   } finally {
     inSVG = prevSVG;
@@ -428,7 +446,7 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean) {
   const prevSVG = inSVG;
   inSVG = svg;
   try {
-    if (typeof value === "function") region(parent, value, null, marker);
+    if (reactive(value)) region(parent, value, null, marker);
     else {
       insert(parent, value, marker);
       parent.removeChild(marker);
@@ -440,19 +458,19 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean) {
 
 /** class on an HTML element (resolved by the compiler). */
 export function $class(el: HTMLElement, value: any) {
-  if (typeof value === "function") bind(updateClassName, el, value, "", false);
+  if (reactive(value)) bind(updateClassName, el, value, "", false);
   else setClassName(el, value);
 }
 
 /** Plain attribute (resolved by the compiler). */
 export function $attr(el: Element, name: string, value: any) {
-  if (typeof value === "function") bind(updateAttribute, el, value, name, false);
+  if (reactive(value)) bind(updateAttribute, el, value, name, false);
   else setAttribute(el, name, value);
 }
 
 /** DOM property such as `value` or `checked` (resolved by the compiler). */
 export function $property(el: Element, name: string, value: any) {
-  if (typeof value === "function") bind(updateProperty, el, value, name, false);
+  if (reactive(value)) bind(updateProperty, el, value, name, false);
   else (el as any)[name] = value ?? "";
 }
 
@@ -476,7 +494,7 @@ export function $delegate(...names: string[]) {
 }
 
 function updateClassName(this: Binding) {
-  setClassName(this.el, this.src());
+  setClassName(this.el, get(this.src));
 }
 
 /** Writing className invalidates styles even when unchanged: skip equal values. */
@@ -486,11 +504,11 @@ function setClassName(el: HTMLElement, value: any) {
 }
 
 function updateAttribute(this: Binding) {
-  setAttribute(this.el, this.key, this.src());
+  setAttribute(this.el, this.key, get(this.src));
 }
 
 function updateProperty(this: Binding) {
-  this.el[this.key] = this.src() ?? "";
+  this.el[this.key] = get(this.src) ?? "";
 }
 
 function setAttribute(el: Element, key: string, value: any) {
@@ -554,7 +572,7 @@ export function Show<T>(props: {
   const keyed = typeof c === "function" && c.length > 0;
   const cond = memo(() => access(props.when), keyed ? undefined : { equals: (a, b) => !a === !b });
   return () => {
-    const v = cond();
+    const v = cond.value;
     if (v) return keyed ? untrack(() => c(v)) : c;
     return props.fallback ?? null;
   };
@@ -625,7 +643,7 @@ function trimRow(row: Row) {
 
 /**
  * Keyed list. Rows are matched by item identity, or by `by(item)` when given
- * (then `item` is a getter, updated when a row is reused with a new object of
+ * (then `item` is a signal, updated when a row is reused with a new object of
  * the same key). The prop is not called `key`: JSX reserves that name. Reuses existing nodes and uses the longest increasing
  * subsequence (LIS) to make the minimum number of DOM moves.
  */
@@ -633,19 +651,19 @@ export function For<T>(props: {
   each: ListSource<T>;
   fallback?: any;
   by?: undefined;
-  children: (item: T, index: () => number) => any;
+  children: (item: T, index: ReadonlySignal<number>) => any;
 }): Node;
 export function For<T, K>(props: {
   each: ListSource<T>;
   fallback?: any;
   by: (item: T) => K;
-  children: (item: () => T, index: () => number) => any;
+  children: (item: ReadonlySignal<T>, index: ReadonlySignal<number>) => any;
 }): Node;
 export function For<T>(props: {
   each: ListSource<T>;
   fallback?: any;
   by?: (item: T) => unknown;
-  children: (item: any, index: () => number) => any;
+  children: (item: any, index: ReadonlySignal<number>) => any;
 }): Node {
   const end = text("");
   const root = document.createDocumentFragment();
@@ -804,14 +822,14 @@ export function For<T>(props: {
       }
     }
 
-    if (withIndex) for (let i = lo; i <= hi; i++) next[i]!.index!.set(i);
+    if (withIndex) for (let i = lo; i <= hi; i++) next[i]!.index!.value = i;
     // with `by`, a reused row may now stand for a new object of the same key
     if (keyOf !== undefined)
       for (let i = 0; i < n; i++) {
         const r = next[i]!;
         if (r.item !== list[i]) {
           r.item = list[i];
-          r.value!.set(list[i]);
+          r.value!.value = list[i];
         }
       }
     rows = next;
@@ -828,7 +846,7 @@ export function For<T>(props: {
 export function Index<T>(props: {
   each: ListSource<T>;
   fallback?: any;
-  children: (item: () => T, index: number) => any;
+  children: (item: ReadonlySignal<T>, index: number) => any;
 }): Node {
   const end = text("");
   const root = document.createDocumentFragment();
@@ -873,7 +891,7 @@ export function Index<T>(props: {
       const r = rows[i]!;
       if (r.item !== list[i]) {
         r.item = list[i];
-        r.value!.set(list[i]);
+        r.value!.value = list[i];
       }
     }
     if (n > old) {

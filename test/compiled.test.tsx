@@ -29,12 +29,12 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     const root = container();
     const n = signal(1);
     render(
-      <p title={() => `t${n()}`}>
-        a {n} b {() => n() * 2}
+      <p title={() => `t${n.value}`}>
+        a {n} b {() => n.value * 2}
       </p>,
       root,
     );
-    n.set(2);
+    n.value = 2;
     expect(html(root)).toBe('<p title="t2">a 2 b 4</p>');
   });
 
@@ -43,8 +43,8 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     const n = signal(1);
     let runs = 0;
     // a function returning JSX with a static read re-runs when the read changes
-    render(<div>{() => (runs++, <span>{n()}</span>)}</div>, root);
-    n.set(2);
+    render(<div>{() => (runs++, <span>{n.value}</span>)}</div>, root);
+    n.value = 2;
     expect(html(root)).toBe("<div><span>2</span></div>");
     expect(runs).toBe(2);
   });
@@ -56,11 +56,11 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     const maybe: any = undefined;
     render(
       <div>
-        <button class={() => (on() ? "on" : "off")} onClick={() => on.set(!on())} title={() => String(on())}>
+        <button class={() => (on.value ? "on" : "off")} onClick={() => on.value = !on.value} title={() => String(on.value)}>
           b
         </button>
         <span onClick={maybe} onMouseEnter={() => log.push("enter")} on:custom={() => log.push("custom")} />
-        <svg class={() => (on() ? "s-on" : "s-off")} />
+        <svg class={() => (on.value ? "s-on" : "s-off")} />
       </div>,
       root,
     );
@@ -80,11 +80,11 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     const v = signal<any>("a");
     render(<p>{v}</p>, root);
     expect(html(root)).toBe("<p>a</p>");
-    v.set(null);
+    v.value = null;
     expect(html(root)).toBe("<p></p>");
-    v.set(<b>x</b>);
+    v.value = <b>x</b>;
     expect(html(root)).toBe("<p><b>x</b></p>");
-    v.set(5);
+    v.value = 5;
     expect(html(root)).toBe("<p>5</p>");
     const empty = container();
     render(<p>{null}</p>, empty);

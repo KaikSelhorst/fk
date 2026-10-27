@@ -10,25 +10,25 @@ const selected = signal(-1);
 const isSelected = selector(selected);
 
 const actions = {
-  run: () => data.set(build(1000)),
-  runlots: () => data.set(build(10000)),
-  add: () => data.set([...data(), ...build(1000)]),
+  run: () => (data.value = build(1000)),
+  runlots: () => (data.value = build(10000)),
+  add: () => (data.value = [...data.value, ...build(1000)]),
   update: () => batch(() => {
-    const d = data();
-    for (let i = 0; i < d.length; i += 10) d[i]!.label.update((l) => l + " !!!");
+    const d = data.value;
+    for (let i = 0; i < d.length; i += 10) d[i]!.label.value += " !!!";
   }),
-  clear: () => data.set([]),
+  clear: () => (data.value = []),
   swaprows: () => {
-    const d = data().slice();
+    const d = data.value.slice();
     if (d.length > 998) {
       const t = d[1]!;
       d[1] = d[998]!;
       d[998] = t;
-      data.set(d);
+      data.value = d;
     }
   },
 };
-const remove = (id: number) => data.set(data().filter((r) => r.id !== id));
+const remove = (id: number) => (data.value = data.value.filter((r) => r.id !== id));
 
 const Button = (p: { id: keyof typeof actions; text: string }) => (
   <button id={p.id} onClick={actions[p.id]}>{p.text}</button>
@@ -51,7 +51,7 @@ const App = () => (
           {(row) => (
             <tr class={() => (isSelected(row.id) ? "danger" : "")}>
               <td class="col-md-1">{row.id}</td>
-              <td class="col-md-4"><a onClick={() => selected.set(row.id)}>{row.label}</a></td>
+              <td class="col-md-4"><a onClick={() => (selected.value = row.id)}>{row.label}</a></td>
               <td class="col-md-1">
                 <a onClick={() => remove(row.id)}><span class="glyphicon glyphicon-remove" aria-hidden="true" /></a>
               </td>

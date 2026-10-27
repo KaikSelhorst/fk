@@ -31,9 +31,22 @@ class Source<T = any> {
   seenBy = 0;
 
   constructor(
-    public value: T,
+    /** the current value (internal: `value` is the tracked accessor) */
+    public val: T,
     public equals: Equals<T>,
   ) {}
+
+  /** Reads the value and, inside a computation, subscribes to it. */
+  get value(): T {
+    return read(this);
+  }
+  set value(v: T) {
+    write(this, v);
+  }
+  /** Reads the value without subscribing. */
+  peek(): T {
+    return this.val;
+  }
 }
 
 /** A memo or an effect: a source that also depends on other sources and owns children. */
@@ -56,6 +69,13 @@ class Computation<T = any> extends Source<T> implements Owner {
     super(value, equals);
     this.state = DIRTY;
   }
+
+  override get value(): T {
+    return read(this);
+  }
+  override set value(_: T) {
+    throw new Error("fk: a memo is read-only");
+  }
 }
 
 /**
@@ -67,7 +87,8 @@ export class Binding<T = any> extends Computation<T> {
   constructor(
     fn: (this: Binding<T>, prev: T) => T,
     public el: any,
-    public src: () => any,
+    /** a getter or a signal */
+    public src: any,
     public key: string,
     public svg: boolean,
   ) {
@@ -152,12 +173,12 @@ function unlinkFrom(node: Computation, from: number) {
 function read<T>(node: Source<T>): T {
   if (node.state !== CLEAN) updateIfNecessary(node as Computation<T>);
   if (listener !== null && listener !== node) track(node);
-  return node.value;
+  return node.val;
 }
 
 function write<T>(node: Source<T>, value: T) {
-  if (node.equals !== false && node.equals(node.value, value)) return;
-  node.value = value;
+  if (node.equals !== false && node.equals(node.val, value)) return;
+  node.val = value;
   const obs = node.observers;
   if (obs !== null && obs.length > 0) {
     for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation, DIRTY);
@@ -208,7 +229,7 @@ function run(node: Computation) {
   node.state = CLEAN;
   let value: any;
   try {
-    value = node.fn(node.value);
+    value = node.fn(node.val);
   } finally {
     // reconcile dependencies: keep the stable prefix, replace only the tail
     // (the cast is needed: TS cannot see that track() assigns newSources)
@@ -238,9 +259,9 @@ function run(node: Computation) {
     newSources = prevNew;
   }
   if (node.effect) {
-    node.value = value;
-  } else if (node.equals === false || !node.equals(node.value, value)) {
-    node.value = value;
+    node.val = value;
+  } else if (node.equals === false || !node.equals(node.val, value)) {
+    node.val = value;
     // whoever is reading this memo right now (listener) already gets the new value
     const obs = node.observers;
     if (obs !== null)
@@ -330,10 +351,16 @@ function adopt(o: Owner) {
 // Public API
 // ---------------------------------------------------------------------------
 
+/** A reactive value: `count.value` reads (and tracks), `count.value = x` writes. */
 export interface Signal<T> {
-  (): T;
-  set(value: T): void;
-  update(fn: (prev: T) => T): void;
+  value: T;
+  /** reads without subscribing */
+  peek(): T;
+}
+
+/** A derived value (memo): read-only. */
+export interface ReadonlySignal<T> {
+  readonly value: T;
   peek(): T;
 }
 
@@ -341,43 +368,24 @@ export interface Options<T> {
   equals?: Equals<T>;
 }
 
-/** Reactive value. `count()` reads (and tracks), `count.set(v)` writes. */
-const NODE = Symbol("fk.signal");
-
-/** Defines `name` on the signal itself the first time it is read. */
-function lazyMethod(name: string, make: (node: Source) => Function): PropertyDescriptor {
-  return {
-    configurable: true,
-    get(this: any) {
-      const fn = make(this[NODE]);
-      Object.defineProperty(this, name, { value: fn, configurable: true, writable: true });
-      return fn;
-    },
-  };
+/**
+ * Reactive value. The signal is the reactive node itself: one object, no
+ * closure. In JSX, `{count}` stays reactive.
+ */
+export function signal<T>(value: T, options?: Options<T>): Signal<T> {
+  return new Source<T>(value, options?.equals ?? defaultEquals);
 }
 
-// Signal methods are created on first use: most signals only ever use one of
-// them, and each method is a closure bound to the node (so `onClick={s.set}`
-// works without `this`).
-const SignalProto = Object.create(Function.prototype, {
-  set: lazyMethod("set", (node) => (v: unknown) => write(node, v)),
-  update: lazyMethod("update", (node) => (fn: (v: unknown) => unknown) => write(node, fn(node.value))),
-  peek: lazyMethod("peek", (node) => () => node.value),
-});
-
-export function signal<T>(value: T, options?: Options<T>): Signal<T> {
-  const node = new Source<T>(value, options?.equals ?? defaultEquals);
-  const s = (() => read(node)) as any;
-  s[NODE] = node;
-  Object.setPrototypeOf(s, SignalProto);
-  return s as Signal<T>;
+/** Whether `v` is a signal or a memo. */
+export function isSignal(v: unknown): v is ReadonlySignal<unknown> {
+  return v instanceof Source;
 }
 
 /** Derived value, lazy and cached. */
-export function memo<T>(fn: (prev: T | undefined) => T, options?: Options<T>): () => T {
+export function memo<T>(fn: (prev: T | undefined) => T, options?: Options<T>): ReadonlySignal<T> {
   const node = new Computation<T>(undefined as T, fn as (p: T) => T, false, options?.equals ?? defaultEquals);
   adopt(node);
-  return () => read(node);
+  return node;
 }
 
 /** Side effect; runs immediately and whenever its dependencies change. */
@@ -416,13 +424,13 @@ class Selector<K> {
   }
 }
 
-export function selector<K>(source: () => K): (key: K) => boolean {
+export function selector<K>(source: ReadonlySignal<K> | (() => K)): (key: K) => boolean {
   const sel = new Selector<K>();
   const subs = sel.subs;
   let current: K;
   let ready = false;
   const node = new Computation<K>(undefined as K, (prev) => {
-    const value = source();
+    const value = access(source);
     current = value;
     if (ready && prev !== value) {
       sel.notify(prev);
@@ -455,7 +463,7 @@ export function selector<K>(source: () => K): (key: K) => boolean {
 }
 
 /** Creates a closure-free DOM binding (see `Binding`) and runs it once. */
-export function bind(fn: (this: Binding, prev: any) => any, el: any, src: () => any, key: string, svg: boolean): void {
+export function bind(fn: (this: Binding, prev: any) => any, el: any, src: any, key: string, svg: boolean): void {
   const node = new Binding(fn, el, src, key, svg);
   adopt(node);
   run(node);
@@ -579,7 +587,8 @@ export function useContext<T>(ctx: Context<T>): T {
   return ctx.defaultValue;
 }
 
-/** Reads a value that may be static or a reactive getter. */
-export function access<T>(v: T | (() => T)): T {
-  return typeof v === "function" ? (v as () => T)() : v;
+/** Reads a value that may be static, a signal/memo or a reactive getter. */
+export function access<T>(v: T | ReadonlySignal<T> | (() => T)): T {
+  if (v instanceof Source) return read(v) as T;
+  return typeof v === "function" ? (v as () => T)() : (v as T);
 }

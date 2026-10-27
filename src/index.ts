@@ -1,5 +1,6 @@
 export {
   signal,
+  isSignal,
   memo,
   effect,
   batch,
@@ -12,6 +13,7 @@ export {
   selector,
   access,
   type Signal,
+  type ReadonlySignal,
   type Owner,
   type Context,
 } from "./reactive";

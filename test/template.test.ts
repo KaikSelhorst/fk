@@ -24,7 +24,7 @@ describe("template runtime", () => {
     const n = signal(1);
     let el: any = null;
     const root = container();
-    render($tpl(t, wire, [() => `c${n()}`, () => n.update((x) => x + 1), n, (e: any) => (el = e)]), root);
+    render($tpl(t, wire, [() => `c${n.value}`, () => n.value = ((x) => x + 1)(n.value), n, (e: any) => (el = e)]), root);
     expect(root.innerHTML).toBe('<p title="x" class="c1"><a>1</a></p>');
     fire(root.firstChild!.firstChild, "click");
     expect(root.innerHTML).toBe('<p title="x" class="c2"><a>2</a></p>');
@@ -39,10 +39,10 @@ describe("template runtime", () => {
     };
     const items = signal(["a", "b"]);
     const root = container();
-    render($tpl(t, wire, [() => items().map((x) => h("li", null, x))]), root);
+    render($tpl(t, wire, [() => items.value.map((x) => h("li", null, x))]), root);
     // the marker stays as the region's end anchor (instead of an extra empty text node)
     expect(root.innerHTML).toBe("<ul><li>start</li><li>a</li><li>b</li><!----><li>end</li></ul>");
-    items.set(["c"]);
+    items.value = ["c"];
     expect(root.innerHTML).toBe("<ul><li>start</li><li>c</li><!----><li>end</li></ul>");
   });
 
@@ -66,7 +66,7 @@ describe("template runtime", () => {
     const root = container();
     render(h(For, { each: list, children: (x: string) => $tpl(t, wire, [() => x.toUpperCase(), () => cleaned.push(x)]) }), root);
     expect(root.innerHTML).toBe("<li>A</li><li>B</li>");
-    list.set(["b"]);
+    list.value = ["b"];
     expect(root.innerHTML).toBe("<li>B</li>");
     expect(cleaned).toEqual(["a"]);
   });
