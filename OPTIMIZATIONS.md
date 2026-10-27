@@ -19,7 +19,8 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.4.0 | 2.1 template compiler | 1.60 / 1.37 (Solid: 1.76 / 1.56) | 875 B (Solid: 866 B) |
 | v0.5.0 | 7.1–7.4 compiled bindings | 1.34 / 1.33 (Solid: 3.19* / 1.49) | 750 B (Solid: 866 B) |
 | v0.6.0 | 8.2–8.4 | 1.33 / noisy† (Solid: 2.19 / 1.91) | 630 B (Solid: 866 B) |
-| v0.7.0 | 9.1, 9.3 | **1.37 / 1.44** (Solid: 1.63 / 2.00) | **630 B** (Solid: 866 B) |
+| v0.7.0 | 9.1, 9.3 | 1.37 / 1.44 (Solid: 1.63 / 2.00) | 630 B (Solid: 866 B) |
+| v0.8.0 | 10.1, 10.2 (new APIs) | **1.34 / 1.29** (Solid: 1.45 / 1.81) | 638 B (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
@@ -369,6 +370,23 @@ still ~1.8 kB per row above plain JavaScript.
 - Meant to stop operations paying for the setup's garbage. It made the next
   operation slower for every framework (plain JS: create 1,000 rows 4.0 → 6.4 ms
   in the same session), likely because a full GC discards compiled code.
+
+### Priority 10: API additions (v0.8.0)
+
+#### 10.1 `For` with a key function (`by`) · ✅ v0.8.0
+- Rows survive refetches (new objects, same ids). Refetch 1,000 rows, CPU 4x:
+  26.0 ms (`For`) → 7.6 ms (`For by`).
+
+#### 10.2 `Index` (list by position) · ✅ v0.8.0
+- Nothing moves; changed positions update their `item` signal. Reordered
+  refetch: 14.9 ms vs 21.2 ms (`For`) and 25.7 ms (`For by`).
+
+#### 10.3 Proxy-based `store()` · ❌ dropped
+- Per-property reactivity with lazy nodes, raw-array mutators and searches.
+  Even after optimizing it (internal nodes, one notification per mutation), it
+  was 10–50% slower than signals in every operation of the benchmark and used
+  803 vs 638 bytes per row: every read goes through a proxy trap. Kept out of
+  the release; the code is on the local `feat/keyed-lists` branch.
 
 ### Priority 4: lists (`For`)
 
