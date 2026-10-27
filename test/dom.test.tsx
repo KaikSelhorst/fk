@@ -301,3 +301,47 @@ describe("For", () => {
     }
   });
 });
+
+describe("For with by (key function)", () => {
+  interface Item { id: number; name: string }
+  const setup = () => {
+    const root = container();
+    const list = signal<Item[]>([]);
+    let created = 0;
+    render(
+      <ul>
+        <For each={list} by={(r: Item) => r.id}>
+          {(item: () => Item) => (created++, <li>{() => item().name}</li>)}
+        </For>
+      </ul>,
+      root,
+    );
+    const lis = () => [...(root.firstChild as any).childNodes].filter((n: any) => n.nodeType === 1);
+    return { list, lis, created: () => created };
+  };
+
+  test("rows survive new objects with the same key and show the new data", () => {
+    const { list, lis, created } = setup();
+    list.set([{ id: 1, name: "a" }, { id: 2, name: "b" }, { id: 3, name: "c" }]);
+    const before = lis();
+    // a refetch: every object is new, ids are the same, one name changed
+    list.set([{ id: 1, name: "a" }, { id: 2, name: "B" }, { id: 3, name: "c" }]);
+    expect(lis()).toEqual(before);
+    expect(lis().map((n: any) => n.textContent)).toEqual(["a", "B", "c"]);
+    expect(created()).toBe(3);
+  });
+
+  test("reorders, inserts and removes by key", () => {
+    const { list, lis, created } = setup();
+    list.set([1, 2, 3, 4].map((id) => ({ id, name: `n${id}` })));
+    const [a, b, , d] = lis();
+    list.set([4, 2, 5, 1].map((id) => ({ id, name: `m${id}` })));
+    const now = lis();
+    expect(now.map((n: any) => n.textContent)).toEqual(["m4", "m2", "m5", "m1"]);
+    expect(now[0]).toBe(d);
+    expect(now[1]).toBe(b);
+    expect(now[3]).toBe(a);
+    expect(created()).toBe(5);
+  });
+});
+

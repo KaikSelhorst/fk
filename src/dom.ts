@@ -563,6 +563,10 @@ export function Show<T>(props: {
 /** A rendered list row. It is also the owner of everything the row creates. */
 interface Row extends Owner {
   item: any;
+  /** what the row is matched by: the item itself, or `by(item)` */
+  key: any;
+  /** the item as a signal, for lists that pass `item` as a getter (For with `by`, Index) */
+  value: Signal<any> | undefined;
   first: Node;
   last: Node;
   index: Signal<number> | undefined;
@@ -571,72 +575,107 @@ interface Row extends Owner {
   used: boolean;
 }
 
+type ListSource<T> = readonly T[] | null | undefined | (() => readonly T[] | null | undefined);
+
+/** Fallback content shown before a list's end marker while the list is empty. */
+function listFallback(end: Node, owner: Owner | null, content: () => any) {
+  let current: { first: Node; dispose: () => void } | null = null;
+  return {
+    show(parent: Node) {
+      if (current !== null || content() == null) return;
+      createRoot((dispose) => {
+        const prev = end.previousSibling;
+        insert(parent, content(), end);
+        current = { first: (prev !== null ? prev.nextSibling : parent.firstChild) ?? end, dispose };
+      }, owner);
+    },
+    hide(parent: Node) {
+      if (current === null) return;
+      clearRange(parent, current.first, end);
+      current.dispose();
+      current = null;
+    },
+    dispose() {
+      if (current !== null) current.dispose();
+    },
+  };
+}
+
+/** Places a row's nodes in `target`, with markers when it is not a single element. */
+function placeRow(row: Row, target: Node, content: any) {
+  const prevLast = target.lastChild;
+  insert(target, content, null);
+  let first = prevLast !== null ? prevLast.nextSibling : target.firstChild;
+  let last = target.lastChild;
+  if (first === null || first !== last || first.nodeType !== 1) {
+    const s = text("");
+    target.insertBefore(s, first);
+    last = target.appendChild(text(""));
+    first = s;
+  }
+  row.first = first;
+  row.last = last!;
+}
+
+/** Arrays that grew while a row was built have spare capacity: trim them. */
+function trimRow(row: Row) {
+  if (row.owned !== null && row.owned.length > 1) row.owned = row.owned.slice();
+  if (row.cleanups !== null && row.cleanups.length > 1) row.cleanups = row.cleanups.slice();
+}
+
 /**
- * Keyed list (by item identity). Reuses existing nodes and uses the longest
- * increasing subsequence (LIS) to make the minimum number of DOM moves.
+ * Keyed list. Rows are matched by item identity, or by `by(item)` when given
+ * (then `item` is a getter, updated when a row is reused with a new object of
+ * the same key). The prop is not called `key`: JSX reserves that name. Reuses existing nodes and uses the longest increasing
+ * subsequence (LIS) to make the minimum number of DOM moves.
  */
 export function For<T>(props: {
-  each: readonly T[] | null | undefined | (() => readonly T[] | null | undefined);
+  each: ListSource<T>;
   fallback?: any;
+  by?: undefined;
   children: (item: T, index: () => number) => any;
-}) {
+}): Node;
+export function For<T, K>(props: {
+  each: ListSource<T>;
+  fallback?: any;
+  by: (item: T) => K;
+  children: (item: () => T, index: () => number) => any;
+}): Node;
+export function For<T>(props: {
+  each: ListSource<T>;
+  fallback?: any;
+  by?: (item: T) => unknown;
+  children: (item: any, index: () => number) => any;
+}): Node {
   const end = text("");
   const root = document.createDocumentFragment();
   root.appendChild(end);
   const owner = getOwner();
   const render = props.children;
   const withIndex = render.length > 1;
+  const keyOf = props.by;
   let rows: Row[] = [];
-  let fallback: { first: Node; dispose: () => void } | null = null;
+  const fallback = listFallback(end, owner, () => props.fallback);
 
   const fill = (row: Row, target: Node) => {
-    const prevLast = target.lastChild;
-    insert(target, render(row.item, row.index!), null);
-    let first = prevLast !== null ? prevLast.nextSibling : target.firstChild;
-    let last = target.lastChild;
-    if (first === null || first !== last || first.nodeType !== 1) {
-      const s = text("");
-      target.insertBefore(s, first);
-      last = target.appendChild(text(""));
-      first = s;
-    }
-    row.first = first;
-    row.last = last!;
+    placeRow(row, target, render(row.value ?? row.item, row.index!));
   };
-
-  const createRow = (item: T, i: number, target: Node): Row => {
+  const createRow = (item: T, key: unknown, i: number, target: Node): Row => {
     const row: Row = {
       owner, owned: null, cleanups: null, disposed: false,
-      item, first: end, last: end, index: withIndex ? signal(i) : undefined, oldIndex: 0, next: undefined, used: false,
+      item, key, value: keyOf !== undefined ? signal(item) : undefined,
+      first: end, last: end, index: withIndex ? signal(i) : undefined, oldIndex: 0, next: undefined, used: false,
     };
     runWithOwnerArgs(row, fill, row, target);
-    // a row's children are known once it is built: trim the arrays that grew
-    // with spare capacity (lists can have thousands of rows)
-    if (row.owned !== null && row.owned.length > 1) row.owned = row.owned.slice();
-    if (row.cleanups !== null && row.cleanups.length > 1) row.cleanups = row.cleanups.slice();
+    trimRow(row);
     return row;
   };
 
-  const createRows = (list: readonly T[], from: number, to: number, out: Row[]) => {
+  // `keys` is the list itself when rows are matched by identity
+  const createRows = (list: readonly T[], keys: readonly unknown[], from: number, to: number, out: Row[]) => {
     const frag = document.createDocumentFragment();
-    for (let i = from; i <= to; i++) out[i] = createRow(list[i]!, i, frag);
+    for (let i = from; i <= to; i++) out[i] = createRow(list[i]!, keys[i], i, frag);
     return frag;
-  };
-
-  const showFallback = (parent: Node) => {
-    if (fallback !== null || props.fallback == null) return;
-    createRoot((dispose) => {
-      const prev = end.previousSibling;
-      insert(parent, props.fallback, end);
-      fallback = { first: (prev !== null ? prev.nextSibling : parent.firstChild) ?? end, dispose };
-    }, owner);
-  };
-
-  const hideFallback = (parent: Node) => {
-    if (fallback === null) return;
-    clearRange(parent, fallback.first, end);
-    fallback.dispose();
-    fallback = null;
   };
 
   effect(() => {
@@ -646,12 +685,13 @@ export function For<T>(props: {
 
   onCleanup(() => {
     for (let i = 0; i < rows.length; i++) disposeOwner(rows[i]!);
-    if (fallback !== null) fallback.dispose();
+    fallback.dispose();
   });
 
   function reconcile(parent: Node, list: readonly T[]) {
     const old = rows;
     const n = list.length;
+    const keys: readonly unknown[] = keyOf !== undefined ? list.map(keyOf) : list;
 
     if (n === 0) {
       if (old.length > 0) {
@@ -662,14 +702,14 @@ export function For<T>(props: {
         for (let i = 0; i < old.length; i++) disposeOwner(old[i]!);
         rows = [];
       }
-      showFallback(parent);
+      fallback.show(parent);
       return;
     }
-    hideFallback(parent);
+    fallback.hide(parent);
 
     const next: Row[] = new Array(n);
     if (old.length === 0) {
-      parent.insertBefore(createRows(list, 0, n - 1, next), end);
+      parent.insertBefore(createRows(list, keys, 0, n - 1, next), end);
       rows = next;
       return;
     }
@@ -684,13 +724,13 @@ export function For<T>(props: {
     let lo = -1;
     let hi = -1;
     for (;;) {
-      while (os <= oe && ns <= ne && old[os]!.item === list[ns]) next[ns++] = old[os++]!;
-      while (os <= oe && ns <= ne && old[oe]!.item === list[ne]) next[ne--] = old[oe--]!;
+      while (os <= oe && ns <= ne && old[os]!.key === keys[ns]) next[ns++] = old[os++]!;
+      while (os <= oe && ns <= ne && old[oe]!.key === keys[ne]) next[ne--] = old[oe--]!;
       if (lo < 0) {
         lo = ns;
         hi = n === old.length ? ne : n - 1;
       }
-      if (os < oe && ns < ne && old[os]!.item === list[ne] && old[oe]!.item === list[ns]) {
+      if (os < oe && ns < ne && old[os]!.key === keys[ne] && old[oe]!.key === keys[ns]) {
         const a = old[os++]!;
         const b = old[oe--]!;
         const anchor = ne + 1 < n ? next[ne + 1]!.first : end;
@@ -706,7 +746,7 @@ export function For<T>(props: {
     if (os > oe) {
       if (ns <= ne) {
         const before = ne + 1 < n ? next[ne + 1]!.first : end;
-        parent.insertBefore(createRows(list, ns, ne, next), before);
+        parent.insertBefore(createRows(list, keys, ns, ne, next), before);
       }
     } else if (ns > ne) {
       for (let i = os; i <= oe; i++) removeRow(parent, old[i]!);
@@ -716,18 +756,18 @@ export function For<T>(props: {
         const r = old[i]!;
         r.oldIndex = i;
         r.used = false;
-        r.next = map.get(r.item);
-        map.set(r.item, r);
+        r.next = map.get(r.key);
+        map.set(r.key, r);
       }
       const len = ne - ns + 1;
       const sources = new Int32Array(len).fill(-1);
       let reused = 0;
       for (let j = ns; j <= ne; j++) {
-        const item = list[j];
-        const r = map.get(item);
+        const key = keys[j];
+        const r = map.get(key);
         if (r !== undefined) {
-          if (r.next !== undefined) map.set(item, r.next);
-          else map.delete(item);
+          if (r.next !== undefined) map.set(key, r.next);
+          else map.delete(key);
           r.next = undefined;
           r.used = true;
           next[j] = r;
@@ -744,7 +784,7 @@ export function For<T>(props: {
           parent.appendChild(end);
         } else clearRange(parent, old[os]!.first, old[oe]!.last.nextSibling!);
         for (let i = os; i <= oe; i++) disposeOwner(old[i]!);
-        parent.insertBefore(createRows(list, ns, ne, next), anchor);
+        parent.insertBefore(createRows(list, keys, ns, ne, next), anchor);
       } else {
         for (let i = os; i <= oe; i++) if (!old[i]!.used) removeRow(parent, old[i]!);
         const stable = lis(sources);
@@ -754,7 +794,7 @@ export function For<T>(props: {
           let r = next[j];
           if (r === undefined) {
             const frag = document.createDocumentFragment();
-            r = next[j] = createRow(list[j]!, j, frag);
+            r = next[j] = createRow(list[j]!, keys[j], j, frag);
             parent.insertBefore(frag, anchor);
           } else if (k >= 0 && stable[k] === j - ns) {
             k--;
@@ -765,6 +805,15 @@ export function For<T>(props: {
     }
 
     if (withIndex) for (let i = lo; i <= hi; i++) next[i]!.index!.set(i);
+    // with `by`, a reused row may now stand for a new object of the same key
+    if (keyOf !== undefined)
+      for (let i = 0; i < n; i++) {
+        const r = next[i]!;
+        if (r.item !== list[i]) {
+          r.item = list[i];
+          r.value!.set(list[i]);
+        }
+      }
     rows = next;
   }
 
