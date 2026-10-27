@@ -6,6 +6,36 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
+Lists release: two new ways to render lists.
+
+### Added
+
+- `<For each by={(item) => item.id}>`: rows are matched by key instead of by
+  object identity. When a row gets a new object with the same key, it is kept
+  and its `item` (a getter in this mode) updates. The prop is not called `key`
+  because JSX reserves that name.
+- `<Index each>{(item, i) => ...}</Index>`: a list by position. Rows never move;
+  when the item at a position changes, only that row's `item` signal updates.
+- `bench/browser/lists.ts`: For vs For by vs Index on refetch-like updates.
+- README: "Choosing a list".
+
+### Performance
+
+- Refetching 1,000 rows as new objects (CPU 4x): `For` 26.0 ms (recreates every
+  row), `For by` 7.6 ms, `Index` 7.7 ms. Reordered refetch: `Index` 14.9 ms,
+  `For` 21.2 ms, `For by` 25.7 ms (it moves the rows, keeping their state).
+  Creating rows costs more with `by`/`Index` (15–16 ms vs 11 ms): each row has
+  a signal for its item.
+- Plain `For` is unchanged (A/B against v0.7.0).
+- Script time, geometric mean × the fastest: 1x fk 1.34 (Solid 1.45, Svelte
+  2.10), 4x fk 1.29 (Solid 1.81, Svelte 1.90).
+- Tried and removed before release: a proxy-based `store()`. It was 10–50%
+  slower than signals in every benchmark operation and used 25% more memory per
+  row, so it did not ship.
+- Raw numbers in `bench/browser/results/v0.8.0/`.
+
 ## [0.7.0] - 2026-12-10
 
 ### Changed
@@ -215,7 +245,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/KaikSelhorst/fk/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/KaikSelhorst/fk/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/KaikSelhorst/fk/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/KaikSelhorst/fk/compare/v0.4.0...v0.5.0
