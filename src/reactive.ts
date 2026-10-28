@@ -93,6 +93,11 @@ export type BindingSource = (() => unknown) | ReadonlySignal<unknown>;
  * class list…), `S` what it reads.
  */
 export class Binding<E = Element, S extends BindingSource = BindingSource> extends Computation<unknown> {
+  /**
+   * For a binding that owns its element's children: the text node it wrote
+   * last, so text updates write it directly instead of reading the DOM back.
+   */
+  text: Text | null = null;
   constructor(
     fn: (this: Binding<E, S>, prev: unknown) => unknown,
     public el: E,

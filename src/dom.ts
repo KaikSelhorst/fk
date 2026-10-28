@@ -181,17 +181,24 @@ function exclusiveRegion(el: Element, fn: BindingSource) {
 // Shared update functions for bindings: `this` is the Binding (see reactive.ts).
 // Returns the text it wrote, which run() keeps as the next `prev`: comparing
 // with it avoids reading `.data` back from the DOM.
+// The binding owns its element's children (nothing else writes them), so the
+// text node it created stays valid: text updates touch only its `data`, with
+// no DOM reads to check what is there.
 function updateChild(this: Binding<Element>, prev: unknown) {
   const v = unwrap(get(this.src));
   const el = this.el;
   if (isText(v)) {
     const s = String(v);
-    const f = el.firstChild;
-    if (f !== null && f === el.lastChild && f.nodeType === 3) {
-      if (s !== prev) (f as Text).data = s;
-    } else el.textContent = s;
+    const t = this.text;
+    if (t !== null) {
+      if (s !== prev) t.data = s;
+    } else {
+      el.textContent = s;
+      this.text = el.firstChild as Text;
+    }
     return s;
   }
+  this.text = null;
   // borrow the (otherwise unused) value slot to pass `v` without a closure;
   // returning undefined resets it afterwards
   this.val = v;
