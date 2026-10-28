@@ -638,6 +638,14 @@ function listFallback(end: Node, owner: Owner | null, content: () => any) {
 
 /** Places a row's nodes in `target`, with markers when it is not a single element. */
 function placeRow(row: Row, target: Node, content: any) {
+  if (content instanceof FkTemplate) {
+    // a compiled template is always a single element: no need to look
+    const root = content.clone();
+    if (content.wire !== null) content.wire(root, content.values!);
+    target.appendChild(root);
+    row.first = row.last = root;
+    return;
+  }
   const prevLast = target.lastChild;
   insert(target, content, null);
   let first = prevLast !== null ? prevLast.nextSibling : target.firstChild;
