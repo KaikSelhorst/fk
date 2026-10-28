@@ -123,6 +123,17 @@ data as new objects takes 26 ms with `For`, which recreates every row, and
 7.6 ms with `For by` or `Index`; creating the rows costs more with them
 (15–16 ms vs 11 ms), since each row gets a signal for its item.
 
+## Performance tips
+
+- **Pass signals, not reads.** `{count}` binds the signal directly, the cheapest
+  update path; `{() => count.value}` works too but goes through a getter.
+- **Write fixed columns out in JSX.** `<tr>{row.cells.map((c) => <td>{c}</td>)}</tr>`
+  becomes one template per cell, because the compiler cannot know how many
+  there are. With a fixed number of columns, `<tr><td>{row.cells[0]}</td>…</tr>`
+  is a single template per row: creating a 1,000 × 10 grid is ~15% faster
+  (`bench/browser/dashboard.ts`).
+- **Pick the list that fits the data** (see "Choosing a list").
+
 ## Why it is fast
 
 - **No VDOM**: an update costs the same as touching `textContent` or an
