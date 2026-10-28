@@ -16,6 +16,7 @@ bun prof.ts                                     # CPU profile of fk per operatio
 bun memory.ts --framework solid                 # JS heap retained per row (heap snapshots)
 bun startup.ts                                  # cold load: first paint and script time
 bun lists.ts                                    # For vs For by vs Index on refetch-like updates
+bun gc.ts --only fk,solid                       # GC pauses (tracing) and bytes allocated per operation
 ```
 
 On WSL the default is **Windows Edge**, with a throwaway temporary profile.
