@@ -426,6 +426,44 @@ same-session A/B against v0.9.0 showed no change on the table.
   most garbage during updates is the text of the new values, the same for every
   framework. Relative to plain JS, fk adds the least GC time.
 
+### Priority 13: creation and ticks, a closer look (v0.11.0)
+
+Before implementing anything, each idea from the v0.10.0 profiles was built as a
+variant and measured in three same-session pairs against the base (`prof.ts`
+for creation, `dashboard-prof.ts` for ticks). The study also corrected earlier
+estimates: `run()` was <2.2% of creation (not 7.7%), `$insert` 2.2% (not 6.2%),
+event bubbling 3.1% (not 11.5%), and a leaner `Binding` would save 24 B per row
+(not 40–60 B).
+
+#### 13.1 Template rows without reading the DOM back · ✅ v0.11.0
+- `placeRow` read `lastChild` before and after inserting each row to find its
+  nodes. A compiled template is always one element, so the row is the clone
+  itself. Create 1,000 rows: 4.80 → 4.44 ms (−7.5% total, −24% of fk's own
+  time); create 10,000: 48.2 → 47.3 ms.
+
+#### 13.2 Skip `unwrap()` in direct updates · ✅ v0.11.0
+- In the direct path (12.2) the source is already known to be a signal holding
+  a primitive, so `updateChild` reads it with `peek()`. Dashboard tick:
+  1.635 → 1.578 ms of CPU (−3.5%), faster in 3/3 pairs.
+
+#### 13.3 Subscribe signal bindings before the first run · ❌ dropped
+- Creating a binding on a primitive signal without tracking (one known
+  dependency) was inconsistent: create 1,000 −4%, create 10,000 +6%
+  (48.2 → 51.1 ms, one pair at 55.8 ms).
+
+#### 13.4 Flag signal bindings at creation · ❌ dropped
+- Storing "the source is a plain signal" on the binding instead of testing it
+  in `direct()`: tick −2.8%, within noise across pairs, and +4 B per binding.
+
+#### 13.5 Stop event bubbling at the render root · ❌ dropped
+- Unsafe: portals and nested roots would lose events. Looking up a missing
+  handler costs 0.2–0.3 ns per ancestor (`body`, `html`, `document`), so the
+  walk past the root is negligible.
+
+#### 13.6 Leaner `Binding` (fewer fields) · ❌ dropped
+- Only 24 B per row, and splitting bindings into shapes risks making the hot
+  update functions polymorphic.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
