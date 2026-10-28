@@ -21,7 +21,8 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.6.0 | 8.2–8.4 | 1.33 / noisy† (Solid: 2.19 / 1.91) | 630 B (Solid: 866 B) |
 | v0.7.0 | 9.1, 9.3 | 1.37 / 1.44 (Solid: 1.63 / 2.00) | 630 B (Solid: 866 B) |
 | v0.8.0 | 10.1, 10.2 (new APIs) | 1.34 / 1.29 (Solid: 1.45 / 1.81) | 638 B (Solid: 866 B) |
-| v0.9.0 | 11.1 signals as objects (`.value`) | **1.16 / 1.42** (Solid: 1.69 / 2.17) | **590 B** (Solid: 866 B) |
+| v0.9.0 | 11.1 signals as objects (`.value`) | 1.16 / 1.42 (Solid: 1.69 / 2.17) | 590 B (Solid: 866 B) |
+| v0.10.0 | 12.1, 12.2 (updates) | 1.36* / **1.26** (Solid: 3.61* / 1.60) | 598 B (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
@@ -399,6 +400,31 @@ still ~1.8 kB per row above plain JavaScript.
   in Bun −13 to −21% on four of five scenarios (the fifth unchanged); the full
   browser benchmark was a tie in A/B, with no loss.
 - Breaking change; migration table in the CHANGELOG.
+
+### Priority 12: sustained updates (v0.10.0, from the dashboard profile)
+
+\* The 1x table run of v0.10.0 was noisy (the Solid anomaly again); a
+same-session A/B against v0.9.0 showed no change on the table.
+
+#### 12.1 Keep a binding's text node · ✅ v0.10.0
+- The profile of a dashboard tick had 60% of the time in `updateChild`, mostly
+  three DOM reads per update. Caching the node: −20% CPU per tick. Looking it up
+  on the first update instead of on creation keeps row creation as before (A/B:
+  grid creation ~10% faster than caching it eagerly).
+
+#### 12.2 Signal-to-DOM bindings without `run()` · ✅ v0.10.0
+- A binding on a signal holding a primitive has one fixed dependency: its update
+  skips dependency reconciliation and the owner walk. −7% CPU per tick (less
+  than the 15% estimated: the safety checks cost something too).
+
+#### 12.3 Insert arrays of templates through a fragment · ❌ dropped
+- Rows are built detached from the document, where inserting is already cheap;
+  the extra fragment made grid creation slower (14.8 vs 13.0 ms).
+
+#### 12.4 GC measured properly · ℹ️
+- `gc.ts`/`dashboard.ts` showed that GC pauses do not follow retained memory:
+  most garbage during updates is the text of the new values, the same for every
+  framework. Relative to plain JS, fk adds the least GC time.
 
 ### Priority 4: lists (`For`)
 
