@@ -6,3 +6,5 @@ results.json
 startup.json
 dist-lists
 gc.json
+dist-dashboard
+dashboard.json

@@ -17,6 +17,7 @@ bun memory.ts --framework solid                 # JS heap retained per row (heap
 bun startup.ts                                  # cold load: first paint and script time
 bun lists.ts                                    # For vs For by vs Index on refetch-like updates
 bun gc.ts --only fk,solid                       # GC pauses (tracing) and bytes allocated per operation
+bun dashboard.ts                                # live dashboard: 10,000 reactive cells, 300 ticks of 1,000 changes
 ```
 
 On WSL the default is **Windows Edge**, with a throwaway temporary profile.
