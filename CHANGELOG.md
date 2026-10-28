@@ -6,6 +6,48 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
+Updates release: bindings that change often got cheaper.
+
+### Changed
+
+- A binding that owns its element's text keeps its text node once it has found
+  it (on its first update, not on creation), so text updates write `data`
+  directly instead of reading the DOM back (`firstChild`, `lastChild`, `nodeType`).
+- Bindings that read a signal directly (`<td>{cell}</td>`) are re-run without
+  the full computation machinery (dependency reconciliation, owner switch,
+  owner walk) when the signal holds a primitive and the binding owns nothing.
+  Any other case (getters, memos, non-primitive values, bindings that rendered
+  components) still takes the full path.
+- Types: bindings are typed by their target, and a computation's function
+  must be called as a method (enforced by the compiler). Runtime unchanged:
+  the bundles are byte-for-byte identical to before this refactor.
+
+### Added
+
+- `bench/browser/dashboard.ts`: live dashboard, 10,000 reactive cells, 300 ticks
+  of 1,000 changes; `dashboard-prof.ts` profiles it.
+- `bench/browser/gc.ts`: GC pauses (tracing) and bytes allocated per operation.
+- `bench/browser/full.sh`: every benchmark in one go, with retries.
+- README: "Performance tips".
+
+### Performance
+
+- Dashboard (CPU 1x): tick 1.70 → **1.30 ms** (plain JS 0.90 ms, Solid 2.50 ms).
+  CPU 4x: 12.8 ms vs Solid 19.4 ms, Svelte 18.9 ms, Vue 28.7 ms, React 38.4 ms.
+- CPU profile of a dashboard tick: the text update went from 60% of the time
+  to the DOM write itself; signal-to-DOM bindings skip `run()`/`runTop()`.
+- Finding the text node on the first update instead of on creation: creating
+  the dashboard grid ~10% faster at 4x (A/B, measured after the full run).
+- Table benchmark: no change beyond noise (same-session A/B against v0.9.0).
+- Memory: +4 bytes per binding (598 vs 590 bytes per table row; Solid 866).
+- GC pauses: fk adds the least GC time on top of plain JS in the dashboard
+  (+3.8 ms over 300 ticks; Svelte +6.1, Solid +10.0, Vue +16.0, React +41.1).
+- Tried and dropped: inserting arrays of templates through a fragment (slower).
+- Raw numbers in `bench/browser/results/v0.10.0/` (measured before the
+  "first update" change above).
+
 ## [0.9.0] - 2026-11-19
 
 Breaking: signals and memos are objects with `.value`.
@@ -294,7 +336,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/KaikSelhorst/fk/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/KaikSelhorst/fk/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/KaikSelhorst/fk/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/KaikSelhorst/fk/compare/v0.6.0...v0.7.0
