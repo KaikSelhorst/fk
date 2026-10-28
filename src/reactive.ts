@@ -113,6 +113,8 @@ export class Binding<E = Element, S extends BindingSource = BindingSource> exten
   }
 }
 
+/** true while direct() runs a binding: its source is a signal holding a primitive */
+export let directRun = false;
 let currentOwner: Owner | null = null;
 let listener: Computation | null = null;
 let cursor = 0;
@@ -325,10 +327,12 @@ function direct(node: Computation): boolean {
   const prevListener = listener;
   listener = null; // the signal is already a source: nothing to track
   node.state = CLEAN;
+  directRun = true;
   try {
     node.val = node.fn(node.val);
   } finally {
     listener = prevListener;
+    directRun = false;
   }
   return true;
 }

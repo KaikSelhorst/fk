@@ -2,6 +2,7 @@
 // Each reactive expression becomes an effect that updates exactly the affected node.
 
 import {
+  directRun,
   access,
   bind,
   isSignal,
@@ -187,7 +188,8 @@ function exclusiveRegion(el: Element, fn: BindingSource) {
 // the first update, not on creation: creating rows (most of which may never
 // change) stays as cheap as before.
 function updateChild(this: Binding<Element>, prev: unknown) {
-  const v = unwrap(get(this.src));
+  // in a direct run the source is a signal already known to hold a primitive
+  const v = directRun ? (this.src as { peek(): unknown }).peek() : unwrap(get(this.src));
   const el = this.el;
   if (isText(v)) {
     const s = String(v);
