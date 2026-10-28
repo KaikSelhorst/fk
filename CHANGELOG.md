@@ -6,6 +6,55 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-19
+
+Breaking: signals and memos are objects with `.value`.
+
+### Changed
+
+- `signal(v)` returns the reactive node itself: `count.value` reads (and
+  tracks), `count.value = x` writes, `count.peek()` reads without tracking.
+  One object per signal, instead of a function with lazily created methods.
+- `memo(fn)` returns a read-only signal: `double.value`.
+- In JSX, passing a signal (`{count}`) stays reactive; bindings read the node
+  directly.
+- `For` passes `index` as a signal (`index.value`); with `by`, and in `Index`,
+  `item` is a signal (`item.value`).
+
+### Added
+
+- `isSignal(v)`.
+
+### Removed
+
+- Calling a signal as a function, `.set()` and `.update()`.
+
+### Migration
+
+| before | now |
+|---|---|
+| `count()` | `count.value` |
+| `count.set(x)` | `count.value = x` |
+| `count.update((n) => n + 1)` | `count.value++` or `count.value = f(count.value)` |
+| `double()` (memo) | `double.value` |
+| `item()` / `index()` in lists | `item.value` / `index.value` |
+| `{() => count() * 2}` | `{() => count.value * 2}` |
+
+### Performance
+
+- JS heap retained per row: 638 → **590 bytes** (Solid 866).
+- Reactive core (`bench/core`): fk wins all six scenarios, including the long
+  memo chain where Preact used to lead (37.6 vs 38.0 ms). Geometric mean: fk
+  1.00, Preact 1.35, Solid 2.72. A/B against v0.8.0 (Bun): creating signals
+  −21%, selection −16%, fan-out −14%, wide diamond −13%.
+- Script time, geometric mean × the fastest: 1x fk **1.16** (Solid 1.69,
+  Svelte 1.99), 4x fk **1.42** (Solid 2.17, Svelte 2.62). fk is level with
+  Solid on creating 1,000 rows at 1x (3.6 ms each) and ahead at 4x (17.3 vs
+  23.5 ms).
+- `For by` creates rows almost as fast as plain `For` (1.7 vs 1.5 ms for 1,000
+  rows; 3.6 ms in v0.8.0).
+- Raw numbers in `bench/browser/results/v0.9.0/`.
+
 ## [0.8.0] - 2026-11-15
 
 Lists release: two new ways to render lists.
@@ -245,7 +294,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/KaikSelhorst/fk/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/KaikSelhorst/fk/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/KaikSelhorst/fk/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/KaikSelhorst/fk/compare/v0.5.0...v0.6.0
