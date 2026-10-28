@@ -62,7 +62,12 @@ class Computation<T = any> extends Source<T> implements Owner {
 
   constructor(
     value: T,
-    public fn: (prev: T) => T,
+    /**
+     * Typed with `this`: it must be called as a method, `node.fn(prev)`, which
+     * bindings rely on. A detached call (`const f = node.fn; f(prev)`) does not
+     * type-check.
+     */
+    public fn: (this: Computation<T>, prev: T) => T,
     public effect: boolean,
     equals: Equals<T>,
   ) {
@@ -78,21 +83,28 @@ class Computation<T = any> extends Source<T> implements Owner {
   }
 }
 
+/** What a binding reads: a getter or a signal/memo. */
+export type BindingSource = (() => unknown) | ReadonlySignal<unknown>;
+
 /**
  * A DOM binding: an effect whose update function is shared by every binding of
  * its kind and reads its target from the node itself (`this`), so no closure is
- * allocated per binding. `run()` calls `node.fn(...)` as a method.
+ * allocated per binding. `E` is the target (an element, a style declaration, a
+ * class list…), `S` what it reads.
  */
-export class Binding<T = any> extends Computation<T> {
+export class Binding<E = Element, S extends BindingSource = BindingSource> extends Computation<unknown> {
   constructor(
-    fn: (this: Binding<T>, prev: T) => T,
-    public el: any,
-    /** a getter or a signal */
-    public src: any,
+    fn: (this: Binding<E, S>, prev: unknown) => unknown,
+    public el: E,
+    public src: S,
     public key: string,
     public svg: boolean,
   ) {
-    super(undefined as T, fn as (prev: T) => T, true, false);
+    // The only cast of the scheme, and a sound one: the function is stored
+    // typed for the base class, but run() only ever calls it as a method of
+    // this very node (enforced by the `this` type on Computation.fn), so
+    // `this` is always this Binding.
+    super(undefined, fn as (this: Computation<unknown>, prev: unknown) => unknown, true, false);
   }
 }
 
@@ -383,14 +395,14 @@ export function isSignal(v: unknown): v is ReadonlySignal<unknown> {
 
 /** Derived value, lazy and cached. */
 export function memo<T>(fn: (prev: T | undefined) => T, options?: Options<T>): ReadonlySignal<T> {
-  const node = new Computation<T>(undefined as T, fn as (p: T) => T, false, options?.equals ?? defaultEquals);
+  const node = new Computation<T>(undefined as T, fn, false, options?.equals ?? defaultEquals);
   adopt(node);
   return node;
 }
 
 /** Side effect; runs immediately and whenever its dependencies change. */
 export function effect<T>(fn: (prev: T | undefined) => T, initial?: T): () => void {
-  const node = new Computation<T>(initial as T, fn as (p: T) => T, true, false);
+  const node = new Computation<T>(initial as T, fn, true, false);
   adopt(node);
   run(node);
   return () => disposeOwner(node);
@@ -463,8 +475,14 @@ export function selector<K>(source: ReadonlySignal<K> | (() => K)): (key: K) => 
 }
 
 /** Creates a closure-free DOM binding (see `Binding`) and runs it once. */
-export function bind(fn: (this: Binding, prev: any) => any, el: any, src: any, key: string, svg: boolean): void {
-  const node = new Binding(fn, el, src, key, svg);
+export function bind<E, S extends BindingSource>(
+  fn: (this: Binding<E, S>, prev: unknown) => unknown,
+  el: E,
+  src: S,
+  key: string,
+  svg: boolean,
+): void {
+  const node = new Binding<E, S>(fn, el, src, key, svg);
   adopt(node);
   run(node);
 }

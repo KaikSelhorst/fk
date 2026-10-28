@@ -6,6 +6,7 @@ import {
   bind,
   isSignal,
   type Binding,
+  type BindingSource,
   createRoot,
   disposeOwner,
   effect,
@@ -118,7 +119,7 @@ function isText(v: unknown): v is string | number | bigint {
   return t === "string" || t === "number" || t === "bigint";
 }
 
-function unwrap(v: any): any {
+function unwrap(v: unknown): unknown {
   for (;;) {
     if (typeof v === "function") v = v();
     else if (isSignal(v)) v = v.value;
@@ -127,16 +128,16 @@ function unwrap(v: any): any {
 }
 
 /** Reads a binding source: a getter or a signal. */
-function get(src: any): any {
+function get(src: BindingSource): unknown {
   return typeof src === "function" ? src() : src.value;
 }
 
 /** Whether a value is reactive (a getter or a signal). */
-function reactive(v: unknown): boolean {
+function reactive(v: unknown): v is BindingSource {
   return typeof v === "function" || isSignal(v);
 }
 /** Dynamic region between `first` and an invisible end marker. */
-function region(parent: Node, fn: any, before: Node | null, marker?: Node) {
+function region(parent: Node, fn: BindingSource, before: Node | null, marker?: Node) {
   // a compiled template already has a marker in place: reuse it as the end
   const end = marker ?? text("");
   if (marker === undefined) parent.insertBefore(end, before);
@@ -173,16 +174,16 @@ function region(parent: Node, fn: any, before: Node | null, marker?: Node) {
 }
 
 /** Region that is the element's only child: no markers, uses textContent. */
-function exclusiveRegion(el: Element, fn: any) {
+function exclusiveRegion(el: Element, fn: BindingSource) {
   bind(updateChild, el, fn, "", inSVG);
 }
 
 // Shared update functions for bindings: `this` is the Binding (see reactive.ts).
 // Returns the text it wrote, which run() keeps as the next `prev`: comparing
 // with it avoids reading `.data` back from the DOM.
-function updateChild(this: Binding, prev: unknown) {
+function updateChild(this: Binding<Element>, prev: unknown) {
   const v = unwrap(get(this.src));
-  const el = this.el as Element;
+  const el = this.el;
   if (isText(v)) {
     const s = String(v);
     const f = el.firstChild;
@@ -198,8 +199,8 @@ function updateChild(this: Binding, prev: unknown) {
   return undefined;
 }
 
-function replaceChildren(b: Binding) {
-  const el = b.el as Element;
+function replaceChildren(b: Binding<Element>) {
+  const el = b.el;
   el.textContent = "";
   const prevSVG = inSVG;
   inSVG = b.svg;
@@ -210,16 +211,16 @@ function replaceChildren(b: Binding) {
   }
 }
 
-function updateProp(this: Binding) {
+function updateProp(this: Binding<Element>) {
   assign(this.el, this.key, get(this.src), this.svg);
 }
 
-function updateStyle(this: Binding) {
+function updateStyle(this: Binding<CSSStyleDeclaration>) {
   setStyle(this.el, this.key, get(this.src));
 }
 
-function updateToggle(this: Binding) {
-  (this.el as DOMTokenList).toggle(this.key, !!get(this.src));
+function updateToggle(this: Binding<DOMTokenList>) {
+  this.el.toggle(this.key, !!get(this.src));
 }
 
 function clearRange(parent: Node, from: Node, end: Node) {
@@ -470,7 +471,7 @@ export function $attr(el: Element, name: string, value: any) {
 
 /** DOM property such as `value` or `checked` (resolved by the compiler). */
 export function $property(el: Element, name: string, value: any) {
-  if (reactive(value)) bind(updateProperty, el, value, name, false);
+  if (reactive(value)) bind(updateProperty, el as unknown as Record<string, unknown>, value, name, false);
   else (el as any)[name] = value ?? "";
 }
 
@@ -493,21 +494,23 @@ export function $delegate(...names: string[]) {
   if (typeof document !== "undefined") for (const name of names) delegate(name);
 }
 
-function updateClassName(this: Binding) {
+function updateClassName(this: Binding<HTMLElement>) {
   setClassName(this.el, get(this.src));
 }
 
 /** Writing className invalidates styles even when unchanged: skip equal values. */
-function setClassName(el: HTMLElement, value: any) {
-  const v = value ?? "";
+function setClassName(el: HTMLElement, value: unknown) {
+  const v = (value ?? "") as string;
   if (el.className !== v) el.className = v;
 }
 
-function updateAttribute(this: Binding) {
+function updateAttribute(this: Binding<Element>) {
   setAttribute(this.el, this.key, get(this.src));
 }
 
-function updateProperty(this: Binding) {
+// DOM properties (value, checked…) are written by name: the target is the
+// element seen as a property bag, the one place where the DOM types cannot help
+function updateProperty(this: Binding<Record<string, unknown>>) {
   this.el[this.key] = get(this.src) ?? "";
 }
 
