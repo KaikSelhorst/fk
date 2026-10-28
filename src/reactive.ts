@@ -306,6 +306,33 @@ function runTop(node: Computation) {
   if (!node.disposed) updateIfNecessary(node);
 }
 
+/**
+ * A binding that reads a signal directly (`<td>{cell}</td>`) has one fixed
+ * dependency, already subscribed on its first run. When that signal holds a
+ * primitive and the binding owns nothing, re-running it needs none of run()'s
+ * bookkeeping (dependency reconciliation, owner switch, cleanup) nor the owner
+ * walk of runTop() (it reads nothing but its own signal, so a parent running
+ * first cannot change what it sees): call its update function directly.
+ */
+function direct(node: Computation): boolean {
+  if (!(node instanceof Binding) || node.state !== DIRTY || node.disposed) return false;
+  const src = node.src;
+  if (!(src instanceof Source) || src instanceof Computation) return false;
+  if (node.owned !== null || node.cleanups !== null) return false;
+  const v = src.val;
+  const t = typeof v;
+  if (v !== null && v !== undefined && t !== "string" && t !== "number" && t !== "boolean" && t !== "bigint") return false;
+  const prevListener = listener;
+  listener = null; // the signal is already a source: nothing to track
+  node.state = CLEAN;
+  try {
+    node.val = node.fn(node.val);
+  } finally {
+    listener = prevListener;
+  }
+  return true;
+}
+
 function flush() {
   if (flushing) return;
   flushing = true;
@@ -313,7 +340,8 @@ function flush() {
   try {
     for (let i = 0; i < queue.length; i++) {
       try {
-        runTop(queue[i]!);
+        const node = queue[i]!;
+        if (!direct(node)) runTop(node);
       } catch (e) {
         error ??= e;
       }

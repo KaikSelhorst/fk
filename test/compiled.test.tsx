@@ -2,7 +2,7 @@
 // JSX must produce the same DOM through templates and through the runtime.
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { FkElement, FkTemplate, render, signal } from "fk";
+import { FkElement, FkTemplate, memo, render, signal } from "fk";
 
 const compiled = process.env.FK_COMPILE !== "0";
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
@@ -92,6 +92,34 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     const el = container();
     render(<p>{<i>static</i>}</p>, el);
     expect(html(el)).toBe("<p><i>static</i></p>");
+  });
+
+  test("a binding on a signal keeps tracking when the value stops being primitive", () => {
+    const root = container();
+    const s = signal<any>("a");
+    const n = signal(1);
+    render(<p>{s}</p>, root);
+    s.value = "b";
+    expect(html(root)).toBe("<p>b</p>");
+    s.value = () => `n=${n.value}`; // now a getter: its reads must be tracked
+    expect(html(root)).toBe("<p>n=1</p>");
+    n.value = 2;
+    expect(html(root)).toBe("<p>n=2</p>");
+    s.value = <b>bold</b>;
+    expect(html(root)).toBe("<p><b>bold</b></p>");
+    s.value = 7;
+    expect(html(root)).toBe("<p>7</p>");
+    n.value = 3; // no longer a dependency
+    expect(html(root)).toBe("<p>7</p>");
+  });
+
+  test("a binding on a memo updates after the memo", () => {
+    const root = container();
+    const a = signal(2);
+    const double = memo(() => a.value * 2);
+    render(<p title={double}>{double}</p>, root);
+    a.value = 5;
+    expect(html(root)).toBe('<p title="10">10</p>');
   });
 
   test("refs run after their children, deepest first", () => {
