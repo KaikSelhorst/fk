@@ -12,8 +12,7 @@ export function grid(): number[][] {
   );
 }
 
-/** The cells changed by tick number `t`: [row, col, value] triples, flattened. */
-export function changes(t: number): Int32Array {
+function generate(t: number): Int32Array {
   let seed = 1 + t * 7919;
   const next = () => (seed = (seed * 16807) % 2147483647);
   const out = new Int32Array(CHANGES_PER_TICK * 3);
@@ -25,8 +24,23 @@ export function changes(t: number): Int32Array {
   return out;
 }
 
+// Generated ahead of time (prepare), so building the test data is not part of
+// what the measured ticks allocate.
+const prepared: Int32Array[] = [];
+
+/** Generates the changes of ticks 0..n-1 in advance. */
+export function prepare(n: number): void {
+  for (let t = prepared.length; t < n; t++) prepared.push(generate(t));
+}
+
+/** The cells changed by tick number `t`: [row, col, value] triples, flattened. */
+export function changes(t: number): Int32Array {
+  return prepared[t] ?? generate(t);
+}
+
 /** What every implementation exposes on window.app. */
 export interface DashboardApp {
+  prepare(n: number): void;
   create(): void;
   tick(t: number): void;
   clear(): void;

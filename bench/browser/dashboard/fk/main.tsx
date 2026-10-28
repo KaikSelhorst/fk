@@ -1,6 +1,6 @@
 // Idiomatic fk: a signal per cell.
 import { batch, For, render, signal, type Signal } from "fk";
-import { changes, COLS, grid, type DashboardApp } from "../shared";
+import { changes, COLS, grid, type DashboardApp, prepare } from "../shared";
 
 interface Row { id: number; cells: Signal<number>[] }
 const rows = signal<Row[]>([]);
@@ -17,6 +17,7 @@ render(
 );
 
 const app: DashboardApp = {
+  prepare,
   create() {
     rows.value = grid().map((values, id) => ({ id, cells: values.map((v) => signal(v)) }));
   },

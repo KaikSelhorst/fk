@@ -1,5 +1,5 @@
 // Baseline: hand-written, keeps the text node of every cell and writes it directly.
-import { changes, COLS, grid, type DashboardApp } from "../shared";
+import { changes, COLS, grid, type DashboardApp, prepare } from "../shared";
 
 const table = document.createElement("table");
 const tbody = document.createElement("tbody");
@@ -8,6 +8,7 @@ document.getElementById("main")!.appendChild(table);
 
 let cells: Text[] = [];
 const app: DashboardApp = {
+  prepare,
   create() {
     const data = grid();
     const tpl = document.createElement("tr");

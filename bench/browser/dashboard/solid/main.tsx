@@ -1,7 +1,7 @@
 // Idiomatic Solid: a signal per cell.
 import { batch, createSignal, For } from "solid-js";
 import { render } from "solid-js/web";
-import { changes, grid, type DashboardApp } from "../shared";
+import { changes, grid, type DashboardApp, prepare } from "../shared";
 
 interface Cell { get: () => number; set: (v: number) => void }
 interface Row { id: number; cells: Cell[] }
@@ -19,6 +19,7 @@ render(
 );
 
 const app: DashboardApp = {
+  prepare,
   create() {
     setRows(
       grid().map((values, id) => ({

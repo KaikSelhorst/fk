@@ -4,7 +4,7 @@
 import { memo, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { changes, grid, type DashboardApp } from "../shared";
+import { changes, grid, type DashboardApp, prepare } from "../shared";
 
 const Cell = memo(({ v }: { v: number }) => <td>{v}</td>);
 const Row = memo(({ cells }: { cells: number[] }) => (
@@ -38,6 +38,7 @@ function App() {
 createRoot(document.getElementById("main")!).render(<App />);
 
 const app: DashboardApp = {
+  prepare,
   create() {
     flushSync(() => setGrid(grid()));
   },

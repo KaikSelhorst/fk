@@ -1,11 +1,12 @@
 <script setup>
 // Idiomatic Vue 3: a ref per cell.
 import { nextTick, ref, shallowRef } from "vue";
-import { changes, grid } from "../shared.ts";
+import { changes, grid, prepare } from "../shared.ts";
 
 const rows = shallowRef([]);
 
 window.app = {
+    prepare,
   create() {
     rows.value = grid().map((values, id) => ({ id, cells: values.map((v) => ref(v)) }));
     return nextTick();

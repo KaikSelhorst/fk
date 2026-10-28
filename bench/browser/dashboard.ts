@@ -153,6 +153,7 @@ for (const fw of ONLY) {
     const create = await cdp.eval<number>(`(async () => { const t0 = performance.now(); await app.create(); return (await frameStart()) - t0; })()`);
     if ((await cdp.eval<number>("cells()")) !== 10000) throw new Error(`${fw}: expected 10,000 cells`);
     const full = await heap();
+    await cdp.eval(`app.prepare(${TICKS})`); // test data, generated before measuring
     const s = await sustained();
     return {
       create,

@@ -1,7 +1,7 @@
 <script>
   // Idiomatic Svelte 5: a $state field per cell.
   import { flushSync } from "svelte";
-  import { changes, grid } from "../shared.ts";
+  import { changes, grid, prepare } from "../shared.ts";
 
   class Cell {
     v = $state(0);
@@ -10,6 +10,7 @@
   let rows = $state.raw([]);
 
   window.app = {
+    prepare,
     create() {
       rows = grid().map((values, id) => ({ id, cells: values.map((v) => new Cell(v)) }));
       flushSync();
