@@ -24,6 +24,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.9.0 | 11.1 signals as objects (`.value`) | 1.16 / 1.42 (Solid: 1.69 / 2.17) | 590 B (Solid: 866 B) |
 | v0.10.0 | 12.1, 12.2 (updates) | 1.36* / **1.26** (Solid: 3.61* / 1.60) | 598 B (Solid: 866 B) |
 | v0.11.0 | 13.1, 13.2 (creation, ticks) | 1.30* / **1.08**, fastest at 4x (Solid: 2.73* / 1.54) | 598 B (Solid: 866 B) |
+| v0.12.0 | 14.3–14.5 every expression live | 1.26 / 1.39 (Solid: 2.97* / 1.98) | 598 B (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
@@ -464,6 +465,66 @@ event bubbling 3.1% (not 11.5%), and a leaner `Binding` would save 24 B per row
 #### 13.6 Leaner `Binding` (fewer fields) · ❌ dropped
 - Only 24 B per row, and splitting bindings into shapes risks making the hot
   update functions polymorphic.
+
+### Priority 14: every expression live, at no cost (v0.12.0)
+
+A DX change, held to the performance pillar: `{count.value}` (and any
+expression) now stays live without `() =>`. The compiler hands each expression
+to the runtime as a getter; the cost is in telling the static ones (`{row.id}`)
+from the live ones. Each design was measured against v0.11.0 in the same
+session (table benchmark, CPU 4x, 3 rounds; the old and new idioms of the
+benchmark app both measured).
+
+| design | create 1k | create 10k | select/swap/remove | JS heap/row |
+|---|---|---|---|---|
+| 14.1 a getter per expression, a binding dropped when it read nothing | +14% | +7% | +29 to +35% | 598 B |
+| 14.2 + recycle the dropped binding | +7% | −1% | noise | 598 B |
+| 14.3 + one getter per template (`v(i)`) | +7% | +5% | noise | 598 B |
+| **14.4 probe first, bind only what reads a signal** | **−2%** | **0%** | noise | 650 B → **598 B** (14.5) |
+
+#### 14.1 A getter per expression · ❌ replaced
+- Every expression became `() => (…)` and a binding, dropped after its first
+  run when it read nothing. The garbage (a closure and a Binding per static
+  expression) made the collector run during the *next* operation: select,
+  swap and remove got ~30% slower although they create nothing.
+
+#### 14.2 Recycling the dropped binding · ❌ replaced
+- A static expression ran in a spare Binding that was reset and reused: no
+  Binding garbage. Removed the GC hit, but `run()` per static expression still
+  cost ~6% on creation. In some rounds `updateChild` stayed slow (~9× its usual
+  self time): the hot function also handled static values, of another type
+  (numbers), and V8 left it unoptimized. Keeping static text out of it fixed that.
+
+#### 14.3 One getter per template · ✅ kept
+- `(i) => i === 0 ? … : i === 1 ? … : …` instead of one closure per expression
+  (and no values array). Fewer closures, but creation stayed +5–7%: the cost
+  was the run per expression, not the closures.
+
+#### 14.4 Probe, then bind · ✅ v0.12.0
+- The expression is evaluated under a fixed listener that only collects what
+  it reads (no Binding, no owner switch). If it read nothing, its value takes
+  the plain path of v0.11.0 (`{row.id}` is written as text, a returned signal
+  is bound directly); if it did, the Binding is created already subscribed to
+  those reads (selector ones moved over), so nothing runs twice.
+- `{x.value}` compiles to `x` with a flag: a signal is then bound directly
+  and keeps the direct update path of 12.2.
+
+#### 14.5 Text and class bindings call `v(i)` · ✅ v0.12.0
+- A live text or class binding stores the template's getter and its index (in
+  `key`, unused there) instead of a closure `() => v(i)`: 650 → 598 B per row,
+  the same as v0.11.0.
+
+#### 14.6 Cost: bundle size and allocation · ℹ️
+- The runtime grows by 0.53 kB gzip (6.57 → 7.11 kB: probing, promotion, the
+  compiled paths); the benchmark app is 7.35 kB, now 0.07 kB above Solid's.
+- Creating rows allocates ~5–7% more (0.87 → 0.91 MB for 1,000 rows: the
+  values getter of each row), all of it short-lived: retained memory and GC
+  pauses are unchanged.
+
+#### 14.7 Open: live inserts run twice on creation
+- An expression among static siblings (`<p>a {n.value} b</p>`) that reads a
+  signal is evaluated once by the probe and again by its region. Correct, but
+  a region built from the probe would save that run.
 
 ### Priority 4: lists (`For`)
 
