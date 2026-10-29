@@ -38,15 +38,16 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(html(root)).toBe('<p title="t2">a 2 b 4</p>');
   });
 
-  test("values are evaluated where the JSX is written", () => {
+  test("a read in JSX is live when compiled, read once by the runtime", () => {
     const root = container();
     const n = signal(1);
     let runs = 0;
-    // a function returning JSX with a static read re-runs when the read changes
     render(<div>{() => (runs++, <span>{n.value}</span>)}</div>, root);
     n.value = 2;
     expect(html(root)).toBe("<div><span>2</span></div>");
-    expect(runs).toBe(2);
+    // compiled, `{n.value}` is its own binding: the outer function never re-runs;
+    // through the runtime it is read once, so the outer function re-runs instead
+    expect(runs).toBe(compiled ? 1 : 2);
   });
 
   test("events, classes and attributes behave the same", () => {

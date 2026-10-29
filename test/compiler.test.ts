@@ -29,15 +29,39 @@ describe("compiler", () => {
     expect(body(out)).toBe("const el = _$tpl(_tmpl$1, null, null);");
   });
 
-  test("dynamic parts become values evaluated in place", () => {
+  test("values come from one getter; live expressions are passed by index", () => {
     const out = compile(`const el = <p title={t()} onClick={go}>{a} and {b}</p>;`);
     expect(templates(out)).toEqual(["<p><!> and <!></p>"]);
-    expect(body(out)).toBe("const el = _$tpl(_tmpl$1, _wire$1, [t(), go, a, b]);");
+    expect(body(out)).toBe("const el = _$tpl(_tmpl$1, _wire$1, (_$i) => _$i === 0 ? (t()) : _$i === 1 ? (go) : _$i === 2 ? (a) : (b));");
+    // `t()` may read a signal: the runtime gets the getter and its index; the
+    // others cannot, and are passed as values
+    expect(out).toContain('_$attr(r, "title", v, 0, 0)');
+    expect(out).toContain('_$on(r, "$$click", v(1), "onClick")');
+    expect(out).toContain("_$insert(r, v(2), n1, false)");
   });
 
-  test("components stay JSX, their intrinsic children are compiled", () => {
-    const out = compile(`const el = <Show when={x}><div>yes</div></Show>;`);
-    expect(body(out)).toBe("const el = <Show when={x}>{_$tpl(_tmpl$1, null, null)}</Show>;");
+  test("what stays live: anything but literals, plain names and functions", () => {
+    const live = (code: string) => compile(`const el = <p>{${code}}</p>;`).includes(", 0, 0)");
+    for (const code of ["a.b", "n.value * 2", "f(x)", "c ? a : b", "`t${x}`", "list.map((x) => x)"]) expect(live(code)).toBe(true);
+    for (const code of ["a", "1", '"s"', "() => x", "(e) => go(e)", "function () {}"]) expect(live(code)).toBe(false);
+    // `x.value` is passed as `x` (deref flag): a signal is then bound directly
+    expect(compile(`const el = <p>{row.label.value}</p>;`)).toContain("_$i) => (row.label)");
+    expect(compile(`const el = <p>{row.label.value}</p>;`)).toContain("_$child(r, v, false, 1, 0)");
+  });
+
+  test("component props: live ones become getters, children too", () => {
+    const out = compile(`const el = <Show when={user.value} fallback={<p>no</p>}><div>yes</div></Show>;`);
+    expect(body(out)).toBe(
+      "const el = _$c(Show, { get when() { return (user.value); }, get fallback() { return (_$tpl(_tmpl$1, null, null)); }, children: (_$tpl(_tmpl$2, null, null)) });",
+    );
+    // (a JSX prop is a getter too: the fallback is only created when shown)
+    const kids = compile(`const el = <Title text="a" big>{n.value} items</Title>;`);
+    expect(body(kids)).toBe('const el = _$c(Title, { text: "a", big: true, get children() { return ([n.value, " items"]); } });');
+  });
+
+  test("fragments are their children; live ones become getters", () => {
+    expect(body(compile(`const el = <>{a}{n.value}</>;`))).toBe("const el = [a, () => (n.value)];");
+    expect(body(compile(`const el = <>{n.value}</>;`))).toBe("const el = (() => (n.value));");
   });
 
   test("spread props are not compiled", () => {
@@ -71,24 +95,55 @@ describe("compiler", () => {
   test("DOM properties are always set at runtime", () => {
     const out = compile(`const el = <input value="x" />;`);
     expect(templates(out)).toEqual(["<input>"]);
-    expect(out).toContain('_$property(r, "value", v[0])');
+    expect(out).toContain('_$property(r, "value", v(0))');
   });
 
   test("prop kinds are resolved at compile time", () => {
     const out = compile(`const el = <a class={c} title={t} onClick={f} onMouseEnter={g} on:custom={h} style={s}>x</a>;`);
-    expect(out).toContain('_$attr(r, "title", v[1])');
-    expect(out).toContain('_$on(r, "$$click", v[2], "onClick")');
-    expect(out).toContain('_$listen(r, "mouseenter", v[3], "onMouseEnter")');
-    expect(out).toContain('_$listen(r, "custom", v[4], "on:custom")');
+    expect(out).toContain('_$attr(r, "title", v(1))');
+    expect(out).toContain('_$on(r, "$$click", v(2), "onClick")');
+    expect(out).toContain('_$listen(r, "mouseenter", v(3), "onMouseEnter")');
+    expect(out).toContain('_$listen(r, "custom", v(4), "on:custom")');
     expect(out).toContain("_$delegate(\"click\");");
     // <a> can be SVG: only `class` depends on the namespace, so only it stays generic
-    expect(out).toContain('_$prop(r, "class", v[0], _s)');
-    expect(out).toContain('_$prop(r, "style", v[5], _s)');
+    expect(out).toContain('_$prop(r, "class", v(0), _s)');
+    expect(out).toContain('_$prop(r, "style", v(5), _s)');
     const div = compile(`const el = <div class={c} style={s} />;`);
-    expect(div).toContain("_$class(r, v[0])");
-    expect(div).toContain('_$prop(r, "style", v[1], false)');
+    expect(div).toContain("_$class(r, v(0))");
+    expect(div).toContain('_$prop(r, "style", v(1), false)');
     const svg = compile(`const el = <svg class={c} />;`);
-    expect(svg).toContain('_$attr(r, "class", v[0])');
+    expect(svg).toContain('_$attr(r, "class", v(0))');
+  });
+
+  test("destructured component props are rewritten as reads of the props object", () => {
+    const out = compile(`function User({ name, age = 18, id: uid }: P) { const o = { name }; return <p title={name}>{age} {uid}</p>; }`);
+    expect(out).toContain("function User(_$p: P) { const o = { name: _$p.name };");
+    expect(out).toContain("_$i === 0 ? (_$p.name) : _$i === 1 ? ((_$p.age === undefined ? (18) : _$p.age)) : (_$p.id)");
+    // arrow components, with an expression body that ends where the expression ends
+    const arrow = compile(`const Card = ({ title }) => <h2>{title}</h2>;\nconst t = title;`);
+    expect(arrow).toContain("const Card = (_$p) => _$tpl(");
+    expect(arrow).toContain("const t = title;");
+    // properties, object keys and other functions' names are left alone
+    const keys = compile(`const A = ({ x }) => { const o = { x: 1 }; return <i>{o.x + x}</i>; };`);
+    expect(keys).toContain("const o = { x: 1 }");
+    expect(keys).toContain("(o.x + _$p.x)");
+    expect(compile(`function lower({ a }) { return a; }`)).toBe(`function lower({ a }) { return a; }`);
+  });
+
+  test("destructuring it cannot keep live is left as written, with a warning", () => {
+    const cases = [
+      `const A = ({ a, ...rest }) => <i>{a}</i>;`,
+      `const A = ({ a }) => { let a2 = a; const a = 1; return <i>{a}</i>; };`,
+      `const A = ({ a }) => <i>{[1].map((a) => a)}</i>;`,
+      `const A = ({ a }) => { a = a + 1; return <i>{a}</i>; };`,
+    ];
+    for (const src of cases) {
+      const warnings: string[] = [];
+      const out = compile(src, { warn: (m) => warnings.push(m) });
+      expect(out).toContain("({ a");
+      expect(warnings.length).toBe(1);
+      expect(warnings[0]).toContain("fk: A destructures props");
+    }
   });
 
   test("svg: roots, svg-only fragments and ambiguous tags", () => {
