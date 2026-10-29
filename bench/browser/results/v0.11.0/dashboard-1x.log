@@ -1,0 +1,9 @@
+Dashboard · 1,000 × 10 cells · 300 ticks of 1,000 changes · CPU 1x · median of 5 runs
+
+                                   vanilla          fk       solid      svelte         vue       react
+create grid (ms)                       9.2        13.5        13.6        34.2        13.9        13.7
+JS heap per cell (bytes)                24         230         477        1009         355         360
+tick, median (ms)                     1.10        1.70        3.20        3.10        5.20        6.10
+tick, p95 (ms)                        6.20        6.70        8.20        8.30       10.50       10.80
+GC pauses over 300 ticks (ms)         28.3        33.6        44.8        29.9        58.0        66.4
+GC collections                          22          20          29          17          40          30

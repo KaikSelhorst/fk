@@ -1,0 +1,10 @@
+Bun 1.4.4 · median of 7 runs, libraries interleaved · ms (× the fastest)
+
+                                                    fk           solid          preact
+create 100k signals + effects              41.7 (1.00)     52.6 (1.26)     49.0 (1.17)
+200k writes, chain of 10 memos             78.2 (1.00)    276.2 (3.53)     80.1 (1.03)
+fan-out: 1 → 10k effects, 100 writes       34.6 (1.00)     94.2 (2.72)     96.8 (2.79)
+selection in 10k rows (memo per row)       55.5 (1.00)    165.1 (2.98)     65.3 (1.18)
+wide diamond: 1k memos → 1 effect          21.8 (1.00)     73.3 (3.36)     29.1 (1.33)
+deep: 1k-memo chain, 1k writes             42.0 (1.05)    140.0 (3.50)     40.1 (1.00)
+geometric mean                                    1.01            2.74            1.32
