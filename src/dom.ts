@@ -6,6 +6,10 @@ import {
   access,
   bind,
   isSignal,
+  probe,
+  probeDrop,
+  probeLive,
+  promote,
   type Binding,
   type BindingSource,
   createRoot,
@@ -50,11 +54,14 @@ export class FkElement {
  * then wired with its dynamic parts. Its values are evaluated eagerly (where
  * the JSX is written) and the DOM is created lazily, exactly like FkElement.
  */
+type Values = (i: number) => any;
+
 export class FkTemplate {
   constructor(
     readonly clone: () => Node,
-    readonly wire: ((root: any, values: any[]) => void) | null,
-    readonly values: any[] | null,
+    readonly wire: ((root: any, values: Values) => void) | null,
+    /** the instance's values: `values(i)` evaluates its expression number i */
+    readonly values: Values | null,
   ) {}
 }
 
@@ -133,6 +140,16 @@ function get(src: BindingSource): unknown {
   return typeof src === "function" ? src() : src.value;
 }
 
+/**
+ * Reads the source of a text or class binding: its getter is called with the
+ * binding's key, the index of a compiled expression in its template's values
+ * getter (undefined otherwise, so a plain getter sees no argument).
+ */
+function getAt(b: Binding<any>): unknown {
+  const s = b.src;
+  return typeof s === "function" ? (s as (k: unknown) => unknown)(b.key) : s.value;
+}
+
 /** Whether a value is reactive (a getter or a signal). */
 function reactive(v: unknown): v is BindingSource {
   return typeof v === "function" || isSignal(v);
@@ -176,7 +193,7 @@ function region(parent: Node, fn: BindingSource, before: Node | null, marker?: N
 
 /** Region that is the element's only child: no markers, uses textContent. */
 function exclusiveRegion(el: Element, fn: BindingSource) {
-  bind(updateChild, el, fn, "", inSVG);
+  bind(updateChild, el, fn, undefined, inSVG);
 }
 
 // Shared update functions for bindings: `this` is the Binding (see reactive.ts).
@@ -189,7 +206,7 @@ function exclusiveRegion(el: Element, fn: BindingSource) {
 // change) stays as cheap as before.
 function updateChild(this: Binding<Element>, prev: unknown) {
   // in a direct run the source is a signal already known to hold a primitive
-  const v = directRun ? (this.src as { peek(): unknown }).peek() : unwrap(get(this.src));
+  const v = directRun ? (this.src as { peek(): unknown }).peek() : unwrap(getAt(this));
   const el = this.el;
   if (isText(v)) {
     const s = String(v);
@@ -228,15 +245,15 @@ function replaceChildren(b: Binding<Element>) {
 }
 
 function updateProp(this: Binding<Element>) {
-  assign(this.el, this.key, get(this.src), this.svg);
+  assign(this.el, this.key as string, get(this.src), this.svg);
 }
 
 function updateStyle(this: Binding<CSSStyleDeclaration>) {
-  setStyle(this.el, this.key, get(this.src));
+  setStyle(this.el, this.key as string, get(this.src));
 }
 
 function updateToggle(this: Binding<DOMTokenList>) {
-  this.el.toggle(this.key, !!get(this.src));
+  this.el.toggle(this.key as string, !!get(this.src));
 }
 
 function clearRange(parent: Node, from: Node, end: Node) {
@@ -355,6 +372,11 @@ function assign(el: Element, key: string, value: any, svg: boolean) {
     else for (const k in value) setStyle((el as HTMLElement).style, k, value[k]);
     return;
   }
+  if (key === "classList") {
+    // a whole object (a live `classList={{ active: on.value }}`): toggle each key
+    for (const k in value) el.classList.toggle(k, !!value[k]);
+    return;
+  }
   if (PROPERTIES.has(key)) {
     (el as any)[key] = value ?? "";
     return;
@@ -432,17 +454,67 @@ export function $template(html: string, svg: number, elements: number): () => No
   };
 }
 
-export function $tpl(clone: () => Node, wire: ((root: any, values: any[]) => void) | null, values: any[] | null) {
+/** A compiled component call: live props are getters on `props`. */
+export function $c(type: Component<any>, props: Record<string, any>): FkElement {
+  return new FkElement(type, props);
+}
+
+export function $tpl(clone: () => Node, wire: ((root: any, values: Values) => void) | null, values: Values | null) {
   return new FkTemplate(clone, wire, values);
 }
 
+// Live expressions. The compiler passes a template's values getter `v` and the
+// expression's index `i` (and `d` = 1 for `x.value`, compiled as `x`). The
+// expression is probed first: if it reads nothing (`{row.id}`, or a signal
+// returned as is) its value takes the plain path, exactly as if it had been
+// written without a getter; if it reads a signal, its binding is created from
+// the probe, so it does not run twice. Only live expressions get a closure.
+
+const at = (v: Values, i: number) => v(i);
+/** `x.value`: a signal is returned as is (and bound directly); anything else is read */
+const atValue = (v: Values, i: number) => {
+  const x = v(i);
+  return isSignal(x) ? x : x.value;
+};
+
+/** set by live(): it created the binding, and the caller only applies the value */
+let promoted = false;
+
+/**
+ * Probes expression i of `v` and returns the value to use. A live value that
+ * can be applied as is (`fn` given; for text, a text) gets its binding now and
+ * `promoted` is set: the caller applies it. Otherwise the caller takes its
+ * plain path with what comes back: the probed value if it read nothing, or a
+ * getter (which then runs again).
+ */
+function live<E>(fn: ((this: Binding<E>, prev: unknown) => unknown) | null, el: E, v: Values, d: number | undefined, i: number, key: string | undefined, svg: boolean): any {
+  const r = probe(d === 1 ? atValue : at, v, i);
+  promoted = false;
+  if (!probeLive()) return r;
+  if (fn !== null && typeof r !== "function" && !isSignal(r) && (fn !== updateChild || isText(r))) {
+    // text and class bindings call the values getter with their key: no closure
+    const own = key === undefined && d !== 1;
+    // (getAt calls a source with the binding's key, so `v` is a valid source here)
+    const src = own ? (v as unknown as BindingSource) : d === 1 ? () => atValue(v, i) : () => v(i);
+    const b = promote(fn, el, src, own ? i : key, svg);
+    if (fn === updateChild) b.val = String(r); // what its first run returns
+    promoted = true;
+    return r;
+  }
+  probeDrop();
+  return d === 1 ? () => atValue(v, i) : () => v(i);
+}
+
 /** Dynamic attribute/property/event, same rules as JSX props. */
-export function $prop(el: Element, key: string, value: any, svg: boolean) {
+export function $prop(el: Element, key: string, value: any, svg: boolean, d?: number, i?: number) {
+  if (i !== undefined) value = live(null, el, value, d, i, undefined, svg);
   setProp(el, key, value, svg);
 }
 
 /** The element's only child, same rules as JSX children. */
-export function $child(el: Element, c: any, svg: boolean) {
+export function $child(el: Element, c: any, svg: boolean, d?: number, i?: number) {
+  if (i !== undefined) c = live(updateChild, el, c, d, i, undefined, svg);
+  // a promoted live text takes the same path as a static one
   if (c == null) return;
   if (isText(c)) {
     el.textContent = String(c);
@@ -459,7 +531,8 @@ export function $child(el: Element, c: any, svg: boolean) {
 }
 
 /** A child among static siblings, inserted at a `<!>` marker. */
-export function $insert(parent: Node, value: any, marker: Node, svg: boolean) {
+export function $insert(parent: Node, value: any, marker: Node, svg: boolean, d?: number, i?: number) {
+  if (i !== undefined) value = live(null, parent, value, d, i, undefined, svg);
   const prevSVG = inSVG;
   inSVG = svg;
   try {
@@ -474,19 +547,31 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean) {
 }
 
 /** class on an HTML element (resolved by the compiler). */
-export function $class(el: HTMLElement, value: any) {
-  if (reactive(value)) bind(updateClassName, el, value, "", false);
+export function $class(el: HTMLElement, value: any, d?: number, i?: number) {
+  if (i !== undefined) {
+    value = live(updateClassName, el, value, d, i, undefined, false);
+    if (promoted) return setClassName(el, value);
+  }
+  if (reactive(value)) bind(updateClassName, el, value, undefined, false);
   else setClassName(el, value);
 }
 
 /** Plain attribute (resolved by the compiler). */
-export function $attr(el: Element, name: string, value: any) {
+export function $attr(el: Element, name: string, value: any, d?: number, i?: number) {
+  if (i !== undefined) {
+    value = live(updateAttribute, el, value, d, i, name, false);
+    if (promoted) return setAttribute(el, name, value);
+  }
   if (reactive(value)) bind(updateAttribute, el, value, name, false);
   else setAttribute(el, name, value);
 }
 
 /** DOM property such as `value` or `checked` (resolved by the compiler). */
-export function $property(el: Element, name: string, value: any) {
+export function $property(el: Element, name: string, value: any, d?: number, i?: number) {
+  if (i !== undefined) {
+    value = live(updateProperty, el as unknown as Record<string, unknown>, value, d, i, name, false);
+    if (promoted) return void ((el as any)[name] = value ?? "");
+  }
   if (reactive(value)) bind(updateProperty, el as unknown as Record<string, unknown>, value, name, false);
   else (el as any)[name] = value ?? "";
 }
@@ -511,7 +596,7 @@ export function $delegate(...names: string[]) {
 }
 
 function updateClassName(this: Binding<HTMLElement>) {
-  setClassName(this.el, get(this.src));
+  setClassName(this.el, getAt(this));
 }
 
 /** Writing className invalidates styles even when unchanged: skip equal values. */
@@ -521,13 +606,13 @@ function setClassName(el: HTMLElement, value: unknown) {
 }
 
 function updateAttribute(this: Binding<Element>) {
-  setAttribute(this.el, this.key, get(this.src));
+  setAttribute(this.el, this.key as string, get(this.src));
 }
 
 // DOM properties (value, checked…) are written by name: the target is the
 // element seen as a property bag, the one place where the DOM types cannot help
 function updateProperty(this: Binding<Record<string, unknown>>) {
-  this.el[this.key] = get(this.src) ?? "";
+  this.el[this.key as string] = get(this.src) ?? "";
 }
 
 function setAttribute(el: Element, key: string, value: any) {
@@ -587,12 +672,15 @@ export function Show<T>(props: {
   fallback?: any;
   children?: any | ((value: NonNullable<T>) => any);
 }) {
-  const c = props.children;
+  // a keyed callback is a plain value; compiled children may be a getter, read
+  // only when the branch shows (`<Show when={user.value}>{user.value.name}</Show>`)
+  const d = Object.getOwnPropertyDescriptor(props, "children");
+  const c = d !== undefined && d.get === undefined ? d.value : undefined;
   const keyed = typeof c === "function" && c.length > 0;
   const cond = memo(() => access(props.when), keyed ? undefined : { equals: (a, b) => !a === !b });
   return () => {
     const v = cond.value;
-    if (v) return keyed ? untrack(() => c(v)) : c;
+    if (v) return keyed ? untrack(() => c(v)) : props.children;
     return props.fallback ?? null;
   };
 }

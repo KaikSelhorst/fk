@@ -27,6 +27,7 @@ export {
   Fragment,
   FkElement,
   FkTemplate,
+  $c,
   $template,
   $tpl,
   $prop,

@@ -30,7 +30,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           process.env.FK_COMPILE === "0" ||
           path.includes("/node_modules/") ||
           (pragma !== null && pragma[1] !== module);
-        return { contents: skip ? source : compile(source, { module }), loader };
+        const warn = (message: string) => console.warn(`${path}: ${message}`);
+        return { contents: skip ? source : compile(source, { module, warn }), loader };
       });
     },
   };

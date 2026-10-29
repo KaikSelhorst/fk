@@ -102,7 +102,12 @@ export class Binding<E = Element, S extends BindingSource = BindingSource> exten
     fn: (this: Binding<E, S>, prev: unknown) => unknown,
     public el: E,
     public src: S,
-    public key: string,
+    /**
+     * The attribute, property or style key it writes; for text and class
+     * bindings, the argument their getter is called with: undefined, or the
+     * index of a compiled expression in its template's values getter.
+     */
+    public key: string | number | undefined,
     public svg: boolean,
   ) {
     // The only cast of the scheme, and a sound one: the function is stored
@@ -254,13 +259,8 @@ function run(node: Computation) {
     // (the cast is needed: TS cannot see that track() assigns newSources)
     const added = newSources as (Source | number)[] | null;
     if (added !== null) {
-      if (node.sources === null) {
-        // first run: adopt the tracking array itself when it is the literal
-        // [source, 0] (one source: exact size, no copy, no garbage); a longer
-        // one grew by push and has spare capacity, so keep an exact copy
-        node.sources = added.length === 2 ? added : added.slice();
-        for (let i = 0; i < added.length; i += 2) subscribe(node, added[i] as Source, i >> 1);
-      } else {
+      if (node.sources === null) adoptSources(node, added);
+      else {
         unlinkFrom(node, cursor);
         const s = node.sources;
         for (let i = 0; i < added.length; i += 2) {
@@ -289,6 +289,16 @@ function run(node: Computation) {
         if (o !== listener) stale(o, DIRTY);
       }
   }
+}
+
+/**
+ * First run (or a probe, see promote): adopts the tracking array itself when
+ * it is the literal [source, 0] (one source: exact size, no copy, no garbage);
+ * a longer one grew by push and has spare capacity, so keep an exact copy.
+ */
+function adoptSources(node: Computation, added: (Source | number)[]) {
+  node.sources = added.length === 2 ? added : added.slice();
+  for (let i = 0; i < added.length; i += 2) subscribe(node, added[i] as Source, i >> 1);
 }
 
 /** Runs dirty ancestors first, avoiding "zombie children". */
@@ -463,6 +473,16 @@ class Selector<K> {
     else stale(s, DIRTY);
   }
 
+  /** Hands `from`'s subscription to `key` over to `to` (see promote). */
+  move(key: K, from: Computation, to: Computation) {
+    const s = this.subs.get(key);
+    if (s === from) this.subs.set(key, to);
+    else if (s instanceof Set) {
+      s.delete(from);
+      s.add(to);
+    }
+  }
+
   unsubscribe(key: K, l: Computation) {
     const s = this.subs.get(key);
     if (s === l) this.subs.delete(key);
@@ -516,7 +536,7 @@ export function bind<E, S extends BindingSource>(
   fn: (this: Binding<E, S>, prev: unknown) => unknown,
   el: E,
   src: S,
-  key: string,
+  key: string | number | undefined,
   svg: boolean,
 ): void {
   const node = new Binding<E, S>(fn, el, src, key, svg);
@@ -544,6 +564,84 @@ export function untrack<T>(fn: () => T): T {
   } finally {
     listener = prev;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Probing (compiled live expressions)
+// ---------------------------------------------------------------------------
+
+/**
+ * The listener a probe runs under: never scheduled (nothing subscribes it to a
+ * source), it only collects what the probed expression reads.
+ */
+const probeNode = new Computation<unknown>(undefined, () => undefined, false, false);
+/** what the last probe read, interleaved as [source, 0, …] like a run's new sources */
+let probed: (Source | number)[] | null = null;
+
+/** Forgets the last probe (its value is bound some other way): selector reads subscribed the probe node itself. */
+export function probeDrop(): void {
+  probed = null;
+  const c = probeNode.cleanups;
+  if (c === null) return;
+  probeNode.cleanups = null;
+  for (let i = 0; i < c.length; i += 2) (c[i] as Selector<unknown>).unsubscribe(c[i + 1], probeNode);
+}
+
+/**
+ * Evaluates `fn(a, b)` collecting what it reads, without creating anything: a
+ * compiled expression such as `{row.id}` that reads nothing is then handled
+ * as the plain value it is. Read the outcome with probeLive().
+ */
+export function probe<A, B>(fn: (a: A, b: B) => unknown, a: A, b: B): unknown {
+  if (probed !== null || probeNode.cleanups !== null) probeDrop();
+  const prevListener = listener;
+  const prevCursor = cursor;
+  const prevNew = newSources;
+  listener = probeNode;
+  cursor = 0;
+  newSources = null;
+  probeNode.runId = ++runCounter;
+  try {
+    return fn(a, b);
+  } finally {
+    probed = newSources;
+    listener = prevListener;
+    cursor = prevCursor;
+    newSources = prevNew;
+  }
+}
+
+/** Whether the last probe read anything: a signal, a memo or a selector. */
+export function probeLive(): boolean {
+  return probed !== null || probeNode.cleanups !== null;
+}
+
+/**
+ * Creates the binding of a live probed expression, already subscribed to what
+ * the probe read: the expression does not run twice. The caller applies the
+ * probed value; later runs go through `fn` as usual.
+ */
+export function promote<E, S extends BindingSource>(
+  fn: (this: Binding<E, S>, prev: unknown) => unknown,
+  el: E,
+  src: S,
+  key: string | number | undefined,
+  svg: boolean,
+): Binding<E, S> {
+  const node = new Binding<E, S>(fn, el, src, key, svg);
+  adopt(node);
+  if (probed !== null) {
+    adoptSources(node, probed);
+    probed = null;
+  }
+  const c = probeNode.cleanups;
+  if (c !== null) {
+    probeNode.cleanups = null;
+    for (let i = 0; i < c.length; i += 2) (c[i] as Selector<unknown>).move(c[i + 1], probeNode, node);
+    node.cleanups = c;
+  }
+  node.state = CLEAN;
+  return node;
 }
 
 /** Same as `untrack(() => fn(arg))`, without allocating a closure (hot paths). */
