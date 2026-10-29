@@ -23,6 +23,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.8.0 | 10.1, 10.2 (new APIs) | 1.34 / 1.29 (Solid: 1.45 / 1.81) | 638 B (Solid: 866 B) |
 | v0.9.0 | 11.1 signals as objects (`.value`) | 1.16 / 1.42 (Solid: 1.69 / 2.17) | 590 B (Solid: 866 B) |
 | v0.10.0 | 12.1, 12.2 (updates) | 1.36* / **1.26** (Solid: 3.61* / 1.60) | 598 B (Solid: 866 B) |
+| v0.11.0 | 13.1, 13.2 (creation, ticks) | 1.30* / **1.08**, fastest at 4x (Solid: 2.73* / 1.54) | 598 B (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
