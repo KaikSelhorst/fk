@@ -1,0 +1,11 @@
+CPU 1x · 20 runs per cell
+
+                                               vanilla                            fk                         solid                        svelte
+create 1,000 rows            0.29 MB · GC 2.07 ms ×0.6     0.91 MB · GC 0.00 ms ×0.0     1.19 MB · GC 0.00 ms ×0.0     1.46 MB · GC 0.00 ms ×0.0
+replace 1,000 rows           0.29 MB · GC 1.11 ms ×0.3     0.90 MB · GC 2.09 ms ×0.7     1.29 MB · GC 1.76 ms ×0.5     1.67 MB · GC 2.20 ms ×0.6
+update every 10th row        0.00 MB · GC 2.14 ms ×0.4     0.00 MB · GC 0.89 ms ×0.2     0.05 MB · GC 0.26 ms ×0.1     0.02 MB · GC 0.76 ms ×0.2
+create 10,000 rows           2.88 MB · GC 8.22 ms ×0.7     8.61 MB · GC 8.82 ms ×0.7   11.83 MB · GC 15.94 ms ×0.8   14.21 MB · GC 16.28 ms ×0.6
+append 1,000 to 1,000        0.29 MB · GC 0.63 ms ×0.3     0.90 MB · GC 1.92 ms ×0.7     1.22 MB · GC 2.07 ms ×0.6     1.46 MB · GC 1.19 ms ×0.3
+clear 1,000 rows             0.00 MB · GC 1.81 ms ×0.3     0.00 MB · GC 0.69 ms ×0.1     0.10 MB · GC 0.72 ms ×0.1     0.19 MB · GC 0.00 ms ×0.0
+
+MB = bytes allocated by the operation (median, sampled) · GC = mean main-thread pause per run · ×n = mean collections per run

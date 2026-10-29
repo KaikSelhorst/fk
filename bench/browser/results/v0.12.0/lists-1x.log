@@ -1,0 +1,7 @@
+CPU 1x · median of 10 · script time in ms (click → next frame)
+
+                                identity          by       index
+load                                 1.4         2.9         1.7
+refetch, unchanged                   2.7         1.4         1.6
+refetch, 1 in 10 changed             4.1         1.5         1.6
+refetch, reversed                    4.1         4.4         2.5
