@@ -9,7 +9,7 @@
     "./jsx-runtime": "./src/jsx-runtime.ts",
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
     "./plugin": "./src/plugin.ts",
-    "./compiler": "./src/compiler.ts"
+    "./compiler": "./src/compiler/index.ts"
   },
   "bin": {
     "fk": "./bin/fk.ts"
