@@ -180,7 +180,8 @@ data as new objects takes 26 ms with `For`, which recreates every row, and
 - **Small**: the whole example, framework included, is ~5 kB gzipped.
 
 See `bench/browser/` for a comparison against vanilla JS, Solid, React, Svelte
-and Vue, and `OPTIMIZATIONS.md` for what can still be improved.
+and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
+`OPTIMIZATIONS.md` for every optimization measured, kept or dropped.
 
 ## Layout
 
@@ -188,7 +189,7 @@ and Vue, and `OPTIMIZATIONS.md` for what can still be improved.
 src/reactive.ts      signals, memos, effects, ownership, context
 src/dom.ts           renderer, events, Show, For, render
 src/jsx-runtime.ts   JSX runtime used by Bun (jsxImportSource: "fk")
-src/compiler.ts      JSX → template compiler
+src/compiler/        JSX compiler: live expressions, templates, props
 src/plugin.ts        Bun plugin running the compiler
 bin/fk.ts            CLI: dev (Bun.serve + HMR) and build (Bun.build)
 example/             example app

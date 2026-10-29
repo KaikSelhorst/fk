@@ -521,6 +521,13 @@ benchmark app both measured).
   values getter of each row), all of it short-lived: retained memory and GC
   pauses are unchanged.
 
+#### 14.8 Method: alternate the order in A/B rounds · ℹ️
+- A refactor with identical behavior measured select/swap/remove +16 to +29%
+  when it ran second in every round, and −7 to −26% when it ran first: in
+  this environment the second build of a round is slower on the short
+  operations. The +6–10% on those operations in 14.4 is most likely this bias.
+  A/B rounds should alternate which version runs first.
+
 #### 14.7 Open: live inserts run twice on creation
 - An expression among static siblings (`<p>a {n.value} b</p>`) that reads a
   signal is evaluated once by the probe and again by its region. Correct, but
