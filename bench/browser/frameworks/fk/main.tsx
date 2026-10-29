@@ -49,9 +49,9 @@ const App = () => (
       <tbody>
         <For each={data}>
           {(row) => (
-            <tr class={() => (isSelected(row.id) ? "danger" : "")}>
+            <tr class={isSelected(row.id) ? "danger" : ""}>
               <td class="col-md-1">{row.id}</td>
-              <td class="col-md-4"><a onClick={() => (selected.value = row.id)}>{row.label}</a></td>
+              <td class="col-md-4"><a onClick={() => (selected.value = row.id)}>{row.label.value}</a></td>
               <td class="col-md-1">
                 <a onClick={() => remove(row.id)}><span class="glyphicon glyphicon-remove" aria-hidden="true" /></a>
               </td>

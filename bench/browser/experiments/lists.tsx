@@ -25,8 +25,8 @@ const Table = () => (
         <For each={data} by={(r: Row) => r.id}>
           {(row: () => Row) => (
             <tr>
-              <td>{() => row.value.id}</td>
-              <td>{() => row.value.label}</td>
+              <td>{row.value.id}</td>
+              <td>{row.value.label}</td>
             </tr>
           )}
         </For>
@@ -34,8 +34,8 @@ const Table = () => (
         <Index each={data}>
           {(row) => (
             <tr>
-              <td>{() => row.value.id}</td>
-              <td>{() => row.value.label}</td>
+              <td>{row.value.id}</td>
+              <td>{row.value.label}</td>
             </tr>
           )}
         </Index>

@@ -9,13 +9,13 @@ function Counter() {
   return (
     <section class="card">
       <h2>Counter</h2>
-      {/* passing the signal itself (not count.value) makes the text reactive */}
+      {/* every expression stays live: only these two texts update, the component never re-runs */}
       <p>
-        Value: <b>{count}</b> · double: <b>{double}</b>
+        Value: <b>{count.value}</b> · double: <b>{double.value}</b>
       </p>
       <button onClick={() => count.value++}>+1</button>
       <button onClick={() => (count.value = 0)}>reset</button>
-      <Show when={() => count.value >= 5} fallback={<small>get to 5…</small>}>
+      <Show when={count.value >= 5} fallback={<small>get to 5…</small>}>
         <small class="ok">🎉 reached 5!</small>
       </Show>
     </section>
@@ -55,7 +55,7 @@ function Todos() {
       <form onSubmit={add}>
         <input
           placeholder="new todo"
-          value={draft}
+          value={draft.value}
           onInput={(e: InputEvent) => (draft.value = (e.currentTarget as HTMLInputElement).value)}
         />
         <button>add</button>
@@ -63,17 +63,17 @@ function Todos() {
       <ul>
         <For each={todos} fallback={<li class="muted">nothing here</li>}>
           {(todo, i) => (
-            <li classList={{ done: todo.done }}>
-              <span class="muted">{() => i.value + 1}.</span>
+            <li classList={{ done: todo.done.value }}>
+              <span class="muted">{i.value + 1}.</span>
               <label>
-                <input type="checkbox" checked={todo.done} onChange={todo.toggle} /> {todo.text}
+                <input type="checkbox" checked={todo.done.value} onChange={todo.toggle} /> {todo.text}
               </label>
               <button onClick={() => (todos.value = todos.value.filter((t) => t !== todo))}>×</button>
             </li>
           )}
         </For>
       </ul>
-      <p class="muted">{remaining} remaining</p>
+      <p class="muted">{remaining.value} remaining</p>
       <button onClick={() => (todos.value = [...todos.value].reverse())}>reverse</button>
     </section>
   );
