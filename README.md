@@ -26,9 +26,9 @@ function Counter() {
   const double = memo(() => count.value * 2);
   return (
     <div>
-      <p>{count} × 2 = {double}</p>
+      <p>{count.value} × 2 = {double.value}</p>
       <button onClick={() => count.value++}>+1</button>
-      <Show when={() => count.value > 5}>
+      <Show when={count.value > 5}>
         <b>over 5!</b>
       </Show>
     </div>
@@ -38,38 +38,66 @@ function Counter() {
 render(<Counter />, document.getElementById("app")!);
 ```
 
-### The one rule: pass the signal, or a function
+### The one rule: every expression is live
 
-Bun compiles `{x}` into a plain expression, so it is evaluated right away. To
-make something update on its own, pass the signal itself or a function:
+In JSX, every expression keeps up with the signals it reads. To read a value
+once, on purpose, use `peek()`:
 
 | You write | Result |
 | --- | --- |
-| `{count}` | reactive (the signal itself) |
-| `{() => count.value * 2}` | reactive |
-| `{count.value}` | **static**: read only once |
-| `class={() => (on.value ? "a" : "b")}` | reactive attribute |
-| `when={() => n.value > 5}` | reactive condition |
+| `{count.value}` | live: this text updates when `count` changes |
+| `{count.value * 2}`, `{format(user.value)}` | live: re-evaluated when what it reads changes |
+| `class={on.value ? "a" : "b"}`, `style={{ color: c.value }}` | live attribute, live style |
+| `<Show when={n.value > 5}>` | live condition |
+| `<User name={user.value.name} />` | live prop: read where `User` uses it |
+| `function User({ name })` | still live: destructured props are rewritten as `props.name` |
+| `{row.id}`, `{"text"}` | static (it reads no signal): costs nothing |
+| `{count.peek()}` | **read once**, on purpose |
+| `onClick={() => …}`, `ref={…}` | functions called on the event, as usual |
+
+A component still runs only once: when a value changes, only the binding that
+reads it runs again. Expressions that turn out to read nothing are not kept as
+bindings, so writing JSX this way costs nothing extra (measured against the
+explicit `() =>` style of fk 0.11, `bench/browser/`).
+
+Passing the signal itself (`{count}`) or a function (`{() => count.value}`)
+still works, as before.
+
+**Destructured props.** In a component (a capitalized function whose first
+parameter is an object pattern), `function User({ name, size = 2 })` reads
+`name` and `size` from the props object wherever they are used, so they stay
+live. Patterns it cannot keep live (`...rest`, nested patterns, a name the
+component redeclares or assigns to) are left as written, and the compiler
+prints a warning saying so.
 
 ## Compiler
 
-`fk dev` and `fk build` run a small JSX compiler (a Bun plugin) that turns the
-static parts of your JSX into templates: the HTML is parsed once and cloned
-with `cloneNode`, and only the dynamic parts are wired afterwards.
+`fk dev` and `fk build` run a small JSX compiler (a Bun plugin). It does two
+things:
+
+- **Keeps every expression live** (see "The one rule"): expressions become
+  entries of one getter per template, component props become getters, and
+  destructured props are rewritten as reads of the props object.
+- **Turns the static parts of your JSX into templates**: the HTML is parsed
+  once and cloned with `cloneNode`, and only the dynamic parts are wired
+  afterwards.
 
 ```tsx
-<tr class={cls}><td class="col-md-1">{row.id}</td>...</tr>
-// becomes (roughly) one cloned <tr> plus a few bindings:
-_$tpl(_tmpl$1, _wire$1, [cls, row.id])
+<tr class={isSelected(row.id) ? "danger" : ""}><td>{row.id}</td><td>{row.label.value}</td></tr>
+// becomes (roughly) one cloned <tr> and one getter for its values:
+_$tpl(_tmpl$1, _wire$1, (i) => i === 0 ? (isSelected(row.id) ? "danger" : "") : i === 1 ? (row.id) : (row.label))
 ```
 
-- **Same semantics** as plain JSX: expressions are evaluated where they are
-  written; only DOM creation is deferred and done by cloning.
+When a row is created, each value is evaluated once while recording what it
+reads: `row.id` reads nothing and is written as plain text; `row.label` is a
+signal and is bound directly; the class reads the selector and gets a binding.
+
 - **Safe by default**: anything it cannot compile (spread props, nesting the
   HTML parser would restructure such as `<tr>` directly in `<table>`, parse
-  errors) is left as plain JSX and goes through the runtime as before.
-- **Optional**: without the plugin everything still works through the JSX
-  runtime. Set `FK_COMPILE=0` to turn it off.
+  errors) is left as plain JSX and goes through the runtime.
+- **Required for the rule**: without the plugin (`FK_COMPILE=0`), JSX is plain
+  JavaScript: `{count.value}` is read once, and only signals and functions
+  (`{count}`, `{() => count.value}`) are reactive.
 
 Using it in your own setup:
 
@@ -108,7 +136,9 @@ plugins = ["fk/plugin"]
 - `createContext(defaultValue)`, `<Ctx.Provider value>`, `useContext(Ctx)`
 - `onMount(fn)` and `ref={(el) => ...}`
 - Special props: `onClick` (delegated), `on:event` (direct listener),
-  `classList={{ active: signal }}`, `style={{ color: () => ... }}`
+  `classList={{ active: on.value }}`, `style={{ color: c.value }}`
+- `<Show when={user.value}>` reads its children only when shown, so
+  `{user.value.name}` inside it never runs while `user` is empty
 
 ## Choosing a list
 
@@ -125,8 +155,9 @@ data as new objects takes 26 ms with `For`, which recreates every row, and
 
 ## Performance tips
 
-- **Pass signals, not reads.** `{count}` binds the signal directly, the cheapest
-  update path; `{() => count.value}` works too but goes through a getter.
+- **`{x.value}` binds the signal directly.** It compiles to the cheapest update
+  path, the same as passing `{x}`; an expression such as `{x.value + 1}` goes
+  through a getter, which costs a little more per update.
 - **Write fixed columns out in JSX.** `<tr>{row.cells.map((c) => <td>{c}</td>)}</tr>`
   becomes one template per cell, because the compiler cannot know how many
   there are. With a fixed number of columns, `<tr><td>{row.cells[0]}</td>…</tr>`
