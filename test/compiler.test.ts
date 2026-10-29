@@ -59,6 +59,8 @@ describe("compiler", () => {
     expect(templates(out)).toEqual(["<p>hello world<b>!</b></p>"]);
     const merged = compile("const el = <p>a{/* note */}b</p>;");
     expect(templates(merged)).toEqual(["<p>ab</p>"]);
+    // whitespace on one line between expressions is kept as it is
+    expect(templates(compile("const el = <p>{a} {b}</p>;"))).toEqual(["<p><!> <!></p>"]);
   });
 
   test("static attributes: boolean, className/htmlFor and quoting", () => {

@@ -128,6 +128,8 @@ function cleanText(raw: string): string | null {
   const lines = raw.split(/\r\n|\n|\r/);
   let lastNonEmpty = -1;
   for (let i = 0; i < lines.length; i++) if (/[^ \t]/.test(lines[i]!)) lastNonEmpty = i;
+  // whitespace on a single line (`{a} {b}`) is kept as it is
+  if (lastNonEmpty === -1) return lines.length === 1 ? lines[0]!.replace(/\t/g, " ") : null;
   let out = "";
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i]!.replace(/\t/g, " ");
