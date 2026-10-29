@@ -36,7 +36,7 @@ describe("compiler", () => {
     // `t()` may read a signal: the runtime gets the getter and its index; the
     // others cannot, and are passed as values
     expect(out).toContain('_$attr(r, "title", v, 0, 0)');
-    expect(out).toContain('_$on(r, "$$click", v(1), "onClick")');
+    expect(out).toContain('_$on(r, "$$click", v(1))');
     expect(out).toContain("_$insert(r, v(2), n1, false)");
   });
 
@@ -101,9 +101,9 @@ describe("compiler", () => {
   test("prop kinds are resolved at compile time", () => {
     const out = compile(`const el = <a class={c} title={t} onClick={f} onMouseEnter={g} on:custom={h} style={s}>x</a>;`);
     expect(out).toContain('_$attr(r, "title", v(1))');
-    expect(out).toContain('_$on(r, "$$click", v(2), "onClick")');
-    expect(out).toContain('_$listen(r, "mouseenter", v(3), "onMouseEnter")');
-    expect(out).toContain('_$listen(r, "custom", v(4), "on:custom")');
+    expect(out).toContain('_$on(r, "$$click", v(2))');
+    expect(out).toContain('_$listen(r, "mouseenter", v(3))');
+    expect(out).toContain('_$listen(r, "custom", v(4))');
     expect(out).toContain("_$delegate(\"click\");");
     // <a> can be SVG: only `class` depends on the namespace, so only it stays generic
     expect(out).toContain('_$prop(r, "class", v(0), _s)');

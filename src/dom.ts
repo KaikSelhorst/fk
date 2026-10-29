@@ -68,9 +68,25 @@ export class FkTemplate {
 export const Fragment = (props: { children?: any }) => props.children;
 
 export function h(type: string | Component<any>, props?: Record<string, any> | null, ...children: any[]): FkElement {
+  useElements();
   const p = props ? { ...props } : {};
   if (children.length) p.children = children.length === 1 ? children[0] : children;
   return new FkElement(type, p);
+}
+
+/**
+ * Builds the DOM of an element descriptor (`<div>` through the JSX runtime, or
+ * `h("div")`). Compiled JSX never produces one: only the JSX runtime and h()
+ * do, and they install createElement here (useElements), so a compiled app
+ * that never goes through them does not include the runtime element path.
+ */
+let buildElement = (tag: string, _props: Record<string, any>): Element => {
+  throw new Error(`fk: <${tag}> was created without the JSX runtime or h(); build elements through them`);
+};
+
+/** Installs the runtime element path (called by the JSX runtime and h()). */
+export function useElements(): void {
+  buildElement = createElement;
 }
 
 // ---------------------------------------------------------------------------
@@ -93,7 +109,7 @@ export function insert(parent: Node, value: any, before: Node | null = null): vo
   }
   if (value instanceof FkElement) {
     const t = value.type;
-    if (typeof t === "string") parent.insertBefore(createElement(t, value.props), before);
+    if (typeof t === "string") parent.insertBefore(buildElement(t, value.props), before);
     else insert(parent, untrack(() => t(value.props)), before);
     return;
   }
@@ -616,17 +632,19 @@ export function $property(el: Element, name: string, value: any, deref?: number,
 }
 
 /** Delegated event; `key` is "$$" + event name. Non-functions fall back to props. */
-export function $on(el: Element, key: string, value: any, prop: string) {
+// An event handler that is not a function (`onClick={undefined}`, `{cond && f}`)
+// registers nothing, as with createElement; the generic setProp is not needed
+// (and stays out of compiled apps that do not use it).
+export function $on(el: Element, key: string, value: unknown) {
   if (typeof value === "function") (el as any)[key] = value;
-  else setProp(el, prop, value, false);
 }
 
 /** Non-delegated event, with a listener on the element. */
-export function $listen(el: Element, name: string, value: any, prop: string) {
+export function $listen(el: Element, name: string, value: unknown) {
   if (typeof value === "function") {
     (el as any)["$$on" + name] = value;
     el.addEventListener(name, direct);
-  } else setProp(el, prop, value, false);
+  }
 }
 
 /** Installs the document listeners for delegated events (once per module). */

@@ -1,9 +1,16 @@
 // Automatic JSX runtime used by Bun's native transpiler
 // (tsconfig: "jsx": "react-jsx", "jsxImportSource": "fk").
 
-import { FkElement, Fragment, type Component } from "./dom";
+import { FkElement, Fragment, useElements, type Component } from "./dom";
+
+let ready = false;
 
 export function jsx(type: string | Component<any>, props: Record<string, any>): FkElement {
+  // the first element descriptor installs the runtime element path (see useElements)
+  if (!ready && typeof type === "string") {
+    useElements();
+    ready = true;
+  }
   return new FkElement(type, props);
 }
 

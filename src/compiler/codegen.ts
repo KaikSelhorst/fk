@@ -170,8 +170,7 @@ export class Codegen {
   /**
    * Code for a dynamic prop. The kind of prop (event, class, property,
    * attribute) is resolved here instead of on every element at runtime; the
-   * helpers fall back to the generic path for values that are not functions
-   * where the runtime would (e.g. `onClick={undefined}`).
+   * event helpers ignore values that are not functions (`onClick={undefined}`).
    */
   private binding(el: string, name: string, v: string, svg: boolean, dynamicNs: boolean, d: string): string {
     const key = JSON.stringify(name);
@@ -179,14 +178,14 @@ export class Codegen {
     const isClass = name === "class" || name === "className";
     if ((dynamicNs && isClass) || name === "style" || name === "classList")
       return `_$prop(${el}, ${key}, ${v}, ${dynamicNs ? "_s" : svg}${d});`;
-    if (name.startsWith("on:")) return `_$listen(${el}, ${JSON.stringify(name.slice(3))}, ${v}, ${key});`;
+    if (name.startsWith("on:")) return `_$listen(${el}, ${JSON.stringify(name.slice(3))}, ${v});`;
     if (name.startsWith("on") && name.length > 2) {
       const event = name.slice(2).toLowerCase();
       if (DELEGATED.has(event)) {
         this.delegated.add(event);
-        return `_$on(${el}, ${JSON.stringify("$$" + event)}, ${v}, ${key});`;
+        return `_$on(${el}, ${JSON.stringify("$$" + event)}, ${v});`;
       }
-      return `_$listen(${el}, ${JSON.stringify(event)}, ${v}, ${key});`;
+      return `_$listen(${el}, ${JSON.stringify(event)}, ${v});`;
     }
     if (PROPERTIES.has(name)) return `_$property(${el}, ${key}, ${v}${d});`;
     if (isClass && !svg) return `_$class(${el}, ${v}${d});`;
