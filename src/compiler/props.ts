@@ -1,0 +1,308 @@
+// Destructured component props. A component written as
+//
+//   function User({ name, size = 2 }) { … }
+//
+// would read its props once, when it runs. To keep them live, the pattern is
+// replaced by one parameter, `_$p`, and every read of `name` in the body
+// becomes `_$p.name` (`size` becomes `(_$p.size === undefined ? (2) : _$p.size)`),
+// so a prop that is a getter is read where it is used.
+//
+// Without a syntax tree (fk uses Bun only), this works on the token stream of
+// the scanner: the scanner reports brackets, words and punctuation, and the
+// rewriter keeps just enough context to tell a read of a prop from a property
+// name, an object key or a new declaration. Anything it cannot be sure about
+// (a redeclared or reassigned name, rest or nested patterns) is not rewritten:
+// the component is compiled as written and a warning says its props are read
+// once.
+
+/** Thrown when a component's props cannot be rewritten after all: compile() retries without it. */
+export class Bail extends Error {
+  constructor(
+    /** source index of the component's header */
+    readonly at: number,
+    readonly component: string,
+    readonly reason: string,
+    readonly line: number,
+  ) {
+    super(reason);
+  }
+}
+
+/** A component whose destructured props are being rewritten. */
+interface Scope {
+  /** local name → the expression that reads it from `_$p` */
+  names: Map<string, string>;
+  /** bracket depth of its header: the body is what comes after, at this depth or deeper */
+  level: number;
+  /** its body is a block (`{ … }`) and has started */
+  block: boolean;
+  /** an arrow function: its body may be an expression instead of a block */
+  arrow: boolean;
+  at: number;
+  component: string;
+}
+
+interface Bracket {
+  /** `(`, `[`, `{`, or "x" for an embedded expression (`${…}`, a JSX `{…}`) */
+  ch: string;
+  /** a renamed prop was read inside (in a parameter list, it is a redeclaration) */
+  used: boolean;
+  /** the token before it (`if`, `function`…) */
+  before: string;
+}
+
+/** What a scanner position looks like to the rewriter. */
+export interface State {
+  brackets: number;
+  scopes: Scope[];
+  prev: string;
+}
+
+const DECLARATIONS = ["const", "let", "var", "function", "class", "catch"];
+const STATEMENTS = ["const", "let", "var", "function", "class", "export", "import"];
+const CONTROL = ["if", "while", "for", "switch", "with"];
+
+export class PropsRewriter {
+  /** warnings to report if the compilation succeeds */
+  readonly warnings: string[] = [];
+  private brackets: Bracket[] = [];
+  private scopes: Scope[] = [];
+  /** the previous significant token: a word, a punctuation character, or "lit" */
+  private prev = "";
+  /** bracket depth of a `const {…} =` / `let […] =` pattern being scanned, or -1 */
+  private pattern = -1;
+
+  constructor(
+    private src: string,
+    /** headers (source indices) not to rewrite: they bailed in an earlier attempt */
+    private skip: Set<number>,
+  ) {}
+
+  // ---------------------------------------------------------------- scanner events
+
+  /** A token that needs no handling: a literal, an operator, a property name. */
+  token(t: string) {
+    this.prev = t;
+  }
+
+  /** `(`, `[` or `{` (`out` is the code emitted so far). */
+  open(ch: string, out: string) {
+    const scope = this.top();
+    // the body of a component starts with its first `{` at its own depth (for
+    // an arrow, only right after `=>`: otherwise its body is an expression)
+    if (ch === "{" && scope !== undefined && !scope.block && this.brackets.length === scope.level && (!scope.arrow || /=>\s*$/.test(out.slice(-40))))
+      scope.block = true;
+    this.brackets.push({ ch, used: false, before: this.prev });
+    this.prev = ch;
+  }
+
+  /** `)`, `]` or `}`; `next` is the source index right after it. */
+  close(next: number) {
+    const b = this.brackets.pop();
+    if (this.pattern >= 0 && this.brackets.length <= this.pattern) this.pattern = -1;
+    const scope = this.top();
+    if (scope !== undefined) {
+      if (b !== undefined && b.ch === "(" && b.used) {
+        // a prop name in a parameter list (`(name) =>`, `function f(name) {`,
+        // `catch (name) {`) is a new binding, not a read
+        const after = /^\s*(=>|\{)/.exec(this.src.slice(next, next + 40));
+        if (after !== null && (after[1] === "=>" || !CONTROL.includes(b.before))) this.bail(scope, "redeclares as a parameter");
+      }
+      if (this.brackets.length < scope.level || (scope.block && this.brackets.length === scope.level)) this.scopes.pop();
+    }
+    this.prev = ")";
+  }
+
+  /** Enters an embedded expression (`${…}`, a JSX `{…}`). */
+  enterExpression() {
+    this.brackets.push({ ch: "x", used: false, before: this.prev });
+    this.prev = "(";
+  }
+
+  exitExpression() {
+    this.brackets.pop();
+    this.prev = "lit";
+  }
+
+  /** `;` or `,`: may end an arrow component whose body is an expression. */
+  punctuation(c: string) {
+    this.endExpressionBody(c);
+    this.prev = c;
+  }
+
+  /**
+   * A word (not a property name) ending at source index `end`: returns the
+   * code to emit, `_$p.name` for a read of a renamed prop.
+   */
+  word(word: string, end: number, out: string): string {
+    this.endExpressionBody(word);
+    const code = this.reference(word, end, out);
+    if ((word === "const" || word === "let" || word === "var") && /^\s*[{[]/.test(this.src.slice(end, end + 20)))
+      this.pattern = this.brackets.length;
+    this.prev = word;
+    return code;
+  }
+
+  /** The scanner's position, to roll back when a JSX parse fails. */
+  save(): State {
+    return { brackets: this.brackets.length, scopes: this.scopes.slice(), prev: this.prev };
+  }
+
+  restore(s: State) {
+    this.brackets.length = s.brackets;
+    this.scopes = s.scopes;
+    this.prev = s.prev;
+  }
+
+  // ---------------------------------------------------------------- headers
+
+  /**
+   * At `start` (a `function`, `const`, `let`, `var` or `export` word): a
+   * component header with destructured props, `function Name({ a, b = 1 })` or
+   * `const Name = ({ a }: P) =>`. Returns the rewritten header and the source
+   * index after it, and starts rewriting the body; null if it is not one.
+   */
+  header(start: number): { code: string; end: number } | null {
+    if (this.skip.has(start)) return null;
+    const s = this.src;
+    const re = /(?:export\s+(?:default\s+)?)?(?:function\s+([A-Z][\w$]*)\s*\(|(?:const|let|var)\s+([A-Z][\w$]*)\s*(?::[^=;]*)?=\s*\()\s*\{/y;
+    re.lastIndex = start;
+    const m = re.exec(s);
+    if (m === null) return null;
+    const open = re.lastIndex - 1;
+    const close = matching(s, open);
+    if (close === null) return null;
+    // the rest of the parameter list: an optional type, then `)`
+    let j = close;
+    while (/\s/.test(s[j] ?? "")) j++;
+    let type = "";
+    if (s[j] === ":") {
+      const t = typeEnd(s, j);
+      if (t === null) return null;
+      type = s.slice(j, t);
+      j = t;
+    }
+    if (s[j] !== ")") return null; // more than one parameter
+    const component = m[1] ?? m[2]!;
+    const names = parsePattern(s.slice(open + 1, close - 1));
+    if (names === null) {
+      this.warnings.push(
+        `fk: ${component} destructures props with a pattern fk cannot rewrite (rest, nested or computed); they are read once, not kept live (line ${lineOf(s, start)})`,
+      );
+      return null;
+    }
+    this.scopes.push({ names, level: this.brackets.length, block: false, arrow: m[1] === undefined, at: start, component });
+    this.prev = ")";
+    return { code: `${s.slice(start, open)}_$p${type})`, end: j + 1 };
+  }
+
+  // ---------------------------------------------------------------- reads
+
+  private top(): Scope | undefined {
+    return this.scopes[this.scopes.length - 1];
+  }
+
+  private reference(word: string, end: number, out: string): string {
+    let scope: Scope | undefined;
+    for (let k = this.scopes.length - 1; k >= 0 && scope === undefined; k--) if (this.scopes[k]!.names.has(word)) scope = this.scopes[k];
+    if (scope === undefined) return word;
+    const after = this.src.slice(end, end + 8);
+    const next = /^\s*(\S?)/.exec(after)![1]!;
+    const top = this.brackets[this.brackets.length - 1];
+    // right after `{` or `,` in an object literal: a key (`{ name: 1 }`) or a
+    // shorthand property (`{ name }`, which must become `name: _$p.name`)
+    const inObject = top !== undefined && top.ch === "{" && (this.prev === "{" || this.prev === ",");
+    if (inObject && next === ":") return word;
+    // a declaration or a write: the name would no longer be the prop
+    if (DECLARATIONS.includes(this.prev) || this.pattern >= 0) this.bail(scope, "redeclares");
+    if (/^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/.test(after) || /(?:\+\+|--)\s*$/.test(out.slice(-4)))
+      this.bail(scope, "assigns to");
+    if (/^\s*=>/.test(after)) this.bail(scope, "redeclares as a parameter");
+    // inside parentheses this may be a parameter list: close() checks
+    for (let k = this.brackets.length - 1; k >= 0 && k >= scope.level; k--) this.brackets[k]!.used = true;
+    const read = scope.names.get(word)!;
+    return inObject && (next === "," || next === "}") ? `${word}: ${read}` : read;
+  }
+
+  /** An arrow component with an expression body ends at `;`, `,` or the next statement. */
+  private endExpressionBody(token: string) {
+    const scope = this.top();
+    if (scope === undefined || scope.block || !scope.arrow || this.brackets.length !== scope.level) return;
+    if (token === ";" || token === "," || STATEMENTS.includes(token)) this.scopes.pop();
+  }
+
+  private bail(scope: Scope, reason: string): never {
+    throw new Bail(scope.at, scope.component, reason, lineOf(this.src, scope.at));
+  }
+}
+
+const lineOf = (s: string, at: number) => s.slice(0, at).split("\n").length;
+
+/** Index after the bracket matching the one at `at` (skipping strings), or null. */
+function matching(s: string, at: number): number | null {
+  let depth = 0;
+  for (let k = at; k < s.length; k++) {
+    const c = s[k]!;
+    if (c === '"' || c === "'" || c === "`") {
+      k++;
+      while (k < s.length && s[k] !== c) k += s[k] === "\\" ? 2 : 1;
+    } else if (c === "{" || c === "(" || c === "[") depth++;
+    else if (c === "}" || c === ")" || c === "]") {
+      if (--depth === 0) return k + 1;
+    }
+  }
+  return null;
+}
+
+/** Index of the `)` that ends a type annotation starting at `at` (`: T`), or null. */
+function typeEnd(s: string, at: number): number | null {
+  let depth = 0;
+  for (let k = at; k < s.length; k++) {
+    const c = s[k]!;
+    if (c === "{" || c === "(" || c === "[" || c === "<") depth++;
+    else if (c === "}" || c === "]" || c === ">") depth--;
+    else if (c === ")") {
+      if (depth === 0) return k;
+      depth--;
+    } else if (c === "=" && s[k + 1] === ">") k++; // `=>` in a function type
+  }
+  return null;
+}
+
+/**
+ * The names a simple object pattern binds, each with the expression that
+ * reads it from `_$p`: `a`, `a = 1`, `key: a`, `key: a = 1`. Null for anything
+ * else (rest, nested patterns, computed keys, a default that reads a prop).
+ */
+function parsePattern(body: string): Map<string, string> | null {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let k = 0; k < body.length; k++) {
+    const c = body[k]!;
+    if (c === '"' || c === "'" || c === "`") {
+      k++;
+      while (k < body.length && body[k] !== c) k += body[k] === "\\" ? 2 : 1;
+    } else if (c === "{" || c === "(" || c === "[") depth++;
+    else if (c === "}" || c === ")" || c === "]") depth--;
+    else if (c === "," && depth === 0) {
+      parts.push(body.slice(from, k));
+      from = k + 1;
+    }
+  }
+  parts.push(body.slice(from));
+  const names = new Map<string, string>();
+  for (const raw of parts) {
+    const part = raw.trim();
+    if (part === "") continue;
+    const m = /^([A-Za-z_$][\w$]*)\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?(?:=([\s\S]+))?$/.exec(part);
+    if (m === null) return null;
+    const key = m[1]!;
+    const local = m[2] ?? key;
+    const read = `_$p.${key}`;
+    const fallback = m[3]?.trim();
+    if (fallback !== undefined && [...names.keys(), local].some((n) => new RegExp(`\\b${n}\\b`).test(fallback))) return null;
+    names.set(local, fallback === undefined ? read : `(${read} === undefined ? (${fallback}) : ${read})`);
+  }
+  return names;
+}

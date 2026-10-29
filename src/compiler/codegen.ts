@@ -1,0 +1,317 @@
+// Code generation: compiled JSX nodes to JavaScript.
+//
+// - An intrinsic element (`<div>`) becomes a template: its HTML is parsed once
+//   and cloned, then a `wire` function binds its dynamic parts. Its values come
+//   from one getter, `v(i)`, evaluated when the template is materialized.
+// - A component (`<Show>`) becomes `_$c(Show, props)`, its live props getters.
+// - A fragment (`<>…</>`) becomes its children.
+// - Anything else (spread props, markup a template cannot hold) stays JSX, for
+//   Bun's JSX runtime, with its live expressions wrapped in getters.
+
+import { DELEGATED } from "../events";
+import { AMBIGUOUS_TAGS, canNest, cleanText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, UNSAFE_TAGS, VOID } from "./html";
+import { type Child, type ElementNode, type FragmentNode, type JSXNode, ParseError } from "./jsx";
+import { classify, type Expr } from "./live";
+
+const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate"];
+
+const countNewlines = (s: string) => {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
+  return n;
+};
+
+export class Codegen {
+  /** module-level code: templates, wire functions, delegated events */
+  private hoisted: string[] = [];
+  /** templates emitted so far (names them) */
+  private id = 0;
+  /** whether a component call or a fragment was compiled (the file changed) */
+  private compiled = false;
+  /** delegated event types used in this module */
+  private delegated = new Set<string>();
+
+  constructor(private src: string) {}
+
+  /** A point to roll back to (see reset), when the JSX being compiled turns out not to be compilable. */
+  mark(): { hoisted: number; id: number } {
+    return { hoisted: this.hoisted.length, id: this.id };
+  }
+
+  reset(m: { hoisted: number; id: number }) {
+    this.hoisted.length = m.hoisted;
+    this.id = m.id;
+  }
+
+  /**
+   * The compiled module: the scanned code, then the helpers' import and the
+   * hoisted code, appended at the end so line numbers stay intact (imports
+   * and function declarations are hoisted). Null if nothing was compiled.
+   */
+  finish(code: string, module: string): string | null {
+    if (this.id === 0 && !this.compiled) return null;
+    const imports = HELPERS.map((h) => `${h} as _${h}`).join(", ");
+    if (this.delegated.size > 0) this.hoisted.push(`_$delegate(${[...this.delegated].map((e) => JSON.stringify(e)).join(", ")});`);
+    return `${code}\n;import { ${imports} } from ${JSON.stringify(module)};\n${this.hoisted.join("\n")}\n`;
+  }
+
+  /** Code for a JSX node in expression position. */
+  emit(node: JSXNode): string {
+    return this.nodeCode(node).code;
+  }
+
+  /** Compiled code for a node, and whether it is still JSX (left to Bun's JSX runtime). */
+  private nodeCode(node: JSXNode): { code: string; jsx: boolean } {
+    let code: string;
+    if (node.kind === "fragment") code = this.fragment(node);
+    else if (isIntrinsic(node.name)) {
+      if (!this.compilableRoot(node)) return { code: this.emitJSX(node), jsx: true };
+      code = this.template(node);
+    } else if (node.attrs.some((a) => a.kind === "spread")) {
+      // spread props would read every getter: left as JSX, evaluated in place
+      return { code: this.emitJSX(node), jsx: true };
+    } else code = this.component(node);
+    // keep the line count of the original JSX so later lines keep their numbers
+    const missing = countNewlines(this.src.slice(node.start, node.end)) - countNewlines(code);
+    return { code: missing > 0 ? code + "\n".repeat(missing) : code, jsx: false };
+  }
+
+  /** Re-emits a node as JSX (anything not compiled), compiling its children. */
+  private emitJSX(node: ElementNode): string {
+    const children = node.children.map((c) => this.emitChildJSX(c)).join("");
+    // on an element, live expressions become getters (the runtime keeps them
+    // live); a component's props are passed as written
+    const intrinsic = isIntrinsic(node.name);
+    const attrs = node.attrs
+      .map((a) => {
+        if (a.kind === "spread") return `${a.ws}{...${a.code}}`;
+        if (a.kind === "bool") return `${a.ws}${a.name}`;
+        if (a.kind === "string") return `${a.ws}${a.name}=${a.raw}`;
+        const live = intrinsic && !a.name.startsWith("on") && a.name !== "ref" && classify(a.code).live;
+        return `${a.ws}${a.name}={${live ? `() => (${a.code})` : a.code}}`;
+      })
+      .join("");
+    if (node.selfClosing) return `<${node.name}${attrs}${node.tail}/>`;
+    return `<${node.name}${attrs}${node.tail}>${children}</${node.name}>`;
+  }
+
+  private emitChildJSX(child: Child): string {
+    if (child.kind === "text" || child.kind === "empty") return child.raw;
+    if (child.kind === "expr") return classify(child.code).live ? `{() => (${child.code})}` : `{${child.code}}`;
+    const { code, jsx } = this.nodeCode(child);
+    return jsx ? code : `{${code}}`;
+  }
+
+  /** Children as values: text as strings, expressions as written (`live` tells which may read a signal). */
+  private childValues(children: Child[]): { code: string; live: boolean }[] {
+    const out: { code: string; live: boolean }[] = [];
+    for (const c of children) {
+      if (c.kind === "empty") continue;
+      if (c.kind === "text") {
+        const t = cleanText(c.raw);
+        if (t !== null) out.push({ code: JSON.stringify(t), live: false });
+      } else if (c.kind === "expr") out.push({ code: c.code, live: classify(c.code).live });
+      else out.push({ code: this.emit(c), live: false });
+    }
+    return out;
+  }
+
+  /**
+   * A component call. Live props become getters, so the component reads them
+   * when (and where) it uses them: `{props.name}` stays live, and a prop that
+   * is never shown is never evaluated. Its children work the same way.
+   */
+  private component(node: ElementNode): string {
+    this.compiled = true;
+    const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
+    const props: string[] = [];
+    for (const a of node.attrs) {
+      if (a.kind === "spread" || a.name === "key") continue;
+      if (a.kind === "bool") props.push(`${key(a.name)}: true`);
+      else if (a.kind === "string") props.push(`${key(a.name)}: ${JSON.stringify(a.value)}`);
+      else if (classify(a.code).live) props.push(`get ${key(a.name)}() { return (${a.code}); }`);
+      else props.push(`${key(a.name)}: (${a.code})`);
+    }
+    const kids = this.childValues(node.children);
+    if (kids.length > 0) {
+      const value = kids.length === 1 ? kids[0]!.code : `[${kids.map((k) => k.code).join(", ")}]`;
+      if (kids.some((k) => k.live)) props.push(`get children() { return (${value}); }`);
+      else props.push(`children: (${value})`);
+    }
+    return `_$c(${node.name}, { ${props.join(", ")} })`;
+  }
+
+  /** A fragment is its children: an array (or the single child), live ones as getters. */
+  private fragment(node: FragmentNode): string {
+    this.compiled = true;
+    const kids = this.childValues(node.children).map((k) => (k.live ? `() => (${k.code})` : k.code));
+    if (kids.length === 0) return "null";
+    return kids.length === 1 ? `(${kids[0]})` : `[${kids.join(", ")}]`;
+  }
+
+  private compilableRoot(node: ElementNode): boolean {
+    if (!isIntrinsic(node.name) || UNSAFE_TAGS.has(node.name)) return false;
+    return this.compilableElement(node);
+  }
+
+  /** Element-level restrictions (its relation to the parent is checked by canNest). */
+  private compilableElement(node: ElementNode): boolean {
+    let raw = false;
+    for (const a of node.attrs) {
+      if (a.kind === "spread" || a.name === "children") return false;
+      if (a.name === "innerHTML" || a.name === "textContent" || a.name === "innerText") raw = true;
+    }
+    const hasChildren = node.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
+    if (VOID.has(node.name) && hasChildren) return false;
+    if (raw && hasChildren) return false;
+    return true;
+  }
+
+  /**
+   * Code for a dynamic prop. The kind of prop (event, class, property,
+   * attribute) is resolved here instead of on every element at runtime; the
+   * helpers fall back to the generic path for values that are not functions
+   * where the runtime would (e.g. `onClick={undefined}`).
+   */
+  private binding(el: string, name: string, v: string, svg: boolean, dynamicNs: boolean, d: string): string {
+    const key = JSON.stringify(name);
+    // only `class` depends on the namespace (className vs the class attribute)
+    const isClass = name === "class" || name === "className";
+    if ((dynamicNs && isClass) || name === "style" || name === "classList")
+      return `_$prop(${el}, ${key}, ${v}, ${dynamicNs ? "_s" : svg}${d});`;
+    if (name.startsWith("on:")) return `_$listen(${el}, ${JSON.stringify(name.slice(3))}, ${v}, ${key});`;
+    if (name.startsWith("on") && name.length > 2) {
+      const event = name.slice(2).toLowerCase();
+      if (DELEGATED.has(event)) {
+        this.delegated.add(event);
+        return `_$on(${el}, ${JSON.stringify("$$" + event)}, ${v}, ${key});`;
+      }
+      return `_$listen(${el}, ${JSON.stringify(event)}, ${v}, ${key});`;
+    }
+    if (PROPERTIES.has(name)) return `_$property(${el}, ${key}, ${v}${d});`;
+    if (isClass && !svg) return `_$class(${el}, ${v}${d});`;
+    const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
+    return `_$attr(${el}, ${JSON.stringify(attr)}, ${v}${d});`;
+  }
+
+  private template(root: ElementNode): string {
+    const n = ++this.id;
+    const values: string[] = [];
+    const decls: string[] = [];
+    const ops: string[] = [];
+    const vars = new Map<string, string>();
+    let elements = 0;
+    // namespace: svg-only roots are parsed inside an <svg>; ambiguous roots (<a>)
+    // pick their namespace when materialized, like createElement does
+    const svgMode = root.name === "svg" ? 0 : SVG_TAGS.has(root.name) ? 1 : AMBIGUOUS_TAGS.has(root.name) ? 2 : 0;
+    const rootSvg = root.name === "svg" || svgMode === 1;
+    const svgArg = (svg: boolean) => (svgMode === 2 ? "_s" : String(svg));
+
+    const ref = (path: number[]): string => {
+      if (path.length === 0) return "r";
+      const key = path.join(",");
+      const known = vars.get(key);
+      if (known !== undefined) return known;
+      const last = path[path.length - 1]!;
+      const step = last === 0 ? `${ref(path.slice(0, -1))}.firstChild` : `${ref([...path.slice(0, -1), last - 1])}.nextSibling`;
+      const name = `n${vars.size + 1}`;
+      vars.set(key, name);
+      decls.push(`${name} = ${step}`);
+      return name;
+    };
+    // every value of an instance comes from one getter, `v(i)`: no array, and
+    // no closure per live expression (the runtime makes one only for those
+    // that turn out to read a signal)
+    const value = (code: string) => `v(${values.push(code) - 1})`;
+    /** a plain value is passed as `v(i)`; a live one as `v` plus `, deref, i` */
+    const arg = (x: Expr) => {
+      if (!x.live) return { v: value(x.code), extra: "" };
+      const i = values.push(x.code) - 1;
+      return { v: "v", extra: `, ${x.deref ? 1 : 0}, ${i}` };
+    };
+
+    const walk = (el: ElementNode, path: number[], parentSvg: boolean, ancestors: string[]): string => {
+      elements++;
+      const svg = parentSvg || el.name === "svg";
+      let html = `<${el.name}`;
+      let refCode: string | null = null;
+      for (const a of el.attrs) {
+        if (a.kind === "spread") continue; // excluded by compilableElement
+        const name = a.name;
+        if (name === "key") continue;
+        if (name === "ref") {
+          refCode = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
+          continue;
+        }
+        if (a.kind === "expr" || PROPERTIES.has(name)) {
+          const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
+          const x = a.kind === "expr" && !name.startsWith("on") ? classify(code) : { code, live: false, deref: false };
+          const { v, extra } = arg(x);
+          ops.push(this.binding(ref(path), name, v, svg, svgMode === 2, extra));
+          continue;
+        }
+        const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
+        html += a.kind === "bool" ? ` ${attr}=""` : ` ${attr}="${a.value.replace(/"/g, "&quot;")}"`;
+      }
+      html += ">";
+      if (VOID.has(el.name) && !svg) return html;
+
+      const childSvg = svg && el.name !== "foreignObject";
+      const inner = [...ancestors, el.name];
+      // static structure of the children: text, elements and dynamic slots
+      type Slot = { kind: "text"; text: string } | { kind: "el"; node: ElementNode } | { kind: "dyn"; x: Expr };
+      const slots: Slot[] = [];
+      for (const c of el.children) {
+        if (c.kind === "empty") continue;
+        if (c.kind === "text") {
+          const t = cleanText(c.raw);
+          if (t === null) continue;
+          const prev = slots[slots.length - 1];
+          // adjacent texts (around a comment) become one node when parsed
+          if (prev !== undefined && prev.kind === "text") prev.text += t;
+          else slots.push({ kind: "text", text: t });
+        } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
+        else if (c.kind === "element" && isIntrinsic(c.name) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
+          slots.push({ kind: "el", node: c });
+        else slots.push({ kind: "dyn", x: { code: this.emit(c), live: false, deref: false } });
+      }
+
+      if (slots.length === 1 && slots[0]!.kind === "dyn") {
+        const { v, extra } = arg((slots[0] as { x: Expr }).x);
+        ops.push(`_$child(${ref(path)}, ${v}, ${svgArg(childSvg)}${extra});`);
+      } else {
+        slots.forEach((slot, k) => {
+          const childPath = [...path, k];
+          if (slot.kind === "text") html += slot.text.replace(/</g, "&lt;");
+          else if (slot.kind === "el") html += walk(slot.node, childPath, childSvg, inner);
+          else {
+            html += "<!>";
+            const { v, extra } = arg(slot.x);
+            ops.push(`_$insert(${ref(path)}, ${v}, ${ref(childPath)}, ${svgArg(childSvg)}${extra});`);
+          }
+        });
+      }
+      if (refCode !== null) ops.push(`_$ref(${ref(path)}, ${value(refCode)});`);
+      return `${html}</${el.name}>`;
+    };
+
+    const html = walk(root, [], rootSvg, []);
+    this.hoisted.push(`var _c$${n}; function _tmpl$${n}() { return (_c$${n} || (_c$${n} = _$template(${JSON.stringify(html)}, ${svgMode}, ${elements})))(); }`);
+    let wire = "null";
+    if (ops.length > 0) {
+      // all node references are taken before any op mutates the tree
+      const pre = [svgMode === 2 ? `const _s = r.namespaceURI === ${JSON.stringify(SVG_NS)};` : "", decls.length ? `const ${decls.join(", ")};` : ""];
+      this.hoisted.push(`function _wire$${n}(r, v) { ${pre.join(" ")} ${ops.join(" ")} }`);
+      wire = `_wire$${n}`;
+    }
+    // `await`/`yield` cannot move into the getter: leave such JSX uncompiled
+    if (values.some((c) => /\b(?:await|yield)\b/.test(c))) throw new ParseError("await or yield in an expression");
+    // the parameter must not shadow anything the expressions use
+    const last = values.length - 1;
+    const getter = `(_$i) => ${values.map((c, k) => (k < last ? `_$i === ${k} ? (${c}) : ` : `(${c})`)).join("")}`;
+    const code = `_$tpl(_tmpl$${n}, ${wire}, ${values.length ? getter : "null"})`;
+    // keep the line count of the original JSX so later lines keep their numbers
+    const missing = countNewlines(this.src.slice(root.start, root.end)) - countNewlines(code);
+    return missing > 0 ? code + "\n".repeat(missing) : code;
+  }
+}
