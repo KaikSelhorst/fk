@@ -6,6 +6,67 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-10
+
+DX release: every JSX expression stays live. `{count.value}`,
+`class={on.value ? "a" : "b"}` and `<Show when={n.value > 5}>` update on
+their own, without `() =>`, at no runtime cost (see `OPTIMIZATIONS.md`,
+priority 14).
+
+### Changed (breaking)
+
+- Compiled JSX: an expression that reads a signal is live. Before, `{x.value}`
+  was read once; now it updates when `x` changes. To read once on purpose,
+  use `x.peek()` (or `untrack`).
+- Component props written as expressions (`<User name={user.value.name} />`)
+  are getters on `props`: the component reads them where it uses them, so
+  they stay live, and a prop that is never shown is never evaluated.
+- Destructured props (`function User({ name, size = 2 })`) are rewritten as
+  reads of the props object, so they stay live too. Patterns that cannot be
+  kept live (`...rest`, nested patterns, a name the component redeclares or
+  assigns to) are left as written, with a compiler warning.
+- Compiled templates take their values from one getter per instance instead
+  of an array (`FkTemplate.values` is now a function).
+
+### Added
+
+- `<Show>` reads its children only when shown: `{user.value.name}` inside
+  `<Show when={user.value}>` never runs while `user` is empty.
+- Fragments (`<>…</>`) keep their live children live.
+- `style={{ … }}` and `classList={{ … }}` objects are live as a whole.
+- Compiler warnings (printed by `fk dev` / `fk build`) for destructured props
+  it cannot keep live.
+- `ARCHITECTURE.md`: how fk works inside, and why.
+
+### Fixed
+
+- Whitespace between two expressions on one line (`{a} {b}`) was doubled in
+  compiled templates.
+
+### Performance
+
+- Same speed and memory as 0.11.0 (A/B in one session, CPU 4x): creating rows
+  −2% to +2%, 598 B of JS heap per row. Expressions that read nothing
+  (`{row.id}`) are not kept as bindings; `{x.value}` binds the signal
+  directly, the fastest update path.
+- Costs: the runtime is 0.6 kB larger (gzip), and creating rows allocates
+  ~5–7% more short-lived memory (retained memory and GC pauses unchanged).
+
+### Migration
+
+Code written for 0.11 keeps working, except reads meant to happen once:
+
+| 0.11 | 0.12 |
+|---|---|
+| `{count}` | `{count.value}` (both work) |
+| `{() => count.value * 2}` | `{count.value * 2}` (both work) |
+| `class={() => (on.value ? "a" : "b")}` | `class={on.value ? "a" : "b"}` |
+| `when={() => n.value > 5}` | `when={n.value > 5}` |
+| `{count.value}` meant as a snapshot | `{count.peek()}` |
+| a component storing a prop once (`const x = props.x`) | read `props.x` where it is used, or keep the snapshot on purpose |
+
+Without the compiler (`FK_COMPILE=0`), JSX keeps the 0.11 semantics.
+
 ## [0.11.0] - 2026-12-03
 
 Creation and ticks release: two small fast paths, chosen by a study that
@@ -350,7 +411,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/KaikSelhorst/fk/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/KaikSelhorst/fk/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/KaikSelhorst/fk/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/KaikSelhorst/fk/compare/v0.8.0...v0.9.0
