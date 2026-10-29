@@ -463,58 +463,83 @@ export function $tpl(clone: () => Node, wire: ((root: any, values: Values) => vo
   return new FkTemplate(clone, wire, values);
 }
 
-// Live expressions. The compiler passes a template's values getter `v` and the
-// expression's index `i` (and `d` = 1 for `x.value`, compiled as `x`). The
-// expression is probed first: if it reads nothing (`{row.id}`, or a signal
-// returned as is) its value takes the plain path, exactly as if it had been
-// written without a getter; if it reads a signal, its binding is created from
-// the probe, so it does not run twice. Only live expressions get a closure.
+// ---------------------------------------------------------------------------
+// Live expressions (compiled)
+// ---------------------------------------------------------------------------
+//
+// The compiler passes a live expression as its template's values getter
+// (`values`), its `index` there, and `deref` (1 for `x.value`, compiled as
+// `x`). Each helper below:
+//   1. probes it (probeValue): evaluates it once, recording what it reads;
+//   2. if it read a signal and its value can be applied as is (isLiveValue),
+//      creates its binding from the probe (bindLive) and applies the value:
+//      the expression does not run twice;
+//   3. otherwise takes the plain path with plainValue(): the value itself if
+//      it read nothing (`{row.id}`, or a signal returned as is, then bound
+//      directly), or a getter, which then runs again.
 
-const at = (v: Values, i: number) => v(i);
+const at = (values: Values, index: number) => values(index);
 /** `x.value`: a signal is returned as is (and bound directly); anything else is read */
-const atValue = (v: Values, i: number) => {
-  const x = v(i);
+const atValue = (values: Values, index: number) => {
+  const x = values(index);
   return isSignal(x) ? x : x.value;
 };
 
-/** set by live(): it created the binding, and the caller only applies the value */
-let promoted = false;
+/** 1. Evaluates expression `index`, recording what it reads (see probe). */
+const probeValue = (values: Values, deref: number | undefined, index: number) => probe(deref === 1 ? atValue : at, values, index);
+
+/** A getter for expression `index`, for a binding that keeps one. */
+const getterAt = (values: Values, deref: number | undefined, index: number) =>
+  deref === 1 ? () => atValue(values, index) : () => values(index);
+
+/** 2. Whether the probed value read a signal and is plain (not a signal or a function to read further). */
+const isLiveValue = (v: unknown) => probeLive() && typeof v !== "function" && !isSignal(v);
 
 /**
- * Probes expression i of `v` and returns the value to use. A live value that
- * can be applied as is (`fn` given; for text, a text) gets its binding now and
- * `promoted` is set: the caller applies it. Otherwise the caller takes its
- * plain path with what comes back: the probed value if it read nothing, or a
- * getter (which then runs again).
+ * 2. Creates the binding of a live probed expression, already subscribed to
+ * what the probe read. Text and class bindings (no `key`) call the values
+ * getter with the index as their key (see getAt), so they keep no closure.
  */
-function live<E>(fn: ((this: Binding<E>, prev: unknown) => unknown) | null, el: E, v: Values, d: number | undefined, i: number, key: string | undefined, svg: boolean): any {
-  const r = probe(d === 1 ? atValue : at, v, i);
-  promoted = false;
-  if (!probeLive()) return r;
-  if (fn !== null && typeof r !== "function" && !isSignal(r) && (fn !== updateChild || isText(r))) {
-    // text and class bindings call the values getter with their key: no closure
-    const own = key === undefined && d !== 1;
-    // (getAt calls a source with the binding's key, so `v` is a valid source here)
-    const src = own ? (v as unknown as BindingSource) : d === 1 ? () => atValue(v, i) : () => v(i);
-    const b = promote(fn, el, src, own ? i : key, svg);
-    if (fn === updateChild) b.val = String(r); // what its first run returns
-    promoted = true;
-    return r;
-  }
+function bindLive<E>(
+  update: (this: Binding<E>, prev: unknown) => unknown,
+  el: E,
+  values: Values,
+  deref: number | undefined,
+  index: number,
+  key: string | undefined,
+  svg: boolean,
+): Binding<E> {
+  const indexed = key === undefined && deref !== 1;
+  const src = indexed ? (values as unknown as BindingSource) : getterAt(values, deref, index);
+  return promote(update, el, src, indexed ? index : key, svg);
+}
+
+/** 3. The value for the plain path: the probed value if it read nothing, else a getter. */
+function plainValue(v: unknown, values: Values, deref: number | undefined, index: number): any {
+  if (!probeLive()) return v;
   probeDrop();
-  return d === 1 ? () => atValue(v, i) : () => v(i);
+  return getterAt(values, deref, index);
 }
 
 /** Dynamic attribute/property/event, same rules as JSX props. */
-export function $prop(el: Element, key: string, value: any, svg: boolean, d?: number, i?: number) {
-  if (i !== undefined) value = live(null, el, value, d, i, undefined, svg);
+export function $prop(el: Element, key: string, value: any, svg: boolean, deref?: number, index?: number) {
+  if (index !== undefined) value = plainValue(probeValue(value, deref, index), value, deref, index);
   setProp(el, key, value, svg);
 }
 
 /** The element's only child, same rules as JSX children. */
-export function $child(el: Element, c: any, svg: boolean, d?: number, i?: number) {
-  if (i !== undefined) c = live(updateChild, el, c, d, i, undefined, svg);
-  // a promoted live text takes the same path as a static one
+export function $child(el: Element, c: any, svg: boolean, deref?: number, index?: number) {
+  if (index !== undefined) {
+    const v = probeValue(c, deref, index);
+    if (isLiveValue(v) && isText(v)) {
+      const s = String(v);
+      el.textContent = s;
+      // the text its first run would have returned (see updateChild)
+      bindLive(updateChild, el, c, deref, index, undefined, svg).val = s;
+      return;
+    }
+    c = plainValue(v, c, deref, index);
+  }
   if (c == null) return;
   if (isText(c)) {
     el.textContent = String(c);
@@ -531,8 +556,9 @@ export function $child(el: Element, c: any, svg: boolean, d?: number, i?: number
 }
 
 /** A child among static siblings, inserted at a `<!>` marker. */
-export function $insert(parent: Node, value: any, marker: Node, svg: boolean, d?: number, i?: number) {
-  if (i !== undefined) value = live(null, parent, value, d, i, undefined, svg);
+export function $insert(parent: Node, value: any, marker: Node, svg: boolean, deref?: number, index?: number) {
+  // (a live value gets a region, which evaluates it again: see OPTIMIZATIONS 14.7)
+  if (index !== undefined) value = plainValue(probeValue(value, deref, index), value, deref, index);
   const prevSVG = inSVG;
   inSVG = svg;
   try {
@@ -547,30 +573,43 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean, d?
 }
 
 /** class on an HTML element (resolved by the compiler). */
-export function $class(el: HTMLElement, value: any, d?: number, i?: number) {
-  if (i !== undefined) {
-    value = live(updateClassName, el, value, d, i, undefined, false);
-    if (promoted) return setClassName(el, value);
+export function $class(el: HTMLElement, value: any, deref?: number, index?: number) {
+  if (index !== undefined) {
+    const v = probeValue(value, deref, index);
+    if (isLiveValue(v)) {
+      bindLive(updateClassName, el, value, deref, index, undefined, false);
+      return setClassName(el, v);
+    }
+    value = plainValue(v, value, deref, index);
   }
   if (reactive(value)) bind(updateClassName, el, value, undefined, false);
   else setClassName(el, value);
 }
 
 /** Plain attribute (resolved by the compiler). */
-export function $attr(el: Element, name: string, value: any, d?: number, i?: number) {
-  if (i !== undefined) {
-    value = live(updateAttribute, el, value, d, i, name, false);
-    if (promoted) return setAttribute(el, name, value);
+export function $attr(el: Element, name: string, value: any, deref?: number, index?: number) {
+  if (index !== undefined) {
+    const v = probeValue(value, deref, index);
+    if (isLiveValue(v)) {
+      bindLive(updateAttribute, el, value, deref, index, name, false);
+      return setAttribute(el, name, v);
+    }
+    value = plainValue(v, value, deref, index);
   }
   if (reactive(value)) bind(updateAttribute, el, value, name, false);
   else setAttribute(el, name, value);
 }
 
 /** DOM property such as `value` or `checked` (resolved by the compiler). */
-export function $property(el: Element, name: string, value: any, d?: number, i?: number) {
-  if (i !== undefined) {
-    value = live(updateProperty, el as unknown as Record<string, unknown>, value, d, i, name, false);
-    if (promoted) return void ((el as any)[name] = value ?? "");
+export function $property(el: Element, name: string, value: any, deref?: number, index?: number) {
+  if (index !== undefined) {
+    const v = probeValue(value, deref, index);
+    if (isLiveValue(v)) {
+      bindLive(updateProperty, el as unknown as Record<string, unknown>, value, deref, index, name, false);
+      (el as any)[name] = v ?? "";
+      return;
+    }
+    value = plainValue(v, value, deref, index);
   }
   if (reactive(value)) bind(updateProperty, el as unknown as Record<string, unknown>, value, name, false);
   else (el as any)[name] = value ?? "";
