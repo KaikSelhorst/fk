@@ -2,7 +2,7 @@
 // plain JavaScript and `{x.value}` is read once).
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { For, memo, onCleanup, render, selector, Show, signal } from "fk";
+import { For, memo, onCleanup, render, resource, selector, Show, signal, Suspense } from "fk";
 
 const compiled = process.env.FK_COMPILE !== "0";
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
@@ -123,5 +123,24 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(html(root)).toBe('<div title="w12"><span class="red">items: 12 many</span></div>');
     n.value = undefined; // the default applies again
     expect(html(root)).toBe('<div title="wundefined"><span class="red">items: 0 few</span></div>');
+  });
+
+  test("resources: `.value` reads inside Suspense suspend it", async () => {
+    const root = container();
+    let done!: (v: { name: string }) => void;
+    const App = () => {
+      const user = resource(() => new Promise<{ name: string }>((r) => (done = r)));
+      return (
+        <Suspense fallback={<i>loading</i>}>
+          <h1>{user.value?.name}</h1>
+          <p>{user.loading ? "…" : "ready"}</p>
+        </Suspense>
+      );
+    };
+    render(<App />, root);
+    expect(html(root)).toBe("<i>loading</i>");
+    done({ name: "Ada" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe("<h1>Ada</h1><p>ready</p>");
   });
 });

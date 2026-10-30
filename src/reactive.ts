@@ -18,7 +18,7 @@ export interface Owner {
 export type Equals<T> = ((a: T, b: T) => boolean) | false;
 
 /** Anything that can be read and observed. Signals use this lean node directly. */
-class Source<T = any> {
+export class Source<T = any> {
   /**
    * Observers interleaved with their slots: [observer, slot, observer, slot…].
    * `slot` is the position of this source in the observer's `sources`. One

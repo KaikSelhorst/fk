@@ -31,6 +31,7 @@ import {
   type Signal,
 } from "./reactive";
 import { DELEGATED } from "./events";
+import { SuspenseContext, type Boundary } from "./resource";
 
 // ---------------------------------------------------------------------------
 // Descriptors
@@ -740,6 +741,50 @@ export function Show<T>(props: {
     if (v) return keyed ? untrack(() => c(v)) : props.children;
     return props.fallback ?? null;
   };
+}
+
+/**
+ * Shows `fallback` while a resource read inside `children` waits for its
+ * first value. The children are rendered once, right away (that is how their
+ * resources start loading), and kept while the fallback shows. Later loads
+ * (a new source, `refetch`) do not show the fallback again: the content stays,
+ * with the resource's `loading` set.
+ */
+export function Suspense(props: { fallback?: any; children?: any }) {
+  const b: Boundary = { count: signal(0) };
+  const content = runWithContext(SuspenseContext, b, () => resolve(props.children));
+  const start = text("");
+  const stop = text("");
+  content.insertBefore(start, content.firstChild);
+  content.appendChild(stop);
+  const out = document.createDocumentFragment();
+  const end = out.appendChild(text(""));
+  const fallback = listFallback(end, getOwner(), () => props.fallback);
+  // whether the content is in place: null before the first run
+  let shown: boolean | null = null;
+  effect(() => {
+    const waiting = b.count.value > 0;
+    if (shown === !waiting) return;
+    const p = end.parentNode!;
+    if (waiting) {
+      // keep the content (and its bindings) aside until the boundary is ready
+      if (shown === true) {
+        for (let n: Node = start; ; ) {
+          const next = n.nextSibling!;
+          content.appendChild(n);
+          if (n === stop) break;
+          n = next;
+        }
+      }
+      untrack(() => fallback.show(p));
+    } else {
+      if (shown === false) fallback.hide(p);
+      p.insertBefore(content, end);
+    }
+    shown = !waiting;
+  });
+  onCleanup(() => fallback.dispose());
+  return out;
 }
 
 /** A rendered list row. It is also the owner of everything the row creates. */

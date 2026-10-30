@@ -41,7 +41,9 @@ export {
   $listen,
   $delegate,
   Show,
+  Suspense,
   For,
   Index,
   type Component,
 } from "./dom";
+export { resource, type Resource, type ResourceOptions, type Fetcher, type FetchInfo } from "./resource";
