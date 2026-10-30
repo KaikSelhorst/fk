@@ -6,6 +6,34 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-13
+
+Size release: compiled apps no longer carry the code that builds elements at
+runtime (see `OPTIMIZATIONS.md`, priority 15).
+
+### Changed
+
+- `insert()` no longer references `createElement`: the JSX runtime and `h()`
+  install it when they build their first element. A compiled app that never
+  goes through them does not include it. Creating an `FkElement` for an
+  element directly (without the JSX runtime or `h()`) now throws a clear
+  error.
+- Compiled event handlers (`$on`, `$listen`) ignore values that are not
+  functions instead of falling back to the generic prop path (they registered
+  nothing either way).
+- `package.json` declares `"sideEffects": false`, so bundlers other than Bun
+  can drop the modules an app does not use.
+
+### Fixed
+
+- The `fk/compiler` export pointed to a file that no longer exists since the
+  compiler was split into modules in 0.12.0.
+
+### Performance
+
+- Table benchmark app: 7.40 → 6.68 kB gzip (Solid: 7.28 kB). Same speed (A/B,
+  CPU 4x, 4 rounds alternating the order).
+
 ## [0.12.0] - 2026-12-10
 
 DX release: every JSX expression stays live. `{count.value}`,
@@ -411,7 +439,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/KaikSelhorst/fk/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/KaikSelhorst/fk/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/KaikSelhorst/fk/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/KaikSelhorst/fk/compare/v0.9.0...v0.10.0
