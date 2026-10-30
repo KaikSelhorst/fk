@@ -106,11 +106,19 @@ renders it correctly, only without templates.
 
 ## 3. The renderer (`src/dom.ts`)
 
-**Descriptors.** JSX produces descriptors, not DOM: `FkElement` (from the JSX
-runtime) and `FkTemplate` (from the compiler). `insert(parent, value)` turns
-any value into DOM: descriptors, text, arrays, nodes, and reactive values
-(signals and functions), which get a *region*, an effect that replaces its
-content when the value changes.
+**Descriptors.** JSX produces descriptors, not DOM: `FkTemplate` (compiled
+HTML), and `FkElement` for components (`$c`) and for elements built through
+the JSX runtime or `h()`. `insert(parent, value)` turns any value into DOM:
+descriptors, text, arrays, nodes, and reactive values (signals and
+functions), which get a *region*, an effect that replaces its content when
+the value changes.
+
+**Two ways to build an element.** Compiled JSX clones templates; JSX the
+compiler leaves alone (spread props, markup a template cannot hold, or no
+compiler at all) goes through `createElement`, which applies props one by
+one (`setProp`). `insert()` does not reference `createElement`: the JSX
+runtime and `h()` install it (`useElements`) the first time they build an
+element, so a compiled app that never needs it does not include it (§ 15.1).
 
 **Compiled live expressions.** For each live expression, the helpers in the
 "Live expressions" block:

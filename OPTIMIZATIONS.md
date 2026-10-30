@@ -533,6 +533,26 @@ benchmark app both measured).
   signal is evaluated once by the probe and again by its region. Correct, but
   a region built from the probe would save that run.
 
+### Priority 15: bundle size (v0.13.0)
+
+For the same features, fk's runtime was already as small as Solid's (~5.9 vs
+~6.0 kB gzip for what the table benchmark uses); the app bundle was larger
+(7.40 vs 7.28 kB) because a compiled app also carried code only JSX left to
+the runtime needs.
+
+#### 15.1 Keep the runtime element path out of compiled apps · ✅ v0.13.0
+- `insert()` referenced `createElement`, and the compiled event helpers fell
+  back to the generic `setProp` for non-function values: both pulled the
+  whole runtime prop path (events, style, classList, attributes) into every
+  app. The JSX runtime and `h()` now install `createElement` when they build
+  their first element, and the event helpers ignore non-functions.
+- Table benchmark app: 7.40 → **6.68 kB** gzip (Solid: 7.28 kB). Same speed
+  (A/B, CPU 4x, 4 rounds alternating the order: −2% to +1%).
+
+#### 15.2 `"sideEffects": false` · ✅ v0.13.0
+- Lets bundlers other than Bun (webpack, Rollup) drop modules an app does not
+  use.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
