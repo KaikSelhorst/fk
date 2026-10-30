@@ -25,6 +25,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.10.0 | 12.1, 12.2 (updates) | 1.36* / **1.26** (Solid: 3.61* / 1.60) | 598 B (Solid: 866 B) |
 | v0.11.0 | 13.1, 13.2 (creation, ticks) | 1.30* / **1.08**, fastest at 4x (Solid: 2.73* / 1.54) | 598 B (Solid: 866 B) |
 | v0.12.0 | 14.3–14.5 every expression live | 1.26 / 1.39 (Solid: 2.97* / 1.98) | 598 B (Solid: 866 B) |
+| v0.13.0 | 15.1, 15.2 bundle size (7.2 → 6.5 kB gzip) | 1.25 / **1.16** (Solid: 3.81* / 1.51) | 598 B (Solid: 866 B) |
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
