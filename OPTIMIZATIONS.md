@@ -544,6 +544,12 @@ benchmark app both measured).
   cleared the empty-value binding of 16.3: its A/B showed +2–7% on create,
   append and clear, paths it does not run (row text is never empty), and the
   A/A put append at −4% with identical code.
+- **Tool:** `bench/browser/ab.ts` runs these A/B (and A/A, `--aa`) rounds for
+  the table, async and dashboard benchmarks: a worktree of the ref, the order
+  alternated per round, medians over rounds rather than means (one spike no
+  longer moves the result), the per-round ratio new ÷ base, and a verdict:
+  "same" within ±5%, "faster"/"slower" only when at least 5 rounds and all
+  but one agree.
 
 #### 14.7 Open: live inserts run twice on creation
 - An expression among static siblings (`<p>a {n.value} b</p>`) that reads a
