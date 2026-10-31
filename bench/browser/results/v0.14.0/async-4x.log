@@ -1,0 +1,7 @@
+
+                                       vanilla          fk       solid         vue       react
+mount → data in the DOM (ms)              17.6        33.6        50.6       128.9       440.4
+refetch → new data in DOM (ms)             5.5        13.9        31.5        28.3       346.2
+unmount (ms)                               7.7        13.6        12.8        11.5        34.7
+JS heap per card (bytes)                   110         906        3282        3006         983
+bundle gzip (kB)                          0.56        6.22        7.31       25.73       65.68

@@ -1,0 +1,14 @@
+fk · CPU 1x · 200 ticks · 1.146 ms of CPU per tick
+
+split: native   1.2% · framework  87.9% · benchmark   6.1% · gc   4.8%
+
+   64.3%   737.1 µs/tick  updateChild  [src/dom.ts]
+   11.6%   132.6 µs/tick  write  [src/reactive.ts]
+    9.6%   110.5 µs/tick  direct  [src/reactive.ts]
+    6.1%    70.0 µs/tick  (anonymous)  [dashboard/fk/main.tsx]
+    4.8%    55.3 µs/tick  (garbage collector)
+    1.4%    16.0 µs/tick  batch  [src/reactive.ts]
+    1.0%    11.7 µs/tick  requestAnimationFrame
+    0.7%     8.5 µs/tick  flush  [src/reactive.ts]
+    0.2%     2.4 µs/tick  isText  [src/dom.ts]
+    0.2%     2.1 µs/tick  
