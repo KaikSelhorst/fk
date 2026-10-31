@@ -554,6 +554,23 @@ the runtime needs.
 - Lets bundlers other than Bun (webpack, Rollup) drop modules an app does not
   use.
 
+### Priority 16: async data at no cost to the rest (v0.14.0)
+
+#### 16.1 `resource` and `Suspense` in their own code · ✅ v0.14.0
+- `resource` lives in `src/resource.ts` and is a `Source` subclass: `.value`
+  is a signal read, so `{user.value}` keeps the direct binding path. The only
+  extra work on a read is one check (`!ready && loading`) to find the
+  Suspense boundary while the first load is pending.
+- Suspense counts the resources it waits for; a resource registers when it is
+  read inside a boundary during its first load (not when it is created), so
+  `resource()` can be called above the `<Suspense>` that shows it. It is
+  released when the load settles, fails, loads nothing or is disposed, so a
+  boundary never waits for a resource that went away.
+- **Measured:** the table and dashboard benchmark bundles are byte-identical
+  with and without this code (6603 / 5142 B gzip), so their speed and memory
+  are unchanged by construction. A minimal app using both grows from 2.47 to
+  3.49 kB gzip (+1.0 kB).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

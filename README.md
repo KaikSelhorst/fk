@@ -70,6 +70,12 @@ live. Patterns it cannot keep live (`...rest`, nested patterns, a name the
 component redeclares or assigns to) are left as written, and the compiler
 prints a warning saying so.
 
+The rule covers JSX: code in the component's body runs once, as in any
+function. `const upper = name.toUpperCase()` computes `upper` once, so the
+compiler warns about a destructured prop read there (outside JSX and
+functions). Read it where it is used (`{name.toUpperCase()}`), or in a function
+or `memo`; `untrack(() => name)` reads it once on purpose.
+
 ## Compiler
 
 `fk dev` and `fk build` run a small JSX compiler (a Bun plugin). It does two
@@ -125,9 +131,36 @@ plugins = ["fk/plugin"]
   previous and the next key (O(1) selection in large lists)
 - `untrack(fn)`, `onCleanup(fn)`, `createRoot(fn)`, `access(v)`
 
+**Async data** (`src/resource.ts`, only bundled when used)
+- `resource(fetcher)` loads once; `resource(source, fetcher)` loads whenever
+  `source` (a signal, a getter or a value) changes, and loads nothing while it
+  is `null`, `undefined` or `false`. The fetcher gets the source and
+  `{ signal, value }`: an `AbortSignal`, aborted when a newer load starts or the
+  owner is disposed, and the current value
+- the result is a signal of the last value (`{user.value}` binds directly),
+  with `loading`, `error` (kept until the next success), `refetch()` and
+  `mutate(v)` (a local, optimistic update). Only the latest load is applied
+- `{ initial }` gives a value before the first load
+- caching, deduplication and retries are not built in: use a fetcher that has
+  them, or a query library
+
+```tsx
+const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).then((r) => r.json()));
+
+<Suspense fallback={<p>Loading…</p>}>
+  <h1>{user.value?.name}</h1>
+  <small>{user.loading ? "refreshing…" : ""}</small>
+</Suspense>
+```
+
 **DOM** (`src/dom.ts`)
 - `render(<App />, el)` mounts the app and returns a function that unmounts it
 - `<Show when fallback>` renders conditionally and disposes the inactive branch
+- `<Suspense fallback>` shows `fallback` while a resource read inside waits for
+  its first value. Its children render right away (that is how their
+  resources start) and are kept while the fallback shows; later loads keep
+  the content, with `loading` set. Reading a value that is not there yet still
+  needs a guard: `user.value?.name`, or `<Show when={user.value}>`
 - `<For each fallback>{(item, index) => ...}</For>` is a keyed list (by item identity);
   `index` is a signal (`index.value`)
 - `<For each by={(item) => item.id}>{(item, index) => ...}</For>` matches rows by key;
@@ -187,7 +220,8 @@ and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
 
 ```
 src/reactive.ts      signals, memos, effects, ownership, context
-src/dom.ts           renderer, events, Show, For, render
+src/dom.ts           renderer, events, Show, Suspense, For, render
+src/resource.ts      resource: async data as a signal
 src/jsx-runtime.ts   JSX runtime used by Bun (jsxImportSource: "fk")
 src/compiler/        JSX compiler: live expressions, templates, props
 src/plugin.ts        Bun plugin running the compiler

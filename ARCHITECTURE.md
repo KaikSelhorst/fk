@@ -16,7 +16,8 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | file | role |
 |---|---|
 | `src/reactive.ts` | signals, memos, effects, ownership, the scheduler, probing |
-| `src/dom.ts` | the renderer: inserting values, bindings, templates, `Show`, `For`, `Index`, events |
+| `src/dom.ts` | the renderer: inserting values, bindings, templates, `Show`, `Suspense`, `For`, `Index`, events |
+| `src/resource.ts` | `resource()`: async data as a signal (bundled only when used) |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
 | `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests |
 | `src/jsx-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
@@ -97,7 +98,9 @@ exposes no syntax tree, so the compiler scans the code itself:
    they stay live. It works on the scanner's tokens with heuristics, and is
    the most delicate part of the compiler: whenever it cannot be sure (a
    redeclared or reassigned name, rest or nested patterns) it leaves the
-   component as written and prints a warning.
+   component as written and prints a warning. It also warns about a prop read
+   once in the body (outside JSX and functions), erring on the side of
+   silence.
 5. **`html.ts`** knows what the HTML parser does with markup: which elements
    can be nested in a template as written, SVG namespaces, JSX whitespace.
 
@@ -158,6 +161,14 @@ changed. A row built from a template is placed without reading the DOM back
 **`Show`** keeps its condition in a memo and only switches branches when the
 condition's truthiness changes; it reads its children only when shown, so
 `<Show when={user.value}>{user.value.name}</Show>` never reads a missing user.
+
+**`resource` and `Suspense`.** A resource is a `Source` subclass, so its
+`.value` is a plain signal read and binds directly. While its first load is
+pending, a read also registers it with the nearest `Suspense` (found through
+context from the reading computation's owner), which counts what it waits
+for. `Suspense` renders its children once, between two markers, and moves
+those nodes into a detached fragment while the count is above zero: their
+bindings keep running there, and the nodes come back unchanged.
 
 ## 4. Changing fk safely
 

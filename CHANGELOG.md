@@ -6,6 +6,29 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `resource(fetcher)` and `resource(source, fetcher, { initial })`: async data
+  as a signal, with `loading`, `error`, `refetch()` and `mutate()`. Loads are
+  aborted (`AbortSignal`) when a newer one starts or the owner is disposed, and
+  only the latest is applied; a `null`/`undefined`/`false` source loads
+  nothing.
+- `<Suspense fallback>`: shows the fallback while a resource read inside waits
+  for its first value; later loads keep the content.
+- The compiler warns when a component reads a destructured prop once, in its
+  body outside JSX and functions (`const upper = name.toUpperCase()`).
+
+### Fixed
+
+- Arrow components with a block body were tracked by the props rewriter as if
+  their body were an expression (the output was the same).
+
+### Performance
+
+- Apps that do not use `resource` or `Suspense` are unchanged (the table and
+  dashboard benchmark bundles are byte-identical); using both adds ~1.0 kB
+  gzip.
+
 ## [0.13.0] - 2026-12-13
 
 Size release: compiled apps no longer carry the code that builds elements at
