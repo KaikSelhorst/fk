@@ -26,6 +26,13 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.11.0 | 13.1, 13.2 (creation, ticks) | 1.30* / **1.08**, fastest at 4x (Solid: 2.73* / 1.54) | 598 B (Solid: 866 B) |
 | v0.12.0 | 14.3–14.5 every expression live | 1.26 / 1.39 (Solid: 2.97* / 1.98) | 598 B (Solid: 866 B) |
 | v0.13.0 | 15.1, 15.2 bundle size (7.2 → 6.5 kB gzip) | 1.25 / **1.16** (Solid: 3.81* / 1.51) | 598 B (Solid: 866 B) |
+| v0.14.0 | 16.1–16.4 `resource`, `Suspense` | **1.19** / 1.46‡ (Solid: 1.57 / 1.87) | 598 B (Solid: 866 B) |
+
+‡ fk's 4x times were the same or lower than v0.13.0's on every operation
+(create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this
+session, which raised every framework's ratio. The 1x drop of create 10,000
+rows (35.9 → 43.1 ms) was checked with an A/B against v0.13.0 (6 rounds,
+alternating): 42.3 vs 42.9 ms, +1%: the v0.13.0 figure was a lucky run.
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
@@ -659,8 +666,22 @@ snapshot):
 | unmount | 7.1 ms | 12.5 | 12.7 | **11.7** | 34.6 |
 | JS heap per card (delta) | 110 B | **905** | 3,282 | 3,006 | 978 |
 
-Unmount at 4x is a tie with Solid and Vue (within the ±5% noise of § 14.8;
-fk was ahead at 1x in both sessions): still open.
+Unmount at 4x was lost to Vue in two sessions (fk 12.5 / 13.6 ms, Vue
+11.7 / 11.5): fixed by 16.4.
+
+#### 16.4 Clear a region that fills its parent at once · ✅ v0.14.0
+- **Problem:** unmounting the 1,000 cards (`<Show>` around the boundary)
+  removed them one `removeChild` at a time. Vue removes the one `<div>` that
+  holds them; Solid empties the parent when the region is all of it.
+- **Solution:** `clearRange` checks whether the range is everything the
+  parent holds (`from` is its first child, the end marker its last) and then
+  empties it with `textContent = ""` and puts the marker back. Lists already
+  had this for their own parent; this covers regions (`Show`, a component
+  returning a getter, an app's root).
+- **Measured** (async benchmark, unmount, 4x, two sessions each): fk 12.5 /
+  13.6 → **11.2 / 11.7 ms** (Vue 12.1 / 12.2, Solid 13.0 / 14.0). Table
+  benchmark A/B (4x, 6 rounds alternating): every operation within the ±5%
+  of the A/A, none of them on a path that removes. +27 B gzip.
 
 Bugs found on the way, both fixed with a test: a `Suspense` inside a region
 (`<Show>`) broke the region when its fallback was replaced, since the region

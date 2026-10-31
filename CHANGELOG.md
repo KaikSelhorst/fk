@@ -27,6 +27,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Performance
 
+- Removing a region that fills its parent (`<Show>` around a page, an app's
+  root) empties the parent at once instead of one node at a time: unmounting
+  1,000 async cards at CPU 4x 12.5–13.6 → 11.2–11.7 ms.
+
 - Apps that do not use `resource` or `Suspense` do not include them (the
   table and dashboard benchmark bundles only gain the empty-value binding,
   +73 B minified, same speed in an A/B checked by an A/A); using both adds
@@ -37,7 +41,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Async data in the browser (`bench/browser/async.ts`, 1,000 cards in one
   Suspense) against Solid, Vue and React: fk is the fastest to mount and
   refetch (CPU 4x: 30.7 / 13.1 ms; Solid 51.5 / 29.9, Vue 136 / 28.9, React
-  443 / 358), ties Solid and Vue on unmount at 4x (ahead at 1x), and retains
+  443 / 358) and to unmount (11.2 ms; Vue 12.1, Solid 13.0), and retains
   the least JS heap per card (769 B; React 820, Vue 2,734, Solid 3,083).
 
 ## [0.13.0] - 2026-12-13
