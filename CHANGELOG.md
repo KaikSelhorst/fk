@@ -20,16 +20,25 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A live text expression whose first value is empty (`null`, `undefined`,
+  a boolean) now gets the closure-free text binding, like text does.
 - Arrow components with a block body were tracked by the props rewriter as if
   their body were an expression (the output was the same).
 
 ### Performance
 
-- Apps that do not use `resource` or `Suspense` are unchanged (the table and
-  dashboard benchmark bundles compile to the same code); using both adds
+- Apps that do not use `resource` or `Suspense` do not include them (the
+  table and dashboard benchmark bundles only gain the empty-value binding,
+  +73 B minified, same speed in an A/B checked by an A/A); using both adds
   ~1.0 kB gzip (Solid's `createResource` + `Suspense`: ~1.5 kB).
 - `resource` vs Solid's `createResource` (`bench/core/resource.ts`, 10,000
-  resources): 5× faster to create, 4.5× faster to reload, 4.5× less memory.
+  resources): 8× faster to create, 4.7× faster to reload, 5.6× less memory
+  (511 vs 2,867 B per resource).
+- Async data in the browser (`bench/browser/async.ts`, 1,000 cards in one
+  Suspense) against Solid, Vue and React: fk is the fastest to mount and
+  refetch (CPU 4x: 30.7 / 13.1 ms; Solid 51.5 / 29.9, Vue 136 / 28.9, React
+  443 / 358), ties Solid and Vue on unmount at 4x (ahead at 1x), and retains
+  the least JS heap per card (769 B; React 820, Vue 2,734, Solid 3,083).
 
 ## [0.13.0] - 2026-12-13
 

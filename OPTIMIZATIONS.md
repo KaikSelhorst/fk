@@ -528,6 +528,15 @@ benchmark app both measured).
   this environment the second build of a round is slower on the short
   operations. The +6–10% on those operations in 14.4 is most likely this bias.
   A/B rounds should alternate which version runs first.
+- **A/A test (v0.14.0):** the same code built in two places (a `/tmp`
+  worktree and the repo), 6 rounds alternating the order, CPU 4x, came out
+  −4% to +6% apart on every operation with more than a few ms, and up to
+  +64% on select/update, where one 4–7 ms spike moves the mean. So a
+  difference under ~6% in a 6-round run does not tell two versions apart,
+  and for the sub-3 ms operations the median (or more rounds) is needed. It
+  cleared the empty-value binding of 16.3: its A/B showed +2–7% on create,
+  append and clear, paths it does not run (row text is never empty), and the
+  A/A put append at −4% with identical code.
 
 #### 14.7 Open: live inserts run twice on creation
 - An expression among static siblings (`<p>a {n.value} b</p>`) that reads a
@@ -557,8 +566,8 @@ the runtime needs.
 ### Priority 16: async data at no cost to the rest (v0.14.0)
 
 #### 16.1 `resource` and `Suspense` in their own code · ✅ v0.14.0
-- `resource` lives in `src/resource.ts` and is a `Source` subclass: `.value`
-  is a signal read, so `{user.value}` keeps the direct binding path. The only
+- `resource` lives in `src/resource.ts` and is a `Computation` subclass (a
+  `Source` that also tracks): `.value` is a signal read, so `{user.value}` keeps the direct binding path. The only
   extra work on a read is one check (`!ready && loading`) to find the
   Suspense boundary while the first load is pending.
 - Suspense counts the resources it waits for; a resource registers when it is
@@ -566,8 +575,9 @@ the runtime needs.
   `resource()` can be called above the `<Suspense>` that shows it. It is
   released when the load settles, fails, loads nothing or is disposed, so a
   boundary never waits for a resource that went away.
-- Apps that do not use them are unchanged: the table and dashboard benchmark
-  bundles compile to the same code (6.6 / 5.1 kB gzip).
+- Apps that do not use them do not include them: the table and dashboard
+  benchmark bundles only gained the empty-value text binding of 16.3, which
+  every app has (+73 B minified).
 
 #### 16.2 Allocation review of `resource` · ✅ v0.14.0
 The first version worked but allocated more than it needed. Changes, per
@@ -583,18 +593,80 @@ resource and per load:
 **Measured** (`bench/core/resource.ts`, 10,000 resources over 10,000 source
 signals, Bun, median of 7, two rounds alternating the order):
 
-| | fk before | fk after | Solid `createResource` |
-|---|---|---|---|
-| create + first load | 19 ms | **7.4–8.0 ms** | 38–45 ms |
-| reload all | 13–15 ms | **4.9–5.0 ms** | 23 ms |
-| 1,000,000 reads | 10–20 ms (noisy) | 10–13 ms | 220–240 ms |
-| retained per resource (with its source signal and fetcher) | 808 B | **644 B** | 2,867 B |
+| | fk first | fk after 16.2 | fk after 16.3 | Solid `createResource` |
+|---|---|---|---|---|
+| create + first load | 19 ms | 7.4–8.0 ms | **4.3 ms** | 35–45 ms |
+| reload all | 13–15 ms | 4.9–5.0 ms | **3.6 ms** | 17–23 ms |
+| 1,000,000 reads | 10–20 ms (noisy) | 10–13 ms | 10.4 ms | 120–240 ms |
+| retained per resource (with its source signal and fetcher) | 808 B | 644 B | **511 B** | 2,867 B |
+
+The last column is after the changes of 16.3 (the resource as its own
+computation, the state signal created on first read).
 
 **Size** in the table benchmark app (added to it, minified + gzip): fk
 +1.03 kB for `resource` + `Suspense` (6.59 → 7.62 kB), Solid +1.54 kB for
 `createResource` + `Suspense` (7.22 → 8.77 kB). Moving the internals from
 methods to module functions (the minifier shortens those names) saved 92 B
 minified but nothing gzipped: what is left is code, not names.
+
+#### 16.3 Against every framework with an equivalent · ✅ v0.14.0
+`bench/browser/async.ts`: 1,000 cards, each loading its own item inside one
+Suspense boundary: fk `resource`, Solid `createResource` (+ `latest`, so a
+refetch keeps the content), React 19 `use()` (+ a transition for refetches,
+promises cached outside render as React requires), Vue `async setup` + `watch`.
+Svelte has no stable equivalent and is left out; vanilla is the floor. The
+fake API answers when the harness says so: only framework work is measured,
+up to the moment the data is in the DOM (the next frame's vsync phase would
+dominate). Memory from heap snapshots (`async-memory.ts`).
+
+The first measurement was not a win everywhere: React retained less JS heap
+per card (820 B vs fk's 949 B) and Vue unmounted faster. `async-memory.ts`
+groups closures by what they capture, which showed where fk's went:
+
+- **2 closures per card came from the renderer, not from `resource`.** A
+  live text expression whose first value is empty (`{user.value?.name}` while
+  loading) did not take the closure-free text binding (§ 14.5), only text
+  did: it got a getter closure. It now gets the same binding, which writes
+  nothing until there is a value. This applies to every expression that
+  starts empty, not only resources (−104 B per card here, closures and
+  their contexts).
+- **The state signal behind `loading`/`error` is created on first read**:
+  most resources only show their value (−32 B).
+- **The resource is its own computation**: `ResourceNode` extends
+  `Computation`, its shared function reads the source and loads, so the
+  separate binding is gone; its own cleanups tell it when it is disposed
+  (as a selector's pair), so it no longer adds an entry to its owner's (−48 B).
+  The fetcher now runs with the resource as owner: what it creates is
+  disposed at the next load.
+
+Result (CPU 1x, median of 10, two sessions):
+
+| | vanilla | **fk** | Solid | Vue | React |
+|---|---|---|---|---|---|
+| mount → data in the DOM | 2.5–2.8 ms | **7.8–8.5** | 15.2–16.0 | 14.1–29.4 | 318 (its 300 ms reveal throttle) |
+| refetch → new data in the DOM | 1.2–1.3 ms | **3.1–3.4** | 7.1–8.1 | 6.2–6.4 | 56–57 |
+| unmount | 1.4–2.0 ms | **2.5–2.8** | 3.0–3.8 | 3.0–3.4 | 7.9 |
+| JS heap per card (snapshot) | 20 B | **769** (was 949) | 3,083 | 2,734 | 820 |
+| bundle gzip | 0.56 kB | **6.22** | 7.31 | 25.73 | 65.68 |
+
+At CPU 4x (median of 10; the harness's heap figure is a heap delta, not a
+snapshot):
+
+| | vanilla | **fk** | Solid | Vue | React |
+|---|---|---|---|---|---|
+| mount → data in the DOM | 15.5 ms | **30.7** | 51.5 | 136.0 | 442.7 |
+| refetch → new data in the DOM | 5.0 ms | **13.1** | 29.9 | 28.9 | 358.0 |
+| unmount | 7.1 ms | 12.5 | 12.7 | **11.7** | 34.6 |
+| JS heap per card (delta) | 110 B | **905** | 3,282 | 3,006 | 978 |
+
+Unmount at 4x is a tie with Solid and Vue (within the ±5% noise of § 14.8;
+fk was ahead at 1x in both sessions): still open.
+
+Bugs found on the way, both fixed with a test: a `Suspense` inside a region
+(`<Show>`) broke the region when its fallback was replaced, since the region
+kept the fallback as its first node (it now starts with a fixed marker); and
+the read-once warning fired on `resource(v, (x) => api(id, x))`, a read inside
+a function (it now looks at the whole statement).
 
 ### Priority 4: lists (`For`)
 
