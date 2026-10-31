@@ -274,6 +274,13 @@ function updateToggle(this: Binding<DOMTokenList>) {
 }
 
 function clearRange(parent: Node, from: Node, end: Node) {
+  // the range is all the parent holds (a region that is the app, a page):
+  // one DOM operation instead of one per node
+  if (from === parent.firstChild && end === parent.lastChild && from !== end) {
+    parent.textContent = "";
+    parent.appendChild(end);
+    return;
+  }
   while (from !== end) {
     const next = from.nextSibling!;
     parent.removeChild(from);
