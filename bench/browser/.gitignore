@@ -9,3 +9,6 @@ gc.json
 dist-dashboard
 dashboard.json
 dist-dashboard-prof
+dist-async
+dist-async-memory
+async.json
