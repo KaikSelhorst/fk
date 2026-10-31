@@ -19,6 +19,11 @@
     "dev": "bun bin/fk.ts dev example/index.html",
     "build": "bun bin/fk.ts build example/index.html",
     "test": "bun test && FK_COMPILE=0 bun test",
+    "typecheck": "tsc --noEmit -p .",
     "bench": "bun bench/reactive.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "typescript": "^7.0.2"
   }
 }
