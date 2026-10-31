@@ -2,6 +2,7 @@
 //
 //   bun ab.ts <ref> [--bench table|async|dashboard] [--rounds 6] [--runs 10] [--throttle 4] [--noise 5]
 //   bun ab.ts HEAD --aa             # A/A: the same code in both places (measures the noise)
+//   bun ab.ts HEAD --bench dashboard -- --ticks 20   # arguments after `--` go to the benchmark
 //
 // The ref is checked out in a temporary worktree. Each round runs both
 // versions, alternating which goes first (the second run of a round is
@@ -14,13 +15,18 @@
 // ±`--noise`% (an A/A of the table benchmark came out −4% to +6% apart, and
 // the short operations far more: § 14.8); otherwise "faster"/"slower" only if
 // all but at most one round agree (at least 5 rounds), else "unclear" (run
-// more rounds).
+// more rounds). Below the noise, a change every round agrees on (at least 6
+// rounds, over 1%) is reported too: with identical code that happens ~3% of
+// the time. Watch the number of metrics: one of many can still fluke.
 import { $ } from "bun";
 import { existsSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const args = Bun.argv.slice(2);
+const all = Bun.argv.slice(2);
+const sep = all.indexOf("--");
+const args = sep === -1 ? all : all.slice(0, sep);
+const PASS = sep === -1 ? [] : all.slice(sep + 1);
 const opt = (n: string, d: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1]! : d);
 const REF = args[0];
 if (!REF || REF.startsWith("--")) throw new Error("usage: bun ab.ts <git ref> [--bench table|async|dashboard] [--rounds 6] [--runs 10] [--throttle 4]");
@@ -67,7 +73,7 @@ async function run(root: string): Promise<Record<string, number>> {
   for (let attempt = 1; attempt <= 3; attempt++) {
     rmSync(join(dir, B!.out), { force: true });
     if (BENCH === "table") await $`bun build.ts`.cwd(dir).quiet();
-    const r = await $`timeout 1200 bun ${B!.script} --only ${B!.only} --runs ${RUNS} --throttle ${THROTTLE}`.cwd(dir).nothrow().quiet();
+    const r = await $`timeout 1200 bun ${B!.script} --only ${B!.only} --runs ${RUNS} --throttle ${THROTTLE} ${PASS}`.cwd(dir).nothrow().quiet();
     if (r.exitCode === 0 && existsSync(join(dir, B!.out))) {
       const json = await Bun.file(join(dir, B!.out)).json();
       const out: Record<string, number> = {};
@@ -112,7 +118,9 @@ for (const k of Object.keys(samples.base[0]!)) {
   const faster = ratios.filter((x) => x < 1).length;
   const slower = ratios.filter((x) => x > 1).length;
   let verdict = "same";
-  if (Math.abs(ratio - 1) > NOISE) {
+  // every round agrees: with identical code, 6 of 6 happens ~3% of the time
+  if (ROUNDS >= 6 && Math.abs(ratio - 1) > 0.01 && (faster === ROUNDS || slower === ROUNDS)) verdict = ratio < 1 ? "faster (every round)" : "slower (every round)";
+  else if (Math.abs(ratio - 1) > NOISE) {
     // with fewer than 5 rounds, agreeing rounds are too likely by chance
     if (ROUNDS < 5) verdict = "unclear";
     else if (ratio < 1 && faster >= ROUNDS - 1) verdict = "FASTER";
