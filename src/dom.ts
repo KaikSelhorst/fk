@@ -462,6 +462,9 @@ function countElements(n: Node): number {
  */
 export function $template(html: string, svg: number, elements: number): () => Node {
   const protos: (Node | null)[] = [null, null];
+  // an empty HTML element (`<td></td>`, a list cell) is created rather than
+  // cloned: ~18% faster (OPTIMIZATIONS 17.1). Its tag, or "" for a clone.
+  let tag = "";
   return () => {
     const asSvg = svg === 1 || (svg === 2 && inSVG) ? 1 : 0;
     let proto = protos[asSvg]!;
@@ -474,8 +477,9 @@ export function $template(html: string, svg: number, elements: number): () => No
       if (countElements(node) !== elements)
         throw new Error(`fk: the HTML parser restructured a compiled template (invalid nesting?): ${html}`);
       proto = protos[asSvg] = node;
+      if (svg === 0 && node.firstChild === null && (node as Element).attributes.length === 0) tag = (node as Element).localName;
     }
-    return proto.cloneNode(true);
+    return tag !== "" ? document.createElement(tag) : proto.cloneNode(true);
   };
 }
 
