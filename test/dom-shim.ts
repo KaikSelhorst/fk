@@ -7,10 +7,10 @@ class MNode {
     public nodeType: number,
     public nodeName: string,
   ) {}
-  get firstChild() {
+  get firstChild(): MNode | null {
     return this.childNodes[0] ?? null;
   }
-  get lastChild() {
+  get lastChild(): MNode | null {
     return this.childNodes[this.childNodes.length - 1] ?? null;
   }
   get nextSibling(): MNode | null {

@@ -182,7 +182,7 @@ describe("reactive", () => {
     const runs = effects.map((e) => e.runs);
     for (const s of signals) s.value = s.peek() + 100;
     effects.forEach((e, k) => {
-      if (e.disposed) expect(e.runs).toBe(runs[k]);
+      if (e.disposed) expect(e.runs).toBe(runs[k]!);
     });
   });
 
