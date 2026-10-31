@@ -14,6 +14,10 @@
 // (a redeclared or reassigned name, rest or nested patterns) is not rewritten:
 // the component is compiled as written and a warning says its props are read
 // once.
+//
+// A prop read in the body itself, outside JSX and functions
+// (`const upper = name.toUpperCase()`), runs once: the rewriter warns about it
+// too, since the code looks live but is not.
 
 /** Thrown when a component's props cannot be rewritten after all: compile() retries without it. */
 export class Bail extends Error {
@@ -49,6 +53,10 @@ interface Bracket {
   used: boolean;
   /** the token before it (`if`, `function`…) */
   before: string;
+  /** where it starts in the emitted code */
+  start: number;
+  /** a function body, or a bracket right after `=>`: what is inside runs later */
+  deferred: boolean;
 }
 
 /** What a scanner position looks like to the rewriter. */
@@ -71,6 +79,11 @@ export class PropsRewriter {
   private prev = "";
   /** bracket depth of a `const {…} =` / `let […] =` pattern being scanned, or -1 */
   private pattern = -1;
+  /** the last `(` closed, and where it closed in the emitted code (to tell a function body) */
+  private paren: Bracket | null = null;
+  private parenEnd = -1;
+  /** props already reported as read once (`Component.name`) */
+  private once = new Set<string>();
 
   constructor(
     private src: string,
@@ -90,15 +103,33 @@ export class PropsRewriter {
     const scope = this.top();
     // the body of a component starts with its first `{` at its own depth (for
     // an arrow, only right after `=>`: otherwise its body is an expression)
-    if (ch === "{" && scope !== undefined && !scope.block && this.brackets.length === scope.level && (!scope.arrow || /=>\s*$/.test(out.slice(-40))))
+    if (ch === "{" && scope !== undefined && !scope.block && this.brackets.length === scope.level && (!scope.arrow || /=>\s*\{$/.test(out.slice(-40))))
       scope.block = true;
-    this.brackets.push({ ch, used: false, before: this.prev });
+    this.brackets.push({ ch, used: false, before: this.prev, start: out.length, deferred: this.deferred(ch, out) });
     this.prev = ch;
   }
 
-  /** `)`, `]` or `}`; `next` is the source index right after it. */
-  close(next: number) {
+  /** Whether a bracket just opened (the last character of `out`) holds code that runs later. */
+  private deferred(ch: string, out: string): boolean {
+    if (/=>\s*.$/.test(out.slice(-40))) return true;
+    // `function f() {`, a method `f() {`, with an optional return type
+    const p = this.paren;
+    return (
+      ch === "{" &&
+      p !== null &&
+      !CONTROL.includes(p.before) &&
+      p.before !== "catch" &&
+      /^\s*(?::[^;=(){}]*)?\{$/.test(out.slice(this.parenEnd))
+    );
+  }
+
+  /** `)`, `]` or `}`; `next` is the source index right after it, `out` the code emitted so far. */
+  close(next: number, out: string) {
     const b = this.brackets.pop();
+    if (b !== undefined && b.ch === "(") {
+      this.paren = b;
+      this.parenEnd = out.length;
+    }
     if (this.pattern >= 0 && this.brackets.length <= this.pattern) this.pattern = -1;
     const scope = this.top();
     if (scope !== undefined) {
@@ -115,7 +146,7 @@ export class PropsRewriter {
 
   /** Enters an embedded expression (`${…}`, a JSX `{…}`). */
   enterExpression() {
-    this.brackets.push({ ch: "x", used: false, before: this.prev });
+    this.brackets.push({ ch: "x", used: false, before: this.prev, start: 0, deferred: true });
     this.prev = "(";
   }
 
@@ -220,8 +251,36 @@ export class PropsRewriter {
     if (/^\s*=>/.test(after)) this.bail(scope, "redeclares as a parameter");
     // inside parentheses this may be a parameter list: close() checks
     for (let k = this.brackets.length - 1; k >= 0 && k >= scope.level; k--) this.brackets[k]!.used = true;
+    if (this.readOnce(scope, out)) {
+      const key = `${scope.component}.${word}`;
+      if (!this.once.has(key)) {
+        this.once.add(key);
+        this.warnings.push(
+          `fk: ${scope.component} reads the prop \`${word}\` once, outside JSX and functions, so this read does not update (line ${lineOf(this.src, end)}). ` +
+            `Read it where it is used, or in a function (\`() => ${word}\`, memo); to read it once on purpose, use untrack(() => ${word}).`,
+        );
+      }
+    }
     const read = scope.names.get(word)!;
     return inObject && (next === "," || next === "}") ? `${word}: ${read}` : read;
+  }
+
+  /**
+   * Whether a read of a prop runs once, when the component runs: it is in the
+   * body itself, not in JSX nor in a function. A heuristic that errs on the
+   * side of silence (an expression-bodied arrow, a template literal…).
+   */
+  private readOnce(scope: Scope, out: string): boolean {
+    if (!scope.block) return false;
+    // (the body itself, at index `level`, is not counted: an arrow body is "after =>")
+    for (let k = this.brackets.length - 1; k > scope.level; k--) if (this.brackets[k]!.deferred) return false;
+    // an arrow or function without braces since the innermost bracket (or the
+    // statement): `() => name`, `items.map((i) => i + name)`
+    const top = this.brackets[this.brackets.length - 1];
+    if (top === undefined) return false;
+    let from = top.start;
+    if (this.brackets.length - 1 === scope.level) from = Math.max(from, out.lastIndexOf(";") + 1);
+    return !/=>|\bfunction\b/.test(out.slice(from));
   }
 
   /** An arrow component with an expression body ends at `;`, `,` or the next statement. */

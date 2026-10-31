@@ -146,6 +146,34 @@ describe("compiler", () => {
     }
   });
 
+  test("warns about a destructured prop read once, outside JSX and functions", () => {
+    const once = (src: string) => {
+      const warnings: string[] = [];
+      compile(src, { warn: (m) => warnings.push(m) });
+      return warnings.filter((w) => w.includes("once, outside JSX")).length;
+    };
+    for (const src of [
+      `function U({ name }) { const up = name.toUpperCase(); return <p>{up}</p>; }`,
+      `const U = ({ name }) => { const up = name.toUpperCase(); return <p>{up}</p>; };`,
+      `function U({ name }: P): any { if (name) log(); return <p/>; }`,
+      `function U({ name }) { const s = signal(name); return <p>{s}</p>; }`,
+      `function U({ name }) { const f = () => 1; const up = name.x; return <p>{up + name}</p>; }`,
+    ])
+      expect(once(src)).toBe(1); // once per prop
+    for (const src of [
+      `function U({ name }) { return <p>{name.toUpperCase()}</p>; }`,
+      `function U({ name }) { const up = () => name.toUpperCase(); return <p>{up()}</p>; }`,
+      `function U({ name }) { const up = memo(() => name.toUpperCase()); return <p>{up}</p>; }`,
+      `function U({ name }) { function f(): string { return name; } return <p onClick={f}/>; }`,
+      `function U({ name }) { const o = { get x() { return name; } }; return <p/>; }`,
+      `function U({ name }) { onMount(() => { log(name); }); return <p/>; }`,
+      `function U({ name }) { const l = items.map((i) => i + name); return <p/>; }`,
+      `function U({ name }) { const s = untrack(() => name); return <p/>; }`,
+      `const U = ({ name }) => <p>{name}</p>;`,
+    ])
+      expect(once(src)).toBe(0);
+  });
+
   test("svg: roots, svg-only fragments and ambiguous tags", () => {
     expect(compile(`const a = <svg><circle r="1" /></svg>;`)).toContain(`_$template("<svg><circle r=\\"1\\"></circle></svg>", 0, 2)`);
     expect(compile(`const b = <g><rect /></g>;`)).toContain(`_$template("<g><rect></rect></g>", 1, 2)`);

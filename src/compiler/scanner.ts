@@ -80,7 +80,7 @@ export class Scanner {
         out += c;
         this.i++;
         exprStart = false;
-        props.close(this.i);
+        props.close(this.i, out);
       } else if (c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next))) {
         const compiled = this.tryJSX();
         if (compiled !== null) {
