@@ -50,7 +50,7 @@ export class Source<T = any> {
 }
 
 /** A memo or an effect: a source that also depends on other sources and owns children. */
-class Computation<T = any> extends Source<T> implements Owner {
+export class Computation<T = any> extends Source<T> implements Owner {
   owner: Owner | null = null;
   owned: Owner[] | null = null;
   cleanups: unknown[] | null = null;
@@ -680,20 +680,19 @@ export function createRoot<T>(fn: (dispose: () => void) => T, parent: Owner | nu
   }
 }
 
-/** Something cleanups can hold without a closure: called as `unsubscribe(key, owner)`. */
+/** Something cleanups can hold without a closure (a selector, a resource): called as `unsubscribe(key, owner)`. */
 export interface Unsubscriber {
   unsubscribe(key: any, owner: any): void;
 }
 
 /**
- * Same as `onCleanup(() => d.unsubscribe(key, owner))`, without allocating a
- * closure: the pair is stored in the owner's cleanups, as selectors do.
+ * Starts a computation created outside this module (a subclass, such as a
+ * resource): makes the current owner own it and, unless `lazy`, runs it.
  */
-export function onCleanupWith(d: Unsubscriber, key: unknown): void {
-  const o = currentOwner;
-  if (o === null) return;
-  if (o.cleanups === null) o.cleanups = [d, key];
-  else o.cleanups.push(d, key);
+export function start(node: Computation, lazy: boolean): void {
+  adopt(node);
+  if (lazy) node.state = CLEAN;
+  else run(node);
 }
 
 export function onCleanup(fn: () => void): void {

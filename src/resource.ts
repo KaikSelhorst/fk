@@ -1,24 +1,21 @@
 // resource(): async data as a signal, with loading and error states.
 // Its own module: an app that never calls it does not include it.
 //
-// Per resource: the node itself (a Source: `.value` is a plain signal read), one
-// state signal shared by `loading` and `error`, and, with a reactive source, one
-// binding that reloads when it changes (a shared update function: no closure).
-// Per load: an info object; the AbortController only if the fetcher reads
-// `signal`; the two callbacks of `then`.
+// Per resource: one node, which is both the value (a signal: `.value` is a
+// plain signal read) and the computation that tracks the source and reloads
+// (a shared function: no closure). The state signal behind `loading` and
+// `error` is only created if they are read. Per load: an info object; the
+// AbortController only if the fetcher reads `signal`; the two callbacks of `then`.
 
 import {
   access,
   batchCall,
-  bind,
-  directRun,
+  Computation,
   isSignal,
-  onCleanupWith,
   Source,
+  start,
   untrackWith,
   useContext,
-  type Binding,
-  type BindingSource,
   type Context,
   type ReadonlySignal,
   type Signal,
@@ -83,8 +80,11 @@ class Info<T> implements FetchInfo<T> {
 // The internals are module functions rather than methods: the minifier
 // shortens their names, not those of methods.
 
-class ResourceNode<S, T> extends Source<T | undefined> implements Resource<T> {
-  st = new Source<number>(IDLE, same);
+class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<T> {
+  /** IDLE, LOADING or FAILED (not `state`: Source uses that name) */
+  phase = IDLE;
+  /** the state as a signal, created when `loading` or `error` is first read (most resources only show their value) */
+  st: Source<number> | null = null;
   err: unknown = undefined;
   /** whether there is a value to show (a load finished, `initial` or `mutate`) */
   ready: boolean;
@@ -97,23 +97,27 @@ class ResourceNode<S, T> extends Source<T | undefined> implements Resource<T> {
   src: S | undefined = undefined;
 
   constructor(
+    /** what it loads from: a signal, a getter or a value */
+    public source: unknown,
     public fetcher: Fetcher<S, T>,
     initial: T | undefined,
   ) {
-    super(initial, same);
+    super(initial, track as (this: Computation<T | undefined>, prev: T | undefined) => T | undefined, true, same);
     this.ready = initial !== undefined;
+    // its own cleanups tell it when it is disposed (see unsubscribe)
+    this.cleanups = [this, undefined];
   }
 
   get value(): T | undefined {
     // read while waiting for its first value: suspend the nearest boundary
-    if (!this.ready && this.st.val === LOADING) suspend(this);
+    if (!this.ready && this.phase === LOADING) suspend(this);
     return super.value;
   }
   get loading() {
-    return this.st.value === LOADING;
+    return tracked(this) === LOADING;
   }
   get error() {
-    this.st.value; // subscribe: `err` changes along with the state
+    tracked(this); // subscribe: `err` changes along with the state
     return this.err;
   }
   refetch() {
@@ -123,8 +127,16 @@ class ResourceNode<S, T> extends Source<T | undefined> implements Resource<T> {
     this.ready = true;
     batchCall(set, this, v);
   }
-  /** Called by the owner's cleanups (see onCleanupWith): stops the load in flight. */
+  /**
+   * Called from its own cleanups, as selectors are: when it is disposed, stops
+   * the load in flight. A re-run (the source changed) also clears cleanups:
+   * then it only registers again, and the new load replaces the old one.
+   */
   unsubscribe() {
+    if (!this.disposed) {
+      this.cleanups = [this, undefined];
+      return;
+    }
     this.id++;
     stop(this);
     release(this);
@@ -144,6 +156,17 @@ function suspend(r: Node) {
   else if (list.includes(b)) return;
   else list.push(b);
   b.count.value = b.count.peek() + 1;
+}
+
+/** Reads the phase, subscribing to it. */
+function tracked(r: Node): number {
+  return (r.st ??= new Source(r.phase, same)).value;
+}
+
+/** Sets the phase (inside a batch when it ends a load). */
+function setPhase(r: Node, phase: number) {
+  r.phase = phase;
+  if (r.st !== null) r.st.value = phase;
 }
 
 /** The first load is over (or abandoned): the boundaries stop waiting for it. */
@@ -183,7 +206,7 @@ function load(r: Node) {
     return;
   }
   r.info = info;
-  r.st.value = LOADING;
+  setPhase(r, LOADING);
   (p as PromiseLike<unknown>).then(
     (v) => {
       if (id === r.id) batchCall(ok, r, v);
@@ -200,20 +223,20 @@ function ok(this: Node, v: unknown) {
   this.ready = true;
   this.err = undefined;
   write.call(this, v);
-  this.st.value = IDLE;
+  setPhase(this, IDLE);
   release(this);
 }
 function fail(this: Node, err: unknown) {
   this.info = null;
   this.err = err;
   // a new error while already FAILED: readers of `error` must see it
-  if (this.st.val === FAILED) this.st.value = IDLE;
-  this.st.value = FAILED;
+  if (this.phase === FAILED) setPhase(this, IDLE);
+  setPhase(this, FAILED);
   release(this);
 }
 /** a load of nothing (a null source) */
 function none(this: Node) {
-  this.st.value = IDLE;
+  setPhase(this, IDLE);
   release(this);
 }
 function set(this: Node, v: unknown) {
@@ -221,12 +244,13 @@ function set(this: Node, v: unknown) {
   release(this);
 }
 
-/** The update function of a resource's binding: loads when the source changes. */
-function track(this: Binding<Node>) {
-  const s = this.src;
-  const r = this.el;
-  r.src = directRun ? (s as Source).peek() : access(s);
+/** The function of a resource's computation: reads the source (tracked) and loads. */
+function track(this: Computation<any>): unknown {
+  const r = this as Node;
+  r.src = access(r.source);
   untrackWith(load, r);
+  // run() stores what this returns as the value: keep the one the load may have set
+  return r.val;
 }
 
 /** Loads once: `resource(() => fetch("/me").then((r) => r.json()))`. */
@@ -242,11 +266,14 @@ export function resource<S, T>(
 ): Resource<T>;
 export function resource(a: any, b?: any, c?: any): Resource<unknown> {
   const sourced = typeof b === "function";
-  const r = new ResourceNode<unknown, unknown>(sourced ? b : a, (sourced ? c : b)?.initial);
-  onCleanupWith(r, undefined);
-  if (sourced && (typeof a === "function" || isSignal(a))) bind(track, r, a as BindingSource, undefined, false);
-  else {
-    r.src = sourced ? a : true;
+  const source = sourced ? a : true;
+  const r = new ResourceNode<unknown, unknown>(source, sourced ? b : a, (sourced ? c : b)?.initial);
+  // a reactive source is tracked: the node runs (and loads) now and on every
+  // change; any other source loads once, with nothing to track
+  const reactive = typeof source === "function" || isSignal(source);
+  start(r, !reactive);
+  if (!reactive) {
+    r.src = source;
     untrackWith(load, r);
   }
   return r;
