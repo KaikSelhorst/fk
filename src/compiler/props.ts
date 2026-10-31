@@ -274,12 +274,17 @@ export class PropsRewriter {
     if (!scope.block) return false;
     // (the body itself, at index `level`, is not counted: an arrow body is "after =>")
     for (let k = this.brackets.length - 1; k > scope.level; k--) if (this.brackets[k]!.deferred) return false;
-    // an arrow or function without braces since the innermost bracket (or the
-    // statement): `() => name`, `items.map((i) => i + name)`
-    const top = this.brackets[this.brackets.length - 1];
-    if (top === undefined) return false;
-    let from = top.start;
-    if (this.brackets.length - 1 === scope.level) from = Math.max(from, out.lastIndexOf(";") + 1);
+    // an arrow or function without braces earlier in the statement:
+    // `() => name`, `items.map((i) => i + name)`, `resource(s, (v) => api(name, v))`.
+    // The statement starts after the last `;` or at the innermost block (`{`).
+    let from = out.lastIndexOf(";") + 1;
+    for (let k = this.brackets.length - 1; k >= scope.level; k--) {
+      const b = this.brackets[k]!;
+      if (b.ch === "{") {
+        from = Math.max(from, b.start);
+        break;
+      }
+    }
     return !/=>|\bfunction\b/.test(out.slice(from));
   }
 

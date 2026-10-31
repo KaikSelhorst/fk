@@ -169,6 +169,7 @@ describe("compiler", () => {
       `function U({ name }) { onMount(() => { log(name); }); return <p/>; }`,
       `function U({ name }) { const l = items.map((i) => i + name); return <p/>; }`,
       `function U({ name }) { const s = untrack(() => name); return <p/>; }`,
+      `function U({ id }) { const r = resource(version, (v) => api(id, v)); return <p>{r}</p>; }`,
       `const U = ({ name }) => <p>{name}</p>;`,
     ])
       expect(once(src)).toBe(0);
