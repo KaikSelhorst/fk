@@ -125,6 +125,20 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(html(root)).toBe('<div title="wundefined"><span class="red">items: 0 few</span></div>');
   });
 
+  test("an expression that starts empty shows its value later", () => {
+    const root = container();
+    const user = signal<{ name: string } | null>(null);
+    const on = signal<boolean | string>(false);
+    render(<p><b>{user.value?.name}</b><i>{on.value}</i></p>, root);
+    expect(html(root)).toBe("<p><b></b><i></i></p>");
+    user.value = { name: "Ada" };
+    on.value = "yes";
+    expect(html(root)).toBe("<p><b>Ada</b><i>yes</i></p>");
+    user.value = null;
+    on.value = true;
+    expect(html(root)).toBe("<p><b></b><i></i></p>");
+  });
+
   test("resources: `.value` reads inside Suspense suspend it", async () => {
     const root = container();
     let done!: (v: { name: string }) => void;

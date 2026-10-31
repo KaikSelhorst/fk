@@ -555,6 +555,12 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
       bindLive(updateChild, el, c, deref, index, undefined, svg).val = s;
       return;
     }
+    // nothing to show yet (`{user.value?.name}` while loading): the same
+    // closure-free binding, which writes nothing until there is a value
+    if ((v == null || typeof v === "boolean") && probeLive()) {
+      bindLive(updateChild, el, c, deref, index, undefined, svg);
+      return;
+    }
     c = plainValue(v, c, deref, index);
   }
   if (c == null) return;
