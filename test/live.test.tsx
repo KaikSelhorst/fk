@@ -139,6 +139,42 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(html(root)).toBe("<p><b></b><i></i></p>");
   });
 
+  test("an expression among siblings runs once on creation, and can change kind", () => {
+    const root = container();
+    const n = signal(1);
+    const user = signal<{ name: string } | null>(null);
+    let runs = 0;
+    const count = () => (runs++, n.value);
+    render(<p>a {count()} b {user.value?.name} c {n.value > 2 ? <i>big</i> : n.value}</p>, root);
+    expect(html(root)).toBe("<p>a 1 b  c 1</p>");
+    expect(runs).toBe(1);
+    n.value = 2;
+    user.value = { name: "Ada" };
+    expect(html(root)).toBe("<p>a 2 b Ada c 2</p>");
+    expect(runs).toBe(2);
+    n.value = 3; // text → element
+    expect(html(root)).toBe("<p>a 3 b Ada c <i>big</i></p>");
+    n.value = 1; // and back
+    user.value = null;
+    expect(html(root)).toBe("<p>a 1 b  c 1</p>");
+    expect(runs).toBe(4);
+  });
+
+  test("a signal among siblings: text bound directly, and can change kind", () => {
+    const root = container();
+    const s = signal<any>("x");
+    render(<p>a {s.value} b</p>, root);
+    expect(html(root)).toBe("<p>a x b</p>");
+    s.value = 2;
+    expect(html(root)).toBe("<p>a 2 b</p>");
+    s.value = <i>el</i>;
+    expect(html(root)).toBe("<p>a <i>el</i> b</p>");
+    s.value = null;
+    expect(html(root)).toBe("<p>a  b</p>");
+    s.value = "y";
+    expect(html(root)).toBe("<p>a y b</p>");
+  });
+
   test("resources: `.value` reads inside Suspense suspend it", async () => {
     const root = container();
     let done!: (v: { name: string }) => void;

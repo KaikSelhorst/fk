@@ -140,6 +140,11 @@ export function insert(parent: Node, value: any, before: Node | null = null): vo
   parent.insertBefore(text(String(value)), before);
 }
 
+/** The text a text node shows for `v` ("" for nothing: null, undefined, a boolean), or null if it is not text. */
+function textOf(v: unknown): string | null {
+  return v == null || typeof v === "boolean" ? "" : isText(v) ? String(v) : null;
+}
+
 function isText(v: unknown): v is string | number | bigint {
   const t = typeof v;
   return t === "string" || t === "number" || t === "bigint";
@@ -173,13 +178,12 @@ function reactive(v: unknown): v is BindingSource {
   return typeof v === "function" || isSignal(v);
 }
 /** Dynamic region between `first` and an invisible end marker. */
-function region(parent: Node, fn: BindingSource, before: Node | null, marker?: Node) {
+function region(parent: Node, fn: BindingSource, before: Node | null, marker?: Node, svg = inSVG) {
   // a compiled template already has a marker in place: reuse it as the end
   const end = marker ?? text("");
   if (marker === undefined) parent.insertBefore(end, before);
   let first: Node = end;
   let textNode: Text | null = null;
-  const svg = inSVG;
   const update = (v: any) => {
     const p = end.parentNode!;
     if (isText(v)) {
@@ -248,6 +252,34 @@ function updateChild(this: Binding<Element>, prev: unknown) {
   this.val = v;
   untrackWith(replaceChildren, this);
   return undefined;
+}
+
+/**
+ * A live expression among siblings that showed text (see $insert): writes its
+ * text node. If it ever produces something else (an element, a list), a
+ * region takes the node's place and follows the expression from then on.
+ */
+function updateInsert(this: Binding<Text | null>, prev: unknown) {
+  const t = this.el;
+  if (t === null) return undefined; // replaced by a region
+  const s = textOf(directRun ? (this.src as { peek(): unknown }).peek() : unwrap(getAt(this)));
+  if (s !== null) {
+    if (s !== prev) t.data = s;
+    return s;
+  }
+  this.el = null;
+  runWithOwnerArgs(this.owner, toRegion, this, t);
+  return undefined;
+}
+
+/** A text insert that now shows something else: a region takes its place (untracked, in its owner). */
+function toRegion(b: Binding<Text | null>, t: Text) {
+  const p = t.parentNode!;
+  const end = t.nextSibling!; // the marker
+  p.removeChild(t);
+  const src = b.src;
+  const k = b.key;
+  region(p, typeof k === "number" ? () => (src as unknown as Values)(k) : src, null, end, b.svg);
 }
 
 function replaceChildren(b: Binding<Element>) {
@@ -560,17 +592,12 @@ export function $prop(el: Element, key: string, value: any, svg: boolean, deref?
 export function $child(el: Element, c: any, svg: boolean, deref?: number, index?: number) {
   if (index !== undefined) {
     const v = probeValue(c, deref, index);
-    if (isLiveValue(v) && isText(v)) {
-      const s = String(v);
-      el.textContent = s;
+    // live text, or nothing to show yet (`{user.value?.name}` while loading)
+    const s = probeLive() ? textOf(v) : null;
+    if (s !== null) {
+      if (s !== "") el.textContent = s;
       // the text its first run would have returned (see updateChild)
       bindLive(updateChild, el, c, deref, index, undefined, svg).val = s;
-      return;
-    }
-    // nothing to show yet (`{user.value?.name}` while loading): the same
-    // closure-free binding, which writes nothing until there is a value
-    if ((v == null || typeof v === "boolean") && probeLive()) {
-      bindLive(updateChild, el, c, deref, index, undefined, svg);
       return;
     }
     c = plainValue(v, c, deref, index);
@@ -592,8 +619,25 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
 
 /** A child among static siblings, inserted at a `<!>` marker. */
 export function $insert(parent: Node, value: any, marker: Node, svg: boolean, deref?: number, index?: number) {
-  // (a live value gets a region, which evaluates it again: see OPTIMIZATIONS 14.7)
-  if (index !== undefined) value = plainValue(probeValue(value, deref, index), value, deref, index);
+  if (index !== undefined) {
+    const v = probeValue(value, deref, index);
+    // live text, or nothing yet (`Total: {n.value}`, `{user.value?.name}`): a
+    // text node before the marker (faster than replacing it) and a
+    // closure-free binding, from the probe: the expression runs once (17.2)
+    const s = probeLive() ? textOf(v) : null;
+    if (s !== null) {
+      bindLive(updateInsert, parent.insertBefore(text(s), marker), value, deref, index, undefined, svg).val = s;
+      return;
+    }
+    value = plainValue(v, value, deref, index);
+  }
+  // a signal holding text (`{count.value}` compiles to the signal): the same,
+  // bound to the signal; its first run gets the text as `prev`
+  const s = isSignal(value) ? textOf(value.peek()) : null;
+  if (s !== null) {
+    bind(updateInsert, parent.insertBefore(text(s), marker), value, undefined, svg, s);
+    return;
+  }
   const prevSVG = inSVG;
   inSVG = svg;
   try {

@@ -538,8 +538,11 @@ export function bind<E, S extends BindingSource>(
   src: S,
   key: string | number | undefined,
   svg: boolean,
+  /** what the element already shows: the first run gets it as `prev` */
+  shown?: unknown,
 ): void {
   const node = new Binding<E, S>(fn, el, src, key, svg);
+  node.val = shown;
   adopt(node);
   run(node);
 }
