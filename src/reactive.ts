@@ -383,7 +383,7 @@ function cleanNode(o: Owner, unsubscribe: boolean) {
     for (let i = 0; i < cleanups.length; i++) {
       const c = cleanups[i];
       if (typeof c === "function") c();
-      else (c as Selector<unknown>).unsubscribe(cleanups[++i], o as Computation);
+      else (c as Unsubscriber).unsubscribe(cleanups[++i], o); // a selector, a resource…
     }
   }
   if (unsubscribe && o instanceof Computation && o.sources !== null) {
@@ -678,6 +678,22 @@ export function createRoot<T>(fn: (dispose: () => void) => T, parent: Owner | nu
     currentOwner = prevOwner;
     listener = prevListener;
   }
+}
+
+/** Something cleanups can hold without a closure: called as `unsubscribe(key, owner)`. */
+export interface Unsubscriber {
+  unsubscribe(key: any, owner: any): void;
+}
+
+/**
+ * Same as `onCleanup(() => d.unsubscribe(key, owner))`, without allocating a
+ * closure: the pair is stored in the owner's cleanups, as selectors do.
+ */
+export function onCleanupWith(d: Unsubscriber, key: unknown): void {
+  const o = currentOwner;
+  if (o === null) return;
+  if (o.cleanups === null) o.cleanups = [d, key];
+  else o.cleanups.push(d, key);
 }
 
 export function onCleanup(fn: () => void): void {

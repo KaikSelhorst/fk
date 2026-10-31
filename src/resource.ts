@@ -1,14 +1,35 @@
 // resource(): async data as a signal, with loading and error states.
 // Its own module: an app that never calls it does not include it.
+//
+// Per resource: the node itself (a Source: `.value` is a plain signal read), one
+// state signal shared by `loading` and `error`, and, with a reactive source, one
+// binding that reloads when it changes (a shared update function: no closure).
+// Per load: an info object; the AbortController only if the fetcher reads
+// `signal`; the two callbacks of `then`.
 
-import { access, batch, effect, onCleanup, Source, untrack, useContext, type Context, type ReadonlySignal, type Signal } from "./reactive";
+import {
+  access,
+  batchCall,
+  bind,
+  directRun,
+  isSignal,
+  onCleanupWith,
+  Source,
+  untrackWith,
+  useContext,
+  type Binding,
+  type BindingSource,
+  type Context,
+  type ReadonlySignal,
+  type Signal,
+} from "./reactive";
 
 /** What a fetcher gets besides the source value. */
 export interface FetchInfo<T> {
   /** aborted when a newer load starts, on `refetch`, or when the owner is disposed */
-  signal: AbortSignal;
+  readonly signal: AbortSignal;
   /** the current value (the previous result, or `initial`) */
-  value: T | undefined;
+  readonly value: T | undefined;
 }
 
 export type Fetcher<S, T> = (source: S, info: FetchInfo<T>) => T | PromiseLike<T>;
@@ -44,14 +65,33 @@ export const SuspenseContext: Context<Boundary | null> = { id: Symbol("fk.suspen
 
 const same = (a: unknown, b: unknown) => a === b;
 
+// states (one signal for `loading` and `error`: every change of `error` is
+// also a change of `loading`, so readers of one never re-run for the other)
+const IDLE = 0;
+const LOADING = 1;
+const FAILED = 2;
+
+/** The second argument of a fetcher; creates the AbortController only if `signal` is read. */
+class Info<T> implements FetchInfo<T> {
+  ctrl: AbortController | null = null;
+  constructor(public value: T | undefined) {}
+  get signal() {
+    return (this.ctrl ??= new AbortController()).signal;
+  }
+}
+
+// The internals are module functions rather than methods: the minifier
+// shortens their names, not those of methods.
+
 class ResourceNode<S, T> extends Source<T | undefined> implements Resource<T> {
-  l = new Source<boolean>(false, same);
-  e = new Source<unknown>(undefined, same);
+  st = new Source<number>(IDLE, same);
+  err: unknown = undefined;
   /** whether there is a value to show (a load finished, `initial` or `mutate`) */
   ready: boolean;
-  /** the boundaries waiting for the first load */
+  /** the boundaries waiting for the first load (almost always one) */
   boundaries: Boundary[] | null = null;
-  ctrl: AbortController | null = null;
+  /** the load in flight */
+  info: Info<T> | null = null;
   /** id of the latest load: older results are ignored */
   id = 0;
   src: S | undefined = undefined;
@@ -66,98 +106,127 @@ class ResourceNode<S, T> extends Source<T | undefined> implements Resource<T> {
 
   get value(): T | undefined {
     // read while waiting for its first value: suspend the nearest boundary
-    if (!this.ready && this.l.val) this.suspend();
+    if (!this.ready && this.st.val === LOADING) suspend(this);
     return super.value;
   }
   get loading() {
-    return this.l.value;
+    return this.st.value === LOADING;
   }
   get error() {
-    return this.e.value;
+    this.st.value; // subscribe: `err` changes along with the state
+    return this.err;
   }
-
-  suspend() {
-    const b = useContext(SuspenseContext);
-    if (b === null) return;
-    const list = this.boundaries;
-    if (list === null) this.boundaries = [b];
-    else if (list.includes(b)) return;
-    else list.push(b);
-    b.count.value = b.count.peek() + 1;
-  }
-
-  /** The first load is over (or abandoned): the boundaries stop waiting for it. */
-  release() {
-    const list = this.boundaries;
-    if (list === null) return;
-    this.boundaries = null;
-    for (const b of list) b.count.value = b.count.peek() - 1;
-  }
-
-  load(s: S | undefined) {
-    this.src = s;
-    const id = ++this.id;
-    if (this.ctrl !== null) this.ctrl.abort();
-    this.ctrl = null;
-    if (s == null || s === false) {
-      batch(() => {
-        this.l.value = false;
-        this.release();
-      });
-      return;
-    }
-    const ctrl = new AbortController();
-    let r: T | PromiseLike<T>;
-    try {
-      r = this.fetcher(s, { signal: ctrl.signal, value: this.val });
-    } catch (err) {
-      this.settle(undefined, err, true);
-      return;
-    }
-    if (r === null || typeof r !== "object" || typeof (r as PromiseLike<T>).then !== "function") {
-      this.settle(r as T, undefined, false);
-      return;
-    }
-    this.ctrl = ctrl;
-    this.l.value = true;
-    (r as PromiseLike<T>).then(
-      (v) => id === this.id && this.settle(v, undefined, false),
-      (err) => id === this.id && this.settle(undefined, err, true),
-    );
-  }
-
-  settle(v: T | undefined, err: unknown, failed: boolean) {
-    this.ctrl = null;
-    batch(() => {
-      if (failed) this.e.value = err;
-      else {
-        this.ready = true;
-        super.value = v;
-        this.e.value = undefined;
-      }
-      this.l.value = false;
-      this.release();
-    });
-  }
-
   refetch() {
-    untrack(() => this.load(this.src));
+    untrackWith(load, this);
   }
-
   mutate(v: T | undefined) {
     this.ready = true;
-    batch(() => {
-      super.value = v;
-      this.release();
-    });
+    batchCall(set, this, v);
   }
-
-  dispose() {
+  /** Called by the owner's cleanups (see onCleanupWith): stops the load in flight. */
+  unsubscribe() {
     this.id++;
-    if (this.ctrl !== null) this.ctrl.abort();
-    this.ctrl = null;
-    this.release();
+    stop(this);
+    release(this);
   }
+}
+
+type Node = ResourceNode<any, any>;
+
+/** Source's `value` setter, for the module functions (`super.value =` in a method) */
+const write = Object.getOwnPropertyDescriptor(Source.prototype, "value")!.set!;
+
+function suspend(r: Node) {
+  const b = useContext(SuspenseContext);
+  if (b === null) return;
+  const list = r.boundaries;
+  if (list === null) r.boundaries = [b];
+  else if (list.includes(b)) return;
+  else list.push(b);
+  b.count.value = b.count.peek() + 1;
+}
+
+/** The first load is over (or abandoned): the boundaries stop waiting for it. */
+function release(r: Node) {
+  const list = r.boundaries;
+  if (list === null) return;
+  r.boundaries = null;
+  for (let i = 0; i < list.length; i++) list[i]!.count.value = list[i]!.count.peek() - 1;
+}
+
+/** Aborts the load in flight, if its fetcher took the AbortSignal. */
+function stop(r: Node) {
+  const info = r.info;
+  r.info = null;
+  if (info !== null && info.ctrl !== null) info.ctrl.abort();
+}
+
+/** Loads with the current source (`r.src`). */
+function load(r: Node) {
+  const s = r.src;
+  const id = ++r.id;
+  stop(r);
+  if (s == null || s === false) {
+    batchCall(none, r, undefined);
+    return;
+  }
+  const info = new Info(r.val);
+  let p: unknown;
+  try {
+    p = r.fetcher(s, info);
+  } catch (err) {
+    batchCall(fail, r, err);
+    return;
+  }
+  if (p === null || typeof p !== "object" || typeof (p as PromiseLike<unknown>).then !== "function") {
+    batchCall(ok, r, p);
+    return;
+  }
+  r.info = info;
+  r.st.value = LOADING;
+  (p as PromiseLike<unknown>).then(
+    (v) => {
+      if (id === r.id) batchCall(ok, r, v);
+    },
+    (err) => {
+      if (id === r.id) batchCall(fail, r, err);
+    },
+  );
+}
+
+// The end of the latest load, each run in a batch (batchCall: no closure).
+function ok(this: Node, v: unknown) {
+  this.info = null;
+  this.ready = true;
+  this.err = undefined;
+  write.call(this, v);
+  this.st.value = IDLE;
+  release(this);
+}
+function fail(this: Node, err: unknown) {
+  this.info = null;
+  this.err = err;
+  // a new error while already FAILED: readers of `error` must see it
+  if (this.st.val === FAILED) this.st.value = IDLE;
+  this.st.value = FAILED;
+  release(this);
+}
+/** a load of nothing (a null source) */
+function none(this: Node) {
+  this.st.value = IDLE;
+  release(this);
+}
+function set(this: Node, v: unknown) {
+  write.call(this, v);
+  release(this);
+}
+
+/** The update function of a resource's binding: loads when the source changes. */
+function track(this: Binding<Node>) {
+  const s = this.src;
+  const r = this.el;
+  r.src = directRun ? (s as Source).peek() : access(s);
+  untrackWith(load, r);
 }
 
 /** Loads once: `resource(() => fetch("/me").then((r) => r.json()))`. */
@@ -173,15 +242,12 @@ export function resource<S, T>(
 ): Resource<T>;
 export function resource(a: any, b?: any, c?: any): Resource<unknown> {
   const sourced = typeof b === "function";
-  const source = sourced ? a : true;
-  const fetcher = sourced ? b : a;
-  const options: ResourceOptions<unknown> | undefined = sourced ? c : b;
-  const r = new ResourceNode<unknown, unknown>(fetcher, options?.initial);
-  // the effect tracks only the source; a load reads nothing reactively
-  effect(() => {
-    const s = access(source);
-    untrack(() => r.load(s));
-  });
-  onCleanup(() => r.dispose());
+  const r = new ResourceNode<unknown, unknown>(sourced ? b : a, (sourced ? c : b)?.initial);
+  onCleanupWith(r, undefined);
+  if (sourced && (typeof a === "function" || isSignal(a))) bind(track, r, a as BindingSource, undefined, false);
+  else {
+    r.src = sourced ? a : true;
+    untrackWith(load, r);
+  }
   return r;
 }

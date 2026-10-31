@@ -72,6 +72,28 @@ describe("resource", () => {
     expect(r.value).toBe("yes");
   });
 
+  test("a new error replaces the previous one; any value can be a result", async () => {
+    let n = 0;
+    const r = createRoot(() => resource(() => Promise.reject(new Error(`e${++n}`))));
+    const seen: unknown[] = [];
+    createRoot(() => effect(() => void seen.push((r.error as Error | undefined)?.message)));
+    await tick();
+    r.refetch();
+    await tick();
+    expect(seen).toEqual([undefined, "e1", "e1", "e2"]); // kept while reloading
+    for (const v of [0, 1, 2, null, false]) {
+      const x = createRoot(() => resource(() => Promise.resolve(v)));
+      await tick();
+      expect(x.value).toBe(v);
+      expect(x.error).toBeUndefined();
+    }
+  });
+
+  test("the AbortController is only created for fetchers that read signal", () => {
+    const r = createRoot(() => resource(signal(1), (v) => new Promise<number>(() => {})));
+    expect((r as any).info.ctrl).toBeNull();
+  });
+
   test("a throwing fetcher sets the error", () => {
     const r = createRoot(() =>
       resource(() => {
