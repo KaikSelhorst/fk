@@ -566,10 +566,35 @@ the runtime needs.
   `resource()` can be called above the `<Suspense>` that shows it. It is
   released when the load settles, fails, loads nothing or is disposed, so a
   boundary never waits for a resource that went away.
-- **Measured:** the table and dashboard benchmark bundles are byte-identical
-  with and without this code (6603 / 5142 B gzip), so their speed and memory
-  are unchanged by construction. A minimal app using both grows from 2.47 to
-  3.49 kB gzip (+1.0 kB).
+- Apps that do not use them are unchanged: the table and dashboard benchmark
+  bundles compile to the same code (6.6 / 5.1 kB gzip).
+
+#### 16.2 Allocation review of `resource` · ✅ v0.14.0
+The first version worked but allocated more than it needed. Changes, per
+resource and per load:
+
+| | before | after |
+|---|---|---|
+| tracking the source | an effect + 2 closures, 1 more closure per run (`untrack`) | a `Binding` with a shared update function: no closure; none at all without a source |
+| `AbortController` | one per load | only if the fetcher reads `signal` (as TanStack Query does) |
+| `loading` / `error` | two signals | one state signal (every change of `error` also changes `loading`, so no extra re-runs) |
+| cleanup, batches | an `onCleanup` closure, a `batch(() => …)` closure per settle | a `(node, key)` pair in the owner's cleanups (as selectors do), `batchCall` |
+
+**Measured** (`bench/core/resource.ts`, 10,000 resources over 10,000 source
+signals, Bun, median of 7, two rounds alternating the order):
+
+| | fk before | fk after | Solid `createResource` |
+|---|---|---|---|
+| create + first load | 19 ms | **7.4–8.0 ms** | 38–45 ms |
+| reload all | 13–15 ms | **4.9–5.0 ms** | 23 ms |
+| 1,000,000 reads | 10–20 ms (noisy) | 10–13 ms | 220–240 ms |
+| retained per resource (with its source signal and fetcher) | 808 B | **644 B** | 2,867 B |
+
+**Size** in the table benchmark app (added to it, minified + gzip): fk
++1.03 kB for `resource` + `Suspense` (6.59 → 7.62 kB), Solid +1.54 kB for
+`createResource` + `Suspense` (7.22 → 8.77 kB). Moving the internals from
+methods to module functions (the minifier shortens those names) saved 92 B
+minified but nothing gzipped: what is left is code, not names.
 
 ### Priority 4: lists (`For`)
 

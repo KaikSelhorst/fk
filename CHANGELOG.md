@@ -26,8 +26,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Performance
 
 - Apps that do not use `resource` or `Suspense` are unchanged (the table and
-  dashboard benchmark bundles are byte-identical); using both adds ~1.0 kB
-  gzip.
+  dashboard benchmark bundles compile to the same code); using both adds
+  ~1.0 kB gzip (Solid's `createResource` + `Suspense`: ~1.5 kB).
+- `resource` vs Solid's `createResource` (`bench/core/resource.ts`, 10,000
+  resources): 5× faster to create, 4.5× faster to reload, 4.5× less memory.
 
 ## [0.13.0] - 2026-12-13
 
