@@ -763,7 +763,11 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   const stop = text("");
   content.insertBefore(start, content.firstChild);
   content.appendChild(stop);
+  // a fixed first node: whatever contains the boundary (a region, a list row)
+  // keeps a reference to its first node, which must not be the fallback or
+  // the content, since they come and go
   const out = document.createDocumentFragment();
+  out.appendChild(text(""));
   const end = out.appendChild(text(""));
   const fallback = listFallback(end, getOwner(), () => props.fallback);
   // whether the content is in place: null before the first run

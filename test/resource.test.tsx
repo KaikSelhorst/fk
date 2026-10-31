@@ -247,6 +247,22 @@ describe("Suspense", () => {
     expect(root.innerHTML).toBe("<p>x</p>");
   });
 
+  test("a boundary inside a region can be removed after its fallback was replaced", async () => {
+    const root = container();
+    const on = signal(true);
+    const d = deferred<string>();
+    const App = () => {
+      const r = resource(() => d.promise);
+      return <Suspense fallback="wait">{r}</Suspense>;
+    };
+    render(<Show when={on}><App /></Show>, root);
+    d.resolve("x");
+    await tick();
+    expect(root.textContent).toBe("x");
+    on.value = false;
+    expect(root.textContent).toBe("");
+  });
+
   test("a resource with initial does not suspend", () => {
     const root = container();
     const App = () => {
