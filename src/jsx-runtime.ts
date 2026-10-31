@@ -2,6 +2,7 @@
 // (tsconfig: "jsx": "react-jsx", "jsxImportSource": "fk").
 
 import { FkElement, Fragment, useElements, type Component } from "./dom";
+import type { Reactive } from "./reactive";
 
 let ready = false;
 
@@ -15,8 +16,6 @@ export function jsx(type: string | Component<any>, props: Record<string, any>): 
 }
 
 export { jsx as jsxs, jsx as jsxDEV, Fragment };
-
-type Reactive<T> = T | (() => T);
 
 interface DOMAttributes<E> {
   children?: JSX.Element;

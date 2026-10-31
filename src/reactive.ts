@@ -756,7 +756,10 @@ export function useContext<T>(ctx: Context<T>): T {
 }
 
 /** Reads a value that may be static, a signal/memo or a reactive getter. */
-export function access<T>(v: T | ReadonlySignal<T> | (() => T)): T {
+/** A value, a signal of it or a getter: what `access` reads and props like `when` and `each` take. */
+export type Reactive<T> = T | ReadonlySignal<T> | (() => T);
+
+export function access<T>(v: Reactive<T>): T {
   if (v instanceof Source) return read(v) as T;
   return typeof v === "function" ? (v as () => T)() : (v as T);
 }

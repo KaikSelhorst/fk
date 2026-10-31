@@ -28,6 +28,7 @@ import {
   type Context,
   type Owner,
   type ReadonlySignal,
+  type Reactive,
   type Signal,
 } from "./reactive";
 import { DELEGATED } from "./events";
@@ -739,9 +740,10 @@ export function createContext<T>(defaultValue: T): Context<T> & { Provider: Comp
 
 /** Renders `children` when `when` is truthy. Disposes the inactive branch. */
 export function Show<T>(props: {
-  when: T | (() => T);
+  when: Reactive<T>;
   fallback?: any;
-  children?: any | ((value: NonNullable<T>) => any);
+  /** content, or a function of the (truthy) value: `{(user) => <p>{user.name}</p>}` */
+  children?: ((value: NonNullable<T>) => unknown) | object | string | number | bigint | boolean | null;
 }) {
   // a keyed callback is a plain value; compiled children may be a getter, read
   // only when the branch shows (`<Show when={user.value}>{user.value.name}</Show>`)
@@ -819,7 +821,7 @@ interface Row extends Owner {
   used: boolean;
 }
 
-type ListSource<T> = readonly T[] | null | undefined | (() => readonly T[] | null | undefined);
+type ListSource<T> = Reactive<readonly T[] | null | undefined>;
 
 /** Fallback content shown before a list's end marker while the list is empty. */
 function listFallback(end: Node, owner: Owner | null, content: () => any) {

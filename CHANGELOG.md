@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Types: `Show`'s `when`, `For`'s and `Index`'s `each`, and the reactive JSX
+  attributes (`class`, `classList`, `style`) now accept signals, as they
+  always did at runtime (`<For each={todos}>` was a type error). A
+  `<Show>` callback gets the truthy value's type. The type is exported as
+  `Reactive<T>` (a value, a signal or a getter).
+
+### Added
+
+- `bun run typecheck`, with type-level tests of the public API
+  (`test/types.test.tsx`).
+
 ## [0.14.0] - 2026-12-19
 
 Async data release: `resource` and `Suspense`, in their own module (apps that

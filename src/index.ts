@@ -14,6 +14,7 @@ export {
   access,
   type Signal,
   type ReadonlySignal,
+  type Reactive,
   type Owner,
   type Context,
 } from "./reactive";
