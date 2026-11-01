@@ -776,6 +776,21 @@ problems were in the compiler and in correctness corners.
   component at any size. Output and warnings identical for every `.tsx` in
   the repository and the 46 sources of the compiler tests. 0 runtime bytes.
 
+#### 18.2 `await` and `yield` in JSX · ✅ v0.15.0 (correctness)
+- **Problem:** an expression with `await`/`yield` cannot move into a
+  template's values getter, so the compiler gave up on that JSX. Giving up
+  re-scanned it as JavaScript: nested JSX after it was compiled in place,
+  and the output rendered `_$tpl(…)` as text
+  (`<div>{await load()}<section><p>{y.value}</p></section></div>`). The
+  check was a regex on the code, so `{bond.yield}` or a string with "await"
+  also gave up, and every expression of that JSX was read once.
+- **Solution:** the scanner counts `await`/`yield` tokens (not in strings,
+  not after `.`), so it knows which expressions wait. Those are evaluated
+  first, as arguments of a function that builds the template
+  (`((_$a1_0) => _$tpl(…, (_$i) => … _$a1_0 …))(await load())`); in a
+  component's props only the expression itself moves out. The JSX stays
+  compiled and its other expressions stay live.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

@@ -10,6 +10,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - A live expression among static siblings (`<p>Total: {n.value} items</p>`)
   ran twice when created; it now runs once.
+- JSX with `await` or `yield` in an expression stays compiled: the waiting
+  expression is evaluated first, the others stay live. Before, the compiler
+  left that JSX as is, which could render compiled code as text when JSX was
+  nested after it, and `{bond.yield}` or a string containing "await" did the
+  same.
 
 - Types: `Show`'s `when`, `For`'s and `Index`'s `each`, and the reactive JSX
   attributes (`class`, `classList`, `style`) now accept signals, as they
