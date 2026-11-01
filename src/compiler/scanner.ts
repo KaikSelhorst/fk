@@ -71,7 +71,7 @@ export class Scanner {
         out += c;
         this.i++;
         exprStart = true;
-        props.open(c, out);
+        props.open(c, this.i);
       } else if (c === "}" || c === ")" || c === "]") {
         if (c === "}") {
           if (depth === 0 && stopAtBrace) return out;
@@ -80,7 +80,7 @@ export class Scanner {
         out += c;
         this.i++;
         exprStart = false;
-        props.close(this.i, out);
+        props.close(this.i);
       } else if (c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next))) {
         const compiled = this.tryJSX();
         if (compiled !== null) {
@@ -110,7 +110,7 @@ export class Scanner {
           exprStart = false;
           continue;
         }
-        out += props.word(word, this.i, out);
+        out += props.word(word, this.i);
         exprStart = EXPR_KEYWORDS.has(word);
       } else if (c >= "0" && c <= "9") {
         const start = this.i;

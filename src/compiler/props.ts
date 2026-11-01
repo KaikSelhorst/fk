@@ -53,8 +53,9 @@ interface Bracket {
   used: boolean;
   /** the token before it (`if`, `function`…) */
   before: string;
-  /** where it starts in the emitted code */
-  start: number;
+  /** where it starts in the source: lookbehinds read the source, not the
+   * code being emitted (reading that string back copies it: quadratic) */
+  src: number;
   /** a function body, or a bracket right after `=>`: what is inside runs later */
   deferred: boolean;
 }
@@ -98,20 +99,21 @@ export class PropsRewriter {
     this.prev = t;
   }
 
-  /** `(`, `[` or `{` (`out` is the code emitted so far). */
-  open(ch: string, out: string) {
+  /** `(`, `[` or `{`; `at` is the source index right after it. */
+  open(ch: string, at: number) {
+    const tail = this.src.slice(Math.max(0, at - 40), at);
     const scope = this.top();
     // the body of a component starts with its first `{` at its own depth (for
     // an arrow, only right after `=>`: otherwise its body is an expression)
-    if (ch === "{" && scope !== undefined && !scope.block && this.brackets.length === scope.level && (!scope.arrow || /=>\s*\{$/.test(out.slice(-40))))
+    if (ch === "{" && scope !== undefined && !scope.block && this.brackets.length === scope.level && (!scope.arrow || /=>\s*\{$/.test(tail)))
       scope.block = true;
-    this.brackets.push({ ch, used: false, before: this.prev, start: out.length, deferred: this.deferred(ch, out) });
+    this.brackets.push({ ch, used: false, before: this.prev, src: at, deferred: this.deferred(ch, tail, at) });
     this.prev = ch;
   }
 
-  /** Whether a bracket just opened (the last character of `out`) holds code that runs later. */
-  private deferred(ch: string, out: string): boolean {
-    if (/=>\s*.$/.test(out.slice(-40))) return true;
+  /** Whether a bracket just opened (the last character of `tail`, the source before `at`) holds code that runs later. */
+  private deferred(ch: string, tail: string, at: number): boolean {
+    if (/=>\s*.$/.test(tail)) return true;
     // `function f() {`, a method `f() {`, with an optional return type
     const p = this.paren;
     return (
@@ -119,16 +121,16 @@ export class PropsRewriter {
       p !== null &&
       !CONTROL.includes(p.before) &&
       p.before !== "catch" &&
-      /^\s*(?::[^;=(){}]*)?\{$/.test(out.slice(this.parenEnd))
+      /^\s*(?::[^;=(){}]*)?\{$/.test(this.src.slice(this.parenEnd, at))
     );
   }
 
-  /** `)`, `]` or `}`; `next` is the source index right after it, `out` the code emitted so far. */
-  close(next: number, out: string) {
+  /** `)`, `]` or `}`; `next` is the source index right after it. */
+  close(next: number) {
     const b = this.brackets.pop();
     if (b !== undefined && b.ch === "(") {
       this.paren = b;
-      this.parenEnd = out.length;
+      this.parenEnd = next;
     }
     if (this.pattern >= 0 && this.brackets.length <= this.pattern) this.pattern = -1;
     const scope = this.top();
@@ -146,7 +148,7 @@ export class PropsRewriter {
 
   /** Enters an embedded expression (`${…}`, a JSX `{…}`). */
   enterExpression() {
-    this.brackets.push({ ch: "x", used: false, before: this.prev, start: 0, deferred: true });
+    this.brackets.push({ ch: "x", used: false, before: this.prev, src: 0, deferred: true });
     this.prev = "(";
   }
 
@@ -165,9 +167,9 @@ export class PropsRewriter {
    * A word (not a property name) ending at source index `end`: returns the
    * code to emit, `_$p.name` for a read of a renamed prop.
    */
-  word(word: string, end: number, out: string): string {
+  word(word: string, end: number): string {
     this.endExpressionBody(word);
-    const code = this.reference(word, end, out);
+    const code = this.reference(word, end);
     if ((word === "const" || word === "let" || word === "var") && /^\s*[{[]/.test(this.src.slice(end, end + 20)))
       this.pattern = this.brackets.length;
     this.prev = word;
@@ -233,7 +235,7 @@ export class PropsRewriter {
     return this.scopes[this.scopes.length - 1];
   }
 
-  private reference(word: string, end: number, out: string): string {
+  private reference(word: string, end: number): string {
     let scope: Scope | undefined;
     for (let k = this.scopes.length - 1; k >= 0 && scope === undefined; k--) if (this.scopes[k]!.names.has(word)) scope = this.scopes[k];
     if (scope === undefined) return word;
@@ -246,12 +248,12 @@ export class PropsRewriter {
     if (inObject && next === ":") return word;
     // a declaration or a write: the name would no longer be the prop
     if (DECLARATIONS.includes(this.prev) || this.pattern >= 0) this.bail(scope, "redeclares");
-    if (/^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/.test(after) || /(?:\+\+|--)\s*$/.test(out.slice(-4)))
+    if (/^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/.test(after) || /(?:\+\+|--)\s*$/.test(this.src.slice(Math.max(0, end - word.length - 4), end - word.length)))
       this.bail(scope, "assigns to");
     if (/^\s*=>/.test(after)) this.bail(scope, "redeclares as a parameter");
     // inside parentheses this may be a parameter list: close() checks
     for (let k = this.brackets.length - 1; k >= 0 && k >= scope.level; k--) this.brackets[k]!.used = true;
-    if (this.readOnce(scope, out)) {
+    if (this.readOnce(scope, end - word.length)) {
       const key = `${scope.component}.${word}`;
       if (!this.once.has(key)) {
         this.once.add(key);
@@ -270,22 +272,22 @@ export class PropsRewriter {
    * body itself, not in JSX nor in a function. A heuristic that errs on the
    * side of silence (an expression-bodied arrow, a template literal…).
    */
-  private readOnce(scope: Scope, out: string): boolean {
+  private readOnce(scope: Scope, at: number): boolean {
     if (!scope.block) return false;
     // (the body itself, at index `level`, is not counted: an arrow body is "after =>")
     for (let k = this.brackets.length - 1; k > scope.level; k--) if (this.brackets[k]!.deferred) return false;
     // an arrow or function without braces earlier in the statement:
     // `() => name`, `items.map((i) => i + name)`, `resource(s, (v) => api(name, v))`.
     // The statement starts after the last `;` or at the innermost block (`{`).
-    let from = out.lastIndexOf(";") + 1;
+    let from = this.src.lastIndexOf(";", at) + 1;
     for (let k = this.brackets.length - 1; k >= scope.level; k--) {
       const b = this.brackets[k]!;
       if (b.ch === "{") {
-        from = Math.max(from, b.start);
+        from = Math.max(from, b.src);
         break;
       }
     }
-    return !/=>|\bfunction\b/.test(out.slice(from));
+    return !/=>|\bfunction\b/.test(this.src.slice(from, at));
   }
 
   /** An arrow component with an expression body ends at `;`, `,` or the next statement. */
