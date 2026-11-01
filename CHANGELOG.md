@@ -8,6 +8,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A live expression among static siblings (`<p>Total: {n.value} items</p>`)
+  ran twice when created; it now runs once.
+
 - Types: `Show`'s `when`, `For`'s and `Index`'s `each`, and the reactive JSX
   attributes (`class`, `classList`, `style`) now accept signals, as they
   always did at runtime (`<For each={todos}>` was a type error). A
@@ -18,6 +21,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - `bun run typecheck`, with type-level tests of the public API
   (`test/types.test.tsx`).
+
+### Performance
+
+- Templates that are a single empty element (`<td></td>`) are created
+  instead of cloned: dashboard grid creation −5% (OPTIMIZATIONS 17.1).
+- Live text among static siblings (`Item {i} of {total.value}`) gets a text
+  node and a closure-free binding instead of a region: −19% heap per row in a
+  list of such rows, same or faster to create and update (17.2).
 
 ## [0.14.0] - 2026-12-19
 

@@ -551,7 +551,7 @@ benchmark app both measured).
   "same" within ±5%, "faster"/"slower" only when at least 5 rounds and all
   but one agree.
 
-#### 14.7 Open: live inserts run twice on creation
+#### 14.7 Live inserts run twice on creation · ✅ v0.15.0 (17.2)
 - An expression among static siblings (`<p>a {n.value} b</p>`) that reads a
   signal is evaluated once by the probe and again by its region. Correct, but
   a region built from the probe would save that run.
@@ -694,6 +694,55 @@ Bugs found on the way, both fixed with a test: a `Suspense` inside a region
 kept the fallback as its first node (it now starts with a fixed marker); and
 the read-once warning fired on `resource(v, (x) => api(id, x))`, a read inside
 a function (it now looks at the whole statement).
+
+### Priority 17: creation, the base before new features (v0.15.0)
+
+After v0.14.0, the remaining losses were checked one by one. Two were noise:
+"create 10,000 rows" in total time (layout and paint; plain JS alone ranged
+2.7–4.1 s between sessions, and the DOM of every framework is the same) and
+"create 1,000 rows" at 4x (bimodal for every framework, ~17 or ~25 ms per
+session). One was real: Vue created the dashboard grid 8–10% faster, every
+session (1x 11.2–11.5 vs 12.4–12.8 ms; 4x 52.5–54.6 vs 56–58.7 ms). A CPU
+profile of creation (`dashboard-prof.ts --phase create`) showed the same CPU
+for both; the difference was in how cells are made.
+
+#### 17.1 Create empty elements instead of cloning them · ✅ v0.15.0
+- **Evidence** (browser micro-benchmark, 10,000 cells): `createElement("td")`
+  vs cloning a parsed `<td></td>`: 2.4 vs 2.9 ms (1x), 14.5 vs 18.0 ms (4x),
+  −17 to −19%. Vue creates its elements; fk cloned every template, even a
+  single empty element. With one class or a text the gain is ~5%; with
+  several attributes cloning wins (26 vs 33 ms), so only empty elements
+  change.
+- **Solution:** `$template` notes, when it parses the template, whether it is
+  a single empty HTML element, and then creates it.
+- **Measured** (`ab.ts HEAD --bench dashboard`, 6 rounds): grid creation
+  55.7 → 53.4 ms at 4x (−4.9%, faster in 6 of 6 rounds), 12.5 → 12.1 ms at 1x
+  (−4.8%, 5 of 6). Ticks unchanged.
+
+#### 17.2 Live text among siblings: once, with no closure · ✅ v0.15.0
+Closes 14.7.
+- **Problem:** a live expression among static siblings (`<li>Item {i} of
+  {total.value}</li>`, `Hello, {user.value?.name}!`) was evaluated twice on
+  creation (the probe, then its region), and each one became a region: an
+  effect, 3 closures, kept even while it showed nothing. `{x.value}` compiles
+  to the signal itself, which also went to a region. No benchmark had this
+  shape (their cells are an element's only child), so it never showed up.
+- **Solution:** when the probe gives text or nothing (null, undefined, a
+  boolean), `$insert` puts a text node before the marker and creates the
+  binding from the probe, indexed (no closure): the expression runs once. A
+  signal holding text gets the same node, bound to the signal (so updates
+  take the direct path); `bind()` takes the text already shown, so the first
+  run writes nothing. If the expression later gives an element or a list,
+  the binding hands over to a region (`toRegion`), as before. Replacing the
+  marker instead was measured slower (4x, 4,000 inserts: 15.0 vs 13.9 ms), so
+  it stays.
+- **Measured** (1,000 rows of `<li>Item {i} of {total.value} · step
+  {n.value} · {user.value?.name}</li>`, A/B against the previous commit, 6
+  rounds × 5 runs alternating): heap per row 937 → **756 B (−19%)**; create
+  4x −1.5%, 1x −11%; updating every row 4x −10%, 1x within the 0.1 ms
+  resolution. Every expression runs once (test). +188 B gzip in an app that
+  uses `$insert` (the table benchmark: its buttons are components, so it
+  carries the code without running it).
 
 ### Priority 4: lists (`For`)
 
