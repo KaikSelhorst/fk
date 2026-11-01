@@ -753,6 +753,29 @@ Closes 14.7.
   (+6.7%), GC +6–7%. Dropped: `run()` is not where creation spends its time
   (the profile: DOM writes, inserts, element creation).
 
+### Priority 18: review against the state of the art (v0.15.0)
+
+A review of every subsystem against Solid, Preact signals, Vue 3.5,
+Svelte 5, alien-signals and ivi/udomdiff found the runtime algorithms at
+the state of the art (dependency edges in interleaved arrays with O(1)
+swap-remove, leaner than linked `Link` objects for rows' fan-in of 1–2;
+three-state push-pull like Reactively; the keyed diff with LIS, the minimum
+of DOM moves; owners and selectors without closures, beyond Solid). The
+problems were in the compiler and in correctness corners.
+
+#### 18.1 The compiler was quadratic in file size · ✅ v0.15.0
+- **Problem:** the props rewriter's lookbehinds (`out.slice(-40)`,
+  `out.lastIndexOf(";")`, …) read the output string while the scanner was
+  still building it with `+=`; each read flattens the rope, copying all of it.
+  Compile time per component grew with the file: 153 µs at 43 KB, 1,344 µs
+  at 694 KB.
+- **Solution:** the lookbehinds read the source, by source index (brackets
+  keep where they start in it).
+- **Measured** (a file of N generated components): 43 KB 15.3 → 6.2 ms,
+  173 KB 139 → 23 ms, 694 KB 2,151 → 169 ms (12.7×); 62–106 µs per
+  component at any size. Output and warnings identical for every `.tsx` in
+  the repository and the 46 sources of the compiler tests. 0 runtime bytes.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

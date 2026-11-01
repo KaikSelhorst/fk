@@ -24,6 +24,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Performance
 
+- The compiler is linear in file size: it was quadratic (a 694 KB file
+  compiled in 2.2 s, now 0.17 s; 43 KB 15 → 6 ms).
+
 - Templates that are a single empty element (`<td></td>`) are created
   instead of cloned: dashboard grid creation −5% (OPTIMIZATIONS 17.1).
 - Live text among static siblings (`Item {i} of {total.value}`) gets a text
