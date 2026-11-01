@@ -791,6 +791,30 @@ problems were in the compiler and in correctness corners.
   component's props only the expression itself moves out. The JSX stays
   compiled and its other expressions stay live.
 
+#### 18.3 User effects run after the DOM · ✅ v0.15.0 (correctness)
+- **Problem:** DOM bindings and `effect()` shared one queue, so an effect
+  queued first saw the DOM from before the update (`count=1 dom=0`). Solid
+  (render vs user effects), Vue (`flush: "post"`) and Svelte 5 (`$effect`
+  after the DOM) all run user effects after it.
+- **Solution:** a computation's kind is MEMO, RENDER (bindings, the
+  renderer's own effects: `renderEffect`) or USER (`effect()`). The flush
+  runs the queue and moves user effects aside; each of them runs once the
+  queue is empty, so a signal one of them writes reaches the DOM before the
+  next one runs. Two queues are the cheapest form: no sorting (Vue sorts
+  jobs), no tree walk (Svelte 5 walks the effect tree, which fk needs not:
+  `runTop` already orders owners).
+- **The first version cost 8–12%** on a chain of memos (`bench/core`):
+  choosing the queue in `stale()`, the hottest path of the core. Choosing it
+  in the flush instead (one comparison per queued node) measures the same as
+  before: core bench, 6 scenarios, 3 rounds alternating, all within the
+  noise. An A/A of the core bench (same code in the repository and a
+  worktree) showed ~10% location bias on "deep" alone.
+- **Measured** (`ab.ts`, 6 rounds): dashboard (1x) creation, ticks and memory
+  the same; table (4x) 7 of 9 operations the same, select +12.5% (unclear),
+  swap +14% (0.17 ms, 5 of 6 rounds) on a path that only adds one
+  comparison: most likely the noise of sub-1.5 ms operations (the A/A of
+  § 14.8 moved select by 64%). To be checked in the next full run.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

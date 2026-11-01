@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `effect()` runs after the DOM is updated: an effect that reads the DOM
+  (measures an element, scrolls to it) sees the new content. Before, an
+  effect queued before the bindings saw the previous one.
+
 - A live expression among static siblings (`<p>Total: {n.value} items</p>`)
   ran twice when created; it now runs once.
 - JSX with `await` or `yield` in an expression stays compiled: the waiting
