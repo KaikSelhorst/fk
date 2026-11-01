@@ -10,7 +10,7 @@
 
 import { DELEGATED } from "../events";
 import { AMBIGUOUS_TAGS, canNest, cleanText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, UNSAFE_TAGS, VOID } from "./html";
-import { type Child, type ElementNode, type FragmentNode, type JSXNode, ParseError } from "./jsx";
+import { type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
 import { classify, type Expr } from "./live";
 
 const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate"];
@@ -24,6 +24,11 @@ const countNewlines = (s: string) => {
 export class Codegen {
   /** module-level code: templates, wire functions, delegated events */
   private hoisted: string[] = [];
+  /**
+   * The code of expressions that contain `await` or `yield` (as tokens: not in
+   * strings nor as `.yield`): they cannot move into a template's getter.
+   */
+  readonly suspending = new Set<string>();
   /** templates emitted so far (names them) */
   private id = 0;
   /** whether a component call or a fragment was compiled (the file changed) */
@@ -193,6 +198,14 @@ export class Codegen {
     return `_$attr(${el}, ${JSON.stringify(attr)}, ${v}${d});`;
   }
 
+  /** Replaces the waiting expressions in a value by parameters (`_$a<template>_<k>`), adding them to `args`. */
+  private hoist(code: string, n: number, args: string[]): string {
+    if (this.suspending.has(code)) return `_$a${n}_${args.push(code) - 1}`;
+    // inside a component's props or children: the expression only
+    for (const s of this.suspending) if (code.includes(s)) code = code.split(s).join(`_$a${n}_${args.push(s) - 1}`);
+    return code;
+  }
+
   private template(root: ElementNode): string {
     const n = ++this.id;
     const values: string[] = [];
@@ -303,12 +316,16 @@ export class Codegen {
       this.hoisted.push(`function _wire$${n}(r, v) { ${pre.join(" ")} ${ops.join(" ")} }`);
       wire = `_wire$${n}`;
     }
-    // `await`/`yield` cannot move into the getter: leave such JSX uncompiled
-    if (values.some((c) => /\b(?:await|yield)\b/.test(c))) throw new ParseError("await or yield in an expression");
+    // `await`/`yield` cannot move into the getter: such expressions are
+    // evaluated first, as the arguments of a function that builds the
+    // template (once, as any expression that waits is)
+    const args: string[] = [];
+    if (this.suspending.size > 0) for (let k = 0; k < values.length; k++) values[k] = this.hoist(values[k]!, n, args);
     // the parameter must not shadow anything the expressions use
     const last = values.length - 1;
     const getter = `(_$i) => ${values.map((c, k) => (k < last ? `_$i === ${k} ? (${c}) : ` : `(${c})`)).join("")}`;
-    const code = `_$tpl(_tmpl$${n}, ${wire}, ${values.length ? getter : "null"})`;
+    let code = `_$tpl(_tmpl$${n}, ${wire}, ${values.length ? getter : "null"})`;
+    if (args.length > 0) code = `((${args.map((_, k) => `_$a${n}_${k}`).join(", ")}) => ${code})(${args.join(", ")})`;
     // keep the line count of the original JSX so later lines keep their numbers
     const missing = countNewlines(this.src.slice(root.start, root.end)) - countNewlines(code);
     return missing > 0 ? code + "\n".repeat(missing) : code;

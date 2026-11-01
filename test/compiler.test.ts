@@ -40,6 +40,21 @@ describe("compiler", () => {
     expect(out).toContain("_$insert(r, v(2), n1, false)");
   });
 
+  test("await and yield: evaluated before the template, which stays compiled", () => {
+    const out = compile(`async function f() { return <div>{await load()}<section><p>{y.value}</p></section></div>; }`);
+    expect(out).toContain("((_$a1_0) => _$tpl(_tmpl$1, _wire$1, (_$i) => _$i === 0 ? (_$a1_0) : (y)))(await load())");
+    expect(out.split("\n")[0]).not.toContain("<section>"); // no raw JSX left in the code
+    // in a component's props: only the expression moves out
+    const g = compile(`async function* g() { return <p><C x={yield 1} y={z.value} /></p>; }`);
+    expect(g).toContain("get x() { return (_$a1_0); }, get y() { return (z.value); }");
+    expect(g).toContain("((_$a1_0) => _$tpl(");
+    expect(g).toContain(")(yield 1)");
+    // `await`/`yield` in strings or as property names are not the keywords
+    for (const src of [`const C = () => <p>{bond.yield}</p>;`, `const C = () => <p title="please await">{x.value}</p>;`, `const C = () => <p>{x.value}{" please await "}</p>;`])
+      expect(compile(src)).not.toMatch(/_\$a\d+_\d/);
+    expect(compile(`const C = () => <p>{bond.yield}</p>;`)).toContain("_$tpl(");
+  });
+
   test("what stays live: anything but literals, plain names and functions", () => {
     const live = (code: string) => compile(`const el = <p>{${code}}</p>;`).includes(", 0, 0)");
     for (const code of ["a.b", "n.value * 2", "f(x)", "c ? a : b", "`t${x}`", "list.map((x) => x)"]) expect(live(code)).toBe(true);

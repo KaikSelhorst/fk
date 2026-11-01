@@ -21,6 +21,8 @@ const isIdentPart = (c: string) => /[\w$\u0080-\uffff]/.test(c);
 export class Scanner {
   private i = 0;
   private codegen: Codegen;
+  /** `await`/`yield` tokens seen so far (see expression) */
+  private waits = 0;
   readonly props: PropsRewriter;
 
   constructor(
@@ -112,6 +114,7 @@ export class Scanner {
         }
         out += props.word(word, this.i);
         exprStart = EXPR_KEYWORDS.has(word);
+        if (word === "await" || word === "yield") this.waits++;
       } else if (c >= "0" && c <= "9") {
         const start = this.i;
         while (this.i < s.length && /[\w.]/.test(s[this.i]!)) this.i++;
@@ -180,8 +183,11 @@ export class Scanner {
   /** Scans an embedded expression (`${…}`, a JSX `{…}`) up to its closing `}`. */
   private expression(): string {
     this.props.enterExpression();
+    const waits = this.waits;
     try {
-      return this.js(true);
+      const code = this.js(true);
+      if (this.waits !== waits) this.codegen.suspending.add(code);
+      return code;
     } finally {
       this.props.exitExpression();
     }

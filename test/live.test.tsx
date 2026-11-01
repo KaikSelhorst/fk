@@ -125,6 +125,17 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(html(root)).toBe('<div title="wundefined"><span class="red">items: 0 few</span></div>');
   });
 
+  test("an awaited expression is read once; the rest stays live", async () => {
+    const root = container();
+    const n = signal(1);
+    const load = async () => "loaded";
+    const view = async () => <p>{await load()} {n.value}</p>;
+    render(await view(), root);
+    expect(html(root)).toBe("<p>loaded 1</p>");
+    n.value = 2;
+    expect(html(root)).toBe("<p>loaded 2</p>");
+  });
+
   test("an expression that starts empty shows its value later", () => {
     const root = container();
     const user = signal<{ name: string } | null>(null);
