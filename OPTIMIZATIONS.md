@@ -744,6 +744,15 @@ Closes 14.7.
   uses `$insert` (the table benchmark: its buttons are components, so it
   carries the code without running it).
 
+#### 17.3 Create bindings of plain signals without run() · ❌ dropped
+- **Idea:** `bind()` of a signal holding a primitive (every dashboard cell)
+  subscribes to it and calls the update directly, as `direct()` does for
+  updates, skipping `run()`'s tracking.
+- **Measured** (`ab.ts HEAD --bench dashboard`, 6 rounds): creation −0.3%
+  (4x) / −0.8% (1x), within the noise; ticks slower in every round at 1x
+  (+6.7%), GC +6–7%. Dropped: `run()` is not where creation spends its time
+  (the profile: DOM writes, inserts, element creation).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
