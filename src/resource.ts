@@ -11,6 +11,7 @@ import {
   access,
   batchCall,
   Computation,
+  RENDER,
   isSignal,
   Source,
   start,
@@ -102,7 +103,7 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
     public fetcher: Fetcher<S, T>,
     initial: T | undefined,
   ) {
-    super(initial, track as (this: Computation<T | undefined>, prev: T | undefined) => T | undefined, true, same);
+    super(initial, track as (this: Computation<T | undefined>, prev: T | undefined) => T | undefined, RENDER, same);
     this.ready = initial !== undefined;
     // its own cleanups tell it when it is disposed (see unsubscribe)
     this.cleanups = [this, undefined];

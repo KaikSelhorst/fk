@@ -14,7 +14,7 @@ import {
   type BindingSource,
   createRoot,
   disposeOwner,
-  effect,
+  renderEffect,
   getOwner,
   memo,
   onCleanup,
@@ -210,7 +210,7 @@ function region(parent: Node, fn: BindingSource, before: Node | null, marker?: N
     }
     first = (prevSibling !== null ? prevSibling.nextSibling : p.firstChild) ?? end;
   };
-  effect(() => untrackWith(update, unwrap(get(fn))));
+  renderEffect(() => untrackWith(update, unwrap(get(fn))));
 }
 
 /** Region that is the element's only child: no markers, uses textContent. */
@@ -829,7 +829,7 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   const fallback = listFallback(end, getOwner(), () => props.fallback);
   // whether the content is in place: null before the first run
   let shown: boolean | null = null;
-  effect(() => {
+  renderEffect(() => {
     const waiting = b.count.value > 0;
     if (shown === !waiting) return;
     const p = end.parentNode!;
@@ -980,7 +980,7 @@ export function For<T>(props: {
     return frag;
   };
 
-  effect(() => {
+  renderEffect(() => {
     const list = access(props.each) ?? [];
     untrack(() => reconcile(end.parentNode!, list));
   });
@@ -1144,7 +1144,7 @@ export function Index<T>(props: {
     placeRow(row, target, render(row.value!, row.oldIndex));
   };
 
-  effect(() => {
+  renderEffect(() => {
     const list = access(props.each) ?? [];
     untrack(() => reconcile(end.parentNode!, list));
   });

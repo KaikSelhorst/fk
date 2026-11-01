@@ -1,6 +1,6 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { createContext, For, Index, render, Show, signal, useContext, onCleanup } from "fk";
+import { batch, createContext, effect, For, Index, render, Show, signal, useContext, onCleanup } from "fk";
 
 describe("dom", () => {
   test("static elements and attributes", () => {
@@ -23,6 +23,35 @@ describe("dom", () => {
     n.value = 2;
     expect(root.innerHTML).toBe('<p title="t2">2</p>');
     expect(p.firstChild).toBe(txt); // same text node
+  });
+
+  test("effects run after the DOM is updated", () => {
+    const root = container();
+    const count = signal(0);
+    const other = signal("a");
+    let p: any;
+    const seen: string[] = [];
+    const App = () => {
+      effect(() => {
+        const c = count.value;
+        if (p) seen.push(`count=${c} dom=${p.textContent}`);
+        if (c === 2) other.value = "b"; // a write from an effect updates the DOM before the next effect
+      });
+      effect(() => {
+        const o = other.value;
+        if (p) seen.push(`other=${o} dom=${p.lastChild.textContent}`);
+      });
+      return (
+        <p ref={(e) => (p = e)}>
+          {count}
+          <b>{other}</b>
+        </p>
+      );
+    };
+    render(<App />, root);
+    count.value = 1;
+    batch(() => (count.value = 2));
+    expect(seen).toEqual(["count=1 dom=1a", "count=2 dom=2a", "other=b dom=b"]);
   });
 
   test("components run only once", () => {

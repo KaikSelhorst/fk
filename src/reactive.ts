@@ -68,7 +68,8 @@ export class Computation<T = any> extends Source<T> implements Owner {
      * type-check.
      */
     public fn: (this: Computation<T>, prev: T) => T,
-    public effect: boolean,
+    /** MEMO, RENDER (a binding, the renderer's effects: run first) or USER (`effect()`: runs after the DOM is updated) */
+    public effect: number,
     equals: Equals<T>,
   ) {
     super(value, equals);
@@ -114,7 +115,7 @@ export class Binding<E = Element, S extends BindingSource = BindingSource> exten
     // typed for the base class, but run() only ever calls it as a method of
     // this very node (enforced by the `this` type on Computation.fn), so
     // `this` is always this Binding.
-    super(undefined, fn as (this: Computation<unknown>, prev: unknown) => unknown, true, false);
+    super(undefined, fn as (this: Computation<unknown>, prev: unknown) => unknown, RENDER, false);
   }
 }
 
@@ -128,7 +129,12 @@ let newSources: (Source | number)[] | null = null;
 let runCounter = 0;
 let batchDepth = 0;
 let flushing = false;
+/** Effects to run: RENDER ones in `queue`, USER ones in `late`, after the DOM. */
 const queue: Computation[] = [];
+const late: Computation[] = [];
+const MEMO = 0;
+export const RENDER = 1;
+const USER = 2;
 
 const defaultEquals = <T>(a: T, b: T) => a === b;
 
@@ -212,7 +218,7 @@ function write<T>(node: Source<T>, value: T) {
 
 function stale(node: Computation, state: number) {
   if (node.state >= state) return;
-  if (node.state === CLEAN && node.effect) queue.push(node);
+  if (node.state === CLEAN && node.effect !== MEMO) queue.push(node);
   node.state = state;
   const obs = node.observers;
   if (obs !== null) for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation, CHECK);
@@ -352,16 +358,32 @@ function flush() {
   flushing = true;
   let error: unknown = null;
   try {
-    for (let i = 0; i < queue.length; i++) {
-      try {
+    // the DOM first; then each user effect, the DOM caught up again before
+    // the next one (an effect may write signals)
+    let i = 0;
+    let j = 0;
+    for (;;) {
+      for (; i < queue.length; i++) {
         const node = queue[i]!;
-        if (!direct(node)) runTop(node);
+        // a user effect waits for the DOM
+        if (node.effect === USER) late.push(node);
+        else
+          try {
+            if (!direct(node)) runTop(node);
+          } catch (e) {
+            error ??= e;
+          }
+      }
+      if (j === late.length) break;
+      try {
+        runTop(late[j++]!); // never a binding: no direct path
       } catch (e) {
         error ??= e;
       }
     }
   } finally {
     queue.length = 0;
+    late.length = 0;
     flushing = false;
   }
   if (error !== null) throw error;
@@ -442,14 +464,26 @@ export function isSignal(v: unknown): v is ReadonlySignal<unknown> {
 
 /** Derived value, lazy and cached. */
 export function memo<T>(fn: (prev: T | undefined) => T, options?: Options<T>): ReadonlySignal<T> {
-  const node = new Computation<T>(undefined as T, fn, false, options?.equals ?? defaultEquals);
+  const node = new Computation<T>(undefined as T, fn, MEMO, options?.equals ?? defaultEquals);
   adopt(node);
   return node;
 }
 
-/** Side effect; runs immediately and whenever its dependencies change. */
+/**
+ * Side effect; runs immediately and whenever its dependencies change, after
+ * the DOM has been updated.
+ */
 export function effect<T>(fn: (prev: T | undefined) => T, initial?: T): () => void {
-  const node = new Computation<T>(initial as T, fn, true, false);
+  return start2(fn, initial, USER);
+}
+
+/** An effect of the renderer (a region, a list): runs with the DOM bindings, before user effects. */
+export function renderEffect<T>(fn: (prev: T | undefined) => T): void {
+  start2(fn, undefined, RENDER);
+}
+
+function start2<T>(fn: (prev: T | undefined) => T, initial: T | undefined, kind: number): () => void {
+  const node = new Computation<T>(initial as T, fn, kind, false);
   adopt(node);
   run(node);
   return () => disposeOwner(node);
@@ -506,7 +540,7 @@ export function selector<K>(source: ReadonlySignal<K> | (() => K)): (key: K) => 
       sel.notify(value);
     }
     return value;
-  }, true, false);
+  }, RENDER, false);
   adopt(node);
   run(node);
   ready = true;
@@ -577,7 +611,7 @@ export function untrack<T>(fn: () => T): T {
  * The listener a probe runs under: never scheduled (nothing subscribes it to a
  * source), it only collects what the probed expression reads.
  */
-const probeNode = new Computation<unknown>(undefined, () => undefined, false, false);
+const probeNode = new Computation<unknown>(undefined, () => undefined, MEMO, false);
 /** what the last probe read, interleaved as [source, 0, …] like a run's new sources */
 let probed: (Source | number)[] | null = null;
 
