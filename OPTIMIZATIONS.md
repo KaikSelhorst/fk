@@ -829,6 +829,38 @@ problems were in the compiler and in correctness corners.
   the median ratio (one 4.6 ms round), on a path with no probe: the noise of
   short operations again.
 
+#### 18.5 The core against alien-signals and Vue 3.5 · ℹ️ v0.15.0
+`bench/core/run.ts` compared only Solid and Preact. It now also runs
+alien-signals 3.2.1 (the leader of js-reactivity-benchmark) and
+`@vue/reactivity` 3.5.44 (effects scheduled through `runIfDirty`, batches
+emulating Vue's scheduler), and the kairo scenarios of js-reactivity-benchmark
+(each checks its own result). Two sessions, median of 7, ms (× the fastest):
+
+| | fk | Solid | Preact | alien | Vue |
+|---|---|---|---|---|---|
+| create 100k signals + effects | **17.4–18.0** | 1.6× | 2.0× | 1.5× | 2.3× |
+| 200k writes, chain of 10 memos | **67.8–69.9** | 3.5× | 1.09× | 1.00–1.06× | 1.7× |
+| fan-out 1 → 10k effects | **27.7–28.0** | 2.6× | 2.6× | 1.1× | 2.3× |
+| selection in 10k rows | **45.8–46.3** | 2.6× | 1.09× | 1.2× | 2.8× |
+| wide diamond | 18.8–20.0 | 3.7× | 1.4× | **1.00×** | 2.6× |
+| deep: 1k-memo chain | 41.9–42.0 (**1.23–1.26×**) | 4.3× | 1.3× | **33.4–34.0** | 2.3× |
+| kairo avoidable propagation | **11.3–11.6** | 3.5× | 1.4× | 1.3× | 1.9× |
+| kairo broad propagation | 10.1–11.0 (**1.10–1.13×**) | 3.6× | 1.3× | **9.2–9.8** | 1.9× |
+| kairo deep propagation | **9.1** | 3.6× | 1.0× | 1.0× | 1.7× |
+| kairo diamond | **12.8–12.9** | 3.4× | 1.4× | 1.3× | 2.2× |
+| kairo mux | 7.8–8.0 (1.02–1.04×) | 2.5× | **1.00×** | 1.01× | 1.7× |
+| kairo repeated observers | **4.2–4.6** | 2.7× | 1.4× | 1.9× | 3.4× |
+| kairo triangle | **11.2–11.4** | 3.3× | 1.0× | 1.0× | 1.5× |
+| kairo unstable | **9.4–9.8** | 2.0× | 1.5× | 1.4× | 2.4× |
+| **geometric mean** | **1.03** | 2.9–3.0 | 1.34–1.36 | 1.17–1.18 | 2.1 |
+
+fk has the best mean and wins or ties 12 of 14. Open: **deep chains** (1,000
+memos: alien-signals is 23–26% faster; its propagation and checks are
+iterative, with explicit stacks, where fk's `stale`/`updateIfNecessary`
+recurse; an iterative `stale` was measured slower in 5.1, but alien shows a
+faster iterative design exists) and **broad propagation** (one signal → 50
+branches of 2 memos + an effect: 10–13% behind alien).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
