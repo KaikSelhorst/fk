@@ -71,8 +71,12 @@ const FAILED = 2;
 
 /** The second argument of a fetcher; creates the AbortController only if `signal` is read. */
 class Info<T> implements FetchInfo<T> {
-  ctrl: AbortController | null = null;
-  constructor(public value: T | undefined) {}
+  declare value: T | undefined;
+  declare ctrl: AbortController | null;
+  constructor(value: T | undefined) {
+    this.value = value;
+    this.ctrl = null;
+  }
   get signal() {
     return (this.ctrl ??= new AbortController()).signal;
   }
@@ -83,28 +87,35 @@ class Info<T> implements FetchInfo<T> {
 
 class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<T> {
   /** IDLE, LOADING or FAILED (not `state`: Source uses that name) */
-  phase = IDLE;
+  declare phase: number;
   /** the state as a signal, created when `loading` or `error` is first read (most resources only show their value) */
-  st: Source<number> | null = null;
-  err: unknown = undefined;
+  declare st: Source<number> | null;
+  declare err: unknown;
   /** whether there is a value to show (a load finished, `initial` or `mutate`) */
-  ready: boolean;
+  declare ready: boolean;
   /** the boundaries waiting for the first load (almost always one) */
-  boundaries: Boundary[] | null = null;
+  declare boundaries: Boundary[] | null;
   /** the load in flight */
-  info: Info<T> | null = null;
+  declare info: Info<T> | null;
   /** id of the latest load: older results are ignored */
-  id = 0;
-  src: S | undefined = undefined;
+  declare id: number;
+  declare src: S | undefined;
+  /** what it loads from: a signal, a getter or a value */
+  declare source: unknown;
+  declare fetcher: Fetcher<S, T>;
 
-  constructor(
-    /** what it loads from: a signal, a getter or a value */
-    public source: unknown,
-    public fetcher: Fetcher<S, T>,
-    initial: T | undefined,
-  ) {
+  constructor(source: unknown, fetcher: Fetcher<S, T>, initial: T | undefined) {
     super(initial, track as (this: Computation<T | undefined>, prev: T | undefined) => T | undefined, RENDER, same);
+    this.source = source;
+    this.fetcher = fetcher;
+    this.phase = IDLE;
+    this.st = null;
+    this.err = undefined;
     this.ready = initial !== undefined;
+    this.boundaries = null;
+    this.info = null;
+    this.id = 0;
+    this.src = undefined;
     // its own cleanups tell it when it is disposed (see unsubscribe)
     this.cleanups = [this, undefined];
   }

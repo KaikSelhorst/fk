@@ -17,24 +17,32 @@ export interface Owner {
 
 export type Equals<T> = ((a: T, b: T) => boolean) | false;
 
+// Fields are declared, and set in the constructors: the emitted classes have
+// no field definitions (smaller), and the shape is the same, in the same order.
+
 /** Anything that can be read and observed. Signals use this lean node directly. */
 export class Source<T = any> {
+  /** the current value (internal: `value` is the tracked accessor) */
+  declare val: T;
+  declare equals: Equals<T>;
   /**
    * Observers interleaved with their slots: [observer, slot, observer, slot…].
    * `slot` is the position of this source in the observer's `sources`. One
    * array instead of two (a list row has thousands of these).
    */
-  observers: (Computation | number)[] | null = null;
+  declare observers: (Computation | number)[] | null;
   /** signals are always CLEAN; only computations change state */
-  state: number = CLEAN;
+  declare state: number;
   /** id of the last run that read this node (cheap read deduplication) */
-  seenBy = 0;
+  declare seenBy: number;
 
-  constructor(
-    /** the current value (internal: `value` is the tracked accessor) */
-    public val: T,
-    public equals: Equals<T>,
-  ) {}
+  constructor(val: T, equals: Equals<T>) {
+    this.val = val;
+    this.equals = equals;
+    this.observers = null;
+    this.state = CLEAN;
+    this.seenBy = 0;
+  }
 
   /** Reads the value and, inside a computation, subscribes to it. */
   get value(): T {
@@ -51,28 +59,32 @@ export class Source<T = any> {
 
 /** A memo or an effect: a source that also depends on other sources and owns children. */
 export class Computation<T = any> extends Source<T> implements Owner {
-  owner: Owner | null = null;
-  owned: Owner[] | null = null;
-  cleanups: unknown[] | null = null;
-  disposed = false;
-
+  /**
+   * Typed with `this`: it must be called as a method, `node.fn(prev)`, which
+   * bindings rely on. A detached call (`const f = node.fn; f(prev)`) does not
+   * type-check.
+   */
+  declare fn: (this: Computation<T>, prev: T) => T;
+  /** MEMO, RENDER (a binding, the renderer's effects: run first) or USER (`effect()`: runs after the DOM is updated) */
+  declare effect: number;
+  declare owner: Owner | null;
+  declare owned: Owner[] | null;
+  declare cleanups: unknown[] | null;
+  declare disposed: boolean;
   /** Sources interleaved with their slots: [source, slot, …] (see Source.observers). */
-  sources: (Source | number)[] | null = null;
-  runId = 0;
+  declare sources: (Source | number)[] | null;
+  declare runId: number;
 
-  constructor(
-    value: T,
-    /**
-     * Typed with `this`: it must be called as a method, `node.fn(prev)`, which
-     * bindings rely on. A detached call (`const f = node.fn; f(prev)`) does not
-     * type-check.
-     */
-    public fn: (this: Computation<T>, prev: T) => T,
-    /** MEMO, RENDER (a binding, the renderer's effects: run first) or USER (`effect()`: runs after the DOM is updated) */
-    public effect: number,
-    equals: Equals<T>,
-  ) {
+  constructor(value: T, fn: (this: Computation<T>, prev: T) => T, effect: number, equals: Equals<T>) {
     super(value, equals);
+    this.fn = fn;
+    this.effect = effect;
+    this.owner = null;
+    this.owned = null;
+    this.cleanups = null;
+    this.disposed = false;
+    this.sources = null;
+    this.runId = 0;
     this.state = DIRTY;
   }
 
@@ -94,28 +106,31 @@ export type BindingSource = (() => unknown) | ReadonlySignal<unknown>;
  * class list…), `S` what it reads.
  */
 export class Binding<E = Element, S extends BindingSource = BindingSource> extends Computation<unknown> {
+  declare el: E;
+  declare src: S;
+  /**
+   * The attribute, property or style key it writes; for text and class
+   * bindings, the argument their getter is called with: undefined, or the
+   * index of a compiled expression in its template's values getter.
+   */
+  declare key: string | number | undefined;
+  declare svg: boolean;
   /**
    * For a binding that owns its element's children: the text node it wrote
    * last, so text updates write it directly instead of reading the DOM back.
    */
-  text: Text | null = null;
-  constructor(
-    fn: (this: Binding<E, S>, prev: unknown) => unknown,
-    public el: E,
-    public src: S,
-    /**
-     * The attribute, property or style key it writes; for text and class
-     * bindings, the argument their getter is called with: undefined, or the
-     * index of a compiled expression in its template's values getter.
-     */
-    public key: string | number | undefined,
-    public svg: boolean,
-  ) {
+  declare text: Text | null;
+  constructor(fn: (this: Binding<E, S>, prev: unknown) => unknown, el: E, src: S, key: string | number | undefined, svg: boolean) {
     // The only cast of the scheme, and a sound one: the function is stored
     // typed for the base class, but run() only ever calls it as a method of
     // this very node (enforced by the `this` type on Computation.fn), so
     // `this` is always this Binding.
     super(undefined, fn as (this: Computation<unknown>, prev: unknown) => unknown, RENDER, false);
+    this.el = el;
+    this.src = src;
+    this.key = key;
+    this.svg = svg;
+    this.text = null;
   }
 }
 
@@ -211,7 +226,7 @@ function write<T>(node: Source<T>, value: T) {
   node.val = value;
   const obs = node.observers;
   if (obs !== null && obs.length > 0) {
-    for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation, DIRTY);
+    for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation);
     if (batchDepth === 0) flush();
   }
 }
@@ -222,10 +237,11 @@ const staleObs: (Computation | number)[][] = [];
 const staleAt: number[] = [];
 let ssp = 0;
 
-function stale(node: Computation, state: number) {
-  if (node.state >= state) return;
+/** Marks `node` DIRTY (a source it read changed) and what depends on it CHECK. */
+function stale(node: Computation) {
+  if (node.state === DIRTY) return;
   if (node.state === CLEAN && node.effect !== MEMO) queue.push(node);
-  node.state = state;
+  node.state = DIRTY;
   if (node.observers === null) return;
   let obs: (Computation | number)[] = node.observers;
   let i = 0;
@@ -322,7 +338,7 @@ function run(node: Computation) {
     if (obs !== null)
       for (let i = 0; i < obs.length; i += 2) {
         const o = obs[i] as Computation;
-        if (o !== listener) stale(o, DIRTY);
+        if (o !== listener) stale(o);
       }
   }
 }
@@ -528,13 +544,16 @@ function start2<T>(fn: (prev: T | undefined) => T, initial: T | undefined, kind:
 class Selector<K> {
   // one reader per key is the common case (a list row), so a key maps to the
   // reader itself and only upgrades to a Set when a second reader shows up
-  subs = new Map<K, Computation | Set<Computation>>();
+  declare subs: Map<K, Computation | Set<Computation>>;
+  constructor() {
+    this.subs = new Map();
+  }
 
   notify(key: K) {
     const s = this.subs.get(key);
     if (s === undefined) return;
-    if (s instanceof Set) for (const c of s) stale(c, DIRTY);
-    else stale(s, DIRTY);
+    if (s instanceof Set) for (const c of s) stale(c);
+    else stale(s);
   }
 
   /** Hands `from`'s subscription to `key` over to `to` (see promote). */

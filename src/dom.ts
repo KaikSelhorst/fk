@@ -45,10 +45,12 @@ export type Component<P = {}> = (props: P) => any;
  * children), which makes Context and ownership work correctly.
  */
 export class FkElement {
-  constructor(
-    readonly type: string | Component<any>,
-    readonly props: Record<string, any>,
-  ) {}
+  declare readonly type: string | Component<any>;
+  declare readonly props: Record<string, any>;
+  constructor(type: string | Component<any>, props: Record<string, any>) {
+    this.type = type;
+    this.props = props;
+  }
 }
 
 /**
@@ -59,12 +61,15 @@ export class FkElement {
 type Values = (i: number) => any;
 
 export class FkTemplate {
-  constructor(
-    readonly clone: () => Node,
-    readonly wire: ((root: any, values: Values) => void) | null,
-    /** the instance's values: `values(i)` evaluates its expression number i */
-    readonly values: Values | null,
-  ) {}
+  declare readonly clone: () => Node;
+  declare readonly wire: ((root: any, values: Values) => void) | null;
+  /** the instance's values: `values(i)` evaluates its expression number i */
+  declare readonly values: Values | null;
+  constructor(clone: () => Node, wire: ((root: any, values: Values) => void) | null, values: Values | null) {
+    this.clone = clone;
+    this.wire = wire;
+    this.values = values;
+  }
 }
 
 export const Fragment = (props: { children?: any }) => props.children;
@@ -83,7 +88,7 @@ export function h(type: string | Component<any>, props?: Record<string, any> | n
  * that never goes through them does not include the runtime element path.
  */
 let buildElement = (tag: string, _props: Record<string, any>): Element => {
-  throw new Error(`fk: <${tag}> was created without the JSX runtime or h(); build elements through them`);
+  throw new Error(`fk: <${tag}> needs the JSX runtime or h()`);
 };
 
 /** Installs the runtime element path (called by the JSX runtime and h()). */
@@ -115,29 +120,10 @@ export function insert(parent: Node, value: any, before: Node | null = null): vo
     else insert(parent, untrack(() => t(value.props)), before);
     return;
   }
-  switch (typeof value) {
-    case "string":
-    case "number":
-    case "bigint":
-      parent.insertBefore(text(String(value)), before);
-      return;
-    case "function":
-      region(parent, value, before);
-      return;
-  }
-  if (isSignal(value)) {
-    region(parent, value, before);
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i++) insert(parent, value[i], before);
-    return;
-  }
-  if (value.nodeType !== undefined) {
-    parent.insertBefore(value, before);
-    return;
-  }
-  parent.insertBefore(text(String(value)), before);
+  if (reactive(value)) region(parent, value, before);
+  else if (Array.isArray(value)) for (let i = 0; i < value.length; i++) insert(parent, value[i], before);
+  // a node, or text (a string, a number…)
+  else parent.insertBefore(value.nodeType !== undefined ? value : text(String(value)), before);
 }
 
 /** The text a text node shows for `v` ("" for nothing: null, undefined, a boolean), or null if it is not text. */
@@ -201,21 +187,30 @@ function region(parent: Node, fn: BindingSource, before: Node | null, marker?: N
     clearRange(p, first, end);
     textNode = null;
     const prevSibling = end.previousSibling;
-    const prevSVG = inSVG;
-    inSVG = svg;
-    try {
-      insert(p, v, end);
-    } finally {
-      inSVG = prevSVG;
-    }
+    insertAs(svg, p, v, end);
     first = (prevSibling !== null ? prevSibling.nextSibling : p.firstChild) ?? end;
   };
   renderEffect(() => untrackWith(update, unwrap(get(fn))));
 }
 
-/** Region that is the element's only child: no markers, uses textContent. */
-function exclusiveRegion(el: Element, fn: BindingSource) {
-  bind(updateChild, el, fn, undefined, inSVG);
+/** insert() with inSVG set to `svg` (an SVG subtree or not). */
+function insertAs(svg: boolean, parent: Node, value: any, before: Node | null) {
+  const prevSVG = inSVG;
+  inSVG = svg;
+  try {
+    insert(parent, value, before);
+  } finally {
+    inSVG = prevSVG;
+  }
+}
+
+/**
+ * The element's children from any value: a signal or getter is a region that
+ * is the element's only child (no markers, uses textContent: see updateChild).
+ */
+function children(el: Element, c: any, svg: boolean) {
+  if (reactive(c)) bind(updateChild, el, c, undefined, svg);
+  else insertAs(svg, el, c, null);
 }
 
 // Shared update functions for bindings: `this` is the Binding (see reactive.ts).
@@ -285,13 +280,7 @@ function toRegion(b: Binding<Text | null>, t: Text) {
 function replaceChildren(b: Binding<Element>) {
   const el = b.el;
   el.textContent = "";
-  const prevSVG = inSVG;
-  inSVG = b.svg;
-  try {
-    insert(el, b.val, null);
-  } finally {
-    inSVG = prevSVG;
-  }
+  insertAs(b.svg, el, b.val, null);
 }
 
 function updateProp(this: Binding<Element>) {
@@ -340,16 +329,7 @@ function createElement(tag: string, props: Record<string, any>): Element {
   const c = props.children;
   if (c != null) {
     if (isText(c)) el.textContent = String(c);
-    else {
-      const prevSVG = inSVG;
-      inSVG = svg && tag !== "foreignObject";
-      try {
-        if (reactive(c)) exclusiveRegion(el, c);
-        else insert(el, c, null);
-      } finally {
-        inSVG = prevSVG;
-      }
-    }
+    else children(el, c, svg && tag !== "foreignObject");
   }
   if (ref !== undefined) ref(el);
   return el;
@@ -607,14 +587,7 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
     el.textContent = String(c);
     return;
   }
-  const prevSVG = inSVG;
-  inSVG = svg;
-  try {
-    if (reactive(c)) exclusiveRegion(el, c);
-    else insert(el, c, null);
-  } finally {
-    inSVG = prevSVG;
-  }
+  children(el, c, svg);
 }
 
 /** A child among static siblings, inserted at a `<!>` marker. */
@@ -638,60 +611,51 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean, de
     bind(updateInsert, parent.insertBefore(text(s), marker), value, undefined, svg, s);
     return;
   }
-  const prevSVG = inSVG;
-  inSVG = svg;
-  try {
-    if (reactive(value)) region(parent, value, null, marker);
-    else {
-      insert(parent, value, marker);
-      parent.removeChild(marker);
-    }
-  } finally {
-    inSVG = prevSVG;
+  if (reactive(value)) region(parent, value, null, marker, svg);
+  else {
+    insertAs(svg, parent, value, marker);
+    parent.removeChild(marker);
   }
 }
 
 /** class on an HTML element (resolved by the compiler). */
 export function $class(el: HTMLElement, value: any, deref?: number, index?: number) {
-  if (index !== undefined) {
-    const v = probeValue(value, deref, index);
-    if (isLiveValue(v)) {
-      bindLive(updateClassName, el, value, deref, index, undefined, false);
-      return setClassName(el, v);
-    }
-    value = plainValue(v, value, deref, index);
-  }
-  if (reactive(value)) bind(updateClassName, el, value, undefined, false);
-  else setClassName(el, value);
+  setOrBind(updateClassName, setClass, el, undefined, value, deref, index);
 }
 
 /** Plain attribute (resolved by the compiler). */
 export function $attr(el: Element, name: string, value: any, deref?: number, index?: number) {
-  if (index !== undefined) {
-    const v = probeValue(value, deref, index);
-    if (isLiveValue(v)) {
-      bindLive(updateAttribute, el, value, deref, index, name, false);
-      return setAttribute(el, name, v);
-    }
-    value = plainValue(v, value, deref, index);
-  }
-  if (reactive(value)) bind(updateAttribute, el, value, name, false);
-  else setAttribute(el, name, value);
+  setOrBind(updateAttribute, setAttribute, el, name, value, deref, index);
 }
 
 /** DOM property such as `value` or `checked` (resolved by the compiler). */
 export function $property(el: Element, name: string, value: any, deref?: number, index?: number) {
+  setOrBind(updateProperty, setProperty, el as unknown as Record<string, unknown>, name, value, deref, index);
+}
+
+/**
+ * What $class, $attr and $property share: a live probed value is set and
+ * bound from the probe, a signal or getter is bound, anything else is set once.
+ */
+function setOrBind<E, K extends string | undefined>(
+  update: (this: Binding<E>) => void,
+  set: (el: E, key: K, value: any) => void,
+  el: E,
+  key: K,
+  value: any,
+  deref: number | undefined,
+  index: number | undefined,
+) {
   if (index !== undefined) {
     const v = probeValue(value, deref, index);
     if (isLiveValue(v)) {
-      bindLive(updateProperty, el as unknown as Record<string, unknown>, value, deref, index, name, false);
-      (el as any)[name] = v ?? "";
-      return;
+      bindLive(update, el, value, deref, index, key, false);
+      return set(el, key, v);
     }
     value = plainValue(v, value, deref, index);
   }
-  if (reactive(value)) bind(updateProperty, el as unknown as Record<string, unknown>, value, name, false);
-  else (el as any)[name] = value ?? "";
+  if (reactive(value)) bind(update, el, value, key, false);
+  else set(el, key, value);
 }
 
 /** Delegated event; `key` is "$$" + event name. Non-functions fall back to props. */
@@ -719,6 +683,8 @@ function updateClassName(this: Binding<HTMLElement>) {
   setClassName(this.el, getAt(this));
 }
 
+const setClass = (el: HTMLElement, _: undefined, value: unknown) => setClassName(el, value);
+
 /** Writing className invalidates styles even when unchanged: skip equal values. */
 function setClassName(el: HTMLElement, value: unknown) {
   const v = (value ?? "") as string;
@@ -732,7 +698,11 @@ function updateAttribute(this: Binding<Element>) {
 // DOM properties (value, checked…) are written by name: the target is the
 // element seen as a property bag, the one place where the DOM types cannot help
 function updateProperty(this: Binding<Record<string, unknown>>) {
-  this.el[this.key as string] = get(this.src) ?? "";
+  setProperty(this.el, this.key as string, get(this.src));
+}
+
+function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
+  el[key] = value ?? "";
 }
 
 function setAttribute(el: Element, key: string, value: any) {
@@ -919,10 +889,70 @@ function placeRow(row: Row, target: Node, content: any) {
   row.last = last!;
 }
 
-/** Arrays that grew while a row was built have spare capacity: trim them. */
-function trimRow(row: Row) {
+/** A new row, filled into `target` in its own scope. */
+function newRow(
+  owner: Owner | null,
+  item: unknown,
+  key: unknown,
+  value: Signal<any> | undefined,
+  index: Signal<number> | undefined,
+  oldIndex: number,
+  fill: (row: Row, target: Node) => void,
+  target: Node,
+): Row {
+  const row: Row = {
+    owner, owned: null, cleanups: null, disposed: false,
+    item, key, value,
+    first: null!, last: null!, index, oldIndex, next: undefined, used: false,
+  };
+  runWithOwnerArgs(row, fill, row, target);
+  // arrays that grew while the row was built have spare capacity: trim them
   if (row.owned !== null && row.owned.length > 1) row.owned = row.owned.slice();
   if (row.cleanups !== null && row.cleanups.length > 1) row.cleanups = row.cleanups.slice();
+  return row;
+}
+
+/** Removes rows `from`…`to` (contiguous, ending right before `end`) and disposes them. */
+function dropRows(parent: Node, rows: Row[], from: number, to: number, end: Node) {
+  clearRange(parent, rows[from]!.first, end);
+  for (let i = from; i <= to; i++) disposeOwner(rows[i]!);
+}
+
+/**
+ * What For and Index share: the end marker, the fallback while the list is
+ * empty, the effect that follows `each`, and the rows' disposal. `update`
+ * reconciles a non-empty list with the current rows and returns the new ones.
+ */
+function list<T>(
+  end: Node,
+  props: { each: ListSource<T>; fallback?: any },
+  update: (parent: Node, list: readonly T[], rows: Row[]) => Row[],
+): Node {
+  const root = document.createDocumentFragment();
+  root.appendChild(end);
+  let rows: Row[] = [];
+  const fallback = listFallback(end, getOwner(), () => props.fallback);
+  const reconcile = (parent: Node, list: readonly T[]) => {
+    if (list.length > 0) {
+      fallback.hide(parent);
+      rows = update(parent, list, rows);
+      return;
+    }
+    if (rows.length > 0) {
+      dropRows(parent, rows, 0, rows.length - 1, end);
+      rows = [];
+    }
+    fallback.show(parent);
+  };
+  renderEffect(() => {
+    const list = access(props.each) ?? [];
+    untrack(() => reconcile(end.parentNode!, list));
+  });
+  onCleanup(() => {
+    for (let i = 0; i < rows.length; i++) disposeOwner(rows[i]!);
+    fallback.dispose();
+  });
+  return root;
 }
 
 /**
@@ -950,28 +980,16 @@ export function For<T>(props: {
   children: (item: any, index: ReadonlySignal<number>) => any;
 }): Node {
   const end = text("");
-  const root = document.createDocumentFragment();
-  root.appendChild(end);
   const owner = getOwner();
   const render = props.children;
   const withIndex = render.length > 1;
   const keyOf = props.by;
-  let rows: Row[] = [];
-  const fallback = listFallback(end, owner, () => props.fallback);
 
   const fill = (row: Row, target: Node) => {
     placeRow(row, target, render(row.value ?? row.item, row.index!));
   };
-  const createRow = (item: T, key: unknown, i: number, target: Node): Row => {
-    const row: Row = {
-      owner, owned: null, cleanups: null, disposed: false,
-      item, key, value: keyOf !== undefined ? signal(item) : undefined,
-      first: end, last: end, index: withIndex ? signal(i) : undefined, oldIndex: 0, next: undefined, used: false,
-    };
-    runWithOwnerArgs(row, fill, row, target);
-    trimRow(row);
-    return row;
-  };
+  const createRow = (item: T, key: unknown, i: number, target: Node): Row =>
+    newRow(owner, item, key, keyOf !== undefined ? signal(item) : undefined, withIndex ? signal(i) : undefined, 0, fill, target);
 
   // `keys` is the list itself when rows are matched by identity
   const createRows = (list: readonly T[], keys: readonly unknown[], from: number, to: number, out: Row[]) => {
@@ -980,40 +998,14 @@ export function For<T>(props: {
     return frag;
   };
 
-  renderEffect(() => {
-    const list = access(props.each) ?? [];
-    untrack(() => reconcile(end.parentNode!, list));
-  });
-
-  onCleanup(() => {
-    for (let i = 0; i < rows.length; i++) disposeOwner(rows[i]!);
-    fallback.dispose();
-  });
-
-  function reconcile(parent: Node, list: readonly T[]) {
-    const old = rows;
+  return list(end, props, (parent, list, old) => {
     const n = list.length;
     const keys: readonly unknown[] = keyOf !== undefined ? list.map(keyOf) : list;
-
-    if (n === 0) {
-      if (old.length > 0) {
-        if (parent.firstChild === old[0]!.first && parent.lastChild === end) {
-          parent.textContent = ""; // fast path: the list owns the parent
-          parent.appendChild(end);
-        } else clearRange(parent, old[0]!.first, end);
-        for (let i = 0; i < old.length; i++) disposeOwner(old[i]!);
-        rows = [];
-      }
-      fallback.show(parent);
-      return;
-    }
-    fallback.hide(parent);
 
     const next: Row[] = new Array(n);
     if (old.length === 0) {
       parent.insertBefore(createRows(list, keys, 0, n - 1, next), end);
-      rows = next;
-      return;
+      return next;
     }
 
     // trim identical ends, and resolve rows that swapped ends (the common
@@ -1081,11 +1073,7 @@ export function For<T>(props: {
       if (reused === 0) {
         // nothing survives: drop the old rows in bulk and insert the new ones at once
         const anchor = ne + 1 < n ? next[ne + 1]!.first : end;
-        if (os === 0 && oe === old.length - 1 && parent.firstChild === old[0]!.first && parent.lastChild === end) {
-          parent.textContent = "";
-          parent.appendChild(end);
-        } else clearRange(parent, old[os]!.first, old[oe]!.last.nextSibling!);
-        for (let i = os; i <= oe; i++) disposeOwner(old[i]!);
+        dropRows(parent, old, os, oe, old[oe]!.last.nextSibling!);
         parent.insertBefore(createRows(list, keys, ns, ne, next), anchor);
       } else {
         for (let i = os; i <= oe; i++) if (!old[i]!.used) removeRow(parent, old[i]!);
@@ -1116,10 +1104,8 @@ export function For<T>(props: {
           r.value!.value = list[i];
         }
       }
-    rows = next;
-  }
-
-  return root;
+    return next;
+  });
 }
 
 /**
@@ -1133,43 +1119,16 @@ export function Index<T>(props: {
   children: (item: ReadonlySignal<T>, index: number) => any;
 }): Node {
   const end = text("");
-  const root = document.createDocumentFragment();
-  root.appendChild(end);
   const owner = getOwner();
   const render = props.children;
-  let rows: Row[] = [];
-  const fallback = listFallback(end, owner, () => props.fallback);
 
   const fill = (row: Row, target: Node) => {
     placeRow(row, target, render(row.value!, row.oldIndex));
   };
 
-  renderEffect(() => {
-    const list = access(props.each) ?? [];
-    untrack(() => reconcile(end.parentNode!, list));
-  });
-
-  onCleanup(() => {
-    for (let i = 0; i < rows.length; i++) disposeOwner(rows[i]!);
-    fallback.dispose();
-  });
-
-  function reconcile(parent: Node, list: readonly T[]) {
+  return list(end, props, (parent, list, rows) => {
     const n = list.length;
     const old = rows.length;
-    if (n === 0) {
-      if (old > 0) {
-        if (parent.firstChild === rows[0]!.first && parent.lastChild === end) {
-          parent.textContent = "";
-          parent.appendChild(end);
-        } else clearRange(parent, rows[0]!.first, end);
-        for (let i = 0; i < old; i++) disposeOwner(rows[i]!);
-        rows = [];
-      }
-      fallback.show(parent);
-      return;
-    }
-    fallback.hide(parent);
     const common = n < old ? n : old;
     for (let i = 0; i < common; i++) {
       const r = rows[i]!;
@@ -1180,25 +1139,14 @@ export function Index<T>(props: {
     }
     if (n > old) {
       const frag = document.createDocumentFragment();
-      for (let i = old; i < n; i++) {
-        const row: Row = {
-          owner, owned: null, cleanups: null, disposed: false,
-          item: list[i], key: undefined, value: signal(list[i]),
-          first: end, last: end, index: undefined, oldIndex: i, next: undefined, used: false,
-        };
-        runWithOwnerArgs(row, fill, row, frag);
-        trimRow(row);
-        rows.push(row);
-      }
+      for (let i = old; i < n; i++) rows.push(newRow(owner, list[i], undefined, signal(list[i]), undefined, i, fill, frag));
       parent.insertBefore(frag, end);
     } else if (n < old) {
-      clearRange(parent, rows[n]!.first, end);
-      for (let i = n; i < old; i++) disposeOwner(rows[i]!);
+      dropRows(parent, rows, n, old - 1, end);
       rows.length = n;
     }
-  }
-
-  return root;
+    return rows;
+  });
 }
 
 function moveRow(parent: Node, r: Row, before: Node) {
