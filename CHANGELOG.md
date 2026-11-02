@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An expression that renders a template right away (`resolve(…)` inside
+  `{…}`) no longer stops the expression around it from tracking what it
+  reads after it, or from keeping a selector it read before it.
+
 - `effect()` runs after the DOM is updated: an effect that reads the DOM
   (measures an element, scrolls to it) sees the new content. Before, an
   effect queued before the bindings saw the previous one.

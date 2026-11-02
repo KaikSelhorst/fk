@@ -815,6 +815,20 @@ problems were in the compiler and in correctness corners.
   comparison: most likely the noise of sub-1.5 ms operations (the A/A of
   § 14.8 moved select by 64%). To be checked in the next full run.
 
+#### 18.4 A probe inside a probe · ✅ v0.15.0 (correctness)
+- **Problem:** every probe read as one shared node. An expression that wires
+  a template right away (`{(resolve(<b>{c.value}</b>), a.value + c.value)}`)
+  probes inside a probe: the inner one renewed the shared run id, so a
+  source the outer one read afterwards looked already seen and was not
+  tracked, and it dropped the selector subscriptions the outer one had made.
+- **Solution:** one probe node per nesting level (almost always only the
+  first exists), and `probeLive`/`promote`/`probeDrop` look at the node of
+  the last finished probe.
+- **Measured** (`ab.ts`, table, 4x, 6 rounds): creation +1.8% (1 of 6
+  rounds), every operation "same". Update every 10th row came out +14% by
+  the median ratio (one 4.6 ms round), on a path with no probe: the noise of
+  short operations again.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
