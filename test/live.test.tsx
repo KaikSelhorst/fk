@@ -2,7 +2,7 @@
 // plain JavaScript and `{x.value}` is read once).
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { For, memo, onCleanup, render, resource, selector, Show, signal, Suspense } from "fk";
+import { For, memo, onCleanup, render, resolve, resource, selector, Show, signal, Suspense } from "fk";
 
 const compiled = process.env.FK_COMPILE !== "0";
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
@@ -134,6 +134,26 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(html(root)).toBe("<p>loaded 1</p>");
     n.value = 2;
     expect(html(root)).toBe("<p>loaded 2</p>");
+  });
+
+  test("an expression that wires a template right away (a probe inside a probe) stays live", () => {
+    const root = container();
+    const a = signal(1);
+    const c = signal(10);
+    const n = signal(1);
+    const sel = selector(n);
+    render(
+      <p>
+        <i>{(resolve(<b>{c.value}</b>), a.value + c.value)}</i>
+        <u>{(sel(1) ? "one" : "other") + (resolve(<b>{c.value}</b>), "")}</u>
+      </p>,
+      root,
+    );
+    expect(html(root)).toBe("<p><i>11</i><u>one</u></p>");
+    c.value = 11; // read by the outer expressions after the inner probe
+    expect(html(root)).toBe("<p><i>12</i><u>one</u></p>");
+    n.value = 2; // the selector read before the inner probe
+    expect(html(root)).toBe("<p><i>12</i><u>other</u></p>");
   });
 
   test("an expression that starts empty shows its value later", () => {

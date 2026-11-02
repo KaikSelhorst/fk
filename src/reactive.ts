@@ -611,17 +611,27 @@ export function untrack<T>(fn: () => T): T {
  * The listener a probe runs under: never scheduled (nothing subscribes it to a
  * source), it only collects what the probed expression reads.
  */
-const probeNode = new Computation<unknown>(undefined, () => undefined, MEMO, false);
+/**
+ * The node each probe reads as (the listener), one per nesting level: an
+ * expression that wires a template right away (`resolve()`, a Provider)
+ * probes inside a probe, and each must keep its own run id and selector
+ * subscriptions. Almost always only the first one exists.
+ */
+const probeNodes: Computation<unknown>[] = [];
+let probeDepth = 0;
+/** the node of the last finished probe: what probeLive, promote and probeDrop look at */
+let probeNode: Computation<unknown> | null = null;
 /** what the last probe read, interleaved as [source, 0, …] like a run's new sources */
 let probed: (Source | number)[] | null = null;
 
 /** Forgets the last probe (its value is bound some other way): selector reads subscribed the probe node itself. */
 export function probeDrop(): void {
   probed = null;
-  const c = probeNode.cleanups;
-  if (c === null) return;
-  probeNode.cleanups = null;
-  for (let i = 0; i < c.length; i += 2) (c[i] as Selector<unknown>).unsubscribe(c[i + 1], probeNode);
+  const n = probeNode;
+  if (n === null || n.cleanups === null) return;
+  const c = n.cleanups;
+  n.cleanups = null;
+  for (let i = 0; i < c.length; i += 2) (c[i] as Selector<unknown>).unsubscribe(c[i + 1], n);
 }
 
 /**
@@ -630,17 +640,23 @@ export function probeDrop(): void {
  * as the plain value it is. Read the outcome with probeLive().
  */
 export function probe<A, B>(fn: (a: A, b: B) => unknown, a: A, b: B): unknown {
-  if (probed !== null || probeNode.cleanups !== null) probeDrop();
+  if (probeLive()) probeDrop();
+  // (no last probe while this one runs: a probe inside it must not drop
+  // what this one has read so far)
+  probeNode = null;
+  const node = (probeNodes[probeDepth++] ??= new Computation<unknown>(undefined, () => undefined, MEMO, false));
   const prevListener = listener;
   const prevCursor = cursor;
   const prevNew = newSources;
-  listener = probeNode;
+  listener = node;
   cursor = 0;
   newSources = null;
-  probeNode.runId = ++runCounter;
+  node.runId = ++runCounter;
   try {
     return fn(a, b);
   } finally {
+    probeDepth--;
+    probeNode = node;
     probed = newSources;
     listener = prevListener;
     cursor = prevCursor;
@@ -650,7 +666,7 @@ export function probe<A, B>(fn: (a: A, b: B) => unknown, a: A, b: B): unknown {
 
 /** Whether the last probe read anything: a signal, a memo or a selector. */
 export function probeLive(): boolean {
-  return probed !== null || probeNode.cleanups !== null;
+  return probed !== null || (probeNode !== null && probeNode.cleanups !== null);
 }
 
 /**
@@ -671,10 +687,11 @@ export function promote<E, S extends BindingSource>(
     adoptSources(node, probed);
     probed = null;
   }
-  const c = probeNode.cleanups;
+  const p = probeNode;
+  const c = p !== null ? p.cleanups : null;
   if (c !== null) {
-    probeNode.cleanups = null;
-    for (let i = 0; i < c.length; i += 2) (c[i] as Selector<unknown>).move(c[i + 1], probeNode, node);
+    p!.cleanups = null;
+    for (let i = 0; i < c.length; i += 2) (c[i] as Selector<unknown>).move(c[i + 1], p!, node);
     node.cleanups = c;
   }
   node.state = CLEAN;
