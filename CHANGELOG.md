@@ -11,6 +11,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Smaller: the library is 8,588 → 8,252 B gzip and the benchmark app 7.2 →
   7.0 kB (OPTIMIZATIONS 19.1). Creating elements and rows is 3–7% faster
   (classes no longer define their fields before the constructor sets them).
+- A signal shown as text writes its text node itself, with no binding or
+  flush (OPTIMIZATIONS 20.4): half the memory per cell in the dashboard
+  benchmark, updates up to 21% faster, +239 B gzip.
 
 ## [0.15.0] - 2026-12-29
 

@@ -974,6 +974,22 @@ Five theories, each measured at its ceiling before any implementation.
   and the common case (`{count}`, `{cell}`) already has it. Expressions with
   conditions or calls have dynamic dependencies the compiler cannot fix.
 
+#### 20.4 Signals write their text nodes · ✅ kept
+- **Theory:** a signal shown as text (`<td>{cell}</td>`, `{count}`) needs no
+  binding: the text node can be an observer of the signal itself, and
+  `write()` sets `text.data` directly, with no binding, queue or flush.
+- **Solution:** a signal (not a memo) holding text keeps `sinks`, an array of
+  `[text, owner, …]`; the owner's cleanups drop its entries (the same pair
+  Selector uses). When the value stops being text (an element, a list) each
+  node hands over to a region, created in its owner. Not in SVG.
+- **Measured** (A/B against v0.15 + 19.1, CPU 4x): dashboard memory per cell
+  225 → 117 B (−48%), create −7.7%, tick median −3.7% and p95 −2.8%, every
+  round; GC time the same, GC count 28 → 31 (smaller heap, more and smaller
+  collections). Table: update every 10th row −21% (9 of 10 rounds), memory
+  −4%; create and append 1,000 rows +3–5% script time (an array and a
+  cleanup pair per row instead of a binding), total time the same.
+- **Cost:** +239 B gzip (library 8,252 → 8,480; benchmark app 6,993 → 7,232).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
