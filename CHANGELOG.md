@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Performance
+
+- Smaller: the library is 8,588 → 8,252 B gzip and the benchmark app 7.2 →
+  7.0 kB (OPTIMIZATIONS 19.1). Creating elements and rows is 3–7% faster
+  (classes no longer define their fields before the constructor sets them).
+
 ## [0.15.0] - 2026-12-29
 
 Base release: no new features. Types that match the runtime, effects that run

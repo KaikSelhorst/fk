@@ -893,6 +893,42 @@ branches of 2 memos + an effect: 10–13% behind alien).
   select +6% (0.08 ms) as in most recent A/Bs. +91 B gzip (a compact single
   stack saved only 8 B).
 
+### Priority 19: bundle size after v0.15.0
+
+v0.15.0 grew the library 8,116 → 8,586 B gzip and the benchmark app 6.5 →
+7.0 kB, close to Solid's 7.1 kB. A pass over the minified output, measuring
+each change (library and app, gzip); two changes that grew the gzip size
+while shrinking the raw one were dropped (a shared read helper for the text
+bindings, merged guards in `direct`).
+
+#### 19.1 Size pass · ✅
+- **`For` and `Index` share their shell** (end marker, fallback, effect,
+  disposal) and row creation; the inline "the list fills its parent" clear
+  they both repeated is the one `clearRange` already has (OPTIMIZATIONS 16.4).
+  Library −150 B, app −19 B.
+- **Fields set in the constructors** (`declare` fields): the emitted classes
+  had a field definition per field (`val;equals;observers=null;…`), set again
+  in the constructor. Same fields, same order, so the same object shape.
+  Library −51 B, app −30 B; creation measured faster in the browser (below).
+- **`$class`, `$attr` and `$property` share one function** (`setOrBind`):
+  −20 B / −17 B. `stale` lost its constant `state` argument: −17 B (app).
+- **`insert` without the type switch** (a node or text at the end), a shorter
+  message for elements created without the JSX runtime: −73 B (app).
+- **One helper for inserting in an SVG context** (`insertAs`, `children`),
+  used by regions, `$child`, `$insert` and runtime elements: −31 B (app).
+- **Total:** library 8,588 → **8,252 B** (−336), benchmark app 7,180 →
+  **6,993 B** (−187; Solid 7,279 B). The whole library is half of Solid's
+  (`solid-js` + `solid-js/web` 1.9.18, everything exported: 16,020 B).
+- **Measured** (`ab.ts` against v0.15.0): table (4x, 6 rounds) create 1,000
+  rows −3.3% and create 10,000 rows −5.5% (every round), the rest the same;
+  select came out +8.9% and was run again with 10 rounds: the same (+1.7%),
+  as were swap, update and remove. Dashboard (6 rounds): creation −7.5%
+  (every round), ticks and GC the same. Core (`bench/core`, 5 rounds of 15
+  runs, both versions in worktrees): mean +1.2%, within noise, but "selection
+  in 10k rows" +15% every round; in one process (the versions alternating,
+  60 rounds, 3 processes) it was the same (median 55–60 ms both): across
+  processes this scenario is bimodal (53–97 ms for the same code).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
