@@ -216,12 +216,42 @@ function write<T>(node: Source<T>, value: T) {
   }
 }
 
+// Marking is iterative too, as alien-signals does: going down a chain (one
+// observer each) needs no stack; a level is saved only when siblings remain.
+const staleObs: (Source | number)[][] = [];
+const staleAt: number[] = [];
+let ssp = 0;
+
 function stale(node: Computation, state: number) {
   if (node.state >= state) return;
   if (node.state === CLEAN && node.effect !== MEMO) queue.push(node);
   node.state = state;
-  const obs = node.observers;
-  if (obs !== null) for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation, CHECK);
+  let obs = node.observers;
+  if (obs === null) return;
+  let i = 0;
+  const base = ssp;
+  for (;;) {
+    if (i < obs.length) {
+      const n = obs[i] as Computation;
+      i += 2;
+      if (n.state !== CLEAN) continue; // CHECK or DIRTY already
+      if (n.effect !== MEMO) queue.push(n);
+      n.state = CHECK;
+      const o = n.observers;
+      if (o !== null && o.length > 0) {
+        if (i < obs.length) {
+          staleObs[ssp] = obs;
+          staleAt[ssp++] = i;
+        }
+        obs = o;
+        i = 0;
+      }
+      continue;
+    }
+    if (ssp === base) return;
+    obs = staleObs[--ssp]!;
+    i = staleAt[ssp]!;
+  }
 }
 
 function updateIfNecessary(node: Computation) {
