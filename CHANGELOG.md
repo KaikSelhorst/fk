@@ -37,6 +37,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Performance
 
+- Marking computations stale is iterative (as alien-signals does): reactive
+  core 5–10% faster on chains and broad graphs, and no stack overflow on
+  very deep ones.
+
 - The compiler is linear in file size: it was quadratic (a 694 KB file
   compiled in 2.2 s, now 0.17 s; 43 KB 15 → 6 ms).
 

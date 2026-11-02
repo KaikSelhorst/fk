@@ -861,6 +861,30 @@ recurse; an iterative `stale` was measured slower in 5.1, but alien shows a
 faster iterative design exists) and **broad propagation** (one signal → 50
 branches of 2 memos + an effect: 10–13% behind alien).
 
+#### 18.6 Iterative marking, as alien-signals does · ✅ v0.15.0
+- **Study:** alien-signals marks (`propagate`) and checks (`checkDirty`)
+  iteratively; going down a chain where each node has one observer it keeps
+  no stack, and saves a level only when siblings remain. A CPU profile of
+  fk's deep chain put 16% in the recursive `stale` and 17% in the recursive
+  `updateIfNecessary`; splitting the phases, ~32 of ~39 ms were the pull.
+- **Kept: `stale` iterative,** with alien's trick (a level is saved, in two
+  module arrays, only when siblings remain). It no longer overflows the stack
+  past ~10k levels either. 5.1 had measured an iterative `stale` slower: it
+  pushed every node.
+- **Dropped: an iterative `updateIfNecessary`** (module-array stack, no
+  allocation). It helped only very deep chains (deep −5%) and cost 5–10% on
+  the others (chain of 10, avoidable, diamond, mux): its try/finally and
+  stack work outweigh a call per level at usual depths.
+- **Measured** (`bench/core`, 3 rounds alternating against the previous
+  commit, median): deep −10.5%, kairo deep −10%, avoidable −10%, broad −8.7%,
+  chain of 10 −7%, wide diamond −5%; unstable +7.8% with overlapping rounds,
+  the rest within ±3%. Against alien-signals: broad 1.10–1.13× → **1.01×**,
+  deep 1.23–1.26× → **1.14×**; fk's mean over the 14 scenarios 1.03 → 1.01
+  (alien 1.20, Preact 1.40, Vue 2.22, Solid 3.00). Browser (`ab.ts`, 6
+  rounds): dashboard (1x) creation, ticks, GC the same; table (4x) the same,
+  select +6% (0.08 ms) as in most recent A/Bs. +91 B gzip (a compact single
+  stack saved only 8 B).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
