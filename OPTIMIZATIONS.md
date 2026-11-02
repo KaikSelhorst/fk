@@ -990,6 +990,20 @@ Five theories, each measured at its ceiling before any implementation.
   cleanup pair per row instead of a binding), total time the same.
 - **Cost:** +239 B gzip (library 8,252 → 8,480; benchmark app 6,993 → 7,232).
 
+#### 20.5 Struct-of-arrays graph · ❌ dropped
+- **Theory:** nodes and links as typed arrays indexed by id (no objects, no
+  GC, cache-friendly) instead of objects with pointers.
+- **Ceiling** (bench/core/soa.ts: the same minimal push-pull algorithm over
+  objects and over typed arrays, only the representation differs; two runs):
+  propagation is slower with arrays: deep chain +9–12%, fan-out +35–40%,
+  wide diamond +6–48% (bounds checks, values and functions in side arrays,
+  an index read per hop where objects follow a pointer). Creating is 23–36%
+  faster, but only because the arrays are allocated up front; a real core
+  must grow them and still needs an object per signal for its API
+  (`count.value`), and values are any, not numbers.
+- fk already leads the core benchmark (geometric mean 1.04, alien-signals
+  1.16), with objects.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
