@@ -206,6 +206,61 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(html(root)).toBe("<p>a y b</p>");
   });
 
+  test("a signal as an element's only child: its text node, written by the signal", () => {
+    const root = container();
+    const s = signal<any>(1);
+    render(<p>{s}</p>, root);
+    const t = root.firstChild!.firstChild;
+    s.value = 2;
+    expect(html(root)).toBe("<p>2</p>");
+    expect(root.firstChild!.firstChild).toBe(t); // the same node
+    s.value = null;
+    expect(html(root)).toBe("<p></p>");
+    s.value = <i>el</i>; // not text anymore: a region takes over
+    expect(html(root)).toBe("<p><i>el</i></p>");
+    s.value = "back";
+    expect(html(root)).toBe("<p>back</p>");
+  });
+
+  test("signals shown by rows: removed rows stop being written", () => {
+    const root = container();
+    const shared = signal("s");
+    const cells = [signal(1), signal(2), signal(3)];
+    const rows = signal(cells);
+    render(
+      <ul>
+        <For each={rows}>{(c) => <li>{c} {shared.value}</li>}</For>
+      </ul>,
+      root,
+    );
+    expect(html(root)).toBe("<ul><li>1 s</li><li>2 s</li><li>3 s</li></ul>");
+    const sinks = (x: unknown) => (x as { sinks: unknown[] | null }).sinks?.length ?? 0;
+    expect(sinks(shared)).toBe(6); // [text, owner] per row
+    const removed = root.firstChild!.firstChild!;
+    rows.value = cells.slice(1);
+    expect(sinks(cells[0])).toBe(0);
+    expect(sinks(shared)).toBe(4);
+    cells[0]!.value = 10;
+    shared.value = "t";
+    expect(removed.textContent).toBe("1 s");
+    expect(html(root)).toBe("<ul><li>2 t</li><li>3 t</li></ul>");
+    rows.value = [];
+    expect(sinks(shared)).toBe(0);
+  });
+
+  test("a sink inside a branch that is replaced is dropped with it", () => {
+    const root = container();
+    const on = signal(true);
+    const s = signal("a");
+    render(<div><Show when={on}><b>{s}</b></Show></div>, root);
+    expect(html(root)).toBe("<div><b>a</b></div>");
+    on.value = false;
+    expect((s as unknown as { sinks: unknown[] }).sinks.length).toBe(0);
+    s.value = "b";
+    on.value = true;
+    expect(html(root)).toBe("<div><b>b</b></div>");
+  });
+
   test("resources: `.value` reads inside Suspense suspend it", async () => {
     const root = container();
     let done!: (v: { name: string }) => void;

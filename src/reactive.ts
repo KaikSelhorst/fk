@@ -35,6 +35,12 @@ export class Source<T = any> {
   declare state: number;
   /** id of the last run that read this node (cheap read deduplication) */
   declare seenBy: number;
+  /**
+   * Text nodes that show this signal, interleaved with their owners:
+   * [text, owner, …]. write() sets their text itself: no binding, no flush
+   * (see sink). Only signals have them; null for most.
+   */
+  declare sinks: (Text | Owner | null)[] | null;
 
   constructor(val: T, equals: Equals<T>) {
     this.val = val;
@@ -42,6 +48,7 @@ export class Source<T = any> {
     this.observers = null;
     this.state = CLEAN;
     this.seenBy = 0;
+    this.sinks = null;
   }
 
   /** Reads the value and, inside a computation, subscribes to it. */
@@ -54,6 +61,13 @@ export class Source<T = any> {
   /** Reads the value without subscribing. */
   peek(): T {
     return this.val;
+  }
+  /** Called from its sink's owner's cleanups (as a Selector's): stops writing text node `t`. */
+  unsubscribe(t: Text): void {
+    const k = this.sinks;
+    if (k === null) return;
+    const i = k.indexOf(t);
+    if (i >= 0) k.splice(i, 2);
   }
 }
 
@@ -224,11 +238,54 @@ function read<T>(node: Source<T>): T {
 function write<T>(node: Source<T>, value: T) {
   if (node.equals !== false && node.equals(node.val, value)) return;
   node.val = value;
+  if (node.sinks !== null) writeSinks(node, value);
   const obs = node.observers;
   if (obs !== null && obs.length > 0) {
     for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation);
     if (batchDepth === 0) flush();
   }
+}
+
+/** The text a text node shows for `v` ("" for nothing: null, undefined, a boolean), or null if it is not text. */
+export function textOf(v: unknown): string | null {
+  return v == null || typeof v === "boolean" ? "" : isText(v) ? String(v) : null;
+}
+
+export function isText(v: unknown): v is string | number | bigint {
+  const t = typeof v;
+  return t === "string" || t === "number" || t === "bigint";
+}
+
+/** What takes a text sink's place when its signal stops holding text (a region, set by sink()). */
+let sinkLost: (t: Text, src: Source) => void;
+
+function writeSinks(node: Source, value: unknown) {
+  const k = node.sinks!;
+  const s = textOf(value);
+  if (s !== null) {
+    for (let i = 0; i < k.length; i += 2) (k[i] as Text).data = s;
+    return;
+  }
+  // not text anymore (an element, a list): each node hands over to a region,
+  // created in the node's owner
+  node.sinks = null;
+  for (let i = 0; i < k.length; i += 2) runWithOwnerArgs(k[i + 1] as Owner | null, sinkLost, k[i] as Text, node);
+}
+
+/**
+ * Text node `t` shows signal `src` (which holds text): write() sets its text
+ * directly, with no binding, queue or flush; the current owner's disposal
+ * stops it. `lost` puts something else in its place if the signal stops
+ * holding text.
+ */
+export function sink(src: Source, t: Text, lost: (t: Text, src: Source) => void): void {
+  sinkLost = lost;
+  const owner = currentOwner;
+  if (src.sinks === null) src.sinks = [t, owner];
+  else src.sinks.push(t, owner);
+  if (owner === null) return;
+  if (owner.cleanups === null) owner.cleanups = [src, t];
+  else owner.cleanups.push(src, t);
 }
 
 // Marking is iterative too, as alien-signals does: going down a chain (one

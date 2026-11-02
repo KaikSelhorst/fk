@@ -10,6 +10,11 @@ import {
   probeDrop,
   probeLive,
   promote,
+  sink,
+  textOf,
+  isText,
+  Computation,
+  Source,
   type Binding,
   type BindingSource,
   createRoot,
@@ -126,15 +131,6 @@ export function insert(parent: Node, value: any, before: Node | null = null): vo
   else parent.insertBefore(value.nodeType !== undefined ? value : text(String(value)), before);
 }
 
-/** The text a text node shows for `v` ("" for nothing: null, undefined, a boolean), or null if it is not text. */
-function textOf(v: unknown): string | null {
-  return v == null || typeof v === "boolean" ? "" : isText(v) ? String(v) : null;
-}
-
-function isText(v: unknown): v is string | number | bigint {
-  const t = typeof v;
-  return t === "string" || t === "number" || t === "bigint";
-}
 
 function unwrap(v: unknown): unknown {
   for (;;) {
@@ -275,6 +271,26 @@ function toRegion(b: Binding<Text | null>, t: Text) {
   const src = b.src;
   const k = b.key;
   region(p, typeof k === "number" ? () => (src as unknown as Values)(k) : src, null, end, b.svg);
+}
+
+/**
+ * Shows a signal (not a memo) holding text as a text node it writes itself
+ * (see sink); false if `v` is not one. Not in SVG: if the signal later holds an
+ * element, the region that takes over creates it as HTML.
+ */
+function trySink(parent: Node, v: unknown, svg: boolean, before: Node | null): boolean {
+  const s = !svg && v instanceof Source && !(v instanceof Computation) ? textOf(v.val) : null;
+  if (s === null) return false;
+  sink(v as Source, parent.insertBefore(text(s), before), sinkToRegion);
+  return true;
+}
+
+/** A text sink whose signal no longer holds text: a region takes the node's place. */
+function sinkToRegion(t: Text, src: Source) {
+  const p = t.parentNode!;
+  const next = t.nextSibling;
+  p.removeChild(t);
+  region(p, src, next, undefined, false);
 }
 
 function replaceChildren(b: Binding<Element>) {
@@ -587,7 +603,8 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
     el.textContent = String(c);
     return;
   }
-  children(el, c, svg);
+  // a signal holding text (`<td>{cell}</td>`): a text node it writes itself
+  if (!trySink(el, c, svg, null)) children(el, c, svg);
 }
 
 /** A child among static siblings, inserted at a `<!>` marker. */
@@ -604,8 +621,9 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean, de
     }
     value = plainValue(v, value, deref, index);
   }
-  // a signal holding text (`{count.value}` compiles to the signal): the same,
-  // bound to the signal; its first run gets the text as `prev`
+  // a signal holding text (`{count.value}` compiles to the signal): a text
+  // node it writes itself; a memo, the same binding as above, bound to it
+  if (trySink(parent, value, svg, marker)) return;
   const s = isSignal(value) ? textOf(value.peek()) : null;
   if (s !== null) {
     bind(updateInsert, parent.insertBefore(text(s), marker), value, undefined, svg, s);
