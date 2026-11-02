@@ -2,9 +2,13 @@
   "name": "fk-bench-core",
   "private": true,
   "type": "module",
-  "scripts": { "bench": "bun run.ts" },
+  "scripts": {
+    "bench": "bun run.ts"
+  },
   "dependencies": {
     "@preact/signals-core": "1.14.5",
+    "@vue/reactivity": "3.5.44",
+    "alien-signals": "3.2.1",
     "solid-js": "1.9.18"
   }
 }
