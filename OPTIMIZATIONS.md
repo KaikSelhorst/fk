@@ -929,6 +929,51 @@ bindings, merged guards in `direct`).
   60 rounds, 3 processes) it was the same (median 55–60 ms both): across
   processes this scenario is bimodal (53–97 ms for the same code).
 
+### Priority 20: ideas the frameworks do not use (after v0.15.0)
+
+Five theories, each measured at its ceiling before any implementation.
+
+#### 20.1 Create many rows from one HTML string · ❌ dropped
+- **Theory:** one `innerHTML` parse for all the new rows instead of cloning a
+  template per row.
+- **Measured** (`experiments/create-html.ts`, vanilla page, 1,000 benchmark
+  rows with the references a framework keeps): cloning 19.2 ms at 4x; one
+  string with the texts in it +77%, moved with a range +86%, parsed into the
+  live `tbody` +59%, empty rows from one string then texts set +48%. At 1x
+  +59–97%, with 10,000 rows +46–86%. The parser is slower than `cloneNode`
+  however the string is built.
+
+#### 20.2 Coalesce writes (per microtask or frame) · ℹ️ kept synchronous
+- **Theory:** defer updates to a microtask or a frame, as Vue and Svelte do
+  (microtask), so writes that are not batched update the DOM once.
+- **Measured** (core, 1,000 signals each shown by a binding, 100 writes):
+  independent bindings, the same (0.004 vs 0.003 ms); 100 writes feeding one
+  shown aggregate (a total memo), 0.56 ms unbatched vs 0.01 ms batched (~55×).
+  Every benchmark already batches: delegated event handlers and `resource`
+  run inside `batch`, the dashboard calls it.
+- **Kept synchronous:** after a write, the DOM and effects are up to date (no
+  `flushSync`, no stale DOM when measuring or focusing right after a write);
+  values and memos are current either way. A microtask would only help code
+  that forgets `batch` in its own async callbacks (a manual `fetch`, timers,
+  WebSocket), where fk also shows intermediate states (a total over half new
+  and half old values). Writes from several tasks in one frame are not
+  coalesced by a microtask either (Vue and Svelte update once per task); only
+  a per-frame scheduler would, at up to a frame of latency.
+- **To do: a dev-mode warning** when many writes outside `batch` flush one
+  after another in the same task ("N writes outside batch() in one task,
+  each one updated the DOM; wrap them in batch()"), stripped from production
+  builds: the one weak spot of the synchronous model, covered at no cost.
+
+#### 20.3 Static dependencies known at compile time · ❌ dropped
+- **Theory:** the compiler knows what an expression reads, so its binding
+  could subscribe once and skip dependency tracking on each run.
+- **Measured** (core, 1,000 bindings updated 200 times): a binding on a
+  signal, which already skips tracking (the `direct` path, 12.2), 17 ns per
+  update; the same through a tracked getter, one or two signals, 37–40 ns.
+  The ceiling, ~20 ns, is 2–3% of an update that writes the DOM (~0.5–1 µs),
+  and the common case (`{count}`, `{cell}`) already has it. Expressions with
+  conditions or calls have dynamic dependencies the compiler cannot fix.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
