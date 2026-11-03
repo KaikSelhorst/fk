@@ -72,9 +72,7 @@ await cdp.send("Profiler.enable");
 await cdp.send("Profiler.setSamplingInterval", { interval: 25 });
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 
-const loaded = cdp.once("Page.loadEventFired");
-await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/${FW}/` });
-await loaded;
+await cdp.navigate(`http://127.0.0.1:${server.port}/${FW}/`);
 await cdp.eval(`
   window.click = (s) => document.querySelector(s).click();
   window.frame = () => new Promise((r) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }));

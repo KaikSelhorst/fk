@@ -132,12 +132,8 @@ const results: Record<string, Result> = {};
 for (const fw of ONLY) {
   const runs: Result[] = [];
   const once = async (i: number): Promise<Result> => {
-    const blank = cdp.once("Page.loadEventFired");
-    await cdp.send("Page.navigate", { url: "about:blank" });
-    await blank;
-    const loaded = cdp.once("Page.loadEventFired");
-    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/${fw}/?run=${i}` });
-    await loaded;
+    await cdp.navigate("about:blank");
+    await cdp.navigate(`http://127.0.0.1:${server.port}/${fw}/?run=${i}`);
     await cdp.eval(`new Promise((r) => { const wait = () => (window.app ? r() : setTimeout(wait, 5)); wait(); })`);
     await cdp.eval(HARNESS);
     await cdp.eval(`frameStart()`);

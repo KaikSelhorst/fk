@@ -128,6 +128,22 @@ export class CDP {
   once(event: string) {
     return new Promise<void>((r) => this.waiters.set(event, [...(this.waiters.get(event) ?? []), r]));
   }
+  /**
+   * Loads `url` and waits until it has loaded. The load event alone is not
+   * enough: one left over from an earlier page (the tab's first about:blank)
+   * can arrive after the navigation starts, and the app is not there yet.
+   */
+  async navigate(url: string): Promise<void> {
+    const loaded = this.once("Page.loadEventFired");
+    await this.send("Page.navigate", { url });
+    await loaded;
+    const ready = `location.href === ${JSON.stringify(url)} && document.readyState === "complete"`;
+    for (;;) {
+      // an evaluation can land in the old document while it is torn down
+      if (await this.eval<boolean>(ready).catch(() => false)) return;
+      await Bun.sleep(5);
+    }
+  }
   async eval<T = any>(expression: string): Promise<T> {
     const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);

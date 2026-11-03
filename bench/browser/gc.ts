@@ -94,9 +94,7 @@ for (const fw of frameworks) {
     const total: number[] = [];
     const allocated: number[] = [];
     const fresh = async () => {
-      const loaded = cdp.once("Page.loadEventFired");
-      await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/${fw}/` });
-      await loaded;
+      await cdp.navigate(`http://127.0.0.1:${server.port}/${fw}/`);
       await cdp.eval(HARNESS);
       await cdp.eval("warmup()");
       await cdp.eval(`(async () => { ${op.setup} })()`);

@@ -16,9 +16,7 @@ const server = serveDir(join(import.meta.dir, "..", "dist"));
 const browser = await openBrowser(await defaultBrowser());
 const { cdp } = browser;
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
-const loaded = cdp.once("Page.loadEventFired");
-await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/vanilla/` });
-await loaded;
+await cdp.navigate(`http://127.0.0.1:${server.port}/vanilla/`);
 
 const page = `(() => {
 const ROW = '<td class="col-md-1"></td><td class="col-md-4"><a></a></td><td class="col-md-1"><a><span class="glyphicon glyphicon-remove" aria-hidden="true"></span></a></td><td class="col-md-6"></td>';

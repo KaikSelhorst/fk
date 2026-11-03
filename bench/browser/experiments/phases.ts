@@ -89,12 +89,8 @@ for (const op of OPS) {
   for (const fw of frameworks) {
     const runs: Record<string, number>[] = [];
     for (let i = 0; i < RUNS; i++) {
-      const loaded = cdp.once("Page.loadEventFired");
-      await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/${fw}/` });
-      await loaded;
+      await cdp.navigate(`http://127.0.0.1:${server.port}/${fw}/`);
       await cdp.eval(HARNESS);
-      // the app may mount after the load event
-      await cdp.eval("(async () => { while (!document.querySelector('#run')) await new Promise((r) => setTimeout(r, 10)); })()");
       await cdp.eval("warmup()");
       await cdp.eval(`(async () => { ${op.setup} })()`);
       runs.push(await traced(op.run));

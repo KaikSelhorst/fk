@@ -36,10 +36,8 @@ for (const mode of MODES) {
   for (const op of OPS) {
     const times: number[] = [];
     for (let i = 0; i < RUNS; i++) {
-      const loaded = cdp.once("Page.loadEventFired");
       // a query string (not a #hash) so every run is a real page load
-      await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/index.html?mode=${mode}&run=${i}` });
-      await loaded;
+      await cdp.navigate(`http://127.0.0.1:${server.port}/index.html?mode=${mode}&run=${i}`);
       await cdp.eval(`window.frame = () => new Promise((r) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }))`);
       // warm up, then put 1,000 rows on screen unless measuring the load itself
       await cdp.eval(`(async () => { for (let i = 0; i < 3; i++) { ops.load(); await frame(); ops.clear(); await frame(); } ${op === "load" ? "" : "ops.load(); await frame();"} })()`);

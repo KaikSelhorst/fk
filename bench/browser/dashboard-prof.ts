@@ -67,12 +67,8 @@ await cdp.send("Profiler.enable");
 await cdp.send("Profiler.setSamplingInterval", { interval: 25 });
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 
-const blank = cdp.once("Page.loadEventFired");
-await cdp.send("Page.navigate", { url: "about:blank" });
-await blank;
-const loaded = cdp.once("Page.loadEventFired");
-await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/${FW}/` });
-await loaded;
+await cdp.navigate("about:blank");
+await cdp.navigate(`http://127.0.0.1:${server.port}/${FW}/`);
 await cdp.eval(`new Promise((r) => { const wait = () => (window.app ? r() : setTimeout(wait, 5)); wait(); })`);
 await cdp.eval(`window.frame = () => new Promise((r) => requestAnimationFrame(() => r()))`);
 interface PNode { id: number; callFrame: { functionName: string; url: string; lineNumber: number } }

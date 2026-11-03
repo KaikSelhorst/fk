@@ -37,13 +37,9 @@ for (const fw of frameworks) {
   const script: number[] = [];
   for (let i = 0; i < RUNS; i++) {
     // settle on a blank page first, so its load event cannot be mistaken for the app's
-    const blank = cdp.once("Page.loadEventFired");
-    await cdp.send("Page.navigate", { url: "about:blank" });
-    await blank;
+    await cdp.navigate("about:blank");
     const before = await metric("ScriptDuration");
-    const loaded = cdp.once("Page.loadEventFired");
-    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/${fw}/` });
-    await loaded;
+    await cdp.navigate(`http://127.0.0.1:${server.port}/${fw}/`);
     // wait until the app has rendered and painted
     const paint = await cdp.eval<number>(`new Promise((resolve) => {
       const done = () => {

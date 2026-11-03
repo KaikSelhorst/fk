@@ -88,9 +88,7 @@ const { cdp } = browser;
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 
 async function open(fw: string) {
-  const loaded = cdp.once("Page.loadEventFired");
-  await cdp.send("Page.navigate", { url: `http://127.0.0.1:${server.port}/${fw}/` });
-  await loaded;
+  await cdp.navigate(`http://127.0.0.1:${server.port}/${fw}/`);
   await cdp.eval(HARNESS);
   await cdp.eval("frame()");
 }
