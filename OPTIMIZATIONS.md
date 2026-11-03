@@ -29,6 +29,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.14.0 | 16.1–16.4 `resource`, `Suspense` | **1.19** / 1.46‡ (Solid: 1.57 / 1.87) | 598 B (Solid: 866 B) |
 | v0.15.0 | 17.1, 17.2, 18.1–18.6 (base: types, effect order, compiler, core) | 1.34 / **1.27**§ (Solid: 3.54* / 1.34) | 598 B (Solid: 866 B) |
 | v0.16.0 | 19.1, 20.4, 21.2 (size, text sinks) | 1.42 / **1.11**¶ (Solid: 1.45 / 1.67) | 518 B (Solid: 866 B) |
+| v0.17.0 | features: `ErrorBoundary`, spread/rest props compiled, batch warning | **1.32** / **1.11** (Solid: 2.78 / 1.88) | 518 B (Solid: 866 B) |
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this

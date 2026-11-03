@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-01
+
+One rule for all JSX and a way to catch errors: the compiler now covers what
+it used to leave to the runtime (spread props, `...rest`, text-only tags),
+and `<ErrorBoundary>` shows a fallback when its children throw. Apps that use
+none of it are unchanged (the benchmark app's code is the same).
+
 ### Added
 
 - The compiler covers what it used to leave to the runtime, so every JSX
@@ -570,7 +577,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/KaikSelhorst/fk/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/KaikSelhorst/fk/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/KaikSelhorst/fk/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/KaikSelhorst/fk/compare/v0.13.0...v0.14.0
