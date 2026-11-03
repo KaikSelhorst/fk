@@ -311,7 +311,8 @@ export class Scanner {
         this.expect("}");
         const bare = code.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").trim();
         if (bare === "") children.push({ kind: "empty", raw: s.slice(start, this.i) });
-        else if (bare.startsWith("...")) throw new ParseError("spread children");
+        // `{...items}`: an array shows its items, so it is the same as `{items}`
+        else if (bare.startsWith("...")) children.push({ kind: "expr", code: bare.slice(3) });
         else children.push({ kind: "expr", code });
       } else {
         const start = this.i;

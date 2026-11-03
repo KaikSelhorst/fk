@@ -217,16 +217,20 @@ export class PropsRewriter {
     }
     if (s[j] !== ")") return null; // more than one parameter
     const component = m[1] ?? m[2]!;
-    const names = parsePattern(s.slice(open + 1, close - 1));
-    if (names === null) {
+    const pattern = parsePattern(s.slice(open + 1, close - 1));
+    if (pattern === null) {
       this.warnings.push(
-        `fk: ${component} destructures props with a pattern fk cannot rewrite (rest, nested or computed); they are read once, not kept live (line ${lineOf(s, start)})`,
+        `fk: ${component} destructures props with a pattern fk cannot rewrite (nested or computed); they are read once, not kept live (line ${lineOf(s, start)})`,
       );
       return null;
     }
+    const { names, rest, keys } = pattern;
     this.scopes.push({ names, level: this.brackets.length, block: false, arrow: m[1] === undefined, at: start, component });
     this.prev = ")";
-    return { code: `${s.slice(start, open)}_$p${type})`, end: j + 1 };
+    // `...rest` becomes a second parameter with a default: computed once, when
+    // the component is called (with one argument, the props)
+    const restParam = rest === null ? "" : `, ${rest} = _$rest(_$p, ${JSON.stringify(keys)})`;
+    return { code: `${s.slice(start, open)}_$p${type}${restParam})`, end: j + 1 };
   }
 
   // ---------------------------------------------------------------- reads
@@ -340,7 +344,11 @@ function typeEnd(s: string, at: number): number | null {
  * reads it from `_$p`: `a`, `a = 1`, `key: a`, `key: a = 1`. Null for anything
  * else (rest, nested patterns, computed keys, a default that reads a prop).
  */
-function parsePattern(body: string): Map<string, string> | null {
+/**
+ * The names a destructuring pattern declares, each with the read of `_$p` that
+ * replaces it, and its `...rest` name if any (with the keys it leaves out).
+ */
+function parsePattern(body: string): { names: Map<string, string>; rest: string | null; keys: string[] } | null {
   const parts: string[] = [];
   let depth = 0;
   let from = 0;
@@ -358,17 +366,29 @@ function parsePattern(body: string): Map<string, string> | null {
   }
   parts.push(body.slice(from));
   const names = new Map<string, string>();
+  const keys: string[] = [];
+  let rest: string | null = null;
   for (const raw of parts) {
     const part = raw.trim();
     if (part === "") continue;
+    // `...rest`, last: the other props, as an object that keeps their getters
+    const r = /^\.\.\.\s*([A-Za-z_$][\w$]*)$/.exec(part);
+    if (r !== null) {
+      if (rest !== null) return null;
+      rest = r[1]!;
+      continue;
+    }
+    if (rest !== null) return null;
     const m = /^([A-Za-z_$][\w$]*)\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?(?:=([\s\S]+))?$/.exec(part);
     if (m === null) return null;
     const key = m[1]!;
+    keys.push(key);
     const local = m[2] ?? key;
     const read = `_$p.${key}`;
     const fallback = m[3]?.trim();
     if (fallback !== undefined && [...names.keys(), local].some((n) => new RegExp(`\\b${n}\\b`).test(fallback))) return null;
     names.set(local, fallback === undefined ? read : `(${read} === undefined ? (${fallback}) : ${read})`);
   }
-  return names;
+  if (rest !== null && names.has(rest)) return null;
+  return { names, rest, keys };
 }

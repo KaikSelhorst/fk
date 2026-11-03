@@ -11,6 +11,13 @@ export const UNSAFE_TAGS = new Set([
   "noframes", "plaintext", "html", "head", "body", "frameset", "frame",
 ]);
 
+/**
+ * Unsafe tags a template can still hold: text-only ones (their content is
+ * one text node, built from the JSX children) and an iframe with no children.
+ * Not script: a cloned script would not run.
+ */
+export const TEXT_TAGS = new Set(["textarea", "title", "style"]);
+
 export const SVG_TAGS = new Set([
   "svg", "g", "defs", "symbol", "use", "image", "switch", "foreignObject", "circle", "ellipse", "line",
   "path", "polygon", "polyline", "rect", "text", "tspan", "textPath", "marker", "mask", "pattern",

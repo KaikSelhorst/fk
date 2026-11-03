@@ -738,6 +738,59 @@ export function $ref(el: Element, fn: unknown) {
 }
 
 // ---------------------------------------------------------------------------
+// Spread props (compiled): `<a {...props}>`, `<C {...a} b={1}>`, `({ x, ...rest })`
+// ---------------------------------------------------------------------------
+
+/**
+ * One props object from several, in order (a later one wins a key). A key
+ * that is a getter in its source stays a getter: spreading never reads a live
+ * prop early. The keys are those the sources have when merged.
+ */
+export function $merge(...sources: any[]): Record<string, any> {
+  const out: Record<string, any> = {};
+  for (const s of sources) if (s != null) copyProps(out, s, null);
+  return out;
+}
+
+/** The props not destructured by name (`...rest`), getters kept. */
+export function $rest(props: Record<string, any>, used: string[]): Record<string, any> {
+  return copyProps({}, props, used);
+}
+
+function copyProps(out: Record<string, any>, s: any, skip: string[] | null) {
+  for (const k of Object.keys(s)) {
+    if (skip !== null && skip.includes(k)) continue;
+    const d = Object.getOwnPropertyDescriptor(s, k)!;
+    Object.defineProperty(
+      out,
+      k,
+      d.get !== undefined
+        ? { get: () => s[k], enumerable: true, configurable: true }
+        : { value: d.value, writable: true, enumerable: true, configurable: true },
+    );
+  }
+  return out;
+}
+
+/**
+ * Spread props on a compiled element. A getter prop is live (bound like
+ * `title={x.value}`); an event handler or a `ref` is read once, as when
+ * written out. `children` fill the element only if the JSX gives it none.
+ */
+export function $spread(el: Element, props: Record<string, any> | null | undefined, svg: boolean, hasChildren: boolean) {
+  if (props == null) return;
+  for (const k of Object.keys(props)) {
+    if (k === "key") continue;
+    const getter = Object.getOwnPropertyDescriptor(props, k)!.get !== undefined;
+    if (k === "ref") $ref(el, props.ref);
+    else if (k === "children") {
+      if (!hasChildren) insert(el, getter ? () => props.children : props.children);
+    } else if (k.charCodeAt(0) === 111 && k.charCodeAt(1) === 110 /* on */) setProp(el, k, props[k], svg);
+    else setProp(el, k, getter ? () => props[k] : props[k], svg);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // High-level API
 // ---------------------------------------------------------------------------
 

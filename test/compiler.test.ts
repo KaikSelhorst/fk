@@ -79,9 +79,31 @@ describe("compiler", () => {
     expect(body(compile(`const el = <>{n.value}</>;`))).toBe("const el = (() => (n.value));");
   });
 
-  test("spread props are not compiled", () => {
-    const src = `const el = <div {...props} class="a">x</div>;`;
-    expect(compile(src)).toBe(src);
+  test("spread props: the template holds the tag and children, props are applied in order", () => {
+    const out = compile(`const el = <div {...props} class="a" title={t.value}>x</div>;`);
+    expect(templates(out)).toEqual(["<div>x</div>"]);
+    expect(out).toContain("_$spread(r, v(0), false, true)");
+    expect(out).toContain('_$merge((props), { class: "a", get title() { return (t.value); } })');
+    const one = compile(`const el = <input {...props} />;`);
+    expect(one).toContain("_$spread(r, v(0), false, false)");
+    expect(one).toContain("(_$i) => ((props))");
+    const comp = compile(`const el = <Button {...props} size="s">{label.value}</Button>;`);
+    expect(comp).toContain('_$c(Button, _$merge((props), { size: "s", get children() { return (label.value); } }))');
+  });
+
+  test("text-only tags and an empty iframe are templates; script stays JSX", () => {
+    const title = compile(`const el = <title>App - {page.value}</title>;`);
+    expect(templates(title)).toEqual(["<title></title>"]);
+    expect(title).toContain('["App - ", (page.value)].join("")');
+    expect(templates(compile(`const el = <textarea value={t.value} rows={3} />;`))).toEqual(["<textarea></textarea>"]);
+    expect(templates(compile(`const el = <style>{css}</style>;`))).toEqual(["<style></style>"]);
+    expect(templates(compile(`const el = <title>Static</title>;`))).toEqual(["<title>Static</title>"]);
+    expect(compile(`const el = <style>a > b {"{"}x{"}"}</style>;`)).toContain('["a > b ", ("{"), "x", ("}")].join("")');
+    expect(templates(compile(`const el = <iframe src={u} />;`))).toEqual(["<iframe></iframe>"]);
+    const script = `const el = <script src={u} />;`;
+    expect(compile(script)).toBe(script);
+    // inside another element: a template of its own, inserted at runtime
+    expect(templates(compile(`const el = <div><textarea>hi</textarea></div>;`))).toEqual(["<textarea>hi</textarea>", "<div></div>"]);
   });
 
   test("nesting the HTML parser would restructure is inserted at runtime", () => {
@@ -145,9 +167,21 @@ describe("compiler", () => {
     expect(compile(`function lower({ a }) { return a; }`)).toBe(`function lower({ a }) { return a; }`);
   });
 
+  test("...rest: a second parameter with the other props, getters kept", () => {
+    const out = compile(`const A = ({ a, b: c, ...rest }) => <i {...rest}>{a}{c}</i>;`);
+    expect(out).toContain('const A = (_$p, rest = _$rest(_$p, ["a","b"])) =>');
+    expect(out).not.toContain("({ a");
+    const typed = compile(`function B({ x, ...others }: Props) { return <i>{x}</i>; }`);
+    expect(typed).toContain('function B(_$p: Props, others = _$rest(_$p, ["x"]))');
+    // rest must be last, and once
+    const warnings: string[] = [];
+    compile(`const C = ({ ...r, a }) => <i>{a}</i>;`, { warn: (m) => warnings.push(m) });
+    expect(warnings.length).toBe(1);
+  });
+
   test("destructuring it cannot keep live is left as written, with a warning", () => {
     const cases = [
-      `const A = ({ a, ...rest }) => <i>{a}</i>;`,
+      `const A = ({ a: { b } }) => <i>{b}</i>;`,
       `const A = ({ a }) => { let a2 = a; const a = 1; return <i>{a}</i>; };`,
       `const A = ({ a }) => <i>{[1].map((a) => a)}</i>;`,
       `const A = ({ a }) => { a = a + 1; return <i>{a}</i>; };`,

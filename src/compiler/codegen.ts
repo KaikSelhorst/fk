@@ -9,17 +9,49 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { AMBIGUOUS_TAGS, canNest, cleanText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, UNSAFE_TAGS, VOID } from "./html";
-import { type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
+import { AMBIGUOUS_TAGS, canNest, cleanText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
+import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
 import { classify, type Expr } from "./live";
 
-const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate"];
+const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest"];
 
 const countNewlines = (s: string) => {
   let n = 0;
   for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
   return n;
 };
+
+const propKey = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
+
+/**
+ * Props as objects in order: each spread is its own source, the props
+ * between spreads one object literal (live ones as getters). `extra` (the
+ * children) goes in the last literal, after every spread, as JSX children win.
+ */
+function propSources(attrs: Attr[], extra: string | null): { code: string; spread: boolean }[] {
+  const out: { code: string; spread: boolean }[] = [];
+  let group: string[] = [];
+  const flush = () => {
+    if (group.length > 0) out.push({ code: `{ ${group.join(", ")} }`, spread: false });
+    group = [];
+  };
+  for (const a of attrs) {
+    if (a.kind === "spread") {
+      flush();
+      out.push({ code: `(${a.code})`, spread: true });
+      continue;
+    }
+    if (a.name === "key") continue;
+    if (a.kind === "bool") group.push(`${propKey(a.name)}: true`);
+    else if (a.kind === "string") group.push(`${propKey(a.name)}: ${JSON.stringify(a.value)}`);
+    else if (classify(a.code).live) group.push(`get ${propKey(a.name)}() { return (${a.code}); }`);
+    else group.push(`${propKey(a.name)}: (${a.code})`);
+  }
+  if (extra !== null) group.push(extra);
+  flush();
+  if (out.length === 0) out.push({ code: "{  }", spread: false });
+  return out;
+}
 
 export class Codegen {
   /** module-level code: templates, wire functions, delegated events */
@@ -72,9 +104,6 @@ export class Codegen {
     else if (isIntrinsic(node.name)) {
       if (!this.compilableRoot(node)) return { code: this.emitJSX(node), jsx: true };
       code = this.template(node);
-    } else if (node.attrs.some((a) => a.kind === "spread")) {
-      // spread props would read every getter: left as JSX, evaluated in place
-      return { code: this.emitJSX(node), jsx: true };
     } else code = this.component(node);
     // keep the line count of the original JSX so later lines keep their numbers
     const missing = countNewlines(this.src.slice(node.start, node.end)) - countNewlines(code);
@@ -128,22 +157,16 @@ export class Codegen {
    */
   private component(node: ElementNode): string {
     this.compiled = true;
-    const key = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
-    const props: string[] = [];
-    for (const a of node.attrs) {
-      if (a.kind === "spread" || a.name === "key") continue;
-      if (a.kind === "bool") props.push(`${key(a.name)}: true`);
-      else if (a.kind === "string") props.push(`${key(a.name)}: ${JSON.stringify(a.value)}`);
-      else if (classify(a.code).live) props.push(`get ${key(a.name)}() { return (${a.code}); }`);
-      else props.push(`${key(a.name)}: (${a.code})`);
-    }
     const kids = this.childValues(node.children);
+    let children: string | null = null;
     if (kids.length > 0) {
       const value = kids.length === 1 ? kids[0]!.code : `[${kids.map((k) => k.code).join(", ")}]`;
-      if (kids.some((k) => k.live)) props.push(`get children() { return (${value}); }`);
-      else props.push(`children: (${value})`);
+      children = kids.some((k) => k.live) ? `get children() { return (${value}); }` : `children: (${value})`;
     }
-    return `_$c(${node.name}, { ${props.join(", ")} })`;
+    const sources = propSources(node.attrs, children);
+    // with spreads, one object that keeps every source's getters (see $merge)
+    const props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
+    return `_$c(${node.name}, ${props})`;
   }
 
   /** A fragment is its children: an array (or the single child), live ones as getters. */
@@ -155,7 +178,12 @@ export class Codegen {
   }
 
   private compilableRoot(node: ElementNode): boolean {
-    if (!isIntrinsic(node.name) || UNSAFE_TAGS.has(node.name)) return false;
+    if (!isIntrinsic(node.name)) return false;
+    if (UNSAFE_TAGS.has(node.name)) {
+      const content = node.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
+      if (TEXT_TAGS.has(node.name) ? node.children.some((c) => c.kind === "element" || c.kind === "fragment") : node.name !== "iframe" || content)
+        return false;
+    }
     return this.compilableElement(node);
   }
 
@@ -163,7 +191,8 @@ export class Codegen {
   private compilableElement(node: ElementNode): boolean {
     let raw = false;
     for (const a of node.attrs) {
-      if (a.kind === "spread" || a.name === "children") return false;
+      if (a.kind === "spread") continue;
+      if (a.name === "children") return false;
       if (a.name === "innerHTML" || a.name === "textContent" || a.name === "innerText") raw = true;
     }
     const hasChildren = node.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
@@ -247,8 +276,17 @@ export class Codegen {
       const svg = parentSvg || el.name === "svg";
       let html = `<${el.name}`;
       let refCode: string | null = null;
+      // with a spread, every prop is applied at runtime, in order (a later one
+      // wins); the template holds the tag and the children
+      const spread = el.attrs.some((a) => a.kind === "spread");
+      if (spread) {
+        const sources = propSources(el.attrs, null);
+        const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
+        const hasChildren = el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
+        ops.push(`_$spread(${ref(path)}, ${value(props)}, ${svgArg(svg)}, ${hasChildren});`);
+      }
       for (const a of el.attrs) {
-        if (a.kind === "spread") continue; // excluded by compilableElement
+        if (spread || a.kind === "spread") break;
         const name = a.name;
         if (name === "key") continue;
         if (name === "ref") {
@@ -273,7 +311,28 @@ export class Codegen {
       // static structure of the children: text, elements and dynamic slots
       type Slot = { kind: "text"; text: string } | { kind: "el"; node: ElementNode } | { kind: "dyn"; x: Expr };
       const slots: Slot[] = [];
-      for (const c of el.children) {
+      // a text-only tag (`<title>App - {page}</title>`): its content is one
+      // text, static in the template or one live expression
+      if (TEXT_TAGS.has(el.name)) {
+        const parts: string[] = [];
+        let live = false;
+        let text = "";
+        let dynamic = false;
+        for (const c of el.children) {
+          if (c.kind === "text") {
+            const t = cleanText(c.raw);
+            if (t !== null) (parts.push(JSON.stringify(t)), (text += t));
+          } else if (c.kind === "expr") {
+            const x = classify(c.code);
+            parts.push(`(${c.code})`);
+            live ||= x.live;
+            dynamic = true;
+          }
+        }
+        if (parts.length === 1 && dynamic) slots.push({ kind: "dyn", x: classify(parts[0]!.slice(1, -1)) });
+        else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `[${parts.join(", ")}].join("")`, live, deref: false } });
+        else if (text !== "") slots.push({ kind: "text", text });
+      } else for (const c of el.children) {
         if (c.kind === "empty") continue;
         if (c.kind === "text") {
           const t = cleanText(c.raw);
