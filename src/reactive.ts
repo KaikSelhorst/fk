@@ -236,7 +236,7 @@ function read<T>(node: Source<T>): T {
 }
 
 function write<T>(node: Source<T>, value: T) {
-  if (node.equals !== false && node.equals(node.val, value)) return;
+  if (node.equals === defaultEquals ? node.val === value : node.equals !== false && node.equals(node.val, value)) return;
   node.val = value;
   const obs = node.observers;
   // (before the sinks: a region a sink hands over to already shows this value)
@@ -411,14 +411,18 @@ function run(node: Computation) {
   }
   if (node.effect) {
     node.val = value;
-  } else if (node.equals === false || !node.equals(node.val, value)) {
+  } else if (node.equals === defaultEquals ? node.val !== value : node.equals === false || !node.equals(node.val, value)) {
     node.val = value;
-    // whoever is reading this memo right now (listener) already gets the new value
+    // whoever is reading this memo right now (listener) already gets the new
+    // value. An observer in CHECK was marked by the write, with everything
+    // below it: it only needs to become DIRTY
     const obs = node.observers;
     if (obs !== null)
       for (let i = 0; i < obs.length; i += 2) {
         const o = obs[i] as Computation;
-        if (o !== listener) stale(o);
+        if (o === listener) continue;
+        if (o.state === CHECK) o.state = DIRTY;
+        else stale(o);
       }
   }
 }
