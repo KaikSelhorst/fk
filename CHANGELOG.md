@@ -14,6 +14,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A signal shown as text writes its text node itself, with no binding or
   flush (OPTIMIZATIONS 20.4): half the memory per cell in the dashboard
   benchmark, updates up to 21% faster, +239 B gzip.
+- A signal that is an element's only child makes its text node with one DOM
+  call: creating rows is 3–5% faster (OPTIMIZATIONS 21.2).
 
 ## [0.15.0] - 2026-12-29
 

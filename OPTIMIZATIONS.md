@@ -1004,6 +1004,26 @@ Five theories, each measured at its ceiling before any implementation.
 - fk already leads the core benchmark (geometric mean 1.04, alien-signals
   1.16), with objects.
 
+### Priority 21: profile pass after text sinks
+
+#### 21.1 Where the total time goes · ℹ️ nothing to fix
+- **Question:** in v0.15 fk was 25% behind Solid in total time for "create
+  10,000 rows" with close script times.
+- **Measured** (bench/browser/experiments/phases.ts: the browser's trace,
+  split by phase, CPU 4x, two runs): about 65% of the total is layout, which
+  swings ±10% between runs for the same DOM; fk was fastest in one run
+  (3,280 vs Solid 3,506 ms) and Solid in the other (3,305 vs 3,511 ms).
+  Script (~250 ms) and style are the same; fk's GC is 0–10 ms. The gap was
+  layout noise, not something fk does.
+
+#### 21.2 A signal as an element's only child: one DOM call · ✅
+- **Problem:** `<a>{row.label.value}</a>` made its text node with
+  `createTextNode` + `insertBefore`, two calls into the DOM per row.
+- **Solution:** when the element is empty, `textContent` makes the node (as
+  Solid does) and the sink takes `lastChild`; "" still makes one by hand.
+- **Measured** (A/B, CPU 4x, 6 rounds): script time of create 1,000 −3.5%,
+  replace −3.4%, append −5.2%, every round; clear +2.7%. +25 B gzip.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
