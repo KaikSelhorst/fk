@@ -281,7 +281,11 @@ function toRegion(b: Binding<Text | null>, t: Text) {
 function trySink(parent: Node, v: unknown, svg: boolean, before: Node | null): boolean {
   const s = !svg && v instanceof Source && !(v instanceof Computation) ? textOf(v.val) : null;
   if (s === null) return false;
-  sink(v as Source, parent.insertBefore(text(s), before), sinkToRegion);
+  // an element's only child (before === null, the element is empty): one DOM
+  // call, textContent, makes the node; "" would make none
+  if (before === null && s !== "") parent.textContent = s;
+  else parent.insertBefore(text(s), before);
+  sink(v as Source, (before === null ? parent.lastChild : before.previousSibling) as Text, sinkToRegion);
   return true;
 }
 
