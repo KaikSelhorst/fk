@@ -24,6 +24,7 @@ import {
   memo,
   onCleanup,
   runWithContext,
+  catchErrors,
   runWithOwner,
   runWithOwnerArgs,
   signal,
@@ -795,6 +796,66 @@ export function Show<T>(props: {
     const v = cond.value;
     if (v) return keyed ? untrack(() => c(v)) : props.children;
     return props.fallback ?? null;
+  };
+}
+
+/**
+ * Shows `fallback` instead of `children` when they throw: while being
+ * created, or later in an update (a binding, a memo, an effect inside them).
+ * The children are disposed. `fallback` may be a function of the error and a
+ * `reset` that creates the children again: `(err, reset) => …`. Errors in
+ * event handlers and timers are not caught (they are not part of rendering),
+ * nor errors of the fallback itself, which go to the boundary around this one.
+ */
+const ErrorContext: Context<(e: unknown) => void> = { id: /* @__PURE__ */ Symbol("fk.error"), defaultValue: () => {} };
+
+/** The nearest boundary around `node` takes its error (see catchErrors). */
+function toBoundary(node: Owner, e: unknown): boolean {
+  for (let o: Owner | null = node; o !== null; o = o.owner) {
+    const c = o.context;
+    if (c != null && ErrorContext.id in c) {
+      (c[ErrorContext.id] as (e: unknown) => void)(e);
+      return true;
+    }
+  }
+  return false;
+}
+
+export function ErrorBoundary(props: { fallback: any; children?: any }) {
+  catchErrors(toBoundary);
+  const version = signal(0);
+  // [error] while the fallback shows
+  let failed: [unknown] | null = null;
+  const reset = () => {
+    failed = null;
+    version.value++;
+  };
+  // an error in a later update: show the fallback (the region disposes the children)
+  const fail = (e: unknown) => {
+    failed = [e];
+    version.value++;
+  };
+  const fallback = (e: unknown) => {
+    const f = props.fallback;
+    return typeof f === "function" && f.length > 0 ? untrack(() => f(e, reset)) : f;
+  };
+  return () => {
+    version.value;
+    if (failed !== null) return fallback(failed[0]);
+    let owner: Owner | null = null;
+    try {
+      return untrack(() =>
+        runWithContext(ErrorContext, fail, () => {
+          owner = getOwner();
+          return resolve(props.children);
+        }),
+      );
+    } catch (e) {
+      // what was created before the error goes with it
+      if (owner !== null) disposeOwner(owner);
+      failed = [e];
+      return fallback(e);
+    }
   };
 }
 

@@ -497,15 +497,16 @@ function flush() {
           try {
             if (!direct(node)) runTop(node);
           } catch (e) {
-            error ??= e;
+            if (handled === null || !handled(node, e)) error ??= e;
           }
       }
       if (j === late.length) break;
       try {
-        runTop(late[j++]!); // never a binding: no direct path
+        runTop(late[j]!); // never a binding: no direct path
       } catch (e) {
-        error ??= e;
+        if (handled === null || !handled(late[j]!, e)) error ??= e;
       }
+      j++;
     }
   } finally {
     queue.length = 0;
@@ -928,6 +929,16 @@ export function runWithContext<T, R>(ctx: Context<T>, value: T, fn: () => R): R 
   const o: Owner = { owner: null, owned: null, cleanups: null, context: { [ctx.id]: value }, disposed: false };
   adopt(o);
   return runWithOwner(o, fn);
+}
+
+/**
+ * Hands an error of `node`'s update to the nearest ErrorBoundary around it;
+ * false if there is none. Set by the first ErrorBoundary (see dom.ts), so
+ * apps without one carry none of it.
+ */
+let handled: ((node: Owner, e: unknown) => boolean) | null = null;
+export function catchErrors(fn: (node: Owner, e: unknown) => boolean): void {
+  handled = fn;
 }
 
 export function useContext<T>(ctx: Context<T>): T {

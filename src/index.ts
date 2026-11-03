@@ -43,6 +43,7 @@ export {
   $delegate,
   Show,
   Suspense,
+  ErrorBoundary,
   For,
   Index,
   type Component,
