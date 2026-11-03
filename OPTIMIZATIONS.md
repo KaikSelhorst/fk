@@ -966,10 +966,11 @@ Five theories, each measured at its ceiling before any implementation.
   and half old values). Writes from several tasks in one frame are not
   coalesced by a microtask either (Vue and Svelte update once per task); only
   a per-frame scheduler would, at up to a frame of latency.
-- **To do: a dev-mode warning** when many writes outside `batch` flush one
-  after another in the same task ("N writes outside batch() in one task,
-  each one updated the DOM; wrap them in batch()"), stripped from production
-  builds: the one weak spot of the synchronous model, covered at no cost.
+- **Done (v0.16.0+): a dev-mode warning** when 100 writes outside `batch`
+  flush one after another in the same task (event handlers are batched
+  already), once per page. It sits behind `process.env.NODE_ENV !==
+  "production"`, which bundlers replace: production builds do not contain it
+  (benchmark app: the same 18,693 B raw).
 
 #### 20.3 Static dependencies known at compile time · ❌ dropped
 - **Theory:** the compiler knows what an expression reads, so its binding

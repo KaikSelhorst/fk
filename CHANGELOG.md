@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- A warning in development when 100 writes outside `batch()` each update the
+  DOM in the same task (a loop in a timer or a fetch callback). Production
+  builds do not contain it.
+
 ## [0.16.0] - 2026-12-31
 
 Signals write their own text: a signal shown as text updates its text node
