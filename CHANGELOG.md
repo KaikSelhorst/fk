@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-31
+
+Signals write their own text: a signal shown as text updates its text node
+with no binding or flush (see `OPTIMIZATIONS.md`, priorities 19 to 21).
+
+### Fixed
+
+- A signal shown as text that starts holding something else (an element, a
+  function) no longer renders the new content twice.
+
 ### Performance
 
 - Smaller: the library is 8,588 → 8,252 B gzip and the benchmark app 7.2 →
@@ -544,7 +554,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/KaikSelhorst/fk/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/KaikSelhorst/fk/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/KaikSelhorst/fk/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/KaikSelhorst/fk/compare/v0.12.0...v0.13.0

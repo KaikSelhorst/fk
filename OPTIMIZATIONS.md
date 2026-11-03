@@ -28,6 +28,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.13.0 | 15.1, 15.2 bundle size (7.2 → 6.5 kB gzip) | 1.25 / **1.16** (Solid: 3.81* / 1.51) | 598 B (Solid: 866 B) |
 | v0.14.0 | 16.1–16.4 `resource`, `Suspense` | **1.19** / 1.46‡ (Solid: 1.57 / 1.87) | 598 B (Solid: 866 B) |
 | v0.15.0 | 17.1, 17.2, 18.1–18.6 (base: types, effect order, compiler, core) | 1.34 / **1.27**§ (Solid: 3.54* / 1.34) | 598 B (Solid: 866 B) |
+| v0.16.0 | 19.1, 20.4, 21.2 (size, text sinks) | 1.42 / **1.11**¶ (Solid: 1.45 / 1.67) | 518 B (Solid: 866 B) |
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this
@@ -41,6 +42,12 @@ are within noise of v0.14.0's on every operation, as the A/B runs of each
 change found. The bundle grew 6.5 → 7.0 kB gzip (the whole library: 8,116 →
 8,586 B): live text without regions +199 B, effects after the DOM +92 B,
 iterative marking +112 B, the rest +67 B.
+
+¶ The first v0.16.0 table run at 4x had fk's "select row" at 6.3 ms; an A/B
+against the previous commits (6 rounds, alternating) found 1.27 vs 1.35 ms,
+the same, and the table was run again. In total time (click → painted frame)
+fk is the fastest at 4x: 1.02, Solid 1.17. Dashboard at 4x: 117 B per cell
+(Solid 471), tick median 12.3 ms (Solid 19.0). Bundle 7.0 → 7.1 kB gzip.
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create
