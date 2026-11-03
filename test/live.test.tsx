@@ -222,6 +222,16 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(html(root)).toBe("<p>back</p>");
   });
 
+  test("a sink that stops holding text: the region taking over runs once", () => {
+    const root = container();
+    const s = signal<any>("text");
+    render(<p>{s}</p>, root);
+    let runs = 0;
+    s.value = () => (runs++, "made");
+    expect(html(root)).toBe("<p>made</p>");
+    expect(runs).toBe(1);
+  });
+
   test("signals shown by rows: removed rows stop being written", () => {
     const root = container();
     const shared = signal("s");

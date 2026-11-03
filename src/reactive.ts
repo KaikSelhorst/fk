@@ -238,10 +238,12 @@ function read<T>(node: Source<T>): T {
 function write<T>(node: Source<T>, value: T) {
   if (node.equals !== false && node.equals(node.val, value)) return;
   node.val = value;
-  if (node.sinks !== null) writeSinks(node, value);
   const obs = node.observers;
-  if (obs !== null && obs.length > 0) {
-    for (let i = 0; i < obs.length; i += 2) stale(obs[i] as Computation);
+  // (before the sinks: a region a sink hands over to already shows this value)
+  const n = obs === null ? 0 : obs.length;
+  if (node.sinks !== null) writeSinks(node, value);
+  if (n > 0) {
+    for (let i = 0; i < n; i += 2) stale(obs![i] as Computation);
     if (batchDepth === 0) flush();
   }
 }
