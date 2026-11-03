@@ -331,6 +331,37 @@ describe("For", () => {
   });
 });
 
+describe("For: removals and insertions at one place (rows array updated in place)", () => {
+  test("randomized removals and insertions keep rows, order and indexes right", () => {
+    const root = container();
+    const list = signal<string[]>([]);
+    let created = 0;
+    render(
+      <ul>
+        <For each={list}>{(x: string, i: { value: number }) => (created++, <li>{() => `${i.value}:${x}`}</li>)}</For>
+      </ul>,
+      root,
+    );
+    const texts = () => [...(root.firstChild as any).childNodes].filter((n: any) => n.nodeType === 1).map((n: any) => n.textContent);
+    let seed = 7;
+    const rand = (k: number) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * k);
+    let items: string[] = ["a0", "a1", "a2"];
+    list.value = items;
+    let id = 0;
+    for (let round = 0; round < 400; round++) {
+      const at = rand(items.length + 1);
+      const count = 1 + rand(3);
+      if (rand(2) === 0 && items.length > 0) items = [...items.slice(0, at), ...items.slice(at + count)];
+      else items = [...items.slice(0, at), ...Array.from({ length: count }, () => `n${id++}`), ...items.slice(at)];
+      const before = created;
+      list.value = items;
+      expect(texts()).toEqual(items.map((x, i) => `${i}:${x}`));
+      // only the new items made rows
+      expect(created - before).toBeLessThanOrEqual(count);
+    }
+  });
+});
+
 describe("For with by (key function)", () => {
   interface Item { id: number; name: string }
   const setup = () => {
