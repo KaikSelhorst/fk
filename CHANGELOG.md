@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Performance
+
+- Memos propagate changes faster: chains of memos 5–20% faster in the core
+  benchmark (OPTIMIZATIONS 23.2).
+
 ## [0.17.0] - 2026-12-01
 
 One rule for all JSX and a way to catch errors: the compiler now covers what

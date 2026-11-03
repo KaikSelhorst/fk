@@ -1055,6 +1055,42 @@ Five theories, each measured at its ceiling before any implementation.
   remove, `lis` for moves, the selector for select), so a smaller bundle
   would mean removing features, not trimming code.
 
+### Priority 23: deep chains and "remove row" (after v0.17.0)
+
+#### 23.1 The core benchmark's order and mode · ✅ fixed
+- **Problem:** fk looked 1.28× slower than alien-signals on "deep: 1k-memo
+  chain". An A/A (fk against a copy of itself, same process) found the
+  library that runs first in each round up to 16% slower, and fk always ran
+  first. The benchmark also ran fk's development-only checks (the batch
+  warning), which production builds remove.
+- **Fix:** bench/core/run.ts rotates the order every run and sets
+  `NODE_ENV=production`; `--only "a|b"` takes several scenarios. With a fair
+  order fk and alien-signals tie on the deep chain (35.2 vs 34.9 ms).
+
+#### 23.2 Memo propagation: no `stale()` call, inline `===` · ✅
+- **Theory:** when a memo's value changes, its observers in CHECK were marked
+  by the write, with everything below them: they only need to become DIRTY,
+  with no call to `stale()`. And the default equality (`===`), used by
+  almost every signal and memo, can be compared inline instead of called.
+- **Measured** (core, fk against a copy of the previous code in the same
+  process, 21 runs, twice, minus the A/A offset of each scenario): chain of
+  10 memos −17 to −20%, kairo triangle −18%, kairo deep −10%, deep chain
+  −5 to −7%, the rest the same. Browser table: nothing slower (select −9.8%,
+  remove −7.5%, unclear). +30 B gzip.
+
+#### 23.3 No new rows array per list update · ❌ dropped
+- **Problem:** "remove row" spends about half its time in GC (profile, 1x):
+  `For` allocates a new array of 999 rows to remove one.
+- **R1, update the old array in place** for a removal or an insertion at one
+  place: remove −7.5% (5 of 8 rounds, unclear), +199 B gzip (`For` 744 →
+  919 B). Too much size for an unclear gain.
+- **R1b, reuse the array of the update before last** (double buffer), emptied
+  after each update so it keeps no removed row alive: +33 B, but swap +10%
+  and remove +9.5% slower (emptying is O(n) even when one row changes).
+- The app's own `filter` allocates the same array, as Solid's does; what is
+  left of the gap to plain JS (0.8 vs 1.0 ms) is that allocation and the GC
+  it brings. A randomized test of removals and insertions was kept.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
