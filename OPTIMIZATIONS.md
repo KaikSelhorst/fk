@@ -1033,6 +1033,28 @@ Five theories, each measured at its ceiling before any implementation.
 - **Measured** (A/B, CPU 4x, 6 rounds): script time of create 1,000 −3.5%,
   replace −3.4%, append −5.2%, every round; clear +2.7%. +25 B gzip.
 
+### Priority 22: what the bundle is made of (after v0.17.0)
+
+#### 22.1 Bundle composition and property mangling · ℹ️ measured
+- **Measured** (bench/browser/experiments/bundle.ts: the benchmark app built
+  as build.ts does, with a source map; each byte attributed to its top-level
+  declaration; gzip cost = how much the gzipped bundle shrinks without it):
+  18,800 B raw, 7,222 B gzip. By file: `dom.ts` 9,005 B raw (3,348 B gzip
+  marginal), `reactive.ts` 7,111 (2,341), the app itself 2,637 (1,169). The
+  largest pieces: `For` (keyed diff and rows) 744 B gzip, `$template` 202,
+  `run` 174, `lis` 152, `selector` + `Selector` 247, `region` 141, `flush`
+  137, `bubble` (event delegation) 128, `list` 120, `stale` 113.
+- **Mangling internal property names** (`cleanups`, `val`, `sources`,
+  `owned`, `disposed`, `observers`…, 22 names, public API and DOM names
+  excluded) to short names: 7,222 → 7,161 B gzip, −61 B (−0.8%), not the
+  −10 to −15% estimated in priority 6. gzip already stores a repeated name
+  once and points back to it. Not worth an
+  unreadable build step: dropped.
+- The framework is ~5.7 kB of the 7.2 kB; the rest is the app. Each piece
+  pays for itself in the measured operations (the keyed diff for swap and
+  remove, `lis` for moves, the selector for select), so a smaller bundle
+  would mean removing features, not trimming code.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
