@@ -2,7 +2,7 @@
 // leader of js-reactivity-benchmark) and Vue 3.5's reactivity, same
 // scenarios through a small adapter per library. The kairo scenarios are
 // those of js-reactivity-benchmark.
-//   bun run.ts [--runs 7] [--only kairo]
+//   bun run.ts [--runs 7] [--only kairo] [--only "deep|fan-out"]
 import * as fk from "../../src/reactive";
 // solid-js resolves to its no-op server build under Bun: load the browser build
 import * as solid from "solid-js/dist/solid.js";
@@ -314,25 +314,32 @@ for (const l of LIBS) {
   if (seen !== 10) throw new Error(`${l.name}: wrong result (${seen})`);
 }
 
+// measure what ships: fk's development-only checks are off in production builds
+process.env.NODE_ENV = "production";
+
 const args = Bun.argv.slice(2);
 const RUNS = args.includes("--runs") ? Number(args[args.indexOf("--runs") + 1]) : 7;
 const ONLY = args.includes("--only") ? args[args.indexOf("--only") + 1]! : "";
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
 
-console.log(`Bun ${Bun.version} · median of ${RUNS} runs, libraries interleaved · ms (× the fastest)\n`);
+console.log(`Bun ${Bun.version} · median of ${RUNS} runs, libraries interleaved in a rotating order · ms (× the fastest)\n`);
 console.log("".padEnd(38) + LIBS.map((l) => l.name.padStart(16)).join(""));
 const ratios: number[][] = LIBS.map(() => []);
 for (const [name, run] of Object.entries(scenarios)) {
-  if (ONLY && !name.includes(ONLY)) continue;
+  if (ONLY && !ONLY.split("|").some((o) => name.includes(o))) continue;
   for (const l of LIBS) run(l); // warmup
   const times: number[][] = LIBS.map(() => []);
+  // the order rotates every run: whoever runs first after the GC is slower
+  // (up to 16% in an A/A of fk against a copy of itself)
   for (let r = 0; r < RUNS; r++)
-    LIBS.forEach((l, i) => {
+    for (let k = 0; k < LIBS.length; k++) {
+      const i = (k + r) % LIBS.length;
+      const l = LIBS[i]!;
       Bun.gc(true);
       const t = performance.now();
       run(l);
       times[i]!.push(performance.now() - t);
-    });
+    }
   const meds = times.map(median);
   const best = Math.min(...meds);
   meds.forEach((m, i) => ratios[i]!.push(m / best));
