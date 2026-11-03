@@ -16,7 +16,7 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | file | role |
 |---|---|
 | `src/reactive.ts` | signals, memos, effects, ownership, the scheduler, probing |
-| `src/dom.ts` | the renderer: inserting values, bindings, templates, `Show`, `Suspense`, `For`, `Index`, events |
+| `src/dom.ts` | the renderer: inserting values, bindings, templates, `Show`, `Suspense`, `ErrorBoundary`, `For`, `Index`, events |
 | `src/resource.ts` | `resource()`: async data as a signal (bundled only when used) |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
 | `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests |
@@ -161,6 +161,16 @@ changed. A row built from a template is placed without reading the DOM back
 **`Show`** keeps its condition in a memo and only switches branches when the
 condition's truthiness changes; it reads its children only when shown, so
 `<Show when={user.value}>{user.value.name}</Show>` never reads a missing user.
+
+**`ErrorBoundary`.** It is a region (a getter, like `Show`) that creates its
+children inside an owner whose context holds its error handler. An error
+while creating them is caught there, with a `try`, and what was created
+before it is disposed. An error in a later update surfaces in `flush`, which
+catches each node's error: the first boundary registers (`catchErrors`) a
+function that walks up the failing node's owners to the nearest boundary's
+handler, which bumps a signal so the region shows the fallback and disposes
+the children. Unhandled errors are still thrown by `flush`, as before. Apps
+without a boundary keep only the `null` check in `flush`.
 
 **`resource` and `Suspense`.** A resource is a `Source` subclass, so its
 `.value` is a plain signal read and binds directly. While its first load is

@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `<ErrorBoundary fallback>`: shows `fallback` instead of its children when
+  they throw, while being created or in a later update, and disposes them.
+  `fallback` may be `(err, reset) => ...`. +10 B gzip for apps that do not
+  use it.
 - A warning in development when 100 writes outside `batch()` each update the
   DOM in the same task (a loop in a timer or a fetch callback). Production
   builds do not contain it.

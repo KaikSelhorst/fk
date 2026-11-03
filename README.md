@@ -161,6 +161,13 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   resources start) and are kept while the fallback shows; later loads keep
   the content, with `loading` set. Reading a value that is not there yet still
   needs a guard: `user.value?.name`, or `<Show when={user.value}>`
+- `<ErrorBoundary fallback>` shows `fallback` instead of its children when
+  they throw, while being created or later in an update (a memo, a binding,
+  an effect); the children are disposed. `fallback` may be a function:
+  `(err, reset) => ...`, where `reset()` creates the children again. Errors
+  in event handlers and timers are not caught (they are not rendering), and
+  an error of the fallback goes to the boundary around it. Apps that do not
+  use it carry 10 B of it
 - `<For each fallback>{(item, index) => ...}</For>` is a keyed list (by item identity);
   `index` is a signal (`index.value`)
 - `<For each by={(item) => item.id}>{(item, index) => ...}</For>` matches rows by key;
@@ -220,7 +227,7 @@ and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
 
 ```
 src/reactive.ts      signals, memos, effects, ownership, context
-src/dom.ts           renderer, events, Show, Suspense, For, render
+src/dom.ts           renderer, events, Show, Suspense, ErrorBoundary, For, render
 src/resource.ts      resource: async data as a signal
 src/jsx-runtime.ts   JSX runtime used by Bun (jsxImportSource: "fk")
 src/compiler/        JSX compiler: live expressions, templates, props
