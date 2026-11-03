@@ -244,7 +244,28 @@ function write<T>(node: Source<T>, value: T) {
   if (node.sinks !== null) writeSinks(node, value);
   if (n > 0) {
     for (let i = 0; i < n; i += 2) stale(obs![i] as Computation);
-    if (batchDepth === 0) flush();
+    if (batchDepth === 0) {
+      if (process.env.NODE_ENV !== "production" && !flushing) devFlushed();
+      flush();
+    }
+  }
+}
+
+// Dev only (removed from production builds): writes outside batch() each
+// update the DOM at once, which is right for one write and wasteful for many
+// in a row (a loop in a timer or a fetch callback). Event handlers are batched
+// already. Warns once, the first time a task flushes WARN_AT times.
+declare const process: { env: { NODE_ENV?: string } };
+const WARN_AT = 100;
+let devFlushes = 0;
+let devWarned = false;
+function devFlushed() {
+  if (devFlushes++ === 0) queueMicrotask(() => (devFlushes = 0));
+  else if (devFlushes === WARN_AT && !devWarned) {
+    devWarned = true;
+    console.warn(
+      `fk: ${WARN_AT} writes outside batch() in one task, each one updated the DOM: wrap them in batch(() => { ... }) to update it once`,
+    );
   }
 }
 

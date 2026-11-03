@@ -241,3 +241,33 @@ describe("reactive", () => {
     expect(runs).toBe(1);
   });
 });
+
+describe("dev warning", () => {
+  // in a process of its own: the warning shows once per page, and other tests
+  // may have shown it already
+  test("many writes outside batch in one task warn once; batched ones do not", async () => {
+    const script = `
+      import { batch, createRoot, effect, signal } from ${JSON.stringify(import.meta.dir + "/../src/reactive")};
+      const msgs = [];
+      console.warn = (m) => msgs.push(m);
+      const s = signal(0);
+      createRoot(() => effect(() => void s.value));
+      const step = () => new Promise((r) => setTimeout(r));
+      batch(() => { for (let i = 1; i <= 200; i++) s.value = i; });
+      await step();
+      const batched = msgs.length;
+      for (let i = 1; i <= 99; i++) s.value = -i;
+      await step();
+      const under = msgs.length;
+      for (let i = 1; i <= 100; i++) s.value = i * 1000;
+      const over = msgs.length;
+      await step();
+      for (let i = 1; i <= 100; i++) s.value = -i * 1000;
+      console.log(JSON.stringify([batched, under, over, msgs.length, msgs[0] ?? ""]));
+    `;
+    const p = Bun.spawn(["bun", "-e", script], { stdout: "pipe" });
+    const [batched, under, over, total, msg] = JSON.parse(await new Response(p.stdout).text());
+    expect([batched, under, over, total]).toEqual([0, 0, 1, 1]);
+    expect(msg).toContain("batch(");
+  });
+});
