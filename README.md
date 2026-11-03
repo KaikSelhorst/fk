@@ -66,9 +66,15 @@ still works, as before.
 **Destructured props.** In a component (a capitalized function whose first
 parameter is an object pattern), `function User({ name, size = 2 })` reads
 `name` and `size` from the props object wherever they are used, so they stay
-live. Patterns it cannot keep live (`...rest`, nested patterns, a name the
-component redeclares or assigns to) are left as written, and the compiler
-prints a warning saying so.
+live. `...rest` holds the other props, still live, and can be spread
+(`<input {...rest} />`). Patterns it cannot keep live (nested patterns, a
+name the component redeclares or assigns to) are left as written, and the
+compiler prints a warning saying so.
+
+**Spread props** stay live too: `<button {...props} class="x">` and
+`<Button {...props} size="s">` apply the props in order (a later one wins)
+without reading a live prop early, and JSX children win over a spread's
+`children`. `{...items}` as a child shows the items, like `{items}`.
 
 The rule covers JSX: code in the component's body runs once, as in any
 function. `const upper = name.toUpperCase()` computes `upper` once, so the
@@ -98,9 +104,12 @@ When a row is created, each value is evaluated once while recording what it
 reads: `row.id` reads nothing and is written as plain text; `row.label` is a
 signal and is bound directly; the class reads the selector and gets a binding.
 
-- **Safe by default**: anything it cannot compile (spread props, nesting the
-  HTML parser would restructure such as `<tr>` directly in `<table>`, parse
-  errors) is left as plain JSX and goes through the runtime.
+- **One rule for all JSX**: spread props, `...rest`, nesting the HTML parser
+  would restructure (`<tr>` directly in `<table>`: a template of its own,
+  inserted at runtime) and text-only tags (`<title>App - {page}</title>`,
+  `<textarea>`, `<style>`) are compiled. Only what a template cannot hold
+  (`<script>`, `<html>`, `<head>`, `<body>`, `<template>`) and parse errors
+  are left as plain JSX for the runtime.
 - **Required for the rule**: without the plugin (`FK_COMPILE=0`), JSX is plain
   JavaScript: `{count.value}` is read once, and only signals and functions
   (`{count}`, `{() => count.value}`) are reactive.

@@ -88,16 +88,26 @@ exposes no syntax tree, so the compiler scans the code itself:
      template is materialized.
    - a component becomes `$c(Component, props)`, with its live props as
      getters; a fragment becomes its children.
-   - anything else (spread props, markup the HTML parser would restructure,
-     like `<tr>` directly in `<table>`) stays JSX for Bun's JSX runtime.
+   - an element with spread props keeps its tag and children in the
+     template; its props, in order, go to `$spread` (with `$merge` when there
+     are several sources), which binds the live ones (getters) like written
+     props. A component's spreads become `$c(C, $merge(…))`: getters are
+     forwarded, never read early.
+   - markup the HTML parser would restructure (`<tr>` directly in `<table>`)
+     becomes a template of its own, inserted at runtime; text-only tags
+     (`textarea`, `title`, `style`) hold one text, static or one live
+     expression. What a template cannot hold (`<script>`, `<html>`,
+     `<template>`…) stays JSX for Bun's JSX runtime.
 3. **`live.ts`** decides which expressions are live: anything but literals,
    plain names and functions. `x.value` is passed as `x` with a flag, so a
    signal is bound directly and keeps the direct path.
 4. **`props.ts`** rewrites destructured component props
    (`function User({ name })`) as reads of the props object (`_$p.name`), so
    they stay live. It works on the scanner's tokens with heuristics, and is
-   the most delicate part of the compiler: whenever it cannot be sure (a
-   redeclared or reassigned name, rest or nested patterns) it leaves the
+   the most delicate part of the compiler. `...rest` becomes a second
+   parameter with a default, `rest = $rest(_$p, ["name"])`, an object that
+   keeps the other props' getters. Whenever it cannot be sure (a
+   redeclared or reassigned name, nested patterns) it leaves the
    component as written and prints a warning. It also warns about a prop read
    once in the body (outside JSX and functions), erring on the side of
    silence.
@@ -117,8 +127,8 @@ functions), which get a *region*, an effect that replaces its content when
 the value changes.
 
 **Two ways to build an element.** Compiled JSX clones templates; JSX the
-compiler leaves alone (spread props, markup a template cannot hold, or no
-compiler at all) goes through `createElement`, which applies props one by
+compiler leaves alone (markup a template cannot hold, such as `<script>`, or
+no compiler at all) goes through `createElement`, which applies props one by
 one (`setProp`). `insert()` does not reference `createElement`: the JSX
 runtime and `h()` install it (`useElements`) the first time they build an
 element, so a compiled app that never needs it does not include it (§ 15.1).

@@ -8,6 +8,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The compiler covers what it used to leave to the runtime, so every JSX
+  expression follows the same rule: spread props on elements and components
+  (`<button {...props}>`) stay live and use templates; `...rest` in
+  destructured props holds the other props, live; `{...items}` children;
+  text-only tags (`<title>App - {page}</title>`, `<textarea>`, `<style>`) and
+  an empty `<iframe>`. Apps that do not use them carry none of it.
 - `<ErrorBoundary fallback>`: shows `fallback` instead of its children when
   they throw, while being created or in a later update, and disposes them.
   `fallback` may be `(err, reset) => ...`. +10 B gzip for apps that do not
