@@ -22,7 +22,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   DOM in the same task (a loop in a timer or a fetch callback). Production
   builds do not contain it.
 
-## [0.16.0] - 2026-12-31
+## [0.16.0] - 2026-11-30
 
 Signals write their own text: a signal shown as text updates its text node
 with no binding or flush (see `OPTIMIZATIONS.md`, priorities 19 to 21).
@@ -43,7 +43,7 @@ with no binding or flush (see `OPTIMIZATIONS.md`, priorities 19 to 21).
 - A signal that is an element's only child makes its text node with one DOM
   call: creating rows is 3–5% faster (OPTIMIZATIONS 21.2).
 
-## [0.15.0] - 2026-12-29
+## [0.15.0] - 2026-11-29
 
 Base release: no new features. Types that match the runtime, effects that run
 after the DOM, a linear compiler, `await` in JSX, and a faster reactive core
@@ -93,7 +93,7 @@ after the DOM, a linear compiler, `await` in JSX, and a faster reactive core
   node and a closure-free binding instead of a region: −19% heap per row in a
   list of such rows, same or faster to create and update (17.2).
 
-## [0.14.0] - 2026-12-19
+## [0.14.0] - 2026-11-19
 
 Async data release: `resource` and `Suspense`, in their own module (apps that
 do not use them do not include them), faster and lighter than Solid, Vue and
@@ -137,7 +137,7 @@ React in the same benchmark (see `OPTIMIZATIONS.md`, priority 16).
   443 / 358) and to unmount (11.2 ms; Vue 12.1, Solid 13.0), and retains
   the least JS heap per card (769 B; React 820, Vue 2,734, Solid 3,083).
 
-## [0.13.0] - 2026-12-13
+## [0.13.0] - 2026-11-13
 
 Size release: compiled apps no longer carry the code that builds elements at
 runtime (see `OPTIMIZATIONS.md`, priority 15).
@@ -165,7 +165,7 @@ runtime (see `OPTIMIZATIONS.md`, priority 15).
 - Table benchmark app: 7.40 → 6.68 kB gzip (Solid: 7.28 kB). Same speed (A/B,
   CPU 4x, 4 rounds alternating the order).
 
-## [0.12.0] - 2026-12-10
+## [0.12.0] - 2026-11-10
 
 DX release: every JSX expression stays live. `{count.value}`,
 `class={on.value ? "a" : "b"}` and `<Show when={n.value > 5}>` update on
@@ -226,7 +226,7 @@ Code written for 0.11 keeps working, except reads meant to happen once:
 
 Without the compiler (`FK_COMPILE=0`), JSX keeps the 0.11 semantics.
 
-## [0.11.0] - 2026-12-03
+## [0.11.0] - 2026-11-03
 
 Creation and ticks release: two small fast paths, chosen by a study that
 measured every candidate first (see `OPTIMIZATIONS.md`, priority 13).
@@ -240,7 +240,7 @@ measured every candidate first (see `OPTIMIZATIONS.md`, priority 13).
   value with `peek()` instead of going through `unwrap()`: ~3.5% less CPU per
   dashboard tick.
 
-## [0.10.0] - 2026-11-29
+## [0.10.0] - 2026-10-29
 
 Updates release: bindings that change often got cheaper.
 
@@ -282,7 +282,7 @@ Updates release: bindings that change often got cheaper.
 - Raw numbers in `bench/browser/results/v0.10.0/` (measured before the
   "first update" change above).
 
-## [0.9.0] - 2026-11-19
+## [0.9.0] - 2026-10-19
 
 Breaking: signals and memos are objects with `.value`.
 
@@ -331,7 +331,7 @@ Breaking: signals and memos are objects with `.value`.
   rows; 3.6 ms in v0.8.0).
 - Raw numbers in `bench/browser/results/v0.9.0/`.
 
-## [0.8.0] - 2026-11-15
+## [0.8.0] - 2026-10-15
 
 Lists release: two new ways to render lists.
 
@@ -361,7 +361,7 @@ Lists release: two new ways to render lists.
   row, so it did not ship.
 - Raw numbers in `bench/browser/results/v0.8.0/`.
 
-## [0.7.0] - 2026-11-10
+## [0.7.0] - 2026-10-10
 
 ### Changed
 
@@ -384,7 +384,7 @@ Lists release: two new ways to render lists.
   every framework).
 - Raw numbers in `bench/browser/results/v0.7.0/`.
 
-## [0.6.0] - 2026-11-06
+## [0.6.0] - 2026-10-06
 
 Memory release: 16% less memory per row, and two new benchmark tools.
 
@@ -413,7 +413,7 @@ Memory release: 16% less memory per row, and two new benchmark tools.
   replacing rows ~9% slower in A/B).
 - Raw numbers in `bench/browser/results/v0.6.0/`.
 
-## [0.5.0] - 2026-10-30
+## [0.5.0] - 2026-09-30
 
 Bindings release: less runtime work and memory per element.
 
@@ -451,7 +451,7 @@ Bindings release: less runtime work and memory per element.
   2.60. Preact still leads on long memo chains.
 - Raw numbers in `bench/browser/results/v0.5.0/`.
 
-## [0.4.0] - 2026-10-23
+## [0.4.0] - 2026-09-23
 
 Compiler release: static JSX is now cloned from templates instead of being
 built element by element.
@@ -487,7 +487,7 @@ built element by element.
 - Bundle: 6.1 kB gzip (was 5.5 kB), template runtime and wiring included.
 - Raw numbers in `bench/browser/results/v0.4.0/`.
 
-## [0.3.0] - 2026-10-15
+## [0.3.0] - 2026-09-15
 
 Memory release: each rendered list row now retains 35% less JavaScript memory.
 
@@ -514,7 +514,7 @@ Memory release: each rendered list row now retains 35% less JavaScript memory.
 - Bundle: 5.5 kB gzip (was 5.2 kB).
 - Raw numbers in `bench/browser/results/v0.3.0/`.
 
-## [0.2.0] - 2026-10-09
+## [0.2.0] - 2026-09-09
 
 ### Added
 
@@ -545,7 +545,7 @@ Memory release: each rendered list row now retains 35% less JavaScript memory.
 - Memory with 1,000 rows: 2.7 MB. Bundle: 5.2 kB gzip (was 4.8 kB).
 - Raw numbers in `bench/browser/results/v0.2.0/`.
 
-## [0.1.0] - 2026-10-04
+## [0.1.0] - 2026-09-04
 
 First version.
 
