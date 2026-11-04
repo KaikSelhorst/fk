@@ -51,4 +51,5 @@ export {
   Index,
   type Component,
 } from "./dom";
+export { store, unwrap } from "./store";
 export { resource, type Resource, type ResourceOptions, type Fetcher, type FetchInfo } from "./resource";

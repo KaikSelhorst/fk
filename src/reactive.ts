@@ -798,6 +798,22 @@ export function probe<A, B>(fn: (a: A, b: B) => unknown, a: A, b: B): unknown {
   }
 }
 
+/**
+ * Set by the first store (see store.ts): for a member path (`{row.label}`)
+ * showing text `s`, makes the text node a sink of the store property the probe
+ * read, if that is all it read and the value is the property's as is; false
+ * otherwise (always, until a store exists).
+ */
+export let storeText: (v: unknown, s: string, parent: Node, before: Node | null) => boolean = () => false;
+export function useStoreText(fn: typeof storeText): void {
+  storeText = fn;
+}
+
+/** What the last probe read: [source, slot, …] (see storeText). */
+export function probedSources(): (Source | number)[] | null {
+  return probeNode !== null && probeNode.cleanups !== null ? null : probed;
+}
+
 /** Whether the last probe read anything: a signal, a memo or a selector. */
 export function probeLive(): boolean {
   return probed !== null || (probeNode !== null && probeNode.cleanups !== null);
@@ -887,6 +903,11 @@ export function onCleanup(fn: () => void): void {
   if (currentOwner === null) return;
   if (currentOwner.cleanups === null) currentOwner.cleanups = [fn];
   else currentOwner.cleanups.push(fn);
+}
+
+/** Whether a read right now would be tracked (inside a computation or a probe). */
+export function tracking(): boolean {
+  return listener !== null;
 }
 
 export function getOwner(): Owner | null {

@@ -1,0 +1,189 @@
+// Stores: plain objects and arrays with reactivity per property.
+//
+//   const state = store({ rows: [], selected: -1 });
+//   state.rows.push(row);          // lists (For, Index) see the change, no copy
+//   state.rows[3].label = "x";     // only what reads rows[3].label updates
+//
+// Cheap by design:
+// - nodes are created lazily, only for the properties a computation reads: an
+//   object nobody observes costs its proxy, and a read outside a computation
+//   costs a property lookup;
+// - the proxy lives on the object itself, under a hidden symbol key, and the
+//   nodes on the proxy's own handler (no WeakMap lookup per read);
+// - an array has one node for its contents, not one per index: a list over it
+//   subscribes once and diffs the raw items;
+// - array methods that mutate run on the raw array and notify once.
+// Do multi-step changes (swapping two items) inside batch(), as event
+// handlers already are: otherwise lists see the intermediate state.
+import { batch, probeDrop, probedSources, sink, Source, tracking, useStoreText } from "./reactive";
+import { sinkToRegion } from "./dom";
+
+/** the plain object behind a proxy; global, so lists can diff a store array raw (see dom.ts) */
+const RAW = Symbol.for("fk.raw");
+const PROXY = Symbol("fk.store.proxy");
+/** the node of an array's contents (every index and the length), or of an object's keys */
+const ITEMS = Symbol("fk.store.items");
+
+type Nodes = Record<PropertyKey, StoreNode>;
+
+/** A store property: its value is always the property's own (see storeText). */
+class StoreNode extends Source {}
+
+/** For the dom: a member path's text as a sink of the store property it read (see storeText in reactive.ts). */
+function storeText(v: unknown, s: string, parent: Node, before: Node | null): boolean {
+  const p = probedSources();
+  const node = p !== null && p.length === 2 ? p[0] : null;
+  if (!(node instanceof StoreNode) || node.val !== v) return false;
+  probeDrop();
+  // as the dom's trySink: an element's only child is made with textContent
+  if (before === null && s !== "") parent.textContent = s;
+  else parent.insertBefore(document.createTextNode(s), before);
+  sink(node, (before === null ? parent.lastChild : before.previousSibling) as Text, sinkToRegion);
+  return true;
+}
+
+const MUTATORS = new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin"]);
+/** searches that compare items: run on the raw array, with a raw argument */
+const SEARCHES = new Set(["indexOf", "lastIndexOf", "includes"]);
+const hidden = { writable: true, configurable: true, enumerable: false };
+
+function wrappable(v: unknown): v is object {
+  if (v === null || typeof v !== "object" || Object.isFrozen(v)) return false;
+  if (Array.isArray(v)) return true;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+/**
+ * Each proxy has a handler of its own, which holds the object's nodes (one
+ * hidden property on the object, its proxy, and no other).
+ */
+interface Handler extends ProxyHandler<any> {
+  nodes: Nodes | null;
+}
+
+function wrap<T extends object>(value: T): T {
+  const p = (value as any)[PROXY];
+  if (p !== undefined) return p;
+  const handler: Handler = Object.create(Array.isArray(value) ? arrays : objects);
+  handler.nodes = null;
+  const proxy = new Proxy(value, handler);
+  Object.defineProperty(value, PROXY, { ...hidden, value: proxy });
+  return proxy;
+}
+
+/** Reads `key`'s node (created on first use), so the current computation depends on it. */
+function track(h: Handler, key: PropertyKey, value: unknown) {
+  const n = (h.nodes ??= Object.create(null) as Nodes);
+  (n[key] ??= new StoreNode(value, key === ITEMS ? false : equal)).value;
+}
+
+const equal = (a: unknown, b: unknown) => a === b;
+
+/** Notifies the node of `key`, if anything ever read it. */
+function notify(h: Handler, key: PropertyKey, value: unknown) {
+  const node = h.nodes?.[key];
+  if (node !== undefined) node.value = value;
+}
+
+const read = (value: unknown) => (wrappable(value) ? wrap(value) : value);
+
+const objects: ProxyHandler<any> = {
+  get(this: Handler, target, key) {
+    if (key === RAW) return target;
+    const value = target[key];
+    if (typeof key === "symbol" || typeof value === "function") return value;
+    if (tracking()) track(this, key, value);
+    return read(value);
+  },
+  set(this: Handler, target, key, value) {
+    const raw = unwrap(value);
+    const had = key in target;
+    if (had && target[key] === raw) return true;
+    target[key] = raw;
+    if (had) notify(this, key, raw);
+    else
+      batch(() => {
+        notify(this, key, raw);
+        notify(this, ITEMS, 0);
+      });
+    return true;
+  },
+  deleteProperty(this: Handler, target, key) {
+    if (!(key in target)) return true;
+    delete target[key];
+    batch(() => {
+      notify(this, key, undefined);
+      notify(this, ITEMS, 0);
+    });
+    return true;
+  },
+  has(this: Handler, target, key) {
+    if (tracking() && typeof key !== "symbol") track(this, key, target[key]);
+    return key in target;
+  },
+  ownKeys(this: Handler, target) {
+    if (tracking()) track(this, ITEMS, 0);
+    return Reflect.ownKeys(target);
+  },
+};
+
+/** Runs an array method on the raw array, then notifies once. */
+function mutate(h: Handler, target: any[], method: string, args: unknown[]) {
+  for (let i = 0; i < args.length; i++) args[i] = unwrap(args[i]);
+  const result = (Array.prototype as any)[method].apply(target, args);
+  notify(h, ITEMS, 0);
+  return method === "splice" ? result : read(result);
+}
+
+const arrays: ProxyHandler<any[]> = {
+  get(this: Handler, target, key) {
+    if (key === RAW) return target;
+    const value = (target as any)[key];
+    if (typeof key === "symbol") return value;
+    if (typeof value === "function") {
+      const h = this;
+      if (MUTATORS.has(key)) return (...args: unknown[]) => mutate(h, target, key, args);
+      if (SEARCHES.has(key))
+        return (item: unknown, from?: number) => {
+          if (tracking()) track(h, ITEMS, 0);
+          return value.call(target, unwrap(item), from);
+        };
+      return value;
+    }
+    // any index or the length: one node for the whole contents
+    if (tracking()) track(this, ITEMS, 0);
+    return read(value);
+  },
+  set(this: Handler, target, key, value) {
+    const raw = unwrap(value);
+    if ((target as any)[key] === raw && key in target) return true;
+    (target as any)[key] = raw;
+    notify(this, ITEMS, 0);
+    return true;
+  },
+  deleteProperty(this: Handler, target, key) {
+    delete (target as any)[key];
+    notify(this, ITEMS, 0);
+    return true;
+  },
+  has(this: Handler, target, key) {
+    if (tracking()) track(this, ITEMS, 0);
+    return key in target;
+  },
+  ownKeys(this: Handler, target) {
+    if (tracking()) track(this, ITEMS, 0);
+    return Reflect.ownKeys(target);
+  },
+};
+
+/** Makes a plain object or array (and everything reachable from it) reactive. */
+export function store<T extends object>(value: T): T {
+  useStoreText(storeText);
+  return wrap(unwrap(value));
+}
+
+/** The plain object behind a store (or the value itself). Reading it is not tracked. */
+export function unwrap<T>(value: T): T {
+  return (value !== null && typeof value === "object" && (value as any)[RAW]) || value;
+}

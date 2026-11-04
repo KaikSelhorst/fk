@@ -264,11 +264,11 @@ export class Codegen {
     // no closure per live expression (the runtime makes one only for those
     // that turn out to read a signal)
     const value = (code: string) => `v(${values.push(code) - 1})`;
-    /** a plain value is passed as `v(i)`; a live one as `v` plus `, deref, i` */
+    /** a plain value is passed as `v(i)`; a live one as `v` plus `, deref, i` (deref: 1 for `x.value`, 2 for a member path) */
     const arg = (x: Expr) => {
       if (!x.live) return { v: value(x.code), extra: "" };
       const i = values.push(x.code) - 1;
-      return { v: "v", extra: `, ${x.deref ? 1 : 0}, ${i}` };
+      return { v: "v", extra: `, ${x.deref ? 1 : x.path ? 2 : 0}, ${i}` };
     };
 
     const walk = (el: ElementNode, path: number[], parentSvg: boolean, ancestors: string[]): string => {

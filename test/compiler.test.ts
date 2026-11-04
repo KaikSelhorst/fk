@@ -56,8 +56,11 @@ describe("compiler", () => {
   });
 
   test("what stays live: anything but literals, plain names and functions", () => {
-    const live = (code: string) => compile(`const el = <p>{${code}}</p>;`).includes(", 0, 0)");
+    const live = (code: string) => /, [02], 0\)/.test(compile(`const el = <p>{${code}}</p>;`));
     for (const code of ["a.b", "n.value * 2", "f(x)", "c ? a : b", "`t${x}`", "list.map((x) => x)"]) expect(live(code)).toBe(true);
+    // a member path is flagged (2): a store property's text can be its sink
+    expect(compile(`const el = <p>{row.label}</p>;`)).toContain(", 2, 0)");
+    expect(compile(`const el = <p>{row.label || "x"}</p>;`)).toContain(", 0, 0)");
     for (const code of ["a", "1", '"s"', "() => x", "(e) => go(e)", "function () {}"]) expect(live(code)).toBe(false);
     // `x.value` is passed as `x` (deref flag): a signal is then bound directly
     expect(compile(`const el = <p>{row.label.value}</p>;`)).toContain("_$i) => (row.label)");

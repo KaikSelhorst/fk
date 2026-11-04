@@ -11,6 +11,7 @@ import {
   probeLive,
   promote,
   sink,
+  storeText,
   textOf,
   isText,
   Computation,
@@ -39,6 +40,9 @@ import {
 } from "./reactive";
 import { DELEGATED } from "./events";
 import { SuspenseContext, type Boundary } from "./resource";
+
+/** A store's plain object or array, behind its proxy (see store.ts). */
+const RAW = Symbol.for("fk.raw");
 
 // ---------------------------------------------------------------------------
 // Descriptors
@@ -291,7 +295,7 @@ function trySink(parent: Node, v: unknown, svg: boolean, before: Node | null): b
 }
 
 /** A text sink whose signal no longer holds text: a region takes the node's place. */
-function sinkToRegion(t: Text, src: Source) {
+export function sinkToRegion(t: Text, src: Source) {
   const p = t.parentNode!;
   const next = t.nextSibling;
   p.removeChild(t);
@@ -596,6 +600,8 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
     // live text, or nothing to show yet (`{user.value?.name}` while loading)
     const s = probeLive() ? textOf(v) : null;
     if (s !== null) {
+      // a store property's text (`{row.label}`): the text node is its sink
+      if (deref === 2 && storeText(v, s, el, null)) return;
       if (s !== "") el.textContent = s;
       // the text its first run would have returned (see updateChild)
       bindLive(updateChild, el, c, deref, index, undefined, svg).val = s;
@@ -621,6 +627,7 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean, de
     // closure-free binding, from the probe: the expression runs once (17.2)
     const s = probeLive() ? textOf(v) : null;
     if (s !== null) {
+      if (deref === 2 && storeText(v, s, parent, marker)) return;
       bindLive(updateInsert, parent.insertBefore(text(s), marker), value, deref, index, undefined, svg).val = s;
       return;
     }
@@ -1068,8 +1075,8 @@ function list<T>(
   root.appendChild(end);
   let rows: Row[] = [];
   const fallback = listFallback(end, getOwner(), () => props.fallback);
-  const reconcile = (parent: Node, list: readonly T[]) => {
-    if (list.length > 0) {
+  const reconcile = (parent: Node, list: readonly T[], n: number) => {
+    if (n > 0) {
       fallback.hide(parent);
       rows = update(parent, list, rows);
       return;
@@ -1082,7 +1089,9 @@ function list<T>(
   };
   renderEffect(() => {
     const list = access(props.each) ?? [];
-    untrack(() => reconcile(end.parentNode!, list));
+    // read here, tracked: a store array subscribes to its contents through it
+    const n = list.length;
+    untrack(() => reconcile(end.parentNode!, list, n));
   });
   onCleanup(() => {
     for (let i = 0; i < rows.length; i++) disposeOwner(rows[i]!);
@@ -1136,7 +1145,9 @@ export function For<T>(props: {
 
   return list(end, props, (parent, list, old) => {
     const n = list.length;
-    const keys: readonly unknown[] = keyOf !== undefined ? list.map(keyOf) : list;
+    // a store array is diffed raw (no proxy per read); its items still reach
+    // the rows through the store (see store.ts)
+    const keys: readonly unknown[] = keyOf !== undefined ? list.map(keyOf) : ((list as any)[RAW] ?? list);
 
     // sized up front, filled from both ends; not Array.from({ length: n }),
     // which fills it first (remove row +28%, swap +17%, measured)

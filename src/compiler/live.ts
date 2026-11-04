@@ -13,6 +13,8 @@ export interface Expr {
   live: boolean;
   /** compiled from `x.value`: `code` is `x`, and the runtime reads `.value` (binding a signal directly) */
   deref: boolean;
+  /** a plain member path (`row.label`): reads one property, as it is (a store's text can be its sink) */
+  path?: boolean;
 }
 
 export function classify(code: string): Expr {
@@ -25,5 +27,6 @@ export function classify(code: string): Expr {
   // `a.b.value`
   const m = /^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.value$/.exec(c);
   if (m !== null) return { code: m[1]!, live: true, deref: true };
+  if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(c)) return { code, live: true, deref: false, path: true };
   return { code, live: true, deref: false };
 }
