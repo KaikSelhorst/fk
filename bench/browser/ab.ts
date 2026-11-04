@@ -1,6 +1,7 @@
 // A/B of the working tree against a git ref, in one session.
 //
 //   bun ab.ts <ref> [--bench table|async|dashboard] [--rounds 6] [--runs 10] [--throttle 4] [--noise 5]
+//   bun ab.ts v0.18.0 --framework fk-store   # another app of the table (default: fk)
 //   bun ab.ts HEAD --aa             # A/A: the same code in both places (measures the noise)
 //   bun ab.ts HEAD --bench dashboard -- --ticks 20   # arguments after `--` go to the benchmark
 //
@@ -36,6 +37,7 @@ const RUNS = opt("runs", BENCH === "dashboard" ? "5" : "10");
 const THROTTLE = opt("throttle", "4");
 const NOISE = Number(opt("noise", "5")) / 100;
 const AA = args.includes("--aa");
+const FW = opt("framework", "fk");
 
 const HERE = import.meta.dir;
 const REPO = (await $`git rev-parse --show-toplevel`.cwd(HERE).text()).trim();
@@ -60,14 +62,14 @@ process.on("SIGINT", async () => {
 
 // ------------------------------------------------------------------ one run
 const benches: Record<string, { script: string; out: string; only: string }> = {
-  table: { script: "run.ts", out: "results.json", only: "fk" },
-  async: { script: "async.ts", out: "async.json", only: "fk" },
-  dashboard: { script: "dashboard.ts", out: "dashboard.json", only: "fk" },
+  table: { script: "run.ts", out: "results.json", only: FW },
+  async: { script: "async.ts", out: "async.json", only: FW },
+  dashboard: { script: "dashboard.ts", out: "dashboard.json", only: FW },
 };
 const B = benches[BENCH];
 if (!B) throw new Error(`unknown bench ${BENCH}`);
 
-/** Runs the benchmark in `root` and returns fk's metrics, flattened ("script/create 1,000 rows"). */
+/** Runs the benchmark in `root` and returns the app's metrics, flattened ("script/create 1,000 rows"). */
 async function run(root: string): Promise<Record<string, number>> {
   const dir = join(root, "bench/browser");
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -81,7 +83,7 @@ async function run(root: string): Promise<Record<string, number>> {
         if (typeof v === "number") out[k] = v;
         else if (v !== null && typeof v === "object") for (const [kk, vv] of Object.entries(v)) walk(vv, k ? `${k}/${kk}` : kk);
       };
-      walk(json.results.fk, "");
+      walk(json.results[FW], "");
       return out;
     }
     console.error(`  ${root === REPO ? "new" : "base"}: attempt ${attempt} failed (exit ${r.exitCode})`);
