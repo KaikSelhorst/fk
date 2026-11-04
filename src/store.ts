@@ -21,6 +21,8 @@ import { sinkToRegion } from "./dom";
 /** the plain object behind a proxy; global, so lists can diff a store array raw (see dom.ts) */
 const RAW = Symbol.for("fk.raw");
 const PROXY = Symbol("fk.store.proxy");
+/** for lists: a function giving the item at an index, read raw, as the store gives it (see dom.ts) */
+const READ = Symbol.for("fk.read");
 /** the node of an array's contents (every index and the length), or of an object's keys */
 const ITEMS = Symbol("fk.store.items");
 
@@ -139,6 +141,7 @@ function mutate(h: Handler, target: any[], method: string, args: unknown[]) {
 const arrays: ProxyHandler<any[]> = {
   get(this: Handler, target, key) {
     if (key === RAW) return target;
+    if (key === READ) return (i: number) => read(target[i]);
     const value = (target as any)[key];
     if (typeof key === "symbol") return value;
     if (typeof value === "function") {

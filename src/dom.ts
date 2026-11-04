@@ -43,6 +43,8 @@ import { SuspenseContext, type Boundary } from "./resource";
 
 /** A store's plain object or array, behind its proxy (see store.ts). */
 const RAW = Symbol.for("fk.raw");
+/** A store array's item at an index, read raw and given as the store gives it (see store.ts). */
+const READ = Symbol.for("fk.read");
 
 // ---------------------------------------------------------------------------
 // Descriptors
@@ -1136,10 +1138,13 @@ export function For<T>(props: {
   const createRow = (item: T, key: unknown, i: number, target: Node): Row =>
     newRow(owner, item, key, keyOf !== undefined ? signal(item) : undefined, withIndex ? signal(i) : undefined, 0, fill, target);
 
+  // a store array's items, read with no proxy trap per index
+  let at: ((i: number) => T) | undefined;
+
   // `keys` is the list itself when rows are matched by identity
   const createRows = (list: readonly T[], keys: readonly unknown[], from: number, to: number, out: Row[]) => {
     const frag = document.createDocumentFragment();
-    for (let i = from; i <= to; i++) out[i] = createRow(list[i]!, keys[i], i, frag);
+    for (let i = from; i <= to; i++) out[i] = createRow(at ? at(i) : list[i]!, keys[i], i, frag);
     return frag;
   };
 
@@ -1147,6 +1152,7 @@ export function For<T>(props: {
     const n = list.length;
     // a store array is diffed raw (no proxy per read); its items still reach
     // the rows through the store (see store.ts)
+    at = (list as any)[READ];
     const keys: readonly unknown[] = keyOf !== undefined ? list.map(keyOf) : ((list as any)[RAW] ?? list);
 
     // sized up front, filled from both ends; not Array.from({ length: n }),
@@ -1233,7 +1239,7 @@ export function For<T>(props: {
           let r = next[j];
           if (r === undefined) {
             const frag = document.createDocumentFragment();
-            r = next[j] = createRow(list[j]!, keys[j], j, frag);
+            r = next[j] = createRow(at ? at(j) : list[j]!, keys[j], j, frag);
             parent.insertBefore(frag, anchor);
           } else if (k >= 0 && stable[k] === j - ns) {
             k--;
