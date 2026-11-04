@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `store(obj)`: plain objects and arrays, reactive per property, mutated in
+  place (`state.todos[3].done = true`, `state.todos.push(…)`). Lists diff a
+  store array raw, and `{todo.title}` is written by the store directly, with
+  no binding. Faster than Solid's signals in the benchmark (script 1.25 vs
+  1.39 at 4x), 2.8 vs 4.2 MB for 1,000 rows. It is only bundled when used;
+  apps without stores carry +79 B gzip for its hooks.
+
 ### Performance
 
 - Memos propagate changes faster: chains of memos 5–20% faster in the core

@@ -140,6 +140,30 @@ plugins = ["fk/plugin"]
   previous and the next key (O(1) selection in large lists)
 - `untrack(fn)`, `onCleanup(fn)`, `createRoot(fn)`, `access(v)`
 
+**Stores** (`src/store.ts`, only bundled when used)
+- `store(obj)` makes a plain object or array, and everything reachable from it,
+  reactive per property: `state.todos[3].done = true` updates only what reads
+  that `done`, with no copy. Reads outside JSX and computations are plain
+  property reads (no node is created)
+- an array has one node for its contents: `<For each={state.todos}>` follows
+  `push`, `splice`, index writes and the rest, each method notifying once, and
+  diffs the raw array. Do multi-step changes (a swap) inside `batch()`, as
+  event handlers already are
+- `{todo.title}` shows a store property as a text node the store writes
+  itself, as a signal does: no binding
+- class instances, dates, maps and frozen objects are kept as they are;
+  `unwrap(state)` gives the plain object back
+- slower than a signal per field (a proxy per object, a node per property
+  read), still faster than Solid's signals in the benchmark; signals stay the
+  fastest way to write fk
+
+```tsx
+const state = store({ todos: [] as Todo[], filter: "all" });
+state.todos.push({ id: 1, title: "write docs", done: false });
+
+<For each={state.todos}>{(todo) => <li onClick={() => (todo.done = !todo.done)}>{todo.title}</li>}</For>
+```
+
 **Async data** (`src/resource.ts`, only bundled when used)
 - `resource(fetcher)` loads once; `resource(source, fetcher)` loads whenever
   `source` (a signal, a getter or a value) changes, and loads nothing while it
@@ -238,6 +262,7 @@ and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
 src/reactive.ts      signals, memos, effects, ownership, context
 src/dom.ts           renderer, events, Show, Suspense, ErrorBoundary, For, render
 src/resource.ts      resource: async data as a signal
+src/store.ts         store: plain objects and arrays, reactive per property
 src/jsx-runtime.ts   JSX runtime used by Bun (jsxImportSource: "fk")
 src/compiler/        JSX compiler: live expressions, templates, props
 src/plugin.ts        Bun plugin running the compiler

@@ -18,6 +18,7 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/reactive.ts` | signals, memos, effects, ownership, the scheduler, probing |
 | `src/dom.ts` | the renderer: inserting values, bindings, templates, `Show`, `Suspense`, `ErrorBoundary`, `For`, `Index`, events |
 | `src/resource.ts` | `resource()`: async data as a signal (bundled only when used) |
+| `src/store.ts` | `store()`: plain objects and arrays, reactive per property (bundled only when used) |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
 | `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests |
 | `src/jsx-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
@@ -171,6 +172,20 @@ changed. A row built from a template is placed without reading the DOM back
 **`Show`** keeps its condition in a memo and only switches branches when the
 condition's truthiness changes; it reads its children only when shown, so
 `<Show when={user.value}>{user.value.name}</Show>` never reads a missing user.
+
+**`store`.** A store is a `Proxy` over the plain object. Its proxy lives on
+the object under a hidden symbol, and its nodes (`StoreNode`, a `Source`) on
+the proxy's own handler, created only when a computation reads a property:
+a read outside one costs a property lookup. An array has a single node for
+its contents (any index and the length); its mutating methods run on the raw
+array and notify once. Two hooks connect it to the renderer without making
+apps that use no store pay for it: `list()` reads `each.length` while
+tracked, which subscribes a store array through its proxy, and diffs
+`each[Symbol.for("fk.raw")]` when present; and the compiler marks member
+paths (`{row.label}`, deref 2), so `$child`/`$insert` ask `storeText` (a
+no-op until the first store exists) whether the probe read exactly one store
+property and got its value as is, in which case the text node becomes that
+node's sink, as a signal's would.
 
 **`ErrorBoundary`.** It is a region (a getter, like `Show`) that creates its
 children inside an owner whose context holds its error handler. An error

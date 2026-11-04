@@ -1124,6 +1124,34 @@ Five theories, each measured at its ceiling before any implementation.
   heights; TanStack also measures variable heights, which is what its size
   pays for.
 
+### Priority 25: an efficient `store()` (after v0.17.0)
+
+#### 25.1 A store faster than Solid's signals · ✅
+- **Background:** a first store (v0.6 era, branch `feat/keyed-lists`) was
+  dropped, slower than signals in every operation (WeakMap lookups per read,
+  a binding per field read).
+- **Design** (src/store.ts): a `Proxy` per plain object or array; nodes only
+  for properties a computation reads (a read outside one is a property
+  lookup); one node per array for its contents; mutating array methods run
+  on the raw array and notify once.
+- **O1, store text as sinks:** the compiler marks member paths
+  (`{row.label}`, deref 2); when the probe read exactly one store property
+  and got its value as is, the text node becomes that node's sink (as a
+  signal's since 20.4): no binding. `{row.label || "x"}` is not a path and
+  stays a binding. Script geometric mean 1.55 → 1.29.
+- **O2, nodes on the proxy's handler:** one hidden property per object (its
+  proxy) instead of two. No clear gain on its own; kept for simplicity.
+- **O3, lists diff store arrays raw:** `For` reads `each[Symbol.for("fk.raw")]`
+  for its keys, so swaps and removals scan plain arrays: swap 2.3 → 1.5 ms,
+  remove 3.2 → 1.6 ms (CPU 4x).
+- **Measured** (table, CPU 4x, fk-store against fk and Solid, both with
+  signals): script geometric mean fk 1.01, **fk-store 1.25**, Solid 1.39;
+  memory for 1,000 rows 1.5 / **2.8** / 4.2 MB.
+- **Cost for apps without stores:** +79 B gzip (benchmark app 7,299 → 7,378):
+  the `storeText` hook in `$child`/`$insert` (+53, a no-op until a store
+  exists) and the raw-array check in `For` (+26). Two A/B runs of the
+  signals app against the previous commit: the same on every operation.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
