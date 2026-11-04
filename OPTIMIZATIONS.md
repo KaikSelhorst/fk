@@ -30,6 +30,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.15.0 | 17.1, 17.2, 18.1–18.6 (base: types, effect order, compiler, core) | 1.34 / **1.27**§ (Solid: 3.54* / 1.34) | 598 B (Solid: 866 B) |
 | v0.16.0 | 19.1, 20.4, 21.2 (size, text sinks) | 1.42 / **1.11**¶ (Solid: 1.45 / 1.67) | 518 B (Solid: 866 B) |
 | v0.17.0 | features: `ErrorBoundary`, spread/rest props compiled, batch warning | **1.32** / **1.11** (Solid: 2.78 / 1.88) | 518 B (Solid: 866 B) |
+| v0.18.0 | 23.2 memo propagation, 25.1 `store` | 1.42 / 1.22‖ (Solid: 1.70 / 1.68) | 518 B (Solid: 866 B) |
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this
@@ -49,6 +50,14 @@ against the previous commits (6 rounds, alternating) found 1.27 vs 1.35 ms,
 the same, and the table was run again. In total time (click → painted frame)
 fk is the fastest at 4x: 1.02, Solid 1.17. Dashboard at 4x: 117 B per cell
 (Solid 471), tick median 12.3 ms (Solid 19.0). Bundle 7.0 → 7.1 kB gzip.
+
+‖ The v0.18.0 table run had fk's 4x times above v0.17.0's (create 10,000 rows
+175.9 → 240.3 ms) with plain JS unchanged; an A/B against v0.17.0 (6 rounds,
+alternating) found every operation the same (create 10,000 rows 202 vs 204
+ms): a slow run. The store version (`fk-store`): 1.37 at 1x (a rerun of fk,
+fk-store and Solid; the full run's 1x was disturbed) and 1.33 at 4x. Core
+1.04 → 1.01; dashboard tick at 4x 11.8 → 11.0 ms. Bundle 7.1 → 7.2 kB gzip
+(the store's hooks).
 
 \* Geometric means are only comparable **within** a run: the v0.3.0 session
 ran on a slower machine state (the v0.2.0 code measured 8.8 ms for "create

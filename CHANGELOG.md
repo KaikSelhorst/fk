@@ -6,19 +6,26 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-02
+
+Stores: plain objects and arrays you mutate in place, updated per property,
+faster than Solid's signals in the benchmark. Memos propagate faster. Apps
+without stores are the same speed (A/B against v0.17.0) and carry +79 B gzip.
+
 ### Added
 
 - `store(obj)`: plain objects and arrays, reactive per property, mutated in
   place (`state.todos[3].done = true`, `state.todos.push(…)`). Lists diff a
   store array raw, and `{todo.title}` is written by the store directly, with
-  no binding. Faster than Solid's signals in the benchmark (script 1.25 vs
-  1.39 at 4x), 2.8 vs 4.2 MB for 1,000 rows. It is only bundled when used;
-  apps without stores carry +79 B gzip for its hooks.
+  no binding. Faster than Solid's signals in the benchmark (script 1.33 vs
+  1.68 at 4x, 1.37 vs 1.63 at 1x), 2.8 vs 4.2 MB for 1,000 rows. It is only
+  bundled when used; apps without stores carry +79 B gzip for its hooks.
 
 ### Performance
 
 - Memos propagate changes faster: chains of memos 5–20% faster in the core
-  benchmark (OPTIMIZATIONS 23.2).
+  benchmark (OPTIMIZATIONS 23.2); core benchmark 1.04 → 1.01, dashboard tick
+  at 4x 11.8 → 11.0 ms.
 
 ## [0.17.0] - 2026-12-01
 
@@ -591,7 +598,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/KaikSelhorst/fk/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/KaikSelhorst/fk/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/KaikSelhorst/fk/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/KaikSelhorst/fk/compare/v0.14.0...v0.15.0
