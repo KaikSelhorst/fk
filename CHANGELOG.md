@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Performance
+
+- Stores create list rows faster: lists read a store array's items raw, with
+  no proxy trap per index (create 10,000 rows −9.8%, append −9.3% at 4x).
+  Apps without stores carry +30 B gzip.
+
 ## [0.18.0] - 2026-12-02
 
 Stores: plain objects and arrays you mutate in place, updated per property,

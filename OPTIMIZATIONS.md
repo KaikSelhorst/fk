@@ -1161,6 +1161,24 @@ Five theories, each measured at its ceiling before any implementation.
   exists) and the raw-array check in `For` (+26). Two A/B runs of the
   signals app against the previous commit: the same on every operation.
 
+#### 25.2 Store creation: lists read items raw · ✅ (after v0.18.0)
+- **Profile** (create 10,000 rows, CPU 1x): fk-store 53.7 ms vs fk 43.2.
+  The gap: `{row.id}` is a sink too (~4 ms; in a store the id is a reactive
+  property, in the signals app plain text), a proxy per row (`wrap`, ~3 ms)
+  and `For` reading each item through the array proxy's trap (~2.6 ms).
+- **Dropped first:** cheaper wrapping (a fast path for objects already
+  wrapped, handlers as class instances, one reused descriptor, nodes in an
+  object with fast properties): A/B against v0.18.0, creation the same, update
+  every 10th row +11.6% and swap +15.7% slower (the handler methods), memory
+  −4%. Reverted.
+- **Kept:** a store array answers `Symbol.for("fk.read")` with a function
+  giving the item at an index from the raw array, wrapped; `For` creates rows
+  with it, with no trap per index. A/B of fk-store against v0.18.0 (CPU 4x,
+  6 rounds): create 1,000 rows −5.6% (every round), create 10,000 rows
+  −9.8%, append −9.3%, the rest the same.
+- **Cost for apps without stores:** +30 B gzip (benchmark app 7,291 → 7,321),
+  accepted.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
