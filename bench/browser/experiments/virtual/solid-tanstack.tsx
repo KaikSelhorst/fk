@@ -36,5 +36,6 @@ function List() {
 
 render(() => <List />, document.getElementById("main")!);
 (window as any).ops = {
-  mount: (n: number) => setItems(Array.from({ length: n }, (_, i) => `row ${i}`)),
+  prepare: (n: number) => ((window as any).data = Array.from({ length: n }, (_, i) => `row ${i}`)),
+  mount: () => setItems((window as any).data),
 };

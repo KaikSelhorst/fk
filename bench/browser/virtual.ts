@@ -1,12 +1,14 @@
 // Experiment: a virtual list of 100,000 rows (600 px viewport, 30 px rows,
-// overscan 5) in four versions:
+// overscan 5) in five versions:
 //   fk              fk with its own VirtualList (rows keyed by index, each placed on its own)
+//   fk-pool         a fixed pool of rows: moving by one row changes one row
 //   fk-index        the same with Index rows (kept while scrolling, their item changes)
 //   fk + tanstack   fk with @tanstack/virtual-core (rows keyed by index)
 //   solid + tanstack Solid with @tanstack/solid-virtual (the official adapter)
 // Measures, on fresh pages: mounting the list (call → next frame), scrolling
 // (600 steps of 17 px; each step sets scrollTop, fires the scroll event and
-// forces layout, so it counts the DOM work), the JS heap after mounting, and
+// forces layout, so it counts the DOM work), the JS heap the list adds (the
+// data is created first, outside both measures), and
 // each page's bundle. Checks that the right rows are on screen.
 // Usage: bun virtual.ts [--runs 7] [--throttle 4]
 import { join } from "node:path";
@@ -36,7 +38,7 @@ const solid: BunPlugin = {
   },
 };
 
-const PAGES = ["fk", "fk-index", "fk-tanstack", "solid-tanstack"];
+const PAGES = ["fk", "fk-pool", "fk-index", "fk-tanstack", "solid-tanstack"];
 const outdir = join(import.meta.dir, "dist-virtual");
 const page = await Bun.file(join(import.meta.dir, "shared/page.html")).text();
 const sizes: Record<string, number> = {};
@@ -71,6 +73,12 @@ const CHECK = `(k) => {
     return r.textContent === "row " + k && b.bottom > s.top && b.top < s.bottom;
   });
 }`;
+/** JS heap in use after collecting garbage (twice: a first pass can leave work behind). */
+async function usedHeap(): Promise<number> {
+  await cdp.send("HeapProfiler.collectGarbage");
+  await cdp.send("HeapProfiler.collectGarbage");
+  return (await cdp.send("Runtime.getHeapUsage")).usedSize;
+}
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
 const out: Record<string, { mount: number; step: number; heap: number; rows: number }> = {};
 
@@ -82,14 +90,15 @@ for (const name of PAGES) {
   for (let i = 0; i < RUNS; i++) {
     await cdp.navigate(`http://127.0.0.1:${server.port}/${name}/index.html?run=${i}`);
     await cdp.eval(FRAME);
-    mount.push(
-      await cdp.eval<number>(`(async () => { const t0 = performance.now(); ops.mount(${N}); await frame(); return performance.now() - t0; })()`),
-    );
+    // the data exists before the list: neither its creation time nor its
+    // memory are the list's
+    await cdp.eval(`(async () => { ops.prepare(${N}); await frame(); })()`);
+    const before = await usedHeap();
+    mount.push(await cdp.eval<number>(`(async () => { const t0 = performance.now(); ops.mount(); await frame(); return performance.now() - t0; })()`));
     await cdp.eval(`frame()`);
-    rows = await cdp.eval<number>(`document.querySelectorAll(".row").length`);
+    rows = await cdp.eval<number>(`[...document.querySelectorAll(".row")].filter((r) => r.parentElement.style.display !== "none").length`);
     if (!(await cdp.eval<boolean>(`(${CHECK})(0)`))) throw new Error(`${name}: row 0 not on screen after mounting`);
-    await cdp.send("HeapProfiler.collectGarbage");
-    heap.push((await cdp.send("Runtime.getHeapUsage")).usedSize);
+    heap.push((await usedHeap()) - before);
     const t = await cdp.eval<number>(`(() => {
       const s = document.getElementById("scroller");
       const t0 = performance.now();
@@ -114,7 +123,7 @@ const row = (label: string, f: (p: string) => string) => console.log(label.padEn
 row("mount 100k (ms)", (p) => out[p]!.mount.toFixed(1));
 row("scroll step (µs)", (p) => out[p]!.step.toFixed(0));
 row("rows in the DOM", (p) => String(out[p]!.rows));
-row("JS heap after mount (MB)", (p) => (out[p]!.heap / 1024 / 1024).toFixed(2));
+row("JS heap of the list (kB)", (p) => (out[p]!.heap / 1024).toFixed(0));
 row("bundle gzip (kB)", (p) => (sizes[p]! / 1024).toFixed(2));
 
 await browser.close();
