@@ -1094,28 +1094,35 @@ Five theories, each measured at its ceiling before any implementation.
 ### Priority 24: a virtual list (after v0.17.0)
 
 #### 24.1 fk's virtual list vs TanStack Virtual · ℹ️ measured
-- **Setup** (bench/browser/virtual.ts, CPU 4x, median of 9): 100,000 rows,
-  600 px viewport, 30 px rows, overscan 5 (25 rows in the DOM in every
-  version). Scrolling is 600 steps of 17 px, each firing the scroll event and
-  forcing layout.
+- **Setup** (bench/browser/virtual.ts, CPU 4x, median of 9, three runs):
+  100,000 rows, 600 px viewport, 30 px rows, overscan 5. The data is
+  created before the list, outside both the time and the heap measured.
+  Scrolling is 600 steps of 17 px, each firing the scroll event and forcing
+  layout. The heap is what mounting the list adds, after two GCs.
 
-  | | fk (keyed by index) | fk (Index) | fk + virtual-core | Solid + solid-virtual |
-  |---|---|---|---|---|
-  | mount 100k | **47.4 ms** | 64.3 | 73.5 | 71.3 |
-  | scroll step | **374 µs** | 531 | 510 | 952 |
-  | bundle gzip | 6.56 kB | **5.65** | 15.84 | 17.67 |
+  | | fk, pool | fk, keyed by index | fk, Index | fk + virtual-core | Solid + solid-virtual |
+  |---|---|---|---|---|---|
+  | mount | 9.0–10.8 ms | 9.5–16.7 | **8.2–8.8** | 22.2–23.6 | 22.4–23.5 |
+  | scroll step | **253–383 µs** | 345–596 | 510–542 | 511–534 | 935–1,003 |
+  | heap of the list | **14 kB** | 67 | 43 | 483 | 537 |
+  | rows in the DOM | 30 | 25 | 25 | 25 | 25 |
+  | bundle gzip | **5.10 kB** | 6.57 | 5.66 | 15.85 | 17.69 |
 
-  The JS heap after mounting swings between runs (fk 6.3–15.5 MB), but fk's
-  is the lowest in every run (TanStack keeps a measurement object per item:
-  22–27 MB).
-- **Index rows were the wrong idea:** keeping the rows and changing their
-  items slides the whole window, so every row rewrites its text on each row
-  boundary. Rows keyed by index and placed on their own (as TanStack does)
-  only create the row that enters and dispose the one that leaves.
-- TanStack's core in fk is faster than its own Solid adapter (510 vs 952 µs
-  per step): the adapter reconciles a store of the visible items on every
-  change. fk's list is a ~30-line component with fixed row heights; TanStack
-  also measures variable heights, which is what its size pays for.
+- **Pool** (`fk-pool`): a fixed set of rows; row k shows the item i of the
+  window with i % P === k. Moving by one row changes one row's item and
+  position; nothing is created, disposed or reconciled. Fastest to scroll
+  in every run, the least memory (no per-item state, no row churn) and the
+  smallest bundle. It renders the full window (30 rows) even at the top,
+  where TanStack renders 25.
+- **Keyed by index** (as TanStack): creates the row that enters and disposes
+  the one that leaves; the churn makes its scroll time vary the most.
+- **Index rows were the wrong idea:** the whole window slides, so every row
+  rewrites its text on each row boundary.
+- TanStack keeps a measurement object per item (~0.5 MB for 100,000 items)
+  and its core in fk is faster than its own Solid adapter, which reconciles
+  a store of the visible items on every change. fk's lists have fixed row
+  heights; TanStack also measures variable heights, which is what its size
+  pays for.
 
 ### Priority 4: lists (`For`)
 
