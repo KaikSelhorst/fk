@@ -3,7 +3,7 @@ import type { BunPlugin } from "bun";
 import { rmSync } from "node:fs";
 import { fk } from "../../src/plugin";
 
-export const FRAMEWORKS = ["vanilla", "fk", "solid", "react", "svelte", "vue"] as const;
+export const FRAMEWORKS = ["vanilla", "fk", "fk-store", "solid", "react", "svelte", "vue"] as const;
 
 export const solid: BunPlugin = {
   name: "solid",
@@ -31,7 +31,7 @@ export const svelte: BunPlugin = {
 };
 
 /** fk's own compiler, applied to the fk implementation only. */
-export const fkCompiler = fk({ filter: /frameworks\/fk\/.*\.tsx$/ });
+export const fkCompiler = fk({ filter: /frameworks\/fk(-store)?\/.*\.tsx$/ });
 
 export const vue: BunPlugin = {
   name: "vue",
