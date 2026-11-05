@@ -9,7 +9,13 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { AMBIGUOUS_TAGS, canNest, cleanText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
+import { AMBIGUOUS_TAGS, canNest, cleanText, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
+
+/** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
+const jsxText = (raw: string): string | null => {
+  const t = cleanText(raw);
+  return t === null ? null : decodeEntities(t);
+};
 import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
 import { classify, type Expr } from "./live";
 
@@ -142,7 +148,7 @@ export class Codegen {
     for (const c of children) {
       if (c.kind === "empty") continue;
       if (c.kind === "text") {
-        const t = cleanText(c.raw);
+        const t = jsxText(c.raw);
         if (t !== null) out.push({ code: JSON.stringify(t), live: false });
       } else if (c.kind === "expr") out.push({ code: c.code, live: classify(c.code).live });
       else out.push({ code: this.emit(c), live: false });
@@ -301,7 +307,7 @@ export class Codegen {
           continue;
         }
         const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
-        html += a.kind === "bool" ? ` ${attr}=""` : ` ${attr}="${a.value.replace(/"/g, "&quot;")}"`;
+        html += a.kind === "bool" ? ` ${attr}=""` : ` ${attr}="${escapeAttr(a.value)}"`;
       }
       html += ">";
       if (VOID.has(el.name) && !svg) return html;
@@ -320,7 +326,7 @@ export class Codegen {
         let dynamic = false;
         for (const c of el.children) {
           if (c.kind === "text") {
-            const t = cleanText(c.raw);
+            const t = jsxText(c.raw);
             if (t !== null) (parts.push(JSON.stringify(t)), (text += t));
           } else if (c.kind === "expr") {
             const x = classify(c.code);
@@ -335,7 +341,7 @@ export class Codegen {
       } else for (const c of el.children) {
         if (c.kind === "empty") continue;
         if (c.kind === "text") {
-          const t = cleanText(c.raw);
+          const t = jsxText(c.raw);
           if (t === null) continue;
           const prev = slots[slots.length - 1];
           // adjacent texts (around a comment) become one node when parsed
@@ -353,7 +359,7 @@ export class Codegen {
       } else {
         slots.forEach((slot, k) => {
           const childPath = [...path, k];
-          if (slot.kind === "text") html += slot.text.replace(/</g, "&lt;");
+          if (slot.kind === "text") html += escapeText(slot.text);
           else if (slot.kind === "el") html += walk(slot.node, childPath, childSvg, inner);
           else {
             html += "<!>";

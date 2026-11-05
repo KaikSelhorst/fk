@@ -5,6 +5,7 @@
 
 import { Codegen } from "./codegen";
 import { type Attr, type Child, type JSXNode, ParseError } from "./jsx";
+import { decodeEntities } from "./html";
 import { PropsRewriter } from "./props";
 
 /** Words after which a `<` or `/` starts an expression (JSX / regex) instead of an operator. */
@@ -293,7 +294,8 @@ export class Scanner {
         if (end < 0) throw new ParseError("unterminated attribute");
         const raw = this.src.slice(this.i, end + 1);
         this.i = end + 1;
-        attrs.push({ kind: "string", name: attr, raw, value: raw.slice(1, -1), ws });
+        // the value as JSX reads it: character references decoded
+        attrs.push({ kind: "string", name: attr, raw, value: decodeEntities(raw.slice(1, -1)), ws });
       } else if (q === "{") {
         this.i++;
         const code = this.expression();
