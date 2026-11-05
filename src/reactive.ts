@@ -44,7 +44,8 @@ export class Source<T = any> {
   /**
    * Text nodes that show this signal, interleaved with their owners:
    * [text, owner, …]. write() sets their text itself: no binding, no flush
-   * (see sink). Only signals have them; null for most.
+   * (see sink). Only signals have them; null for most. Past SINK_INDEX
+   * entries, `sinkAt` indexes them, so removing one stays O(1).
    */
   declare sinks: (Text | Owner | null)[] | null;
 
@@ -72,8 +73,34 @@ export class Source<T = any> {
   unsubscribe(t: Text): void {
     const k = this.sinks;
     if (k === null) return;
-    const i = k.indexOf(t);
-    if (i >= 0) k.splice(i, 2);
+    // a signal shown in every row of a list: rows are disposed in creation
+    // order, the worst case for indexOf + splice (quadratic)
+    if (k.length <= SINK_INDEX) {
+      const i = k.indexOf(t);
+      if (i >= 0) k.splice(i, 2);
+      return;
+    }
+    let m = sinkAt.get(this);
+    let i = m?.get(t);
+    if (i === undefined) {
+      // the first removal, or `t` came after the index was made: index them all
+      sinkAt.set(this, (m = new Map()));
+      for (let j = 0; j < k.length; j += 2) m.set(k[j] as Text, j);
+      i = m.get(t);
+      if (i === undefined) return;
+    }
+    m!.delete(t);
+    // swap-remove: the last pair takes its place
+    const j = k.length - 2;
+    if (i !== j) {
+      const last = k[j] as Text;
+      k[i] = last;
+      k[i + 1] = k[j + 1]!;
+      m!.set(last, i);
+    }
+    k.length = j;
+    // back to a short list: indexOf again (the index exists only past SINK_INDEX)
+    if (j <= SINK_INDEX) sinkAt.delete(this);
   }
 }
 
@@ -300,8 +327,18 @@ function writeSinks(node: Source, value: unknown) {
   // not text anymore (an element, a list): each node hands over to a region,
   // created in the node's owner
   node.sinks = null;
+  sinkAt.delete(node);
   for (let i = 0; i < k.length; i += 2) runWithOwnerArgs(k[i + 1] as Owner | null, sinkLost, k[i] as Text, node);
 }
+
+/**
+ * Positions of the sinks of signals with many (text → index in `sinks`),
+ * made on the first removal past SINK_INDEX entries: removing one is then
+ * O(1). Sinks added later are indexed when one of them is removed. Writes
+ * and the common case (a signal shown once) never look at it.
+ */
+const sinkAt = new WeakMap<Source, Map<Text, number>>();
+const SINK_INDEX = 64;
 
 /**
  * Text node `t` shows signal `src` (which holds text): write() sets its text

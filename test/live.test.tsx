@@ -258,6 +258,34 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(sinks(shared)).toBe(0);
   });
 
+  test("a signal shown by many rows: its sinks are indexed, removal and handover still work", () => {
+    const root = container();
+    const shared = signal<any>("s");
+    const ids = Array.from({ length: 100 }, (_, i) => i);
+    const rows = signal(ids);
+    render(
+      <ul>
+        <For each={rows}>{(i) => <li>{i}{shared.value}</li>}</For>
+      </ul>,
+      root,
+    );
+    const sinks = () => (shared as unknown as { sinks: unknown[] | null }).sinks;
+    expect(sinks()!.length).toBe(200); // [text, owner] per row
+    rows.value = ids.filter((i) => i < 3 || i % 10 === 5); // removals from the start and the middle
+    expect(sinks()!.length).toBe(2 * 13);
+    shared.value = "u";
+    expect(root.textContent).toBe(ids.filter((i) => i < 3 || i % 10 === 5).map((i) => i + "u").join(""));
+    rows.value = ids.slice(0, 3);
+    expect(sinks()!.length).toBe(6);
+    shared.value = "t";
+    expect(html(root)).toBe("<ul><li>0t</li><li>1t</li><li>2t</li></ul>");
+    let runs = 0;
+    shared.value = () => (runs++, "x");
+    expect(html(root)).toBe("<ul><li>0x</li><li>1x</li><li>2x</li></ul>");
+    expect(runs).toBe(3);
+    expect(sinks()).toBe(null);
+  });
+
   test("a sink inside a branch that is replaced is dropped with it", () => {
     const root = container();
     const on = signal(true);
