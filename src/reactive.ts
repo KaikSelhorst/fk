@@ -409,9 +409,11 @@ function run(node: Computation) {
     cursor = prevCursor;
     newSources = prevNew;
   }
+  // a custom equals is not asked about a memo's first value: there is nothing
+  // to compare it with (nor about any value after undefined)
   if (node.effect) {
     node.val = value;
-  } else if (node.equals === defaultEquals ? node.val !== value : node.equals === false || !node.equals(node.val, value)) {
+  } else if (node.equals === defaultEquals ? node.val !== value : node.equals === false || node.val === undefined || !node.equals(node.val, value)) {
     node.val = value;
     // whoever is reading this memo right now (listener) already gets the new
     // value. An observer in CHECK was marked by the write, with everything
