@@ -6,6 +6,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A memo's custom `equals` was called on its first run with `undefined` as
+  the previous value, so `(a, b) => a.id === b.id` threw. It is no longer
+  called when the previous value is `undefined`.
+- Spreading a store (`<div {...attrs}>`, `<Comp {...attrs}>`, `...rest`) read
+  its keys once: they are live now, as getters are.
+
+### Tests
+
+- Edge cases across the framework (`test/edge.test.tsx`, 51 tests): reactive
+  corner cases, DOM values and lifecycles, stores with lists, Show, selector,
+  spreads and boundaries, plus randomized store lists checked against a plain
+  model and random memo graphs checked against recomputing from scratch.
+
 ## [0.18.1] - 2026-12-02
 
 Stores create list rows faster. Apps without stores are the same speed (A/B
