@@ -6,6 +6,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Compiled JSX read character references differently from Bun's JSX:
+  - in component children and props, `<textarea>`, `<title>`, `<style>`,
+    fragments and text after an expression, `&amp;` showed as `&amp;` and
+    `&rarr;` as `&rarr;` (they were never decoded);
+  - in static markup the browser decoded what JSX leaves as written:
+    `&copy 2024` (no `;`) showed `© 2024`, a URL with `&notify=1` showed
+    `¬ify=1`, and HTML-only names (`&check;`) decoded too.
+
+  The compiler now decodes references as JSX does (the 253 named ones,
+  decimal and hex) and escapes `&`, `<` and `"` in template HTML. The runtime
+  is unchanged.
+
 ## [0.18.3] - 2026-12-03
 
 Fixes to the `fk` command and the plugin. The runtime is the same as in
