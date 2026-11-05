@@ -1177,7 +1177,11 @@ Five theories, each measured at its ceiling before any implementation.
   6 rounds): create 1,000 rows −5.6% (every round), create 10,000 rows
   −9.8%, append −9.3%, the rest the same.
 - **Cost for apps without stores:** +30 B gzip (benchmark app 7,291 → 7,321),
-  accepted.
+  accepted. A/B of the signals app against v0.18.0 (CPU 4x): the first run
+  (6 rounds) had update every 10th row +6.4% and select row +8.8% slower,
+  operations that do not run the changed code; again with 8 rounds, update
+  −9.5% faster and select unclear, the rest the same both times: noise on
+  the shortest operations, no change.
 
 ### Priority 4: lists (`For`)
 
