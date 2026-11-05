@@ -1032,3 +1032,60 @@ describe("review findings", () => {
     expect(calls).toBe(1);
   });
 });
+
+// The compiler writes JSX text and attribute strings into template HTML and
+// JS strings; they must read as Bun's JSX reads them (both modes run these).
+describe("JSX text and character references", () => {
+  const T = (p: { title: string; children?: unknown }) => <i title={p.title}>{p.children}</i>;
+  const text = (jsx: unknown) => {
+    const root = container();
+    render(jsx, root);
+    return root.textContent;
+  };
+  const title = (jsx: unknown) => {
+    const root = container();
+    render(jsx, root);
+    // the first element with a title, depth first (the shim has no querySelector)
+    const find = (n: Node): Element | null => {
+      if (n.nodeType === 1 && (n as Element).getAttribute("title") !== null) return n as Element;
+      for (const c of Array.from(n.childNodes)) {
+        const f = find(c);
+        if (f !== null) return f;
+      }
+      return null;
+    };
+    return find(root)?.getAttribute("title") ?? null;
+  };
+
+  test("named, decimal and hex references decode in text and attributes", () => {
+    expect(text(<p>&rarr;&hellip;&#60;&#x3C;&nbsp;</p>)).toBe("→…<< ");
+    expect(title(<p title="a &amp; b &rarr;">x</p>)).toBe("a & b →");
+  });
+
+  test("what JSX does not decode stays as written (HTML would decode it)", () => {
+    expect(text(<p>&copy 2024</p>)).toBe("&copy 2024");
+    expect(text(<p>?a=1&notify=1</p>)).toBe("?a=1&notify=1");
+    expect(text(<p>a &lt b</p>)).toBe("a &lt b");
+    expect(text(<p>&check;</p>)).toBe("&check;");
+    expect(title(<p title="&copy 2024">x</p>)).toBe("&copy 2024");
+  });
+
+  test("references decode in component children and props, text tags, fragments and around expressions", () => {
+    expect(text(<div><T title="t">a &amp; b</T></div>)).toBe("a & b");
+    expect(title(<div><T title="a &amp; b">x</T></div>)).toBe("a & b");
+    expect(text(<textarea>a &amp; b &lt;</textarea>)).toBe("a & b <");
+    expect(text(<div><>a &amp; b</></div>)).toBe("a & b");
+    expect(text(<p>a &amp; {1} &rarr; b</p>)).toBe("a & 1 → b");
+  });
+
+  test("whitespace rules apply to the raw text, then references decode", () => {
+    expect(
+      text(
+        <p>
+          x &#32;
+          y
+        </p>,
+      ),
+    ).toBe("x   y");
+  });
+});

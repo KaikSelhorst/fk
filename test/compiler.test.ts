@@ -5,6 +5,21 @@ const body = (out: string) => out.slice(0, out.indexOf("\n;import"));
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
+  test("template HTML holds JSX text and attributes as JSX reads them: & escaped, references decoded", () => {
+    // HTML would decode `&copy 2024` and `&notify` (no `;`), JSX does not
+    expect(templates(compile('const a = <p title="&copy 2024 &amp; x">?a=1&notify=1 &copy 2024 &rarr; a &lt b</p>;'))).toEqual([
+      '<p title="&amp;copy 2024 &amp; x">?a=1&amp;notify=1 &amp;copy 2024 → a &amp;lt b</p>',
+    ]);
+    // a quote or a < in a value or text stays one
+    expect(templates(compile("const a = <p title='say \"hi\" &lt;'>a &lt; b</p>;"))).toEqual(['<p title="say &quot;hi&quot; <">a &lt; b</p>']);
+  });
+
+  test("JSX strings in code (component props and children) are decoded", () => {
+    const out = compile('const a = <C title="a &amp; b">x &rarr; y</C>;');
+    expect(out).toContain('title: "a & b"');
+    expect(out).toContain('children: ("x → y")');
+  });
+
   test("files without JSX are returned unchanged", () => {
     const src = "const a = 1 < 2 && b > c;\nconst s = signal<number[]>([]);\nexport type X = Map<string, Set<number>>;\n";
     expect(compile(src)).toBe(src);
