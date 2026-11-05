@@ -31,6 +31,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 The fixes add 56 B gzip to the benchmark app (A/B against the previous
 commit: the same on every operation; core benchmark the same).
 
+### Performance
+
+- Removing rows that show the same signal was quadratic: disposing 40,000
+  rows that show one signal took 186 ms, now 10.8 ms (10,000: 11.7 → 0.8
+  ms). Signals shown once are unchanged. +132 B gzip.
+- `Index` over a store array reads its items raw, as `For` does: 200 pushes
+  onto 10,000 rows 230.8 → 11.2 ms.
+
 ### Tests
 
 - Edge cases across the framework (`test/edge.test.tsx`, 60 tests): reactive

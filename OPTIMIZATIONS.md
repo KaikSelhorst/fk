@@ -1184,6 +1184,51 @@ Five theories, each measured at its ceiling before any implementation.
   −9.5% faster and select unclear, the rest the same both times: noise on
   the shortest operations, no change.
 
+### Priority 26: algorithmic review (after v0.18.1)
+
+A pass over the runtime looking for costs that grow faster than the work,
+which the table benchmark does not reach (each of its signals is shown once).
+
+#### 26.1 Removing a sink was quadratic for a shared signal · ✅
+- **Problem:** `Source.unsubscribe` removed a text sink with `indexOf` +
+  `splice`. Observers are removed in O(1) (slots, swap-remove); sinks were
+  not. A signal shown in every row of a list (`{currency}`, a translated
+  label) has one sink per row, and lists dispose rows in creation order:
+  each removal finds its node at the front and `splice` shifts the rest.
+- **Measured** (Bun, disposing N owners that show the same signal):
+
+  | N | before | after | (a shared observer, for reference) |
+  |---|---|---|---|
+  | 1,000 | 0.21 ms | 0.17 ms | 0.31 ms |
+  | 10,000 | 11.7 ms | 0.79 ms | 0.64 ms |
+  | 40,000 | 186 ms | 10.8 ms | 2.5 ms |
+
+- **S1, sinks become a Map past 32** (text → owner): linear, +114 B gzip,
+  but `writeSinks` gained an `instanceof Map` test and grew: A/B of the
+  signals app against v0.18.1 (CPU 4x), update every 10th row +7.6% (6
+  rounds) and +9.4% (8 rounds, 7 of 8): slower on the hot path. Dropped.
+- **S2, an index beside the array** (`sinkAt`, a WeakMap of signal → Map of
+  text → position), kept up to date by `sink()` past 64 entries: writes
+  untouched. A/B (8 rounds): every operation the same. +147 B gzip.
+- **Kept, S3: the same index, made on the first removal past 64 entries**
+  (and again when a sink added after it is removed; dropped when the list
+  is short again). `sink()` and `writeSinks` are as in v0.18.1; removal
+  swaps the last pair into place. Worst case (one sink added, one removed,
+  in turn, on a long list): one re-index per removal, O(n) as before.
+  +132 B gzip (benchmark app 7,458 → 7,590). A/B of the signals app against v0.18.1 (CPU 4x, 8
+  rounds): every operation the same (update every 10th row +4.1%, remove
+  −6.5% unclear, the rest within ±4%), memory the same.
+
+#### 26.2 `Index` over a store array read every item through the proxy · ✅
+- **Problem:** `For` diffs a store array raw (25.1, 25.2); `Index` still
+  read `list[i]` through the array proxy's trap, up to three times per row,
+  on every update: a `push` onto 10,000 rows ran 10,000 traps.
+- **Fix:** the same raw read as `For`: compare `list[RAW]`, give the row's
+  signal the item as the store gives it (`list[READ]`).
+- **Measured** (Bun, DOM shim, 200 pushes onto a 10,000-row store list):
+  230.8 → 11.2 ms (`For`: 33.8 ms). 0 B for apps without `Index`
+  (tree-shaken).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
