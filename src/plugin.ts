@@ -28,7 +28,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const pragma = PRAGMA.exec(source);
         const skip =
           process.env.FK_COMPILE === "0" ||
-          path.includes("/node_modules/") ||
+          // either separator: Windows paths use backslashes
+          /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => console.warn(`${path}: ${message}`);
         return { contents: skip ? source : compile(source, { module, warn }), loader };
