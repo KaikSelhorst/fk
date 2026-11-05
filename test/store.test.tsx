@@ -171,6 +171,23 @@ describe("store with lists", () => {
     state.names.pop();
     expect(html(root)).toBe("<ul><li>A</li><li>b</li></ul>");
   });
+
+  test("Index over a store array of objects: rows get the items as the store gives them", () => {
+    const state = store({ rows: [{ n: "a" }, { n: "b" }] });
+    const root = container();
+    render(
+      <ul>
+        <Index each={() => state.rows}>{(row) => <li>{() => row.value.n}</li>}</Index>
+      </ul>,
+      root,
+    );
+    state.rows[1]!.n = "B"; // the row's item is the store's: a write reaches it
+    expect(html(root)).toBe("<ul><li>a</li><li>B</li></ul>");
+    state.rows[0] = { n: "c" };
+    state.rows.push({ n: "d" });
+    state.rows[2]!.n = "D";
+    expect(html(root)).toBe("<ul><li>c</li><li>B</li><li>D</li></ul>");
+  });
 });
 
 const compiled = process.env.FK_COMPILE !== "0";

@@ -1289,16 +1289,21 @@ export function Index<T>(props: {
     const n = list.length;
     const old = rows.length;
     const common = n < old ? n : old;
+    // a store array is compared raw (no proxy trap per index, as in For); a
+    // row's `item` is the raw item, its signal holds it as the store gives it
+    const raw: readonly T[] = (list as any)[RAW] ?? list;
+    const at: ((i: number) => T) | undefined = (list as any)[READ];
     for (let i = 0; i < common; i++) {
       const r = rows[i]!;
-      if (r.item !== list[i]) {
-        r.item = list[i];
-        r.value!.value = list[i];
+      const x = raw[i];
+      if (r.item !== x) {
+        r.item = x;
+        r.value!.value = at ? at(i) : x;
       }
     }
     if (n > old) {
       const frag = document.createDocumentFragment();
-      for (let i = old; i < n; i++) rows.push(newRow(owner, list[i], undefined, signal(list[i]), undefined, i, fill, frag));
+      for (let i = old; i < n; i++) rows.push(newRow(owner, raw[i], undefined, signal(at ? at(i) : raw[i]), undefined, i, fill, frag));
       parent.insertBefore(frag, end);
     } else if (n < old) {
       dropRows(parent, rows, n, old - 1, end);
