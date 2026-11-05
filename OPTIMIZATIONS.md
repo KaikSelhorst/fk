@@ -31,6 +31,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.16.0 | 19.1, 20.4, 21.2 (size, text sinks) | 1.42 / **1.11**¶ (Solid: 1.45 / 1.67) | 518 B (Solid: 866 B) |
 | v0.17.0 | features: `ErrorBoundary`, spread/rest props compiled, batch warning | **1.32** / **1.11** (Solid: 2.78 / 1.88) | 518 B (Solid: 866 B) |
 | v0.18.0 | 23.2 memo propagation, 25.1 `store` | 1.42 / 1.22‖ (Solid: 1.70 / 1.68) | 518 B (Solid: 866 B) |
+| v0.18.1 | 25.2 store rows created faster (A/B only: fk-store create 10,000 rows −9.8%, signals app the same) | — | 518 B (Solid: 866 B) |
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this

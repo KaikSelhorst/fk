@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.1] - 2026-12-02
+
+Stores create list rows faster. Apps without stores are the same speed (A/B
+against v0.18.0) and carry +30 B gzip.
+
 ### Performance
 
 - Stores create list rows faster: lists read a store array's items raw, with
@@ -604,7 +609,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.1...HEAD
+[0.18.1]: https://github.com/KaikSelhorst/fk/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/KaikSelhorst/fk/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/KaikSelhorst/fk/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/KaikSelhorst/fk/compare/v0.15.0...v0.16.0

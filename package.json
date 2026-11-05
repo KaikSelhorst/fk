@@ -1,6 +1,6 @@
 {
   "name": "fk",
-  "version": "0.18.0",
+  "version": "0.18.1",
   "type": "module",
   "description": "Reactive, Virtual DOM-free web framework built for Bun.",
   "module": "src/index.ts",
