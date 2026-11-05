@@ -13,10 +13,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
   called when the previous value is `undefined`.
 - Spreading a store (`<div {...attrs}>`, `<Comp {...attrs}>`, `...rest`) read
   its keys once: they are live now, as getters are.
+- A memo that threw stayed up to date with its old value, and what read it
+  could stay stuck (an effect or a memo in between was never scheduled again,
+  and lost its dependency on the memo). Now the next read runs it again and
+  the next change reaches everything that read it.
+- A selector read right after its source was written (in a batch or a
+  handler) compared with the old key.
+- Stores: `lastIndexOf(x)` without a start searched from index 0; getters and
+  setters ran on the plain object, so their reads and writes were not seen;
+  `"k" in state` missed a key added or deleted with the value `undefined`;
+  a sealed or non-extensible object inside a store threw.
+- `refetch()` on a disposed resource still loaded.
+- Compiler: a regex right after `if (…)`, `while (…)`, `for (…)` or
+  `with (…)` (`if (x) /"/.test(s)`) was read as a division, and the JSX after
+  it in the file was left uncompiled.
+
+The fixes add 56 B gzip to the benchmark app (A/B against the previous
+commit: the same on every operation; core benchmark the same).
 
 ### Tests
 
-- Edge cases across the framework (`test/edge.test.tsx`, 51 tests): reactive
+- Edge cases across the framework (`test/edge.test.tsx`, 60 tests): reactive
   corner cases, DOM values and lifecycles, stores with lists, Show, selector,
   spreads and boundaries, plus randomized store lists checked against a plain
   model and random memo graphs checked against recomputing from scratch.
