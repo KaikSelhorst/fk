@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.2] - 2026-12-03
+
+Fixes from a review of edge cases (memos, selectors, stores, spreads,
+resources, the compiler) and three algorithmic fixes. The signals app is the
+same speed as v0.18.1 (A/B, CPU 4x), and so is the store app, apart from
+two short operations the A/B left unclear (select row, swap 2 rows). The
+benchmark app carries +185 B gzip (7,405 → 7,590 B), the store app +253 B.
+
 ### Fixed
 
 - A memo's custom `equals` was called on its first run with `undefined` as
@@ -22,7 +30,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Stores: `lastIndexOf(x)` without a start searched from index 0; getters and
   setters ran on the plain object, so their reads and writes were not seen;
   `"k" in state` missed a key added or deleted with the value `undefined`;
-  a sealed or non-extensible object inside a store threw.
+  a sealed or non-extensible object inside a store threw. A store write now
+  looks up the property's descriptor to find a setter (about 0.2 µs per
+  write in V8).
 - `refetch()` on a disposed resource still loaded.
 - Compiler: a regex right after `if (…)`, `while (…)`, `for (…)` or
   `with (…)` (`if (x) /"/.test(s)`) was read as a division, and the JSX after
@@ -38,9 +48,6 @@ commit: the same on every operation; core benchmark the same).
   ms). Signals shown once are unchanged. +132 B gzip.
 - `Index` over a store array reads its items raw, as `For` does: 200 pushes
   onto 10,000 rows 230.8 → 11.2 ms.
-- Writes to a store went through its proxy twice since setters were fixed
-  (update every 10th row +23%, select row +31% at 4x): plain properties are
-  written directly again, and setters still run with the store as `this`.
 
 ### Tests
 
@@ -652,7 +659,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.1...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.2...HEAD
+[0.18.2]: https://github.com/KaikSelhorst/fk/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/KaikSelhorst/fk/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/KaikSelhorst/fk/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/KaikSelhorst/fk/compare/v0.16.0...v0.17.0

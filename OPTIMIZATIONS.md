@@ -32,6 +32,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.17.0 | features: `ErrorBoundary`, spread/rest props compiled, batch warning | **1.32** / **1.11** (Solid: 2.78 / 1.88) | 518 B (Solid: 866 B) |
 | v0.18.0 | 23.2 memo propagation, 25.1 `store` | 1.42 / 1.22‖ (Solid: 1.70 / 1.68) | 518 B (Solid: 866 B) |
 | v0.18.1 | 25.2 store rows created faster (A/B only: fk-store create 10,000 rows −9.8%, signals app the same) | — | 518 B (Solid: 866 B) |
+| v0.18.2 | 26.1–26.3 (shared sinks, `Index` over stores, store writes) and review fixes | 1.34 / 1.25 (Solid: 1.66 / 1.59); fk-store 4x 1.17 | 518 B (Solid: 866 B) |
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this
@@ -1258,7 +1259,7 @@ which the table benchmark does not reach (each of its signals is shown once).
   +5.8% unclear (3 and 1 of 8 rounds faster; select is the noisiest
   operation). Full table (CPU 4x): fk-store 1.85 → 1.17, update every 10th
   row 7.6 → 2.0 ms, select row 6.1 → 1.0 ms.
-- **The full table at 1x disagrees** (results/unreleased): fk-store's
+- **The full table at 1x disagrees** (results/v0.18.2): fk-store's
   select row 2.6–3.5 ms and swap 4.0–4.1 ms in two full runs, slower than
   at 4x (1.0, 1.2 ms). Not the code: A/B against the commit before the fix
   at 1x (6 rounds), select 0.30 → 0.25 ms and swap 0.30 → 0.30 ms; and
