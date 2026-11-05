@@ -246,4 +246,12 @@ describe("compiler", () => {
     const unclosed = "const el = <div>oops;";
     expect(compile(unclosed)).toBe(unclosed);
   });
+
+  test("a regex right after the condition of if/while is a regex", () => {
+    for (const re of ["/<b>/", '/"/', "/[{]/", "/'/"]) {
+      const src = `function g(x, s) { if (x) ${re}.test(s); while (x) ${re}.test(s); return <p>{s}</p>; }`;
+      const out = compile(src);
+      expect(out).toContain(`if (x) ${re}.test(s); while (x) ${re}.test(s); return _$tpl(`);
+    }
+  });
 });

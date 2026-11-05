@@ -15,6 +15,7 @@ import {
   onCleanup,
   onMount,
   render,
+  resource,
   selector,
   Show,
   signal,
@@ -886,5 +887,129 @@ describe.skipIf(!compiled)("stores, compiled", () => {
     );
     state.rows.push({ ok: false, label: "b" });
     expect(html(root)).toBe("<ul><li>err</li></ul>");
+  });
+});
+
+describe("review findings", () => {
+  test("lastIndexOf with no start searches from the end", () => {
+    const s = store({ a: [1, 2, 1] });
+    expect(s.a.lastIndexOf(1)).toBe(2);
+    expect(s.a.lastIndexOf(1, 1)).toBe(0);
+    expect(s.a.indexOf(1, 1)).toBe(2);
+    expect(s.a.includes(2)).toBe(true);
+  });
+
+  test("getters and setters of a store object go through the store", () => {
+    const s = store({
+      first: "a",
+      get upper() {
+        return this.first.toUpperCase();
+      },
+      set upper(v: string) {
+        this.first = v.toLowerCase();
+      },
+    });
+    let seen = "";
+    createRoot(() => effect(() => void (seen = s.upper)));
+    s.first = "b";
+    expect(seen).toBe("B");
+    s.upper = "C";
+    expect(s.first).toBe("c");
+    expect(seen).toBe("C");
+  });
+
+  test("a selector read right after its source is written sees the new value", () => {
+    const sel = signal(1);
+    const is = createRoot(() => selector(sel));
+    batch(() => {
+      sel.value = 2;
+      expect(is(2)).toBe(true);
+      expect(is(1)).toBe(false);
+    });
+    expect(is(2)).toBe(true);
+  });
+
+  test("'in' follows keys added and removed with the value undefined", () => {
+    const s = store<Record<string, unknown>>({ gone: undefined });
+    let has = false;
+    let hasGone = true;
+    createRoot(() => {
+      effect(() => void (has = "k" in s));
+      effect(() => void (hasGone = "gone" in s));
+    });
+    s.k = undefined;
+    expect(has).toBe(true);
+    delete s.gone;
+    expect(hasGone).toBe(false);
+  });
+
+  test("a memo that threw runs again on its next read", () => {
+    let fail = true;
+    let runs = 0;
+    const m = createRoot(() =>
+      memo(() => {
+        runs++;
+        if (fail) throw new Error("no");
+        return 1;
+      }),
+    );
+    expect(() => m.value).toThrow("no");
+    expect(() => m.value).toThrow("no");
+    fail = false;
+    expect(m.value).toBe(1);
+    expect(runs).toBe(3);
+  });
+
+  test("an effect over a memo that threw runs again when the memo's source changes", () => {
+    const n = signal(1);
+    const m = createRoot(() =>
+      memo(() => {
+        if (n.value === 2) throw new Error("two");
+        return n.value;
+      }),
+    );
+    const seen: number[] = [];
+    createRoot(() => effect(() => void seen.push(m.value)));
+    expect(() => (n.value = 2)).toThrow("two");
+    n.value = 3;
+    expect(seen).toEqual([1, 3]);
+  });
+
+  test("through a chain of memos, an error does not leave the chain stuck", () => {
+    const n = signal(1);
+    const m1 = createRoot(() =>
+      memo(() => {
+        if (n.value === 2) throw new Error("two");
+        return n.value;
+      }),
+    );
+    const m2 = createRoot(() => memo(() => m1.value + 100));
+    const seen: number[] = [];
+    createRoot(() => effect(() => void seen.push(m2.value)));
+    expect(() => (n.value = 2)).toThrow("two");
+    expect(() => m2.value).toThrow("two");
+    n.value = 3;
+    expect(seen).toEqual([101, 103]);
+    expect(m2.value).toBe(103);
+  });
+
+  test("sealed and non-extensible objects are kept as they are", () => {
+    const sealed = Object.seal({ b: 1 });
+    const closed = Object.preventExtensions({ c: 2 });
+    const s = store({ a: sealed, d: closed });
+    expect(s.a.b).toBe(1);
+    expect(s.d.c).toBe(2);
+    expect(s.a).toBe(sealed);
+  });
+
+  test("refetch after the owner is disposed loads nothing", () => {
+    let calls = 0;
+    let r!: { refetch(): void; value: unknown };
+    createRoot((dispose) => {
+      r = resource(() => (calls++, 1));
+      dispose();
+    });
+    r.refetch();
+    expect(calls).toBe(1);
   });
 });
