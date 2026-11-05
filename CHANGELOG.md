@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.3] - 2026-12-03
+
+Fixes to the `fk` command and the plugin. The runtime is the same as in
+v0.18.2: same bundle, same speed.
+
 ### Fixed
 
 - `fk dev` and `fk build` read the first option as the entry file:
@@ -677,7 +682,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.2...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.3...HEAD
+[0.18.3]: https://github.com/KaikSelhorst/fk/compare/v0.18.2...v0.18.3
 [0.18.2]: https://github.com/KaikSelhorst/fk/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/KaikSelhorst/fk/compare/v0.18.0...v0.18.1
 [0.18.0]: https://github.com/KaikSelhorst/fk/compare/v0.17.0...v0.18.0
