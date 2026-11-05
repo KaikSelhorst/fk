@@ -4,6 +4,12 @@
 const CLEAN = 0;
 const CHECK = 1;
 const DIRTY = 2;
+/**
+ * An error went through it (its run threw, or a source's did while it was
+ * being brought up to date): not up to date, but not marked either, so the
+ * next change marks and queues it as if CLEAN, and the next read runs it.
+ */
+const FAILED = -1;
 
 export interface Owner {
   owner: Owner | null;
@@ -230,8 +236,10 @@ function unlinkFrom(node: Computation, from: number) {
 // ---------------------------------------------------------------------------
 
 function read<T>(node: Source<T>): T {
-  if (node.state !== CLEAN) updateIfNecessary(node as Computation<T>);
+  // tracked first: a memo that throws while being updated is still a
+  // dependency of the reader, so a later change reaches it
   if (listener !== null && listener !== node) track(node);
+  if (node.state !== CLEAN) updateIfNecessary(node as Computation<T>);
   return node.val;
 }
 
@@ -320,7 +328,7 @@ let ssp = 0;
 /** Marks `node` DIRTY (a source it read changed) and what depends on it CHECK. */
 function stale(node: Computation) {
   if (node.state === DIRTY) return;
-  if (node.state === CLEAN && node.effect !== MEMO) queue.push(node);
+  if (node.state <= CLEAN && node.effect !== MEMO) queue.push(node);
   node.state = DIRTY;
   if (node.observers === null) return;
   let obs: (Computation | number)[] = node.observers;
@@ -330,7 +338,7 @@ function stale(node: Computation) {
     if (i < obs.length) {
       const n = obs[i] as Computation;
       i += 2;
-      if (n.state !== CLEAN) continue; // CHECK or DIRTY already
+      if (n.state > CLEAN) continue; // CHECK or DIRTY already
       if (n.effect !== MEMO) queue.push(n);
       n.state = CHECK;
       const o = n.observers;
@@ -367,8 +375,23 @@ function updateIfNecessary(node: Computation) {
       }
     }
   }
-  if (node.state === DIRTY) run(node);
-  else node.state = CLEAN;
+  if (node.state === CHECK) node.state = CLEAN;
+  else if (node.state !== CLEAN) run(node); // DIRTY or FAILED
+}
+
+/**
+ * A memo threw: it and what was waiting on it (CHECK, being brought up to
+ * date through it) become FAILED. Only on errors: the update path itself
+ * stays free of try/catch.
+ */
+function failed(node: Computation) {
+  node.state = FAILED;
+  const obs = node.observers;
+  if (obs !== null)
+    for (let i = 0; i < obs.length; i += 2) {
+      const o = obs[i] as Computation;
+      if (o.state === CHECK) failed(o);
+    }
 }
 
 function run(node: Computation) {
@@ -386,6 +409,10 @@ function run(node: Computation) {
   let value: any;
   try {
     value = node.fn(node.val);
+  } catch (e) {
+    // a memo is not left CLEAN with its old value: the next read tries again
+    if (!node.effect) failed(node);
+    throw e;
   } finally {
     // reconcile dependencies: keep the stable prefix, replace only the tail
     // (the cast is needed: TS cannot see that track() assigns newSources)
@@ -697,6 +724,8 @@ export function selector<K>(source: ReadonlySignal<K> | (() => K)): (key: K) => 
         else l.cleanups.push(sel, key);
       }
     }
+    // written but not run yet (in a batch, a handler): run now, as a memo would
+    if (node.state !== CLEAN) updateIfNecessary(node);
     return key === current;
   };
 }
