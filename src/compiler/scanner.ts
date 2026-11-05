@@ -12,6 +12,8 @@ const EXPR_KEYWORDS = new Set([
   "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do",
   "else", "yield", "await", "default", "extends",
 ]);
+/** Words whose `( … )` is followed by a statement: an expression may start after the `)`. */
+const CONDITION_WORDS = new Set(["if", "while", "for", "with"]);
 /** Words that may start a component header (see PropsRewriter.header). */
 const HEADER_WORDS = new Set(["function", "const", "let", "var", "export"]);
 
@@ -48,6 +50,9 @@ export class Scanner {
     let out = "";
     let depth = 0;
     let exprStart = true; // can an expression start here? (decides `<` and `/`)
+    // per open `(`: whether it is a condition (`if (x) /re/`), after which an
+    // expression starts
+    const parens: boolean[] = [];
     while (this.i < s.length) {
       const c = s[this.i]!;
       const next = s[this.i + 1];
@@ -70,6 +75,7 @@ export class Scanner {
         props.token("lit");
       } else if (c === "{" || c === "(" || c === "[") {
         if (c === "{") depth++;
+        else if (c === "(") parens.push(this.afterConditionWord());
         out += c;
         this.i++;
         exprStart = true;
@@ -81,7 +87,7 @@ export class Scanner {
         }
         out += c;
         this.i++;
-        exprStart = false;
+        exprStart = c === ")" && parens.pop() === true;
         props.close(this.i);
       } else if (c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next))) {
         const compiled = this.tryJSX();
@@ -160,6 +166,16 @@ export class Scanner {
     }
     this.i++;
     return out + "`";
+  }
+
+  /** Whether the word just before position i (spaces skipped) is if/while/for/with, not a property. */
+  private afterConditionWord(): boolean {
+    const s = this.src;
+    let e = this.i;
+    while (e > 0 && /\s/.test(s[e - 1]!)) e--;
+    let b = e;
+    while (b > 0 && isIdentPart(s[b - 1]!)) b--;
+    return CONDITION_WORDS.has(s.slice(b, e)) && s[b - 1] !== ".";
   }
 
   private regex(): string {
