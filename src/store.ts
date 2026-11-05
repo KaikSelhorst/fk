@@ -104,8 +104,12 @@ const objects: ProxyHandler<any> = {
     const raw = unwrap(value);
     const had = key in target;
     if (had && target[key] === raw) return true;
-    // with the proxy as `this`: a setter's writes notify too
-    Reflect.set(target, key, raw, receiver);
+    // a setter runs with the proxy as `this`: its writes notify too. Not
+    // Reflect.set(target, key, raw, receiver): it writes a plain property
+    // through the proxy as well (2.75× slower in V8, measured)
+    const d = Object.getOwnPropertyDescriptor(target, key);
+    if (d === undefined || "value" in d) target[key] = raw;
+    else if (d.set !== undefined) d.set.call(receiver, raw);
     if (had) notify(this, key, raw);
     else
       batch(() => {

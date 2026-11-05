@@ -918,6 +918,25 @@ describe("review findings", () => {
     expect(seen).toBe("C");
   });
 
+  test("a setter defined after a write still goes through the store", () => {
+    const s = store<{ first: string; upper?: string }>({ first: "a" });
+    s.first = "b"; // a plain object so far: plain writes
+    Object.defineProperty(s, "upper", {
+      get(this: { first: string }) {
+        return this.first.toUpperCase();
+      },
+      set(this: { first: string }, v: string) {
+        this.first = v.toLowerCase();
+      },
+      configurable: true,
+    });
+    let seen = "";
+    createRoot(() => effect(() => void (seen = s.first)));
+    s.upper = "C";
+    expect(seen).toBe("c");
+    expect(s.upper).toBe("C");
+  });
+
   test("a selector read right after its source is written sees the new value", () => {
     const sel = signal(1);
     const is = createRoot(() => selector(sel));
