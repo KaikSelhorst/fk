@@ -1,17 +1,44 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, relative } from "node:path";
 import { fk } from "../src/plugin";
 
 const PLUGIN = resolve(import.meta.dir, "../src/plugin.ts");
 
-const [command, entry = "index.html", ...rest] = Bun.argv.slice(2);
+const USAGE = `usage:
+  fk dev   [index.html] [--port 3000] [--host]   development server with HMR
+                                                 (--host: reachable from the network, not only this machine)
+  fk build [index.html] [--outdir dist]          minified production build`;
+
+// Flags may come before or after the entry: `fk dev --port 4000` has none.
+const VALUE_FLAGS = new Set(["--port", "--outdir"]);
+const BOOLEAN_FLAGS = new Set(["--host"]);
+const [command, ...args] = Bun.argv.slice(2);
+const flags = new Map<string, string | true>();
+const positional: string[] = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i]!;
+  if (VALUE_FLAGS.has(a)) {
+    const v = args[++i];
+    if (v === undefined || v.startsWith("--")) fail(`${a} needs a value`);
+    flags.set(a, v);
+  } else if (BOOLEAN_FLAGS.has(a)) flags.set(a, true);
+  else if (a.startsWith("--")) fail(`unknown option ${a}`);
+  else positional.push(a);
+}
+if (positional.length > 1) fail(`one entry file, got ${positional.join(", ")}`);
+const entry = positional[0] ?? "index.html";
 const flag = (name: string, fallback: string) => {
-  const i = rest.indexOf(`--${name}`);
-  return i >= 0 && rest[i + 1] ? rest[i + 1]! : fallback;
+  const v = flags.get(`--${name}`);
+  return typeof v === "string" ? v : fallback;
 };
+
+function fail(message: string): never {
+  console.error(`\x1b[31mfk\x1b[0m ${message}\n${USAGE}`);
+  process.exit(1);
+}
 
 switch (command) {
   case "dev": {
@@ -20,8 +47,11 @@ switch (command) {
     if (!process.env.FK_DEV_SERVER) {
       const own = resolve("bunfig.toml");
       let config = own;
+      // a config of our own lives in a temporary folder, removed on exit
+      let temp: string | null = null;
       if (!existsSync(own)) {
-        config = join(mkdtempSync(join(tmpdir(), "fk-dev-")), "bunfig.toml");
+        temp = mkdtempSync(join(tmpdir(), "fk-dev-"));
+        config = join(temp, "bunfig.toml");
         writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\n`);
       } else if (!/\[serve\.static\][^[]*plugins/.test(await Bun.file(own).text())) {
         console.warn('\x1b[33mfk\x1b[0m bunfig.toml found: add `[serve.static] plugins = ["fk/plugin"]` to compile JSX templates in dev');
@@ -30,16 +60,22 @@ switch (command) {
         env: { ...process.env, FK_DEV_SERVER: "1" },
         stdio: ["inherit", "inherit", "inherit"],
       });
-      process.on("SIGINT", () => child.kill("SIGINT"));
-      process.exit(await child.exited);
+      // the server runs in the child: pass on every signal that stops this
+      // process, or the child is left running with the port taken
+      for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
+      const code = await child.exited;
+      if (temp !== null) rmSync(temp, { recursive: true, force: true });
+      process.exit(code);
     }
     const html = (await import(resolve(entry))).default;
     const server = Bun.serve({
       port: Number(flag("port", "3000")),
+      // only this machine unless asked: Bun.serve listens on every interface by default
+      hostname: flags.has("--host") ? "0.0.0.0" : "localhost",
       routes: { "/*": html },
       development: { hmr: true, console: true },
     });
-    console.log(`\x1b[36mfk\x1b[0m dev → ${server.url}`);
+    console.log(`\x1b[36mfk\x1b[0m dev → ${server.url}${flags.has("--host") ? " (reachable from the network)" : ""}`);
     break;
   }
   case "build": {
@@ -68,7 +104,5 @@ switch (command) {
     break;
   }
   default:
-    console.log(`usage:
-  fk dev   [index.html] [--port 3000]   development server with HMR
-  fk build [index.html] [--outdir dist] minified production build`);
+    console.log(USAGE);
 }
