@@ -767,13 +767,15 @@ export function $rest(props: Record<string, any>, used: string[]): Record<string
 }
 
 function copyProps(out: Record<string, any>, s: any, skip: string[] | null) {
+  // a store's keys are all live: its proxy tracks them on read
+  const store = s[RAW] !== undefined;
   for (const k of Object.keys(s)) {
     if (skip !== null && skip.includes(k)) continue;
     const d = Object.getOwnPropertyDescriptor(s, k)!;
     Object.defineProperty(
       out,
       k,
-      d.get !== undefined
+      store || d.get !== undefined
         ? { get: () => s[k], enumerable: true, configurable: true }
         : { value: d.value, writable: true, enumerable: true, configurable: true },
     );
@@ -782,15 +784,17 @@ function copyProps(out: Record<string, any>, s: any, skip: string[] | null) {
 }
 
 /**
- * Spread props on a compiled element. A getter prop is live (bound like
- * `title={x.value}`); an event handler or a `ref` is read once, as when
- * written out. `children` fill the element only if the JSX gives it none.
+ * Spread props on a compiled element. A getter prop, or any key of a store,
+ * is live (bound like `title={x.value}`); an event handler or a `ref` is read
+ * once, as when written out. `children` fill the element only if the JSX
+ * gives it none.
  */
 export function $spread(el: Element, props: Record<string, any> | null | undefined, svg: boolean, hasChildren: boolean) {
   if (props == null) return;
+  const store = (props as any)[RAW] !== undefined;
   for (const k of Object.keys(props)) {
     if (k === "key") continue;
-    const getter = Object.getOwnPropertyDescriptor(props, k)!.get !== undefined;
+    const getter = store || Object.getOwnPropertyDescriptor(props, k)!.get !== undefined;
     if (k === "ref") $ref(el, props.ref);
     else if (k === "children") {
       if (!hasChildren) insert(el, getter ? () => props.children : props.children);
