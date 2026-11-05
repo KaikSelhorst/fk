@@ -1229,6 +1229,36 @@ which the table benchmark does not reach (each of its signals is shown once).
   230.8 → 11.2 ms (`For`: 33.8 ms). 0 B for apps without `Index`
   (tree-shaken).
 
+#### 26.3 Store writes went through the proxy twice · ✅
+- **Problem:** the fix that runs a store object's setters with the store as
+  `this` (after v0.18.1) wrote every property with `Reflect.set(target, key,
+  raw, proxy)`. With the proxy as receiver, a plain property is written
+  through the proxy as well (its own-property lookup, then a define), a
+  descriptor object per write. A/B of fk-store against v0.18.1 (CPU 4x, 6
+  rounds): select row +31%, update every 10th row +22.7%, swap +7.7%.
+- **Measured in V8** (Edge, CPU 4x, 10,000 new objects per sample, a proxy
+  each; reading two fields, then writing 1,000 of them):
+
+  | | create 10,000 | update 1,000 |
+  |---|---|---|
+  | v0.18.1 (plain write, setters not supported) | 10.2 ms | 0.3 ms |
+  | `Reflect.set` with the proxy as receiver | 10.1 ms | 1.1 ms |
+  | a per-object "has accessors" flag, set on its first write | 10.2 ms | 1.4 ms |
+  | the same flag, set when the proxy is made | 19.2 ms | 0.4 ms |
+  | **the property's descriptor on each write** | 10.1 ms | 0.5 ms |
+
+  Reading with `Reflect.get(target, key, receiver)` and `isExtensible`
+  cost nothing measurable.
+- **Kept:** a write reads the property's own descriptor: a data property
+  (or a new key) is written plainly; an accessor's setter is called with the
+  proxy as `this`. A setter defined later needs nothing more. +39 B gzip for
+  store apps (8,406 → 8,445), none for the rest.
+- **A/B** of fk-store against v0.18.1 (CPU 4x, 8 rounds): update every 10th
+  row −2.0%, replace +0.2%, the rest the same; select row +28% and swap
+  +5.8% unclear (3 and 1 of 8 rounds faster; select is the noisiest
+  operation). Full table (CPU 4x): fk-store 1.85 → 1.17, update every 10th
+  row 7.6 → 2.0 ms, select row 6.1 → 1.0 ms.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

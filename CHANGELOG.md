@@ -38,6 +38,9 @@ commit: the same on every operation; core benchmark the same).
   ms). Signals shown once are unchanged. +132 B gzip.
 - `Index` over a store array reads its items raw, as `For` does: 200 pushes
   onto 10,000 rows 230.8 → 11.2 ms.
+- Writes to a store went through its proxy twice since setters were fixed
+  (update every 10th row +23%, select row +31% at 4x): plain properties are
+  written directly again, and setters still run with the store as `this`.
 
 ### Tests
 
