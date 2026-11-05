@@ -1,0 +1,121 @@
+// The fk CLI (bin/fk.ts) and plugin, run as real processes.
+import { describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { networkInterfaces, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fk } from "../src/plugin";
+
+const CLI = resolve(import.meta.dir, "../bin/fk.ts");
+const EXAMPLE = resolve(import.meta.dir, "../example");
+
+const freePort = () => {
+  const s = Bun.serve({ port: 0, fetch: () => new Response() });
+  const port = s.port;
+  s.stop(true);
+  return port;
+};
+
+/** A non-loopback IPv4 address of this machine, if it has one. */
+const lanAddress = () =>
+  Object.values(networkInterfaces())
+    .flat()
+    .find((a) => a && a.family === "IPv4" && !a.internal)?.address;
+
+const reachable = (url: string) =>
+  fetch(url, { signal: AbortSignal.timeout(2000) }).then(
+    (r) => r.ok,
+    () => false,
+  );
+
+const devTemps = () => readdirSync(tmpdir()).filter((d) => d.startsWith("fk-dev-")).sort();
+
+/** Starts `fk dev` in the example app and waits until it serves (the entry is explicit: these tests are about serving, not parsing). */
+async function dev(...args: string[]) {
+  const port = freePort();
+  const proc = Bun.spawn([process.execPath, CLI, "dev", "index.html", ...args, "--port", String(port)], {
+    cwd: EXAMPLE,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const deadline = Date.now() + 15000;
+  while (!(await reachable(`http://127.0.0.1:${port}/`))) {
+    if (Date.now() > deadline) throw new Error("fk dev did not start");
+    await Bun.sleep(100);
+  }
+  return { proc, port };
+}
+
+describe("cli", () => {
+  test("flags may come before the entry, or with no entry at all", async () => {
+    const out = mkdtempSync(join(tmpdir(), "fk-cli-"));
+    try {
+      const r = Bun.spawnSync([process.execPath, CLI, "build", "--outdir", out], { cwd: EXAMPLE });
+      expect(r.exitCode).toBe(0);
+      expect(existsSync(join(out, "index.html"))).toBe(true);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  test("a missing value or an unknown option is an error with the usage", () => {
+    for (const args of [["build", "--outdir"], ["build", "--outdir", "--port"], ["dev", "--nope"], ["build", "a.html", "b.html"]]) {
+      const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr.toString()).toContain("usage:");
+    }
+  });
+
+  test("fk dev serves this machine only; --host serves the network", async () => {
+    const lan = lanAddress();
+    const local = await dev();
+    try {
+      if (lan) expect(await reachable(`http://${lan}:${local.port}/`)).toBe(false);
+    } finally {
+      local.proc.kill("SIGINT");
+      await local.proc.exited;
+    }
+    if (!lan) return; // no network address to check --host against
+    const host = await dev("--host");
+    try {
+      expect(await reachable(`http://${lan}:${host.port}/`)).toBe(true);
+    } finally {
+      host.proc.kill("SIGINT");
+      await host.proc.exited;
+    }
+  }, 40000);
+
+  test("SIGTERM stops the server (no orphan on the port) and removes its temporary config", async () => {
+    const before = devTemps();
+    const { proc, port } = await dev();
+    expect(devTemps().length).toBe(before.length + 1);
+    proc.kill("SIGTERM");
+    await proc.exited;
+    expect(await reachable(`http://127.0.0.1:${port}/`)).toBe(false);
+    expect(devTemps()).toEqual(before);
+  }, 30000);
+
+  test("the plugin skips node_modules with either path separator", async () => {
+    // a backslash is a plain character in a Linux file name: this path reads
+    // as a Windows one to the plugin's check
+    const dir = mkdtempSync(join(tmpdir(), "fk-plugin-"));
+    try {
+      const nested = join(dir, "app\\node_modules\\lib");
+      mkdirSync(nested, { recursive: true });
+      const file = join(nested, "view.tsx");
+      const source = "export const v = <p class=\"a\">x</p>;\n";
+      writeFileSync(file, source);
+      let onLoad: ((args: { path: string }) => Promise<{ contents: string }>) | undefined;
+      fk().setup({ onLoad: (_: unknown, fn: typeof onLoad) => (onLoad = fn) } as any);
+      expect((await onLoad!({ path: file })).contents).toBe(source);
+      // the same file outside node_modules is compiled (unless FK_COMPILE=0
+      // turns the compiler off everywhere)
+      const plain = join(dir, "view.tsx");
+      writeFileSync(plain, source);
+      const compiled = (await onLoad!({ path: plain })).contents;
+      if (process.env.FK_COMPILE === "0") expect(compiled).toBe(source);
+      else expect(compiled).not.toBe(source);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
