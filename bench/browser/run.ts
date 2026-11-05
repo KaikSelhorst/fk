@@ -2,7 +2,10 @@
 // Protocol, using only Bun's WebSocket (no Playwright/Puppeteer).
 //
 // Methodology (inspired by js-framework-benchmark):
-// - every measurement runs on a freshly loaded page
+// - every measurement runs on a freshly loaded page, and each framework in
+//   a browser of its own: one tab that loaded the earlier frameworks' pages
+//   (180 loads by the third) kept their renderer process, and GCs landed in
+//   the short operations (OPTIMIZATIONS.md 26.4)
 // - warmup: 3 cycles of "create 1,000 / clear" before measuring
 // - two metrics: "script" (JS + DOM until microtasks are drained, before
 //   layout/paint) and "total" (until the next painted frame)
@@ -83,8 +86,9 @@ if (REPORT) {
 
 // ---------------------------------------------------------------- main
 const server = serveDir(join(import.meta.dir, "dist"));
-const browser = await openBrowser(opt("browser", await defaultBrowser()));
-const { cdp } = browser;
+const BROWSER = opt("browser", await defaultBrowser());
+let browser = await openBrowser(BROWSER);
+let cdp = browser.cdp;
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 
 async function open(fw: string) {
@@ -113,6 +117,12 @@ const MEASURE = (run: string) => `(async () => {
 
 const results: Results = {};
 for (const fw of frameworks) {
+  if (fw !== frameworks[0]) {
+    await browser.close();
+    browser = await openBrowser(BROWSER);
+    cdp = browser.cdp;
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
+  }
   results[fw] = { script: {}, total: {}, memory: 0 };
   for (const op of OPS) {
     const script: number[] = [];

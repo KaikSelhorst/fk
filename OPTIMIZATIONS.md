@@ -32,7 +32,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.17.0 | features: `ErrorBoundary`, spread/rest props compiled, batch warning | **1.32** / **1.11** (Solid: 2.78 / 1.88) | 518 B (Solid: 866 B) |
 | v0.18.0 | 23.2 memo propagation, 25.1 `store` | 1.42 / 1.22‖ (Solid: 1.70 / 1.68) | 518 B (Solid: 866 B) |
 | v0.18.1 | 25.2 store rows created faster (A/B only: fk-store create 10,000 rows −9.8%, signals app the same) | — | 518 B (Solid: 866 B) |
-| v0.18.2 | 26.1–26.3 (shared sinks, `Index` over stores, store writes) and review fixes | 1.34 / 1.25 (Solid: 1.66 / 1.59); fk-store 4x 1.17 | 518 B (Solid: 866 B) |
+| v0.18.2 | 26.1–26.3 (shared sinks, `Index` over stores, store writes) and review fixes | **1.23** / **1.23** (Solid: 1.53 / 1.45); fk-store 1.34 / 1.35 — first run with a browser per framework (26.4) | 518 B (Solid: 866 B) |
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this
@@ -1263,9 +1263,31 @@ which the table benchmark does not reach (each of its signals is shown once).
   select row 2.6–3.5 ms and swap 4.0–4.1 ms in two full runs, slower than
   at 4x (1.0, 1.2 ms). Not the code: A/B against the commit before the fix
   at 1x (6 rounds), select 0.30 → 0.25 ms and swap 0.30 → 0.30 ms; and
-  run.ts alone, after fk or after vanilla, 0.2–0.3 ms. Only the full run
-  shows it: a harness effect, being looked into. Read fk-store's 1x column
-  of that run with this in mind.
+  run.ts alone, after fk or after vanilla, 0.2–0.3 ms. A harness effect:
+  see 26.4.
+
+#### 26.4 The table benchmark ran every framework in one browser · ✅ fixed
+- **Problem:** run.ts (since its first version) loaded every framework's
+  pages in one tab of one browser: same site, so the same renderer process.
+  By the third framework it had loaded 180 pages. Two effects:
+  - **GCs in short operations.** fk-store's select row 2.6–3.5 ms and swap
+    4.0–4.1 ms at 1x in full runs, against 0.2–0.3 ms alone, after fk only
+    or after vanilla only; reproduced with exactly vanilla, fk, fk-store
+    (select 3.5, swap 4.1 ms), and varying run to run.
+  - **The memory column grew with the order.** It reads the process's used
+    heap, which held what earlier frameworks left: 1,000 rows were fk 1.9,
+    Solid 4.6, Svelte 6.2, Vue 7.3, React 7.0 MB; one browser each, fk 1.5,
+    Solid 1.7, Svelte 2.1, Vue 2.8, React 3.2 MB. fk is still the lowest,
+    by much less. Every table in results/ before v0.18.2's rerun has this
+    column inflated for the frameworks after fk. memory.ts (JS heap per row,
+    the progress table's last column) opens its own browser per framework
+    and is not affected.
+- **Fix:** a new browser for each framework, as js-framework-benchmark
+  restarts it. vanilla, fk, fk-store at 1x: select 3.5 → 0.3 ms, swap 4.1 →
+  0.3 ms. The later frameworks gained too: Solid's script geometric mean at
+  4x 1.59 → 1.45 (select 2.3 → 1.9, remove 2.3 → 1.9 ms), and in total time
+  (click to painted frame) Solid is now ahead of fk (1.05 vs 1.17 at 4x).
+- results/v0.18.2's script-1x and script-4x were rerun this way.
 
 ### Priority 4: lists (`For`)
 
