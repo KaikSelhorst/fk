@@ -1258,6 +1258,13 @@ which the table benchmark does not reach (each of its signals is shown once).
   +5.8% unclear (3 and 1 of 8 rounds faster; select is the noisiest
   operation). Full table (CPU 4x): fk-store 1.85 → 1.17, update every 10th
   row 7.6 → 2.0 ms, select row 6.1 → 1.0 ms.
+- **The full table at 1x disagrees** (results/unreleased): fk-store's
+  select row 2.6–3.5 ms and swap 4.0–4.1 ms in two full runs, slower than
+  at 4x (1.0, 1.2 ms). Not the code: A/B against the commit before the fix
+  at 1x (6 rounds), select 0.30 → 0.25 ms and swap 0.30 → 0.30 ms; and
+  run.ts alone, after fk or after vanilla, 0.2–0.3 ms. Only the full run
+  shows it: a harness effect, being looked into. Read fk-store's 1x column
+  of that run with this in mind.
 
 ### Priority 4: lists (`For`)
 
