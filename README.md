@@ -11,6 +11,11 @@ bun run test    # tests, compiled and uncompiled
 bun run bench   # reactive core benchmark
 ```
 
+`fk dev [index.html] [--port 3000] [--host]` serves this machine only;
+`--host` makes it reachable from the network. `fk build [index.html]
+[--outdir dist]` builds for production. Options may come before or after the
+entry file.
+
 ## How it works
 
 Unlike React, **a component runs only once**. It creates real DOM, and each

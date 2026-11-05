@@ -6,6 +6,24 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `fk dev` and `fk build` read the first option as the entry file:
+  `fk build --outdir out` failed with `ModuleNotFound resolving "--outdir"`.
+  Options may now come before or after the entry, and a missing value or an
+  unknown option prints the usage.
+- `fk dev` listened on every network interface, though it printed
+  `localhost`: any machine on the same network could open the app. It now
+  serves this machine only; `--host` makes it reachable from the network.
+- Stopping `fk dev` with `SIGTERM` (or `SIGHUP`) left the server running with
+  its port taken; only Ctrl+C reached it. `SIGINT`, `SIGTERM` and `SIGHUP`
+  now all stop it.
+- `fk dev` left a temporary folder behind on each run (`fk-dev-*`, its
+  bunfig.toml); it is removed on exit.
+- The plugin skipped `node_modules` only in paths with `/`, so a path with
+  `\` (Windows) had its dependencies compiled too. Both separators are
+  checked now.
+
 ## [0.18.2] - 2026-12-03
 
 Fixes from a review of edge cases (memos, selectors, stores, spreads,
