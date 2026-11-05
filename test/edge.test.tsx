@@ -1,0 +1,890 @@
+// Edge cases across the framework: what the feature tests do not reach.
+// Runs in both modes: JSX reads go through functions, so they are live with
+// or without the compiler.
+import { container, fire } from "./dom-shim";
+import { describe, expect, test } from "bun:test";
+import {
+  batch,
+  createContext,
+  createRoot,
+  effect,
+  ErrorBoundary,
+  For,
+  Index,
+  memo,
+  onCleanup,
+  onMount,
+  render,
+  selector,
+  Show,
+  signal,
+  store,
+  unwrap,
+  untrack,
+  useContext,
+} from "fk";
+
+const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
+const tick = () => new Promise<void>((r) => queueMicrotask(r));
+
+describe("reactive edges", () => {
+  test("an effect that writes what it reads settles", () => {
+    const n = signal(15);
+    let runs = 0;
+    createRoot(() =>
+      effect(() => {
+        runs++;
+        if (n.value > 10) n.value = 10;
+      }),
+    );
+    expect(n.value).toBe(10);
+    n.value = 20;
+    expect(n.value).toBe(10);
+    expect(runs).toBeLessThan(6);
+  });
+
+  test("nested batches flush once, at the outermost end", () => {
+    const a = signal(0);
+    const seen: number[] = [];
+    createRoot(() => effect(() => void seen.push(a.value)));
+    batch(() => {
+      a.value = 1;
+      batch(() => (a.value = 2));
+      expect(seen).toEqual([0]);
+      a.value = 3;
+    });
+    expect(seen).toEqual([0, 3]);
+  });
+
+  test("a batch returns its function's value", () => {
+    expect(batch(() => 42)).toBe(42);
+  });
+
+  test("a memo that throws rethrows on read and recovers when its source changes", () => {
+    const n = signal(0);
+    const m = createRoot(() =>
+      memo(() => {
+        if (n.value === 1) throw new Error("bad");
+        return n.value * 2;
+      }),
+    );
+    expect(m.value).toBe(0);
+    n.value = 1;
+    expect(() => m.value).toThrow("bad");
+    n.value = 2;
+    expect(m.value).toBe(4);
+  });
+
+  test("a memo with custom equality stops propagation", () => {
+    const n = signal({ id: 1, v: "a" });
+    const m = createRoot(() => memo(() => n.value, { equals: (a, b) => a.id === b.id }));
+    let runs = 0;
+    createRoot(() => effect(() => void (runs++, m.value)));
+    n.value = { id: 1, v: "b" };
+    expect(runs).toBe(1);
+    n.value = { id: 2, v: "c" };
+    expect(runs).toBe(2);
+  });
+
+  test("an effect receives its previous return value", () => {
+    const n = signal(1);
+    const prevs: (number | undefined)[] = [];
+    createRoot(() =>
+      effect<number>((prev) => {
+        prevs.push(prev);
+        return n.value;
+      }, 0),
+    );
+    n.value = 2;
+    n.value = 3;
+    expect(prevs).toEqual([0, 1, 2]);
+  });
+
+  test("a signal holding a function returns it, uncalled", () => {
+    const fn = () => "x";
+    const s = signal(fn);
+    expect(s.value).toBe(fn);
+  });
+
+  test("disposing twice, and disposing an effect from inside its run, are safe", () => {
+    const n = signal(0);
+    let runs = 0;
+    let dispose!: () => void;
+    createRoot((d) => {
+      dispose = d;
+      const stop = effect(() => {
+        runs++;
+        if (n.value === 1) stop();
+      });
+    });
+    n.value = 1;
+    n.value = 2;
+    expect(runs).toBe(2);
+    dispose();
+    dispose();
+  });
+
+  test("cleanups run once on re-run and once on dispose, not after", () => {
+    const n = signal(0);
+    let cleanups = 0;
+    let dispose!: () => void;
+    createRoot((d) => {
+      dispose = d;
+      effect(() => {
+        n.value;
+        onCleanup(() => cleanups++);
+      });
+    });
+    n.value = 1;
+    expect(cleanups).toBe(1);
+    dispose();
+    expect(cleanups).toBe(2);
+    n.value = 2;
+    expect(cleanups).toBe(2);
+  });
+
+  test("a conditional dependency is dropped when the branch switches", () => {
+    const flag = signal(true);
+    const a = signal(0);
+    const b = signal(0);
+    let runs = 0;
+    createRoot(() => effect(() => void (runs++, flag.value ? a.value : b.value)));
+    flag.value = false;
+    const before = runs;
+    a.value = 1; // no longer read
+    expect(runs).toBe(before);
+    b.value = 1;
+    expect(runs).toBe(before + 1);
+  });
+
+  test("untrack inside a memo creates no dependency", () => {
+    const a = signal(1);
+    const b = signal(10);
+    const m = createRoot(() => memo(() => a.value + untrack(() => b.value)));
+    expect(m.value).toBe(11);
+    b.value = 20;
+    expect(m.value).toBe(11);
+    a.value = 2;
+    expect(m.value).toBe(22);
+  });
+
+  test("an effect sees the final value of writes made by an earlier effect", () => {
+    const a = signal(0);
+    const b = signal(0);
+    const seen: number[] = [];
+    createRoot(() => {
+      effect(() => void (b.value = a.value * 10));
+      effect(() => void seen.push(b.value));
+    });
+    a.value = 1;
+    expect(seen[seen.length - 1]).toBe(10);
+    expect(b.value).toBe(10);
+  });
+
+  test("a selector does nothing when the key is set to the same value", () => {
+    const sel = signal(1);
+    const is = createRoot(() => selector(sel));
+    let runs = 0;
+    createRoot(() => effect(() => void (runs++, is(1))));
+    sel.value = 1;
+    expect(runs).toBe(1);
+    sel.value = 2;
+    expect(runs).toBe(2);
+  });
+});
+
+describe("dom edges", () => {
+  test("0, false, null, undefined and NaN as children", () => {
+    const root = container();
+    render(
+      <p>
+        {0}|{false}|{null}|{undefined}|{NaN}|{""}
+      </p>,
+      root,
+    );
+    expect(html(root)).toBe("<p>0||||NaN|</p>");
+  });
+
+  test("text is never parsed as markup", () => {
+    const s = signal("<b>x</b>");
+    const root = container();
+    render(<p>{() => s.value}</p>, root);
+    expect(root.firstChild!.firstChild!.nodeType).toBe(3);
+    s.value = "<i>y</i>";
+    expect(root.firstChild!.childNodes.length).toBe(1);
+    expect(root.firstChild!.firstChild!.nodeType).toBe(3);
+  });
+
+  test("an attribute set to null, undefined or false is removed", () => {
+    const v = signal<string | null | undefined | false>("a");
+    const root = container();
+    render(<div title={() => v.value} />, root);
+    const el = root.firstChild as Element;
+    expect(el.getAttribute("title")).toBe("a");
+    for (const empty of [null, undefined, false] as const) {
+      v.value = empty;
+      expect(el.getAttribute("title")).toBeNull();
+      v.value = "b";
+      expect(el.getAttribute("title")).toBe("b");
+    }
+  });
+
+  test("a child switching between text, an array, an element and nothing", () => {
+    const v = signal<any>("t");
+    const root = container();
+    render(<div>a{() => v.value}b</div>, root);
+    expect(html(root)).toBe("<div>atb</div>");
+    v.value = ["x", 1, null, "y"];
+    expect(html(root)).toBe("<div>ax1yb</div>");
+    v.value = <i>e</i>;
+    expect(html(root)).toBe("<div>a<i>e</i>b</div>");
+    v.value = null;
+    expect(html(root)).toBe("<div>ab</div>");
+    v.value = "back";
+    expect(html(root)).toBe("<div>abackb</div>");
+  });
+
+  test("render's dispose clears the container and stops updates", () => {
+    const n = signal(1);
+    let cleaned = 0;
+    const root = container();
+    const Comp = () => {
+      onCleanup(() => cleaned++);
+      return <p>{() => n.value}</p>;
+    };
+    const dispose = render(<Comp />, root);
+    dispose();
+    expect(html(root)).toBe("");
+    expect(cleaned).toBe(1);
+    n.value = 2;
+    expect(html(root)).toBe("");
+  });
+
+  test("onMount runs after insertion, and not at all if disposed first", async () => {
+    const root = container();
+    let mountedIn: Node | null = null;
+    let early = 0;
+    const A = () => {
+      const el = <p>a</p>;
+      onMount(() => (mountedIn = root.firstChild));
+      return el;
+    };
+    render(<A />, root);
+    await tick();
+    expect(mountedIn).not.toBeNull();
+
+    const root2 = container();
+    const B = () => {
+      onMount(() => early++);
+      return <p>b</p>;
+    };
+    render(<B />, root2)();
+    await tick();
+    expect(early).toBe(0);
+  });
+
+  test("context reaches rows of lists and branches of Show", () => {
+    const Ctx = createContext("default");
+    const items = signal([1, 2]);
+    const on = signal(false);
+    const root = container();
+    const Read = () => <i>{useContext(Ctx)}</i>;
+    render(
+      <Ctx.Provider value="v">
+        <For each={items}>{() => <Read />}</For>
+        <Show when={on}>
+          <Read />
+        </Show>
+      </Ctx.Provider>,
+      root,
+    );
+    items.value = [1, 2, 3];
+    on.value = true;
+    expect(html(root)).toBe("<i>v</i><i>v</i><i>v</i><i>v</i>");
+  });
+
+  test("a row's handler can remove its own row", () => {
+    const rows = signal([1, 2, 3]);
+    const root = container();
+    render(
+      <ul>
+        <For each={rows}>
+          {(n: number) => <li onClick={() => (rows.value = rows.value.filter((x) => x !== n))}>{n}</li>}
+        </For>
+      </ul>,
+      root,
+    );
+    const li = [...root.firstChild!.childNodes].find((c: any) => c.nodeType === 1 && c.textContent === "2") as any;
+    fire(li, "click");
+    expect(html(root)).toBe("<ul><li>1</li><li>3</li></ul>");
+  });
+
+  test("a list emptied, filled and emptied again shows its fallback each time", () => {
+    const items = signal<number[]>([]);
+    const root = container();
+    render(
+      <ul>
+        <For each={items} fallback={<li>none</li>}>
+          {(n: number) => <li>{n}</li>}
+        </For>
+      </ul>,
+      root,
+    );
+    expect(html(root)).toBe("<ul><li>none</li></ul>");
+    items.value = [1, 2];
+    expect(html(root)).toBe("<ul><li>1</li><li>2</li></ul>");
+    items.value = [];
+    expect(html(root)).toBe("<ul><li>none</li></ul>");
+    items.value = [3];
+    expect(html(root)).toBe("<ul><li>3</li></ul>");
+  });
+
+  test("nested Show branches dispose their cleanups once", () => {
+    const outer = signal(true);
+    const inner = signal(true);
+    let cleaned = 0;
+    const Leaf = () => {
+      onCleanup(() => cleaned++);
+      return <b>x</b>;
+    };
+    const root = container();
+    render(
+      <div>
+        <Show when={outer}>
+          <Show when={inner}>
+            <Leaf />
+          </Show>
+        </Show>
+      </div>,
+      root,
+    );
+    outer.value = false;
+    expect(cleaned).toBe(1);
+    inner.value = false;
+    outer.value = true;
+    expect(html(root)).toBe("<div></div>");
+    expect(cleaned).toBe(1);
+    inner.value = true;
+    expect(html(root)).toBe("<div><b>x</b></div>");
+  });
+
+  test("an ErrorBoundary in a row catches only that row's error", () => {
+    const items = signal([1, 2, 3]);
+    const Row = (p: { n: number }) => {
+      if (p.n === 2) throw new Error("row 2");
+      return <li>{p.n}</li>;
+    };
+    const root = container();
+    render(
+      <ul>
+        <For each={items}>
+          {(n: number) => (
+            <ErrorBoundary fallback={<li>err</li>}>
+              <Row n={n} />
+            </ErrorBoundary>
+          )}
+        </For>
+      </ul>,
+      root,
+    );
+    expect(html(root)).toBe("<ul><li>1</li><li>err</li><li>3</li></ul>");
+    items.value = [3, 1];
+    expect(html(root)).toBe("<ul><li>3</li><li>1</li></ul>");
+  });
+
+  test("Index keeps positions when items are replaced with other types", () => {
+    const items = signal<any[]>(["a", 1]);
+    const root = container();
+    render(
+      <ul>
+        <Index each={items}>{(item) => <li>{() => String(item.value)}</li>}</Index>
+      </ul>,
+      root,
+    );
+    const first = root.firstChild!.firstChild;
+    items.value = [null, "b", true];
+    expect(html(root)).toBe("<ul><li>null</li><li>b</li><li>true</li></ul>");
+    expect(root.firstChild!.firstChild).toBe(first);
+  });
+});
+
+describe("store edges", () => {
+  interface Row { id: number; label: string }
+  const list = (state: { rows: Row[] }) => {
+    const root = container();
+    let created = 0;
+    render(
+      <ul>
+        <For each={() => state.rows}>{(row: Row) => (created++, <li>{() => row.label}</li>)}</For>
+      </ul>,
+      root,
+    );
+    const lis = () => [...(root.firstChild as any).childNodes].filter((n: any) => n.nodeType === 1);
+    return { root, lis, created: () => created };
+  };
+  const rows = (...ids: number[]) => ids.map((id) => ({ id, label: `r${id}` }));
+
+  test("sort and reverse reorder rows without recreating them", () => {
+    const state = store({ rows: rows(3, 1, 2) });
+    const { root, lis, created } = list(state);
+    const [r3, r1, r2] = lis();
+    state.rows.sort((a, b) => a.id - b.id);
+    expect(html(root)).toBe("<ul><li>r1</li><li>r2</li><li>r3</li></ul>");
+    expect(lis()).toEqual([r1, r2, r3]);
+    state.rows.reverse();
+    expect(lis()).toEqual([r3, r2, r1]);
+    expect(created()).toBe(3);
+  });
+
+  test("an item replaced by a new object gets a new row, still live", () => {
+    const state = store({ rows: rows(1, 2) });
+    const { root, created } = list(state);
+    state.rows[1] = { id: 9, label: "new" };
+    expect(html(root)).toBe("<ul><li>r1</li><li>new</li></ul>");
+    expect(created()).toBe(3);
+    state.rows[1]!.label = "edited";
+    expect(html(root)).toBe("<ul><li>r1</li><li>edited</li></ul>");
+  });
+
+  test("rows inserted in the middle of a reorder are live", () => {
+    const state = store({ rows: rows(1, 2, 3, 4) });
+    const { root } = list(state);
+    const [a, b, c, d] = unwrap(state.rows);
+    state.rows = [d!, { id: 5, label: "r5" }, b!, a!, c!];
+    expect(html(root)).toBe("<ul><li>r4</li><li>r5</li><li>r2</li><li>r1</li><li>r3</li></ul>");
+    state.rows[1]!.label = "five";
+    state.rows[0]!.label = "four";
+    expect(html(root)).toBe("<ul><li>four</li><li>five</li><li>r2</li><li>r1</li><li>r3</li></ul>");
+  });
+
+  test("setting length truncates the list", () => {
+    const state = store({ rows: rows(1, 2, 3) });
+    const { root } = list(state);
+    state.rows.length = 1;
+    expect(html(root)).toBe("<ul><li>r1</li></ul>");
+  });
+
+  test("the same object in two lists: one change shows in both", () => {
+    const shared = { id: 1, label: "s" };
+    const state = store({ a: [shared], b: [shared] });
+    const root = container();
+    render(
+      <p>
+        <For each={() => state.a}>{(r: Row) => <i>{() => r.label}</i>}</For>
+        <For each={() => state.b}>{(r: Row) => <b>{() => r.label}</b>}</For>
+      </p>,
+      root,
+    );
+    state.a[0]!.label = "t";
+    expect(html(root)).toBe("<p><i>t</i><b>t</b></p>");
+    expect(state.a[0]).toBe(state.b[0]);
+  });
+
+  test("For with `by` over a store array", () => {
+    const state = store({ rows: rows(1, 2) });
+    const root = container();
+    render(
+      <ul>
+        <For each={() => state.rows} by={(r: Row) => r.id}>
+          {(row) => <li>{() => row.value.label}</li>}
+        </For>
+      </ul>,
+      root,
+    );
+    state.rows = [{ id: 2, label: "two" }, { id: 1, label: "one" }];
+    expect(html(root)).toBe("<ul><li>two</li><li>one</li></ul>");
+    state.rows[0]!.label = "TWO";
+    expect(html(root)).toBe("<ul><li>TWO</li><li>one</li></ul>");
+  });
+
+  test("a replaced array: changes to the old one no longer notify", () => {
+    const state = store({ list: [1, 2] });
+    const old = state.list;
+    let runs = 0;
+    createRoot(() => effect(() => void (runs++, state.list.length)));
+    state.list = [5];
+    expect(runs).toBe(2);
+    old.push(3);
+    expect(runs).toBe(2);
+    state.list.push(6);
+    expect(runs).toBe(3);
+  });
+
+  test("plain-object views: JSON, keys and spread carry no store internals", () => {
+    const state = store({ a: 1, nested: { b: [1, 2] } });
+    createRoot(() => effect(() => void (state.a, state.nested.b.length)));
+    expect(JSON.stringify(state)).toBe('{"a":1,"nested":{"b":[1,2]}}');
+    expect(Object.keys(state)).toEqual(["a", "nested"]);
+    const copy = { ...state.nested };
+    expect(Object.getOwnPropertySymbols(copy)).toEqual([]);
+    expect(copy.b).toBe(state.nested.b);
+  });
+
+  test("cycles: an object that holds itself", () => {
+    const state = store<{ self?: any; n: number }>({ n: 1 });
+    state.self = state;
+    expect(unwrap(state).self).toBe(unwrap(state));
+    expect(state.self.self.n).toBe(1);
+    let seen = 0;
+    createRoot(() => effect(() => void (seen = state.self.n)));
+    state.n = 2;
+    expect(seen).toBe(2);
+  });
+
+  test("a store passed to store() again is the same store", () => {
+    const raw = { x: { y: 1 } };
+    const a = store(raw);
+    expect(store(a)).toBe(a);
+    expect(store(raw)).toBe(a);
+    expect(store({ inner: raw.x }).inner).toBe(a.x);
+  });
+
+  test("a memo over nested fields follows deep changes", () => {
+    const state = store({ todos: [{ done: false }, { done: true }] });
+    const left = createRoot(() => memo(() => state.todos.filter((t) => !t.done).length));
+    expect(left.value).toBe(1);
+    state.todos[1]!.done = false;
+    expect(left.value).toBe(2);
+    state.todos.push({ done: false });
+    expect(left.value).toBe(3);
+    state.todos.splice(0, 1);
+    expect(left.value).toBe(2);
+  });
+
+  test("writing a sparse index", () => {
+    const state = store({ list: [1] as number[] });
+    let len = 0;
+    createRoot(() => effect(() => void (len = state.list.length)));
+    state.list[3] = 4;
+    expect(len).toBe(4);
+    expect(unwrap(state.list)).toEqual([1, undefined, undefined, 4] as number[]);
+  });
+
+  test("a Show over a store field", () => {
+    const state = store({ user: null as { name: string } | null });
+    const root = container();
+    render(
+      <div>
+        <Show when={() => state.user} fallback="none">
+          {(u: { name: string }) => <b>{() => u.name}</b>}
+        </Show>
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div>none</div>");
+    state.user = { name: "a" };
+    expect(html(root)).toBe("<div><b>a</b></div>");
+    state.user!.name = "b";
+    expect(html(root)).toBe("<div><b>b</b></div>");
+    state.user = null;
+    expect(html(root)).toBe("<div>none</div>");
+  });
+});
+
+describe("randomized", () => {
+  const rng = (seed: number) => (k: number) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * k);
+
+  test("a store list under random mutations matches a plain model, rows kept and live", () => {
+    interface Item { id: number; label: string }
+    const state = store({ items: [] as Item[] });
+    const root = container();
+    const made = new Map<number, number>();
+    render(
+      <ul>
+        <For each={() => state.items}>
+          {(it: Item, i: { value: number }) => {
+            made.set(it.id, (made.get(it.id) ?? 0) + 1);
+            return <li>{() => `${i.value}:${it.id}:${it.label}`}</li>;
+          }}
+        </For>
+      </ul>,
+      root,
+    );
+    const texts = () => [...(root.firstChild as any).childNodes].filter((n: any) => n.nodeType === 1).map((n: any) => n.textContent);
+    const rand = rng(11);
+    let model: Item[] = [];
+    let id = 0;
+    for (let round = 0; round < 500; round++) {
+      const items = state.items;
+      const op = rand(8);
+      batch(() => {
+        if (op === 0) {
+          const n = 1 + rand(4);
+          const add = Array.from({ length: n }, () => ({ id: id++, label: "x" }));
+          items.push(...add);
+          model.push(...add.map((a) => ({ ...a })));
+        } else if (op === 1 && model.length) {
+          const at = rand(model.length);
+          const del = 1 + rand(3);
+          items.splice(at, del);
+          model.splice(at, del);
+        } else if (op === 2) {
+          const at = rand(model.length + 1);
+          const it = { id: id++, label: "y" };
+          items.splice(at, 0, it);
+          model.splice(at, 0, { ...it });
+        } else if (op === 3 && model.length > 1) {
+          const a = rand(model.length);
+          const b = rand(model.length);
+          const t = items[a]!;
+          items[a] = items[b]!;
+          items[b] = t;
+          [model[a], model[b]] = [model[b]!, model[a]!];
+        } else if (op === 4) {
+          items.reverse();
+          model.reverse();
+        } else if (op === 5 && model.length) {
+          const at = rand(model.length);
+          const label = `l${round}`;
+          items[at]!.label = label;
+          model[at]!.label = label;
+        } else if (op === 6) {
+          // a reshuffled copy, assigned whole: the same objects in a new order
+          const order = model.map((_, i) => i).sort(() => rand(3) - 1);
+          const raw = unwrap(items);
+          state.items = order.map((i) => raw[i]!);
+          model = order.map((i) => model[i]!);
+        } else {
+          items.sort((x, y) => (x.label < y.label ? -1 : x.label > y.label ? 1 : x.id - y.id));
+          model.sort((x, y) => (x.label < y.label ? -1 : x.label > y.label ? 1 : x.id - y.id));
+        }
+      });
+      expect(texts()).toEqual(model.map((m, i) => `${i}:${m.id}:${m.label}`));
+    }
+    // every id made its row once: moves never recreated a row (ids are never re-added)
+    for (const count of made.values()) expect(count).toBe(1);
+  });
+
+  test("random memo graphs agree with recomputing from scratch", () => {
+    const rand = rng(5);
+    for (let graph = 0; graph < 20; graph++) {
+      const inputs = Array.from({ length: 4 }, (_, i) => signal(i));
+      // each node: an op over 1-3 earlier nodes (inputs first), sometimes conditional
+      type Node = { deps: number[]; cond: boolean };
+      const spec: Node[] = [];
+      const total = 4 + 12;
+      for (let i = 4; i < total; i++) {
+        const deps = Array.from({ length: 1 + rand(3) }, () => rand(i));
+        spec.push({ deps, cond: rand(3) === 0 });
+      }
+      const evalNode = (get: (j: number) => number, n: Node) =>
+        n.cond ? (get(n.deps[0]!) % 2 === 0 ? get(n.deps[1] ?? n.deps[0]!) : 7) : n.deps.reduce((a, d) => a + get(d), 1);
+      const plain = (): number[] => {
+        const v: number[] = inputs.map((s) => untrack(() => s.value));
+        for (const n of spec) v.push(evalNode((j) => v[j]!, n));
+        return v;
+      };
+      const nodes: { value: number }[] = [...inputs];
+      createRoot(() => {
+        for (const n of spec) nodes.push(memo(() => evalNode((j) => nodes[j]!.value, n)));
+      });
+      const seen: number[] = [];
+      createRoot(() => effect(() => void (seen[0] = nodes[total - 1]!.value)));
+      for (let step = 0; step < 40; step++) {
+        if (rand(3) === 0)
+          batch(() => {
+            inputs[rand(4)]!.value = rand(10);
+            inputs[rand(4)]!.value = rand(10);
+          });
+        else inputs[rand(4)]!.value = rand(10);
+        const want = plain();
+        expect(nodes.map((n) => n.value)).toEqual(want);
+        expect(seen[0]).toBe(want[total - 1]!);
+      }
+    }
+  });
+});
+
+describe("stores across features", () => {
+  test("nested lists: rows of rows, both levels live", () => {
+    const state = store({ groups: [{ name: "a", items: ["1"] }] });
+    const root = container();
+    render(
+      <div>
+        <For each={() => state.groups}>
+          {(g: { name: string; items: string[] }) => (
+            <section>
+              <h2>{() => g.name}</h2>
+              <For each={() => g.items}>{(it: string) => <i>{it}</i>}</For>
+            </section>
+          )}
+        </For>
+      </div>,
+      root,
+    );
+    state.groups[0]!.items.push("2");
+    state.groups.push({ name: "b", items: [] });
+    state.groups[1]!.items.unshift("3");
+    state.groups[0]!.name = "A";
+    expect(html(root)).toBe("<div><section><h2>A</h2><i>1</i><i>2</i></section><section><h2>b</h2><i>3</i></section></div>");
+  });
+
+  test("a row's effects and cleanups end with its row", () => {
+    const state = store({ rows: [{ v: 1 }, { v: 2 }] });
+    const seen: number[] = [];
+    let cleaned = 0;
+    const root = container();
+    render(
+      <ul>
+        <For each={() => state.rows}>
+          {(r: { v: number }) => {
+            effect(() => void seen.push(r.v));
+            onCleanup(() => cleaned++);
+            return <li />;
+          }}
+        </For>
+      </ul>,
+      root,
+    );
+    const gone = state.rows[0]!;
+    state.rows.shift();
+    expect(cleaned).toBe(1);
+    const before = seen.length;
+    gone.v = 100;
+    expect(seen.length).toBe(before);
+    state.rows[0]!.v = 3;
+    expect(seen[seen.length - 1]).toBe(3);
+  });
+
+  test("a selector over a store field marks one row", () => {
+    const state = store({ rows: [{ id: 1 }, { id: 2 }, { id: 3 }], selected: 0 });
+    const is = createRoot(() => selector(() => state.selected));
+    const root = container();
+    render(
+      <ul>
+        <For each={() => state.rows}>{(r: { id: number }) => <li class={() => (is(r.id) ? "on" : "")} />}</For>
+      </ul>,
+      root,
+    );
+    state.selected = 2;
+    expect(html(root)).toBe('<ul><li></li><li class="on"></li><li></li></ul>');
+    state.rows.splice(1, 1);
+    state.selected = 3;
+    expect(html(root)).toBe('<ul><li></li><li class="on"></li></ul>');
+  });
+
+  test("writes from an effect, batched, reach the DOM once settled", () => {
+    const state = store({ a: 1, b: 0 });
+    const root = container();
+    createRoot(() =>
+      effect(() => {
+        const a = state.a;
+        batch(() => {
+          state.b = a * 2;
+        });
+      }),
+    );
+    render(<p>{() => `${state.a}/${state.b}`}</p>, root);
+    state.a = 5;
+    expect(html(root)).toBe("<p>5/10</p>");
+  });
+});
+
+const compiled = process.env.FK_COMPILE !== "0";
+
+describe.skipIf(!compiled)("stores, compiled", () => {
+  interface Row { id: number; label: string }
+
+  test("a store item through props, and destructured, stays live", () => {
+    const state = store({ rows: [{ id: 1, label: "a" }] as Row[] });
+    const ByProps = (props: { row: Row }) => <b>{props.row.label}</b>;
+    const Destructured = ({ row }: { row: Row }) => <i>{row.label}</i>;
+    const root = container();
+    render(
+      <p>
+        <For each={state.rows}>
+          {(row) => (
+            <>
+              <ByProps row={row} />
+              <Destructured row={row} />
+            </>
+          )}
+        </For>
+      </p>,
+      root,
+    );
+    state.rows[0]!.label = "b";
+    expect(html(root)).toBe("<p><b>b</b><i>b</i></p>");
+  });
+
+  test("a store field shown as text and read in a class", () => {
+    const s = store({ n: 1, on: false });
+    const root = container();
+    render(<p class={s.on ? "on" : "off"}>{s.n}</p>, root);
+    s.n = 2;
+    s.on = true;
+    expect(html(root)).toBe('<p class="on">2</p>');
+    s.n = 0;
+    expect(html(root)).toBe('<p class="on">0</p>');
+  });
+
+  test("a spread of a store object stays live", () => {
+    const attrs = store({ title: "x", id: "a" });
+    const root = container();
+    render(<div {...attrs} />, root);
+    attrs.title = "y";
+    const el = root.firstChild as Element;
+    expect(el.getAttribute("title")).toBe("y");
+    expect(el.getAttribute("id")).toBe("a");
+  });
+
+  test("a store spread on a component, and through ...rest, stays live", () => {
+    const attrs = store({ title: "x", label: "a" });
+    const Inner = ({ label, ...rest }: { label: string; title: string }) => <b {...rest}>{label}</b>;
+    const root = container();
+    render(<Inner {...attrs} />, root);
+    attrs.title = "y";
+    attrs.label = "b";
+    expect(html(root)).toBe('<b title="y">b</b>');
+  });
+
+  test("a store text inside a Show branch: dropped with the branch", () => {
+    const s = store({ show: true, label: "a" });
+    const root = container();
+    render(
+      <div>
+        <Show when={s.show}>
+          <b>{s.label}</b>
+        </Show>
+      </div>,
+      root,
+    );
+    const b = root.firstChild!.firstChild!;
+    s.show = false;
+    s.label = "zzz";
+    expect(b.textContent).toBe("a");
+    s.show = true;
+    expect(html(root)).toBe("<div><b>zzz</b></div>");
+  });
+
+  test("a store field that holds a number, then undefined, then text", () => {
+    const s = store<{ v: any }>({ v: 1 });
+    const root = container();
+    render(<p>{s.v}</p>, root);
+    s.v = undefined;
+    expect(html(root)).toBe("<p></p>");
+    s.v = "t";
+    expect(html(root)).toBe("<p>t</p>");
+    s.v = 0;
+    expect(html(root)).toBe("<p>0</p>");
+  });
+
+  test("an ErrorBoundary around rows of a store list", () => {
+    const state = store({ rows: [{ ok: true, label: "a" }] });
+    const Row = (p: { row: { ok: boolean; label: string } }) => {
+      if (!p.row.ok) throw new Error("bad");
+      return <li>{p.row.label}</li>;
+    };
+    const root = container();
+    render(
+      <ul>
+        <ErrorBoundary fallback={<li>err</li>}>
+          <For each={state.rows}>{(row) => <Row row={row} />}</For>
+        </ErrorBoundary>
+      </ul>,
+      root,
+    );
+    state.rows.push({ ok: false, label: "b" });
+    expect(html(root)).toBe("<ul><li>err</li></ul>");
+  });
+});
