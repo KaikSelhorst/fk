@@ -50,7 +50,8 @@ const SEARCHES = new Set(["indexOf", "lastIndexOf", "includes"]);
 const hidden = { writable: true, configurable: true, enumerable: false };
 
 function wrappable(v: unknown): v is object {
-  if (v === null || typeof v !== "object" || Object.isFrozen(v)) return false;
+  // sealed and frozen objects cannot take the hidden proxy key: kept as they are
+  if (v === null || typeof v !== "object" || !Object.isExtensible(v)) return false;
   if (Array.isArray(v)) return true;
   const proto = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
@@ -91,18 +92,20 @@ function notify(h: Handler, key: PropertyKey, value: unknown) {
 const read = (value: unknown) => (wrappable(value) ? wrap(value) : value);
 
 const objects: ProxyHandler<any> = {
-  get(this: Handler, target, key) {
+  get(this: Handler, target, key, receiver) {
     if (key === RAW) return target;
-    const value = target[key];
+    // with the proxy as `this`: a getter's reads are tracked too
+    const value = Reflect.get(target, key, receiver);
     if (typeof key === "symbol" || typeof value === "function") return value;
     if (tracking()) track(this, key, value);
     return read(value);
   },
-  set(this: Handler, target, key, value) {
+  set(this: Handler, target, key, value, receiver) {
     const raw = unwrap(value);
     const had = key in target;
     if (had && target[key] === raw) return true;
-    target[key] = raw;
+    // with the proxy as `this`: a setter's writes notify too
+    Reflect.set(target, key, raw, receiver);
     if (had) notify(this, key, raw);
     else
       batch(() => {
@@ -121,7 +124,9 @@ const objects: ProxyHandler<any> = {
     return true;
   },
   has(this: Handler, target, key) {
-    if (tracking() && typeof key !== "symbol") track(this, key, target[key]);
+    // the keys, not the key's value: adding or deleting a key notifies them,
+    // even when its value is undefined before and after
+    if (tracking()) track(this, ITEMS, 0);
     return key in target;
   },
   ownKeys(this: Handler, target) {
@@ -148,9 +153,11 @@ const arrays: ProxyHandler<any[]> = {
       const h = this;
       if (MUTATORS.has(key)) return (...args: unknown[]) => mutate(h, target, key, args);
       if (SEARCHES.has(key))
-        return (item: unknown, from?: number) => {
+        return (...args: unknown[]) => {
           if (tracking()) track(h, ITEMS, 0);
-          return value.call(target, unwrap(item), from);
+          // `from` passed only if given: lastIndexOf(x, undefined) searches from 0
+          args[0] = unwrap(args[0]);
+          return value.apply(target, args);
         };
       return value;
     }
