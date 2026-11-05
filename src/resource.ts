@@ -133,7 +133,8 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
     return this.err;
   }
   refetch() {
-    untrackWith(load, this);
+    // disposed: nothing to load into
+    if (!this.disposed) untrackWith(load, this);
   }
   mutate(v: T | undefined) {
     this.ready = true;
