@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- An effect or binding that writes a signal it reads (or two that update
+  each other) ran forever and froze the page. An update now stops after
+  1,000,000 runs with an error that says why, and what it had not run yet
+  runs again on the next change. +62 B gzip, no measurable cost per update.
+- In compiled code, event delegation was set up at the end of each module:
+  an event fired while the module itself ran, after its render
+  (`render(…); input.focus()`), did not reach the handlers. It is now set up
+  where the module's code starts, after a hashbang and `"use client"`-style
+  directives.
+
 ## [0.18.4] - 2026-12-03
 
 Compiled JSX reads character references (`&amp;`, `&rarr;`, `&#60;`) as

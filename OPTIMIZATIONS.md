@@ -1291,6 +1291,19 @@ which the table benchmark does not reach (each of its signals is shown once).
   (click to painted frame) Solid is now ahead of fk (1.05 vs 1.17 at 4x).
 - results/v0.18.2's script-1x and script-4x were rerun this way.
 
+#### 26.5 A limit on runs per flush · ✅
+- **Problem:** an effect that writes a signal it reads queues itself again
+  on every run: flush never ends (2,000,000 runs in 112 ms before a probe
+  stopped it; without one, the process ran out of memory).
+- **Design:** flush's own index already counts the runs of one flush, so
+  the check is one comparison per run, no counter. At 1,000,000 (Solid's
+  limit) it marks what is left in the queues FAILED (DIRTY would never be
+  queued again) and throws; the long message is development-only.
+- **Measured:** core benchmark, the guard against HEAD (3 rounds each,
+  alternating): every scenario 0.97–1.01, overall median ratio 1.000.
+  +62 B gzip (benchmark app 7,590 → 7,652): 37 B the check and error, 25 B
+  the recovery (FAILED marking), kept.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
