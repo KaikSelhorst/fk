@@ -6,8 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-03
+
 `Dynamic`, `Portal` and `lazy`, and a fix for regions that begin with
-another region (a `<Show>` at the start of a `<Show>`).
+another region (a `<Show>` at the start of a `<Show>`). Against each
+framework's equivalent (1,000 of each, CPU 4x), fk is the fastest to mount
+dynamic components and portals and uses half Solid's memory per dynamic
+slot. The full suite matches v0.18.2/v0.18.6 (table, core, dashboard, async,
+startup, memory); apps that do not use the new exports carry +8 B gzip
+(7,697 → 7,705 B).
 
 ### Added
 
@@ -782,7 +789,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.6...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/KaikSelhorst/fk/compare/v0.18.6...v0.19.0
 [0.18.6]: https://github.com/KaikSelhorst/fk/compare/v0.18.5...v0.18.6
 [0.18.5]: https://github.com/KaikSelhorst/fk/compare/v0.18.4...v0.18.5
 [0.18.4]: https://github.com/KaikSelhorst/fk/compare/v0.18.3...v0.18.4

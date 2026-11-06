@@ -37,6 +37,12 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.18.4 | compiler fix only (character references): the runtime is v0.18.3's | — | 518 B (Solid: 866 B) |
 | v0.18.5 | 26.5 loop limit, delegation at module start (core benchmark the same; +62 B gzip) | — | 518 B (Solid: 866 B) |
 | v0.18.6 | 26.6 select value, prop defaults once (signals app the same; +45 B gzip) | — | 518 B (Solid: 866 B) |
+| v0.19.0 | features: `Dynamic`, `Portal`, `lazy` (27.1–27.5, `bench/browser/control.ts`); region fix (+8 B gzip) | **1.44** / 1.54** (Solid: 1.81 / 1.54) | 518 B (Solid: 866 B) |
+
+** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
+Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put
+fk ahead or level on every operation (select 1.2 vs 2.1 ms, swap 1.3 vs 2.6,
+remove 1.6 vs 2.3, create 10,000 rows 236 vs 242).
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this
