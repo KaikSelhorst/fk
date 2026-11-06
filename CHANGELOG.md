@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.6] - 2026-12-03
+
+`<select value>` shows its value when the options come from a list or load
+later, and compiled components evaluate a prop's default once. The signals
+app is the same speed as v0.18.5 (A/B, CPU 4x) and carries +45 B gzip
+(7,652 → 7,697 B).
+
 ### Fixed
 
 - `<select value={…}>` showed its first option when the value was set
@@ -733,7 +740,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.5...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.6...HEAD
+[0.18.6]: https://github.com/KaikSelhorst/fk/compare/v0.18.5...v0.18.6
 [0.18.5]: https://github.com/KaikSelhorst/fk/compare/v0.18.4...v0.18.5
 [0.18.4]: https://github.com/KaikSelhorst/fk/compare/v0.18.3...v0.18.4
 [0.18.3]: https://github.com/KaikSelhorst/fk/compare/v0.18.2...v0.18.3

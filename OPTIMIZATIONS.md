@@ -36,6 +36,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.18.3 | CLI and plugin fixes only: the runtime is v0.18.2's | — | 518 B (Solid: 866 B) |
 | v0.18.4 | compiler fix only (character references): the runtime is v0.18.3's | — | 518 B (Solid: 866 B) |
 | v0.18.5 | 26.5 loop limit, delegation at module start (core benchmark the same; +62 B gzip) | — | 518 B (Solid: 866 B) |
+| v0.18.6 | 26.6 select value, prop defaults once (signals app the same; +45 B gzip) | — | 518 B (Solid: 866 B) |
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this
