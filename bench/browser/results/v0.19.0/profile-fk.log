@@ -1,0 +1,193 @@
+fk · CPU 1x · sampling 25µs
+
+## create 1,000 rows — 4.36 ms/iteration
+   split: native  57.7% · framework  34.2% · benchmark   4.7% · gc   3.4%
+   self time:
+    34.9%   1.522 ms  cloneNode
+    15.3%   0.667 ms  insertBefore
+     8.8%   0.386 ms  trySink  [src/dom.ts:915]
+     6.9%   0.301 ms  $child  [src/dom.ts:1038]
+     6.9%   0.300 ms  _wire$2  [frameworks/fk/main.tsx:1507]
+     4.2%   0.185 ms  appendChild
+     3.4%   0.150 ms  (garbage collector)
+     2.8%   0.122 ms  buildLabels  [shared/data.ts:1457]
+     2.4%   0.106 ms  
+     1.7%   0.076 ms  build  [frameworks/fk/main.tsx:1466]
+   framework, inclusive (with what it calls), below the entry points:
+    61.2%   2.669 ms  createRows  [src/dom.ts:1270]
+    61.1%   2.663 ms  createRow  [src/dom.ts:1268]
+    60.2%   2.623 ms  runWithOwnerArgs  [src/reactive.ts:708]
+    60.2%   2.623 ms  newRow  [src/dom.ts:1200]
+    60.1%   2.619 ms  placeRow  [src/dom.ts:1177]
+    49.5%   2.160 ms  fill  [src/dom.ts:1265]
+    33.2%   1.447 ms  (anonymous)  [src/dom.ts:995]
+    33.2%   1.447 ms  _tmpl$2  [frameworks/fk/main.tsx:1504]
+
+## replace 1,000 rows — 7.87 ms/iteration
+   split: native  32.2% · framework  63.4% · benchmark   3.0% · gc   1.4%
+   self time:
+    45.1%   3.552 ms  clearRange  [src/dom.ts:937]
+    18.7%   1.474 ms  cloneNode
+     8.3%   0.656 ms  insertBefore
+     6.6%   0.518 ms  _wire$2  [frameworks/fk/main.tsx:1507]
+     4.2%   0.328 ms  appendChild
+     2.8%   0.224 ms  textOf  [src/reactive.ts:179]
+     1.6%   0.124 ms  buildLabels  [shared/data.ts:1457]
+     1.4%   0.110 ms  (garbage collector)
+     1.0%   0.077 ms  build  [frameworks/fk/main.tsx:1466]
+     0.9%   0.073 ms  dropRows  [src/dom.ts:1223]
+   framework, inclusive (with what it calls), below the entry points:
+    47.0%   3.698 ms  dropRows  [src/dom.ts:1223]
+    45.1%   3.552 ms  clearRange  [src/dom.ts:937]
+    35.2%   2.767 ms  createRows  [src/dom.ts:1270]
+    34.7%   2.733 ms  newRow  [src/dom.ts:1200]
+    34.7%   2.733 ms  createRow  [src/dom.ts:1268]
+    34.3%   2.696 ms  placeRow  [src/dom.ts:1177]
+    34.3%   2.696 ms  runWithOwnerArgs  [src/reactive.ts:708]
+    31.4%   2.471 ms  fill  [src/dom.ts:1265]
+
+## update every 10th row — 0.98 ms/iteration
+   split: native   7.3% · framework  25.8% · benchmark  10.9% · gc  56.1%
+   self time:
+    56.1%   0.548 ms  (garbage collector)
+    25.8%   0.252 ms  writeSinks  [src/reactive.ts:187]
+    10.9%   0.106 ms  (anonymous)  [frameworks/fk/main.tsx:1474]
+     3.8%   0.037 ms  click
+     3.5%   0.034 ms  
+   framework, inclusive (with what it calls), below the entry points:
+    36.7%   0.358 ms  batch  [src/reactive.ts:585]
+    36.7%   0.358 ms  bubble  [src/dom.ts:972]
+    36.7%   0.358 ms  batchCall  [src/reactive.ts:675]
+    36.7%   0.358 ms  dispatch  [src/dom.ts:969]
+    25.8%   0.252 ms  writeSinks  [src/reactive.ts:187]
+    25.8%   0.252 ms  write  [src/reactive.ts:161]
+    25.8%   0.252 ms  set value  [src/reactive.ts:19]
+
+## select row — 0.94 ms/iteration
+   split: native  22.8% · framework  11.1% · benchmark   0.5% · gc  65.6%
+   self time:
+    65.6%   0.616 ms  (garbage collector)
+    11.6%   0.109 ms  
+     7.6%   0.072 ms  click
+     3.9%   0.037 ms  notify  [src/reactive.ts:504]
+     3.9%   0.037 ms  batchCall  [src/reactive.ts:675]
+     3.6%   0.034 ms  querySelector
+     1.9%   0.018 ms  (anonymous)  [src/reactive.ts:551]
+     1.3%   0.012 ms  setClassName  [src/dom.ts:1122]
+     0.5%   0.005 ms  (anonymous)  [frameworks/fk/main.tsx:1492]
+   framework, inclusive (with what it calls), below the entry points:
+    11.6%   0.109 ms  batchCall  [src/reactive.ts:675]
+    11.6%   0.109 ms  dispatch  [src/dom.ts:969]
+     7.2%   0.068 ms  run  [src/reactive.ts:289]
+     7.2%   0.068 ms  updateIfNecessary  [src/reactive.ts:256]
+     7.2%   0.068 ms  runTop  [src/reactive.ts:352]
+     7.2%   0.068 ms  flush  [src/reactive.ts:397]
+     3.9%   0.037 ms  notify  [src/reactive.ts:504]
+     3.9%   0.037 ms  (anonymous)  [src/reactive.ts:539]
+
+## swap 2 rows — 1.07 ms/iteration
+   split: native  25.2% · framework  12.6% · benchmark   0.0% · gc  62.2%
+   self time:
+    62.2%   0.663 ms  (garbage collector)
+    11.5%   0.123 ms  (anonymous)  [src/dom.ts:1276]
+    10.1%   0.108 ms  click
+     7.9%   0.085 ms  insertBefore
+     7.2%   0.077 ms  
+     0.5%   0.005 ms  bubble  [src/dom.ts:972]
+     0.4%   0.004 ms  write  [src/reactive.ts:161]
+     0.3%   0.003 ms  updateIfNecessary  [src/reactive.ts:256]
+   framework, inclusive (with what it calls), below the entry points:
+    20.5%   0.219 ms  batchCall  [src/reactive.ts:675]
+    20.5%   0.219 ms  dispatch  [src/dom.ts:969]
+    19.7%   0.210 ms  updateIfNecessary  [src/reactive.ts:256]
+    19.7%   0.210 ms  runTop  [src/reactive.ts:352]
+    19.7%   0.210 ms  flush  [src/reactive.ts:397]
+    19.4%   0.207 ms  (anonymous)  [src/dom.ts:1276]
+    19.4%   0.207 ms  reconcile  [src/dom.ts:1233]
+    19.4%   0.207 ms  (anonymous)  [src/dom.ts:1249]
+
+## remove row — 1.11 ms/iteration
+   split: native  34.8% · framework   9.0% · benchmark   0.3% · gc  55.9%
+   self time:
+    55.9%   0.620 ms  (garbage collector)
+    20.2%   0.225 ms  click
+    13.4%   0.148 ms  
+     8.6%   0.096 ms  (anonymous)  [src/dom.ts:1276]
+     1.2%   0.013 ms  removeChild
+     0.4%   0.005 ms  reconcile  [src/dom.ts:1233]
+     0.3%   0.004 ms  remove  [frameworks/fk/main.tsx:1490]
+   framework, inclusive (with what it calls), below the entry points:
+    10.6%   0.117 ms  batchCall  [src/reactive.ts:675]
+    10.6%   0.117 ms  dispatch  [src/dom.ts:969]
+    10.2%   0.114 ms  reconcile  [src/dom.ts:1233]
+    10.2%   0.114 ms  (anonymous)  [src/dom.ts:1249]
+    10.2%   0.114 ms  untrack  [src/reactive.ts:594]
+    10.2%   0.114 ms  (anonymous)  [src/dom.ts:1245]
+    10.2%   0.114 ms  run  [src/reactive.ts:289]
+    10.2%   0.114 ms  updateIfNecessary  [src/reactive.ts:256]
+
+## create 10,000 rows — 56.52 ms/iteration
+   split: native  39.0% · framework  26.3% · benchmark   2.9% · gc  31.8%
+   self time:
+    31.8%  17.961 ms  (garbage collector)
+    21.6%  12.186 ms  cloneNode
+    11.8%   6.674 ms  insertBefore
+     7.9%   4.492 ms  _wire$2  [frameworks/fk/main.tsx:1507]
+     6.3%   3.589 ms  $child  [src/dom.ts:1038]
+     5.4%   3.067 ms  appendChild
+     4.2%   2.376 ms  textOf  [src/reactive.ts:179]
+     2.2%   1.221 ms  buildLabels  [shared/data.ts:1457]
+     1.6%   0.907 ms  probe  [src/reactive.ts:619]
+     1.5%   0.820 ms  (anonymous)  [src/reactive.ts:551]
+   framework, inclusive (with what it calls), below the entry points:
+    68.0%  38.453 ms  batchCall  [src/reactive.ts:675]
+    68.0%  38.453 ms  dispatch  [src/dom.ts:969]
+    65.0%  36.765 ms  (anonymous)  [src/dom.ts:1276]
+    65.0%  36.765 ms  reconcile  [src/dom.ts:1233]
+    65.0%  36.765 ms  (anonymous)  [src/dom.ts:1249]
+    65.0%  36.765 ms  untrack  [src/reactive.ts:594]
+    65.0%  36.765 ms  (anonymous)  [src/dom.ts:1245]
+    65.0%  36.765 ms  run  [src/reactive.ts:289]
+
+## append 1,000 to 1,000 — 4.69 ms/iteration
+   split: native  52.2% · framework  31.6% · benchmark   2.6% · gc  13.7%
+   self time:
+    26.4%   1.239 ms  cloneNode
+    14.0%   0.658 ms  insertBefore
+    13.7%   0.640 ms  (garbage collector)
+     9.7%   0.453 ms  textOf  [src/reactive.ts:179]
+     8.6%   0.401 ms  appendChild
+     3.3%   0.155 ms  probe  [src/reactive.ts:619]
+     2.5%   0.118 ms  $child  [src/dom.ts:1038]
+     2.5%   0.116 ms  (anonymous)  [src/dom.ts:995]
+     2.3%   0.109 ms  _wire$2  [frameworks/fk/main.tsx:1507]
+     1.6%   0.075 ms  buildLabels  [shared/data.ts:1457]
+   framework, inclusive (with what it calls), below the entry points:
+    83.2%   3.899 ms  batchCall  [src/reactive.ts:675]
+    83.2%   3.899 ms  dispatch  [src/dom.ts:969]
+    79.1%   3.705 ms  (anonymous)  [src/dom.ts:1245]
+    79.1%   3.705 ms  run  [src/reactive.ts:289]
+    79.1%   3.705 ms  updateIfNecessary  [src/reactive.ts:256]
+    79.1%   3.705 ms  runTop  [src/reactive.ts:352]
+    79.1%   3.705 ms  flush  [src/reactive.ts:397]
+    79.0%   3.700 ms  reconcile  [src/dom.ts:1233]
+
+## clear 1,000 rows — 4.96 ms/iteration
+   split: native   3.7% · framework  83.8% · benchmark   0.0% · gc  12.5%
+   self time:
+    82.2%   4.081 ms  clearRange  [src/dom.ts:937]
+    12.5%   0.620 ms  (garbage collector)
+     1.5%   0.075 ms  click
+     1.4%   0.071 ms  
+     0.8%   0.039 ms  disposeOwner  [src/reactive.ts:469]
+     0.8%   0.039 ms  querySelector
+     0.8%   0.038 ms  unsubscribe  [src/reactive.ts:25]
+   framework, inclusive (with what it calls), below the entry points:
+    83.8%   4.158 ms  dropRows  [src/dom.ts:1223]
+    83.8%   4.158 ms  reconcile  [src/dom.ts:1233]
+    83.8%   4.158 ms  (anonymous)  [src/dom.ts:1249]
+    83.8%   4.158 ms  untrack  [src/reactive.ts:594]
+    83.8%   4.158 ms  (anonymous)  [src/dom.ts:1245]
+    83.8%   4.158 ms  run  [src/reactive.ts:289]
+    83.8%   4.158 ms  updateIfNecessary  [src/reactive.ts:256]
+    83.8%   4.158 ms  runTop  [src/reactive.ts:352]

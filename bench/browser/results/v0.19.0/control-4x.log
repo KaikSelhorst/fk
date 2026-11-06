@@ -1,0 +1,11 @@
+
+                               vanilla        fk     solid    svelte       vue     react
+dynamic mount (ms)                 2.6      15.7      16.6      31.9      26.2      28.5
+dynamic switch (ms)                7.2      13.4      12.1      29.5      40.2      18.5
+dynamic unmount (ms)               2.9       5.1       4.3       8.2       6.1       4.2
+portal mount (ms)                  3.2      11.3      20.7         —      54.2      19.8
+portal unmount (ms)                2.5       5.0       6.7         —       7.0       5.6
+lazy mount → loaded (ms)           4.7      16.5      15.0         —      53.1     329.5
+lazy unmount (ms)                  2.6       4.8       2.6         —       9.3       4.7
+JS heap per slot (bytes)            20       636      1194      1285      1617        88
+bundle gzip (kB)                  0.50      8.47     10.56     19.71     26.71     65.72
