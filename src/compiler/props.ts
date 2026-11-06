@@ -5,7 +5,10 @@
 // would read its props once, when it runs. To keep them live, the pattern is
 // replaced by one parameter, `_$p`, and every read of `name` in the body
 // becomes `_$p.name` (`size` becomes `(_$p.size === undefined ? (2) : _$p.size)`),
-// so a prop that is a getter is read where it is used.
+// so a prop that is a getter is read where it is used. A default that is not
+// a constant (`opts = {}`, `id = uniqueId()`) is evaluated once, on the first
+// read that needs it, and kept in a parameter of its own (`_$d0`), as
+// JavaScript evaluates it once: the same object, one id.
 //
 // Without a syntax tree (fk uses Bun only), this works on the token stream of
 // the scanner: the scanner reports brackets, words and punctuation, and the
@@ -224,13 +227,16 @@ export class PropsRewriter {
       );
       return null;
     }
-    const { names, rest, keys } = pattern;
+    const { names, rest, keys, defaults } = pattern;
     this.scopes.push({ names, level: this.brackets.length, block: false, arrow: m[1] === undefined, at: start, component });
     this.prev = ")";
     // `...rest` becomes a second parameter with a default: computed once, when
     // the component is called (with one argument, the props)
     const restParam = rest === null ? "" : `, ${rest} = _$rest(_$p, ${JSON.stringify(keys)})`;
-    return { code: `${s.slice(start, open)}_$p${type}${restParam})`, end: j + 1 };
+    // the slots of non-constant defaults: undefined (one argument), set on first use
+    let defaultParams = "";
+    for (let k = 0; k < defaults; k++) defaultParams += `, _$d${k}`;
+    return { code: `${s.slice(start, open)}_$p${type}${restParam}${defaultParams})`, end: j + 1 };
   }
 
   // ---------------------------------------------------------------- reads
@@ -348,7 +354,10 @@ function typeEnd(s: string, at: number): number | null {
  * The names a destructuring pattern declares, each with the read of `_$p` that
  * replaces it, and its `...rest` name if any (with the keys it leaves out).
  */
-function parsePattern(body: string): { names: Map<string, string>; rest: string | null; keys: string[] } | null {
+/** A default whose value is the same however often it is evaluated: kept inline. */
+const CONSTANT = /^(?:[-+]?(?:\d[\d_]*\.?[\d_]*(?:[eE][-+]?\d+)?|\.\d[\d_]*(?:[eE][-+]?\d+)?|0[xXbBoO][\da-fA-F_]+)n?|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`$\\]*`|true|false|null|undefined)$/;
+
+function parsePattern(body: string): { names: Map<string, string>; rest: string | null; keys: string[]; defaults: number } | null {
   const parts: string[] = [];
   let depth = 0;
   let from = 0;
@@ -368,6 +377,7 @@ function parsePattern(body: string): { names: Map<string, string>; rest: string 
   const names = new Map<string, string>();
   const keys: string[] = [];
   let rest: string | null = null;
+  let defaults = 0;
   for (const raw of parts) {
     const part = raw.trim();
     if (part === "") continue;
@@ -387,8 +397,11 @@ function parsePattern(body: string): { names: Map<string, string>; rest: string 
     const read = `_$p.${key}`;
     const fallback = m[3]?.trim();
     if (fallback !== undefined && [...names.keys(), local].some((n) => new RegExp(`\\b${n}\\b`).test(fallback))) return null;
-    names.set(local, fallback === undefined ? read : `(${read} === undefined ? (${fallback}) : ${read})`);
+    // a constant inline; anything else once per instance, in its slot (an
+    // array, so that a default of undefined or null is kept too)
+    const value = fallback === undefined || CONSTANT.test(fallback) ? fallback : `(_$d${defaults++} ??= [${fallback}])[0]`;
+    names.set(local, value === undefined ? read : `(${read} === undefined ? (${value}) : ${read})`);
   }
   if (rest !== null && names.has(rest)) return null;
-  return { names, rest, keys };
+  return { names, rest, keys, defaults };
 }
