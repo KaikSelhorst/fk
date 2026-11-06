@@ -1138,53 +1138,66 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
  */
 export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { default: T }>): T & { preload(): Promise<T> } {
   let comp: T | undefined;
-  // [error] once the load failed
-  let failed: [unknown] | undefined;
   let promise: Promise<T> | undefined;
-  // while it loads: one signal for every instance, and a wait per boundary
-  let ready: Signal<boolean> | null = null;
-  let waits: Wait[] | null = null;
+  // the load the instances wait for: null when none is in flight
+  let cur: Attempt | null = null;
   const preload = () =>
-    (promise ??= Promise.resolve(load()).then(
-      (m) => (comp = typeof m === "function" ? m : m.default),
+    (promise ??= new Promise<T | { default: T }>((resolve) => resolve(load())).then(
+      (m) => {
+        const c = typeof m === "function" ? m : m?.default;
+        if (typeof c !== "function") throw new Error("fk: lazy() loaded no component (does the module have a default export?)");
+        return (comp = c);
+      },
       (e) => {
-        failed = [e];
+        // a failed load is not kept: the next use (an ErrorBoundary's reset) tries again
+        promise = undefined;
         throw e;
       },
     ));
-  const settle = () => {
-    batchCall(arrive, ready, waits);
-    ready = waits = null;
-  };
   const Lazy = (props: any) => {
     if (comp !== undefined) return comp(props);
-    if (failed !== undefined) throw failed[0];
-    if (ready === null) {
-      ready = signal(false);
-      waits = [];
-      preload().then(settle, settle);
+    if (cur === null) {
+      const a: Attempt = (cur = { ready: signal(false), waits: [], error: undefined });
+      const settle = () => {
+        cur = null;
+        batchCall(arrive, a, undefined);
+      };
+      preload().then(settle, (e) => {
+        a.error = [e];
+        settle();
+      });
     }
+    const a = cur;
     const b = useContext(SuspenseContext);
     const owner = getOwner();
     if (b !== null && owner !== null) {
       // the boundary waits once for all the instances in it (almost always one boundary)
       let w: Wait | undefined;
-      for (let i = 0; i < waits!.length; i++) if (waits![i]!.b === b) w = waits![i];
-      if (w === undefined) waits!.push((w = new Wait(b)));
+      for (let i = 0; i < a.waits.length; i++) if (a.waits[i]!.b === b) w = a.waits[i];
+      if (w === undefined) a.waits.push((w = new Wait(b)));
       if (w.n++ === 0) b.count.value = b.count.peek() + 1;
       // disposed before the load: the instance stops waiting (a pair, no closure)
       if (owner.cleanups === null) owner.cleanups = [w, undefined];
       else owner.cleanups.push(w, undefined);
     }
-    const r = ready;
     return () => {
-      if (!r.value) return null;
-      if (failed !== undefined) throw failed[0];
+      if (!a.ready.value) return null;
+      if (a.error !== undefined) throw a.error[0];
       return new FkElement(comp!, props);
     };
   };
   (Lazy as any).preload = preload;
   return Lazy as unknown as T & { preload(): Promise<T> };
+}
+
+/** One load of a lazy component, as its instances see it. */
+interface Attempt {
+  /** set when the load ends, either way: every instance renders (or throws) then */
+  ready: Signal<boolean>;
+  /** a wait per boundary that has instances in it */
+  waits: Wait[];
+  /** [error] if the load failed */
+  error: [unknown] | undefined;
 }
 
 /** How many instances of a loading lazy component wait in boundary `b`. */
@@ -1205,8 +1218,9 @@ class Wait {
 }
 
 /** A lazy component arrived (or failed): its instances render, their boundaries stop waiting. */
-function arrive(this: Signal<boolean>, waits: Wait[]) {
-  this.value = true;
+function arrive(this: Attempt) {
+  this.ready.value = true;
+  const waits = this.waits;
   for (let i = 0; i < waits.length; i++) {
     const w = waits[i]!;
     if (w.live && w.n > 0) w.b.count.value = w.b.count.peek() - 1;
