@@ -166,35 +166,74 @@ function getAt(b: Binding<any>): unknown {
 function reactive(v: unknown): v is BindingSource {
   return typeof v === "function" || isSignal(v);
 }
-/** Dynamic region between `first` and an invisible end marker. */
+/**
+ * Dynamic region between two invisible markers. A pointer to the content's
+ * first node instead of a start marker would not do: content that begins
+ * with another region (`<Show>` in a `<Show>`) adds and removes nodes at its
+ * start on its own, and the pointer would miss them.
+ */
 function region(parent: Node, fn: BindingSource, before: Node | null, marker?: Node, svg = inSVG) {
   // a compiled template already has a marker in place: reuse it as the end
   const end = marker ?? text("");
   if (marker === undefined) parent.insertBefore(end, before);
-  let first: Node = end;
+  const start = parent.insertBefore(text(""), end);
+  // the text shown, if it is text: one node it writes
   let textNode: Text | null = null;
   const update = (v: any) => {
     const p = end.parentNode!;
     if (isText(v)) {
       const s = String(v);
-      if (textNode !== null && first === textNode && textNode.nextSibling === end) {
+      if (textNode !== null) {
         if (textNode.data !== s) textNode.data = s;
         return;
       }
-      clearRange(p, first, end);
-      textNode = text(s);
-      p.insertBefore(textNode, end);
-      first = textNode;
+      clearBetween(p, start, end);
+      textNode = p.insertBefore(text(s), end);
       return;
     }
-    clearRange(p, first, end);
+    clearBetween(p, start, end);
     textNode = null;
-    const prevSibling = end.previousSibling;
     insertAs(svg, p, v, end);
-    first = (prevSibling !== null ? prevSibling.nextSibling : p.firstChild) ?? end;
     selectPending(p);
   };
   renderEffect(() => untrackWith(update, unwrap(get(fn))));
+  // set after its content: of the regions an insert() creates, the outermost is the last
+  regionStart = start;
+  regionEnd = end;
+}
+
+/** The markers of the region created last (a list row made of one region uses them as its bounds). */
+let regionStart: Node | null = null;
+let regionEnd: Node | null = null;
+
+/** Removes the nodes between `start` and `end`. */
+function clearBetween(p: Node, start: Node, end: Node) {
+  let n = start.nextSibling!;
+  if (n === end) return;
+  // the range is all the parent holds (a region that is the app, a page):
+  // one DOM operation instead of one per node
+  if (start === p.firstChild && end === p.lastChild) {
+    p.textContent = "";
+    p.appendChild(start);
+    p.appendChild(end);
+    return;
+  }
+  // many nodes (a list): one Range call is faster than a removeChild each;
+  // for a few, creating the Range costs more
+  let k = n;
+  for (let i = 0; i < 8 && k !== end; i++) k = k.nextSibling!;
+  if (k !== end) {
+    const r = document.createRange();
+    r.setStartAfter(start);
+    r.setEndBefore(end);
+    r.deleteContents();
+    return;
+  }
+  while (n !== end) {
+    const next = n.nextSibling!;
+    p.removeChild(n);
+    n = next;
+  }
 }
 
 /** insert() with inSVG set to `svg` (an SVG subtree or not). */
@@ -1009,19 +1048,20 @@ type ListSource<T> = Reactive<readonly T[] | null | undefined>;
 
 /** Fallback content shown before a list's end marker while the list is empty. */
 function listFallback(end: Node, owner: Owner | null, content: () => any) {
-  let current: { first: Node; dispose: () => void } | null = null;
+  // `start`: a marker before the fallback (a pointer to its first node would
+  // miss a region at its start adding nodes before it: see region)
+  let current: { start: Node; dispose: () => void } | null = null;
   return {
     show(parent: Node) {
       if (current !== null || content() == null) return;
       createRoot((dispose) => {
-        const prev = end.previousSibling;
+        current = { start: parent.insertBefore(text(""), end), dispose };
         insert(parent, content(), end);
-        current = { first: (prev !== null ? prev.nextSibling : parent.firstChild) ?? end, dispose };
       }, owner);
     },
     hide(parent: Node) {
       if (current === null) return;
-      clearRange(parent, current.first, end);
+      clearRange(parent, current.start, end);
       current.dispose();
       current = null;
     },
@@ -1042,10 +1082,13 @@ function placeRow(row: Row, target: Node, content: any) {
     return;
   }
   const prevLast = target.lastChild;
+  regionStart = null;
   insert(target, content, null);
   let first = prevLast !== null ? prevLast.nextSibling : target.firstChild;
   let last = target.lastChild;
-  if (first === null || first !== last || first.nodeType !== 1) {
+  // a single element, or a single region (its markers stay as long as it
+  // does): the row's own bounds; anything else gets markers around it
+  if ((first === null || first !== last || first.nodeType !== 1) && (first === null || first !== regionStart || last !== regionEnd)) {
     const s = text("");
     target.insertBefore(s, first);
     last = target.appendChild(text(""));
