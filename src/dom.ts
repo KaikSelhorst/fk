@@ -32,6 +32,7 @@ import {
   untrack,
   untrackWith,
   batchCall,
+  useContext,
   type Context,
   type Owner,
   type ReadonlySignal,
@@ -1027,6 +1028,190 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   });
   onCleanup(() => fallback.dispose());
   return out;
+}
+
+/**
+ * Renders `component` with the other props: a component, or a tag name
+ * (`"button"`, `"svg"`…). `component` may change (a live prop, or a signal):
+ * the old content is disposed and the new one created; an update to the same
+ * component creates nothing. A function is always the component itself, never
+ * read as a getter; `null` renders nothing.
+ */
+export function Dynamic<P extends Record<string, any>>(
+  props: P & { component: Component<any> | string | ReadonlySignal<Component<any> | string | null | undefined> | null | undefined },
+) {
+  // the namespace where it is rendered: a tag inside an <svg> is an SVG element
+  const svg = inSVG;
+  const rest = $rest(props, ["component"]);
+  const type = memo(() => {
+    const c = props.component;
+    return isSignal(c) ? c.value : c;
+  });
+  return () => {
+    const t = type.value;
+    if (t == null) return null;
+    if (typeof t !== "string") return new FkElement(t, rest);
+    return untrack(() => dynamicElement(t, rest, svg));
+  };
+}
+
+/** An element of tag `tag`, with `props` set as a spread sets them (getters live). */
+function dynamicElement(tag: string, props: Record<string, any>, inSvg: boolean): Element {
+  const svg = inSvg || tag === "svg";
+  const el = svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag);
+  const prevSVG = inSVG;
+  inSVG = svg && tag !== "foreignObject";
+  try {
+    $spread(el, props, svg, false);
+  } finally {
+    inSVG = prevSVG;
+  }
+  selectPending(el);
+  return el;
+}
+
+/**
+ * Renders `children` into `mount` (default: `document.body`), at its end,
+ * instead of where the Portal is written: for modals, tooltips, toasts. The
+ * children keep their owner, so context, cleanup and error boundaries work as
+ * in place; their nodes leave `mount` when the Portal is disposed. `mount` may
+ * change (a live prop, or a signal): the nodes move, nothing is created again.
+ * Inside a `Suspense` that is waiting, the nodes stay out of `mount` until it
+ * shows its content.
+ */
+export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | undefined> | null; children?: any }) {
+  const d = Object.getOwnPropertyDescriptor(props, "mount");
+  const m0 = props.mount;
+  const first = (isSignal(m0) ? m0.peek() : m0) ?? document.body;
+  const content = document.createDocumentFragment();
+  insertAs((first as Element).namespaceURI === SVG_NS && first.nodeName !== "foreignObject", content, props.children, null);
+  let only = content.firstChild;
+  let start: Node | null = null;
+  let end: Node | null = null;
+  if (only === null || only !== content.lastChild || only.nodeType !== 1) {
+    // anything but a single element may change its nodes (a region, a list): keep them between markers
+    only = null;
+    start = content.insertBefore(text(""), content.firstChild);
+    end = content.appendChild(text(""));
+  }
+  // where the nodes are: a mount, or `content` while held
+  let at: Node = content;
+  const place = (target: Node) => {
+    if (target === at) return;
+    at = target;
+    if (only !== null) target.appendChild(only);
+    else
+      for (let n = start!; ; ) {
+        const next = n.nextSibling;
+        target.appendChild(n);
+        if (n === end) break;
+        n = next!;
+      }
+  };
+  const b = useContext(SuspenseContext);
+  if (b === null && d?.get === undefined && !isSignal(m0)) place(first);
+  else
+    renderEffect(() => {
+      const m = d?.get !== undefined ? props.mount : m0;
+      const target = (isSignal(m) ? m.value : m) ?? document.body;
+      const waiting = b !== null && b.count.value > 0;
+      untrackWith(place, waiting ? content : target);
+    });
+  onCleanup(() => {
+    if (only !== null) only.parentNode?.removeChild(only);
+    else {
+      const p = end!.parentNode!;
+      clearRange(p, start!, end!);
+      p.removeChild(end!);
+    }
+  });
+  return null;
+}
+
+/**
+ * A component loaded on first use: `const Chart = lazy(() => import("./Chart"))`.
+ * The loader resolves to a component or to a module whose `default` is one.
+ * While it loads, the nearest `Suspense` shows its fallback (without one,
+ * nothing renders in its place); a failed load throws to the nearest
+ * `ErrorBoundary`. Once loaded, it renders as a plain call of the component.
+ * `preload()` starts the load early (on hover, after the first paint…).
+ */
+export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { default: T }>): T & { preload(): Promise<T> } {
+  let comp: T | undefined;
+  // [error] once the load failed
+  let failed: [unknown] | undefined;
+  let promise: Promise<T> | undefined;
+  // while it loads: one signal for every instance, and a wait per boundary
+  let ready: Signal<boolean> | null = null;
+  let waits: Wait[] | null = null;
+  const preload = () =>
+    (promise ??= Promise.resolve(load()).then(
+      (m) => (comp = typeof m === "function" ? m : m.default),
+      (e) => {
+        failed = [e];
+        throw e;
+      },
+    ));
+  const settle = () => {
+    batchCall(arrive, ready, waits);
+    ready = waits = null;
+  };
+  const Lazy = (props: any) => {
+    if (comp !== undefined) return comp(props);
+    if (failed !== undefined) throw failed[0];
+    if (ready === null) {
+      ready = signal(false);
+      waits = [];
+      preload().then(settle, settle);
+    }
+    const b = useContext(SuspenseContext);
+    const owner = getOwner();
+    if (b !== null && owner !== null) {
+      // the boundary waits once for all the instances in it (almost always one boundary)
+      let w: Wait | undefined;
+      for (let i = 0; i < waits!.length; i++) if (waits![i]!.b === b) w = waits![i];
+      if (w === undefined) waits!.push((w = new Wait(b)));
+      if (w.n++ === 0) b.count.value = b.count.peek() + 1;
+      // disposed before the load: the instance stops waiting (a pair, no closure)
+      if (owner.cleanups === null) owner.cleanups = [w, undefined];
+      else owner.cleanups.push(w, undefined);
+    }
+    const r = ready;
+    return () => {
+      if (!r.value) return null;
+      if (failed !== undefined) throw failed[0];
+      return new FkElement(comp!, props);
+    };
+  };
+  (Lazy as any).preload = preload;
+  return Lazy as unknown as T & { preload(): Promise<T> };
+}
+
+/** How many instances of a loading lazy component wait in boundary `b`. */
+class Wait {
+  declare b: Boundary;
+  declare n: number;
+  /** false once the component arrived: the boundary no longer waits */
+  declare live: boolean;
+  constructor(b: Boundary) {
+    this.b = b;
+    this.n = 0;
+    this.live = true;
+  }
+  /** an instance is disposed (from its owner's cleanups) */
+  unsubscribe() {
+    if (this.live && --this.n === 0) this.b.count.value = this.b.count.peek() - 1;
+  }
+}
+
+/** A lazy component arrived (or failed): its instances render, their boundaries stop waiting. */
+function arrive(this: Signal<boolean>, waits: Wait[]) {
+  this.value = true;
+  for (let i = 0; i < waits.length; i++) {
+    const w = waits[i]!;
+    if (w.live && w.n > 0) w.b.count.value = w.b.count.peek() - 1;
+    w.live = false;
+  }
 }
 
 /** A rendered list row. It is also the owner of everything the row creates. */

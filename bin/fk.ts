@@ -86,6 +86,8 @@ switch (command) {
       outdir,
       target: "browser",
       minify: true,
+      // a dynamic import() (lazy components) becomes its own chunk
+      splitting: true,
       sourcemap: "linked",
       define: { "process.env.NODE_ENV": '"production"' },
       plugins: [fk()],
