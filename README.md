@@ -223,7 +223,8 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `lazy(() => import("./Chart"))` is a component loaded on first use (the
   module's `default`, or a component the loader resolves to). While it loads,
   the nearest `Suspense` shows its fallback (without one, nothing renders in
-  its place); a failed load throws to the nearest `ErrorBoundary`. Once
+  its place); a failed load throws to the nearest `ErrorBoundary`, and the
+  next use (the boundary's `reset()`) tries again. Once
   loaded, it costs what a plain component call costs. `Chart.preload()`
   starts the load early (on hover, after the first paint). `fk build` puts
   each `import()` in its own chunk

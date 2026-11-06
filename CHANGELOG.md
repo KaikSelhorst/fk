@@ -22,8 +22,8 @@ another region (a `<Show>` at the start of a `<Show>`).
   own. A single element goes in without markers.
 - `lazy(() => import("./X"))`: a component loaded on first use, with
   `preload()`. While it loads, the nearest `Suspense` shows its fallback; a
-  failed load throws to the nearest `ErrorBoundary`. Once loaded it is a
-  plain component call.
+  failed load throws to the nearest `ErrorBoundary`, and the next use (its
+  `reset`) loads again. Once loaded it is a plain component call.
 - `fk build` splits the bundle at each `import()` (`splitting: true`), so a
   lazy component's module is its own chunk.
 
