@@ -1305,6 +1305,20 @@ which the table benchmark does not reach (each of its signals is shown once).
   +62 B gzip (benchmark app 7,590 → 7,652): 37 B the check and error, 25 B
   the recovery (FAILED marking), kept.
 
+#### 26.6 A select's value before its options · ✅
+- **Problem** (measured in Edge): a `<select value>` set before its options
+  existed showed the first option: through the JSX runtime always (props
+  before children), compiled with a list of options or options that load
+  later.
+- **Fix:** a value no option has is kept on the element and set again when
+  its children change (the end of createElement, a list update, a region
+  update, a compiled `$child` that inserted more than text). The text path
+  of `$child` (list cells) is untouched.
+- **Cost:** +45 B gzip (benchmark app 7,652 → 7,697). A/B of the signals
+  app against v0.18.5 (CPU 4x): 6 rounds, replace +2.7% (every round, below
+  the noise); again with 8 rounds, replace −1.7%, the rest the same (select
+  row and remove row unclear, the shortest operations).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

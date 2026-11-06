@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `<select value={…}>` showed its first option when the value was set
+  before the options existed: always through the JSX runtime, and with a
+  list of options (`<For>`) or options that load later when compiled. A value
+  no option has yet is kept and set once its option is added; a choice the
+  user made is not overridden.
+- Compiled components evaluated a destructured prop's default on every read:
+  `({ opts = {} })` gave a new object each time (`opts.x = 1` was lost) and
+  `({ id = uniqueId() })` a different id in `<label for={id}>` and
+  `<input id={id}>`. A default that is not a constant is now evaluated once
+  per component, on the first read that needs it, as in JavaScript.
+
 ## [0.18.5] - 2026-12-03
 
 An update loop stops with an error instead of freezing the page, and
