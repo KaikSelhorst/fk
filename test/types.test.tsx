@@ -1,7 +1,7 @@
 // Type-level checks of the public API: `bun run typecheck` fails if they
 // break. The runtime part only makes sure the file is valid.
 import { expect, test } from "bun:test";
-import { For, Index, memo, Show, signal, type Reactive, type ReadonlySignal } from "fk";
+import { Dynamic, For, Index, lazy, memo, Portal, Show, signal, type Component, type Reactive, type ReadonlySignal } from "fk";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -24,6 +24,26 @@ test("public types", () => {
   <For each={() => list.value}>{(x, i) => (is<Equal<typeof i, ReadonlySignal<number>>>(), x)}</For>;
   <For each={["x"]} by={(x) => x}>{(x) => (is<Equal<typeof x, ReadonlySignal<string>>>(), x.value)}</For>;
   <Index each={list}>{(x) => (is<Equal<typeof x, ReadonlySignal<string>>>(), x.value)}</Index>;
+
+  // lazy keeps the component's type, from a module or a component
+  const Card = (p: { title: string }) => <p>{p.title}</p>;
+  const LazyCard = lazy(async () => ({ default: Card }));
+  const LazyCard2 = lazy(async () => Card);
+  is<Equal<Parameters<typeof LazyCard>[0], { title: string }>>();
+  is<Equal<Parameters<typeof LazyCard2>[0], { title: string }>>();
+  <LazyCard title="x" />;
+  // @ts-expect-error a missing prop
+  <LazyCard2 />;
+  void LazyCard.preload();
+
+  // Dynamic: a component, a tag name or a signal of either; Portal: an optional mount
+  const view = signal<Component<{ title: string }> | null>(Card);
+  <Dynamic component={Card} title="x" />;
+  <Dynamic component="button" type="button" />;
+  <Dynamic component={view} title="x" />;
+  <Portal mount={null as unknown as HTMLElement}>
+    <p>modal</p>
+  </Portal>;
 
   // attributes take values, signals and getters
   <p class={() => "a"} classList={{ on: signal(true) }} style={{ color: signal("red") }} />;
