@@ -549,17 +549,26 @@ function direct(node: Computation): boolean {
   return true;
 }
 
+/**
+ * Runs in one flush past which it is a loop: an effect or binding that writes
+ * a signal it reads queues itself again forever. As Solid's limit; a real
+ * update is far below it (a 10,000-cell dashboard tick runs 10,000).
+ */
+const LOOP = 1e6;
+
 function flush() {
   if (flushing) return;
   flushing = true;
   let error: unknown = null;
+  // the DOM first; then each user effect, the DOM caught up again before
+  // the next one (an effect may write signals)
+  let i = 0;
+  let j = 0;
   try {
-    // the DOM first; then each user effect, the DOM caught up again before
-    // the next one (an effect may write signals)
-    let i = 0;
-    let j = 0;
     for (;;) {
       for (; i < queue.length; i++) {
+        // `i` counts every run of this flush: no counter of its own
+        if (i === LOOP) loop(i, j);
         const node = queue[i]!;
         // a user effect waits for the DOM
         if (node.effect === USER) late.push(node);
@@ -584,6 +593,21 @@ function flush() {
     flushing = false;
   }
   if (error !== null) throw error;
+}
+
+/**
+ * A flush ran LOOP times: stops it. What it had not run yet is left FAILED
+ * (not DIRTY, which no later change would queue again): the next change of
+ * what it reads runs it, as for a memo that threw.
+ */
+function loop(i: number, j: number): never {
+  for (; i < queue.length; i++) queue[i]!.state = FAILED;
+  for (; j < late.length; j++) late[j]!.state = FAILED;
+  throw new Error(
+    process.env.NODE_ENV !== "production"
+      ? "fk: an effect or binding ran 1,000,000 times in one update: it writes a signal it reads (or two of them update each other)"
+      : "fk: update loop",
+  );
 }
 
 // ---------------------------------------------------------------------------
