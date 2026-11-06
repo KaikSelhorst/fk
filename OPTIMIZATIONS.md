@@ -35,6 +35,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.18.2 | 26.1–26.3 (shared sinks, `Index` over stores, store writes) and review fixes | **1.23** / **1.23** (Solid: 1.53 / 1.45); fk-store 1.34 / 1.35 — first run with a browser per framework (26.4) | 518 B (Solid: 866 B) |
 | v0.18.3 | CLI and plugin fixes only: the runtime is v0.18.2's | — | 518 B (Solid: 866 B) |
 | v0.18.4 | compiler fix only (character references): the runtime is v0.18.3's | — | 518 B (Solid: 866 B) |
+| v0.18.5 | 26.5 loop limit, delegation at module start (core benchmark the same; +62 B gzip) | — | 518 B (Solid: 866 B) |
 
 ‡ fk's 4x times were the same or lower than v0.13.0's on every operation
 (create 10,000 rows 267.6 → 246.5 ms); plain JS measured faster in this

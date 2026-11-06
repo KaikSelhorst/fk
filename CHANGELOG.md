@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.5] - 2026-12-03
+
+An update loop stops with an error instead of freezing the page, and
+compiled modules set up event delegation before their own code runs. The
+core benchmark is the same speed; the benchmark app carries +62 B gzip
+(7,590 → 7,652 B).
+
 ### Fixed
 
 - An effect or binding that writes a signal it reads (or two that update
@@ -713,7 +720,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.4...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.5...HEAD
+[0.18.5]: https://github.com/KaikSelhorst/fk/compare/v0.18.4...v0.18.5
 [0.18.4]: https://github.com/KaikSelhorst/fk/compare/v0.18.3...v0.18.4
 [0.18.3]: https://github.com/KaikSelhorst/fk/compare/v0.18.2...v0.18.3
 [0.18.2]: https://github.com/KaikSelhorst/fk/compare/v0.18.1...v0.18.2
