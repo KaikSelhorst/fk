@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.18.4] - 2026-12-03
+
+Compiled JSX reads character references (`&amp;`, `&rarr;`, `&#60;`) as
+Bun's JSX does. The runtime is the same as in v0.18.3.
+
 ### Fixed
 
 - Compiled JSX read character references differently from Bun's JSX:
@@ -696,7 +701,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.3...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.18.4...HEAD
+[0.18.4]: https://github.com/KaikSelhorst/fk/compare/v0.18.3...v0.18.4
 [0.18.3]: https://github.com/KaikSelhorst/fk/compare/v0.18.2...v0.18.3
 [0.18.2]: https://github.com/KaikSelhorst/fk/compare/v0.18.1...v0.18.2
 [0.18.1]: https://github.com/KaikSelhorst/fk/compare/v0.18.0...v0.18.1
