@@ -5,6 +5,15 @@ const body = (out: string) => out.slice(0, out.indexOf("\n;import"));
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
+  test("prop defaults: constants inline, anything else evaluated once into a slot of its own", () => {
+    const out = compile("const A = ({ n = 1, s = 'x', o = {}, id = make() }: P) => <p>{n}{s}{o.k}{id}</p>;", { warn: () => {} });
+    expect(out).toContain("const A = (_$p: P, _$d0, _$d1) =>");
+    expect(out).toContain("(_$p.n === undefined ? (1) : _$p.n)");
+    expect(out).toContain("(_$p.s === undefined ? ('x') : _$p.s)");
+    expect(out).toContain("(_$p.o === undefined ? ((_$d0 ??= [{}])[0]) : _$p.o)");
+    expect(out).toContain("(_$p.id === undefined ? ((_$d1 ??= [make()])[0]) : _$p.id)");
+  });
+
   test("event delegation is set up where the module's code starts, after a hashbang and directives", () => {
     expect(compile('const a = <b onClick={f}>x</b>;').startsWith('_$delegate("click"); const a')).toBe(true);
     const out = compile('#!/usr/bin/env bun\n"use client";\nconst a = <b onClick={f}>x</b>;');

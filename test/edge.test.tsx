@@ -1148,3 +1148,63 @@ describe("event delegation", () => {
   });
 });
 
+describe("destructured prop defaults", () => {
+  test("a default is evaluated once, as in JavaScript: the same object, one call", () => {
+    let made = 0;
+    const fresh = () => (made++, { x: 0 });
+    const Mutate = ({ opts = {} as { x?: number } }: { opts?: { x?: number } }) => {
+      opts.x = 1;
+      return <p>{String(opts.x)}</p>;
+    };
+    const Same = ({ o = fresh() }: { o?: { x: number } }) => {
+      const first = o;
+      return <p>{String(first === o)}{o.x}{o.x}</p>;
+    };
+    const a = container();
+    render(<div><Mutate /></div>, a);
+    expect(a.textContent).toBe("1");
+    const b = container();
+    render(<div><Same /></div>, b);
+    expect(b.textContent).toBe("true00");
+    expect(made).toBe(1);
+  });
+
+  test("a default applies to undefined only, and not when the prop is given", () => {
+    let made = 0;
+    const id = () => `id${++made}`;
+    const Field = ({ n = 5, name = id() }: { n?: number | null; name?: string }) => <p>{String(n)}:{name}</p>;
+    const root = container();
+    render(<div><Field n={null} name="k" /><Field n={undefined} /></div>, root);
+    expect(root.textContent).toBe("null:k5:id1");
+    expect(made).toBe(1);
+  });
+});
+
+describe("select value", () => {
+  const value = (root: Element) => (root.firstChild as HTMLSelectElement).value;
+
+  test("set before its options exist: static options, a list, options that load later", () => {
+    const a = container();
+    render(<select value="b"><option value="a">a</option><option value="b">b</option></select>, a);
+    expect(value(a)).toBe("b");
+    const b = container();
+    render(<select value="b"><For each={["a", "b", "c"]}>{(o) => <option value={o}>{o}</option>}</For></select>, b);
+    expect(value(b)).toBe("b");
+    const late = signal<string[]>([]);
+    const c = container();
+    render(<select value="c"><For each={late}>{(o) => <option value={o}>{o}</option>}</For></select>, c);
+    expect(value(c)).toBe("");
+    late.value = ["a", "b", "c"];
+    expect(value(c)).toBe("c");
+  });
+
+  test("a value set while its option exists is not set again when options change (the user's choice stays)", () => {
+    const opts = signal(["a", "b"]);
+    const root = container();
+    render(<select value="a"><For each={opts}>{(o) => <option value={o}>{o}</option>}</For></select>, root);
+    (root.firstChild as HTMLSelectElement).value = "b"; // the user picks b
+    opts.value = ["a", "b", "c"];
+    expect(value(root)).toBe("b");
+  });
+});
+

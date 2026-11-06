@@ -103,6 +103,7 @@ class MElement extends MNode {
     public namespaceURI: string | null = null,
   ) {
     super(1, tag.toUpperCase());
+    if (this.nodeName === "SELECT" || this.nodeName === "OPTION") formValue(this);
     const props: Record<string, string> = {};
     this.style = new Proxy(props, {
       get: (t, k) =>
@@ -282,3 +283,47 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
 }
 
 export const container = () => document.createElement("div") as unknown as HTMLElement;
+
+/**
+ * `value` of <select> and <option>, as browsers behave (measured in Edge): an
+ * option's value is its value attribute, else its text; a select shows its
+ * chosen option, or its first one while none was chosen; setting a value no
+ * option has leaves it with none (""), until options are added to it.
+ */
+function formValue(el: MElement) {
+  if (el.nodeName === "OPTION") {
+    Object.defineProperty(el, "value", {
+      get: () => el.getAttribute("value") ?? el.textContent,
+      set: (v: string) => el.setAttribute("value", String(v)),
+    });
+    return;
+  }
+  // undefined: none chosen yet (the first option shows); null: chosen none
+  let chosen: MElement | null | undefined;
+  const options = (): MElement[] => {
+    const out: MElement[] = [];
+    const walk = (n: MNode) => {
+      for (const c of n.childNodes) if (c instanceof MElement) c.nodeName === "OPTION" ? out.push(c) : walk(c);
+    };
+    walk(el);
+    return out;
+  };
+  Object.defineProperty(el, "value", {
+    get: () => {
+      const all = options();
+      if (chosen && !all.includes(chosen)) chosen = undefined;
+      const o = chosen === undefined ? all[0] : chosen;
+      return o ? (o as any).value : "";
+    },
+    set: (v: unknown) => {
+      chosen = options().find((o) => (o as any).value === String(v)) ?? null;
+    },
+  });
+  const insert = MNode.prototype.insertBefore;
+  el.insertBefore = function (n: MNode, ref: MNode | null) {
+    const r = insert.call(el, n, ref);
+    if (chosen === null && n instanceof MElement) chosen = undefined; // options added: the first shows
+    return r;
+  };
+}
+
