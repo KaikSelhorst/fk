@@ -94,7 +94,12 @@ export class Codegen {
   finish(code: string, module: string): string | null {
     if (this.id === 0 && !this.compiled) return null;
     const imports = HELPERS.map((h) => `${h} as _${h}`).join(", ");
-    if (this.delegated.size > 0) this.hoisted.push(`_$delegate(${[...this.delegated].map((e) => JSON.stringify(e)).join(", ")});`);
+    // delegation first, before the module's own code runs: an event fired
+    // while it runs (`render(…); el.focus()`) must reach the handlers
+    if (this.delegated.size > 0) {
+      const at = codeStart(code);
+      code = `${code.slice(0, at)}_$delegate(${[...this.delegated].map((e) => JSON.stringify(e)).join(", ")}); ${code.slice(at)}`;
+    }
     return `${code}\n;import { ${imports} } from ${JSON.stringify(module)};\n${this.hoisted.join("\n")}\n`;
   }
 
@@ -396,3 +401,54 @@ export class Codegen {
     return missing > 0 ? code + "\n".repeat(missing) : code;
   }
 }
+
+/**
+ * Where a module's statements start: after a hashbang, leading comments and
+ * the directive prologue (`"use client";`), which must stay first. A call put
+ * there runs before the module's own code, on the same line (no line moves).
+ */
+export function codeStart(code: string): number {
+  let i = 0;
+  if (code.startsWith("#!")) {
+    const nl = code.indexOf("\n");
+    i = nl < 0 ? code.length : nl + 1;
+  }
+  let start = i;
+  for (;;) {
+    // whitespace and comments
+    for (;;) {
+      const c = code[i];
+      if (c === " " || c === "\t" || c === "\n" || c === "\r") i++;
+      else if (code.startsWith("//", i)) {
+        const nl = code.indexOf("\n", i);
+        i = nl < 0 ? code.length : nl;
+      } else if (code.startsWith("/*", i)) {
+        const end = code.indexOf("*/", i + 2);
+        i = end < 0 ? code.length : end + 2;
+      } else break;
+    }
+    start = i;
+    // a directive: a string literal statement, ended by `;` or a line end
+    const q = code[i];
+    if (q !== '"' && q !== "'") return start;
+    let j = i + 1;
+    while (j < code.length && code[j] !== q && code[j] !== "\n") j += code[j] === "\\" ? 2 : 1;
+    if (code[j] !== q) return start;
+    j++;
+    // spaces and comments before its end (`"use strict" // note`)
+    for (;;) {
+      if (code[j] === " " || code[j] === "\t") j++;
+      else if (code.startsWith("/*", j)) {
+        const end = code.indexOf("*/", j + 2);
+        j = end < 0 ? code.length : end + 2;
+      } else if (code.startsWith("//", j)) {
+        const nl = code.indexOf("\n", j);
+        j = nl < 0 ? code.length : nl;
+      } else break;
+    }
+    if (code[j] === ";") i = j + 1;
+    else if (code[j] === "\n" || code[j] === "\r" || j >= code.length) i = j;
+    else return start; // `"a".length`: an expression, not a directive
+  }
+}
+
