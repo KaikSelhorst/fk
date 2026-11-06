@@ -28,3 +28,6 @@ try dashboard-prof bash -c "bun dashboard-prof.ts --ticks 200 > $R/dashboard-pro
 try async-1x bash -c "bun async.ts --runs 10 > $R/.a1 2>&1" && tail -7 $R/.a1 > $R/async-1x.log
 try async-4x bash -c "bun async.ts --runs 10 --throttle 4 > $R/.a4 2>&1" && tail -7 $R/.a4 > $R/async-4x.log
 rm -f $R/.a1 $R/.a4 async.json
+try control-1x bash -c "bun control.ts --runs 10 > $R/.c1 2>&1" && tail -11 $R/.c1 > $R/control-1x.log
+try control-4x bash -c "bun control.ts --runs 10 --throttle 4 > $R/.c4 2>&1" && tail -11 $R/.c4 > $R/control-4x.log
+rm -f $R/.c1 $R/.c4 control.json
