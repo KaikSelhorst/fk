@@ -850,7 +850,7 @@ describe.skipIf(!compiled)("stores, compiled", () => {
       </div>,
       root,
     );
-    const b = root.firstChild!.firstChild!;
+    const b = (root.firstChild as any).firstElementChild!;
     s.show = false;
     s.label = "zzz";
     expect(b.textContent).toBe("a");
@@ -1208,3 +1208,105 @@ describe("select value", () => {
   });
 });
 
+
+describe("nested regions", () => {
+  test("a Show at the start of a Show: content it adds later goes with the outer one", () => {
+    const outer = signal(true);
+    const inner = signal(false);
+    const root = container();
+    render(
+      <div>
+        <Show when={outer}>
+          <Show when={inner}>
+            <i>a</i>
+          </Show>
+        </Show>
+      </div>,
+      root,
+    );
+    inner.value = true;
+    expect(html(root)).toBe("<div><i>a</i></div>");
+    outer.value = false;
+    expect(html(root)).toBe("<div></div>");
+  });
+
+  test("a Show at the start of a Show: content it removes does not break the outer one", () => {
+    const outer = signal(true);
+    const inner = signal(true);
+    const root = container();
+    render(
+      <div>
+        <p />
+        <Show when={outer}>
+          <Show when={inner}>
+            <i>a</i>
+          </Show>
+          <b />
+        </Show>
+        <p />
+      </div>,
+      root,
+    );
+    inner.value = false;
+    outer.value = false;
+    expect(html(root)).toBe("<div><p></p><p></p></div>");
+    outer.value = true;
+    inner.value = true;
+    expect(html(root)).toBe("<div><p></p><i>a</i><b></b><p></p></div>");
+  });
+
+  test("a list at the start of a Show loses its first row, then the Show hides", () => {
+    const show = signal(true);
+    const items = signal([1, 2, 3]);
+    const root = container();
+    render(
+      <div>
+        <Show when={show}>
+          <For each={items}>{(n) => <i>{n}</i>}</For>
+        </Show>
+      </div>,
+      root,
+    );
+    items.value = [2, 3];
+    show.value = false;
+    expect(html(root)).toBe("<div></div>");
+  });
+
+  test("a list's fallback that starts with a region", () => {
+    const items = signal<number[]>([]);
+    const note = signal(false);
+    const root = container();
+    render(
+      <ul>
+        <For each={items} fallback={<Show when={note}>empty</Show>}>
+          {(n) => <li>{n}</li>}
+        </For>
+      </ul>,
+      root,
+    );
+    note.value = true;
+    expect(html(root)).toBe("<ul>empty</ul>");
+    items.value = [1];
+    expect(html(root)).toBe("<ul><li>1</li></ul>");
+  });
+});
+
+test("a Show around a long list clears every row (one Range call)", () => {
+  const show = signal(true);
+  const items = signal(Array.from({ length: 20 }, (_, i) => i));
+  const root = container();
+  render(
+    <div>
+      <p />
+      <Show when={show}>
+        <For each={items}>{(n) => <i>{n}</i>}</For>
+      </Show>
+      <p />
+    </div>,
+    root,
+  );
+  show.value = false;
+  expect(html(root)).toBe("<div><p></p><p></p></div>");
+  show.value = true;
+  expect((root.firstChild as any).childNodes.filter((n: any) => n.nodeType === 1).length).toBe(22);
+});

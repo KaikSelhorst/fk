@@ -13,6 +13,9 @@ class MNode {
   get lastChild(): MNode | null {
     return this.childNodes[this.childNodes.length - 1] ?? null;
   }
+  get firstElementChild(): MNode | null {
+    return this.childNodes.find((c) => c.nodeType === 1) ?? null;
+  }
   get nextSibling(): MNode | null {
     const p = this.parentNode;
     return p ? (p.childNodes[p.childNodes.indexOf(this) + 1] ?? null) : null;
@@ -247,6 +250,21 @@ class MDocument extends MNode {
   }
   createComment(v: string) {
     return new MComment(v);
+  }
+  createRange() {
+    let start: MNode, end: MNode;
+    return {
+      setStartAfter(n: MNode) {
+        start = n;
+      },
+      setEndBefore(n: MNode) {
+        end = n;
+      },
+      deleteContents() {
+        const p = start.parentNode!;
+        while (start.nextSibling !== end) p.removeChild(start.nextSibling!);
+      },
+    };
   }
   createDocumentFragment() {
     return new MNode(11, "#document-fragment");

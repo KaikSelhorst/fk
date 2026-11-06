@@ -171,7 +171,7 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>,
       root,
     );
-    expect(() => fire(root.querySelector?.("button") ?? root.firstChild!, "click")).toThrow("click");
+    expect(() => fire(root.firstElementChild!, "click")).toThrow("click");
     expect(html(root)).toBe("<button>b</button>");
   });
 });
