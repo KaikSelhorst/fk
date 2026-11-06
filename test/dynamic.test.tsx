@@ -5,6 +5,7 @@ import {
   createContext,
   Dynamic,
   ErrorBoundary,
+  For,
   lazy,
   memo,
   onCleanup,
@@ -387,12 +388,18 @@ describe("lazy", () => {
     expect(loads).toBe(1);
   });
 
-  test("a failed load goes to the ErrorBoundary, and Suspense stops waiting", async () => {
+  test("a failed load goes to the ErrorBoundary, and Suspense stops waiting; reset loads again", async () => {
     const root = container();
-    const d = deferred<() => any>();
-    const C = lazy(() => d.promise);
+    const loads: ReturnType<typeof deferred<() => any>>[] = [];
+    const C = lazy(() => (loads[loads.length] = deferred<() => any>()).promise);
+    let reset!: () => void;
     render(
-      <ErrorBoundary fallback={(e: any) => <p>{e.message}</p>}>
+      <ErrorBoundary
+        fallback={(e: any, r: () => void) => {
+          reset = r;
+          return <p>{e.message}</p>;
+        }}
+      >
         <Suspense fallback={<p>loading</p>}>
           <C />
         </Suspense>
@@ -400,18 +407,44 @@ describe("lazy", () => {
       root,
     );
     expect(html(root)).toBe("<p>loading</p>");
-    d.reject(new Error("offline"));
+    loads[0]!.reject(new Error("offline"));
     await tick();
     expect(html(root)).toBe("<p>offline</p>");
-    // a later use throws right away
-    const again = container();
+    reset();
+    expect(loads.length).toBe(2);
+    expect(html(root)).toBe("<p>loading</p>");
+    loads[1]!.resolve(() => <b>ok</b>);
+    await tick();
+    expect(html(root)).toBe("<b>ok</b>");
+  });
+
+  test("a loader that throws at once: the error goes to the boundary and the next use tries again", async () => {
+    let fail = true;
+    const C = lazy((): Promise<() => any> => {
+      if (fail) throw new Error("sync");
+      return Promise.resolve(() => <b>ok</b>);
+    });
+    const root = container();
     render(
       <ErrorBoundary fallback={(e: any) => <p>{e.message}</p>}>
-        <C />
+        <Suspense fallback="…">
+          <C />
+        </Suspense>
       </ErrorBoundary>,
+      root,
+    );
+    await tick();
+    expect(html(root)).toBe("<p>sync</p>");
+    fail = false;
+    const again = container();
+    render(
+      <Suspense fallback="…">
+        <C />
+      </Suspense>,
       again,
     );
-    expect(html(again)).toBe("<p>offline</p>");
+    await tick();
+    expect(html(again)).toBe("<b>ok</b>");
   });
 
   test("disposed while loading: Suspense stops waiting for it", async () => {
@@ -453,5 +486,160 @@ describe("lazy", () => {
     which.value = "b";
     await tick();
     expect(html(root)).toBe("<u>b</u>");
+  });
+});
+
+describe("new features: edge cases", () => {
+  test("lazy: a module without a default export is a clear error", async () => {
+    const C = lazy(async () => ({ Named: () => <b /> }) as any);
+    const root = container();
+    render(
+      <ErrorBoundary fallback={(e: any) => <p>{e.message}</p>}>
+        <Suspense fallback="…">
+          <C />
+        </Suspense>
+      </ErrorBoundary>,
+      root,
+    );
+    await tick();
+    expect(html(root)).toBe("<p>fk: lazy() loaded no component (does the module have a default export?)</p>");
+  });
+
+  test("a list of Dynamic rows: reversed, switched, shortened", () => {
+    const A = (p: { i: number }) => <i>{p.i}</i>;
+    const B = (p: { i: number }) => <b>{p.i}</b>;
+    const view = signal<Component<{ i: number }>>(A);
+    const items = signal([1, 2, 3, 4]);
+    const root = container();
+    render(
+      <div>
+        <For each={items}>{(i: number) => <Dynamic component={view} i={i} />}</For>
+      </div>,
+      root,
+    );
+    items.value = [4, 3, 2, 1];
+    expect(html(root)).toBe("<div><i>4</i><i>3</i><i>2</i><i>1</i></div>");
+    view.value = B;
+    expect(html(root)).toBe("<div><b>4</b><b>3</b><b>2</b><b>1</b></div>");
+    items.value = [3, 1, 4];
+    expect(html(root)).toBe("<div><b>3</b><b>1</b><b>4</b></div>");
+    items.value = [];
+    expect(html(root)).toBe("<div></div>");
+  });
+
+  test("a list of Show rows: toggled, then moved and removed", () => {
+    const on = signal(false);
+    const items = signal([1, 2, 3]);
+    const root = container();
+    render(
+      <ul>
+        <For each={items}>
+          {(i: number) => (
+            <Show when={on} fallback={<s>{i}</s>}>
+              <li>{i}</li>
+            </Show>
+          )}
+        </For>
+      </ul>,
+      root,
+    );
+    on.value = true;
+    items.value = [3, 2, 1];
+    expect(html(root)).toBe("<ul><li>3</li><li>2</li><li>1</li></ul>");
+    on.value = false;
+    items.value = [2];
+    expect(html(root)).toBe("<ul><s>2</s></ul>");
+  });
+
+  test("Dynamic switches between SVG tags and keeps the namespace", () => {
+    const tag = signal("circle");
+    const root = container();
+    render(
+      <svg>
+        <Dynamic component={tag} r="1" />
+      </svg>,
+      root,
+    );
+    tag.value = "rect";
+    const el = (root.firstChild as any).firstElementChild;
+    expect(el.nodeName.toLowerCase()).toBe("rect");
+    expect(el.namespaceURI).toBe("http://www.w3.org/2000/svg");
+  });
+
+  test("Dynamic passes a ref to the element it creates", () => {
+    let got: any = null;
+    const root = container();
+    render(<Dynamic component="input" ref={(el: any) => (got = el)} />, root);
+    expect(got).toBe(root.firstElementChild);
+  });
+
+  test("a Portal in a list row leaves with its row", () => {
+    const target = container();
+    const items = signal([1, 2, 3]);
+    render(
+      <For each={items}>
+        {(i: number) => (
+          <Portal mount={target}>
+            <p>{i}</p>
+          </Portal>
+        )}
+      </For>,
+      container(),
+    );
+    expect(html(target)).toBe("<p>1</p><p>2</p><p>3</p>");
+    items.value = [1, 3];
+    expect(html(target)).toBe("<p>1</p><p>3</p>");
+  });
+
+  test("a Portal held by a waiting Suspense goes to the latest mount", async () => {
+    const a = container();
+    const b = container();
+    const where = signal<Node>(a);
+    const d = deferred<string>();
+    function Data() {
+      const r = resource(() => d.promise);
+      return <b>{r}</b>;
+    }
+    render(
+      <Suspense fallback="…">
+        <Portal mount={where}>
+          <Data />
+          <i>x</i>
+        </Portal>
+      </Suspense>,
+      container(),
+    );
+    where.value = b;
+    expect(html(a) + html(b)).toBe("");
+    d.resolve("ok");
+    await tick();
+    expect(html(a)).toBe("");
+    expect(html(b)).toBe("<b>ok</b><i>x</i>");
+  });
+
+  test("a Portal in an ErrorBoundary whose sibling throws later: its nodes go", () => {
+    const target = container();
+    const n = signal(0);
+    const Bad = () => {
+      const m = memo(() => {
+        if (n.value > 0) throw new Error("x");
+        return n.value;
+      });
+      return <b>{m}</b>;
+    };
+    const root = container();
+    render(
+      <ErrorBoundary fallback={<p>failed</p>}>
+        <Portal mount={target}>
+          <i>modal</i>
+        </Portal>
+        <Bad />
+      </ErrorBoundary>,
+      root,
+    );
+    expect(html(target)).toBe("<i>modal</i>");
+    n.value = 1;
+    expect(html(root)).toBe("<p>failed</p>");
+    expect(html(target)).toBe("");
   });
 });
