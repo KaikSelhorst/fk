@@ -192,6 +192,7 @@ function region(parent: Node, fn: BindingSource, before: Node | null, marker?: N
     const prevSibling = end.previousSibling;
     insertAs(svg, p, v, end);
     first = (prevSibling !== null ? prevSibling.nextSibling : p.firstChild) ?? end;
+    selectPending(p);
   };
   renderEffect(() => untrackWith(update, unwrap(get(fn))));
 }
@@ -358,6 +359,7 @@ function createElement(tag: string, props: Record<string, any>): Element {
     if (isText(c)) el.textContent = String(c);
     else children(el, c, svg && tag !== "foreignObject");
   }
+  selectPending(el);
   if (ref !== undefined) ref(el);
   return el;
 }
@@ -442,7 +444,7 @@ function assign(el: Element, key: string, value: any, svg: boolean) {
     return;
   }
   if (PROPERTIES.has(key)) {
-    (el as any)[key] = value ?? "";
+    setProperty(el as unknown as Record<string, unknown>, key, value);
     return;
   }
   setAttribute(el, key === "htmlFor" ? "for" : key, value);
@@ -617,7 +619,11 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
     return;
   }
   // a signal holding text (`<td>{cell}</td>`): a text node it writes itself
-  if (!trySink(el, c, svg, null)) children(el, c, svg);
+  if (!trySink(el, c, svg, null)) {
+    children(el, c, svg);
+    // options built apart (a list's fragment) are in place only now
+    selectPending(el);
+  }
 }
 
 /** A child among static siblings, inserted at a `<!>` marker. */
@@ -735,6 +741,17 @@ function updateProperty(this: Binding<Record<string, unknown>>) {
 
 function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
   el[key] = value ?? "";
+  // a <select>'s value set before the option exists (its options come after
+  // it, or load later): kept, and set again when its children change
+  if (key === "value" && el.nodeName === "SELECT") el.$$value = el[key] === String(value ?? "") ? undefined : value;
+}
+
+/** Sets a <select>'s pending value (see setProperty) once one of its options has it. */
+function selectPending(el: any) {
+  const v = el.$$value;
+  if (v === undefined) return;
+  el.value = v;
+  if (el.value === String(v)) el.$$value = undefined;
 }
 
 function setAttribute(el: Element, key: string, value: any) {
@@ -1097,7 +1114,9 @@ function list<T>(
     const list = access(props.each) ?? [];
     // read here, tracked: a store array subscribes to its contents through it
     const n = list.length;
-    untrack(() => reconcile(end.parentNode!, list, n));
+    const parent = end.parentNode!;
+    untrack(() => reconcile(parent, list, n));
+    selectPending(parent);
   });
   onCleanup(() => {
     for (let i = 0; i < rows.length; i++) disposeOwner(rows[i]!);
