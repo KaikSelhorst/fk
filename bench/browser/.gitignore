@@ -15,3 +15,5 @@ async.json
 ab.json
 dist-bundle
 dist-virtual
+dist-control
+control.json

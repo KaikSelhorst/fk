@@ -21,6 +21,7 @@ bun gc.ts --only fk,solid                       # GC pauses (tracing) and bytes 
 bun dashboard.ts                                # live dashboard: 10,000 reactive cells, 300 ticks of 1,000 changes
 bun async.ts                                    # async data: 1,000 cards loading through resource/Suspense and equivalents
 bun async-memory.ts --framework react           # JS heap per async card, and closures grouped by what they capture
+bun control.ts                                  # Dynamic, Portal and lazy (1,000 of each) against each framework's equivalent
 bun ab.ts v0.14.0                               # A/B: working tree vs a git ref, 6 rounds alternating the order
 bun ab.ts HEAD --aa --bench async               # A/A: the same code twice, to see the noise
 ```
