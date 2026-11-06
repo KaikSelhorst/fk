@@ -6,6 +6,48 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+`Dynamic`, `Portal` and `lazy`, and a fix for regions that begin with
+another region (a `<Show>` at the start of a `<Show>`).
+
+### Added
+
+- `<Dynamic component={…}>`: renders a component or a tag name chosen at run
+  time, with the other props; a change of `component` disposes the old
+  content and creates the new one.
+- `<Portal mount={el}>`: renders its children at the end of `el` (default
+  `document.body`), keeping their owner (context, cleanup, error
+  boundaries); the nodes leave `el` when the Portal is disposed. A changing
+  `mount` (a live prop, or a signal) moves the same nodes; inside a waiting
+  `Suspense` the content stays out of `el` until the `Suspense` shows its
+  own. A single element goes in without markers.
+- `lazy(() => import("./X"))`: a component loaded on first use, with
+  `preload()`. While it loads, the nearest `Suspense` shows its fallback; a
+  failed load throws to the nearest `ErrorBoundary`. Once loaded it is a
+  plain component call.
+- `fk build` splits the bundle at each `import()` (`splitting: true`), so a
+  lazy component's module is its own chunk.
+
+### Fixed
+
+- A region (a `<Show>`, a ternary, an `ErrorBoundary`) whose content begins
+  with another region lost track of its nodes: content the inner one added
+  later stayed on the page when the outer one changed, and content it removed
+  made the outer one throw (`removeChild`) on its next change. The same
+  happened with a list at the start of a region and with a list's fallback
+  that begins with a region. A region now keeps a start marker as well as its
+  end marker.
+
+### Performance
+
+- A region with many nodes (a `<Show>` around a list) clears them with one
+  `Range.deleteContents()` call instead of one `removeChild` each.
+- `lazy` makes a boundary wait once for all the instances inside it (one
+  write to it instead of one per instance), and an instance disposed early
+  stops waiting without a closure.
+- A list row made of one region (`<For>{(x) => <Dynamic …/>}</For>`, a row
+  that is a `<Show>`) uses the region's markers as its bounds instead of
+  adding two more.
+
 ## [0.18.6] - 2026-12-03
 
 `<select value>` shows its value when the options come from a list or load

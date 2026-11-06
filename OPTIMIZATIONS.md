@@ -1320,6 +1320,78 @@ which the table benchmark does not reach (each of its signals is shown once).
   the noise); again with 8 rounds, replace −1.7%, the rest the same (select
   row and remove row unclear, the shortest operations).
 
+### Priority 27: `Dynamic`, `Portal` and `lazy` (after v0.18.6)
+
+Measured with `bench/browser/control.ts`: 1,000 of each against each
+framework's equivalent (Solid `Dynamic`/`Portal`/`lazy`, Vue
+`<component :is>`/`Teleport`/`defineAsyncComponent`, React a component in a
+variable/`createPortal`/`React.lazy`, Svelte a component in state; Svelte has
+no portal nor lazy component). Edge, median of 10 runs, ms:
+
+| CPU 4x | vanilla | **fk** | Solid | Svelte | Vue | React |
+|---|---|---|---|---|---|---|
+| dynamic mount | 2.8 | **16.0** | 17.2 | 31.4 | 26.2 | 28.5 |
+| dynamic switch | 7.4 | 13.3 | **12.6** | 30.3 | 40.1 | 18.8 |
+| dynamic unmount | 3.0 | 5.2 | **4.2** | 7.8 | 6.9 | 4.4 |
+| portal mount | 3.1 | **10.5** | 20.6 | — | 54.5 | 20.2 |
+| portal unmount | 2.6 | **4.9** | 6.6 | — | 7.1 | 6.1 |
+| lazy mount → loaded | 4.7 | 16.4 | **15.0** | — | 53.8 | 330 |
+| lazy unmount | 2.5 | 4.9 | **2.6** | — | 9.5 | 4.7 |
+| JS heap per dynamic slot | 20 B | **636 B** | 1,194 B | 1,285 B | 1,617 B | — |
+
+(At CPU 1x fk leads or ties everything but lazy unmount: 1.1 vs Solid 0.5.)
+
+#### 27.1 Regions that begin with a region · ✅ (correctness)
+- **Problem:** a region kept a pointer to its first node. When its content
+  began with another region (a `<Show>` at the start of a `<Show>`, a list,
+  a list fallback that is a region), the inner one changed the nodes at the
+  start by itself: what it added later stayed on the page when the outer one
+  changed, and a node it removed made the outer one throw (`removeChild`).
+  Present since regions existed; found while building `Dynamic` + `lazy`.
+- **Fix:** a region keeps a start marker as well as its end marker.
+- **Cost:** one empty text node per region. The table app has no regions:
+  A/B against v0.18.6 (CPU 4x, 6 rounds) the same on every metric within the
+  noise. +8 B gzip (7,697 → 7,705).
+
+#### 27.2 Fewer nodes around a row that is a region · ✅
+- A list row made of a single region (`<For>{(x) => <Dynamic …/>}</For>`)
+  used to get two row markers around the region's two: it now uses the
+  region's markers as its bounds (the region created last is recorded;
+  checked against the row's first and last node).
+
+#### 27.3 Clearing many nodes with one `Range` · ✅
+- A region with more than 8 nodes (a `<Show>` around a list) clears them
+  with `Range.deleteContents()` instead of a `removeChild` each: dynamic
+  unmount (1,000 slots, CPU 1x) 1.3 → 0.9 ms. Below 8, creating the Range
+  costs more than the calls it saves.
+
+#### 27.4 `lazy`: one wait per boundary, no closure per instance · ✅
+- Every instance of a lazy component used to write the Suspense count, join
+  a `Set` and register a closure. Like Solid (one resource per lazy
+  component), a boundary now waits once per lazy component: a counter of the
+  instances inside it, written to the boundary only at 0 → 1 and 1 → 0; an
+  instance's cleanup is a `(wait, key)` pair in its owner's cleanups (as
+  selectors and resources do). Lazy mount 3.1 → 2.8 ms (CPU 1x, Solid 2.8).
+
+#### 27.5 `Portal`: a single element without markers · ✅
+- A Portal put its content between two text markers in the mount. A single
+  element (a modal's root) cannot change its nodes, so it now goes in alone
+  and leaves with one `removeChild`: portal unmount 1.1 → 0.9 ms (CPU 1x;
+  React 0.9, Solid 1.0). A changing `mount` and a waiting Suspense around it
+  use an effect; a fixed mount outside a Suspense (the common case) creates
+  none.
+
+#### 27.6 What is left: nodes per row · ℹ️ kept
+- **Profile** (lazy unmount, CPU 1x): `deleteContents` 0.93 ms of 1.36 ms.
+  fk removes 3,000 nodes (each row: the region's two markers and its
+  element), Solid 1,000: its rows have no markers, the whole list's effect
+  reconciles an array of nodes when any row changes. fk's disposal itself is
+  cheaper (0.24 ms vs Solid's 0.28–0.47 ms).
+- **Options:** a region with one marker, linking nested regions at its start
+  instead (3 → 2 nodes per row), or marker-free rows as in Solid (costlier
+  row updates). Not done for now: 0.5–2 ms per 1,000 components unmounted
+  at once.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

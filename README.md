@@ -206,6 +206,27 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   in event handlers and timers are not caught (they are not rendering), and
   an error of the fallback goes to the boundary around it. Apps that do not
   use it carry 10 B of it
+- `<Dynamic component={view} {...props}>` renders `view` with the other
+  props: a component or a tag name (`"button"`, `"circle"` inside an `<svg>`).
+  When `component` changes (a live prop, or a signal), the old content is
+  disposed and the new one created; the same component is not created again.
+  A function is always the component itself: without the compiler, pass a
+  signal or a memo to make it change
+- `<Portal mount={el}>` renders its children at the end of `el` (default:
+  `document.body`) instead of in place: modals, tooltips, toasts. Context,
+  cleanup and error boundaries work as if they were in place; the nodes
+  leave `el` when the Portal is disposed. `mount` may change (a live prop, or
+  a signal): the same nodes move, keeping their state. Inside a `Suspense`
+  that is still waiting, the content stays out of `el` until the `Suspense`
+  shows its own. A single element (a modal's root) goes in alone; other
+  content goes between two empty text nodes
+- `lazy(() => import("./Chart"))` is a component loaded on first use (the
+  module's `default`, or a component the loader resolves to). While it loads,
+  the nearest `Suspense` shows its fallback (without one, nothing renders in
+  its place); a failed load throws to the nearest `ErrorBoundary`. Once
+  loaded, it costs what a plain component call costs. `Chart.preload()`
+  starts the load early (on hover, after the first paint). `fk build` puts
+  each `import()` in its own chunk
 - `<For each fallback>{(item, index) => ...}</For>` is a keyed list (by item identity);
   `index` is a signal (`index.value`)
 - `<For each by={(item) => item.id}>{(item, index) => ...}</For>` matches rows by key;
