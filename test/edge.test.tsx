@@ -1089,3 +1089,62 @@ describe("JSX text and character references", () => {
     ).toBe("x   y");
   });
 });
+
+describe("update loops", () => {
+  test("an effect that writes what it reads stops with an error instead of hanging", () => {
+    const s = signal(0);
+    let runs = 0;
+    createRoot(() => effect(() => void (runs++, (s.value = s.value + 1))));
+    expect(() => (s.value = 100)).toThrow(/writes a signal it reads/);
+    expect(runs).toBeLessThan(2_000_000);
+  });
+
+  test("two effects that update each other stop too", () => {
+    const a = signal(0);
+    const b = signal(0);
+    createRoot(() => {
+      effect(() => void (b.value = a.value + 1));
+      effect(() => void (a.value = b.value + 1));
+    });
+    expect(() => (a.value = -1)).toThrow(/writes a signal it reads/);
+  });
+
+  test("after a loop stops, the next change runs what was left again", () => {
+    const s = signal(0);
+    const other = signal("x");
+    let seen = "";
+    let looping = true;
+    createRoot(() => {
+      effect(() => void (looping && (s.value = s.value + 1)));
+      effect(() => void (seen = other.value));
+    });
+    expect(() => (s.value = 50)).toThrow(/writes a signal it reads/); // (its first run already set 1)
+    looping = false;
+    s.value = 0;
+    other.value = "y";
+    expect(seen).toBe("y");
+  });
+
+  test("a large update in one flush is not a loop", () => {
+    const s = signal(0);
+    let runs = 0;
+    createRoot(() => {
+      for (let i = 0; i < 200_000; i++) effect(() => void (s.value, runs++));
+    });
+    runs = 0;
+    s.value = 1;
+    expect(runs).toBe(200_000);
+  });
+});
+
+describe("event delegation", () => {
+  test("an event fired while a module runs, right after its render, reaches the handler", () => {
+    // a fresh process: no other module has set up delegation yet
+    const r = Bun.spawnSync([process.execPath, "--preload", "./test/preload.ts", "test/fixtures/sync-event.tsx"], {
+      cwd: `${import.meta.dir}/..`,
+      env: process.env,
+    });
+    expect(r.stdout.toString().trim()).toBe('["click"]');
+  });
+});
+

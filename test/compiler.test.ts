@@ -5,6 +5,14 @@ const body = (out: string) => out.slice(0, out.indexOf("\n;import"));
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
+  test("event delegation is set up where the module's code starts, after a hashbang and directives", () => {
+    expect(compile('const a = <b onClick={f}>x</b>;').startsWith('_$delegate("click"); const a')).toBe(true);
+    const out = compile('#!/usr/bin/env bun\n"use client";\nconst a = <b onClick={f}>x</b>;');
+    expect(out.startsWith('#!/usr/bin/env bun\n"use client";\n_$delegate("click"); const a')).toBe(true);
+    // no line moves: the JSX stays on its line
+    expect(out.split("\n")[2]!.startsWith('_$delegate("click"); const a = _$tpl(')).toBe(true);
+  });
+
   test("template HTML holds JSX text and attributes as JSX reads them: & escaped, references decoded", () => {
     // HTML would decode `&copy 2024` and `&notify` (no `;`), JSX does not
     expect(templates(compile('const a = <p title="&copy 2024 &amp; x">?a=1&notify=1 &copy 2024 &rarr; a &lt b</p>;'))).toEqual([
@@ -47,7 +55,7 @@ describe("compiler", () => {
   test("values come from one getter; live expressions are passed by index", () => {
     const out = compile(`const el = <p title={t()} onClick={go}>{a} and {b}</p>;`);
     expect(templates(out)).toEqual(["<p><!> and <!></p>"]);
-    expect(body(out)).toBe("const el = _$tpl(_tmpl$1, _wire$1, (_$i) => _$i === 0 ? (t()) : _$i === 1 ? (go) : _$i === 2 ? (a) : (b));");
+    expect(body(out)).toBe('_$delegate("click"); const el = _$tpl(_tmpl$1, _wire$1, (_$i) => _$i === 0 ? (t()) : _$i === 1 ? (go) : _$i === 2 ? (a) : (b));');
     // `t()` may read a signal: the runtime gets the getter and its index; the
     // others cannot, and are passed as values
     expect(out).toContain('_$attr(r, "title", v, 0, 0)');
