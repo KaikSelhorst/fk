@@ -1462,6 +1462,106 @@ no portal nor lazy component). Edge, median of 10 runs, ms:
 - **Tests:** a region keeping a node instead of the Head fails 10 tests; a
   list doing so fails the one written for it.
 
+### Priority 29: profile pass after v0.20.0
+
+Full suite of v0.20.0 (`results/v0.20.0`), then a profile of each place fk
+loses or spends more (`prof.ts`, and `control-prof.ts`, new: the same report
+for the control-flow operations).
+
+#### 29.1 Live props of the control flow components as thunks · ✅
+- **Problem:** in the switch mount profile, the benchmark's own row callback
+  was 22% of the time (0.69 ms per 1,000 rows, CPU 1x): it only builds the
+  props objects. A live prop compiles to a getter, and V8 creates an object
+  literal with an accessor ~14× slower than one with a function in it
+  (microbenchmark in Edge, per 1,000 objects: one getter 0.14 ms, one arrow
+  0.01 ms, the same through a factory 0.14 ms, `defineProperty` 0.17 ms, a
+  class with the getter on its prototype 0.01 ms). Solid compiles the same
+  getters.
+- **Done:** for `Show`, `Match`, `Switch`, `For` and `Index` imported from
+  fk (any alias), with no spread, the compiler passes the live props as
+  thunks, `{ $$: { when: () => (x) } }`, and the components read them with
+  `prop(props, "when")`, which calls the thunk exactly when the getter would
+  run. A live `children` goes there too: `Show` and `Switch` then know it is
+  not a keyed callback without `getOwnPropertyDescriptor`. The same names
+  from another module, or with a spread (whose own `when` must win), keep
+  getters; so does the JSX runtime (FK_COMPILE=0), which evaluates props.
+  Prototype getters were not used: `{...props}` and `Object.keys` would miss
+  them.
+- **Measured** (`control.ts --only fk`, CPU 4x, alternating 3× each, ms):
+  switch mount 18.0–20.3 → 14.0–14.5 (−23%), switch change 15.7–18.0 →
+  14.3–15.2, the rest the same. Profile of switch mount, CPU 1x: 3.17 →
+  2.41 ms.
+- **Cost:** example app 8.33 → 8.39 kB gzip; table app (uses `For`, no live
+  props) +~37 B.
+
+#### 29.2 An owner's only child without an array · ✅
+- **Problem:** 518 B of JS heap per table row, 132 B of it four arrays: the
+  row's `owned` (one binding), its `cleanups` (the label's sink), the
+  binding's `cleanups` (its selector key) and the label signal's `sinks`.
+- **Done:** `owned` holds its only child as is, an array from the second
+  one (`adopt`, `cleanNode`; rows trim only arrays).
+- **Measured:** 518 → 490 B per row. A/B of the table (CPU 4x, 6 rounds):
+  every operation the same, memory −1.8% (every round). Core benchmark:
+  the same (create 100k 17.9 → 17.3 ms, deep chain 35.0 → 34.8 ms). +20 B
+  gzip.
+- **Not done:** the other three arrays (`cleanups` with one pair, `sinks`
+  with one pair) would need two more fields on every node or a second shape
+  for each; the pair arrays are 32 B each.
+
+#### 29.3 `store()`: the proxy's hidden key · ❌
+- **Problem:** fk-store creates 1,000 rows 25% slower than fk with signals
+  (CPU 4x: 29.5 against 23.5 ms) and holds 1.8 MB against 1.5 MB. In the
+  profile, `wrap` is 4–8% (an `Object.create` handler, the proxy, a
+  `defineProperty` with a spread descriptor per row).
+- **Tried:** one descriptor object reused (no spread): profile 4.91 →
+  4.86 ms; a `WeakMap` instead of the hidden key: 4.76–4.94 ms. A/B of the
+  first one (fk-store, CPU 4x, 6 rounds): create +1.4%, the rest the same.
+  Dropped.
+- **Why the gap stays:** it is the model, not the code: each row is a proxy,
+  `row.id` gets a node and a sink of its own (with signals it is a plain
+  number), and the row's class binding depends on that node too. Solid's
+  store does the same.
+
+#### 29.4 `replaceChild` for a region whose one node changes · ❌
+- **Problem:** in switch change and dynamic switch, `removeChild` is
+  36–39% of the time (1 µs per node, CPU 1x), ~3× an `insertBefore`:
+  detaching a node that was rendered tears down its layout.
+- **Tried:** a region that held one node and gets a template replaces it
+  with one `replaceChild`. Profile: `replaceChild` 1.42 ms against
+  `removeChild` + `insertBefore` 1.02 + 0.39 ms; switch change 2.81 →
+  2.97 ms. The browser does the same work. Dropped.
+
+#### 29.5 Regions without a marker · proposed
+- **Problem:** unmounts are 66–75% `Range.deleteContents`, and a row that is
+  a `Dynamic`, `Switch` or lazy component is 3 nodes in fk (content, its
+  text, the region's end marker) against 2 in vanilla and Solid: with 1,000
+  rows, `#main` holds 3,005 nodes in fk, 2,000 in vanilla, Solid and React
+  (Vue's switch: 4,008). That is why lazy unmount is 4.4 ms in fk and 2.7 ms
+  in Solid (CPU 4x): Solid's lazy rows have no marker.
+- **Idea:** as list rows already do (28.3), a region keeps where its content
+  ends as it keeps where it begins (a node or a Head, pulled when needed),
+  and inserts a placeholder text node only when it shows nothing. A row's
+  last node is then no longer stable, so rows pull it too. Expected: one
+  node less per region (unmount −25–35% of the native part, mount without a
+  `createTextNode` + `insertBefore` per region, ~100 B of native memory).
+- **Why not now:** it changes every region and row (nested regions, a row
+  or list that begins or ends with a region, Portals, Suspense holding its
+  content, the text fast path): its own step, with the tests of 28.3
+  extended to ends.
+
+#### 29.6 Looked at, nothing to gain
+- select, swap and remove row are ~2× vanilla at CPU 4x but under 1 ms:
+  60–88% of their profile is garbage collection left by the previous
+  operation, the framework 3–14%.
+- `clearRange` in clear and replace (80% and 42%) is `textContent = ""`,
+  what vanilla runs.
+- Dashboard: 75% of a tick is the `.data =` writes themselves; 1.5 ms per
+  tick from vanilla.
+- The totals of create and append rows (paint included) vary ±15% between
+  runs (vanilla 421 ms, Svelte 344 ms): the A/Bs show them the same.
+- lazy: the `Wait` left in the cleanups after loading does not show in the
+  profile (framework 0.24 ms of 1.11 ms); the gap is 29.5.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
