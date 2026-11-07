@@ -246,6 +246,72 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `<Show when={user.value}>` reads its children only when shown, so
   `{user.value.name}` inside it never runs while `user` is empty
 
+**Router** (`fk/router`, its own entry point: apps that do not import it carry none of it)
+- `<Router base?>` renders the `<Route path component>` that matches the
+  location. Paths take `:name` parameters and a final `*name` (or `*`) for
+  the rest of the path. The most specific route wins, whatever the order
+  they are written in: per segment, a static name beats a `:param`, which
+  beats a `*splat`
+- nested routes add to their parent's path, and the parent's component
+  shows the matching child as its `children`: a layout stays mounted while
+  its child changes. A route with nested routes matches only through one of
+  them (`<Route path="/" …>` inside it is its index); without a component, it
+  only groups them
+- a route stays mounted while it matches: from `/users/1` to `/users/2`,
+  only `useParams()` changes
+- clicks on plain `<a href>` links to this app navigate without a page load
+  (not with a modifier key or another button, a `target`, `download` or
+  `rel="external"`, nor when a handler called `preventDefault()`)
+- `navigate(to, { replace, state, scroll })` goes to a path of the app
+  (`"/users/42"`, `"?tab=2"`, `"#top"`, relative paths) and scrolls to the
+  top or to the `#hash` target; `<Navigate href>` does it when rendered (a
+  redirect, replacing the entry)
+- `useParams()`, `useLocation()` (`pathname`, `search`, `hash`, `state`) and
+  `useMatch(path, end?)` are signals: `{params.value.id}` stays live
+- `<A href activeClass? end?>` is an `<a>` with the base added to its `href`,
+  and `activeClass` (default `"active"`) and `aria-current="page"` while the
+  location is its path or below it (only its path with `end`); other props
+  are attributes, `on…` functions are listeners
+- `base` (`"/app"`) is the path the app is served under: routes, `navigate()`
+  and `<A>` leave it out; plain links outside it load the page
+- in the browser, one router per page (the location is the page's); route
+  components can be `lazy()`, inside a `Suspense`. ~1.5 kB gzip, `<A>`
+  ~0.4 kB more (`bench/browser/experiments/router-size`)
+- on the server, `<Router url={request.url}>` renders that URL with a state
+  of its own (requests rendering at the same time do not mix) and without
+  touching `window`; a `<Navigate>` rendered there calls the Router's
+  `onRedirect(href)` instead of navigating. `navigate()` is for the browser
+- `fk dev` serves `index.html` for every path, so a reload or a deep link
+  (`/users/42`) works; in production, have the host do the same for paths
+  that are not files
+
+```tsx
+import { A, Route, Router, useParams } from "fk/router";
+
+const User = () => {
+  const params = useParams();
+  return <h1>User {params.value.id}</h1>;
+};
+const Users = (props: { children?: any }) => <section>{props.children}</section>;
+
+render(
+  <>
+    <nav>
+      <A href="/" end>Home</A> <A href="/users">Users</A>
+    </nav>
+    <Router>
+      <Route path="/" component={Home} />
+      <Route path="/users" component={Users}>
+        <Route path="/" component={UserList} />
+        <Route path="/:id" component={User} />
+      </Route>
+      <Route path="*" component={NotFound} />
+    </Router>
+  </>,
+  document.getElementById("app")!,
+);
+```
+
 ## Choosing a list
 
 | | use it when | cost |

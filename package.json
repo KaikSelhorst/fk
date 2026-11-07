@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./jsx-runtime": "./src/jsx-runtime.ts",
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
+    "./router": "./src/router.ts",
     "./plugin": "./src/plugin.ts",
     "./compiler": "./src/compiler/index.ts"
   },

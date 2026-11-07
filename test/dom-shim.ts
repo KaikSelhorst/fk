@@ -159,6 +159,12 @@ class MElement extends MNode {
   getAttribute(k: string) {
     return this.attributes.get(k) ?? null;
   }
+  hasAttribute(k: string) {
+    return this.attributes.has(k);
+  }
+  scrollIntoView() {
+    (globalThis as any).window.scrolledTo = this;
+  }
   removeAttribute(k: string) {
     this.attributes.delete(k);
   }
@@ -248,6 +254,17 @@ class MDocument extends MNode {
   createTextNode(v: string) {
     return new MText(v);
   }
+  getElementById(id: string): MNode | null {
+    const find = (n: MNode): MNode | null => {
+      if (n instanceof MElement && n.getAttribute("id") === id) return n;
+      for (const c of n.childNodes) {
+        const f = find(c);
+        if (f !== null) return f;
+      }
+      return null;
+    };
+    return find(this.body);
+  }
   createComment(v: string) {
     return new MComment(v);
   }
@@ -289,6 +306,69 @@ class MDocument extends MNode {
 export const document = new MDocument();
 (globalThis as any).document = document;
 
+/**
+ * A window with the History API, as the router uses it: `location` (path,
+ * search, hash, origin), `history` (push, replace, back, forward: popstate
+ * fires on back/forward), `scrollTo`.
+ */
+const ORIGIN = "http://localhost";
+const entries: { url: URL; state: unknown }[] = [{ url: new URL("/", ORIGIN), state: null }];
+let at = 0;
+const winListeners: Record<string, Function[]> = {};
+export const window: any = {
+  scrolledTo: null as unknown,
+  addEventListener(type: string, fn: Function) {
+    (winListeners[type] ??= []).push(fn);
+  },
+  scrollTo(x: number, y: number) {
+    window.scrolledTo = [x, y];
+  },
+  location: {
+    get href() {
+      return entries[at]!.url.href;
+    },
+    get origin() {
+      return ORIGIN;
+    },
+    get pathname() {
+      return entries[at]!.url.pathname;
+    },
+    get search() {
+      return entries[at]!.url.search;
+    },
+    get hash() {
+      return entries[at]!.url.hash;
+    },
+    assign(href: string) {
+      window.assigned = href;
+    },
+  },
+};
+const go = (d: number) => {
+  at = Math.max(0, Math.min(entries.length - 1, at + d));
+  for (const fn of winListeners.popstate ?? []) fn({ type: "popstate", state: entries[at]!.state });
+};
+export const history: any = {
+  get state() {
+    return entries[at]!.state;
+  },
+  get length() {
+    return entries.length;
+  },
+  pushState(state: unknown, _: string, url: string) {
+    entries.length = at + 1;
+    entries.push({ url: new URL(url, entries[at]!.url), state });
+    at++;
+  },
+  replaceState(state: unknown, _: string, url: string) {
+    entries[at] = { url: new URL(url, entries[at]!.url), state };
+  },
+  back: () => go(-1),
+  forward: () => go(1),
+};
+(globalThis as any).window = window;
+(globalThis as any).history = history;
+
 /** Fires an event that bubbles up to document. */
 export function fire(target: any, type: string, init: Record<string, any> = {}) {
   const e: any = {
@@ -309,6 +389,7 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
     for (const fn of n.listeners?.[type] ?? []) fn.call(n, e);
   }
   if (!e.cancelBubble) for (const fn of document.listeners[type] ?? []) fn.call(document, e);
+  if (!e.cancelBubble) for (const fn of winListeners[type] ?? []) fn.call(window, e);
   return e;
 }
 

@@ -1,6 +1,7 @@
 // Type-level checks of the public API: `bun run typecheck` fails if they
 // break. The runtime part only makes sure the file is valid.
 import { expect, test } from "bun:test";
+import { A, navigate, Route, Router, useLocation, useMatch, useParams } from "fk/router";
 import { Dynamic, For, Index, lazy, Match, memo, Portal, Show, Switch, signal, type Component, type Reactive, type ReadonlySignal } from "fk";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -59,4 +60,29 @@ test("public types", () => {
 
   const r: Reactive<number> = n;
   expect(r).toBe(n);
+});
+
+test("router types", () => {
+  const Page = (p: { children?: any }) => <main>{p.children}</main>;
+  <Router base="/app">
+    <Route path="/" component={Page}>
+      <Route path=":id" component={() => null} />
+    </Route>
+  </Router>;
+  // @ts-expect-error a link needs an href
+  <A>x</A>;
+  <A href="/x" end activeClass="on" title="t" target="_self">
+    x
+  </A>;
+  // checked, not run (this file has no DOM)
+  const typesOnly = () => {
+    // @ts-expect-error an unknown option
+    navigate("/x", { push: true });
+    navigate("/x", { replace: true, state: { a: 1 }, scroll: false });
+    const id: string | undefined = useParams().value.id;
+    const search: string = useLocation().value.search;
+    const m: Record<string, string> | null = useMatch("/users/:id").value;
+    return [id, search, m];
+  };
+  expect(typesOnly).toBeDefined();
 });

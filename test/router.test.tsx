@@ -1,0 +1,476 @@
+import { container, document, fire, history, window } from "./dom-shim";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { lazy, onCleanup, render, Suspense } from "fk";
+import { A, Navigate, navigate, Route, Router, useLocation, useMatch, useParams } from "fk/router";
+
+const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
+const compiled = process.env.FK_COMPILE !== "0";
+
+// the location is global (one router per page): each test unmounts its app
+// and starts again from "/"
+let unmount: (() => void) | null = null;
+const mount = (code: any) => {
+  const root = container();
+  unmount = render(code, root);
+  return root;
+};
+beforeEach(() => navigate("/", { replace: true }));
+afterEach(() => {
+  unmount?.();
+  unmount = null;
+});
+
+const Home = () => <p>home</p>;
+const About = () => <p>about</p>;
+const NotFound = () => <p>404</p>;
+
+describe("Router", () => {
+  test("renders the route that matches, and the next one after navigate()", () => {
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/about" component={About} />
+        <Route path="*" component={NotFound} />
+      </Router>,
+    );
+    expect(html(root)).toBe("<p>home</p>");
+    navigate("/about");
+    expect(html(root)).toBe("<p>about</p>");
+    expect(window.location.pathname).toBe("/about");
+    navigate("/nope/deeper");
+    expect(html(root)).toBe("<p>404</p>");
+  });
+
+  test("nothing matches: renders nothing", () => {
+    const root = mount(
+      <Router>
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    expect(html(root)).toBe("");
+    navigate("/about");
+    expect(html(root)).toBe("<p>about</p>");
+  });
+
+  test("the most specific route wins, whatever the order", () => {
+    const New = () => <p>new</p>;
+    const User = () => {
+      const p = useParams();
+      return <p>user {() => p.value.id}</p>;
+    };
+    const Files = () => {
+      const p = useParams();
+      return <p>files {() => p.value.rest}</p>;
+    };
+    const root = mount(
+      <Router>
+        <Route path="*" component={NotFound} />
+        <Route path="/users/:id" component={User} />
+        <Route path="/users/new" component={New} />
+        <Route path="/users/*rest" component={Files} />
+      </Router>,
+    );
+    navigate("/users/new");
+    expect(html(root)).toBe("<p>new</p>");
+    navigate("/users/42");
+    expect(html(root)).toBe("<p>user 42</p>");
+    navigate("/users/42/a/b");
+    expect(html(root)).toBe("<p>files 42/a/b</p>");
+    navigate("/other");
+    expect(html(root)).toBe("<p>404</p>");
+  });
+
+  test("parameters are decoded; a splat may be empty; trailing slashes do not count", () => {
+    const Show = () => {
+      const p = useParams();
+      return <p>{() => JSON.stringify(p.value)}</p>;
+    };
+    const root = mount(
+      <Router>
+        <Route path="/f/:name" component={Show} />
+        <Route path="/all/*" component={Show} />
+      </Router>,
+    );
+    navigate("/f/a%20b/");
+    expect(html(root)).toBe('<p>{"name":"a b"}</p>');
+    navigate("/f/%E0%A4%A");
+    expect(html(root)).toBe('<p>{"name":"%E0%A4%A"}</p>');
+    navigate("/all");
+    expect(html(root)).toBe('<p>{"*":""}</p>');
+  });
+
+  test("a route stays mounted while it matches: only its parameters change", () => {
+    let mounts = 0;
+    let cleanups = 0;
+    const User = () => {
+      mounts++;
+      onCleanup(() => cleanups++);
+      const p = useParams();
+      return <p>user {() => p.value.id}</p>;
+    };
+    const root = mount(
+      <Router>
+        <Route path="/users/:id" component={User} />
+        <Route path="/" component={Home} />
+      </Router>,
+    );
+    navigate("/users/1");
+    navigate("/users/2");
+    expect(html(root)).toBe("<p>user 2</p>");
+    expect(mounts).toBe(1);
+    navigate("/users/2?tab=1");
+    expect(mounts).toBe(1);
+    navigate("/");
+    expect(cleanups).toBe(1);
+  });
+
+  test.if(compiled)("as written in an app (compiled): parameters and the location read in JSX stay live", () => {
+    const User = () => {
+      const params = useParams();
+      const loc = useLocation();
+      return (
+        <p>
+          {params.value.id} {loc.value.search}
+        </p>
+      );
+    };
+    const root = mount(
+      <Router>
+        <Route path="/users/:id" component={User} />
+      </Router>,
+    );
+    navigate("/users/1");
+    expect(html(root)).toBe("<p>1 </p>");
+    navigate("/users/2?tab=3");
+    expect(html(root)).toBe("<p>2 ?tab=3</p>");
+  });
+
+  test("nested routes: the layout stays while its child changes", () => {
+    let layouts = 0;
+    const Users = (props: { children?: any }) => {
+      layouts++;
+      return <section>{props.children}</section>;
+    };
+    const List = () => <p>list</p>;
+    const User = () => {
+      const p = useParams();
+      return <p>user {() => p.value.id}</p>;
+    };
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/users" component={Users}>
+          <Route path="/" component={List} />
+          <Route path=":id" component={User} />
+        </Route>
+      </Router>,
+    );
+    navigate("/users");
+    expect(html(root)).toBe("<section><p>list</p></section>");
+    navigate("/users/7");
+    expect(html(root)).toBe("<section><p>user 7</p></section>");
+    navigate("/users/8");
+    expect(html(root)).toBe("<section><p>user 8</p></section>");
+    expect(layouts).toBe(1);
+    navigate("/");
+    expect(html(root)).toBe("<p>home</p>");
+  });
+
+  test("a route without a component groups its children under its path", () => {
+    const Settings = () => <p>settings</p>;
+    const root = mount(
+      <Router>
+        <Route path="/admin">
+          <Route path="/settings" component={Settings} />
+        </Route>
+      </Router>,
+    );
+    navigate("/admin/settings");
+    expect(html(root)).toBe("<p>settings</p>");
+    // a group (or a layout) matches only through a child
+    navigate("/admin");
+    expect(html(root)).toBe("");
+  });
+
+  test("back and forward (popstate) follow the history", () => {
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    navigate("/about");
+    history.back();
+    expect(html(root)).toBe("<p>home</p>");
+    history.forward();
+    expect(html(root)).toBe("<p>about</p>");
+  });
+
+  test("navigate: replace, state, the same URL adds no entry, relative paths, scrolling", () => {
+    const root = mount(
+      <Router>
+        <Route path="/*" component={Home} />
+      </Router>,
+    );
+    const n = history.length;
+    navigate("/a");
+    navigate("/a");
+    expect(history.length).toBe(n + 1);
+    navigate("/b", { replace: true, state: { from: "a" } });
+    expect(history.length).toBe(n + 1);
+    expect(useLocation().value.state).toEqual({ from: "a" });
+    navigate("/dir/page");
+    navigate("other?x=1");
+    expect(window.location.pathname).toBe("/dir/other");
+    expect(useLocation().value.search).toBe("?x=1");
+    expect(window.scrolledTo).toEqual([0, 0]);
+    const target = document.createElement("h2");
+    target.setAttribute("id", "part 2");
+    document.body.appendChild(target);
+    navigate("#part%202");
+    expect(window.scrolledTo).toBe(target);
+    document.body.removeChild(target);
+    window.scrolledTo = null;
+    navigate("/c", { scroll: false });
+    expect(window.scrolledTo).toBe(null);
+    navigate("https://example.com/x");
+    expect(window.assigned).toBe("https://example.com/x");
+    expect(html(root)).toBe("<p>home</p>");
+  });
+
+  test("<Navigate> redirects once rendered", async () => {
+    const Login = () => <p>login</p>;
+    const root = mount(
+      <Router>
+        <Route path="/private" component={() => <Navigate href="/login" />} />
+        <Route path="/login" component={Login} />
+      </Router>,
+    );
+    navigate("/private");
+    const n = history.length;
+    await Promise.resolve();
+    expect(html(root)).toBe("<p>login</p>");
+    // it replaced the entry
+    expect(history.length).toBe(n);
+  });
+
+  test("lazy routes, inside a Suspense", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    const root = mount(
+      <Suspense fallback={<p>loading</p>}>
+        <Router>
+          <Route path="/" component={Home} />
+          <Route path="/page" component={Page} />
+        </Router>
+      </Suspense>,
+    );
+    navigate("/page");
+    expect(html(root)).toBe("<p>loading</p>");
+    resolve({ default: () => <p>page</p> });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe("<p>page</p>");
+  });
+});
+
+describe("links", () => {
+  const app = () =>
+    mount(
+      <div>
+        <a id="plain" href="/about">
+          <b>about</b>
+        </a>
+        <a id="new-tab" href="/about" target="_blank">x</a>
+        <a id="download" href="/about" download>x</a>
+        <a id="external" href="/about" rel="noopener external">x</a>
+        <a id="other" href="https://example.com/about">x</a>
+        <a id="hash" href="#top">x</a>
+        <a id="nohref">x</a>
+        <Router>
+          <Route path="/" component={Home} />
+          <Route path="/about" component={About} />
+        </Router>
+      </div>,
+    );
+  const link = (root: Element, id: string) => [...root.firstChild!.childNodes].find((n: any) => n.getAttribute?.("id") === id);
+
+  test("a click on a plain link navigates without a page load, from any element inside it", () => {
+    const root = app();
+    const e = fire(link(root, "plain")!.firstChild, "click", { button: 0 });
+    expect(e.defaultPrevented).toBe(true);
+    expect(html(root)).toContain("<p>about</p>");
+  });
+
+  test("not with a modifier key, another button, a target, download, rel=external, another origin, a hash only", () => {
+    const root = app();
+    const clicks: [string, Record<string, unknown>][] = [
+      ["plain", { button: 0, ctrlKey: true }],
+      ["plain", { button: 0, metaKey: true }],
+      ["plain", { button: 0, shiftKey: true }],
+      ["plain", { button: 1 }],
+      ["new-tab", { button: 0 }],
+      ["download", { button: 0 }],
+      ["external", { button: 0 }],
+      ["other", { button: 0 }],
+      ["hash", { button: 0 }],
+      ["nohref", { button: 0 }],
+    ];
+    for (const [id, init] of clicks) expect(fire(link(root, id), "click", init).defaultPrevented).toBe(false);
+    expect(html(root)).toContain("<p>home</p>");
+  });
+
+  test("not when a handler already prevented it", () => {
+    const root = mount(
+      <div>
+        <a href="/about" onClick={(e: Event) => e.preventDefault()}>
+          x
+        </a>
+        <Router>
+          <Route path="/" component={Home} />
+          <Route path="/about" component={About} />
+        </Router>
+      </div>,
+    );
+    fire(root.firstChild!.firstChild, "click", { button: 0 });
+    expect(html(root)).toContain("<p>home</p>");
+  });
+
+  test("<A>: active class and aria-current, below its path unless `end`; other props on the <a>", () => {
+    const root = mount(
+      <nav>
+        <A href="/" end>
+          home
+        </A>
+        <A href="/users" class="nav" title="Users">
+          users
+        </A>
+        <A href="/users?tab=2" activeClass="on" end>
+          tab
+        </A>
+        <Router>
+          <Route path="/*" component={() => null} />
+        </Router>
+      </nav>,
+    );
+    expect(html(root)).toBe(
+      '<nav><a href="/" class="active" aria-current="page">home</a><a href="/users" class="nav" title="Users">users</a><a href="/users?tab=2">tab</a></nav>',
+    );
+    navigate("/users/3");
+    expect(html(root)).toBe(
+      '<nav><a href="/">home</a><a href="/users" class="nav active" title="Users" aria-current="page">users</a><a href="/users?tab=2">tab</a></nav>',
+    );
+    navigate("/users");
+    expect(html(root)).toContain('<a href="/users?tab=2" class="on" aria-current="page">tab</a>');
+  });
+
+  test("useMatch", () => {
+    mount(
+      <Router>
+        <Route path="/*" component={() => null} />
+      </Router>,
+    );
+    const exact = useMatch("/users/:id");
+    const below = useMatch("/users", false);
+    navigate("/users/5");
+    expect(exact.value).toEqual({ id: "5" });
+    expect(below.value).toEqual({});
+    navigate("/users/5/edit");
+    expect(exact.value).toBe(null);
+    navigate("/team");
+    expect(below.value).toBe(null);
+  });
+});
+
+describe("base", () => {
+  afterEach(() => {
+    // the next Router resets it; until then, links outside /app are ignored
+    unmount?.();
+    unmount = null;
+    mount(<Router>{[]}</Router>);
+  });
+
+  test("routes match without the base; navigate() and <A> add it; links outside it load the page", () => {
+    navigate("/app/about");
+    const root = mount(
+      <div>
+        <A href="/" end>
+          home
+        </A>
+        <a href="/elsewhere">x</a>
+        <Router base="/app/">
+          <Route path="/" component={Home} />
+          <Route path="/about" component={About} />
+        </Router>
+      </div>,
+    );
+    expect(html(root)).toBe('<div><a href="/app">home</a><a href="/elsewhere">x</a><p>about</p></div>');
+    expect(useLocation().value.pathname).toBe("/about");
+    navigate("/");
+    expect(window.location.pathname).toBe("/app");
+    expect(html(root)).toContain("<p>home</p>");
+    expect(fire(root.firstChild!.childNodes[1], "click", { button: 0 }).defaultPrevented).toBe(false);
+    fire(root.firstChild!.firstChild, "click", { button: 0 });
+    expect(window.location.pathname).toBe("/app");
+  });
+});
+
+describe("on the server: <Router url>", () => {
+  test("renders that URL with its own state, and leaves the page's location alone", () => {
+    navigate("/about");
+    const n = history.length;
+    const User = () => {
+      const params = useParams();
+      const loc = useLocation();
+      return (
+        <p>
+          {() => params.value.id} {() => loc.value.search}
+        </p>
+      );
+    };
+    const root = mount(
+      <Router url="https://example.com/shop/users/7?x=1#ignored" base="/shop">
+        <Route path="/users/:id" component={User} />
+      </Router>,
+    );
+    expect(html(root)).toBe("<p>7 ?x=1</p>");
+    expect(window.location.pathname).toBe("/about");
+    expect(history.length).toBe(n);
+  });
+
+  test("two requests at once: each Router follows its own URL", () => {
+    const Page = () => {
+      const params = useParams();
+      return (
+        <p>
+          <A href={`/p/${params.value.id}`}>{() => params.value.id}</A>
+        </p>
+      );
+    };
+    const app = (url: string) => (
+      <Router url={url} base="/b">
+        <Route path="/p/:id" component={Page} />
+      </Router>
+    );
+    const a = container();
+    const b = container();
+    const ua = render(app("/b/p/1"), a);
+    const ub = render(app("/b/p/2"), b);
+    expect(html(a)).toBe('<p><a href="/b/p/1" class="active" aria-current="page">1</a></p>');
+    expect(html(b)).toBe('<p><a href="/b/p/2" class="active" aria-current="page">2</a></p>');
+    ua();
+    ub();
+  });
+
+  test("<Navigate> hands the redirect to onRedirect (with the base), and does not navigate", async () => {
+    const redirects: string[] = [];
+    const root = mount(
+      <Router url="/app/private" base="/app" onRedirect={(href) => redirects.push(href)}>
+        <Route path="/private" component={() => <Navigate href="/login" />} />
+      </Router>,
+    );
+    await Promise.resolve();
+    expect(redirects).toEqual(["/app/login"]);
+    expect(window.location.pathname).toBe("/");
+    expect(html(root)).toBe("");
+  });
+});
