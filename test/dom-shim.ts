@@ -254,7 +254,8 @@ class MDocument extends MNode {
   createRange() {
     // `start`: the node before the range (null: it starts at the parent's first child)
     let start: MNode | null = null;
-    let end!: MNode;
+    // the node after the range (null: it ends at the parent's last child)
+    let end!: MNode | null;
     let first: MNode | null = null;
     return {
       setStartAfter(n: MNode) {
@@ -266,6 +267,9 @@ class MDocument extends MNode {
       },
       setEndBefore(n: MNode) {
         end = n;
+      },
+      setEndAfter(n: MNode) {
+        end = n.nextSibling;
       },
       deleteContents() {
         const p = start !== null ? start.parentNode! : first!;

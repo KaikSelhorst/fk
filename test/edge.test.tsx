@@ -7,6 +7,7 @@ import {
   batch,
   createContext,
   createRoot,
+  Dynamic,
   effect,
   ErrorBoundary,
   For,
@@ -18,10 +19,12 @@ import {
   render,
   resource,
   selector,
+  Match,
   Show,
   signal,
   store,
   Suspense,
+  Switch,
   unwrap,
   untrack,
   useContext,
@@ -1515,5 +1518,187 @@ describe("heads: content that begins with a region or a list", () => {
     v.value = [<i>1</i>, <i>2</i>];
     outer.value = false;
     expect(html(root)).toBe("<div></div>");
+  });
+});
+
+describe("tails: content that ends with a region or a list", () => {
+  test("rows that end with a Show of several nodes, toggled, then moved and removed", () => {
+    const on = signal(false);
+    const items = signal([1, 2, 3]);
+    const root = container();
+    render(
+      <ul>
+        <For each={items}>
+          {(i: number) => [
+            <b>{i}</b>,
+            <Show when={on}>
+              <i>{i}</i>
+              <u>{i}</u>
+            </Show>,
+          ]}
+        </For>
+      </ul>,
+      root,
+    );
+    expect(html(root)).toBe("<ul><b>1</b><b>2</b><b>3</b></ul>");
+    on.value = true;
+    items.value = [3, 1, 2];
+    expect(html(root)).toBe("<ul><b>3</b><i>3</i><u>3</u><b>1</b><i>1</i><u>1</u><b>2</b><i>2</i><u>2</u></ul>");
+    items.value = [2, 1, 3];
+    expect(html(root)).toBe("<ul><b>2</b><i>2</i><u>2</u><b>1</b><i>1</i><u>1</u><b>3</b><i>3</i><u>3</u></ul>");
+    items.value = [1];
+    expect(html(root)).toBe("<ul><b>1</b><i>1</i><u>1</u></ul>");
+    on.value = false;
+    items.value = [];
+    expect(html(root)).toBe("<ul></ul>");
+  });
+
+  test("Index rows that end with a region, swapped", () => {
+    const items = signal(["a", "bb", "c"]);
+    const root = container();
+    render(
+      <div>
+        <Index each={items}>{(s) => [<b>{() => s.value}</b>, () => (s.value.length > 1 ? [<i>1</i>, <i>2</i>] : null)]}</Index>
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><b>a</b><b>bb</b><i>1</i><i>2</i><b>c</b></div>");
+    items.value = ["cc", "bb", "a"];
+    expect(html(root)).toBe("<div><b>cc</b><i>1</i><i>2</i><b>bb</b><i>1</i><i>2</i><b>a</b></div>");
+    items.value = ["cc"];
+    expect(html(root)).toBe("<div><b>cc</b><i>1</i><i>2</i></div>");
+  });
+
+  test("a Show that ends with a Show, among siblings: every combination", () => {
+    const a = signal(true);
+    const b = signal(false);
+    const root = container();
+    render(
+      <div>
+        <p />
+        <Show when={a}>
+          <b />
+          <Show when={b}>
+            <i />
+            <i />
+          </Show>
+        </Show>
+        <p />
+      </div>,
+      root,
+    );
+    const states: [boolean, boolean, string][] = [
+      [true, true, "<p></p><b></b><i></i><i></i><p></p>"],
+      [false, true, "<p></p><p></p>"],
+      [true, true, "<p></p><b></b><i></i><i></i><p></p>"],
+      [true, false, "<p></p><b></b><p></p>"],
+      [false, false, "<p></p><p></p>"],
+      [true, false, "<p></p><b></b><p></p>"],
+    ];
+    for (const [x, y, out] of states) {
+      a.value = x;
+      b.value = y;
+      expect(html(root)).toBe(`<div>${out}</div>`);
+    }
+  });
+
+  test("a Show whose content ends with a list that grows, then the Show hides", () => {
+    const show = signal(true);
+    const items = signal([1]);
+    const root = container();
+    render(
+      <div>
+        <Show when={show}>
+          <b />
+          <For each={items}>{(n: number) => <i>{n}</i>}</For>
+        </Show>
+        <p />
+      </div>,
+      root,
+    );
+    items.value = [1, 2, 3];
+    show.value = false;
+    expect(html(root)).toBe("<div><p></p></div>");
+    items.value = [4];
+    show.value = true;
+    expect(html(root)).toBe("<div><b></b><i>4</i><p></p></div>");
+  });
+
+  test("a region showing nothing, text, an element, then nothing again keeps one node in its place", () => {
+    const v = signal<unknown>(null);
+    const root = container();
+    render(
+      <div>
+        <p />
+        {() => v.value}
+        <p />
+      </div>,
+      root,
+    );
+    const div = root.firstChild!;
+    expect(div.childNodes.length).toBe(3);
+    v.value = "x";
+    expect(html(root)).toBe("<div><p></p>x<p></p></div>");
+    expect(div.childNodes.length).toBe(3);
+    v.value = <b />;
+    expect(html(root)).toBe("<div><p></p><b></b><p></p></div>");
+    v.value = [<i />, <i />];
+    expect(div.childNodes.length).toBe(4);
+    v.value = false;
+    expect(html(root)).toBe("<div><p></p><p></p></div>");
+    expect(div.childNodes.length).toBe(3);
+  });
+
+  test("rows of Dynamic and Switch are one node each", () => {
+    const which = signal(0);
+    const items = signal([1, 2, 3]);
+    const A = (p: { n: number }) => <i>{p.n}</i>;
+    const root = container();
+    render(
+      <div>
+        <For each={items}>{(n: number) => <Dynamic component={A} n={n} />}</For>
+        <For each={items}>
+          {(n: number) => (
+            <Switch fallback={<u>{n}</u>}>
+              <Match when={() => which.value === 0}>
+                <b>{n}</b>
+              </Match>
+            </Switch>
+          )}
+        </For>
+      </div>,
+      root,
+    );
+    // the rows, and one end marker per list
+    expect(root.firstChild!.childNodes.length).toBe(8);
+    which.value = 1;
+    expect(html(root)).toBe("<div><i>1</i><i>2</i><i>3</i><u>1</u><u>2</u><u>3</u></div>");
+    items.value = [3, 1];
+    expect(html(root)).toBe("<div><i>3</i><i>1</i><u>3</u><u>1</u></div>");
+    expect(root.firstChild!.childNodes.length).toBe(6);
+  });
+
+  test("an error halfway through a region's new content leaves none of it behind", () => {
+    const on = signal(false);
+    const Boom = (): null => {
+      throw new Error("boom");
+    };
+    const root = container();
+    render(
+      <div>
+        <p />
+        <ErrorBoundary fallback="caught">
+          <Show when={on} fallback={<s />}>
+            <b />
+            <Boom />
+          </Show>
+        </ErrorBoundary>
+        <p />
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><p></p><s></s><p></p></div>");
+    on.value = true;
+    expect(html(root)).toBe("<div><p></p>caught<p></p></div>");
   });
 });

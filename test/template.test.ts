@@ -43,10 +43,10 @@ describe("template runtime", () => {
     const items = signal(["a", "b"]);
     const root = container();
     render(tpl(t, wire, [() => items.value.map((x) => h("li", null, x))]), root);
-    // the marker stays as the region's end anchor (instead of an extra empty text node)
-    expect(root.innerHTML).toBe("<ul><li>start</li><li>a</li><li>b</li><!----><li>end</li></ul>");
+    // the region takes the marker's place: no node of its own
+    expect(root.innerHTML).toBe("<ul><li>start</li><li>a</li><li>b</li><li>end</li></ul>");
     items.value = ["c"];
-    expect(root.innerHTML).toBe("<ul><li>start</li><li>c</li><!----><li>end</li></ul>");
+    expect(root.innerHTML).toBe("<ul><li>start</li><li>c</li><li>end</li></ul>");
   });
 
   test("a static value at a marker replaces the marker", () => {
