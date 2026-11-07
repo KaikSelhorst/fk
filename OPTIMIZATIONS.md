@@ -1532,23 +1532,44 @@ for the control-flow operations).
   `removeChild` + `insertBefore` 1.02 + 0.39 ms; switch change 2.81 →
   2.97 ms. The browser does the same work. Dropped.
 
-#### 29.5 Regions without a marker · proposed
+#### 29.5 Regions without a marker · ✅
 - **Problem:** unmounts are 66–75% `Range.deleteContents`, and a row that is
-  a `Dynamic`, `Switch` or lazy component is 3 nodes in fk (content, its
+  a `Dynamic`, `Switch` or lazy component was 3 nodes in fk (content, its
   text, the region's end marker) against 2 in vanilla and Solid: with 1,000
-  rows, `#main` holds 3,005 nodes in fk, 2,000 in vanilla, Solid and React
-  (Vue's switch: 4,008). That is why lazy unmount is 4.4 ms in fk and 2.7 ms
-  in Solid (CPU 4x): Solid's lazy rows have no marker.
-- **Idea:** as list rows already do (28.3), a region keeps where its content
-  ends as it keeps where it begins (a node or a Head, pulled when needed),
-  and inserts a placeholder text node only when it shows nothing. A row's
-  last node is then no longer stable, so rows pull it too. Expected: one
-  node less per region (unmount −25–35% of the native part, mount without a
-  `createTextNode` + `insertBefore` per region, ~100 B of native memory).
-- **Why not now:** it changes every region and row (nested regions, a row
-  or list that begins or ends with a region, Portals, Suspense holding its
-  content, the text fast path): its own step, with the tests of 28.3
-  extended to ends.
+  rows, `#main` held 3,005 nodes in fk, 2,000 in vanilla, Solid and React
+  (Vue's switch: 4,008). That is why lazy unmount was 4.4 ms in fk and
+  2.7 ms in Solid (CPU 4x): Solid's lazy rows have no marker.
+- **Done:** as it keeps where its content begins (28.3), a region keeps
+  where it ends: a node, or the Head of the region it ends with (lists keep
+  their end marker, so a list's Head ends there). `insert()` returns where
+  what it inserted begins and sets `tail` to where it ends; fragments made
+  by `resolve()` and lists carry both (`$h`, `$t`). A region that shows
+  nothing holds its place with an empty text node, which is also the text
+  node it writes when it shows text. A region clears its old content and
+  inserts the new one where it was. List rows keep their end the same way
+  (`lastOf`). A compiled template's marker, or the text node that showed a
+  value, becomes the region's placeholder instead of staying as its end.
+  On an error halfway through new content, the region holds what was
+  inserted (and a placeholder), so the ErrorBoundary around it clears it.
+  `clearRange` takes its last node (included); its `textContent` path
+  still applies when a list's end marker is all that follows.
+- **Measured** (`control.ts --only fk`, CPU 4x, alternating 3× each,
+  medians, ms): dynamic mount 20.4 → 16.8 (−18%), switch mount 16.4 → 14.2
+  (−13%), dynamic unmount 5.4 → 4.8, switch unmount 4.8 → 4.4, lazy unmount
+  5.3 → 4.7 (−11%), dynamic and switch change the same (−1%, +5%), JS heap
+  per slot 623 → 606 B; `#main` 3,005 → 2,004 nodes. Lazy mount 18.4 →
+  20.2 (+10%): its rows show nothing until the component arrives, and the
+  empty text node in their place is then removed (one `removeChild` each,
+  the price of having no marker). A/B of the table (CPU 4x, 8 rounds):
+  every operation the same (a first run found clear 1,000 rows +4.8%: the
+  `textContent` path no longer applied with the list's marker after the
+  rows; fixed). Signals app 7,858 → 8,049 B gzip (+191; the first version
+  was +257).
+- **Tests:** 7 for content that ends with a region or a list (rows that end
+  with a Show of several nodes, Index rows ending with a region, a Show
+  ending with a Show in every combination, a Show ending with a list,
+  placeholder reuse, node counts, an error halfway). A region or a row that
+  keeps its content's last node instead of its Head fails 21 and 7 tests.
 
 #### 29.6 Looked at, nothing to gain
 - select, swap and remove row are ~2× vanilla at CPU 4x but under 1 ms:
