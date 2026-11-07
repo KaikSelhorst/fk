@@ -122,11 +122,11 @@ for (const op of OPS) {
   console.log(`\n## ${op.name} — ${(total / iterations).toFixed(2)} ms/iteration`);
   console.log(`   split: native ${pct(split.native!, total)} · framework ${pct(split.framework!, total)} · benchmark ${pct(split.benchmark!, total)} · gc ${pct(split.gc!, total)}`);
   console.log("   self time:");
-  for (const [k, v] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 10)) console.log(`   ${pct(v, total)} ${per(v)}  ${k}`);
+  for (const [k, v] of [...self].sort((a, b) => b[1] - a[1]).slice(0, +(process.env.TOP ?? 10))) console.log(`   ${pct(v, total)} ${per(v)}  ${k}`);
   // entry points (event dispatch, flush, the list's effect...) cover almost
   // every sample and say nothing: show what is below them
   console.log("   framework, inclusive (with what it calls), below the entry points:");
-  for (const [k, v] of [...inclusive].filter(([, v]) => v < total * 0.85).sort((a, b) => b[1] - a[1]).slice(0, 8))
+  for (const [k, v] of [...inclusive].filter(([, v]) => v < total * 0.85).sort((a, b) => b[1] - a[1]).slice(0, +(process.env.TOP ?? 8)))
     console.log(`   ${pct(v, total)} ${per(v)}  ${k}`);
 }
 
