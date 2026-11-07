@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `<Switch fallback>` and `<Match when>`: the first case whose `when` is
+  truthy renders, or the fallback. Conditions after the winner are not read;
+  the same winner keeps its content; a case may be a function of its value.
+
+### Changed
+
+- Clearing a range of nodes (a region, a list's rows, a Portal) uses one
+  `Range.deleteContents()` call when it holds more than 8 nodes; region
+  clearing shares that code. The signals app is 28 B gzip smaller than
+  v0.19.0's (7,793 → 7,768 B).
+
 ## [0.19.0] - 2026-12-03
 
 `Dynamic`, `Portal` and `lazy`, and a fix for regions that begin with
@@ -13,8 +26,9 @@ another region (a `<Show>` at the start of a `<Show>`). Against each
 framework's equivalent (1,000 of each, CPU 4x), fk is the fastest to mount
 dynamic components and portals and uses half Solid's memory per dynamic
 slot. The full suite matches v0.18.2/v0.18.6 (table, core, dashboard, async,
-startup, memory); apps that do not use the new exports carry +8 B gzip
-(7,697 → 7,705 B).
+startup, memory); apps that do not use the new exports carry +96 B gzip
+(7,697 → 7,793 B: the region fix and its Range clearing; first reported
+here as +8 B, measured before those were final).
 
 ### Added
 

@@ -37,7 +37,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.18.4 | compiler fix only (character references): the runtime is v0.18.3's | — | 518 B (Solid: 866 B) |
 | v0.18.5 | 26.5 loop limit, delegation at module start (core benchmark the same; +62 B gzip) | — | 518 B (Solid: 866 B) |
 | v0.18.6 | 26.6 select value, prop defaults once (signals app the same; +45 B gzip) | — | 518 B (Solid: 866 B) |
-| v0.19.0 | features: `Dynamic`, `Portal`, `lazy` (27.1–27.5, `bench/browser/control.ts`); region fix (+8 B gzip) | **1.44** / 1.54** (Solid: 1.81 / 1.54) | 518 B (Solid: 866 B) |
+| v0.19.0 | features: `Dynamic`, `Portal`, `lazy` (27.1–27.5, `bench/browser/control.ts`); region fix (+96 B gzip, see 27.1) | **1.44** / 1.54** (Solid: 1.81 / 1.54) | 518 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put
@@ -1357,7 +1357,8 @@ no portal nor lazy component). Edge, median of 10 runs, ms:
 - **Fix:** a region keeps a start marker as well as its end marker.
 - **Cost:** one empty text node per region. The table app has no regions:
   A/B against v0.18.6 (CPU 4x, 6 rounds) the same on every metric within the
-  noise. +8 B gzip (7,697 → 7,705).
+  noise. +96 B gzip (7,697 → 7,793) with 27.2 and 27.3; first recorded
+  as +8 B, measured before those were final. 28.2 brings it to 7,768.
 
 #### 27.2 Fewer nodes around a row that is a region · ✅
 - A list row made of a single region (`<For>{(x) => <Dynamic …/>}</For>`)
@@ -1397,6 +1398,41 @@ no portal nor lazy component). Edge, median of 10 runs, ms:
   instead (3 → 2 nodes per row), or marker-free rows as in Solid (costlier
   row updates). Not done for now: 0.5–2 ms per 1,000 components unmounted
   at once.
+
+### Priority 28: `Switch`/`Match` (after v0.19.0)
+
+#### 28.1 One memo and one region per Switch · ✅
+- **Design:** `Match` renders nothing; the `Switch` reads its cases' props
+  without calling them. One memo walks the cases in order and returns the
+  winner (index, and the value for a keyed case), so only the conditions up
+  to the winner are tracked; its `equals` compares the index (and the value
+  only for a keyed case), so the same winner keeps its content. One region
+  shows it. Nested `Show`s would cost a memo and a region per case.
+- **Measured** (`bench/browser/control.ts`, 1,000 switches with two cases
+  and a fallback, CPU 1x, median of 5, ms):
+
+  | | vanilla | **fk** | Solid | Svelte | Vue | React |
+  |---|---|---|---|---|---|---|
+  | mount | 0.6 | 4.1 | 5.9 | 5.8 | **1.6** | 2.3 |
+  | change (all to the other case) | 1.5 | **2.7** | 4.1 | 4.3 | **2.7** | 2.8 |
+  | unmount | 0.5 | 0.9 | 1.5 | 1.3 | **0.6** | 0.9 |
+
+  Vue and React render the whole list with its `v-if`/ternaries as one
+  component: nothing reactive per row. In fk's mount profile the Switch
+  itself is 0.09 ms; the rest is the content and the region's two markers
+  per row (`createTextNode`, `insertBefore`; see 27.6).
+- **Cost:** ~180 B gzip when used, 3 B otherwise.
+
+#### 28.2 One clearing function, with the Range · ✅
+- Region clearing had its own copy of `clearRange` with the `Range` call
+  (27.3). It now removes its start marker with the range and puts it back,
+  through `clearRange`, which gets the `Range` path: lists dropping many
+  rows and Portals use it too. Signals app 7,796 → 7,768 B gzip (the Range
+  code itself is ~53 B).
+- **A/B against v0.19.0** (table, CPU 4x): 6 rounds, select row +9.8%
+  (every round) and remove row +6.7%, though select row does not run the
+  changed code; again with 8 rounds, both the same (−3.9%, +1.6%), the
+  rest the same but append (−5.1%, code it does not run either): noise.
 
 ### Priority 4: lists (`For`)
 

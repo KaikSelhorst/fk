@@ -206,6 +206,12 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   in event handlers and timers are not caught (they are not rendering), and
   an error of the fallback goes to the boundary around it. Apps that do not
   use it carry 10 B of it
+- `<Switch fallback>` with `<Match when>` cases renders the first case whose
+  `when` is truthy, or `fallback`. Conditions are read in order up to the
+  winner (a change in a later one runs nothing); while the same case wins,
+  its content is kept. A case may take the value, as `Show` does:
+  `<Match when={user.value}>{(u) => …}</Match>`. Cases are direct children
+  of the `Switch` (or inside a fragment)
 - `<Dynamic component={view} {...props}>` renders `view` with the other
   props: a component or a tag name (`"button"`, `"circle"` inside an `<svg>`).
   When `component` changes (a live prop, or a signal), the old content is
