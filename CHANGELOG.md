@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-04
+
+`Switch`/`Match`, and regions with one marker node instead of two (list
+rows with none of their own). Against Solid, Svelte, Vue and React
+(`bench/browser/control.ts`), fk's switches change fastest and mount faster
+than Solid's and Svelte's; dynamic components, portals and lazy components
+unmount ~15% faster than in v0.19.0 with 11 B less per component. The table
+benchmark is the same speed as v0.19.0 (A/B, CPU 4x); the signals app is
++8 B gzip (7,793 → 7,801 B).
+
 ### Added
 
 - `<Switch fallback>` and `<Match when>`: the first case whose `when` is
@@ -22,11 +32,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   region also takes less memory (one object instead of a closure):
   1,000 dynamic components unmount ~15% faster, switches change ~8% faster,
   with 11 B less per component; +33 B gzip.
-
 - Clearing a range of nodes (a region, a list's rows, a Portal) uses one
   `Range.deleteContents()` call when it holds more than 8 nodes; region
-  clearing shares that code. The signals app is 28 B gzip smaller than
-  v0.19.0's (7,793 → 7,768 B).
+  clearing shares that code: −25 B gzip (7,793 → 7,768 B before the
+  change above).
 
 ## [0.19.0] - 2026-12-03
 
@@ -812,7 +821,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/KaikSelhorst/fk/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/KaikSelhorst/fk/compare/v0.18.6...v0.19.0
 [0.18.6]: https://github.com/KaikSelhorst/fk/compare/v0.18.5...v0.18.6
 [0.18.5]: https://github.com/KaikSelhorst/fk/compare/v0.18.4...v0.18.5
