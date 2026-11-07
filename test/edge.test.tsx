@@ -14,12 +14,14 @@ import {
   memo,
   onCleanup,
   onMount,
+  Portal,
   render,
   resource,
   selector,
   Show,
   signal,
   store,
+  Suspense,
   unwrap,
   untrack,
   useContext,
@@ -1309,4 +1311,209 @@ test("a Show around a long list clears every row (one Range call)", () => {
   expect(html(root)).toBe("<div><p></p><p></p></div>");
   show.value = true;
   expect((root.firstChild as any).childNodes.filter((n: any) => n.nodeType === 1).length).toBe(22);
+});
+
+describe("heads: content that begins with a region or a list", () => {
+  test("rows that begin with a Show, toggled, then moved and removed", () => {
+    const on = signal(false);
+    const items = signal([1, 2, 3]);
+    const root = container();
+    render(
+      <ul>
+        <For each={items}>
+          {(i: number) => [
+            <Show when={on}>
+              <i>{i}</i>
+            </Show>,
+            <b>{i}</b>,
+          ]}
+        </For>
+      </ul>,
+      root,
+    );
+    expect(html(root)).toBe("<ul><b>1</b><b>2</b><b>3</b></ul>");
+    on.value = true;
+    items.value = [3, 1, 2];
+    expect(html(root)).toBe("<ul><i>3</i><b>3</b><i>1</i><b>1</b><i>2</i><b>2</b></ul>");
+    on.value = false;
+    items.value = [2];
+    expect(html(root)).toBe("<ul><b>2</b></ul>");
+    on.value = true;
+    items.value = [];
+    expect(html(root)).toBe("<ul></ul>");
+  });
+
+  test("a list at the start of a Show gets a new first row, then the Show hides", () => {
+    const show = signal(true);
+    const items = signal([2, 3]);
+    const root = container();
+    render(
+      <div>
+        <p />
+        <Show when={show}>
+          <For each={items}>{(n: number) => <i>{n}</i>}</For>
+          <b />
+        </Show>
+        <p />
+      </div>,
+      root,
+    );
+    items.value = [1, 2, 3];
+    items.value = [0, 3, 1];
+    show.value = false;
+    expect(html(root)).toBe("<div><p></p><p></p></div>");
+    show.value = true;
+    expect(html(root)).toBe("<div><p></p><i>0</i><i>3</i><i>1</i><b></b><p></p></div>");
+  });
+
+  test("a list at the start of a Show, its first row beginning with a Show that opens later", () => {
+    const show = signal(true);
+    const open = signal(false);
+    const items = signal([1, 2]);
+    const root = container();
+    render(
+      <div>
+        <Show when={show}>
+          <For each={items}>
+            {(n: number) => [
+              <Show when={open}>
+                <i>{n}</i>
+              </Show>,
+              <b>{n}</b>,
+            ]}
+          </For>
+        </Show>
+      </div>,
+      root,
+    );
+    open.value = true;
+    expect(html(root)).toBe("<div><i>1</i><b>1</b><i>2</i><b>2</b></div>");
+    show.value = false;
+    expect(html(root)).toBe("<div></div>");
+  });
+
+  test("nested lists: an inner list loses its first row, the outer rows move", () => {
+    const a = signal([1, 2]);
+    const b = signal([3, 4]);
+    const outer = signal([a, b]);
+    const root = container();
+    render(
+      <div>
+        <For each={outer}>{(l: typeof a) => <For each={l}>{(n: number) => <i>{n}</i>}</For>}</For>
+      </div>,
+      root,
+    );
+    a.value = [2];
+    b.value = [5, 3, 4];
+    outer.value = [b, a];
+    expect(html(root)).toBe("<div><i>5</i><i>3</i><i>4</i><i>2</i></div>");
+    outer.value = [a];
+    expect(html(root)).toBe("<div><i>2</i></div>");
+    a.value = [];
+    outer.value = [b, a];
+    expect(html(root)).toBe("<div><i>5</i><i>3</i><i>4</i></div>");
+  });
+
+  test("rows that render nothing, or only a Portal, keep their place", () => {
+    const target = container();
+    const items = signal([1, 2, 3]);
+    const root = container();
+    render(
+      <div>
+        <For each={items}>
+          {(n: number) =>
+            n === 2 ? (
+              <Portal mount={target}>
+                <p>{n}</p>
+              </Portal>
+            ) : n === 3 ? null : (
+              <i>{n}</i>
+            )
+          }
+        </For>
+      </div>,
+      root,
+    );
+    items.value = [3, 2, 1];
+    expect(html(root)).toBe("<div><i>1</i></div>");
+    items.value = [1, 4];
+    expect(html(root)).toBe("<div><i>1</i><i>4</i></div>");
+    expect(html(target)).toBe("");
+  });
+
+  test("a list's fallback at the start of a Show", () => {
+    const show = signal(true);
+    const items = signal<number[]>([]);
+    const root = container();
+    render(
+      <div>
+        <Show when={show}>
+          <For each={items} fallback={<p>empty</p>}>
+            {(n: number) => <i>{n}</i>}
+          </For>
+        </Show>
+      </div>,
+      root,
+    );
+    items.value = [1];
+    items.value = [];
+    show.value = false;
+    expect(html(root)).toBe("<div></div>");
+    show.value = true;
+    expect(html(root)).toBe("<div><p>empty</p></div>");
+  });
+
+  test("an ErrorBoundary, a Provider and a Suspense at the start of a Show", () => {
+    const show = signal(true);
+    const inner = signal(false);
+    const Ctx = createContext(0);
+    const root = container();
+    render(
+      <div>
+        <Show when={show}>
+          <ErrorBoundary fallback="x">
+            <Show when={inner}>
+              <i>e</i>
+            </Show>
+          </ErrorBoundary>
+          <Ctx.Provider value={1}>
+            <Show when={inner}>
+              <b>p</b>
+            </Show>
+          </Ctx.Provider>
+          <Suspense>
+            <Show when={inner}>
+              <u>s</u>
+            </Show>
+          </Suspense>
+        </Show>
+      </div>,
+      root,
+    );
+    inner.value = true;
+    expect(html(root)).toBe("<div><i>e</i><b>p</b><u>s</u></div>");
+    show.value = false;
+    expect(html(root)).toBe("<div></div>");
+  });
+
+  test("a region switching between text, nothing and elements, at the start of another", () => {
+    const outer = signal(true);
+    const v = signal<any>("t");
+    const root = container();
+    render(
+      <div>
+        <Show when={outer}>
+          {() => v.value}
+          <b />
+        </Show>
+      </div>,
+      root,
+    );
+    v.value = null;
+    v.value = <i>x</i>;
+    v.value = "u";
+    v.value = [<i>1</i>, <i>2</i>];
+    outer.value = false;
+    expect(html(root)).toBe("<div></div>");
+  });
 });
