@@ -209,31 +209,9 @@ let regionEnd: Node | null = null;
 
 /** Removes the nodes between `start` and `end`. */
 function clearBetween(p: Node, start: Node, end: Node) {
-  let n = start.nextSibling!;
-  if (n === end) return;
-  // the range is all the parent holds (a region that is the app, a page):
-  // one DOM operation instead of one per node
-  if (start === p.firstChild && end === p.lastChild) {
-    p.textContent = "";
-    p.appendChild(start);
-    p.appendChild(end);
-    return;
-  }
-  // many nodes (a list): one Range call is faster than a removeChild each;
-  // for a few, creating the Range costs more
-  let k = n;
-  for (let i = 0; i < 8 && k !== end; i++) k = k.nextSibling!;
-  if (k !== end) {
-    const r = document.createRange();
-    r.setStartAfter(start);
-    r.setEndBefore(end);
-    r.deleteContents();
-    return;
-  }
-  while (n !== end) {
-    const next = n.nextSibling!;
-    p.removeChild(n);
-    n = next;
+  if (start.nextSibling !== end) {
+    clearRange(p, start, end);
+    p.insertBefore(start, end);
   }
 }
 
@@ -369,6 +347,17 @@ function clearRange(parent: Node, from: Node, end: Node) {
   if (from === parent.firstChild && end === parent.lastChild && from !== end) {
     parent.textContent = "";
     parent.appendChild(end);
+    return;
+  }
+  // many nodes (a list): one Range call is faster than a removeChild each;
+  // for a few, creating the Range costs more
+  let k = from;
+  for (let i = 0; i < 8 && k !== end; i++) k = k.nextSibling!;
+  if (k !== end) {
+    const r = document.createRange();
+    r.setStartBefore(from);
+    r.setEndBefore(end);
+    r.deleteContents();
     return;
   }
   while (from !== end) {
@@ -920,6 +909,69 @@ export function Show<T>(props: {
     if (v) return keyed ? untrack(() => c(v)) : props.children;
     return props.fallback ?? null;
   };
+}
+
+/**
+ * One case of a `Switch`. It renders nothing by itself: the Switch reads its
+ * props (`when`, `children`) without calling it.
+ */
+export function Match<T>(_props: {
+  when: Reactive<T>;
+  /** content, or a function of the (truthy) value: `{(user) => <p>{user.name}</p>}` */
+  children?: ((value: NonNullable<T>) => unknown) | object | string | number | bigint | boolean | null;
+}): null {
+  return null;
+}
+
+/** The winning case of a Switch: its index (-1: none) and, for a keyed case, its value. */
+interface Win {
+  i: number;
+  v: unknown;
+}
+
+/**
+ * Renders the first `Match` whose `when` is truthy, or `fallback`. The
+ * conditions are read in order up to the first truthy one: a change in a
+ * later one runs nothing. While the same case wins, its content is kept (a
+ * keyed case, `{(v) => …}`, is created again when its value changes).
+ * `Match` cases are direct children (or inside a fragment).
+ */
+export function Switch(props: { fallback?: any; children?: any }) {
+  const cases: Record<string, any>[] = [];
+  collectCases(props.children, cases);
+  // per case: its keyed callback, if it has one (a plain function value
+  // taking the value; compiled children may be a getter, read only when shown)
+  const keyed: (((v: any) => unknown) | undefined)[] = [];
+  for (let i = 0; i < cases.length; i++) {
+    const d = Object.getOwnPropertyDescriptor(cases[i], "children");
+    const c = d !== undefined && d.get === undefined ? d.value : undefined;
+    keyed.push(typeof c === "function" && c.length > 0 ? c : undefined);
+  }
+  const win = memo<Win>(
+    () => {
+      for (let i = 0; i < cases.length; i++) {
+        const v = access(cases[i]!.when);
+        if (v) return { i, v };
+      }
+      return { i: -1, v: undefined };
+    },
+    { equals: (a, b) => a.i === b.i && (keyed[a.i] === undefined || a.v === b.v) },
+  );
+  return () => {
+    const w = win.value;
+    if (w.i < 0) return props.fallback ?? null;
+    const k = keyed[w.i];
+    return k !== undefined ? untrack(() => k(w.v)) : cases[w.i]!.children;
+  };
+}
+
+/** The props of every `Match` in `children` (arrays and fragments flattened). */
+function collectCases(c: any, out: Record<string, any>[]) {
+  if (Array.isArray(c)) for (let i = 0; i < c.length; i++) collectCases(c[i], out);
+  else if (c instanceof FkElement) {
+    if (c.type === Match) out.push(c.props);
+    else if (c.type === Fragment) collectCases(c.props.children, out);
+  }
 }
 
 /**

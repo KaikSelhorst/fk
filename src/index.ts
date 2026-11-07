@@ -45,6 +45,8 @@ export {
   $listen,
   $delegate,
   Show,
+  Switch,
+  Match,
   Dynamic,
   Portal,
   lazy,
