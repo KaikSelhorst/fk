@@ -1418,7 +1418,7 @@ function newRow(
   };
   runWithOwnerArgs(row, fill, row, target);
   // arrays that grew while the row was built have spare capacity: trim them
-  if (row.owned !== null && row.owned.length > 1) row.owned = row.owned.slice();
+  if (Array.isArray(row.owned)) row.owned = row.owned.slice();
   if (row.cleanups !== null && row.cleanups.length > 1) row.cleanups = row.cleanups.slice();
   return row;
 }

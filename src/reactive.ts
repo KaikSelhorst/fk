@@ -13,7 +13,8 @@ const FAILED = -1;
 
 export interface Owner {
   owner: Owner | null;
-  owned: Owner[] | null;
+  /** what it owns: one owner as is (the common case: a row's binding), more in an array */
+  owned: Owner | Owner[] | null;
   /** functions, or a Selector followed by its key (see selector) */
   cleanups: unknown[] | null;
   /** only owners created by a context Provider carry one */
@@ -115,7 +116,7 @@ export class Computation<T = any> extends Source<T> implements Owner {
   /** MEMO, RENDER (a binding, the renderer's effects: run first) or USER (`effect()`: runs after the DOM is updated) */
   declare effect: number;
   declare owner: Owner | null;
-  declare owned: Owner[] | null;
+  declare owned: Owner | Owner[] | null;
   declare cleanups: unknown[] | null;
   declare disposed: boolean;
   /** Sources interleaved with their slots: [source, slot, …] (see Source.observers). */
@@ -618,7 +619,8 @@ function cleanNode(o: Owner, unsubscribe: boolean) {
   const owned = o.owned;
   if (owned !== null) {
     o.owned = null;
-    for (let i = 0; i < owned.length; i++) disposeOwner(owned[i]!);
+    if (Array.isArray(owned)) for (let i = 0; i < owned.length; i++) disposeOwner(owned[i]!);
+    else disposeOwner(owned);
   }
   const cleanups = o.cleanups;
   if (cleanups !== null) {
@@ -645,8 +647,10 @@ export function disposeOwner(o: Owner): void {
 function adopt(o: Owner) {
   o.owner = currentOwner;
   if (currentOwner === null) return;
-  if (currentOwner.owned === null) currentOwner.owned = [o];
-  else currentOwner.owned.push(o);
+  const owned = currentOwner.owned;
+  if (owned === null) currentOwner.owned = o;
+  else if (Array.isArray(owned)) owned.push(o);
+  else currentOwner.owned = [owned, o];
 }
 
 // ---------------------------------------------------------------------------
