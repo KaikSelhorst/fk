@@ -252,17 +252,25 @@ class MDocument extends MNode {
     return new MComment(v);
   }
   createRange() {
-    let start: MNode, end: MNode;
+    // `start`: the node before the range (null: it starts at the parent's first child)
+    let start: MNode | null = null;
+    let end!: MNode;
+    let first: MNode | null = null;
     return {
       setStartAfter(n: MNode) {
         start = n;
+      },
+      setStartBefore(n: MNode) {
+        start = n.previousSibling;
+        if (start === null) first = n.parentNode!;
       },
       setEndBefore(n: MNode) {
         end = n;
       },
       deleteContents() {
-        const p = start.parentNode!;
-        while (start.nextSibling !== end) p.removeChild(start.nextSibling!);
+        const p = start !== null ? start.parentNode! : first!;
+        const next = () => (start !== null ? start.nextSibling : p.firstChild);
+        while (next() !== end) p.removeChild(next()!);
       },
     };
   }

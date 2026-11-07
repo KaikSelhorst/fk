@@ -1,7 +1,7 @@
 // Type-level checks of the public API: `bun run typecheck` fails if they
 // break. The runtime part only makes sure the file is valid.
 import { expect, test } from "bun:test";
-import { Dynamic, For, Index, lazy, memo, Portal, Show, signal, type Component, type Reactive, type ReadonlySignal } from "fk";
+import { Dynamic, For, Index, lazy, Match, memo, Portal, Show, Switch, signal, type Component, type Reactive, type ReadonlySignal } from "fk";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -24,6 +24,15 @@ test("public types", () => {
   <For each={() => list.value}>{(x, i) => (is<Equal<typeof i, ReadonlySignal<number>>>(), x)}</For>;
   <For each={["x"]} by={(x) => x}>{(x) => (is<Equal<typeof x, ReadonlySignal<string>>>(), x.value)}</For>;
   <Index each={list}>{(x) => (is<Equal<typeof x, ReadonlySignal<string>>>(), x.value)}</Index>;
+
+  // Switch/Match: like Show, a keyed case gets the truthy value
+  <Switch fallback="none">
+    <Match when={user}>{(u) => (is<Equal<typeof u, { name: string }>>(), u.name)}</Match>
+    <Match when={() => user.value}>{(u) => u.name}</Match>
+    <Match when={n}>
+      <p>static</p>
+    </Match>
+  </Switch>;
 
   // lazy keeps the component's type, from a module or a component
   const Card = (p: { title: string }) => <p>{p.title}</p>;
