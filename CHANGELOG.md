@@ -6,6 +6,23 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-04
+
+Faster control flow components in compiled code and less memory per
+component. 1,000 `Switch`es mount 23% faster (CPU 4x: 18.5 → 14.2 ms);
+a table row takes 490 B of JS heap instead of 518 B. The table benchmark
+is the same speed (A/B, CPU 4x); the signals app is +57 B gzip
+(7,801 → 7,858 B).
+
+### Changed
+
+- The compiler passes the live props of `Show`, `Match`, `Switch`, `For`
+  and `Index` (imported from fk, without a spread) as functions instead of
+  getters, which V8 creates ~14× slower in an object literal. They are read
+  exactly when the getter would have been: nothing changes for the app.
+- An owner with a single child (a list row and its binding) keeps it
+  without an array: −28 B per row.
+
 ## [0.20.0] - 2026-12-04
 
 `Switch`/`Match`, and regions with one marker node instead of two (list
@@ -821,7 +838,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.20.1...HEAD
+[0.20.1]: https://github.com/KaikSelhorst/fk/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/KaikSelhorst/fk/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/KaikSelhorst/fk/compare/v0.18.6...v0.19.0
 [0.18.6]: https://github.com/KaikSelhorst/fk/compare/v0.18.5...v0.18.6

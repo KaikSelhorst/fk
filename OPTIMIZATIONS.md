@@ -39,6 +39,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.18.6 | 26.6 select value, prop defaults once (signals app the same; +45 B gzip) | — | 518 B (Solid: 866 B) |
 | v0.19.0 | features: `Dynamic`, `Portal`, `lazy` (27.1–27.5, `bench/browser/control.ts`); region fix (+96 B gzip, see 27.1) | **1.44** / 1.54** (Solid: 1.81 / 1.54) | 518 B (Solid: 866 B) |
 | v0.20.0 | features: `Switch`/`Match` (28.1); 28.2 one clearing function, 28.3 single-marker regions (table the same as v0.19.0, A/B; +8 B gzip) | — | 518 B (Solid: 866 B) |
+| v0.20.1 | 29.1 control flow props as thunks (switch mount −23%), 29.2 one child without an array (table the same, A/B; +57 B gzip) | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put
