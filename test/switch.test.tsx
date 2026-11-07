@@ -1,7 +1,7 @@
 // Switch and Match, in both modes (compiled by test/preload.ts, or FK_COMPILE=0).
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { For, Match, memo, onCleanup, render, signal, Switch } from "fk";
+import { For, Match, memo, onCleanup, render, Show, signal, Switch } from "fk";
 
 const compiled = process.env.FK_COMPILE !== "0";
 const html = (root: any) => root.innerHTML.replace(/<!---->/g, "");
@@ -205,5 +205,33 @@ describe("Switch", () => {
     expect(html(root)).toBe("<p>ana</p>");
     mode.value = "edit";
     expect(html(root)).toBe("<i>edit ana</i>");
+  });
+
+  test.if(compiled)("live props of every kind: when, fallback, children, each, by (compiled)", () => {
+    const on = signal(false);
+    const items = signal([{ id: 1, t: "a" }, { id: 2, t: "b" }]);
+    const keys = { f: (r: { id: number }) => r.id };
+    const label = signal("none");
+    const root = container();
+    render(
+      <div>
+        <Show when={on.value} fallback={<i>{label.value}</i>}>
+          <For each={items.value} by={keys.f}>
+            {(r) => <b>{r.value.t}</b>}
+          </For>
+        </Show>
+        <Switch fallback={label.value}>
+          <Match when={on.value}>{items.value.length}</Match>
+        </Switch>
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><i>none</i>none</div>");
+    label.value = "off";
+    expect(html(root)).toBe("<div><i>off</i>off</div>");
+    on.value = true;
+    expect(html(root)).toBe("<div><b>a</b><b>b</b>2</div>");
+    items.value = [{ id: 3, t: "c" }];
+    expect(html(root)).toBe("<div><b>c</b>1</div>");
   });
 });

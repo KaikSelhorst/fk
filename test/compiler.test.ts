@@ -202,6 +202,19 @@ describe("compiler", () => {
     expect(compile(`function lower({ a }) { return a; }`)).toBe(`function lower({ a }) { return a; }`);
   });
 
+  test("fk's control flow components get live props as thunks, not getters", () => {
+    const out = compile(`import { Show, For as Each } from "fk";\nconst a = <Show when={x.value} fallback={<b />}>{y.value}</Show>;\nconst b = <Each each={list.value} by={k.f}>{(r) => r}</Each>;`);
+    expect(out).toContain("$$: { children: () => (y.value), when: () => (x.value), fallback: () => (");
+    expect(out).toContain("$$: { each: () => (list.value), by: () => (k.f) }");
+    expect(out).not.toContain("get when()");
+    // the same names from elsewhere, or with a spread (its `when` must win), keep getters
+    expect(compile(`import { Show } from "./ui";\nconst a = <Show when={x.value} />;`)).toContain("get when()");
+    expect(compile(`const Show = (p) => p.when;\nconst a = <Show when={x.value} />;`)).toContain("get when()");
+    expect(compile(`import { Show } from "fk";\nconst a = <Show {...p} when={x.value} />;`)).toContain("get when()");
+    // static props stay plain
+    expect(compile(`import { Show } from "fk";\nconst a = <Show when={true}>x</Show>;`)).not.toContain("$$");
+  });
+
   test("...rest: a second parameter with the other props, getters kept", () => {
     const out = compile(`const A = ({ a, b: c, ...rest }) => <i {...rest}>{a}{c}</i>;`);
     expect(out).toContain('const A = (_$p, rest = _$rest(_$p, ["a","b"])) =>');

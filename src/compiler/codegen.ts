@@ -34,7 +34,7 @@ const propKey = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON
  * between spreads one object literal (live ones as getters). `extra` (the
  * children) goes in the last literal, after every spread, as JSX children win.
  */
-function propSources(attrs: Attr[], extra: string | null): { code: string; spread: boolean }[] {
+function propSources(attrs: Attr[], extra: string | null, thunks: string[] | null): { code: string; spread: boolean }[] {
   const out: { code: string; spread: boolean }[] = [];
   let group: string[] = [];
   const flush = () => {
@@ -50,12 +50,34 @@ function propSources(attrs: Attr[], extra: string | null): { code: string; sprea
     if (a.name === "key") continue;
     if (a.kind === "bool") group.push(`${propKey(a.name)}: true`);
     else if (a.kind === "string") group.push(`${propKey(a.name)}: ${JSON.stringify(a.value)}`);
-    else if (classify(a.code).live) group.push(`get ${propKey(a.name)}() { return (${a.code}); }`);
-    else group.push(`${propKey(a.name)}: (${a.code})`);
+    else if (!classify(a.code).live) group.push(`${propKey(a.name)}: (${a.code})`);
+    else if (thunks !== null) thunks.push(`${propKey(a.name)}: () => (${a.code})`);
+    else group.push(`get ${propKey(a.name)}() { return (${a.code}); }`);
   }
   if (extra !== null) group.push(extra);
+  if (thunks !== null && thunks.length > 0) group.push(`$$: { ${thunks.join(", ")} }`);
   flush();
   if (out.length === 0) out.push({ code: "{  }", spread: false });
+  return out;
+}
+
+/**
+ * fk's control flow components that read their live props as thunks (see
+ * `live` in dom.ts): `{ $$: { when: () => (x) } }` instead of a getter, which
+ * V8 creates about 14× slower (an accessor in an object literal).
+ */
+const THUNK_PROPS = new Set(["Show", "Match", "Switch", "For", "Index"]);
+
+/** Local names of the THUNK_PROPS components imported from `module` (`import { Show as S } from "fk"`). */
+function thunkComponents(src: string, module: string): Set<string> {
+  const out = new Set<string>();
+  const from = module.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`import\\s*(?:type\\s+)?(?:[\\w$]+\\s*,\\s*)?\\{([^}]*)\\}\\s*from\\s*["']${from}["']`, "g");
+  for (let m; (m = re.exec(src)) !== null; )
+    for (const spec of m[1]!.split(",")) {
+      const [name, local] = spec.trim().replace(/^type\s+/, "").split(/\s+as\s+/);
+      if (name !== undefined && THUNK_PROPS.has(name) && !/^type\s/.test(spec.trim())) out.add((local ?? name).trim());
+    }
   return out;
 }
 
@@ -74,7 +96,15 @@ export class Codegen {
   /** delegated event types used in this module */
   private delegated = new Set<string>();
 
-  constructor(private src: string) {}
+  /** see thunkComponents */
+  private thunked: Set<string>;
+
+  constructor(
+    private src: string,
+    module: string,
+  ) {
+    this.thunked = thunkComponents(src, module);
+  }
 
   /** A point to roll back to (see reset), when the JSX being compiled turns out not to be compilable. */
   mark(): { hoisted: number; id: number } {
@@ -174,7 +204,13 @@ export class Codegen {
       const value = kids.length === 1 ? kids[0]!.code : `[${kids.map((k) => k.code).join(", ")}]`;
       children = kids.some((k) => k.live) ? `get children() { return (${value}); }` : `children: (${value})`;
     }
-    const sources = propSources(node.attrs, children);
+    // without spreads only: a spread's own `when` must win over the thunk
+    const thunks = this.thunked.has(node.name) && !node.attrs.some((a) => a.kind === "spread") ? ([] as string[]) : null;
+    if (thunks !== null && children !== null && children.startsWith("get ")) {
+      thunks.push(`children: () => (${kids.length === 1 ? kids[0]!.code : `[${kids.map((k) => k.code).join(", ")}]`})`);
+      children = null;
+    }
+    const sources = propSources(node.attrs, children, thunks);
     // with spreads, one object that keeps every source's getters (see $merge)
     const props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
     return `_$c(${node.name}, ${props})`;
@@ -291,7 +327,7 @@ export class Codegen {
       // wins); the template holds the tag and the children
       const spread = el.attrs.some((a) => a.kind === "spread");
       if (spread) {
-        const sources = propSources(el.attrs, null);
+        const sources = propSources(el.attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const hasChildren = el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
         ops.push(`_$spread(${ref(path)}, ${value(props)}, ${svgArg(svg)}, ${hasChildren});`);

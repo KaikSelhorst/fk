@@ -931,6 +931,27 @@ export function createContext<T>(defaultValue: T): Context<T> & { Provider: Comp
 // Control flow
 // ---------------------------------------------------------------------------
 
+/**
+ * A prop of a control flow component. Compiled code passes the live ones as
+ * thunks, `{ $$: { when: () => x } }`, not getters (see THUNK_PROPS in the
+ * compiler): reading one calls it, as reading the getter would.
+ */
+const prop = (props: any, key: string): any => {
+  const t = props.$$?.[key];
+  return t !== undefined ? t() : props[key];
+};
+
+/**
+ * The children when they are a plain value, which a keyed callback is;
+ * undefined when live (a getter or a thunk), read only when shown.
+ */
+function plainChildren(props: any): unknown {
+  const l = props.$$;
+  if (l !== undefined) return l.children === undefined ? props.children : undefined;
+  const d = Object.getOwnPropertyDescriptor(props, "children");
+  return d?.get === undefined ? d?.value : undefined;
+}
+
 /** Renders `children` when `when` is truthy. Disposes the inactive branch. */
 export function Show<T>(props: {
   when: Reactive<T>;
@@ -940,14 +961,13 @@ export function Show<T>(props: {
 }) {
   // a keyed callback is a plain value; compiled children may be a getter, read
   // only when the branch shows (`<Show when={user.value}>{user.value.name}</Show>`)
-  const d = Object.getOwnPropertyDescriptor(props, "children");
-  const c = d !== undefined && d.get === undefined ? d.value : undefined;
+  const c = plainChildren(props);
   const keyed = typeof c === "function" && c.length > 0;
-  const cond = memo(() => access(props.when), keyed ? undefined : { equals: (a, b) => !a === !b });
+  const cond = memo(() => access(prop(props, "when")), keyed ? undefined : { equals: (a, b) => !a === !b });
   return () => {
     const v = cond.value;
-    if (v) return keyed ? untrack(() => c(v)) : props.children;
-    return props.fallback ?? null;
+    if (v) return keyed ? untrack(() => (c as (v: unknown) => unknown)(v)) : prop(props, "children");
+    return prop(props, "fallback") ?? null;
   };
 }
 
@@ -978,19 +998,18 @@ interface Win {
  */
 export function Switch(props: { fallback?: any; children?: any }) {
   const cases: Record<string, any>[] = [];
-  collectCases(props.children, cases);
+  collectCases(prop(props, "children"), cases);
   // per case: its keyed callback, if it has one (a plain function value
   // taking the value; compiled children may be a getter, read only when shown)
   const keyed: (((v: any) => unknown) | undefined)[] = [];
   for (let i = 0; i < cases.length; i++) {
-    const d = Object.getOwnPropertyDescriptor(cases[i], "children");
-    const c = d !== undefined && d.get === undefined ? d.value : undefined;
-    keyed.push(typeof c === "function" && c.length > 0 ? c : undefined);
+    const c = plainChildren(cases[i]);
+    keyed.push(typeof c === "function" && c.length > 0 ? (c as (v: any) => unknown) : undefined);
   }
   const win = memo<Win>(
     () => {
       for (let i = 0; i < cases.length; i++) {
-        const v = access(cases[i]!.when);
+        const v = access(prop(cases[i], "when"));
         if (v) return { i, v };
       }
       return { i: -1, v: undefined };
@@ -999,9 +1018,9 @@ export function Switch(props: { fallback?: any; children?: any }) {
   );
   return () => {
     const w = win.value;
-    if (w.i < 0) return props.fallback ?? null;
+    if (w.i < 0) return prop(props, "fallback") ?? null;
     const k = keyed[w.i];
-    return k !== undefined ? untrack(() => k(w.v)) : cases[w.i]!.children;
+    return k !== undefined ? untrack(() => k(w.v)) : prop(cases[w.i], "children");
   };
 }
 
@@ -1423,7 +1442,7 @@ function list<T>(
   const root = document.createDocumentFragment();
   root.appendChild(end);
   let rows: Row[] = [];
-  const fallback = listFallback(end, getOwner(), () => props.fallback);
+  const fallback = listFallback(end, getOwner(), () => prop(props, "fallback"));
   // where it begins: its first row, the fallback, or its end marker
   const h = new Head(end, false);
   (root as any).$h = h;
@@ -1440,7 +1459,7 @@ function list<T>(
     fallback.show(parent);
   };
   renderEffect(() => {
-    const list = access(props.each) ?? [];
+    const list = access(prop(props, "each")) ?? [];
     // read here, tracked: a store array subscribes to its contents through it
     const n = list.length;
     const parent = end.parentNode!;
@@ -1481,9 +1500,9 @@ export function For<T>(props: {
 }): Node {
   const end = text("");
   const owner = getOwner();
-  const render = props.children;
+  const render = prop(props, "children");
   const withIndex = render.length > 1;
-  const keyOf = props.by;
+  const keyOf = prop(props, "by");
 
   const fill = (row: Row, target: Node) => {
     placeRow(row, target, render(row.value ?? row.item, row.index!));
@@ -1628,7 +1647,7 @@ export function Index<T>(props: {
 }): Node {
   const end = text("");
   const owner = getOwner();
-  const render = props.children;
+  const render = prop(props, "children");
 
   const fill = (row: Row, target: Node) => {
     placeRow(row, target, render(row.value!, row.oldIndex));
