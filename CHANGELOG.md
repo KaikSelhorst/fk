@@ -14,6 +14,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A region (a `<Show>`, a `<Switch>`, a ternary) has one marker node
+  instead of two, and a list row has none of its own: a row that is a
+  `<Switch>` or a `<Dynamic>` is 2 nodes instead of 3, a row that is
+  several nodes no longer gets two more. What it begins with is kept as a
+  reference to that region or list, read when it is cleared or moved. A
+  region also takes less memory (one object instead of a closure):
+  1,000 dynamic components unmount ~15% faster, switches change ~8% faster,
+  with 11 B less per component; +33 B gzip.
+
 - Clearing a range of nodes (a region, a list's rows, a Portal) uses one
   `Range.deleteContents()` call when it holds more than 8 nodes; region
   clearing shares that code. The signals app is 28 B gzip smaller than

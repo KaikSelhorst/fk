@@ -1396,8 +1396,7 @@ no portal nor lazy component). Edge, median of 10 runs, ms:
   cheaper (0.24 ms vs Solid's 0.28–0.47 ms).
 - **Options:** a region with one marker, linking nested regions at its start
   instead (3 → 2 nodes per row), or marker-free rows as in Solid (costlier
-  row updates). Not done for now: 0.5–2 ms per 1,000 components unmounted
-  at once.
+  row updates). Done after v0.19.0: see 28.3.
 
 ### Priority 28: `Switch`/`Match` (after v0.19.0)
 
@@ -1433,6 +1432,34 @@ no portal nor lazy component). Edge, median of 10 runs, ms:
   (every round) and remove row +6.7%, though select row does not run the
   changed code; again with 8 rounds, both the same (−3.9%, +1.6%), the
   rest the same but append (−5.1%, code it does not run either): noise.
+
+#### 28.3 Regions and rows begin where their content begins · ✅
+- **Problem** (27.6): every region had a start and an end marker (27.1),
+  and a list row that was not a single element got two more, unless it was
+  one region (27.2): a row that is a `<Switch>` or a `<Dynamic>` was 3 nodes
+  where Solid, Vue and React have 1.
+- **Tried first (push), dropped:** a region with only its end marker that
+  keeps its first node, and a nested region or list at its start telling it
+  when that node changes (a global list of the regions created during an
+  insert, `try/finally` around each, a link up). Correct, but +159 B gzip,
+  +34 B per region, and 5–15% faster on the control benchmark only.
+- **Kept (pull):** `insert()` returns where what it inserted begins: a
+  node, or the Head of the region or list it begins with. A region keeps
+  that (a node or a Head) and asks for the node only when it clears; a list
+  keeps its first row's; a row keeps its content's, and needs no markers of
+  its own (its last node is always stable: a region or a list ends with its
+  marker), only a placeholder when it renders nothing. A region's state is
+  one object (its Head) with a shared update function instead of a closure,
+  so a region costs less memory than before.
+- **Measured** (`control.ts`, fk against the previous commit, alternating
+  twice, CPU 1x, ms): dynamic unmount 1.1–1.2 → 0.9–1.0, portal unmount
+  0.9 → 0.7–0.8, lazy unmount 1.1–1.3 → 0.9–1.0, switch change 3.1 →
+  2.8–2.9, switch mount 4.0–4.1 → 3.8–3.9, the rest the same or lower; JS
+  heap per slot 631 → 620 B. Signals app 7,768 → 7,801 B gzip (+33). A/B of
+  the table (CPU 4x, 6 rounds): the same (update every 10th row unclear:
+  median 1.85 → 1.70, per-round ratio +10%, code it does not run).
+- **Tests:** a region keeping a node instead of the Head fails 10 tests; a
+  list doing so fails the one written for it.
 
 ### Priority 4: lists (`For`)
 
