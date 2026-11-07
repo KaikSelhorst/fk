@@ -118,25 +118,71 @@ let inSVG = false;
 
 const text = (v: string) => document.createTextNode(v);
 
-/** Inserts any renderable value into `parent`, before `before`. */
-export function insert(parent: Node, value: any, before: Node | null = null): void {
-  if (value == null || value === true || value === false) return;
+/**
+ * Where some content begins: a node, or a Head (a region or a list, whose
+ * first node changes on its own) that knows it.
+ */
+type First = Node | Head;
+
+/**
+ * A region or a list, as what it begins with: its first node, or the Head
+ * it begins with. A region keeps its state here too (see region).
+ */
+class Head {
+  declare first: First;
+  /** a region's end marker */
+  declare end: Node;
+  /** whether a region is in an SVG subtree */
+  declare svg: boolean;
+  /** the text a region shows, if it is text: one node it writes */
+  declare text: Text | null;
+  /** the value to show, passed to updateRegion */
+  declare v: unknown;
+  constructor(end: Node, svg: boolean) {
+    this.first = this.end = end;
+    this.svg = svg;
+    this.text = null;
+    this.v = undefined;
+  }
+}
+
+/** The node content begins with now. */
+function nodeOf(f: First): Node {
+  while (f instanceof Head) f = f.first;
+  return f;
+}
+
+/**
+ * Inserts any renderable value into `parent`, before `before`. Returns where
+ * it begins (null: it inserted nothing).
+ */
+export function insert(parent: Node, value: any, before: Node | null = null): First | null {
+  if (value == null || value === true || value === false) return null;
   if (value instanceof FkTemplate) {
     const root = value.clone();
     if (value.wire !== null) value.wire(root, value.values!);
-    parent.insertBefore(root, before);
-    return;
+    return parent.insertBefore(root, before);
   }
   if (value instanceof FkElement) {
     const t = value.type;
-    if (typeof t === "string") parent.insertBefore(buildElement(t, value.props), before);
-    else insert(parent, untrack(() => t(value.props)), before);
-    return;
+    return typeof t === "string"
+      ? parent.insertBefore(buildElement(t, value.props), before)
+      : insert(parent, untrack(() => t(value.props)), before);
   }
-  if (reactive(value)) region(parent, value, before);
-  else if (Array.isArray(value)) for (let i = 0; i < value.length; i++) insert(parent, value[i], before);
-  // a node, or text (a string, a number…)
-  else parent.insertBefore(value.nodeType !== undefined ? value : text(String(value)), before);
+  if (reactive(value)) return region(parent, value, before);
+  if (Array.isArray(value)) {
+    let f: First | null = null;
+    for (let i = 0; i < value.length; i++) {
+      const g = insert(parent, value[i], before);
+      f ??= g;
+    }
+    return f;
+  }
+  if (value.nodeType === undefined) return parent.insertBefore(text(String(value)), before);
+  // a fragment fk made (resolve, a list) knows where it begins; another node is its own start
+  const f: First | null = value.nodeType === 11 ? (value.$h ?? value.firstChild) : value;
+  parent.insertBefore(value, before);
+  return f;
 }
 
 
@@ -168,59 +214,52 @@ function reactive(v: unknown): v is BindingSource {
   return typeof v === "function" || isSignal(v);
 }
 /**
- * Dynamic region between two invisible markers. A pointer to the content's
- * first node instead of a start marker would not do: content that begins
- * with another region (`<Show>` in a `<Show>`) adds and removes nodes at its
- * start on its own, and the pointer would miss them.
+ * Dynamic region before an invisible end marker. As a Head it says where it
+ * begins: content that begins with another region or a list (`<Show>` in a
+ * `<Show>`) changes the nodes at the start by itself, so it keeps that
+ * region's Head, not a node. Its state is that one object (no closure per
+ * region but its effect's).
  */
-function region(parent: Node, fn: BindingSource, before: Node | null, marker?: Node, svg = inSVG) {
+function region(parent: Node, fn: BindingSource, before: Node | null, marker?: Node, svg = inSVG): Head {
   // a compiled template already has a marker in place: reuse it as the end
   const end = marker ?? text("");
   if (marker === undefined) parent.insertBefore(end, before);
-  const start = parent.insertBefore(text(""), end);
-  // the text shown, if it is text: one node it writes
-  let textNode: Text | null = null;
-  const update = (v: any) => {
-    const p = end.parentNode!;
-    if (isText(v)) {
-      const s = String(v);
-      if (textNode !== null) {
-        if (textNode.data !== s) textNode.data = s;
-        return;
-      }
-      clearBetween(p, start, end);
-      textNode = p.insertBefore(text(s), end);
-      return;
-    }
-    clearBetween(p, start, end);
-    textNode = null;
-    insertAs(svg, p, v, end);
-    selectPending(p);
-  };
-  renderEffect(() => untrackWith(update, unwrap(get(fn))));
-  // set after its content: of the regions an insert() creates, the outermost is the last
-  regionStart = start;
-  regionEnd = end;
+  const r = new Head(end, svg);
+  renderEffect(() => {
+    r.v = unwrap(get(fn));
+    untrackWith(updateRegion, r);
+  });
+  return r;
 }
 
-/** The markers of the region created last (a list row made of one region uses them as its bounds). */
-let regionStart: Node | null = null;
-let regionEnd: Node | null = null;
-
-/** Removes the nodes between `start` and `end`. */
-function clearBetween(p: Node, start: Node, end: Node) {
-  if (start.nextSibling !== end) {
-    clearRange(p, start, end);
-    p.insertBefore(start, end);
+function updateRegion(r: Head) {
+  const v: any = r.v;
+  r.v = undefined;
+  const end = r.end;
+  const p = end.parentNode!;
+  if (isText(v)) {
+    const s = String(v);
+    const t = r.text;
+    if (t !== null) {
+      if (t.data !== s) t.data = s;
+      return;
+    }
+    clearRange(p, nodeOf(r.first), end);
+    r.first = r.text = p.insertBefore(text(s), end);
+    return;
   }
+  clearRange(p, nodeOf(r.first), end);
+  r.text = null;
+  r.first = insertAs(r.svg, p, v, end) ?? end;
+  selectPending(p);
 }
 
 /** insert() with inSVG set to `svg` (an SVG subtree or not). */
-function insertAs(svg: boolean, parent: Node, value: any, before: Node | null) {
+function insertAs(svg: boolean, parent: Node, value: any, before: Node | null): First | null {
   const prevSVG = inSVG;
   inSVG = svg;
   try {
-    insert(parent, value, before);
+    return insert(parent, value, before);
   } finally {
     inSVG = prevSVG;
   }
@@ -867,7 +906,8 @@ export function render(code: any, container: Element): () => void {
 /** Resolves `value` into DOM nodes right away (useful for refs and Providers). */
 export function resolve(value: any): DocumentFragment {
   const frag = document.createDocumentFragment();
-  insert(frag, value, null);
+  // where it begins, for whatever inserts it (see insert)
+  (frag as any).$h = insert(frag, value, null);
   return frag;
 }
 
@@ -1287,7 +1327,8 @@ interface Row extends Owner {
   key: any;
   /** the item as a signal, for lists that pass `item` as a getter (For with `by`, Index) */
   value: Signal<any> | undefined;
-  first: Node;
+  /** where it begins: a node, or the Head of a region or list it begins with */
+  first: First;
   last: Node;
   index: Signal<number> | undefined;
   oldIndex: number;
@@ -1319,10 +1360,12 @@ function listFallback(end: Node, owner: Owner | null, content: () => any) {
     dispose() {
       if (current !== null) current.dispose();
     },
+    /** its start marker while it shows, else null */
+    first: () => (current !== null ? current.start : null),
   };
 }
 
-/** Places a row's nodes in `target`, with markers when it is not a single element. */
+/** Places a row's nodes in `target`: from where its content begins to its last node. */
 function placeRow(row: Row, target: Node, content: any) {
   if (content instanceof FkTemplate) {
     // a compiled template is always a single element: no need to look
@@ -1332,21 +1375,10 @@ function placeRow(row: Row, target: Node, content: any) {
     row.first = row.last = root;
     return;
   }
-  const prevLast = target.lastChild;
-  regionStart = null;
-  insert(target, content, null);
-  let first = prevLast !== null ? prevLast.nextSibling : target.firstChild;
-  let last = target.lastChild;
-  // a single element, or a single region (its markers stay as long as it
-  // does): the row's own bounds; anything else gets markers around it
-  if ((first === null || first !== last || first.nodeType !== 1) && (first === null || first !== regionStart || last !== regionEnd)) {
-    const s = text("");
-    target.insertBefore(s, first);
-    last = target.appendChild(text(""));
-    first = s;
-  }
-  row.first = first;
-  row.last = last!;
+  // nothing (a Portal, null): a node holds its place. Its last node never
+  // changes: a region or a list ends with its marker
+  row.first = insert(target, content, null) ?? target.appendChild(text(""));
+  row.last = target.lastChild!;
 }
 
 /** A new row, filled into `target` in its own scope. */
@@ -1374,7 +1406,7 @@ function newRow(
 
 /** Removes rows `from`…`to` (contiguous, ending right before `end`) and disposes them. */
 function dropRows(parent: Node, rows: Row[], from: number, to: number, end: Node) {
-  clearRange(parent, rows[from]!.first, end);
+  clearRange(parent, nodeOf(rows[from]!.first), end);
   for (let i = from; i <= to; i++) disposeOwner(rows[i]!);
 }
 
@@ -1392,6 +1424,9 @@ function list<T>(
   root.appendChild(end);
   let rows: Row[] = [];
   const fallback = listFallback(end, getOwner(), () => props.fallback);
+  // where it begins: its first row, the fallback, or its end marker
+  const h = new Head(end, false);
+  (root as any).$h = h;
   const reconcile = (parent: Node, list: readonly T[], n: number) => {
     if (n > 0) {
       fallback.hide(parent);
@@ -1410,6 +1445,7 @@ function list<T>(
     const n = list.length;
     const parent = end.parentNode!;
     untrack(() => reconcile(parent, list, n));
+    h.first = rows.length > 0 ? rows[0]!.first : (fallback.first() ?? end);
     selectPending(parent);
   });
   onCleanup(() => {
@@ -1499,8 +1535,8 @@ export function For<T>(props: {
       if (os < oe && ns < ne && old[os]!.key === keys[ne] && old[oe]!.key === keys[ns]) {
         const a = old[os++]!;
         const b = old[oe--]!;
-        const anchor = ne + 1 < n ? next[ne + 1]!.first : end;
-        moveRow(parent, b, a.first);
+        const anchor = ne + 1 < n ? nodeOf(next[ne + 1]!.first) : end;
+        moveRow(parent, b, nodeOf(a.first));
         moveRow(parent, a, anchor);
         next[ns++] = b;
         next[ne--] = a;
@@ -1511,7 +1547,7 @@ export function For<T>(props: {
 
     if (os > oe) {
       if (ns <= ne) {
-        const before = ne + 1 < n ? next[ne + 1]!.first : end;
+        const before = ne + 1 < n ? nodeOf(next[ne + 1]!.first) : end;
         parent.insertBefore(createRows(list, keys, ns, ne, next), before);
       }
     } else if (ns > ne) {
@@ -1544,14 +1580,14 @@ export function For<T>(props: {
 
       if (reused === 0) {
         // nothing survives: drop the old rows in bulk and insert the new ones at once
-        const anchor = ne + 1 < n ? next[ne + 1]!.first : end;
+        const anchor = ne + 1 < n ? nodeOf(next[ne + 1]!.first) : end;
         dropRows(parent, old, os, oe, old[oe]!.last.nextSibling!);
         parent.insertBefore(createRows(list, keys, ns, ne, next), anchor);
       } else {
         for (let i = os; i <= oe; i++) if (!old[i]!.used) removeRow(parent, old[i]!);
         const stable = lis(sources);
         let k = stable.length - 1;
-        let anchor: Node = ne + 1 < n ? next[ne + 1]!.first : end;
+        let anchor: Node = ne + 1 < n ? nodeOf(next[ne + 1]!.first) : end;
         for (let j = ne; j >= ns; j--) {
           let r = next[j];
           if (r === undefined) {
@@ -1561,7 +1597,7 @@ export function For<T>(props: {
           } else if (k >= 0 && stable[k] === j - ns) {
             k--;
           } else moveRow(parent, r, anchor);
-          anchor = r.first;
+          anchor = nodeOf(r.first);
         }
       }
     }
@@ -1627,11 +1663,11 @@ export function Index<T>(props: {
 }
 
 function moveRow(parent: Node, r: Row, before: Node) {
-  if (r.first === r.last) {
-    if (r.first.nextSibling !== before) parent.insertBefore(r.first, before);
+  let node = nodeOf(r.first);
+  if (node === r.last) {
+    if (node.nextSibling !== before) parent.insertBefore(node, before);
     return;
   }
-  let node = r.first;
   for (;;) {
     const next = node.nextSibling!;
     parent.insertBefore(node, before);
@@ -1641,7 +1677,7 @@ function moveRow(parent: Node, r: Row, before: Node) {
 }
 
 function removeRow(parent: Node, r: Row) {
-  let node = r.first;
+  let node = nodeOf(r.first);
   for (;;) {
     const next = node.nextSibling!;
     parent.removeChild(node);
