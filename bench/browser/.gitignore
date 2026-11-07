@@ -17,3 +17,5 @@ dist-bundle
 dist-virtual
 dist-control
 control.json
+dist-router
+router.json

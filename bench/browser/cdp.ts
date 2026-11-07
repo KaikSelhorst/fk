@@ -53,10 +53,10 @@ function devtoolsUrl(proc: { stderr: ReadableStream<Uint8Array> }): Promise<stri
 
 export interface Transport { send(msg: string): void; onMessage(fn: (msg: string) => void): void; close(): void }
 
-export async function launch(BROWSER: string): Promise<{ transport: Transport; cleanup: () => void }> {
+export async function launch(BROWSER: string, extra: string[] = []): Promise<{ transport: Transport; cleanup: () => void }> {
   if (BROWSER === "chromium") {
     const profile = mkdtempSync(join(tmpdir(), "fk-bench-"));
-    const proc = Bun.spawn([findChrome(), ...FLAGS, "--no-sandbox", `--user-data-dir=${profile}`, "about:blank"], { stderr: "pipe", stdout: "ignore" });
+    const proc = Bun.spawn([findChrome(), ...FLAGS, ...extra, "--no-sandbox", `--user-data-dir=${profile}`, "about:blank"], { stderr: "pipe", stdout: "ignore" });
     const ws = new WebSocket(await devtoolsUrl(proc));
     await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
     return {
@@ -71,7 +71,7 @@ export async function launch(BROWSER: string): Promise<{ transport: Transport; c
   const profile = `${temp}fk-bench-profile-${process.pid}`;
   const script = `${temp}fk-cdp-bridge.ps1`;
   await Bun.write(`/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replaceAll("\\", "/")}fk-cdp-bridge.ps1`, Bun.file(join(import.meta.dir, "cdp-bridge.ps1")));
-  const edge = Bun.spawn([EDGE, ...FLAGS, `--user-data-dir=${profile}`, "about:blank"], { ...win, stderr: "pipe", stdout: "ignore" });
+  const edge = Bun.spawn([EDGE, ...FLAGS, ...extra, `--user-data-dir=${profile}`, "about:blank"], { ...win, stderr: "pipe", stdout: "ignore" });
   const url = await devtoolsUrl(edge);
   const bridge = Bun.spawn([POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, url], { ...win, stdin: "pipe", stdout: "pipe", stderr: "inherit" });
   let handler: (m: string) => void = () => {};
@@ -152,8 +152,9 @@ export class CDP {
 }
 
 /** Opens the browser, creates a tab and returns a CDP client attached to it. */
-export async function openBrowser(browser: string) {
-  const { transport, cleanup } = await launch(browser);
+/** `extra`: more command-line flags for this browser. */
+export async function openBrowser(browser: string, extra: string[] = []) {
+  const { transport, cleanup } = await launch(browser, extra);
   process.on("exit", cleanup);
   process.on("SIGINT", () => process.exit(130));
   const cdp = new CDP(transport);

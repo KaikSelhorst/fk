@@ -31,3 +31,6 @@ rm -f $R/.a1 $R/.a4 async.json
 try control-1x bash -c "bun control.ts --runs 10 > $R/.c1 2>&1" && tail -14 $R/.c1 > $R/control-1x.log
 try control-4x bash -c "bun control.ts --runs 10 --throttle 4 > $R/.c4 2>&1" && tail -14 $R/.c4 > $R/control-4x.log
 rm -f $R/.c1 $R/.c4 control.json
+try router-1x bash -c "bun router.ts --runs 10 > $R/.r1 2>&1" && tail -7 $R/.r1 > $R/router-1x.log
+try router-4x bash -c "bun router.ts --runs 10 --throttle 4 > $R/.r4 2>&1" && tail -7 $R/.r4 > $R/router-4x.log
+rm -f $R/.r1 $R/.r4 router.json
