@@ -6,6 +6,31 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `fk/router`, its own entry point (apps that do not import it carry none
+  of it): `<Router base?>` with `<Route path component>` (`:param`,
+  `*splat`, nested routes as layouts that stay mounted), the most specific
+  route winning whatever the order; plain `<a href>` links navigate without
+  a page load; `navigate()`, `<Navigate>`, `<A>` (base, active class,
+  `aria-current`), `useParams()`, `useLocation()`, `useMatch()`. Ready for
+  the server: `<Router url>` renders a URL with a state of its own, without
+  touching `window`, and `<Navigate>` calls `onRedirect`. Against
+  @solidjs/router, vue-router and react-router (`bench/browser/router.ts`,
+  CPU 4x, 100 navigations): page changes 253 ms against 1,091–1,246 ms,
+  parameter changes 120 ms against 268–430 ms; ~1.5 kB gzip, `<A>` ~0.4 kB.
+
+### Changed
+
+- Regions (a `<Show>`, a `<Switch>`, a `<Dynamic>`, a ternary) have no
+  marker node: a region keeps where its content ends as it keeps where it
+  begins, and an empty text node holds its place only while it shows
+  nothing. 1,000 rows of `Dynamic` or `Switch` are 2,000 nodes instead of
+  3,000: they mount 13–18% faster and unmount 8–11% faster, with 17 B less
+  per component; a lazy component's rows mount 10% slower (the empty node
+  is removed when it arrives). The table benchmark is the same speed (A/B,
+  CPU 4x); +191 B gzip.
+
 ## [0.20.1] - 2026-12-04
 
 Faster control flow components in compiled code and less memory per

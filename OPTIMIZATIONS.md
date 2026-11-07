@@ -1584,6 +1584,63 @@ for the control-flow operations).
 - lazy: the `Wait` left in the cleanups after loading does not show in the
   profile (framework 0.24 ms of 1.11 ms); the gap is 29.5.
 
+### Priority 30: `fk/router` (after v0.20.1)
+
+#### 30.1 Design · ✅
+- **Its own entry point** (`fk/router`): an app that does not import it
+  carries none of it. Routes are read once from the Router's `<Route>`
+  children (as `Switch` reads its cases), flattened into branches (the
+  chain of routes to a leaf and their joined pattern) and sorted by
+  specificity per segment: static, `:param`, the path's end, `*splat`. A
+  match is a memo whose `equals` compares the branch and the parameters,
+  and each depth shows its route through a memo of the route itself: the
+  same route stays mounted while its parameters change, a layout while its
+  child changes.
+- **Links:** one click listener, on `window` (it runs after every handler
+  of the page, fk's delegated ones are on `document`: an `onClick` that
+  calls `preventDefault()` wins, whatever the order they were added in).
+- **Ready for the server:** the state (location, base, match) is per
+  Router, through a context; in the browser the page has one, made on
+  first use with its listeners; `<Router url>` makes its own and touches
+  no `window`, and `<Navigate>` hands the redirect to `onRedirect`. Two
+  routers rendering different URLs at once do not mix (tested).
+- **Measured** (`bench/browser/router.ts`: a nav with two links, two pages
+  of 50 items, a `/users` layout with an index and `/users/:id`; 100
+  navigations per row, timed until the page is in the DOM; median of 10, ms):
+
+  | CPU 4x | vanilla | **fk** | Solid | Vue | React |
+  |---|---|---|---|---|---|
+  | page change (`navigate`) | 178 | **257** | 1,091 | 1,092 | 1,246 |
+  | parameter change | 99 | **120** | 268 | 382 | 430 |
+  | link click | 193 | **260** | 1,131 | 1,119 | 1,279 |
+  | bundle gzip (kB, app + framework + router) | 0.68 | **7.07** | 15.86 | 33.28 | 80.39 |
+
+  Solid's, Vue's and React's routers apply a navigation later (a
+  transition, a promise), and their pages are bigger to create. In fk's
+  profile, `pushState` itself is 37% of a page change and 78% of a
+  parameter change; the page change's distance from vanilla is creating
+  the page (50 `<li>`), not the router.
+- **Size** (`experiments/router-size`): +1,521 B gzip for Router, Route and
+  `useParams` in a small app (with `runWithContext`, `useContext` and
+  `resolve`, which many apps already have), `<A>` +394 B. `<A>` sets its
+  other props itself (attributes, `on…` listeners): `$spread` would bring
+  the whole JSX prop logic, +1.7 kB.
+
+#### 30.2 Navigating without reading `window.location` · ✅
+- **Problem:** in the profile, `navigate` and `read` were 12–22% of a
+  navigation's own time: each `window.location` read crosses into the
+  browser, and a navigation made two or three `URL`s.
+- **Done:** the state keeps the current `URL`; a navigation resolves `to`
+  against it, compares, pushes, and makes the new location from the `URL`
+  it has (popstate and a Router's creation still read the browser's). A
+  click hands its `URL` over instead of a string to parse again.
+- **And for links:** an `<A>`'s `href` is a memo (the attribute is not
+  written again on every navigation), its pattern is parsed once, and the
+  pathname is split once per navigation for the Router and every link.
+- **Measured** (fk against vanilla in the same run, CPU 1x): parameter
+  change 1.26× → 1.20× vanilla, link click 1.54× → 1.45×, page change the
+  same (its time is the page). +80 B gzip.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
