@@ -1,5 +1,5 @@
 // Idiomatic Solid: Dynamic, Portal (it wraps its content in a <div>) and lazy.
-import { createSignal, For, lazy, Show, Suspense, type Component } from "solid-js";
+import { createSignal, For, lazy, Match, Show, Suspense, Switch, type Component } from "solid-js";
 import { Dynamic, Portal, render } from "solid-js/web";
 import { type ControlApp, ids, load, portalTarget, respond } from "../shared";
 
@@ -10,6 +10,7 @@ const L = (p: { i: number }) => <i class="l">{p.i}</i>;
 const target = portalTarget();
 const [mode, setMode] = createSignal("");
 const [view, setView] = createSignal<Component<{ i: number }>>(A);
+const [which, setWhich] = createSignal(0);
 let Lazy = lazy(() => load({ default: L }));
 
 render(
@@ -17,6 +18,20 @@ render(
     <>
       <Show when={mode() === "dynamic"}>
         <For each={ids}>{(i) => <Dynamic component={view()} i={i} />}</For>
+      </Show>
+      <Show when={mode() === "switch"}>
+        <For each={ids}>
+          {(i) => (
+            <Switch fallback={<i class="sc">{i}</i>}>
+              <Match when={which() === 0}>
+                <span class="sa">{i}</span>
+              </Match>
+              <Match when={which() === 1}>
+                <b class="sb">{i}</b>
+              </Match>
+            </Switch>
+          )}
+        </For>
       </Show>
       <Show when={mode() === "portal"}>
         <For each={ids}>
@@ -44,6 +59,12 @@ const app: ControlApp = {
   },
   dynamicSwitch: () => setView(() => B),
   dynamicUnmount: () => setMode(""),
+  switchMount: () => {
+    setWhich(0);
+    setMode("switch");
+  },
+  switchChange: () => setWhich(1),
+  switchUnmount: () => setMode(""),
   portalMount: () => setMode("portal"),
   portalUnmount: () => setMode(""),
   lazyMount: () => {

@@ -1,6 +1,8 @@
-// Control-flow benchmark: dynamic components, portals and lazy components,
+// Control-flow benchmark: dynamic components, switches, portals and lazy components,
 // N = 1,000 of each (see control/shared.ts for what each framework uses).
 //   - dynamic mount / switch (every slot to another component) / unmount
+//   - switch (two cases and a fallback) mount / change (every switch to its
+//     other case) / unmount
 //   - portal mount / unmount (into one target outside the app)
 //   - lazy: from mounting N instances in one Suspense to the loaded component
 //     in the DOM (the module arrives when the harness responds), and unmount
@@ -69,7 +71,7 @@ const { cdp } = browser;
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 await cdp.send("HeapProfiler.enable");
 
-const OPS = ["dynamicMount", "dynamicSwitch", "dynamicUnmount", "portalMount", "portalUnmount", "lazyMount", "lazyUnmount"] as const;
+const OPS = ["dynamicMount", "dynamicSwitch", "dynamicUnmount", "switchMount", "switchChange", "switchUnmount", "portalMount", "portalUnmount", "lazyMount", "lazyUnmount"] as const;
 type Op = (typeof OPS)[number];
 
 // done(op): whether the operation's result is in the DOM
@@ -83,6 +85,9 @@ const HARNESS = `
       case "dynamicMount": return last("#main .a");
       case "dynamicSwitch": return last("#main .b") && count(".a") === 0;
       case "dynamicUnmount": return count(".a") + count(".b") === 0;
+      case "switchMount": return last("#main .sa");
+      case "switchChange": return last("#main .sb") && count(".sa") === 0;
+      case "switchUnmount": return count(".sa") + count(".sb") === 0;
       case "portalMount": return last("#target .p");
       case "portalUnmount": return count(".p") === 0;
       case "lazyMount": return last("#main .l") && count(".loading") === 0;
@@ -157,6 +162,9 @@ line("", (fw) => fw);
 line("dynamic mount (ms)", ms("dynamicMount"));
 line("dynamic switch (ms)", ms("dynamicSwitch"));
 line("dynamic unmount (ms)", ms("dynamicUnmount"));
+line("switch mount (ms)", ms("switchMount"));
+line("switch change (ms)", ms("switchChange"));
+line("switch unmount (ms)", ms("switchUnmount"));
 line("portal mount (ms)", ms("portalMount"));
 line("portal unmount (ms)", ms("portalUnmount"));
 line("lazy mount → loaded (ms)", ms("lazyMount"));

@@ -1,7 +1,8 @@
 // Control-flow scenario shared by every implementation: N slots rendered
 // through the framework's dynamic component (fk Dynamic, Solid Dynamic,
 // Vue <component :is>, a component held in a variable in React and Svelte),
-// N portals into one target (fk/Solid Portal, Vue Teleport, React
+// N switches (fk/Solid Switch, Vue v-if/v-else-if, Svelte {#if}{:else if},
+// React ternaries), N portals into one target (fk/Solid Portal, Vue Teleport, React
 // createPortal; Svelte has none), and N instances of a lazy component in one
 // Suspense (fk/Solid/React lazy, Vue defineAsyncComponent). The lazy module
 // "arrives" when the harness calls respond(), so loading takes no network time.
@@ -38,6 +39,11 @@ export interface ControlApp {
   /** every slot switches to component B (`<b class="b">i</b>`) */
   dynamicSwitch(): void;
   dynamicUnmount(): void;
+  /** N switches with two cases and a fallback, all showing case A (`<span class="sa">i</span>`) */
+  switchMount?(): void;
+  /** every switch moves to case B (`<b class="sb">i</b>`) */
+  switchChange?(): void;
+  switchUnmount?(): void;
   /** N portals (`<p class="p">i</p>`) into #target */
   portalMount?(): void;
   portalUnmount?(): void;

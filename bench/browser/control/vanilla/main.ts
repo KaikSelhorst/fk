@@ -31,6 +31,15 @@ const app: ControlApp = {
     });
   },
   dynamicUnmount: clear,
+  switchMount: () => fill(main, "span", "sa"),
+  switchChange: () => {
+    nodes = nodes.map((n, i) => {
+      const b = make("b", "sb", i);
+      n.replaceWith(b);
+      return b;
+    });
+  },
+  switchUnmount: clear,
   portalMount: () => fill(target, "p", "p"),
   portalUnmount: clear,
   lazyMount: () => {
