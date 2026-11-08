@@ -6,6 +6,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `fk/router`: `useSearch()` (the query string as a signal, keys typed with
+  `useSearch<"tab" | "q">()`) and `setSearch(values, options?)`, which
+  changes some keys and keeps the others.
+- `fk/router`: typed parameters. `useParams<"/users/:id">()` is
+  `{ id: string }`, and `useMatch("/posts/:slug")` infers its parameters
+  from the pattern (`PathParams<P>` is exported).
+- `fk/router`: `useNavigating()`, true while a navigation waits for a lazy
+  route.
+- `fk/router`: a link to a lazy route starts loading it when the pointer gets
+  over it or it gets the focus (plain `<a>` links too).
+
+### Changed
+
+- `fk/router`: going to a lazy route that has not loaded keeps the page it
+  leaves on screen until it has, instead of showing the `Suspense` fallback
+  (the first page of the app still shows it). A load that fails shows the
+  route, which throws to the `ErrorBoundary`. Navigation speed is the same
+  (`bench/browser/router.ts`, CPU 4x, two interleaved runs); +298 B gzip.
+
 ## [0.21.0] - 2026-12-05
 
 `fk/router`, and regions without a marker node. Against @solidjs/router,

@@ -267,16 +267,27 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   top or to the `#hash` target; `<Navigate href>` does it when rendered (a
   redirect, replacing the entry)
 - `useParams()`, `useLocation()` (`pathname`, `search`, `hash`, `state`) and
-  `useMatch(path, end?)` are signals: `{params.value.id}` stays live
+  `useMatch(path, end?)` are signals: `{params.value.id}` stays live.
+  `useParams<"/users/:id">()` types the parameters from the pattern
+  (`{ id: string }`), and `useMatch("/posts/:slug")` infers them
+- `useSearch()` is the query string as a signal (`{ tab: "2" }`;
+  `useSearch<"tab" | "q">()` types the keys); `setSearch({ tab: 2, q: null })`
+  changes some keys and keeps the others (`null`, `undefined` or `false`
+  removes one) without scrolling, with the options of `navigate()`
 - `<A href activeClass? end?>` is an `<a>` with the base added to its `href`,
   and `activeClass` (default `"active"`) and `aria-current="page"` while the
   location is its path or below it (only its path with `end`); other props
   are attributes, `on…` functions are listeners
 - `base` (`"/app"`) is the path the app is served under: routes, `navigate()`
   and `<A>` leave it out; plain links outside it load the page
-- in the browser, one router per page (the location is the page's); route
-  components can be `lazy()`, inside a `Suspense`. ~1.5 kB gzip, `<A>`
-  ~0.4 kB more (`bench/browser/experiments/router-size`)
+- route components can be `lazy()`. Going to one that has not loaded keeps
+  the page it leaves on screen until it has (`useNavigating()` is true
+  meanwhile: show a progress bar with it); the first page of the app shows
+  the fallback of a `Suspense` around. A link to a lazy route starts its load
+  when the pointer gets over it or it gets the focus, so it is often loaded
+  before the click
+- in the browser, one router per page (the location is the page's).
+  ~1.8 kB gzip, `<A>` ~0.4 kB more (`bench/browser/experiments/router-size`)
 - on the server, `<Router url={request.url}>` renders that URL with a state
   of its own (requests rendering at the same time do not mix) and without
   touching `window`; a `<Navigate>` rendered there calls the Router's

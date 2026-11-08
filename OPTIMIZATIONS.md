@@ -1642,6 +1642,27 @@ for the control-flow operations).
   change 1.26× → 1.20× vanilla, link click 1.54× → 1.45×, page change the
   same (its time is the page). +80 B gzip.
 
+#### 30.3 Lazy routes: keep the page, preload on hover · ✅
+- **Problem:** going to a lazy route that had not loaded emptied the page
+  for the `Suspense` fallback (a flash on every first visit), and the load
+  only started on the click.
+- **Done:** the Router keeps two matches: the location's (`want`) and the
+  one on screen. While a lazy component of the new branch has not loaded,
+  the one on screen stays; when the load ends (either way) and the location
+  is still there, a signal lets the route show. The first page shows at
+  once. Which lazy components loaded is a `WeakSet` in the router (`lazy()`
+  is unchanged: core apps pay nothing). Links: `pointerover` and `focusin`
+  on `window` match the link's path against the routes and call
+  `preload()`, only when the Router has a lazy route. `useNavigating()`
+  is a memo made on use, not one per Router.
+- **Measured** (CPU 4x, two runs interleaved with HEAD, fk with vanilla in
+  the same run): page change 237.9 → 242.9 ms (vanilla 174.7 → 176.4),
+  parameter change 110.8 → 111.0, link click 253.7 → 257.3 (vanilla
+  185.9 → 190.3): the same. Size: +298 B gzip (router core 1,521 →
+  1,819 B; a `busy` memo per Router was +14 B more and dropped).
+  `useSearch`, `setSearch` and `useNavigating` are only in apps that import
+  them.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
