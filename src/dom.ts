@@ -265,10 +265,18 @@ function updateRegion(r: Head) {
   }
   let p: Node;
   let at: Node | null;
+  // an empty text the content goes after, and that stays its first node
+  let keep: Text | null = null;
   if (t === undefined) {
     // the first run: nothing to replace
     p = r.last as Node;
     at = r.first as Node | null;
+  } else if (s === null && t !== null && t.data === "") {
+    // empty, and content arrives (a lazy component, a Show): removing the
+    // empty text costs more than keeping it (it goes with the next change)
+    p = t.parentNode!;
+    at = t.nextSibling;
+    keep = t;
   } else {
     const last = lastOf(r.last);
     p = last.parentNode!;
@@ -278,18 +286,19 @@ function updateRegion(r: Head) {
   r.text = null;
   let f: First | null = null;
   if (s === null) {
-    const prev = at !== null ? at.previousSibling : p.lastChild;
+    // where it begins if it throws (with `keep`, there: no DOM read)
+    const prev = keep !== null ? keep : at !== null ? at.previousSibling : p.lastChild;
     try {
       f = insertAs(r.svg, p, v, at);
     } catch (e) {
       // (for an ErrorBoundary) the region holds what was inserted before the error
       r.last = p.insertBefore(text(""), at);
-      r.first = prev !== null ? prev.nextSibling! : p.firstChild!;
+      r.first = keep ?? (prev !== null ? prev.nextSibling! : p.firstChild!);
       throw e;
     }
   }
-  if (f === null) f = r.text = p.insertBefore(text(s ?? ""), at);
-  r.first = f;
+  if (f === null) f = r.text = keep ?? p.insertBefore(text(s ?? ""), at);
+  r.first = keep ?? f;
   r.last = f === r.text ? f : tail;
   selectPending(p);
 }
@@ -414,22 +423,34 @@ function updateToggle(this: Binding<DOMTokenList>) {
   this.el.toggle(this.key as string, !!get(this.src));
 }
 
+/** Collects the nodes from `n` to `end` (excluded) into `out`: false if one is not a text, or past 8 in all. */
+function texts(n: Node | null, end: Node | null, out: Node[]): boolean {
+  for (; n !== end; n = n!.nextSibling) if (n!.nodeType !== 3 || out.push(n!) > 8) return false;
+  return true;
+}
+
+/**
+ * Clears `parent` at once (one DOM operation instead of one per node) when
+ * the range is all it holds but a few text nodes (other regions, often
+ * empty, a list's end marker), which it puts back: not elements, an iframe
+ * would reload.
+ */
+function clearAll(parent: Node, from: Node, last: Node): boolean {
+  const keep: Node[] = [];
+  if (!texts(parent.firstChild, from, keep) || !texts(last.nextSibling, null, keep)) return false;
+  parent.textContent = "";
+  for (let i = 0; i < keep.length; i++) parent.appendChild(keep[i]!);
+  return true;
+}
+
 /** Removes the nodes from `from` to `last`, both included. */
 function clearRange(parent: Node, from: Node, last: Node) {
-  // the range is all the parent holds, but for a list's end marker after
-  // it (a list that is the page): one DOM operation instead of one per node
-  if (from === parent.firstChild) {
-    const after = last.nextSibling;
-    if (after === null || (after === parent.lastChild && after.nodeType === 3)) {
-      parent.textContent = "";
-      if (after !== null) parent.appendChild(after);
-      return;
-    }
-  }
-  // many nodes (a list): one Range call is faster than a removeChild each;
-  // for a few, creating the Range costs more
   let k = from;
   for (let i = 0; i < 8 && k !== last; i++) k = k.nextSibling!;
+  // a few nodes: clearing the parent is worth it only when they begin it
+  if ((k !== last || from === parent.firstChild) && clearAll(parent, from, last)) return;
+  // many nodes (a list): one Range call is faster than a removeChild each;
+  // for a few, creating the Range costs more
   if (k !== last) {
     const r = document.createRange();
     r.setStartBefore(from);

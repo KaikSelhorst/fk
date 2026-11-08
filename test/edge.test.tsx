@@ -1522,6 +1522,83 @@ describe("heads: content that begins with a region or a list", () => {
 });
 
 describe("tails: content that ends with a region or a list", () => {
+  test("clearing many nodes between a few text regions keeps those regions, live", () => {
+    const a = signal<string | null>(null);
+    const show = signal(true);
+    const z = signal("z");
+    const root = container();
+    render(
+      <div>
+        {() => a.value}
+        {() => (show.value ? Array.from({ length: 20 }, (_, i) => <b>{i}</b>) : null)}
+        {() => z.value}
+      </div>,
+      root,
+    );
+    const div = root.firstChild!;
+    const [first, last] = [div.firstChild, div.lastChild];
+    show.value = false;
+    expect(html(root)).toBe("<div>z</div>");
+    expect(div.firstChild).toBe(first);
+    expect(div.lastChild).toBe(last);
+    a.value = "a";
+    z.value = "y";
+    show.value = true;
+    expect(html(root)).toBe(`<div>a${Array.from({ length: 20 }, (_, i) => `<b>${i}</b>`).join("")}y</div>`);
+  });
+
+  test("clearing many nodes next to an element leaves the element in place", () => {
+    const show = signal(true);
+    const root = container();
+    render(
+      <div>
+        <span />
+        {() => (show.value ? Array.from({ length: 20 }, (_, i) => <b>{i}</b>) : null)}
+      </div>,
+      root,
+    );
+    const span = root.firstChild!.firstChild;
+    show.value = false;
+    expect(html(root)).toBe("<div><span></span></div>");
+    expect(root.firstChild!.firstChild).toBe(span);
+  });
+
+  test("an empty region that gets content keeps its empty text once, not one per change", () => {
+    const on = signal(false);
+    const items = signal([1, 2]);
+    const root = container();
+    render(<div>{() => items.value.map((i) => [<b>{i}</b>, () => (on.value ? <i>{i}</i> : null)])}</div>, root);
+    const div = root.firstChild!;
+    const n = div.childNodes.length;
+    for (let k = 0; k < 5; k++) {
+      on.value = true;
+      expect(html(root)).toBe("<div><b>1</b><i>1</i><b>2</b><i>2</i></div>");
+      on.value = false;
+      expect(html(root)).toBe("<div><b>1</b><b>2</b></div>");
+    }
+    expect(div.childNodes.length).toBe(n);
+  });
+
+  test("an empty region whose content throws keeps its nodes inside the ErrorBoundary", () => {
+    const on = signal(false);
+    const Bad = () => {
+      throw new Error("bad");
+    };
+    const root = container();
+    render(
+      <div>
+        <ErrorBoundary fallback={(e: Error) => <p>{e.message}</p>}>
+          {() => (on.value ? [<b>x</b>, <Bad />] : null)}
+        </ErrorBoundary>
+        <u>after</u>
+      </div>,
+      root,
+    );
+    on.value = true;
+    expect(html(root)).toBe("<div><p>bad</p><u>after</u></div>");
+    expect(root.firstChild!.childNodes.length).toBe(2);
+  });
+
   test("rows that end with a Show of several nodes, toggled, then moved and removed", () => {
     const on = signal(false);
     const items = signal([1, 2, 3]);
