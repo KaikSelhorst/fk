@@ -1,7 +1,7 @@
 import { container, document, fire, history, window } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { lazy, onCleanup, render, Suspense } from "fk";
-import { A, Navigate, navigate, Route, Router, useLocation, useMatch, useParams } from "fk/router";
+import { ErrorBoundary, lazy, onCleanup, render, Suspense } from "fk";
+import { A, Navigate, navigate, Route, Router, setSearch, useLocation, useMatch, useNavigating, useParams, useSearch } from "fk/router";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const compiled = process.env.FK_COMPILE !== "0";
@@ -254,9 +254,10 @@ describe("Router", () => {
     expect(history.length).toBe(n);
   });
 
-  test("lazy routes, inside a Suspense", async () => {
+  test("a lazy first page shows the Suspense's fallback while it loads", async () => {
     let resolve!: (m: { default: () => any }) => void;
     const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    navigate("/page");
     const root = mount(
       <Suspense fallback={<p>loading</p>}>
         <Router>
@@ -265,11 +266,143 @@ describe("Router", () => {
         </Router>
       </Suspense>,
     );
-    navigate("/page");
     expect(html(root)).toBe("<p>loading</p>");
     resolve({ default: () => <p>page</p> });
     await new Promise((r) => setTimeout(r, 0));
     expect(html(root)).toBe("<p>page</p>");
+  });
+
+  test("a lazy route keeps the page it leaves on screen until it has loaded", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    let busy!: { value: boolean };
+    const App = (p: { children?: any }) => {
+      busy = useNavigating();
+      return p.children;
+    };
+    const root = mount(
+      <Suspense fallback={<p>loading</p>}>
+        <Router>
+          <Route component={App}>
+            <Route path="/" component={Home} />
+            <Route path="/page" component={Page} />
+            <Route path="/about" component={About} />
+          </Route>
+        </Router>
+      </Suspense>,
+    );
+    expect(busy.value).toBe(false);
+    navigate("/page");
+    expect(html(root)).toBe("<p>home</p>");
+    expect(busy.value).toBe(true);
+    expect(useLocation().value.pathname).toBe("/page");
+    resolve({ default: () => <p>page</p> });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe("<p>page</p>");
+    expect(busy.value).toBe(false);
+    // loaded: no wait the next time
+    navigate("/");
+    navigate("/page");
+    expect(html(root)).toBe("<p>page</p>");
+  });
+
+  test("a navigation away while a lazy route loads: the lazy one never shows", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/page" component={Page} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    navigate("/page");
+    navigate("/about");
+    expect(html(root)).toBe("<p>about</p>");
+    resolve({ default: () => <p>page</p> });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe("<p>about</p>");
+  });
+
+  test("a lazy route that fails to load shows, and throws to the ErrorBoundary", async () => {
+    const Page = lazy(() => Promise.reject(new Error("offline")));
+    const root = mount(
+      <ErrorBoundary fallback={(e: Error) => <p>{e.message}</p>}>
+        <Router>
+          <Route path="/" component={Home} />
+          <Route path="/page" component={Page} />
+        </Router>
+      </ErrorBoundary>,
+    );
+    navigate("/page");
+    expect(html(root)).toBe("<p>home</p>");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe("<p>offline</p>");
+  });
+});
+
+describe("search", () => {
+  test("useSearch() follows the query string; setSearch() changes some keys and keeps the others", () => {
+    let q!: { value: Partial<Record<"tab" | "q", string>> };
+    const Page = () => {
+      q = useSearch<"tab" | "q">();
+      return <p>{() => q.value.tab ?? "-"}</p>;
+    };
+    navigate("/?tab=1&q=x&q=y");
+    const root = mount(
+      <Router>
+        <Route path="/" component={Page} />
+      </Router>,
+    );
+    expect(q.value).toEqual({ tab: "1", q: "x" });
+    expect(html(root)).toBe("<p>1</p>");
+    const before = q.value;
+    navigate("/?q=x&tab=1#top");
+    // the same values: the same object, no update
+    expect(q.value).toBe(before);
+    const n = history.length;
+    setSearch({ tab: 2, q: null });
+    expect(window.location.search).toBe("?tab=2");
+    expect(history.length).toBe(n + 1);
+    expect(html(root)).toBe("<p>2</p>");
+    setSearch({ tab: false }, { replace: true });
+    expect(window.location.search).toBe("");
+    expect(history.length).toBe(n + 1);
+    expect(html(root)).toBe("<p>-</p>");
+  });
+});
+
+describe("preload", () => {
+  test("the pointer over a link (or the focus on it) to a lazy route starts its load", async () => {
+    let loads = 0;
+    const Page = lazy(() => {
+      loads++;
+      return Promise.resolve({ default: () => <p>page</p> });
+    });
+    const root = mount(
+      <div>
+        <a id="page" href="/page">
+          <b>page</b>
+        </a>
+        <a id="about" href="/about">about</a>
+        <Router>
+          <Route path="/" component={Home} />
+          <Route path="/about" component={About} />
+          <Route path="/page" component={Page} />
+        </Router>
+      </div>,
+    );
+    const link = (id: string) => [...root.firstChild!.childNodes].find((n: any) => n.getAttribute?.("id") === id);
+    fire(link("about"), "pointerover");
+    expect(loads).toBe(0);
+    fire(link("page")!.firstChild, "pointerover");
+    expect(loads).toBe(1);
+    fire(link("page"), "focusin");
+    expect(loads).toBe(1);
+    await new Promise((r) => setTimeout(r, 0));
+    // loaded before the click: it shows at once
+    fire(link("page"), "click", { button: 0 });
+    expect(html(root).endsWith("<p>page</p></div>")).toBe(true);
   });
 });
 

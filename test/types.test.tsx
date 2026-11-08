@@ -1,7 +1,7 @@
 // Type-level checks of the public API: `bun run typecheck` fails if they
 // break. The runtime part only makes sure the file is valid.
 import { expect, test } from "bun:test";
-import { A, navigate, Route, Router, useLocation, useMatch, useParams } from "fk/router";
+import { A, navigate, Route, Router, setSearch, useLocation, useMatch, useNavigating, useParams, useSearch } from "fk/router";
 import { Dynamic, For, Index, lazy, Match, memo, Portal, Show, Switch, signal, type Component, type Reactive, type ReadonlySignal } from "fk";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -82,7 +82,17 @@ test("router types", () => {
     const id: string | undefined = useParams().value.id;
     const search: string = useLocation().value.search;
     const m: Record<string, string> | null = useMatch("/users/:id").value;
-    return [id, search, m];
+    const typed: { id: string; rest: string } = useParams<"/users/:id/*rest">().value;
+    // @ts-expect-error not a parameter of the pattern
+    useParams<"/users/:id">().value.name;
+    const all: string = useParams<"/files/*">().value["*"];
+    const t: { slug: string } | null = useMatch("/posts/:slug").value;
+    const tab: string | undefined = useSearch<"tab">().value.tab;
+    // @ts-expect-error not one of the keys
+    useSearch<"tab">().value.q;
+    setSearch({ tab: 2, q: null, open: true }, { replace: true });
+    const busy: boolean = useNavigating().value;
+    return [id, search, m, typed, all, t, tab, busy];
   };
   expect(typesOnly).toBeDefined();
 });

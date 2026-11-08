@@ -16,6 +16,9 @@
 // - Clicks on plain `<a href>` links to the same origin navigate without a
 //   page load (not with a modifier key, a `target`, `download` or
 //   `rel="external"`). `<A>` adds the base and marks the active link.
+// - A lazy route keeps the page it leaves on screen until it has loaded
+//   (`useNavigating()` is true meanwhile); a link to one starts the load when
+//   the pointer gets over it or it gets the focus.
 // - In the browser, the location is the page's: one router per page. On the
 //   server, `<Router url>` renders that URL, with a state of its own (requests
 //   render at the same time) and without touching `window`.
@@ -26,6 +29,12 @@ import { memo, runWithContext, runWithOwner, signal, untrack, useContext, type C
 
 /** The parameters of the current route: `{ id: "42" }` for `/users/:id`. */
 export type Params = Record<string, string>;
+
+type SegmentParams<S extends string> = S extends `:${infer N}` ? { [K in N]: string } : S extends `*${infer N}` ? { [K in N extends "" ? "*" : N]: string } : {};
+type Split<P extends string> = P extends `${infer A}/${infer B}` ? SegmentParams<A> & Split<B> : SegmentParams<P>;
+
+/** The parameters of a path pattern: `PathParams<"/users/:id/*rest">` is `{ id: string; rest: string }`. */
+export type PathParams<P extends string> = string extends P ? Params : { [K in keyof Split<P>]: string };
 
 /** The location the router follows (as the browser's, without the base). */
 export interface RouterLocation {
@@ -58,8 +67,13 @@ interface RouterState {
   /** the full URL of the location (in the browser: kept, so navigating reads no `window.location`) */
   url: URL;
   base: string;
-  /** the current match, once a Router is created with this state */
+  /** the match on screen, once a Router is created with this state (behind the location while a lazy route loads) */
   match: ReadonlySignal<Match | null> | null;
+  /** the match of the location (ahead of the one on screen while a lazy route loads) */
+  want: ReadonlySignal<Match | null> | null;
+  /** the Router's routes, and whether one of them is lazy (for the preload of links) */
+  list: Branch[];
+  lazy: boolean;
   /** the pathname's segments, split once per location for the Router and every link (see path) */
   segs: ReadonlySignal<string[]> | null;
   /** on the server: what a `<Navigate>` asks for */
@@ -74,14 +88,28 @@ let page: RouterState | undefined;
 function browser(): RouterState {
   if (page !== undefined) return page;
   if (typeof window === "undefined") throw new Error("fk/router: on the server, render inside a <Router url>");
-  const s: RouterState = (page = { loc: null!, url: null!, base: "", match: null, segs: null, redirect: null });
+  const s: RouterState = (page = fresh(null!, null!, "", null));
   s.loc = signal(read(s), { equals: false });
   window.addEventListener("popstate", () => (s.loc.value = read(s)));
   // on window: a click reaches it after every handler of the page (fk's
   // delegated ones are on document), which may have prevented it
   window.addEventListener("click", onClick);
+  window.addEventListener("pointerover", onHover);
+  window.addEventListener("focusin", onHover);
   return s;
 }
+
+const fresh = (loc: Signal<RouterLocation>, url: URL, base: string, redirect: RouterState["redirect"]): RouterState => ({
+  loc,
+  url,
+  base,
+  match: null,
+  want: null,
+  segs: null,
+  redirect,
+  list: [],
+  lazy: false,
+});
 
 /** The state of the Router around, else the page's (a link outside the Router, in the browser). */
 const state = () => useContext(RouterContext) ?? browser();
@@ -142,25 +170,41 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
   }
 }
 
+/** Where the link around `t` goes, if the router handles it: a link to this app, in this tab. */
+function linkTo(s: RouterState, t: EventTarget | null): URL | null {
+  let a = t as Element | null;
+  while (a !== null && a.nodeName !== "A") a = a.parentNode as Element | null;
+  if (a === null) return null;
+  const href = a.getAttribute("href");
+  if (href === null || a.hasAttribute("download") || (a.getAttribute("target") ?? "_self") !== "_self") return null;
+  if (/(^|\s)external(\s|$)/.test(a.getAttribute("rel") ?? "")) return null;
+  const url = new URL(href, s.url);
+  if (url.origin !== s.url.origin) return null;
+  // outside the base: another app on this origin
+  const base = s.base;
+  return base === "" || url.pathname === base || url.pathname.startsWith(base + "/") ? url : null;
+}
+
 /** A click on a link to this app: navigate instead of loading the page. */
 function onClick(e: MouseEvent) {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  let a = e.target as Element | null;
-  while (a !== null && a.nodeName !== "A") a = a.parentNode as Element | null;
-  if (a === null) return;
-  const href = a.getAttribute("href");
-  if (href === null || a.hasAttribute("download") || (a.getAttribute("target") ?? "_self") !== "_self") return;
-  if (/(^|\s)external(\s|$)/.test(a.getAttribute("rel") ?? "")) return;
   const s = page!;
-  const url = new URL(href, s.url);
-  if (url.origin !== s.url.origin) return;
-  // outside the base: another app on this origin
-  const base = s.base;
-  if (base !== "" && url.pathname !== base && !url.pathname.startsWith(base + "/")) return;
+  const url = linkTo(s, e.target);
+  if (url === null) return;
   // only the hash changes: the browser scrolls (and the router hears popstate)
   if (url.pathname === s.url.pathname && url.search === s.url.search && url.hash !== "") return;
   e.preventDefault();
   go(s, url, {});
+}
+
+/** The pointer over a link (or the focus on it): the lazy routes it goes to start loading. */
+function onHover(e: Event) {
+  const s = page!;
+  if (!s.lazy) return;
+  const url = linkTo(s, e.target);
+  if (url === null) return;
+  const m = find(s.list, segments(at(url, s.base, null, "").pathname));
+  if (m !== null) load(m);
 }
 
 /** The pathname's segments, decoded: one memo per state, made on first use (outside any owner: it lives as long as the state). */
@@ -169,6 +213,37 @@ const path = (s: RouterState) => (s.segs ??= runWithOwner(null, () => memo(() =>
 /** The current location (without the base), as a signal. */
 export function useLocation(): ReadonlySignal<RouterLocation> {
   return state().loc;
+}
+
+/**
+ * The query string's values, as a signal: `{ tab: "2" }` for `?tab=2` (the
+ * first value of a repeated key). `useSearch<"tab" | "q">()` types the keys.
+ */
+export function useSearch<K extends string = string>(): ReadonlySignal<Partial<Record<K, string>>> {
+  const s = state();
+  return memo(() => {
+    const out: Params = {};
+    for (const [k, v] of new URLSearchParams(s.loc.value.search)) if (!(k in out)) out[k] = v;
+    return out;
+  }, { equals: sameParams }) as ReadonlySignal<Partial<Record<K, string>>>;
+}
+
+/**
+ * Changes some values of the query string and keeps the others: `null`,
+ * `undefined` or `false` removes a key. It does not scroll unless asked
+ * (`scroll: true`). In the browser only.
+ */
+export function setSearch(values: Record<string, string | number | boolean | null | undefined>, options: NavigateOptions = {}): void {
+  const s = browser();
+  const url = new URL(s.url);
+  const q = url.searchParams;
+  for (const k in values) {
+    const v = values[k];
+    if (v == null || v === false) q.delete(k);
+    else q.set(k, String(v));
+  }
+  url.hash = "";
+  go(s, url, { scroll: false, ...options });
 }
 
 // ---------------------------------------------------------------------------
@@ -282,6 +357,27 @@ function rank(a: Branch, b: Branch): number {
   return 0;
 }
 
+/** The match of `segs` among the ranked branches. */
+function find(list: Branch[], segs: string[]): Match | null {
+  for (const branch of list) {
+    const params = matchPattern(branch.pattern, segs, false);
+    if (params !== null) return { branch, params };
+  }
+  return null;
+}
+
+type MaybeLazy = Component<any> & { preload?: () => Promise<unknown> };
+
+/** The lazy components that have loaded (through the router: it cannot see the others). */
+const loaded = new WeakSet<object>();
+
+/** The lazy components of a match still to load. */
+const toLoad = (m: Match) =>
+  m.branch.routes.map((r) => r.component as MaybeLazy | undefined).filter((c): c is MaybeLazy => typeof c?.preload === "function" && !loaded.has(c));
+
+/** Loads the lazy components of a match (each load starts once: see lazy). */
+const load = (m: Match) => Promise.all(toLoad(m).map((c) => c.preload!().then(() => loaded.add(c))));
+
 const sameParams = (a: Params, b: Params) => {
   const ka = Object.keys(a);
   if (ka.length !== Object.keys(b).length) return false;
@@ -290,6 +386,8 @@ const sameParams = (a: Params, b: Params) => {
 };
 
 const noParams: Params = {};
+
+const sameMatch = (a: Match | null, b: Match | null) => a === b || (a !== null && b !== null && a.branch === b.branch && sameParams(a.params, b.params));
 
 // ---------------------------------------------------------------------------
 // Components
@@ -308,23 +406,32 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
   let s: RouterState;
   if (props.url !== undefined) {
     const url = new URL(props.url, "http://localhost");
-    s = { loc: signal(at(url, base, null, "")), url, base, match: null, segs: null, redirect: props.onRedirect ?? (() => {}) };
+    s = fresh(signal(at(url, base, null, "")), url, base, props.onRedirect ?? (() => {}));
   } else {
     s = browser();
     s.base = base;
     s.loc.value = read(s);
   }
-  const list = branches(collect(props.children, []), [], [], []).sort(rank);
+  const list = (s.list = branches(collect(props.children, []), [], [], []).sort(rank));
+  s.lazy = list.some((b) => b.routes.some((r) => typeof (r.component as MaybeLazy | undefined)?.preload === "function"));
+  // the match of the location, and the one on screen: a lazy route that has
+  // not loaded waits off screen, behind the page it leaves
+  const want = (s.want = memo(() => find(list, path(s).value), { equals: sameMatch }));
+  const arrived = signal(null as Match | null, { equals: false });
+  let shown: Match | null | undefined;
   const match = (s.match = memo<Match | null>(
     () => {
-      const segs = path(s).value;
-      for (const branch of list) {
-        const params = matchPattern(branch.pattern, segs, false);
-        if (params !== null) return { branch, params };
-      }
-      return null;
+      const m = want.value;
+      // the first page shows at once (a Suspense around shows its fallback)
+      if (!s.lazy || shown === undefined || m === null || m === arrived.value || toLoad(m).length === 0) return (shown = m);
+      // loaded or failed (the route then throws its error), it shows if the location is still there
+      const done = () => {
+        if (want.peek() === m) arrived.value = m;
+      };
+      load(m).then(done, done);
+      return shown;
     },
-    { equals: (a, b) => a === b || (a !== null && b !== null && a.branch === b.branch && sameParams(a.params, b.params)) },
+    { equals: sameMatch },
   ));
   // the routes render inside the state's context: their hooks find it
   return runWithContext(RouterContext, s, () => resolve(level(match, 0)));
@@ -371,10 +478,19 @@ export function Navigate(props: { href: string; replace?: boolean; state?: unkno
   return null;
 }
 
-/** The current route's parameters (with its parents'), as a signal. */
-export function useParams(): ReadonlySignal<Params> {
+/**
+ * The current route's parameters (with its parents'), as a signal.
+ * `useParams<"/users/:id">()` types them from the route's pattern.
+ */
+export function useParams<P extends string = string>(): ReadonlySignal<PathParams<P>> {
   const s = state();
-  return memo(() => s.match?.value?.params ?? noParams, { equals: sameParams });
+  return memo(() => s.match?.value?.params ?? noParams, { equals: sameParams }) as ReadonlySignal<PathParams<P>>;
+}
+
+/** Whether a navigation waits for a lazy route to load (the page it leaves is still on screen), as a signal. */
+export function useNavigating(): ReadonlySignal<boolean> {
+  const s = state();
+  return memo(() => s.want !== null && !sameMatch(s.want.value, s.match!.value));
 }
 
 /**
@@ -382,13 +498,13 @@ export function useParams(): ReadonlySignal<Params> {
  * signal of its parameters, or null. `end: false` also matches what is
  * below it: "/users" then matches "/users/42".
  */
-export function useMatch(pattern: string | (() => string), end = true): ReadonlySignal<Params | null> {
+export function useMatch<P extends string>(pattern: P | (() => P), end = true): ReadonlySignal<PathParams<P> | null> {
   const segs = path(state());
   // parsed once (again only when a live pattern changes)
   const p = typeof pattern === "function" ? memo(() => parse(pattern())) : { value: parse(pattern) };
   return memo(() => matchPattern(p.value, segs.value, !end), {
     equals: (a, b) => a === b || (a !== null && b !== null && sameParams(a, b)),
-  });
+  }) as ReadonlySignal<PathParams<P> | null>;
 }
 
 /**
