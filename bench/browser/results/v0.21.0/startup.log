@@ -1,0 +1,10 @@
+CPU 4x · median of 15 cold loads
+
+             first paint      script   bundle gzip
+vanilla          92.0 ms      0.9 ms        1.2 kB
+fk              100.0 ms      2.8 ms        7.9 kB
+fk-store        104.0 ms      2.9 ms        8.7 kB
+solid            96.0 ms      2.9 ms        7.1 kB
+react           148.0 ms     14.2 ms       66.0 kB
+svelte          108.0 ms      5.8 ms       20.3 kB
+vue             108.0 ms      5.7 ms       23.2 kB

@@ -1,0 +1,7 @@
+Router · 100 navigations per row · CPU 1x · median of 10 runs · ms
+
+                               vanilla        fk     solid       vue     react
+page change                       30.4      43.1     179.3     185.8     235.6
+parameter change                  14.8      17.7      40.1      56.5      65.6
+link click                        32.6      45.3     189.8     183.8     247.0
+bundle gzip (kB)                  0.68      7.07     15.86     33.28     80.39
