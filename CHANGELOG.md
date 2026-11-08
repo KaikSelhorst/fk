@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-05
+
+`fk/router`, and regions without a marker node. Against @solidjs/router,
+vue-router and react-router (`bench/browser/router.ts`, CPU 4x), fk
+navigates 2–4× faster, at 7.07 kB gzip for the whole app against
+15.9–80.4 kB; apps that do not import the router carry none of it. Rows of
+`Dynamic` and `Switch` are one node instead of two. The table benchmark is
+the same speed as v0.20.1 (A/B, CPU 4x); the signals app is +191 B gzip
+(7,858 → 8,049 B).
+
 ### Added
 
 - `fk/router`, its own entry point (apps that do not import it carry none
@@ -863,7 +873,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.20.1...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/KaikSelhorst/fk/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/KaikSelhorst/fk/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/KaikSelhorst/fk/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/KaikSelhorst/fk/compare/v0.18.6...v0.19.0
