@@ -1,25 +1,42 @@
-// CPU profile of fk in the control-flow benchmark (see control.ts): where the
-// time goes in each operation.
-// Usage: bun control-prof.ts [--iterations 15] [--ops switchMount,lazyUnmount] [--throttle 1]
+// CPU profile of fk (or Solid) in the control-flow benchmark (see control.ts):
+// where the time goes in each operation.
+// Usage: bun control-prof.ts [--framework fk|solid] [--iterations 15] [--ops switchMount,lazyUnmount] [--throttle 1]
+//   CALLERS=removeChild: also the stacks under which that function runs
+//   --gc: a full GC (DevTools protocol) before each profiled run
 import { join } from "node:path";
+import type { BunPlugin } from "bun";
 import { defaultBrowser, openBrowser, serveDir } from "./cdp";
 import { fk } from "../../src/plugin";
 
 const args = Bun.argv.slice(2);
 const opt = (n: string, d: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1]! : d);
 const ITER = Number(opt("iterations", "15"));
-const FW = "fk";
+const FW = opt("framework", "fk");
 const THROTTLE = Number(opt("throttle", "1"));
 const ONLY = opt("ops", "").split(",").filter(Boolean);
 
-const outdir = join(import.meta.dir, "dist-prof", "control-fk");
+const solid: BunPlugin = {
+  name: "solid",
+  setup(b) {
+    b.onLoad({ filter: /control\/solid\/.*\.tsx$/ }, async ({ path }) => {
+      const { transformAsync } = await import("@babel/core");
+      const out = await transformAsync(await Bun.file(path).text(), {
+        filename: path,
+        presets: [["babel-preset-solid", {}], ["@babel/preset-typescript", {}]],
+      });
+      return { contents: out!.code!, loader: "js" };
+    });
+  },
+};
+const outdir = join(import.meta.dir, "dist-prof", `control-${FW}`);
 const r = await Bun.build({
-  entrypoints: [join(import.meta.dir, "control/fk/main.tsx")],
+  entrypoints: [join(import.meta.dir, `control/${FW}/main.tsx`)],
+  conditions: ["browser", "production"],
   outdir,
   target: "browser",
   minify: false,
   define: { "process.env.NODE_ENV": '"production"' },
-  plugins: [fk({ filter: /control\/fk\/.*\.tsx$/ })],
+  plugins: [fk({ filter: /control\/fk\/.*\.tsx$/ }), solid],
 });
 if (!r.success) throw new AggregateError(r.logs);
 await Bun.write(join(outdir, "index.html"), (await Bun.file(join(import.meta.dir, "shared/page.html")).text()).replace("__NAME__", FW).replace("__EXT__", "js"));
@@ -64,7 +81,7 @@ await cdp.send("Profiler.enable");
 await cdp.send("Profiler.setSamplingInterval", { interval: 25 });
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 
-await cdp.navigate(`http://127.0.0.1:${server.port}/control-fk/`);
+await cdp.navigate(`http://127.0.0.1:${server.port}/control-${FW}/`);
 await cdp.eval(`
   window.task = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
   window.frame = () => new Promise((r) => requestAnimationFrame(() => task().then(r)));
@@ -86,6 +103,7 @@ for (const op of OPS) {
   let total = 0;
   for (let i = 0; i < iterations; i++) {
     await cdp.eval(`(async () => { ${off}; await frame(); ${op.before}; await frame(); })()`);
+    if (args.includes("--gc")) await cdp.send("HeapProfiler.collectGarbage");
     await cdp.send("Profiler.start");
     // the framework's synchronous work + microtasks (no layout/paint)
     await cdp.eval(`(async () => { ${op.run}; await Promise.resolve(); })()`);

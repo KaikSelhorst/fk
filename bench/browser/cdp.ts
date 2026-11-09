@@ -56,7 +56,9 @@ export interface Transport { send(msg: string): void; onMessage(fn: (msg: string
 export async function launch(BROWSER: string, extra: string[] = []): Promise<{ transport: Transport; cleanup: () => void }> {
   if (BROWSER === "chromium") {
     const profile = mkdtempSync(join(tmpdir(), "fk-bench-"));
-    const proc = Bun.spawn([findChrome(), ...FLAGS, ...extra, "--no-sandbox", `--user-data-dir=${profile}`, "about:blank"], { stderr: "pipe", stdout: "ignore" });
+    // BROWSER_STDOUT=file: keeps what the browser prints (V8's --js-flags traces)
+    const out = process.env.BROWSER_STDOUT;
+    const proc = Bun.spawn([findChrome(), ...FLAGS, ...extra, "--no-sandbox", `--user-data-dir=${profile}`, "about:blank"], { stderr: "pipe", stdout: out ? Bun.file(out) : "ignore" });
     const ws = new WebSocket(await devtoolsUrl(proc));
     await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
     return {
