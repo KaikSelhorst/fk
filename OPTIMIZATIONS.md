@@ -1610,6 +1610,34 @@ for the control-flow operations).
   regions cleared, the regions the same nodes and live; an element beside
   them kept).
 
+#### 29.8 Dynamic switch and lazy mount against Solid · measured
+- **Problem:** `control.ts` (CPU 4x) had fk behind Solid in two rows:
+  dynamic switch 16.2 against 12.5 ms, lazy mount 16.6 against 12.9.
+- **Found:** the sampling profiler cannot compare frameworks (its overhead
+  grows with the number of calls: under it, fk was the faster one in both).
+  Timed in the page (`experiments/control-split`): the dynamic switch is
+  all synchronous, and fk and Solid were 13.1 and 12.3 ms warm; but
+  `control.ts` forced a full GC through the DevTools protocol (its heap
+  measurement) between the dynamic mount and the timed switch, and after
+  one fk's switch took 14.5 ms and Solid's 11.8. Moving the GC right after
+  the warm-up did the same to every timed operation. Lazy mount is a tie
+  warm (fk 10.7–11.7, Solid 9.7–11.9 ms) and behind on its second run, the
+  one `control.ts` times (fk 15.3–18.4, Solid 11.3–15.3): fk's code is not
+  optimized yet and it does more DOM work (`insertBefore` 3.0 ms against
+  0.9: each row's empty text, and every row inserted into the Suspense's
+  fragment, then moved with it).
+- **Done:** `control.ts` times the operations on a page no forced GC went
+  through and measures the heap on a page of its own (after the timed
+  operations, React's lazily freed memory made its figure negative).
+  Results (CPU 4x): dynamic switch fk 13.7, Solid 13.6 ms (a tie); lazy
+  mount fk 14.1, Solid 11.8.
+- **Tried, dropped:** a lazy component that arrives first reveals the
+  Suspense, then renders its instances into the page (each row inserted
+  once, not twice): lazy mount −2.2%, 5 of 6 rounds, within the noise.
+- **Left:** lazy mount on a cold page, 19% behind Solid: the cost is the
+  JIT's and a node per row (a row needs a node to hold its place, Solid's
+  list reconciles the whole array instead).
+
 #### 29.6 Looked at, nothing to gain
 - select, swap and remove row are ~2× vanilla at CPU 4x but under 1 ms:
   60–88% of their profile is garbage collection left by the previous
