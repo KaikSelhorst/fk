@@ -1638,6 +1638,25 @@ for the control-flow operations).
   JIT's and a node per row (a row needs a node to hold its place, Solid's
   list reconciles the whole array instead).
 
+#### 29.9 The bundle against Solid's · measured
+- **Problem:** the table benchmark's bundle is 7.9 kB gzip in fk, 7.1 kB in
+  Solid (8,088 B by `experiments/bundle.ts`, 7,222 B at v0.17.0).
+- **Measured** (`experiments/coverage.ts`: the app built unminified, every
+  benchmark operation clicked, V8's function coverage): the fk functions
+  that never run in it, by their marginal gzip cost in `bundle.ts`: the
+  region fallback ~470 B (`updateRegion` 203, `updateChild` 94, `region`
+  60, `updateInsert` 47, `toRegion` 40, `sinkToRegion` 14…), `lis` 151 B,
+  the reactive core's dynamic dependencies, cycles and errors ~200 B
+  (`unlink` 66, `probeDrop` 39, `loop` 34, `unlinkFrom` 27, `bind` 21,
+  `failed` 13…), the rest of `$template` and props ~90 B: ~0.9 kB, about
+  the distance to Solid.
+- **Why it stays:** each is a path the app may take that the compiler cannot
+  rule out: `{row.label.value}` is a text sink until the signal holds
+  something else (then a region), any reorder but a swap needs `lis`, any
+  effect can read a new signal or throw. Removing them is removing
+  features; mangling the internal property names saves 59 B (22.1). `For`
+  (780 B) is fast paths that each pay for an operation.
+
 #### 29.6 Looked at, nothing to gain
 - select, swap and remove row are ~2× vanilla at CPU 4x but under 1 ms:
   60–88% of their profile is garbage collection left by the previous
