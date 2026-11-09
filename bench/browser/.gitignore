@@ -19,3 +19,4 @@ dist-control
 control.json
 dist-router
 router.json
+dist-coverage
