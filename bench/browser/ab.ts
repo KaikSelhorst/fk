@@ -1,6 +1,6 @@
 // A/B of the working tree against a git ref, in one session.
 //
-//   bun ab.ts <ref> [--bench table|async|dashboard] [--rounds 6] [--runs 10] [--throttle 4] [--noise 5]
+//   bun ab.ts <ref> [--bench table|async|dashboard|control] [--rounds 6] [--runs 10] [--throttle 4] [--noise 5]
 //   bun ab.ts v0.18.0 --framework fk-store   # another app of the table (default: fk)
 //   bun ab.ts HEAD --aa             # A/A: the same code in both places (measures the noise)
 //   bun ab.ts HEAD --bench dashboard -- --ticks 20   # arguments after `--` go to the benchmark
@@ -30,7 +30,7 @@ const args = sep === -1 ? all : all.slice(0, sep);
 const PASS = sep === -1 ? [] : all.slice(sep + 1);
 const opt = (n: string, d: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1]! : d);
 const REF = args[0];
-if (!REF || REF.startsWith("--")) throw new Error("usage: bun ab.ts <git ref> [--bench table|async|dashboard] [--rounds 6] [--runs 10] [--throttle 4]");
+if (!REF || REF.startsWith("--")) throw new Error("usage: bun ab.ts <git ref> [--bench table|async|dashboard|control] [--rounds 6] [--runs 10] [--throttle 4]");
 const BENCH = opt("bench", "table");
 const ROUNDS = Number(opt("rounds", "6"));
 const RUNS = opt("runs", BENCH === "dashboard" ? "5" : "10");
@@ -65,6 +65,7 @@ const benches: Record<string, { script: string; out: string; only: string }> = {
   table: { script: "run.ts", out: "results.json", only: FW },
   async: { script: "async.ts", out: "async.json", only: FW },
   dashboard: { script: "dashboard.ts", out: "dashboard.json", only: FW },
+  control: { script: "control.ts", out: "control.json", only: FW },
 };
 const B = benches[BENCH];
 if (!B) throw new Error(`unknown bench ${BENCH}`);

@@ -81,6 +81,7 @@ for (const op of OPS) {
   const iterations = op.iterations ?? ITER;
   const self = new Map<string, number>();
   const inclusive = new Map<string, number>();
+  const callers = new Map<string, number>();
   const split: Record<string, number> = { native: 0, framework: 0, benchmark: 0, gc: 0, other: 0 };
   let total = 0;
   for (let i = 0; i < iterations; i++) {
@@ -108,6 +109,13 @@ for (const op of OPS) {
         if (cf.url && category(cf.url, cf.lineNumber, cf.functionName) === "framework") seen.add(label(cf));
       }
       for (const k of seen) inclusive.set(k, (inclusive.get(k) ?? 0) + t);
+      // CALLERS=name: the stacks under which `name` runs (its three callers)
+      if (f.functionName === process.env.CALLERS) {
+        const chain: string[] = [];
+        for (let id = parent.get(leaf.id); id !== undefined && chain.length < 3; id = parent.get(id)) chain.push(label(nodes.get(id)!.callFrame));
+        const k = chain.join(" < ");
+        callers.set(k, (callers.get(k) ?? 0) + t);
+      }
     }
   }
   const per = (v: number) => `${(v / iterations).toFixed(3).padStart(7)} ms`;
@@ -120,6 +128,10 @@ for (const op of OPS) {
   console.log("   framework, inclusive (with what it calls), below the entry points:");
   for (const [k, v] of [...inclusive].filter(([, v]) => v < total * 0.85).sort((a, b) => b[1] - a[1]).slice(0, +(process.env.TOP ?? 8)))
     console.log(`   ${pct(v, total)} ${per(v)}  ${k}`);
+  if (callers.size > 0) {
+    console.log(`   callers of ${process.env.CALLERS}:`);
+    for (const [k, v] of [...callers].sort((a, b) => b[1] - a[1]).slice(0, 6)) console.log(`   ${pct(v, total)} ${per(v)}  ${k}`);
+  }
 }
 
 await browser.close();
