@@ -120,7 +120,7 @@ const results: Record<string, Result> = {};
 
 for (const fw of ONLY) {
   const runs: Result[] = [];
-  const once = async (i: number): Promise<Result> => {
+  const open = async (i: number) => {
     await cdp.navigate("about:blank");
     await cdp.navigate(`http://127.0.0.1:${server.port}/${fw}/?run=${i}`);
     await cdp.eval(`new Promise((r) => { const wait = () => (window.app ? r() : setTimeout(wait, 5)); wait(); })`);
@@ -129,12 +129,19 @@ for (const fw of ONLY) {
     await cdp.eval(`frameStart()`);
     // warm up: every operation once
     await cdp.eval(`(async () => { for (const op of ${JSON.stringify(has)}) await cycle(op); await frameStart(); })()`);
+    return has as Op[];
+  };
+  const once = async (i: number): Promise<Result> => {
     const r: Result = { bytesPerSlot: 0 };
+    // the timings on a page that no forced GC went through: one between two
+    // operations, or after the warm-up, slowed the next ones (fk's dynamic
+    // switch +11%, Solid's -4%, measured), which a real page never has
+    for (const op of await open(i)) r[op] = await cdp.eval<number>(`cycle(${JSON.stringify(op)})`);
+    // the heap on a page of its own, as before (after the warm-up)
+    await open(i);
     const empty = await heap();
-    for (const op of has as Op[]) {
-      r[op] = await cdp.eval<number>(`cycle(${JSON.stringify(op)})`);
-      if (op === "dynamicMount") r.bytesPerSlot = ((await heap()) - empty) / N;
-    }
+    await cdp.eval(`cycle("dynamicMount")`);
+    r.bytesPerSlot = ((await heap()) - empty) / N;
     return r;
   };
   for (let i = 0; i < RUNS; i++) {
