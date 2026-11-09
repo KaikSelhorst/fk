@@ -1572,6 +1572,44 @@ for the control-flow operations).
   placeholder reuse, node counts, an error halfway). A region or a row that
   keeps its content's last node instead of its Head fails 21 and 7 tests.
 
+#### 29.7 Lazy mount and unmounts after 29.5 · ✅
+- **Problem:** after 29.5, lazy mount was +23% against v0.20.0 in every
+  round (A/B of `control.ts`, CPU 4x, 6 rounds; `ab.ts` now takes
+  `--bench control`). Profile (`control-prof.ts`, which now takes
+  `CALLERS=removeChild`): `removeChild` from `clearRange` in
+  `updateRegion`, 1.25 ms (the empty text of each row removed when the
+  component arrives), and `updateRegion`'s own time 0.34 → 1.16 ms
+  (`lastOf`, `nodeOf`, `previousSibling` read for the error path). Dynamic
+  switch was not a regression (the same as v0.20.0, A/B): Solid is ahead
+  there since before 29.5.
+- **Done:** (1) a region that is an empty text and gets content keeps the
+  text as its first node and inserts after it: no removal, and no
+  `lastOf`/`clearRange`/`previousSibling` (the next change removes it with
+  the rest). Its profile is v0.20.0's again (12.05 ms against 12.24).
+  Alone, it made lazy unmount +17% (one more node per row: the range is
+  cleared with `deleteContents`, 85% of the unmount, because the empty
+  regions of the other `Show`s in `#main` are around it). (2) `clearRange`'s
+  `textContent` path: a range with only a few text nodes around it (up to
+  8 in all, before and after: other regions, often empty, a list's end
+  marker) clears the parent and puts them back; elements around never (an
+  iframe would reload). It replaces the old path (only a list's marker
+  after the range).
+- **Measured** (A/B against v0.21.0+router, `control.ts --only fk`, CPU 4x,
+  6 rounds): lazy mount 17.3 → 16.25 ms (−6.6%), lazy unmount 4.10 → 3.50
+  (−14.6%), dynamic unmount 4.20 → 3.55 (−14.3%), switch unmount 3.90 →
+  3.10 (−19.2%), portal unmount 4.65 → 4.20 (−9.4%), portal mount −4.6%,
+  all in every round; mounts and changes the same. Table: every script
+  time the same; one run had the swap 2 rows total (paint included) +4.4%
+  in every round, the two other runs +0.9% and +5.2%, and an A/A of the
+  same code found append −21% and select +10.6% "every round": the totals
+  of this harness move that much with no change. +87 B gzip (the library:
+  11,906 → 11,993 B; the first version of (2) was +139).
+- **Tests:** 4 (an empty region that gets content many times keeps one
+  empty text, its content throwing inside an ErrorBoundary leaves no node
+  outside it, which fails without the fix; many nodes between text
+  regions cleared, the regions the same nodes and live; an element beside
+  them kept).
+
 #### 29.6 Looked at, nothing to gain
 - select, swap and remove row are ~2× vanilla at CPU 4x but under 1 ms:
   60–88% of their profile is garbage collection left by the previous

@@ -21,6 +21,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Lazy components mount 6.6% faster and unmount 14.6% faster; `Dynamic`,
+  `Switch` and `Portal` unmount 9–19% faster (`bench/browser/control.ts`,
+  CPU 4x, A/B). A region that was empty keeps its empty text when content
+  arrives, and clearing a range with only a few text nodes around it is
+  one `textContent` write. +87 B gzip.
 - `fk/router`: going to a lazy route that has not loaded keeps the page it
   leaves on screen until it has, instead of showing the `Suspense` fallback
   (the first page of the app still shows it). A load that fails shows the
