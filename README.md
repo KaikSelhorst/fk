@@ -348,10 +348,17 @@ render(
   loading (`resource()`, `lazy()`) and renders again with it.
   `renderToString` and `renderToStream` give the app's markup alone, to
   place yourself
-- the server's modules are compiled with the plugin's `ssr` option: in Bun,
-  `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a build,
-  `Bun.build({ plugins: [fk({ ssr: true })] })`. The browser's build is the
-  usual one
+- `fk dev server.tsx` runs it all, with nothing to configure: the server
+  entry's default export is the request handler (`renderToResponse`), the
+  client is `client.tsx` next to it (or `--client`), `public/` is served,
+  and on each save the server starts again (~150 ms) and the page reloads.
+  `fk build server.tsx` makes `dist/server.js` (`bun dist/server.js`, `PORT`
+  and `HOST` from the environment) and `dist/client/`. A complete app:
+  `example-ssr/` (a blog: router, data streamed in, head per page, a 404)
+- without the CLI, the server's modules are compiled with the plugin's `ssr`
+  option: in Bun, `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a
+  build, `Bun.build({ plugins: [fk({ ssr: true })] })`. The browser's build
+  is the usual one
 - on the server, `effect()` and `onMount()` do not run (they are for the
   browser), a `<Portal>` writes nothing (it renders when hydrated), and the
   router renders `<Router url={request.url}>` (`<A>` links inside the Router)
@@ -394,14 +401,12 @@ export const App = (p: { path: string }) =>
     </>
   );
 
-// server.tsx (bunfig.toml: preload = ["fk/ssr-plugin"])
+// server.tsx: fk dev server.tsx; fk build server.tsx && bun dist/server.js
 import { renderToResponse } from "fk/server";
 
-Bun.serve({
-  fetch: (request) => renderToResponse(() => <App path={new URL(request.url).pathname} />, { request, client: "/client.js" }),
-});
+export default (request: Request) => renderToResponse(() => <App path={new URL(request.url).pathname} />, { request });
 
-// client.tsx (built with fk(), as any fk app)
+// client.tsx
 import { hydrate } from "fk";
 
 hydrate(() => <App path={location.pathname} />);

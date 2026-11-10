@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `fk dev server.tsx` and `fk build server.tsx`: server rendering with
+  nothing to configure. The server entry's default export is the request
+  handler (`renderToResponse`, which finds the client's script by itself),
+  its client is `client.tsx` next to it; `public/` is served. In
+  development, a save starts the server again (~150 ms) and reloads the
+  page; the build makes `dist/server.js` (`bun dist/server.js`) and
+  `dist/client/`.
+- `example-ssr/`: a blog rendered on the server and hydrated (router, posts
+  streamed in, a head per page, a 404), and both examples styled with the
+  Trigger.dark palette.
+
 ## [0.25.0] - 2026-12-09
 
 The document's head from anywhere (plain `<title>`, `<meta>` and `<link>`),
