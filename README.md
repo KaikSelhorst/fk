@@ -341,7 +341,8 @@ render(
   the server's values (no second load); a lazy component not loaded yet
   keeps the server's markup until it arrives. In development, what the
   browser renders differently from the server (other data, a value only the
-  browser has) is reported in the console, and the browser's is used
+  browser has) is reported in the console, and the browser's is used; a
+  production build trusts the server's markup (no check, full speed)
 - the server renders the same components: each template is compiled to a
   string builder (no DOM on the server). It waits for what the render starts
   loading (`resource()`, `lazy()`) and renders again with it.

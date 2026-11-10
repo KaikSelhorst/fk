@@ -1811,8 +1811,15 @@ for the control-flow operations).
 - **Mismatches:** in development, hydration reports what it expected and
   found (a text, an element of a template's tag, a region, a hole) and uses
   the browser's; a region removes the server's nodes the browser does not
-  render. A template's tag is checked (one clone per template, cached).
-  +24 B gzip for apps that do not hydrate (an element's only text checked).
+  render. +24 B gzip for apps that do not hydrate.
+- **Measured, then fixed:** with the checks, hydration took 34.2 ms against
+  19.9 (`hydrate.ts`, 1,000 rows, CPU 4x): reading back the text of each
+  element whose only child is text cost ~11 ms, checking each template's
+  tag ~4 ms (a WeakMap per instance). Both are in development only now (a
+  production build trusts the server's markup, as v0.23.0 did and as Solid
+  does; the checks are not even called): the same as v0.23.0 in four
+  alternating runs (21.1–24.7 ms against 22.4–24.7). Table and control the
+  same as v0.24.0 (A/B, CPU 4x, 6 rounds).
 
 #### 31.2 Streaming · ✅
 - **Design:** `renderToStream` writes the page once what loads outside any

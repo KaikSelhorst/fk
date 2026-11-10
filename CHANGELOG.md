@@ -21,8 +21,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   defaults to `#app`.
 - Hydration mismatches are reported in development (what was expected, what
   was found, where) and the browser's is used: text set, elements created,
-  what the server wrote and the browser does not render removed. +24 B gzip
-  for apps that do not hydrate.
+  what the server wrote and the browser does not render removed. In a
+  production build, hydration trusts the server's markup and checks nothing
+  (hydration as fast as in v0.23.0). +24 B gzip for apps that do not
+  hydrate.
 
 ## [0.24.0] - 2026-12-08
 
