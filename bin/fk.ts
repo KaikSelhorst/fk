@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, relative } from "node:path";
+import { basename, dirname, join, resolve, relative } from "node:path";
 import { fk } from "../src/plugin";
 
 const PLUGIN = resolve(import.meta.dir, "../src/plugin.ts");
@@ -10,10 +10,18 @@ const PLUGIN = resolve(import.meta.dir, "../src/plugin.ts");
 const USAGE = `usage:
   fk dev   [index.html] [--port 3000] [--host]   development server with HMR
                                                  (--host: reachable from the network, not only this machine)
-  fk build [index.html] [--outdir dist]          minified production build`;
+  fk build [index.html] [--outdir dist]          minified production build
+
+  with a server entry (a .tsx/.ts module whose default export is the
+  request handler, renderToResponse from fk/server), the app is rendered
+  on the server and hydrated in the browser:
+  fk dev   server.tsx [--client client.tsx] [--port 3000] [--host]
+                                                 server and client rebuilt on each change, the page reloaded
+  fk build server.tsx [--client client.tsx] [--outdir dist]
+                                                 dist/server.js (run it: bun dist/server.js) and dist/client/`;
 
 // Flags may come before or after the entry: `fk dev --port 4000` has none.
-const VALUE_FLAGS = new Set(["--port", "--outdir"]);
+const VALUE_FLAGS = new Set(["--port", "--outdir", "--client"]);
 const BOOLEAN_FLAGS = new Set(["--host"]);
 const [command, ...args] = Bun.argv.slice(2);
 const flags = new Map<string, string | true>();
@@ -40,8 +48,191 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+// ---------------------------------------------------------------------------
+// Server rendering: a server entry (.tsx/.ts) and its client
+// ---------------------------------------------------------------------------
+
+/** The server entry's client: --client, else client.tsx (or .ts, .jsx, .js) next to it. */
+function clientOf(server: string): string {
+  const given = flags.get("--client");
+  if (typeof given === "string") {
+    if (!existsSync(given)) fail(`no client entry ${given}`);
+    return resolve(given);
+  }
+  for (const ext of ["tsx", "ts", "jsx", "js"]) {
+    const f = join(dirname(resolve(server)), `client.${ext}`);
+    if (existsSync(f)) return f;
+  }
+  fail(`no client entry next to ${server} (client.tsx), nor --client`);
+}
+
+/** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
+const clientBuild = (client: string, production: boolean, outdir?: string) =>
+  Bun.build({
+    entrypoints: [client],
+    outdir,
+    target: "browser",
+    minify: production,
+    splitting: true,
+    sourcemap: production ? "linked" : "inline",
+    naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
+    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
+    plugins: [fk()],
+  });
+
+/** The client's script as the page refers to it. */
+const clientURL = (client: string) => `/${basename(client).replace(/\.[jt]sx?$/, "")}.js`;
+
+/** In development: the page reloads when the server restarts (it loses this connection, then reloads once it answers again). */
+const LIVE =
+  '<script>(()=>{const s=new EventSource("/__fk/live");s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
+
+/** The development server for a server entry (run in the child: see dev). */
+async function serveSSR(server: string, client: string) {
+  // the server's modules compiled for the server, from here on
+  Bun.plugin(fk({ ssr: true }));
+  process.env.FK_CLIENT ??= clientURL(client);
+  const handler = (await import(resolve(server))).default;
+  if (typeof handler !== "function") fail(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
+  const built = await clientBuild(client, false);
+  if (!built.success) for (const log of built.logs) console.error(log);
+  const files = new Map(built.outputs.map((o) => [o.path.replace(/^\.?\/?/, "/"), o]));
+  const pub = join(dirname(resolve(server)), "public");
+  const enc = new TextEncoder();
+  const live = enc.encode(LIVE);
+  const s = Bun.serve({
+    port: Number(flag("port", "3000")),
+    hostname: flags.has("--host") ? "0.0.0.0" : "localhost",
+    // the reload's connection stays open
+    idleTimeout: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/__fk/live")
+        return request.method === "HEAD"
+          ? new Response(null, { status: 204 })
+          : new Response(new ReadableStream({ start: (c) => c.enqueue(enc.encode(": live\n\n")) }), { headers: { "content-type": "text/event-stream" } });
+      const file = files.get(path);
+      if (file !== undefined) return new Response(file);
+      if (path !== "/" && !path.includes("..")) {
+        const f = Bun.file(join(pub, decodeURIComponent(path)));
+        if (await f.exists()) return new Response(f);
+      }
+      const res: Response = await handler(request);
+      // a page: the reload's script at its end
+      if (res.body === null || !res.headers.get("content-type")?.includes("text/html")) return res;
+      const body = res.body.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(live) }));
+      return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    },
+  });
+  console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)})`);
+}
+
+/**
+ * `fk dev server.tsx`: the server runs in a child, started again on each
+ * change of the project's files (the server's modules and the client's are
+ * built anew), and the page reloads.
+ */
+async function devSSR(server: string, client: string) {
+  let child: ReturnType<typeof Bun.spawn> | null = null;
+  const start = () => {
+    child = Bun.spawn([process.execPath, import.meta.path, ...Bun.argv.slice(2)], {
+      env: { ...process.env, FK_SSR_CHILD: "1" },
+      stdio: ["inherit", "inherit", "inherit"],
+    });
+  };
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const root = dirname(resolve(server));
+  watch(root, { recursive: true }, (_event, file) => {
+    if (file === null || /(^|[\\/])(node_modules|dist|\.git)([\\/]|$)/.test(file)) return;
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const c = child;
+      if (c !== null) {
+        c.kill("SIGTERM");
+        await c.exited;
+      }
+      start();
+    }, 50);
+  });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.on(signal, async () => {
+      child?.kill(signal);
+      await child?.exited;
+      process.exit(0);
+    });
+  start();
+}
+
+/**
+ * `fk build server.tsx`: dist/client/ (the client, minified, and public/)
+ * and dist/server.js, a server of its own (the handler behind Bun.serve,
+ * serving the client's files; PORT and HOST from the environment).
+ */
+async function buildSSR(server: string, client: string, outdir: string) {
+  const t0 = performance.now();
+  rmSync(outdir, { recursive: true, force: true });
+  const built = await clientBuild(client, true, join(outdir, "client"));
+  if (!built.success) {
+    for (const log of built.logs) console.error(log);
+    process.exit(1);
+  }
+  const pub = join(dirname(resolve(server)), "public");
+  if (existsSync(pub)) cpSync(pub, join(outdir, "client"), { recursive: true });
+  const temp = mkdtempSync(join(tmpdir(), "fk-build-"));
+  const main = join(temp, "server.ts");
+  writeFileSync(
+    main,
+    `import handler from ${JSON.stringify(resolve(server))};
+import { join, normalize } from "node:path";
+const dir = join(import.meta.dir, "client");
+const server = Bun.serve({
+  port: Number(process.env.PORT ?? 3000),
+  hostname: process.env.HOST ?? "0.0.0.0",
+  async fetch(request) {
+    const path = normalize(decodeURIComponent(new URL(request.url).pathname));
+    if (path !== "/" && !path.includes("..")) {
+      const file = Bun.file(join(dir, path));
+      if (await file.exists()) return new Response(file);
+    }
+    return handler(request);
+  },
+});
+console.log("fk → " + server.url);
+`,
+  );
+  const result = await Bun.build({
+    entrypoints: [main],
+    outdir,
+    target: "bun",
+    minify: true,
+    sourcemap: "linked",
+    naming: "server.[ext]",
+    define: { "process.env.NODE_ENV": '"production"', "process.env.FK_CLIENT": JSON.stringify(clientURL(client)) },
+    plugins: [fk({ ssr: true })],
+  });
+  rmSync(temp, { recursive: true, force: true });
+  if (!result.success) {
+    for (const log of result.logs) console.error(log);
+    process.exit(1);
+  }
+  for (const out of [...built.outputs, ...result.outputs]) {
+    if (out.kind === "sourcemap") continue;
+    const gz = Bun.gzipSync(await out.arrayBuffer()).length;
+    console.log(`  ${relative(process.cwd(), out.path).padEnd(40)} ${(out.size / 1024).toFixed(2)} kB  (gzip ${(gz / 1024).toFixed(2)} kB)`);
+  }
+  console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${relative(process.cwd(), join(outdir, "server.js"))}`);
+}
+
+const ssr = /\.[jt]sx?$/.test(entry);
+
 switch (command) {
   case "dev": {
+    if (ssr) {
+      const client = clientOf(entry);
+      if (process.env.FK_SSR_CHILD) await serveSSR(entry, client);
+      else await devSSR(entry, client);
+      break;
+    }
     // The dev server only loads bundler plugins from bunfig.toml, so the CLI
     // re-runs itself with a config that enables the fk compiler.
     if (!process.env.FK_DEV_SERVER) {
@@ -80,6 +271,10 @@ switch (command) {
   }
   case "build": {
     const outdir = flag("outdir", "dist");
+    if (ssr) {
+      await buildSSR(entry, clientOf(entry), outdir);
+      break;
+    }
     const t0 = performance.now();
     const result = await Bun.build({
       entrypoints: [entry],

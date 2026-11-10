@@ -51,7 +51,11 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => console.warn(`${path}: ${message}`);
-        return { contents: skip ? source : compile(source, { module, warn, ssr }), loader };
+        const contents = skip ? source : compile(source, { module, warn, ssr });
+        // what stays JSX goes to fk's runtime: a plugin's output loaded at
+        // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
+        // (on the first line, so line numbers stay)
+        return { contents: pragma === null && !/[\\/]node_modules[\\/]/.test(path) ? `/** @jsxImportSource ${module} */ ${contents}` : contents, loader };
       });
     },
   };

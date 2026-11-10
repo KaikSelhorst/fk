@@ -170,7 +170,11 @@ export interface ResponseOptions extends RenderOptions {
   request?: Request;
   /** stream the page (default true): each Suspense's content when it loads */
   stream?: boolean;
-  /** the client's module script(s), written at the end of the body (unless `suffix` is given) */
+  /**
+   * the client's module script(s), written at the end of the body (unless
+   * `suffix` is given); by default, the client the fk CLI serves (`fk dev
+   * server.tsx`, `fk build server.tsx`)
+   */
   client?: string | string[];
   /** more of the head, as HTML (stylesheets, fonts), unless `prefix` is given */
   head?: string;
@@ -197,7 +201,7 @@ const CRAWLER =
 export async function renderToResponse(code: () => any, options: ResponseOptions = {}): Promise<Response> {
   const headers = new Headers(options.headers);
   if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8");
-  const scripts = ([] as string[]).concat(options.client ?? []).map((src) => `<script type="module" src="${attr(src)}"></script>`);
+  const scripts = ([] as string[]).concat(options.client ?? process.env.FK_CLIENT ?? []).map((src) => `<script type="module" src="${attr(src)}"></script>`);
   const doc: RenderOptions = {
     passes: options.passes,
     prefix:

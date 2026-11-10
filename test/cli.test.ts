@@ -108,14 +108,76 @@ describe("cli", () => {
       fk().setup({ onLoad: (_: unknown, fn: typeof onLoad) => (onLoad = fn) } as any);
       expect((await onLoad!({ path: file })).contents).toBe(source);
       // the same file outside node_modules is compiled (unless FK_COMPILE=0
-      // turns the compiler off everywhere)
+      // turns the compiler off everywhere: then its JSX goes to fk's runtime)
       const plain = join(dir, "view.tsx");
       writeFileSync(plain, source);
       const compiled = (await onLoad!({ path: plain })).contents;
-      if (process.env.FK_COMPILE === "0") expect(compiled).toBe(source);
-      else expect(compiled).not.toBe(source);
+      if (process.env.FK_COMPILE === "0") expect(compiled).toBe(`/** @jsxImportSource fk */ ${source}`);
+      else expect(compiled).not.toContain('<p class="a">');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+describe("server rendering (a server entry)", () => {
+  const SSR = resolve(import.meta.dir, "../example-ssr");
+
+  test("fk dev server.tsx renders on the server, serves the client and public/, and reloads the page", async () => {
+    const port = freePort();
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "server.tsx", "--port", String(port)], { cwd: SSR, stdout: "pipe", stderr: "pipe" });
+    try {
+      const base = `http://localhost:${port}`;
+      const deadline = Date.now() + 15000;
+      while (!(await reachable(`${base}/style.css`)) && Date.now() < deadline) await Bun.sleep(100);
+      const page = await (await fetch(`${base}/`)).text();
+      // the server's markup, with its head and data, the client's script, the reload's
+      expect(page).toContain("<title>fk blog</title>");
+      expect(page).toContain('<ul class="posts"><li>');
+      expect(page).toContain('<script type="fk/data">');
+      expect(page).toContain('<script type="module" src="/client.js"></script>');
+      expect(page).toContain("/__fk/live");
+      const client = await fetch(`${base}/client.js`);
+      expect(client.headers.get("content-type")).toContain("javascript");
+      expect(await client.text()).toContain("hydrate");
+      expect((await fetch(`${base}/nope`)).status).toBe(404);
+    } finally {
+      proc.kill();
+      await proc.exited;
+    }
+  }, 30000);
+
+  test("fk build server.tsx: dist/server.js serves the page and dist/client/ the client", async () => {
+    const out = mkdtempSync(join(tmpdir(), "fk-ssr-build-"));
+    try {
+      const build = Bun.spawnSync([process.execPath, CLI, "build", "server.tsx", "--outdir", out], { cwd: SSR, stdout: "pipe", stderr: "pipe" });
+      expect(build.exitCode).toBe(0);
+      expect(existsSync(join(out, "server.js"))).toBe(true);
+      expect(existsSync(join(out, "client", "client.js"))).toBe(true);
+      expect(existsSync(join(out, "client", "style.css"))).toBe(true);
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(out, "server.js")], { env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      try {
+        const base = `http://localhost:${port}`;
+        const deadline = Date.now() + 15000;
+        while (!(await reachable(`${base}/style.css`)) && Date.now() < deadline) await Bun.sleep(100);
+        const page = await (await fetch(`${base}/posts/signals`)).text();
+        // streamed: the post's content after its fallback, put in place by the page's script
+        expect(page).toContain("Loading the post…");
+        expect(page).toContain('<template id="fk-b.0"><!--[--><article>');
+        expect(page).toContain('<script type="module" src="/client.js"></script>');
+        expect(page).not.toContain("/__fk/live");
+        // a crawler gets it whole
+        const bot = await (await fetch(`${base}/posts/signals`, { headers: { "user-agent": "Googlebot/2.1" } })).text();
+        expect(bot).toContain("<title>Signals, not re-renders · fk blog</title>");
+        expect(bot).not.toContain("fk-b");
+        expect((await fetch(`${base}/client.js`)).ok).toBe(true);
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 60000);
 });
