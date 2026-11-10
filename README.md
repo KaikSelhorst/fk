@@ -334,6 +334,14 @@ render(
   bindings and listeners attached. Resources start with the server's values
   (no second load); a lazy component not loaded yet keeps the server's
   markup until it arrives
+- `renderToStream(() => <App />, { prefix, suffix })` streams it: the page
+  as soon as what it loads outside any `Suspense` has loaded, a boundary
+  still waiting showing its fallback, then each boundary's content when its
+  own loads end (a small script puts it in the fallback's place, nested
+  boundaries after their parent). When the stream ends, the page is what
+  `renderToString` writes, and `hydrate()` (in a module script, which runs
+  once the page is parsed) takes it over. A `ReadableStream`: `new
+  Response(renderToStream(…))`
 - the server's modules are compiled with the plugin's `ssr` option: in Bun,
   `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a build,
   `Bun.build({ plugins: [fk({ ssr: true })] })`. The browser's build is the
@@ -358,6 +366,12 @@ Bun.serve({
     });
   },
 });
+
+// or streamed: the page at once, each Suspense's content when it loads
+//   return new Response(renderToStream(() => <App url={req.url} />, {
+//     prefix: '<!doctype html><div id="app">',
+//     suffix: '</div><script type="module" src="/client.js"></script>',
+//   }), { headers: { "content-type": "text/html" } });
 
 // client.tsx (built with fk(), as any fk app)
 import { hydrate } from "fk";

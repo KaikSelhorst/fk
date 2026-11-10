@@ -1792,6 +1792,28 @@ for the control-flow operations).
   Every framework's page is checked to be the same text in the same
   elements, and each hydration to keep the server's rows.
 
+#### 31.2 Streaming · ✅
+- **Design:** `renderToStream` writes the page once what loads outside any
+  Suspense has loaded; a Suspense still waiting writes its fallback between
+  `<!--fk-b<id>-->` comments and is rendered again (in its owner, so its
+  context holds) when its own loads end, sent as a `<template>` and a script
+  that puts it in place (written once: a TreeWalker over the comments). A
+  boundary keeps the waiting boundaries inside it, sent after it (or dropped
+  with its content while it waits). When the stream ends, the page is what
+  renderToString writes, and hydration is the same.
+- **Resources by their place:** with boundaries ending in any order, a
+  resource is known by its Suspense's id (".0.1": the same on the server and
+  in the browser) and its order in it (`.0.1:0`), not by its order in the
+  page. +89 B gzip for an app with a resource and a Suspense (6,225 →
+  6,314 B); apps without them, nothing.
+- **Checked** in Edge (`experiments/stream/check.ts`): the fallbacks, then
+  each content in its place, then hydrated (a click updates it), no
+  template, script or marker left; and in the tests, piece by piece.
+- **Measured** (`ssr.ts`, the whole 1,000-row page through each streaming
+  API, read to its end): fk 0.39 ms, Solid 1.95 (renderToStream), Vue 1.67
+  (renderToWebStream), React 2.87 (renderToReadableStream); Svelte 5 has no
+  streaming.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

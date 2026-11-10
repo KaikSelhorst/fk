@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Streaming: `renderToStream(() => <App />, { prefix, suffix })` from
+  `fk/server` sends the page as soon as what it loads outside any Suspense
+  has loaded (a boundary still waiting shows its fallback), then each
+  boundary's content when its loads end, put in place by a small script;
+  once the stream ends, `hydrate()` takes the page over as usual. The whole
+  1,000-row page streamed: 0.39 ms against 1.67–2.87 for Vue, Solid and
+  React. Resources are known by their Suspense boundary, not their order:
+  +89 B gzip for apps with a resource and a Suspense.
+
 ## [0.23.0] - 2026-12-07
 
 Server rendering and hydration. `renderToString` (fk/server) writes the page
