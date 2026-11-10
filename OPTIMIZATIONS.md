@@ -45,6 +45,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.23.0 | features: server rendering and hydration (31.1, `bench/browser/ssr.ts`, `hydrate.ts`; table and control the same, A/B; +88 B gzip) | — | 490 B (Solid: 866 B) |
 | v0.24.0 | features: streaming (31.2; +89 B gzip with a resource and a Suspense, the table app the same) | — | 490 B (Solid: 866 B) |
 | v0.25.0 | features: the head from anywhere, renderToResponse and Status, mismatch warnings in development (31.3; hydration as v0.23.0, table and control the same, A/B; +24 B gzip) | — | 490 B (Solid: 866 B) |
+| v0.26.0 | features: fk dev and fk build for server rendering, example-ssr; 31.4 lazy hydrated in place (+2 B gzip); 29.10 cold lazy mount measured | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put

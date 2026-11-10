@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-10
+
+Server rendering with nothing to configure: `fk dev server.tsx` (the page
+reloads on each save) and `fk build server.tsx` (`bun dist/server.js`). A
+lazy component that arrives after the page hydrated takes over the server's
+nodes in place. `example-ssr/`, a blog rendered on the server, and the
+examples styled with the Trigger.dark palette. Apps that do not hydrate:
++2 B gzip.
+
 ### Added
 
 - `fk dev server.tsx` and `fk build server.tsx`: server rendering with
@@ -997,7 +1006,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/KaikSelhorst/fk/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/KaikSelhorst/fk/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/KaikSelhorst/fk/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/KaikSelhorst/fk/compare/v0.22.0...v0.23.0
