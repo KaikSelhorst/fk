@@ -8,6 +8,8 @@
 // Every framework's page is checked against fk's: the same text in the same
 // elements, once the markup of each (comments, hydration attributes) is
 // stripped.
+//   - ms to stream the whole page through each one's streaming API (read to
+//     its end: the cost of streaming itself; Svelte 5 has none)
 // Usage: bun ssr.ts [--rows 1000] [--runs 10] [--only fk,solid]
 import type { BunPlugin } from "bun";
 import { mkdtempSync } from "node:fs";
@@ -61,6 +63,8 @@ const vue: BunPlugin = {
 const entry = (fw: string) => join(import.meta.dir, "ssr", fw, fw === "vue" || fw === "svelte" ? "app.ts" : "app.tsx");
 const out = mkdtempSync(join(tmpdir(), "fk-ssr-bench-"));
 const renderers: Record<string, (p: any) => string | Promise<string>> = {};
+/** the page through each framework's streaming API, read to its end (Svelte 5 has none) */
+const streams: Record<string, ((p: any) => ReadableStream | Promise<ReadableStream>) | undefined> = {};
 for (const fw of ONLY) {
   const r = await Bun.build({
     entrypoints: [entry(fw)],
@@ -71,7 +75,9 @@ for (const fw of ONLY) {
     plugins: fw === "fk" ? [fk({ ssr: true })] : [solid, svelte, vue],
   });
   if (!r.success) throw new AggregateError(r.logs, `failed to build ${fw}`);
-  renderers[fw] = (await import(r.outputs.find((o) => o.kind === "entry-point")!.path)).render;
+  const mod = await import(r.outputs.find((o) => o.kind === "entry-point")!.path);
+  renderers[fw] = mod.render;
+  streams[fw] = mod.stream;
 }
 
 const props = { title: "rows", rows: buildLabels(ROWS), selected: 5 };
@@ -85,7 +91,20 @@ const shape = (html: string) =>
     .replace(/<script[\s\S]*?<\/script>/g, "");
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
 
-const results: Record<string, { ms: number; raw: number; gzip: number }> = {};
+const results: Record<string, { ms: number; stream: number | null; raw: number; gzip: number }> = {};
+/** ms per call of `run`, timed in batches after a warm-up (median of RUNS) */
+async function time(run: () => Promise<unknown>): Promise<number> {
+  const batch = Math.max(1, Math.round(20000 / ROWS));
+  for (let i = 0; i < batch * 3; i++) await run();
+  const times: number[] = [];
+  for (let n = 0; n < RUNS; n++) {
+    Bun.gc(true);
+    const t0 = performance.now();
+    for (let i = 0; i < batch; i++) await run();
+    times.push((performance.now() - t0) / batch);
+  }
+  return median(times);
+}
 let reference: string | null = null;
 for (const fw of ONLY) {
   const render = renderers[fw]!;
@@ -97,17 +116,15 @@ for (const fw of ONLY) {
     while (s[i] === reference[i]) i++;
     console.warn(`  ${fw}: a different page than ${ONLY[0]} at ${i}: …${s.slice(i - 40, i + 60)}… vs …${reference.slice(i - 40, i + 60)}…`);
   }
-  // warm-up, then batches long enough to time
-  const batch = Math.max(1, Math.round(20000 / ROWS));
-  for (let i = 0; i < batch * 3; i++) await render(props);
-  const times: number[] = [];
-  for (let run = 0; run < RUNS; run++) {
-    Bun.gc(true);
-    const t0 = performance.now();
-    for (let i = 0; i < batch; i++) await render(props);
-    times.push((performance.now() - t0) / batch);
+  const ms = await time(async () => render(props));
+  const stream = streams[fw];
+  let streamed: number | null = null;
+  if (stream !== undefined) {
+    const text = await new Response(await stream(props)).text();
+    if (shape(text) !== s) console.warn(`  ${fw}: its stream is not the page it renders`);
+    streamed = await time(async () => new Response(await stream(props)).text());
   }
-  results[fw] = { ms: median(times), raw: html.length, gzip: Bun.gzipSync(html).length };
+  results[fw] = { ms, stream: streamed, raw: html.length, gzip: Bun.gzipSync(html).length };
   process.stdout.write(`  ${fw} done\n`);
 }
 
@@ -118,6 +135,8 @@ const line = (label: string, f: (fw: string) => string) => console.log(label.pad
 line("", (fw) => fw);
 line("ms per render", (fw) => `${results[fw]!.ms.toFixed(2)} (${(results[fw]!.ms / best).toFixed(2)})`);
 line("renders per second", (fw) => (1000 / results[fw]!.ms).toFixed(0));
+const bestStream = Math.min(...Object.values(results).flatMap((r) => (r.stream === null ? [] : [r.stream])));
+line("ms streamed (whole page)", (fw) => (results[fw]!.stream === null ? "—" : `${results[fw]!.stream!.toFixed(2)} (${(results[fw]!.stream! / bestStream).toFixed(2)})`));
 line("markup (kB)", (fw) => (results[fw]!.raw / 1024).toFixed(1));
 line("markup gzip (kB)", (fw) => (results[fw]!.gzip / 1024).toFixed(1));
 await Bun.write(join(import.meta.dir, "ssr.json"), JSON.stringify({ rows: ROWS, runs: RUNS, results }, null, 2));
