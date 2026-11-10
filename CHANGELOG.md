@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-08
+
+Streaming. `renderToStream` (fk/server) sends the page at once, each
+Suspense's content when its data loads, and the page hydrates when the
+stream ends. The whole 1,000-row page streamed in 0.39 ms against 1.67–2.87
+for Vue, Solid and React. Apps that do not use resources with Suspense are
+unchanged; those that do are +89 B gzip.
+
 ### Added
 
 - Streaming: `renderToStream(() => <App />, { prefix, suffix })` from
@@ -944,7 +952,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/KaikSelhorst/fk/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/KaikSelhorst/fk/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/KaikSelhorst/fk/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/KaikSelhorst/fk/compare/v0.20.1...v0.21.0
