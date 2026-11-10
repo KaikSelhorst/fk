@@ -332,9 +332,10 @@ function within<T>(parent: Node, at: Node | null, fn: () => T): T {
 function adopt(value: any): First | null {
   if (value == null || value === true || value === false) return null;
   if (value instanceof FkTemplate) {
-    let tag = tags.get(value.clone);
-    if (tag === undefined) tags.set(value.clone, (tag = (value.clone() as Element).localName));
-    const el = takeElement(tag);
+    // in development, its tag is checked (found once per template, kept on
+    // its clone function); in production the server's markup is trusted
+    const c = value.clone as (() => Node) & { $t?: string };
+    const el = takeElement(process.env.NODE_ENV === "production" ? undefined : (c.$t ??= (c() as Element).localName));
     if (el === null) return (tail = hp.insertBefore(fresh(() => materialize(value)), hc));
     if (value.wire !== null) within(el, el.firstChild, () => value.wire!(el, value.values!));
     return (tail = el);
@@ -377,9 +378,6 @@ function adopt(value: any): First | null {
   return (tail = hp.insertBefore(value, hc));
 }
 
-/** A compiled template's tag, by its clone function (one clone per template, made once). */
-const tags = new WeakMap<() => Node, string>();
-
 /** A compiled template's nodes, created. */
 function materialize(t: FkTemplate): Node {
   const root = t.clone();
@@ -419,6 +417,7 @@ export function hydrate(code: any, container: Element = document.getElementById(
     fresh,
     region: (r, fn) => within((r.last as Node).parentNode!, (r.first as Node).nextSibling, () => adoptRegion(r, fn)),
     row: adoptRow,
+    // in development only (see its callers): reading every element's text back costs
     only: (el, s) => {
       if (el.textContent === s) return;
       mismatch(`the text "${s.slice(0, 40)}"`, el.firstChild, "set in the browser", el);
@@ -694,8 +693,8 @@ function updateChild(this: Binding<Element>, prev: unknown) {
       if (s !== prev) t.data = s;
     } else if (prev === undefined) {
       // first render (or after non-text content); hydrating, the text is there
-      if (hy !== null) hy.only(el, s);
-      else el.textContent = s;
+      if (hy === null) el.textContent = s;
+      else if (process.env.NODE_ENV !== "production") hy.only(el, s);
     } else {
       const f = el.firstChild;
       if (f !== null && f === el.lastChild && f.nodeType === 3) {
@@ -1100,8 +1099,10 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
     if (s !== null) {
       // a store property's text (`{row.label}`): the text node is its sink
       if (deref === 2 && storeText(v, s, el, null)) return;
-      if (hy !== null) hy.only(el, s);
-      else if (s !== "") el.textContent = s;
+      // hydrating, the server's text (checked in development)
+      if (hy !== null) {
+        if (process.env.NODE_ENV !== "production") hy.only(el, s);
+      } else if (s !== "") el.textContent = s;
       // the text its first run would have returned (see updateChild)
       bindLive(updateChild, el, c, deref, index, undefined, svg).val = s;
       return;
@@ -1110,8 +1111,8 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
   }
   if (c == null) return;
   if (isText(c)) {
-    if (hy !== null) hy.only(el, String(c));
-    else el.textContent = String(c);
+    if (hy === null) el.textContent = String(c);
+    else if (process.env.NODE_ENV !== "production") hy.only(el, String(c));
     return;
   }
   // a signal holding text (`<td>{cell}</td>`): a text node it writes itself
