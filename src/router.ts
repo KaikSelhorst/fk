@@ -24,7 +24,7 @@
 //   render at the same time) and without touching `window`.
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
-import { $attr, $child, FkElement, Fragment, resolve, type Component } from "./dom";
+import { $attr, $child, $el, FkElement, Fragment, resolve, type Component } from "./dom";
 import { memo, runWithContext, runWithOwner, signal, untrack, useContext, type Context, type ReadonlySignal, type Signal } from "./reactive";
 
 /** The parameters of the current route: `{ id: "42" }` for `/users/:id`. */
@@ -515,7 +515,8 @@ export function useMatch<P extends string>(pattern: P | (() => P), end = true): 
  * event listeners.
  */
 export function A(props: { href: string; activeClass?: string; end?: boolean; class?: string; children?: any; [key: string]: any }): Element {
-  const a = document.createElement("a");
+  // the one in place while hydrating; on the server, one that writes markup
+  const a = $el("a");
   const s = state();
   const active = useMatch(() => props.href.split(/[?#]/)[0]!, props.end ?? false);
   // read with the location (a Router created after this link sets the base,

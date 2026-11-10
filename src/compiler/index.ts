@@ -24,6 +24,8 @@ export interface CompileOptions {
   module?: string;
   /** Receives warnings (e.g. props a component destructures but cannot keep live). */
   warn?: (message: string) => void;
+  /** Compiles for the server: templates become string builders (see src/server/dom.ts). */
+  ssr?: boolean;
 }
 
 export function compile(source: string, options: CompileOptions = {}): string {
@@ -32,7 +34,7 @@ export function compile(source: string, options: CompileOptions = {}): string {
   const skip = new Set<number>();
   for (;;) {
     try {
-      const scanner = new Scanner(source, options.module ?? "fk", skip);
+      const scanner = new Scanner(source, options.module ?? "fk", skip, options.ssr);
       const out = scanner.run();
       for (const w of scanner.props.warnings) options.warn?.(w);
       return out;

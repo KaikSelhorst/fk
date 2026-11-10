@@ -699,7 +699,16 @@ export function memo<T>(fn: (prev: T | undefined) => T, options?: Options<T>): R
  * the DOM has been updated.
  */
 export function effect<T>(fn: (prev: T | undefined) => T, initial?: T): () => void {
+  // on the server, the page is written once: effects are for the browser
+  if (onServer) return () => {};
   return start2(fn, initial, USER);
+}
+
+let onServer = false;
+
+/** Called by fk's server layer (src/server/dom.ts): `effect()` does not run there. */
+export function serverMode(): void {
+  onServer = true;
 }
 
 /** An effect of the renderer (a region, a list): runs with the DOM bindings, before user effects. */

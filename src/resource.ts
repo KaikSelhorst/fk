@@ -63,6 +63,15 @@ export const SuspenseContext: Context<Boundary | null> = { id: Symbol("fk.suspen
 
 const same = (a: unknown, b: unknown) => a === b;
 
+/**
+ * Server rendering and hydration: the resources of a page by their order of
+ * creation, which is the same on the server and in the browser. On the
+ * server (fk/server), `wait` collects the loads to wait for and `data` their
+ * values; in the browser, while hydrating, a resource whose value the server
+ * sent starts with it and does not load.
+ */
+export const shared: { data: unknown[] | null; i: number; wait: Promise<unknown>[] | null } = { data: null, i: 0, wait: null };
+
 // states (one signal for `loading` and `error`: every change of `error` is
 // also a change of `loading`, so readers of one never re-run for the other)
 const IDLE = 0;
@@ -103,6 +112,8 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
   /** what it loads from: a signal, a getter or a value */
   declare source: unknown;
   declare fetcher: Fetcher<S, T>;
+  /** its place among the page's resources while rendering on the server or hydrating, else -1 (see shared) */
+  declare k: number;
 
   constructor(source: unknown, fetcher: Fetcher<S, T>, initial: T | undefined) {
     super(initial, track as (this: Computation<T | undefined>, prev: T | undefined) => T | undefined, RENDER, same);
@@ -116,6 +127,7 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
     this.info = null;
     this.id = 0;
     this.src = undefined;
+    this.k = -1;
     // its own cleanups tell it when it is disposed (see unsubscribe)
     this.cleanups = [this, undefined];
   }
@@ -220,6 +232,12 @@ function load(r: Node) {
   }
   r.info = info;
   setPhase(r, LOADING);
+  // on the server: the page waits for it, and sends its value to the browser
+  const k = r.k;
+  if (k >= 0 && shared.wait !== null) {
+    const data = shared.data!;
+    shared.wait.push(Promise.resolve(p).then((v) => (data[k] = v), () => {}));
+  }
   (p as PromiseLike<unknown>).then(
     (v) => {
       if (id === r.id) batchCall(ok, r, v);
@@ -261,6 +279,11 @@ function set(this: Node, v: unknown) {
 function track(this: Computation<any>): unknown {
   const r = this as Node;
   r.src = access(r.source);
+  // its first load was done on the server: it starts with that value (see resource)
+  if (r.id < 0) {
+    r.id = 0;
+    return r.val;
+  }
   untrackWith(load, r);
   // run() stores what this returns as the value: keep the one the load may have set
   return r.val;
@@ -280,14 +303,30 @@ export function resource<S, T>(
 export function resource(a: any, b?: any, c?: any): Resource<unknown> {
   const sourced = typeof b === "function";
   const source = sourced ? a : true;
-  const r = new ResourceNode<unknown, unknown>(source, sourced ? b : a, (sourced ? c : b)?.initial);
+  let initial = (sourced ? c : b)?.initial;
+  // rendering on the server or hydrating: its place among the page's resources
+  const data = shared.data;
+  let k = -1;
+  let sent = false;
+  if (data !== null) {
+    k = shared.i++;
+    if ((sent = k in data)) initial = data[k];
+  }
+  const r = new ResourceNode<unknown, unknown>(source, sourced ? b : a, initial);
+  r.k = k;
+  // a value the server loaded: no first load (an id below 0 tells track)
+  if (sent) {
+    r.ready = true;
+    r.id = -1;
+  }
   // a reactive source is tracked: the node runs (and loads) now and on every
   // change; any other source loads once, with nothing to track
   const reactive = typeof source === "function" || isSignal(source);
   start(r, !reactive);
   if (!reactive) {
     r.src = source;
-    untrackWith(load, r);
+    if (r.id < 0) r.id = 0;
+    else untrackWith(load, r);
   }
   return r;
 }

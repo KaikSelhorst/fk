@@ -16,7 +16,7 @@
 // Do multi-step changes (swapping two items) inside batch(), as event
 // handlers already are: otherwise lists see the intermediate state.
 import { batch, probeDrop, probedSources, sink, Source, tracking, useStoreText } from "./reactive";
-import { sinkToRegion } from "./dom";
+import { sinkToRegion, textAt } from "./dom";
 
 /** the plain object behind a proxy; global, so lists can diff a store array raw (see dom.ts) */
 const RAW = Symbol.for("fk.raw");
@@ -37,10 +37,8 @@ function storeText(v: unknown, s: string, parent: Node, before: Node | null): bo
   const node = p !== null && p.length === 2 ? p[0] : null;
   if (!(node instanceof StoreNode) || node.val !== v) return false;
   probeDrop();
-  // as the dom's trySink: an element's only child is made with textContent
-  if (before === null && s !== "") parent.textContent = s;
-  else parent.insertBefore(document.createTextNode(s), before);
-  sink(node, (before === null ? parent.lastChild : before.previousSibling) as Text, sinkToRegion);
+  // as the dom's trySink
+  sink(node, textAt(parent, s, before), sinkToRegion);
   return true;
 }
 

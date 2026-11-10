@@ -19,7 +19,9 @@ const jsxText = (raw: string): string | null => {
 import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
 import { classify, type Expr } from "./live";
 
-const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest"];
+const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m"];
+/** The server's helpers (src/server/dom.ts), imported from `<module>/server-dom`. */
+const SSR_HELPERS = ["$c", "$tpl", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc"];
 
 const countNewlines = (s: string) => {
   let n = 0;
@@ -102,6 +104,8 @@ export class Codegen {
   constructor(
     private src: string,
     module: string,
+    /** compiling for the server (see ssrTemplate) */
+    private ssr = false,
   ) {
     this.thunked = thunkComponents(src, module);
   }
@@ -123,6 +127,7 @@ export class Codegen {
    */
   finish(code: string, module: string): string | null {
     if (this.id === 0 && !this.compiled) return null;
+    if (this.ssr) return `${code}\n;import { ${SSR_HELPERS.map((h) => `${h} as _${h}`).join(", ")} } from ${JSON.stringify(module + "/server-dom")};\n${this.hoisted.join("\n")}\n`;
     const imports = HELPERS.map((h) => `${h} as _${h}`).join(", ");
     // delegation first, before the module's own code runs: an event fired
     // while it runs (`render(…); el.focus()`) must reach the handlers
@@ -283,11 +288,15 @@ export class Codegen {
   }
 
   private template(root: ElementNode): string {
+    if (this.ssr) return this.ssrTemplate(root);
     const n = ++this.id;
     const values: string[] = [];
     const decls: string[] = [];
     const ops: string[] = [];
     const vars = new Map<string, string>();
+    // the paths of holes' markers: reached through _$m (hydration skips the
+    // server's content of the hole, see $m in dom.ts)
+    const markers = new Set<string>();
     let elements = 0;
     // namespace: svg-only roots are parsed inside an <svg>; ambiguous roots (<a>)
     // pick their namespace when materialized, like createElement does
@@ -304,7 +313,7 @@ export class Codegen {
       const step = last === 0 ? `${ref(path.slice(0, -1))}.firstChild` : `${ref([...path.slice(0, -1), last - 1])}.nextSibling`;
       const name = `n${vars.size + 1}`;
       vars.set(key, name);
-      decls.push(`${name} = ${step}`);
+      decls.push(`${name} = ${markers.has(key) ? `_$m(${step})` : step}`);
       return name;
     };
     // every value of an instance comes from one getter, `v(i)`: no array, and
@@ -404,6 +413,7 @@ export class Codegen {
           else if (slot.kind === "el") html += walk(slot.node, childPath, childSvg, inner);
           else {
             html += "<!>";
+            markers.add(childPath.join(","));
             const { v, extra } = arg(slot.x);
             ops.push(`_$insert(${ref(path)}, ${v}, ${ref(childPath)}, ${svgArg(childSvg)}${extra});`);
           }
@@ -422,6 +432,11 @@ export class Codegen {
       this.hoisted.push(`function _wire$${n}(r, v) { ${pre.join(" ")} ${ops.join(" ")} }`);
       wire = `_wire$${n}`;
     }
+    return this.instance(n, wire, values, root);
+  }
+
+  /** The code that makes an instance of template `n`: `_$tpl(…)` with its values getter. */
+  private instance(n: number, wire: string, values: string[], root: ElementNode): string {
     // `await`/`yield` cannot move into the getter: such expressions are
     // evaluated first, as the arguments of a function that builds the
     // template (once, as any expression that waits is)
@@ -435,6 +450,132 @@ export class Codegen {
     // keep the line count of the original JSX so later lines keep their numbers
     const missing = countNewlines(this.src.slice(root.start, root.end)) - countNewlines(code);
     return missing > 0 ? code + "\n".repeat(missing) : code;
+  }
+
+  /**
+   * A template for the server: a function of the instance's values that
+   * returns its markup, with the same structure the browser's template has
+   * (the same children become slots), so hydration finds every node where
+   * its wire looks: a hole is `<!--[-->` + its content + the template's own
+   * `<!---->`.
+   */
+  private ssrTemplate(root: ElementNode): string {
+    const n = ++this.id;
+    const values: string[] = [];
+    const decls: string[] = [];
+    // the markup as JS: static strings and helper calls, concatenated
+    const parts: string[] = [];
+    let stat = "";
+    const dyn = (code: string) => {
+      if (stat !== "") parts.push(JSON.stringify(stat));
+      stat = "";
+      parts.push(code);
+    };
+    const value = (code: string) => `v(${values.push(code) - 1})`;
+    // the value as the page shows it (`x.value` read, the server keeps no binding)
+    const val = (x: Expr) => value(x.deref ? `(${x.code}).value` : x.code);
+    const hasContent = (el: ElementNode) => el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
+
+    const walk = (el: ElementNode, parentSvg: boolean, ancestors: string[]) => {
+      const svg = parentSvg || el.name === "svg";
+      stat += `<${el.name}`;
+      // what fills the element instead of its children (`innerHTML`, a textarea's value)
+      let fill: string | null = null;
+      const spread = el.attrs.some((a) => a.kind === "spread");
+      if (spread) {
+        const sources = propSources(el.attrs, null, null);
+        const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
+        const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
+        dyn(`_$ss(${p})`);
+        if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p})`;
+      }
+      let cls: string | null = null;
+      let list: string | null = null;
+      for (const a of el.attrs) {
+        if (spread || a.kind === "spread") break;
+        const name = a.name;
+        if (name === "key" || name === "ref") continue;
+        if (a.kind === "expr" || PROPERTIES.has(name)) {
+          if (a.kind === "expr" && name.startsWith("on")) continue;
+          const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
+          const v = val(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
+          if (name === "class" || name === "className") cls = v;
+          else if (name === "classList") list = v;
+          else if (name === "innerHTML") fill = `_$sraw(${v})`;
+          else if (name === "textContent" || name === "innerText" || (name === "value" && el.name === "textarea")) fill = `_$st(${v})`;
+          else if (name === "value" || name === "defaultValue") dyn(`_$sa("value", ${v})`);
+          else if (name === "checked" || name === "defaultChecked") dyn(`_$sa("checked", ${v})`);
+          else if (name === "selected" || name === "muted") dyn(`_$sa(${JSON.stringify(name)}, ${v})`);
+          else if (!PROPERTIES.has(name)) dyn(`_$sa(${JSON.stringify(name === "htmlFor" ? "for" : name)}, ${v})`);
+          continue;
+        }
+        const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
+        // a static class with a dynamic classList: one attribute
+        if (attr === "class" && el.attrs.some((b) => b.kind === "expr" && b.name === "classList")) {
+          cls = JSON.stringify(a.kind === "bool" ? "" : a.value);
+          continue;
+        }
+        stat += a.kind === "bool" ? ` ${attr}=""` : ` ${attr}="${escapeAttr(a.value)}"`;
+      }
+      if (cls !== null || list !== null) dyn(`_$scls(${cls ?? "null"}, ${list ?? "null"})`);
+      stat += ">";
+      if (VOID.has(el.name) && !svg) return;
+      if (fill !== null) {
+        dyn(fill);
+        stat += `</${el.name}>`;
+        return;
+      }
+      const childSvg = svg && el.name !== "foreignObject";
+      const inner = [...ancestors, el.name];
+      // the same slots as the browser's template (see template)
+      type Slot = { kind: "text"; text: string } | { kind: "el"; node: ElementNode } | { kind: "dyn"; x: Expr };
+      const slots: Slot[] = [];
+      let textTag = false;
+      if (TEXT_TAGS.has(el.name)) {
+        textTag = true;
+        const parts: string[] = [];
+        let text = "";
+        let dynamic = false;
+        for (const c of el.children) {
+          if (c.kind === "text") {
+            const t = jsxText(c.raw);
+            if (t !== null) (parts.push(JSON.stringify(t)), (text += t));
+          } else if (c.kind === "expr") {
+            parts.push(`(${c.code})`);
+            dynamic = true;
+          }
+        }
+        if (parts.length === 1 && dynamic) slots.push({ kind: "dyn", x: classify(parts[0]!.slice(1, -1)) });
+        else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `[${parts.join(", ")}].join("")`, live: false, deref: false } });
+        else if (text !== "") slots.push({ kind: "text", text });
+      } else
+        for (const c of el.children) {
+          if (c.kind === "empty") continue;
+          if (c.kind === "text") {
+            const t = jsxText(c.raw);
+            if (t === null) continue;
+            const prev = slots[slots.length - 1];
+            if (prev !== undefined && prev.kind === "text") prev.text += t;
+            else slots.push({ kind: "text", text: t });
+          } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
+          else if (c.kind === "element" && isIntrinsic(c.name) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
+            slots.push({ kind: "el", node: c });
+          else slots.push({ kind: "dyn", x: { code: this.emit(c), live: false, deref: false } });
+        }
+      if (slots.length === 1 && slots[0]!.kind === "dyn") dyn(`${textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)})`);
+      else
+        for (const slot of slots) {
+          if (slot.kind === "text") stat += escapeText(slot.text);
+          else if (slot.kind === "el") walk(slot.node, childSvg, inner);
+          else dyn(`_$sh(${val(slot.x)})`);
+        }
+      stat += `</${el.name}>`;
+    };
+    walk(root, root.name === "svg" || SVG_TAGS.has(root.name), []);
+    if (stat !== "") parts.push(JSON.stringify(stat));
+    const pre = decls.length > 0 ? `const ${decls.join(", ")}; ` : "";
+    this.hoisted.push(`function _tmpl$${n}(v) { ${pre}return ${parts.join(" + ")}; }`);
+    return this.instance(n, "null", values, root);
   }
 }
 

@@ -40,7 +40,7 @@ import {
   type Signal,
 } from "./reactive";
 import { DELEGATED } from "./events";
-import { SuspenseContext, type Boundary } from "./resource";
+import { shared, SuspenseContext, type Boundary } from "./resource";
 
 /** A store's plain object or array, behind its proxy (see store.ts). */
 const RAW = Symbol.for("fk.raw");
@@ -100,7 +100,7 @@ export function h(type: string | Component<any>, props?: Record<string, any> | n
  * do, and they install createElement here (useElements), so a compiled app
  * that never goes through them does not include the runtime element path.
  */
-let buildElement = (tag: string, _props: Record<string, any>): Element => {
+let buildElement = (tag: string, _props: Record<string, any>, _el?: Element): Element => {
   throw new Error(`fk: <${tag}> needs the JSX runtime or h()`);
 };
 
@@ -166,11 +166,253 @@ function lastOf(f: First): Node {
 /** Where the content the last insert() inserted ends (set when it returns non-null). */
 let tail: First = null!;
 
+// ---------------------------------------------------------------------------
+// Hydration: taking over the server's markup (fk/server) instead of creating
+// ---------------------------------------------------------------------------
+//
+// While hydrating, what would create nodes takes over the ones in place, in
+// the order the server wrote them (the order they are created in): `hc` is
+// the next node to take, in `hp`. The markup's markers (src/server/dom.ts):
+// `<!--[-->…<!---->` around a hole or a region, `<!--$-->` for a node kept
+// empty (an empty text node has no HTML).
+
+/**
+ * Hydration's side of each place that creates nodes, set only while
+ * hydrating (null otherwise). Made by hydrate() alone: an app that does not
+ * hydrate carries none of it, only the checks.
+ */
+interface Hydration {
+  insert(parent: Node, value: any, before: Node | null): First | null;
+  adopt(value: any): First | null;
+  text(parent: Node, s: string, before: Node | null): Text;
+  mark(node: Node): Node;
+  el(tag: string): Element | null;
+  m(n: Node): Node;
+  within<T>(parent: Node, at: Node | null, fn: () => T): T;
+  fresh<T>(fn: () => T): T;
+  region(r: Head, fn: BindingSource): void;
+  row(row: Row, content: any): void;
+}
+let hy: Hydration | null = null;
+/** what a lazy component that has not arrived shows while hydrating: the server's nodes, kept */
+const KEEP = {};
+/** the parent and the next node to take over while hydrating */
+let hp: Node = null!;
+let hc: Node | null = null;
+
+const isComment = (n: Node | null, data: string): n is Comment => n !== null && n.nodeType === 8 && (n as Comment).data === data;
+
+/** The end of the hole or region that begins at `start` (`<!--[-->`): its `<!---->`, which keeps `start` as `$s`. */
+function holeEnd(start: Node): Node {
+  let depth = 0;
+  for (let n = start.nextSibling; n !== null; n = n.nextSibling) {
+    if (n.nodeType !== 8) continue;
+    const d = (n as Comment).data;
+    if (d === "[") depth++;
+    else if (d === "" && depth-- === 0) {
+      (n as any).$s = start;
+      return n;
+    }
+  }
+  throw new Error("fk: hydration found a hole without its end (was the page rendered by fk/server?)");
+}
+
+/**
+ * Compiled walks reach a hole's marker through this: while hydrating, the
+ * hole's content comes first (between `<!--[-->` and the marker), skipped.
+ */
+export function $m(n: Node): Node {
+  return hy !== null ? hy.m(n) : n;
+}
+
+/** Takes over the text node at the cursor (splitting text the HTML parser merged), or creates one. */
+function takeText(s: string): Text {
+  const n = hc;
+  if (s === "") {
+    // an empty text is written as <!--$-->
+    if (isComment(n, "$")) return placeMark(text("")) as Text;
+  } else if (n !== null && n.nodeType === 3) {
+    const d = (n as Text).data;
+    if (d !== s) {
+      if (d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
+      else (n as Text).data = s;
+    }
+    hc = n.nextSibling;
+    return n as Text;
+  }
+  // not what the server wrote: created
+  return hp.insertBefore(text(s), hc);
+}
+
+/** Puts `node` (an empty text the client keeps) where the server wrote `<!--$-->`. */
+function placeMark(node: Node): Node {
+  if (isComment(hc, "$")) hp.replaceChild(node, hc);
+  else hp.insertBefore(node, hc);
+  hc = node.nextSibling;
+  return node;
+}
+
+/** Takes over the element at the cursor (`tag`: its expected name), or null if it is not one. */
+function takeElement(tag?: string): Element | null {
+  const n = hc;
+  if (n === null || n.nodeType !== 1 || (tag !== undefined && (n as Element).localName !== tag)) return null;
+  hc = n.nextSibling;
+  return n as Element;
+}
+
+/** Runs `fn` creating nodes as usual (content the server did not write: a Portal, a mismatch). */
+function fresh<T>(fn: () => T): T {
+  const h = hy;
+  hy = null;
+  try {
+    return fn();
+  } finally {
+    hy = h;
+  }
+}
+
+/** Runs `fn` with the cursor at the start of `parent`'s children (`at`: from that node instead), restoring it after. */
+function within<T>(parent: Node, at: Node | null, fn: () => T): T {
+  const p = hp;
+  const c = hc;
+  hp = parent;
+  hc = at;
+  try {
+    return fn();
+  } finally {
+    hp = p;
+    hc = c;
+  }
+}
+
+/**
+ * insert() while hydrating: takes over the nodes of `value` at the cursor.
+ * Returns where they begin and sets `tail`, as insert() does.
+ */
+function adopt(value: any): First | null {
+  if (value == null || value === true || value === false) return null;
+  if (value instanceof FkTemplate) {
+    const el = takeElement();
+    if (el === null) return (tail = hp.insertBefore(fresh(() => materialize(value)), hc));
+    if (value.wire !== null) within(el, el.firstChild, () => value.wire!(el, value.values!));
+    return (tail = el);
+  }
+  if (value instanceof FkElement) {
+    const t = value.type;
+    if (typeof t !== "string") return adopt(untrack(() => t(value.props)));
+    const el = takeElement(t);
+    if (el === null) return (tail = hp.insertBefore(fresh(() => buildElement(t, value.props)), hc));
+    within(el, el.firstChild, () => buildElement(t, value.props, el));
+    return (tail = el);
+  }
+  if (reactive(value)) {
+    if (!isComment(hc, "[")) return (tail = fresh(() => region(hp, value, hc)));
+    const end = holeEnd(hc!);
+    hc = end.nextSibling;
+    return (tail = region(hp, value, null, end));
+  }
+  if (Array.isArray(value)) {
+    let f: First | null = null;
+    for (let i = 0; i < value.length; i++) {
+      const g = adopt(value[i]);
+      f ??= g;
+    }
+    return f;
+  }
+  if (value.nodeType === undefined) return (tail = takeText(String(value)));
+  if (value.nodeType === 11) {
+    // what is still in a fragment fk made (a list's end) was written as <!--$-->
+    for (let n = value.firstChild; n !== null; n = value.firstChild) placeMark(n);
+    const f: First | null = value.$h ?? null;
+    if (f !== null) tail = value.$t;
+    return f;
+  }
+  // a node already taken over (an element a component took, see $el), or one the server could not write
+  if (value.parentNode !== null) return (tail = value);
+  return (tail = hp.insertBefore(value, hc));
+}
+
+/** A compiled template's nodes, created. */
+function materialize(t: FkTemplate): Node {
+  const root = t.clone();
+  if (t.wire !== null) t.wire(root, t.values!);
+  return root;
+}
+
+/**
+ * Mounts `code` over the markup fk/server wrote in `container`: the nodes
+ * there are taken over (none is created where the markup has it), and their
+ * bindings and listeners attached. The resources' values the server sent (a
+ * `<script type="fk/data">` at the end) are used instead of loading again.
+ * Returns a function that unmounts the app.
+ */
+export function hydrate(code: any, container: Element): () => void {
+  const s = container.lastChild as HTMLScriptElement | null;
+  let data: unknown[] = [];
+  if (s !== null && s.nodeName === "SCRIPT" && s.getAttribute("type") === "fk/data") {
+    data = JSON.parse(s.textContent!);
+    container.removeChild(s);
+  }
+  shared.data = data;
+  shared.i = 0;
+  hy = {
+    insert: (parent, value, before) => (position(parent, before), adopt(value)),
+    adopt,
+    text: (parent, s, before) => (position(parent, before), takeText(s)),
+    mark: placeMark,
+    el: takeElement,
+    m: (n) => (isComment(n, "[") ? holeEnd(n) : n),
+    within,
+    fresh,
+    region: (r, fn) => within((r.last as Node).parentNode!, (r.first as Node).nextSibling, () => adoptRegion(r, fn)),
+    row: adoptRow,
+  };
+  hp = container;
+  hc = container.firstChild;
+  try {
+    return render(code, container);
+  } finally {
+    hy = null;
+    hp = null!;
+    hc = null;
+    shared.data = null;
+  }
+}
+
+/**
+ * Where content inserted into `parent` before `before` begins while
+ * hydrating: a hole's (between its `<!--[-->` and its marker), an element's
+ * (its first child), or, in a fragment fk made, where the cursor is.
+ */
+function position(parent: Node, before: Node | null) {
+  const s = before !== null ? (before as any).$s : undefined;
+  if (s !== undefined) {
+    hp = parent;
+    hc = s.nextSibling;
+  } else if (parent.nodeType !== 11 && parent !== hp) {
+    hp = parent;
+    hc = parent.firstChild;
+  }
+}
+
+/** A list row's content while hydrating (see placeRow). */
+function adoptRow(row: Row, content: any) {
+  const f = adopt(content);
+  row.first = row.last = f ?? placeMark(text(""));
+  if (f !== null) row.last = tail;
+}
+
+/** An element for code that makes its own (fk/router's `<A>`): while hydrating, the one in place. */
+export function $el(tag: string): Element {
+  return (hy !== null && hy.el(tag)) || document.createElement(tag);
+}
+
 /**
  * Inserts any renderable value into `parent`, before `before`. Returns where
  * it begins (null: it inserted nothing), and sets `tail` to where it ends.
  */
 export function insert(parent: Node, value: any, before: Node | null = null): First | null {
+  if (hy !== null) return hy.insert(parent, value, before);
   if (value == null || value === true || value === false) return null;
   if (value instanceof FkTemplate) {
     const root = value.clone();
@@ -243,14 +485,57 @@ function reactive(v: unknown): v is BindingSource {
  */
 function region(parent: Node, fn: BindingSource, before: Node | null, node?: Node, svg = inSVG): Head {
   const r =
-    node !== undefined
-      ? new Head(node, node, svg, node.nodeType === 3 ? (node as Text) : null)
-      : new Head(before as Node, parent, svg, undefined);
+    node === undefined
+      ? new Head(before as Node, parent, svg, undefined)
+      : hy !== null && (node as any).$s !== undefined
+        ? // hydrating: its content is between the markers (see adoptRegion)
+          new Head((node as any).$s, node, svg, undefined)
+        : new Head(node, node, svg, node.nodeType === 3 ? (node as Text) : null);
   renderEffect(() => {
-    r.v = unwrap(get(fn));
-    untrackWith(updateRegion, r);
+    // hydrating, its first value is computed where its content is (a
+    // component may take nodes over as it runs: resolve(), Dynamic's element)
+    if (hy !== null && r.text === undefined) hy.region(r, fn);
+    else {
+      r.v = unwrap(get(fn));
+      untrackWith(updateRegion, r);
+    }
   });
   return r;
+}
+
+/**
+ * A region's first run while hydrating: takes over its content, between
+ * `r.first` (`<!--[-->`) and `r.last` (its `<!---->`). Showing nothing, the
+ * end marker holds its place.
+ */
+function adoptRegion(r: Head, fn: BindingSource) {
+  const end = r.last as Node;
+  const start = (r.first as Node).nextSibling!;
+  const v: any = unwrap(get(fn));
+  r.text = null;
+  untrack(() => {
+    // a lazy component not loaded yet: the server's nodes stay until it arrives
+    if (v === KEEP) {
+      r.first = start === end ? end : start;
+      r.last = start === end ? end : end.previousSibling!;
+      return;
+    }
+    const s = textOf(v);
+    if (s === "" && hc === end) {
+      r.first = r.last = end;
+      return;
+    }
+    if (s !== null) {
+      r.first = r.last = r.text = takeText(s);
+      return;
+    }
+    const f = adopt(v);
+    if (f === null) r.first = r.last = end;
+    else {
+      r.first = f;
+      r.last = tail;
+    }
+  });
 }
 
 function updateRegion(r: Head) {
@@ -341,7 +626,8 @@ function updateChild(this: Binding<Element>, prev: unknown) {
     if (t !== null) {
       if (s !== prev) t.data = s;
     } else if (prev === undefined) {
-      el.textContent = s; // first render (or after non-text content)
+      // first render (or after non-text content); hydrating, the text is there
+      if (hy === null) el.textContent = s;
     } else {
       const f = el.firstChild;
       if (f !== null && f === el.lastChild && f.nodeType === 3) {
@@ -392,12 +678,22 @@ function toRegion(b: Binding<Text | null>, t: Text) {
 function trySink(parent: Node, v: unknown, svg: boolean, before: Node | null): boolean {
   const s = !svg && v instanceof Source && !(v instanceof Computation) ? textOf(v.val) : null;
   if (s === null) return false;
-  // an element's only child (before === null, the element is empty): one DOM
-  // call, textContent, makes the node; "" would make none
-  if (before === null && s !== "") parent.textContent = s;
-  else parent.insertBefore(text(s), before);
-  sink(v as Source, (before === null ? parent.lastChild : before.previousSibling) as Text, sinkToRegion);
+  sink(v as Source, textAt(parent, s, before), sinkToRegion);
   return true;
+}
+
+/**
+ * A text node for `s` before `before` (null: as an element's only child, made
+ * with textContent, one DOM call; "" would make none). Hydrating, the node in
+ * place.
+ */
+export function textAt(parent: Node, s: string, before: Node | null): Text {
+  if (hy !== null) return hy.text(parent, s, before);
+  if (before === null && s !== "") {
+    parent.textContent = s;
+    return parent.lastChild as Text;
+  }
+  return parent.insertBefore(text(s), before);
 }
 
 /** A text sink whose signal no longer holds text: a region takes the node's place. */
@@ -407,7 +703,7 @@ export function sinkToRegion(t: Text, src: Source) {
 
 function replaceChildren(b: Binding<Element>) {
   const el = b.el;
-  el.textContent = "";
+  if (hy === null) el.textContent = "";
   insertAs(b.svg, el, b.val, null);
 }
 
@@ -470,9 +766,10 @@ function clearRange(parent: Node, from: Node, last: Node) {
 // Elements and properties
 // ---------------------------------------------------------------------------
 
-function createElement(tag: string, props: Record<string, any>): Element {
+/** An element from a descriptor; `existing`: the one hydration took over, filled instead. */
+function createElement(tag: string, props: Record<string, any>, existing?: Element): Element {
   const svg = inSVG || tag === "svg";
-  const el = svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag);
+  const el = existing ?? (svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag));
   let ref: ((el: Element) => void) | undefined;
   for (const key in props) {
     if (key === "children") continue;
@@ -484,8 +781,9 @@ function createElement(tag: string, props: Record<string, any>): Element {
   }
   const c = props.children;
   if (c != null) {
-    if (isText(c)) el.textContent = String(c);
-    else children(el, c, svg && tag !== "foreignObject");
+    if (isText(c)) {
+      if (existing === undefined) el.textContent = String(c);
+    } else children(el, c, svg && tag !== "foreignObject");
   }
   selectPending(el);
   if (ref !== undefined) ref(el);
@@ -734,7 +1032,7 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
     if (s !== null) {
       // a store property's text (`{row.label}`): the text node is its sink
       if (deref === 2 && storeText(v, s, el, null)) return;
-      if (s !== "") el.textContent = s;
+      if (s !== "" && hy === null) el.textContent = s;
       // the text its first run would have returned (see updateChild)
       bindLive(updateChild, el, c, deref, index, undefined, svg).val = s;
       return;
@@ -743,7 +1041,7 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
   }
   if (c == null) return;
   if (isText(c)) {
-    el.textContent = String(c);
+    if (hy === null) el.textContent = String(c);
     return;
   }
   // a signal holding text (`<td>{cell}</td>`): a text node it writes itself
@@ -764,7 +1062,7 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean, de
     const s = probeLive() ? textOf(v) : null;
     if (s !== null) {
       if (deref === 2 && storeText(v, s, parent, marker)) return;
-      bindLive(updateInsert, parent.insertBefore(text(s), marker), value, deref, index, undefined, svg).val = s;
+      bindLive(updateInsert, textAt(parent, s, marker), value, deref, index, undefined, svg).val = s;
       return;
     }
     value = plainValue(v, value, deref, index);
@@ -774,13 +1072,13 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean, de
   if (trySink(parent, value, svg, marker)) return;
   const s = isSignal(value) ? textOf(value.peek()) : null;
   if (s !== null) {
-    bind(updateInsert, parent.insertBefore(text(s), marker), value, undefined, svg, s);
+    bind(updateInsert, textAt(parent, s, marker), value, undefined, svg, s);
     return;
   }
   if (reactive(value)) region(parent, value, null, marker, svg);
   else {
     insertAs(svg, parent, value, marker);
-    parent.removeChild(marker);
+    if (hy === null) parent.removeChild(marker);
   }
 }
 
@@ -966,8 +1264,9 @@ export function render(code: any, container: Element): () => void {
 /** Resolves `value` into DOM nodes right away (useful for refs and Providers). */
 export function resolve(value: any): DocumentFragment {
   const frag = document.createDocumentFragment();
-  // where it begins, for whatever inserts it (see insert)
-  const f = ((frag as any).$h = insert(frag, value, null));
+  // where it begins, for whatever inserts it (see insert); hydrating, the
+  // nodes are taken over in place and the fragment stays empty
+  const f = ((frag as any).$h = hy !== null ? hy.adopt(value) : insert(frag, value, null));
   if (f !== null) (frag as any).$t = tail;
   return frag;
 }
@@ -1163,17 +1462,30 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
  */
 export function Suspense(props: { fallback?: any; children?: any }) {
   const b: Boundary = { count: signal(0) };
-  const content = runWithContext(SuspenseContext, b, () => resolve(props.children));
-  const start = text("");
-  const stop = text("");
-  content.insertBefore(start, content.firstChild);
-  content.appendChild(stop);
   // a fixed first node: whatever contains the boundary (a region, a list row)
   // keeps a reference to its first node, which must not be the fallback or
   // the content, since they come and go
+  const first = text("");
+  const start = text("");
+  const stop = text("");
+  const end = text("");
   const out = document.createDocumentFragment();
-  out.appendChild(text(""));
-  const end = out.appendChild(text(""));
+  // hydrating: the content the server sent (its resources loaded), in place
+  // between the four nodes, written as <!--$-->
+  const h = hy;
+  if (h !== null) (h.mark(first), h.mark(start));
+  const content = runWithContext(SuspenseContext, b, () => resolve(props.children));
+  if (h !== null) {
+    h.mark(stop);
+    h.mark(end);
+    (out as any).$h = first;
+    (out as any).$t = end;
+  } else {
+    content.insertBefore(start, content.firstChild);
+    content.appendChild(stop);
+    out.appendChild(first);
+    out.appendChild(end);
+  }
   const fallback = listFallback(end, getOwner(), () => props.fallback);
   // whether the content is in place: null before the first run
   let shown: boolean | null = null;
@@ -1230,11 +1542,18 @@ export function Dynamic<P extends Record<string, any>>(
 /** An element of tag `tag`, with `props` set as a spread sets them (getters live). */
 function dynamicElement(tag: string, props: Record<string, any>, inSvg: boolean): Element {
   const svg = inSvg || tag === "svg";
-  const el = svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag);
+  let el: Element | null = null;
+  if (hy !== null) {
+    el = hy.el(tag);
+    if (el === null) return hy.fresh(() => dynamicElement(tag, props, inSvg));
+  }
+  const taken = el !== null;
+  el ??= svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag);
   const prevSVG = inSVG;
   inSVG = svg && tag !== "foreignObject";
   try {
-    $spread(el, props, svg, false);
+    if (taken) hy!.within(el, el.firstChild, () => $spread(el!, props, svg, false));
+    else $spread(el, props, svg, false);
   } finally {
     inSVG = prevSVG;
   }
@@ -1251,7 +1570,9 @@ function dynamicElement(tag: string, props: Record<string, any>, inSvg: boolean)
  * Inside a `Suspense` that is waiting, the nodes stay out of `mount` until it
  * shows its content.
  */
-export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | undefined> | null; children?: any }) {
+export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | undefined> | null; children?: any }): null {
+  // the server does not write a Portal's content: hydrating, it is created
+  if (hy !== null) return hy.fresh(() => Portal(props));
   const d = Object.getOwnPropertyDescriptor(props, "mount");
   const m0 = props.mount;
   const first = (isSignal(m0) ? m0.peek() : m0) ?? document.body;
@@ -1325,7 +1646,8 @@ export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { def
       },
     ));
   const Lazy = (props: any) => {
-    if (comp !== undefined) return comp(props);
+    // hydrating, a region as on the server (it may arrive after the page)
+    if (comp !== undefined) return hy !== null ? () => new FkElement(comp!, props) : comp(props);
     if (cur === null) {
       const a: Attempt = (cur = { ready: signal(false), waits: [], error: undefined });
       const settle = () => {
@@ -1340,7 +1662,9 @@ export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { def
     const a = cur;
     const b = useContext(SuspenseContext);
     const owner = getOwner();
-    if (b !== null && owner !== null) {
+    // hydrating, its content is on the page until it arrives: nothing to wait for
+    const keep = hy !== null;
+    if (b !== null && owner !== null && !keep) {
       // the boundary waits once for all the instances in it (almost always one boundary)
       let w: Wait | undefined;
       for (let i = 0; i < a.waits.length; i++) if (a.waits[i]!.b === b) w = a.waits[i];
@@ -1351,7 +1675,7 @@ export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { def
       else owner.cleanups.push(w, undefined);
     }
     return () => {
-      if (!a.ready.value) return null;
+      if (!a.ready.value) return keep ? KEEP : null;
       if (a.error !== undefined) throw a.error[0];
       return new FkElement(comp!, props);
     };
@@ -1425,7 +1749,7 @@ function listFallback(end: Node, owner: Owner | null, content: () => any) {
     show(parent: Node) {
       if (current !== null || content() == null) return;
       createRoot((dispose) => {
-        current = { start: parent.insertBefore(text(""), end), dispose };
+        current = { start: hy !== null ? hy.mark(text("")) : parent.insertBefore(text(""), end), dispose };
         insert(parent, content(), end);
       }, owner);
     },
@@ -1445,6 +1769,10 @@ function listFallback(end: Node, owner: Owner | null, content: () => any) {
 
 /** Places a row's nodes in `target`: from where its content begins to its last node. */
 function placeRow(row: Row, target: Node, content: any) {
+  if (hy !== null) {
+    hy.row(row, content);
+    return;
+  }
   if (content instanceof FkTemplate) {
     // a compiled template is always a single element: no need to look
     const root = content.clone();

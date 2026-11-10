@@ -20,6 +20,7 @@ export {
 } from "./reactive";
 export {
   render,
+  hydrate,
   insert,
   resolve,
   onMount,
@@ -44,6 +45,7 @@ export {
   $on,
   $listen,
   $delegate,
+  $m,
   Show,
   Switch,
   Match,

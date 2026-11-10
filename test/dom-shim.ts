@@ -42,6 +42,10 @@ class MNode {
   appendChild(n: MNode) {
     return this.insertBefore(n, null);
   }
+  replaceChild(n: MNode, old: MNode) {
+    this.insertBefore(n, old);
+    return this.removeChild(old);
+  }
   removeChild(n: MNode) {
     const i = this.childNodes.indexOf(n);
     if (i < 0) throw new Error("removeChild: not a child");
@@ -83,6 +87,12 @@ class MText extends MNode {
   constructor(public data: string) {
     super(3, "#text");
   }
+  splitText(offset: number) {
+    const rest = new MText(this.data.slice(offset));
+    this.data = this.data.slice(0, offset);
+    this.parentNode?.insertBefore(rest, this.nextSibling);
+    return rest;
+  }
   override get textContent() {
     return this.data;
   }
@@ -101,11 +111,14 @@ class MElement extends MNode {
   value = "";
   checked = false;
   disabled = false;
+  /** the tag as written for SVG, lowercase for HTML (as browsers give it) */
+  localName: string;
   constructor(
     tag: string,
     public namespaceURI: string | null = null,
   ) {
     super(1, tag.toUpperCase());
+    this.localName = namespaceURI === null ? tag.toLowerCase() : tag;
     if (this.nodeName === "SELECT" || this.nodeName === "OPTION") formValue(this);
     const props: Record<string, string> = {};
     this.style = new Proxy(props, {

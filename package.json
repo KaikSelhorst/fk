@@ -11,7 +11,10 @@
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
     "./router": "./src/router.ts",
     "./plugin": "./src/plugin.ts",
-    "./compiler": "./src/compiler/index.ts"
+    "./compiler": "./src/compiler/index.ts",
+    "./server": "./src/server.ts",
+    "./server-dom": "./src/server/dom.ts",
+    "./ssr-plugin": "./src/ssr-plugin.ts"
   },
   "bin": {
     "fk": "./bin/fk.ts"

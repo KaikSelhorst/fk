@@ -16,6 +16,8 @@
     "paths": {
       "fk": ["./src/index.ts"],
       "fk/router": ["./src/router.ts"],
+      "fk/server": ["./src/server.ts"],
+      "fk/server-dom": ["./src/server/dom.ts"],
       "fk/jsx-runtime": ["./src/jsx-runtime.ts"],
       "fk/jsx-dev-runtime": ["./src/jsx-dev-runtime.ts"]
     }

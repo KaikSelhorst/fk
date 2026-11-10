@@ -2,7 +2,9 @@
 // break. The runtime part only makes sure the file is valid.
 import { expect, test } from "bun:test";
 import { A, navigate, Route, Router, setSearch, useLocation, useMatch, useNavigating, useParams, useSearch } from "fk/router";
-import { Dynamic, For, Index, lazy, Match, memo, Portal, Show, Switch, signal, type Component, type Reactive, type ReadonlySignal } from "fk";
+import { Dynamic, For, hydrate, Index, lazy, Match, memo, Portal, Show, Switch, signal, type Component, type Reactive, type ReadonlySignal } from "fk";
+// the type only: loading fk/server would load the server layer into this process
+declare const renderToString: typeof import("fk/server").renderToString;
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -93,6 +95,19 @@ test("router types", () => {
     setSearch({ tab: 2, q: null, open: true }, { replace: true });
     const busy: boolean = useNavigating().value;
     return [id, search, m, typed, all, t, tab, busy];
+  };
+  expect(typesOnly).toBeDefined();
+});
+
+test("server rendering types", () => {
+  const App = () => <p>x</p>;
+  // checked, not run
+  const typesOnly = async () => {
+    const html: string = await renderToString(() => <App />, { passes: 3 });
+    // @ts-expect-error an unknown option
+    await renderToString(() => <App />, { stream: true });
+    const unmount: () => void = hydrate(() => <App />, document.body);
+    return [html, unmount];
   };
   expect(typesOnly).toBeDefined();
 });

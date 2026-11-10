@@ -32,8 +32,9 @@ export class Scanner {
     private src: string,
     private module: string,
     skip: Set<number>,
+    ssr = false,
   ) {
-    this.codegen = new Codegen(src, module);
+    this.codegen = new Codegen(src, module, ssr);
     this.props = new PropsRewriter(src, skip);
   }
 

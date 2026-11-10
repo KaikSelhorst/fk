@@ -3,6 +3,8 @@
 //   Bun.build({ plugins: [fk()] })                 // builds
 //   bunfig.toml: [serve.static] plugins = ["fk/plugin"]   // dev server
 //   bunfig.toml: [test] preload = [...]            // tests (Bun.plugin(fk()))
+//   Bun.build({ plugins: [fk({ ssr: true })] })    // a server build (fk/server)
+//   bunfig.toml: preload = ["fk/ssr-plugin"]       // a server run with Bun
 //
 // Set FK_COMPILE=0 to disable it (everything then goes through the JSX runtime).
 import type { BunPlugin } from "bun";
@@ -13,15 +15,32 @@ export interface FkPluginOptions {
   filter?: RegExp;
   /** Module the compiled code imports its helpers from (default: "fk"). */
   module?: string;
+  /**
+   * For the server (renderToString, fk/server): templates are compiled to
+   * strings, and fk's DOM layer is the server's (src/server/dom.ts).
+   */
+  ssr?: boolean;
 }
+
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const PRAGMA = /@jsxImportSource\s+(\S+)/;
 
 export function fk(options: FkPluginOptions = {}): BunPlugin {
   const module = options.module ?? "fk";
+  const ssr = options.ssr === true;
   return {
     name: "fk",
     setup(build) {
+      // the server's DOM layer in place of the browser's, for every module
+      // that imports it (fk's index, the router, the JSX runtime)
+      if (ssr) {
+        const dom = `${import.meta.dir}/dom.ts`;
+        build.onLoad({ filter: new RegExp(`^${escape(dom)}$`) }, () => ({
+          contents: `export * from ${JSON.stringify(`${import.meta.dir}/server/dom.ts`)};`,
+          loader: "ts",
+        }));
+      }
       build.onLoad({ filter: options.filter ?? /\.[jt]sx$/ }, async ({ path }) => {
         const source = await Bun.file(path).text();
         const loader = path.endsWith(".tsx") ? "tsx" : "jsx";
@@ -32,7 +51,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => console.warn(`${path}: ${message}`);
-        return { contents: skip ? source : compile(source, { module, warn }), loader };
+        return { contents: skip ? source : compile(source, { module, warn, ssr }), loader };
       });
     },
   };
