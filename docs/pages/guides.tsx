@@ -1,0 +1,422 @@
+// The guides: each a page of the docs, listed in order (the sidebar and the
+// routes come from GUIDES).
+import { Code } from "../code";
+
+const Intro = () => (
+  <>
+    <h1>Introduction</h1>
+    <p class="lead">
+      fk is a reactive web framework for Bun. Components run once; every expression in their JSX keeps up with the signals it reads, and only
+      that text, attribute or branch changes. There is no virtual DOM to diff.
+    </p>
+    <p>It aims at three things at once, each measured against Solid, Svelte, Vue and React:</p>
+    <ul class="points">
+      <li>
+        <b>Light.</b> A whole app of 1,000 rows is 8 kB gzip, framework included. What an app does not use is not in its bundle: the router, the
+        server, stores and head tags are each paid only when used.
+      </li>
+      <li>
+        <b>Fast.</b> The fastest in most of what we measure: lists, signals, async data, routing, rendering on the server and hydrating.
+      </li>
+      <li>
+        <b>Simple.</b> Plain JSX, plain HTML tags (a <code>&lt;title&gt;</code> anywhere goes to the head), one CLI with nothing to configure.
+      </li>
+    </ul>
+    <Code>{`
+      import { render, signal } from "fk";
+
+      const count = signal(0);
+
+      render(
+        <button onClick={() => count.value++}>clicked {count.value} times</button>,
+        document.getElementById("app")!,
+      );
+    `}</Code>
+    <p>
+      The component above never runs again: a click writes the signal, and fk updates the one text node that shows it.
+    </p>
+  </>
+);
+
+const QuickStart = () => (
+  <>
+    <h1>Quick start</h1>
+    <p>fk runs on Bun. A single-page app is an <code>index.html</code> and a module:</p>
+    <Code lang="sh">{`
+      fk dev index.html      # development server, with HMR
+      fk build index.html    # minified production build in dist/
+    `}</Code>
+    <p>A page rendered on the server and hydrated in the browser is a server entry and a client entry:</p>
+    <Code title="server.tsx">{`
+      import { renderToResponse } from "fk/server";
+      import { App } from "./App";
+
+      export default (request: Request) => renderToResponse(() => <App url={request.url} />, { request });
+    `}</Code>
+    <Code title="client.tsx">{`
+      import { hydrate } from "fk";
+      import { App } from "./App";
+
+      hydrate(() => <App />);
+    `}</Code>
+    <Code lang="sh">{`
+      fk dev server.tsx                           # rendered on the server, reloaded on each save
+      fk build server.tsx && bun dist/server.js   # production
+    `}</Code>
+    <p>
+      In <code>tsconfig.json</code>, <code>"jsx": "react-jsx"</code> and <code>"jsxImportSource": "fk"</code>.
+    </p>
+  </>
+);
+
+const Reactivity = () => (
+  <>
+    <h1>Reactivity</h1>
+    <p>
+      A <b>signal</b> holds a value; reading <code>.value</code> inside JSX, a memo or an effect subscribes to it, writing it updates what
+      read it. A <b>memo</b> is a value computed from signals, recomputed only when they change and only if something reads it.
+    </p>
+    <Code>{`
+      import { effect, memo, signal } from "fk";
+
+      const first = signal("Ada");
+      const last = signal("Lovelace");
+      const full = memo(() => \`\${first.value} \${last.value}\`);
+
+      effect(() => console.log(full.value)); // "Ada Lovelace"
+      first.value = "Augusta";                // "Augusta Lovelace"
+    `}</Code>
+    <p>
+      In JSX every expression is live: <code>{"{full.value}"}</code>, <code>{"class={on.value ? \"on\" : \"\"}"}</code>, or a whole branch.
+      Writes inside an event handler are batched; <code>batch()</code> does the same anywhere.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>API</th>
+          <th>What it is</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>signal(v)</code>
+          </td>
+          <td>a value; <code>.value</code> reads and writes, <code>.peek()</code> reads without subscribing</td>
+        </tr>
+        <tr>
+          <td>
+            <code>memo(fn)</code>
+          </td>
+          <td>a derived value, lazy and cached</td>
+        </tr>
+        <tr>
+          <td>
+            <code>effect(fn)</code>
+          </td>
+          <td>runs now and after each change of what it read (not on the server)</td>
+        </tr>
+        <tr>
+          <td>
+            <code>selector(source)</code>
+          </td>
+          <td>one subscription per key: selecting a row updates two rows, not all of them</td>
+        </tr>
+        <tr>
+          <td>
+            <code>batch</code>, <code>untrack</code>, <code>onCleanup</code>
+          </td>
+          <td>group writes, read without subscribing, run when the owner is disposed</td>
+        </tr>
+      </tbody>
+    </table>
+  </>
+);
+
+const Components = () => (
+  <>
+    <h1>Components</h1>
+    <p>
+      A component is a function of its props that runs once. Its props stay live: <code>{"{props.name}"}</code> follows whatever the parent
+      passed, even destructured (<code>{"({ name }) =>"}</code> is rewritten by the compiler to read the prop).
+    </p>
+    <Code>{`
+      const Greeting = (p: { name: string }) => <p>Hello, {p.name}!</p>;
+
+      const name = signal("Ada");
+      <Greeting name={name.value} />; // updates when name changes; Greeting does not run again
+    `}</Code>
+    <p>
+      Context passes values down without props: <code>createContext</code>, its <code>Provider</code>, and <code>useContext</code>. Errors in
+      rendering go to the nearest <code>ErrorBoundary</code>; <code>Portal</code> renders into another node; <code>Dynamic</code> renders a
+      component (or a tag) chosen at runtime.
+    </p>
+    <Code>{`
+      <ErrorBoundary fallback={(error, reset) => <button onClick={reset}>Retry: {error.message}</button>}>
+        <Chart />
+      </ErrorBoundary>
+    `}</Code>
+  </>
+);
+
+const ControlFlow = () => (
+  <>
+    <h1>Control flow</h1>
+    <p>
+      Branches are components: they create only the branch that shows and dispose the one that leaves. A ternary works too.
+    </p>
+    <Code>{`
+      <Show when={user.value} fallback={<SignIn />}>
+        {(u) => <p>Signed in as {u.name}</p>}
+      </Show>
+
+      <Switch fallback={<NotFound />}>
+        <Match when={tab.value === "posts"}><Posts /></Match>
+        <Match when={tab.value === "about"}><About /></Match>
+      </Switch>
+    `}</Code>
+  </>
+);
+
+const Lists = () => (
+  <>
+    <h1>Lists</h1>
+    <p>
+      <code>For</code> keeps one row per item and moves rows instead of re-creating them (a keyed diff with the fewest moves).{" "}
+      <code>Index</code> keeps one row per position, for primitives.
+    </p>
+    <Code>{`
+      <For each={todos.value} fallback={<p>Nothing to do</p>}>
+        {(todo, i) => <li>{i.value + 1}. {todo.text}</li>}
+      </For>
+
+      // data refetched as new objects: match rows by id
+      <For each={rows.value} by={(r) => r.id}>{(row) => <Row row={row.value} />}</For>
+    `}</Code>
+    <table>
+      <thead>
+        <tr>
+          <th></th>
+          <th>use it when</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>For</code>
+          </td>
+          <td>you keep the same objects and change the list</td>
+        </tr>
+        <tr>
+          <td>
+            <code>For by</code>
+          </td>
+          <td>data arrives as new objects with stable ids</td>
+        </tr>
+        <tr>
+          <td>
+            <code>Index</code>
+          </td>
+          <td>lists of primitives, where the position matters</td>
+        </tr>
+      </tbody>
+    </table>
+  </>
+);
+
+const Store = () => (
+  <>
+    <h1>Stores</h1>
+    <p>
+      <code>store()</code> makes a plain object or array reactive per property: write it as usual, and only what read that property updates.
+      Only bundled when used.
+    </p>
+    <Code>{`
+      import { store } from "fk";
+
+      const state = store({ todos: [{ text: "Write docs", done: false }] });
+
+      state.todos.push({ text: "Ship", done: false }); // the list adds one row
+      state.todos[0].done = true;                       // one checkbox updates
+    `}</Code>
+  </>
+);
+
+const Async = () => (
+  <>
+    <h1>Async data</h1>
+    <p>
+      A <b>resource</b> is async data as a signal. It loads when created and again when its source changes; <code>loading</code> and{" "}
+      <code>error</code> are signals too. A <code>Suspense</code> around shows its fallback while a resource read inside waits for its first
+      value.
+    </p>
+    <Code>{`
+      import { resource, Suspense } from "fk";
+
+      const User = (p: { id: number }) => {
+        const user = resource(() => p.id, (id, { signal }) => fetch(\`/api/users/\${id}\`, { signal }).then((r) => r.json()));
+        return <h2>{user.value?.name}</h2>;
+      };
+
+      <Suspense fallback={<p>Loading…</p>}>
+        <User id={id.value} />
+      </Suspense>
+    `}</Code>
+    <p>
+      <code>lazy()</code> loads a component on first use; <code>Chart.preload()</code> starts it early.
+    </p>
+  </>
+);
+
+const Routing = () => (
+  <>
+    <h1>Router</h1>
+    <p>
+      <code>fk/router</code> is its own entry point: apps that do not import it carry none of it. The most specific route wins, nested routes
+      are layouts that stay mounted, and a route stays mounted while only its parameters change.
+    </p>
+    <Code>{`
+      import { A, Route, Router, useParams } from "fk/router";
+
+      const User = () => {
+        const params = useParams<"/users/:id">(); // { id: string }
+        return <h1>User {params.value.id}</h1>;
+      };
+
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/users" component={UsersLayout}>
+          <Route path="/:id" component={User} />
+        </Route>
+        <Route path="*" component={NotFound} />
+      </Router>
+    `}</Code>
+    <p>
+      Plain <code>&lt;a href&gt;</code> links navigate without a page load; <code>&lt;A&gt;</code> adds the active class. A lazy route keeps the
+      page it leaves until it has loaded, and starts loading when the pointer gets over a link to it. <code>useSearch()</code> and{" "}
+      <code>setSearch()</code> handle the query string.
+    </p>
+  </>
+);
+
+const Server = () => (
+  <>
+    <h1>Server rendering</h1>
+    <p>
+      The same components render on the server: each template is compiled to a string builder (there is no DOM on the server). The browser
+      then <b>hydrates</b>: it takes over the server's nodes, creating none again.
+    </p>
+    <Code title="server.tsx">{`
+      import { renderToResponse } from "fk/server";
+
+      export default (request: Request) => renderToResponse(() => <App url={request.url} />, { request });
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Streaming.</b> The page is sent as soon as what it loads outside any <code>Suspense</code> has loaded; each boundary's content follows
+        when its data does, put in place by a small script.
+      </li>
+      <li>
+        <b>Data once.</b> Resources load on the server; their values go with the page, and the browser starts with them.
+      </li>
+      <li>
+        <b>Search engines.</b> A crawler gets the whole page at once, with its complete head.
+      </li>
+      <li>
+        <b>Mismatches.</b> In development, what the browser renders differently from the server is reported in the console.
+      </li>
+    </ul>
+  </>
+);
+
+const Head = () => (
+  <>
+    <h1>Head and status</h1>
+    <p>
+      <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> written in any component go to the document's head,
+      on the server and in the browser. One per key; the latest rendered wins and the one before is back when it goes. Nothing to import.
+    </p>
+    <Code>{`
+      const Post = () => (
+        <article>
+          <title>{post.value.title} · Blog</title>
+          <meta name="description" content={post.value.summary} />
+          <h1>{post.value.title}</h1>
+        </article>
+      );
+
+      const NotFound = () => (
+        <>
+          <title>Not found</title>
+          <Status code={404} />
+        </>
+      );
+    `}</Code>
+  </>
+);
+
+const Cli = () => (
+  <>
+    <h1>CLI</h1>
+    <table>
+      <thead>
+        <tr>
+          <th>command</th>
+          <th>what it does</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>fk dev index.html</code>
+          </td>
+          <td>a single-page app with HMR</td>
+        </tr>
+        <tr>
+          <td>
+            <code>fk build index.html</code>
+          </td>
+          <td>its minified build in dist/</td>
+        </tr>
+        <tr>
+          <td>
+            <code>fk dev server.tsx</code>
+          </td>
+          <td>rendered on the server and hydrated; on each save the server starts again (~150 ms) and the page reloads</td>
+        </tr>
+        <tr>
+          <td>
+            <code>fk build server.tsx</code>
+          </td>
+          <td>dist/server.js (run it with Bun) and dist/client/</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, <code>--client</code> (the client entry,
+      default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are.
+    </p>
+  </>
+);
+
+export interface Guide {
+  slug: string;
+  title: string;
+  section: string;
+  Page: () => any;
+}
+
+export const GUIDES: Guide[] = [
+  { slug: "introduction", title: "Introduction", section: "Start", Page: Intro },
+  { slug: "quick-start", title: "Quick start", section: "Start", Page: QuickStart },
+  { slug: "reactivity", title: "Reactivity", section: "Core", Page: Reactivity },
+  { slug: "components", title: "Components", section: "Core", Page: Components },
+  { slug: "control-flow", title: "Control flow", section: "Core", Page: ControlFlow },
+  { slug: "lists", title: "Lists", section: "Core", Page: Lists },
+  { slug: "stores", title: "Stores", section: "Core", Page: Store },
+  { slug: "async", title: "Async data", section: "Data", Page: Async },
+  { slug: "router", title: "Router", section: "App", Page: Routing },
+  { slug: "server", title: "Server rendering", section: "App", Page: Server },
+  { slug: "head", title: "Head and status", section: "App", Page: Head },
+  { slug: "cli", title: "CLI", section: "App", Page: Cli },
+];
