@@ -10,18 +10,18 @@ const out = join(import.meta.dir, "../../dist-stream");
 const server = await Bun.build({ entrypoints: [join(import.meta.dir, "server.tsx")], outdir: join(out, "server"), target: "bun", plugins: [fk({ ssr: true })] });
 const client = await Bun.build({ entrypoints: [join(import.meta.dir, "client.tsx")], outdir: join(out, "client"), target: "browser", plugins: [fk()] });
 if (!server.success || !client.success) throw new AggregateError([...server.logs, ...client.logs]);
-const { stream } = await import(join(out, "server", "server.js"));
+const { respond } = await import(join(out, "server", "server.js"));
 const http = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch(req) {
     if (new URL(req.url).pathname === "/client.js") return new Response(Bun.file(join(out, "client", "client.js")), { headers: { "content-type": "text/javascript" } });
-    return new Response(stream(), { headers: { "content-type": "text/html" } });
+    return respond(req);
   },
 });
 const browser = await openBrowser(await defaultBrowser());
 const { cdp } = browser;
-const html = () => cdp.eval<string>(`document.getElementById("app")?.innerHTML.replace(/<!--[^>]*-->/g, "") ?? ""`);
+const html = () => cdp.eval<string>(`document.title + " | " + (document.getElementById("app")?.innerHTML.replace(/<!--[^>]*-->/g, "") ?? "")`);
 await cdp.send("Page.enable");
 cdp.send("Page.navigate", { url: `http://127.0.0.1:${http.port}/` });
 const seen: string[] = [];

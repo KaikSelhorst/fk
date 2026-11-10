@@ -8,6 +8,7 @@ const Slow = (p: { ms: number; name: string; children?: any }) => {
   const v = resource(wait(p.ms, `${p.name} data`));
   return (
     <section>
+      <title>{() => v.value}</title>
       <b>{() => v.value}</b>
       {p.children}
     </section>
@@ -16,6 +17,7 @@ const Slow = (p: { ms: number; name: string; children?: any }) => {
 
 export const App = () => (
   <main>
+    <title>page</title>
     <button onClick={() => clicks.value++}>clicked {() => clicks.value}</button>
     <Suspense fallback={<p>loading outer</p>}>
       <Slow ms={150} name="outer">
