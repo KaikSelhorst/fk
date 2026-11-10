@@ -17,6 +17,7 @@ import {
   getOwner,
   isSignal,
   runWithContext,
+  runWithOwner,
   signal,
   untrack,
   useContext,
@@ -25,7 +26,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { SuspenseContext } from "../resource";
+import { boundary, shared, SuspenseContext } from "../resource";
 import { serverMode } from "../reactive";
 
 serverMode();
@@ -407,11 +408,55 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
   };
 }
 
-/** Suspense: its content once the server has waited for its resources (see renderToString), between its four bounds. */
+/**
+ * The boundaries a streamed page sends later (see renderToStream), or null
+ * when the page is written at once (renderToString waits for everything).
+ */
+export const streaming: { later: Later[] | null } = { later: null };
+
+/** A Suspense whose content a streamed page sends when its loads end. */
+export interface Later {
+  id: string;
+  /** what it waits for */
+  wait: Promise<unknown>[];
+  /** renders its content again (where it is in the page: its owner, its context), with the boundaries inside it still waiting */
+  render: () => { html: string; wait: Promise<unknown>[]; inside: Later[] };
+}
+
+/**
+ * Suspense: its content between its four bounds (the empty nodes the
+ * browser keeps). Written at once, the page has waited for its resources
+ * (renderToString); streamed, a boundary still waiting writes its fallback,
+ * between comments that name it, and its content comes later in the stream
+ * (renderToStream), put in the fallback's place before the page hydrates.
+ */
 export function Suspense(props: { fallback?: any; children?: any }) {
-  const b = { count: signal(0) };
-  const html = runWithContext(SuspenseContext, b, () => markup(props.children));
-  return new Markup(EMPTY + EMPTY + html + EMPTY + EMPTY);
+  const parent = useContext(SuspenseContext);
+  const at = boundary(parent);
+  const later = streaming.later;
+  const render = () => {
+    const b = { ...at, count: signal(0), n: 0, kids: 0, wait: later !== null ? ([] as Promise<unknown>[]) : (parent?.wait ?? shared.wait) };
+    // the boundaries inside it that wait: its own (sent after it, or dropped
+    // with its content if it is the one that waits)
+    const inside: Later[] = [];
+    const prev = streaming.later;
+    streaming.later = later !== null ? inside : null;
+    try {
+      const html = runWithContext(SuspenseContext, b, () => markup(props.children));
+      return { html, wait: later !== null ? b.wait! : [], inside };
+    } finally {
+      streaming.later = prev;
+    }
+  };
+  const first = render();
+  if (later === null) return new Markup(EMPTY + EMPTY + first.html + EMPTY + EMPTY);
+  if (first.wait.length === 0) {
+    later.push(...first.inside);
+    return new Markup(EMPTY + EMPTY + first.html + EMPTY + EMPTY);
+  }
+  const owner = getOwner();
+  later.push({ id: at.id, wait: first.wait, render: () => runWithOwner(owner, render) });
+  return new Markup(EMPTY + EMPTY + "<!--fk-b" + at.id + "-->" + markup(props.fallback) + "<!--/fk-b" + at.id + "-->" + EMPTY + EMPTY);
 }
 
 /** Lists: the rows, then the list's end (an empty node on the client). */
@@ -446,9 +491,6 @@ export function Index<T>(props: { each: Reactive<readonly T[] | null | undefined
 // lazy: loaded before the page is written (renderToString waits for it)
 // ---------------------------------------------------------------------------
 
-/** The loads a render is waiting for (set by renderToString). */
-export const pending: { list: Promise<unknown>[] | null } = { list: null };
-
 export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { default: T }>): T & { preload(): Promise<T> } {
   let comp: T | undefined;
   let promise: Promise<T> | undefined;
@@ -460,7 +502,8 @@ export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { def
     }));
   const Lazy = (props: any) => {
     // a region in the browser (it may hydrate before its module is there)
-    if (comp === undefined) pending.list?.push(preload());
+    // the page (or its boundary, streaming) waits for it
+    if (comp === undefined) (useContext(SuspenseContext)?.wait ?? shared.wait)?.push(preload().catch(() => {}));
     return () => (comp === undefined ? null : new FkElement(comp, props));
   };
   (Lazy as any).preload = preload;

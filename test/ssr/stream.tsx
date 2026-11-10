@@ -1,0 +1,40 @@
+// Streaming for test/ssr.test.tsx: a resource outside any Suspense (the
+// shell waits for it), a slow Suspense, and a slower one inside it. On the
+// server, each load waits for its gate (the test opens them); in the
+// browser, the values come from the server.
+import { resource, Suspense } from "fk";
+
+export const gates: Record<string, () => void> = {};
+/** set on the server's build by the test: its loads wait for their gate */
+export const control = { gated: false };
+const later = (name: string, value: string) => () =>
+  new Promise<string>((r) => {
+    if (!control.gated) return r(value);
+    gates[name] = () => r(value);
+  });
+
+const Slow = (p: { name: string; children?: any }) => {
+  const v = resource(later(p.name, `${p.name} data`));
+  return (
+    <div>
+      <b>{() => v.value}</b>
+      {p.children}
+    </div>
+  );
+};
+
+export const Page = () => {
+  const head = resource(later("head", "head data"));
+  return (
+    <main>
+      <h1>{() => head.value}</h1>
+      <Suspense fallback={<p>loading outer</p>}>
+        <Slow name="outer">
+          <Suspense fallback={<p>loading inner</p>}>
+            <Slow name="inner" />
+          </Suspense>
+        </Slow>
+      </Suspense>
+    </main>
+  );
+};

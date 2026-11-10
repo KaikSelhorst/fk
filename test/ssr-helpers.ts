@@ -35,3 +35,35 @@ export async function serverRender(name: string, code: (app: any) => any): Promi
   const { app, server } = await serverBuild(name);
   return server.renderToString(() => code(app));
 }
+
+/** The page `code(app)` streams (renderToStream), read piece by piece: `next()` resolves with what came since the last call. */
+export async function serverStream(name: string, code: (app: any) => any, setup?: (app: any) => void) {
+  const { app, server } = await serverBuild(name);
+  setup?.(app);
+  const reader = server.renderToStream(() => code(app), { prefix: "<!--start-->", suffix: "<!--end-->" }).getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let done = false;
+  (async () => {
+    for (;;) {
+      const r = await reader.read();
+      if (r.done) break;
+      buffer += decoder.decode(r.value);
+    }
+    done = true;
+  })();
+  const settle = () => new Promise((r) => setTimeout(r, 10));
+  return {
+    app,
+    /** what came since the last call, once the stream has settled */
+    async next() {
+      await settle();
+      const s = buffer;
+      buffer = "";
+      return s;
+    },
+    get done() {
+      return done;
+    },
+  };
+}

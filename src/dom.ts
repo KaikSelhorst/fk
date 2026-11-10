@@ -40,7 +40,7 @@ import {
   type Signal,
 } from "./reactive";
 import { DELEGATED } from "./events";
-import { shared, SuspenseContext, type Boundary } from "./resource";
+import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
 
 /** A store's plain object or array, behind its proxy (see store.ts). */
 const RAW = Symbol.for("fk.raw");
@@ -348,13 +348,13 @@ function materialize(t: FkTemplate): Node {
  */
 export function hydrate(code: any, container: Element): () => void {
   const s = container.lastChild as HTMLScriptElement | null;
-  let data: unknown[] = [];
+  let data: Record<string, unknown> = {};
   if (s !== null && s.nodeName === "SCRIPT" && s.getAttribute("type") === "fk/data") {
     data = JSON.parse(s.textContent!);
     container.removeChild(s);
   }
   shared.data = data;
-  shared.i = 0;
+  shared.i = shared.k = 0;
   hy = {
     insert: (parent, value, before) => (position(parent, before), adopt(value)),
     adopt,
@@ -1461,7 +1461,8 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
  * with the resource's `loading` set.
  */
 export function Suspense(props: { fallback?: any; children?: any }) {
-  const b: Boundary = { count: signal(0) };
+  // placed as on the server (see boundary): resources are known by it while hydrating
+  const b: Boundary = boundary(useContext(SuspenseContext));
   // a fixed first node: whatever contains the boundary (a region, a list row)
   // keeps a reference to its first node, which must not be the fallback or
   // the content, since they come and go

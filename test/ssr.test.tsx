@@ -1,7 +1,7 @@
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { hydrate } from "fk";
-import { serverRender } from "./ssr-helpers";
+import { serverRender, serverStream } from "./ssr-helpers";
 import { navigate } from "fk/router";
 import * as basic from "./ssr/basic";
 import * as control from "./ssr/control";
@@ -9,6 +9,7 @@ import * as data from "./ssr/data";
 import * as lazy from "./ssr/lazy";
 import * as routes from "./ssr/routes";
 import * as stores from "./ssr/stores";
+import * as stream from "./ssr/stream";
 
 const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
 const html = (root: Element) => strip(root.innerHTML);
@@ -158,5 +159,77 @@ describe("stores", () => {
     stores.state.rows[1]!.label = "TWO";
     stores.state.title = "rows";
     expect(html(root)).toBe("<table><caption>rows</caption><tbody><tr><td>1</td><td>one</td></tr><tr><td>2</td><td>TWO</td></tr></tbody></table>");
+  });
+});
+
+/**
+ * What the stream's script does in the browser (the shim runs no script):
+ * each boundary's template takes its fallback's place, and the scripts and
+ * markers that did it leave.
+ */
+function swapAll(root: Element) {
+  const comments: Comment[] = [];
+  const walk = (n: Node) => {
+    for (let c = n.firstChild; c !== null; c = c.nextSibling) {
+      if (c.nodeType === 8) comments.push(c as Comment);
+      walk(c);
+    }
+  };
+  for (;;) {
+    const t = [...root.childNodes].find((n: any) => n.nodeName === "TEMPLATE") as Element | undefined;
+    if (t === undefined) break;
+    const id = t.getAttribute("id")!.slice(4);
+    comments.length = 0;
+    walk(root);
+    const start = comments.find((c) => c.data === `fk-b${id}`)!;
+    let n = start.nextSibling!;
+    while (!(n.nodeType === 8 && (n as Comment).data === `/fk-b${id}`)) {
+      const next = n.nextSibling!;
+      n.parentNode!.removeChild(n);
+      n = next;
+    }
+    // the shim keeps a parsed template's children on the element (a browser, in .content)
+    const content = t.childNodes.length > 0 ? t : (t as any).content;
+    for (const c of [...content.childNodes]) start.parentNode!.insertBefore(c, start);
+    start.parentNode!.removeChild(start);
+    n.parentNode!.removeChild(n);
+    t.parentNode!.removeChild(t);
+  }
+  for (const s of [...root.childNodes]) if (s.nodeName === "SCRIPT" && (s as Element).getAttribute("type") !== "fk/data") root.removeChild(s);
+}
+
+describe("streaming", () => {
+  test("the shell once what is outside a Suspense loaded, each boundary when its loads end, then hydrated", async () => {
+    const s = await serverStream("stream", (app) => app.Page(), (app) => (app.control.gated = true));
+    // the prefix at once; the shell waits for the resource outside any Suspense
+    expect(await s.next()).toBe("<!--start-->");
+    s.app.gates.head();
+    const shell = await s.next();
+    expect(strip(shell)).toContain("<h1>head data</h1><p>loading outer</p>");
+    expect(shell).not.toContain("outer data");
+    // the outer boundary, with the inner one still waiting inside it
+    s.app.gates.outer();
+    const outer = await s.next();
+    expect(outer).toContain('<template id="fk-b.0">');
+    expect(strip(outer)).toContain("<b>outer data</b><p>loading inner</p>");
+    expect(s.done).toBe(false);
+    s.app.gates.inner();
+    const inner = await s.next();
+    expect(strip(inner)).toContain("<b>inner data</b>");
+    // the values of every resource, then the suffix
+    expect(inner).toContain('<script type="fk/data">');
+    expect(inner.endsWith("<!--end-->")).toBe(true);
+    expect(s.done).toBe(true);
+    // in the browser, once the swaps ran: the page renderToString writes, hydrated
+    const root = container();
+    root.innerHTML = (shell + outer + inner).replace("<!--end-->", "");
+    swapAll(root);
+    // the page and, last, the resources' values for hydrate()
+    expect(html(root)).toBe(
+      '<main><h1>head data</h1><div><b>outer data</b><div><b>inner data</b></div></div></main><script type="fk/data">{":0":"head data",".0:0":"outer data",".0.0:0":"inner data"}</script>',
+    );
+    const markup = root.innerHTML;
+    const kept = takeOver(markup, () => stream.Page());
+    expect(html(kept)).toBe("<main><h1>head data</h1><div><b>outer data</b><div><b>inner data</b></div></div></main>");
   });
 });

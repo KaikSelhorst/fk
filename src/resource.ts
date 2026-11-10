@@ -13,6 +13,7 @@ import {
   Computation,
   RENDER,
   isSignal,
+  signal,
   Source,
   start,
   untrackWith,
@@ -56,6 +57,20 @@ export interface Resource<T> extends ReadonlySignal<T | undefined> {
 /** A Suspense boundary: how many resources it is waiting for. */
 export interface Boundary {
   count: Signal<number>;
+  /**
+   * Server rendering and hydration: its place in the page (".0", ".0.1" in
+   * the first one…, the same on both sides), how many resources and
+   * boundaries it has made so far, and on the server the loads it waits for.
+   */
+  id: string;
+  n: number;
+  kids: number;
+  wait?: Promise<unknown>[] | null;
+}
+
+/** A new boundary inside `parent` (null: at the page's level), placed as the server and the browser both place it. */
+export function boundary(parent: Boundary | null): Boundary {
+  return { count: signal(0), id: parent !== null ? parent.id + "." + parent.kids++ : "." + shared.k++, n: 0, kids: 0 };
 }
 
 /** The nearest Suspense boundary; `Suspense` (dom.ts) provides it. */
@@ -64,13 +79,21 @@ export const SuspenseContext: Context<Boundary | null> = { id: Symbol("fk.suspen
 const same = (a: unknown, b: unknown) => a === b;
 
 /**
- * Server rendering and hydration: the resources of a page by their order of
- * creation, which is the same on the server and in the browser. On the
- * server (fk/server), `wait` collects the loads to wait for and `data` their
- * values; in the browser, while hydrating, a resource whose value the server
- * sent starts with it and does not load.
+ * Server rendering and hydration: the resources of a page by their place,
+ * the same on the server and in the browser: their Suspense boundary's id
+ * and their order in it (`.0:1`), or their order outside any (`:3`; `i`
+ * counts those, `k` the boundaries at the page's level). On the server
+ * (fk/server), `wait` collects the loads to wait for (a boundary's own
+ * `wait` when streaming) and `data` their values; in the browser, while
+ * hydrating, a resource whose value the server sent starts with it and does
+ * not load.
  */
-export const shared: { data: unknown[] | null; i: number; wait: Promise<unknown>[] | null } = { data: null, i: 0, wait: null };
+export const shared: { data: Record<string, unknown> | null; i: number; k: number; wait: Promise<unknown>[] | null } = {
+  data: null,
+  i: 0,
+  k: 0,
+  wait: null,
+};
 
 // states (one signal for `loading` and `error`: every change of `error` is
 // also a change of `loading`, so readers of one never re-run for the other)
@@ -112,8 +135,10 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
   /** what it loads from: a signal, a getter or a value */
   declare source: unknown;
   declare fetcher: Fetcher<S, T>;
-  /** its place among the page's resources while rendering on the server or hydrating, else -1 (see shared) */
-  declare k: number;
+  /** its place among the page's resources while rendering on the server or hydrating, else null (see shared) */
+  declare k: string | null;
+  /** on the server: the loads its page (or its boundary, streaming) waits for */
+  declare w: Promise<unknown>[] | null;
 
   constructor(source: unknown, fetcher: Fetcher<S, T>, initial: T | undefined) {
     super(initial, track as (this: Computation<T | undefined>, prev: T | undefined) => T | undefined, RENDER, same);
@@ -127,7 +152,8 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
     this.info = null;
     this.id = 0;
     this.src = undefined;
-    this.k = -1;
+    this.k = null;
+    this.w = null;
     // its own cleanups tell it when it is disposed (see unsubscribe)
     this.cleanups = [this, undefined];
   }
@@ -234,9 +260,9 @@ function load(r: Node) {
   setPhase(r, LOADING);
   // on the server: the page waits for it, and sends its value to the browser
   const k = r.k;
-  if (k >= 0 && shared.wait !== null) {
+  if (k !== null && r.w !== null) {
     const data = shared.data!;
-    shared.wait.push(Promise.resolve(p).then((v) => (data[k] = v), () => {}));
+    r.w.push(Promise.resolve(p).then((v) => (data[k] = v), () => {}));
   }
   (p as PromiseLike<unknown>).then(
     (v) => {
@@ -306,14 +332,18 @@ export function resource(a: any, b?: any, c?: any): Resource<unknown> {
   let initial = (sourced ? c : b)?.initial;
   // rendering on the server or hydrating: its place among the page's resources
   const data = shared.data;
-  let k = -1;
+  let k: string | null = null;
   let sent = false;
+  let w: Promise<unknown>[] | null = null;
   if (data !== null) {
-    k = shared.i++;
+    const bd = useContext(SuspenseContext);
+    k = bd !== null ? bd.id + ":" + bd.n++ : ":" + shared.i++;
     if ((sent = k in data)) initial = data[k];
+    w = bd?.wait ?? shared.wait;
   }
   const r = new ResourceNode<unknown, unknown>(source, sourced ? b : a, initial);
   r.k = k;
+  r.w = w;
   // a value the server loaded: no first load (an id below 0 tells track)
   if (sent) {
     r.ready = true;
