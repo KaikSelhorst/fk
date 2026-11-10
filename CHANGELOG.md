@@ -6,6 +6,24 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The document's head from anywhere: `<title>`, `<meta>` and `<link>`
+  written in a component go to the head, on the server and in the browser,
+  one per key (the latest rendered wins, the one before is back when it
+  goes), live, taken over when hydrating. Nothing to import; an app carries
+  only the tags it writes (`<title>` +111 B gzip, `<meta>`/`<link>` +386 B).
+- `<Status code={404} />` and `renderToResponse(() => <App />, { request,
+  client })` (fk/server): the whole document (head included) as a Response
+  with that status, streamed, and whole at once for search engines'
+  crawlers so their head and content are complete; a streamed Suspense's
+  head tags reach the head with its content. `hydrate(() => <App />)`
+  defaults to `#app`.
+- Hydration mismatches are reported in development (what was expected, what
+  was found, where) and the browser's is used: text set, elements created,
+  what the server wrote and the browser does not render removed. +24 B gzip
+  for apps that do not hydrate.
+
 ## [0.24.0] - 2026-12-08
 
 Streaming. `renderToStream` (fk/server) sends the page at once, each

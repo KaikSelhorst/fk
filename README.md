@@ -323,25 +323,30 @@ render(
 );
 ```
 
-**Server rendering** (`fk/server`, its own entry point; hydration's code is only bundled by apps that call `hydrate()`, the others carry +88 B gzip of checks)
-- `renderToString(() => <App />)` renders the page on the server, with the
-  same components: each template is compiled to a string builder (no DOM on
-  the server). It waits for what the render starts loading (`resource()`,
-  `lazy()`) and renders again with it; the resources' values follow the
-  markup in a `<script type="fk/data">`
-- `hydrate(() => <App />, container)` in the browser takes over that markup:
-  the nodes the server wrote are kept (none is created again), and their
-  bindings and listeners attached. Resources start with the server's values
-  (no second load); a lazy component not loaded yet keeps the server's
-  markup until it arrives
-- `renderToStream(() => <App />, { prefix, suffix })` streams it: the page
-  as soon as what it loads outside any `Suspense` has loaded, a boundary
-  still waiting showing its fallback, then each boundary's content when its
-  own loads end (a small script puts it in the fallback's place, nested
-  boundaries after their parent). When the stream ends, the page is what
-  `renderToString` writes, and `hydrate()` (in a module script, which runs
-  once the page is parsed) takes it over. A `ReadableStream`: `new
-  Response(renderToStream(…))`
+**Server rendering** (`fk/server`, its own entry point; hydration's code is only bundled by apps that call `hydrate()`, the others carry +107 B gzip of checks)
+- `renderToResponse(() => <App />, { request, client: "/client.js" })` is
+  the page for `Bun.serve`: the whole document (a doctype, a head with the
+  page's `<title>`, `<meta>` and `<link>`, the app in `<div id="app">`, the
+  resources' values, the client's script), with the status a
+  `<Status code={404} />` rendered. Streamed: the page as soon as what it
+  loads outside any `Suspense` has loaded (a boundary still waiting shows its
+  fallback), then each boundary's content when its own loads end, put in
+  place by a small script (with its head tags). A search engine's crawler
+  (`request`'s user agent) gets it whole, at once: its head and content are
+  complete. `stream: false` for every request; `head` (stylesheets), `lang`,
+  `headers`, or `prefix`/`suffix` for a document of your own
+- in the browser, `hydrate(() => <App />)` (default container: `#app`) takes
+  over that markup: the nodes the server wrote are kept (none is created
+  again), and their bindings and listeners attached. Resources start with
+  the server's values (no second load); a lazy component not loaded yet
+  keeps the server's markup until it arrives. In development, what the
+  browser renders differently from the server (other data, a value only the
+  browser has) is reported in the console, and the browser's is used
+- the server renders the same components: each template is compiled to a
+  string builder (no DOM on the server). It waits for what the render starts
+  loading (`resource()`, `lazy()`) and renders again with it.
+  `renderToString` and `renderToStream` give the app's markup alone, to
+  place yourself
 - the server's modules are compiled with the plugin's `ssr` option: in Bun,
   `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a build,
   `Bun.build({ plugins: [fk({ ssr: true })] })`. The browser's build is the
@@ -349,35 +354,56 @@ render(
 - on the server, `effect()` and `onMount()` do not run (they are for the
   browser), a `<Portal>` writes nothing (it renders when hydrated), and the
   router renders `<Router url={request.url}>` (`<A>` links inside the Router)
-- the same data on both sides: the browser must render what the server did
-  (the same props, the same signals' values), or what differs is created
-  again
+
+**The document's head** (no import: only the tags an app writes are bundled)
+- `<title>`, `<meta>` and `<link>` written in any component go to the
+  document's head, on the server and in the browser: one per key (a meta's
+  `name`, `property`, `http-equiv` or `charset`; a link's `rel` and `href`,
+  or `rel` alone for canonical and icon), the latest rendered winning, the
+  one before back when it is disposed (a page's title over its layout's).
+  Live: `<title>{post.value.title}</title>` follows the signal. A hidden
+  branch's do nothing. Inside an `<svg>`, `<title>` is the svg's own
+- `<Status code={404} />` sets the response's status on the server; nothing
+  in the browser
 
 ```tsx
+// App.tsx
+import { resource, Status, Suspense } from "fk";
+
+const Post = (p: { id: string }) => {
+  const post = resource(() => fetch(`/api/posts/${p.id}`).then((r) => r.json()));
+  return (
+    <article>
+      <title>{post.value?.title ?? "Loading"} · Blog</title>
+      <meta name="description" content={post.value?.summary} />
+      <h1>{post.value?.title}</h1>
+    </article>
+  );
+};
+
+export const App = (p: { path: string }) =>
+  p.path.startsWith("/posts/") ? (
+    <Suspense fallback={<p>Loading…</p>}>
+      <Post id={p.path.slice(7)} />
+    </Suspense>
+  ) : (
+    <>
+      <title>Not found</title>
+      <Status code={404} />
+    </>
+  );
+
 // server.tsx (bunfig.toml: preload = ["fk/ssr-plugin"])
-import { renderToString } from "fk/server";
-import { App } from "./App";
+import { renderToResponse } from "fk/server";
 
 Bun.serve({
-  async fetch(req) {
-    const html = await renderToString(() => <App url={req.url} />);
-    return new Response(`<!doctype html><div id="app">${html}</div><script type="module" src="/client.js"></script>`, {
-      headers: { "content-type": "text/html" },
-    });
-  },
+  fetch: (request) => renderToResponse(() => <App path={new URL(request.url).pathname} />, { request, client: "/client.js" }),
 });
-
-// or streamed: the page at once, each Suspense's content when it loads
-//   return new Response(renderToStream(() => <App url={req.url} />, {
-//     prefix: '<!doctype html><div id="app">',
-//     suffix: '</div><script type="module" src="/client.js"></script>',
-//   }), { headers: { "content-type": "text/html" } });
 
 // client.tsx (built with fk(), as any fk app)
 import { hydrate } from "fk";
-import { App } from "./App";
 
-hydrate(() => <App />, document.getElementById("app")!);
+hydrate(() => <App path={location.pathname} />);
 ```
 
 ## Choosing a list

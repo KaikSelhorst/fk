@@ -1793,6 +1793,27 @@ for the control-flow operations).
   Every framework's page is checked to be the same text in the same
   elements, and each hydration to keep the server's rows.
 
+#### 31.3 The head, the status, mismatches · ✅
+- **The head:** plain `<title>`, `<meta>` and `<link>` anywhere (the
+  compiler makes them `$Title`, `$Meta`, `$Link` components outside an
+  `<svg>`; the JSX runtime too): rendered where written, so a hidden branch's
+  do nothing and a disposed one's go. One per key, the latest rendered wins;
+  the server collects them (per Suspense boundary: a waiting boundary's are
+  dropped from the page's first part and sent with its content). In the
+  browser each takes over the element with its key (`data-fk`, which the
+  server writes). Size: `<title>` +111 B gzip, `<meta>`/`<link>` +386 B
+  (first +822 B: `effect()` pulled in user effects, and the server's side
+  was in the browser's bundle; then a lookup by attributes, +456 B).
+- **The response:** `renderToResponse` writes the document (charset and
+  viewport unless the page has its own), answers with `<Status>`'s code,
+  streams by default, and renders whole for crawlers (user agent), as their
+  head and content must be complete when read.
+- **Mismatches:** in development, hydration reports what it expected and
+  found (a text, an element of a template's tag, a region, a hole) and uses
+  the browser's; a region removes the server's nodes the browser does not
+  render. A template's tag is checked (one clone per template, cached).
+  +24 B gzip for apps that do not hydrate (an element's only text checked).
+
 #### 31.2 Streaming · ✅
 - **Design:** `renderToStream` writes the page once what loads outside any
   Suspense has loaded; a Suspense still waiting writes its fallback between
