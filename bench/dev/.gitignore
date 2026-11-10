@@ -1,0 +1,10 @@
+node_modules
+.next
+.nuxt
+.output
+.svelte-kit
+build
+dist
+.solid
+next-env.d.ts
+results.json
