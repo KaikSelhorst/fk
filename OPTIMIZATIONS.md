@@ -41,6 +41,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.20.0 | features: `Switch`/`Match` (28.1); 28.2 one clearing function, 28.3 single-marker regions (table the same as v0.19.0, A/B; +8 B gzip) | — | 518 B (Solid: 866 B) |
 | v0.20.1 | 29.1 control flow props as thunks (switch mount −23%), 29.2 one child without an array (table the same, A/B; +57 B gzip) | — | 490 B (Solid: 866 B) |
 | v0.21.0 | features: `fk/router` (30.1–30.2, `bench/browser/router.ts`); 29.5 regions without a marker (table the same, A/B; +191 B gzip) | — | 490 B (Solid: 866 B) |
+| v0.22.0 | features: router DX (30.3); 29.7 lazy mount and unmounts (−7% to −19%, table the same, A/B; +85 B gzip); 29.8 control benchmark without forced GC; 29.9 bundle measured | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put

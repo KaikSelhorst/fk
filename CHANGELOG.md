@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-06
+
+Router DX: the query string as a signal, typed parameters, lazy routes that
+keep the page on screen while they load, and links that start loading them
+on hover. Lazy components mount 6.6% faster, and `Dynamic`, `Switch`,
+`Portal` and lazy components unmount 9–19% faster (A/B, CPU 4x). The table
+benchmark is the same speed as v0.21.0 (A/B, CPU 4x); its app is +85 B gzip
+(8,003 → 8,088 B). The control benchmark now times its operations on a page
+no forced GC went through: fk's dynamic switch is a tie with Solid's there
+(13.7 against 13.6 ms), which the GC had made look 30% behind.
+
 ### Added
 
 - `fk/router`: `useSearch()` (the query string as a signal, keys typed with
@@ -899,7 +910,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/KaikSelhorst/fk/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/KaikSelhorst/fk/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/KaikSelhorst/fk/compare/v0.20.0...v0.20.1
 [0.20.0]: https://github.com/KaikSelhorst/fk/compare/v0.19.0...v0.20.0
