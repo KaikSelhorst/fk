@@ -122,14 +122,16 @@ describe("lazy", () => {
     lazy.hold.on = true;
     const root = container();
     root.innerHTML = markup;
-    const figure = root.firstChild!.lastChild!.previousSibling!;
+    const figure = [...root.firstChild!.childNodes].find((n: any) => n.nodeName === "FIGURE");
     hydrate(() => lazy.Page(), root);
     // still the server's figure while the module loads
     expect(html(root)).toBe("<article><h3>page</h3><figure>chart 7</figure></article>");
     lazy.release();
     await new Promise((r) => setTimeout(r, 0));
     expect(html(root)).toBe("<article><h3>page</h3><figure>chart 7</figure></article>");
-    void figure;
+    // taken over in place when it arrived: the server's node, not a new one
+    const after = [...root.firstChild!.childNodes].find((n: any) => n.nodeName === "FIGURE");
+    expect(after).toBe(figure);
   });
 
   test("already loaded in the browser: taken over", async () => {

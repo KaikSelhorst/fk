@@ -201,6 +201,12 @@ interface Hydration {
 let hy: Hydration | null = null;
 /** what a lazy component that has not arrived shows while hydrating: the server's nodes, kept */
 const KEEP = {};
+/** The regions whose lazy component had not arrived when the page hydrated: their `<!--[-->` and `<!---->` (see adoptLater). */
+let kept: Map<Head, [Node, Node]> | null = null;
+/** Set once a region kept the server's nodes (only hydration sets it: an app that does not hydrate carries a null check). */
+let later: ((r: Head, fn: BindingSource) => boolean) | null = null;
+/** The hydration hy was (adoptLater takes over with it again). */
+let made: Hydration | null = null;
 /** the parent and the next node to take over while hydrating */
 let hp: Node = null!;
 let hc: Node | null = null;
@@ -402,7 +408,7 @@ export function hydrate(code: any, container: Element = document.getElementById(
   }
   shared.data = data;
   shared.i = shared.k = 0;
-  hy = {
+  hy = made = {
     insert: (parent, value, before) => (position(parent, before), adopt(value)),
     adopt,
     text: (parent, s, before) => (position(parent, before), takeText(s)),
@@ -450,6 +456,30 @@ function position(parent: Node, before: Node | null) {
     hp = parent;
     hc = parent.firstChild;
   }
+}
+
+/**
+ * A region kept the server's nodes while its lazy component loaded (see
+ * adoptRegion): now that it shows something else, that is taken over in
+ * place, as hydration would have (its first value: the component). False
+ * for any other region.
+ */
+function adoptLater(r: Head, fn: BindingSource): boolean {
+  const marks = kept!.get(r);
+  if (marks === undefined) return false;
+  kept!.delete(r);
+  const [open, end] = marks;
+  r.first = open;
+  r.last = end;
+  r.text = undefined;
+  const h = hy;
+  hy = made;
+  try {
+    within(end.parentNode!, open.nextSibling, () => adoptRegion(r, fn));
+  } finally {
+    hy = h;
+  }
+  return true;
 }
 
 /** A list row's content while hydrating (see placeRow). */
@@ -552,7 +582,8 @@ function region(parent: Node, fn: BindingSource, before: Node | null, node?: Nod
     // hydrating, its first value is computed where its content is (a
     // component may take nodes over as it runs: resolve(), Dynamic's element)
     if (hy !== null && r.text === undefined) hy.region(r, fn);
-    else {
+    // a lazy component that arrived after hydrating: its nodes, taken over (see later)
+    else if (later === null || !later(r, fn)) {
       r.v = unwrap(get(fn));
       untrackWith(updateRegion, r);
     }
@@ -567,14 +598,17 @@ function region(parent: Node, fn: BindingSource, before: Node | null, node?: Nod
  */
 function adoptRegion(r: Head, fn: BindingSource) {
   const end = r.last as Node;
-  const start = (r.first as Node).nextSibling!;
+  const open = r.first as Node;
+  const start = open.nextSibling!;
   const v: any = unwrap(get(fn));
   r.text = null;
   untrack(() => {
-    // a lazy component not loaded yet: the server's nodes stay until it arrives
+    // a lazy component not loaded yet: the server's nodes stay, taken over when it arrives
     if (v === KEEP) {
       r.first = start === end ? end : start;
       r.last = start === end ? end : end.previousSibling!;
+      (kept ??= new Map()).set(r, [open, end]);
+      later = adoptLater;
       return;
     }
     const s = textOf(v);
