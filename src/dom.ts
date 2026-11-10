@@ -42,6 +42,9 @@ import {
 import { DELEGATED } from "./events";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
 
+// the head's tags (<title>, <meta>, <link> anywhere) and Status: the browser's side
+export { $Link, $Meta, $Title, Status } from "./head";
+
 /** A store's plain object or array, behind its proxy (see store.ts). */
 const RAW = Symbol.for("fk.raw");
 /** A store array's item at an index, read raw and given as the store gives it (see store.ts). */
@@ -192,6 +195,8 @@ interface Hydration {
   fresh<T>(fn: () => T): T;
   region(r: Head, fn: BindingSource): void;
   row(row: Row, content: any): void;
+  /** an element whose only child is the text `s`: the server's, checked */
+  only(el: Element, s: string): void;
 }
 let hy: Hydration | null = null;
 /** what a lazy component that has not arrived shows while hydrating: the server's nodes, kept */
@@ -225,6 +230,31 @@ export function $m(n: Node): Node {
   return hy !== null ? hy.m(n) : n;
 }
 
+declare const process: { env: { NODE_ENV?: string } };
+
+/** A node, for a message. */
+function describe(n: Node | null): string {
+  if (n === null) return "nothing more";
+  if (n.nodeType === 3) return `the text "${(n as Text).data.slice(0, 40)}"`;
+  if (n.nodeType === 8) return `<!--${(n as Comment).data}-->`;
+  return `<${(n as Element).localName}>`;
+}
+
+/**
+ * In development: hydration found something else than what the browser
+ * renders where it looked (`what`), so the browser's is used (made, or the
+ * text set). The server and the browser rendered different things: other
+ * data (a date, a random value, what only the browser has), or markup that
+ * is not the server's.
+ */
+function mismatch(what: string, found: Node | null, fixed = "created in the browser", where: Node = hp) {
+  if (process.env.NODE_ENV !== "production")
+    console.warn(
+      `fk: hydration mismatch: ${what} expected, ${describe(found)} found in ${describe(where)}: ${fixed}. ` +
+        "The server rendered something else (other data, or a value only the browser has?).",
+    );
+}
+
 /** Takes over the text node at the cursor (splitting text the HTML parser merged), or creates one. */
 function takeText(s: string): Text {
   const n = hc;
@@ -235,19 +265,26 @@ function takeText(s: string): Text {
     const d = (n as Text).data;
     if (d !== s) {
       if (d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
-      else (n as Text).data = s;
+      else {
+        mismatch(`the text "${s.slice(0, 40)}"`, n, "set in the browser");
+        (n as Text).data = s;
+      }
     }
     hc = n.nextSibling;
     return n as Text;
   }
   // not what the server wrote: created
+  mismatch(s === "" ? "an empty text (<!--$-->)" : `the text "${s.slice(0, 40)}"`, n);
   return hp.insertBefore(text(s), hc);
 }
 
 /** Puts `node` (an empty text the client keeps) where the server wrote `<!--$-->`. */
 function placeMark(node: Node): Node {
   if (isComment(hc, "$")) hp.replaceChild(node, hc);
-  else hp.insertBefore(node, hc);
+  else {
+    mismatch("<!--$-->", hc);
+    hp.insertBefore(node, hc);
+  }
   hc = node.nextSibling;
   return node;
 }
@@ -255,7 +292,10 @@ function placeMark(node: Node): Node {
 /** Takes over the element at the cursor (`tag`: its expected name), or null if it is not one. */
 function takeElement(tag?: string): Element | null {
   const n = hc;
-  if (n === null || n.nodeType !== 1 || (tag !== undefined && (n as Element).localName !== tag)) return null;
+  if (n === null || n.nodeType !== 1 || (tag !== undefined && (n as Element).localName !== tag)) {
+    mismatch(tag !== undefined ? `<${tag}>` : "an element", n);
+    return null;
+  }
   hc = n.nextSibling;
   return n as Element;
 }
@@ -292,7 +332,9 @@ function within<T>(parent: Node, at: Node | null, fn: () => T): T {
 function adopt(value: any): First | null {
   if (value == null || value === true || value === false) return null;
   if (value instanceof FkTemplate) {
-    const el = takeElement();
+    let tag = tags.get(value.clone);
+    if (tag === undefined) tags.set(value.clone, (tag = (value.clone() as Element).localName));
+    const el = takeElement(tag);
     if (el === null) return (tail = hp.insertBefore(fresh(() => materialize(value)), hc));
     if (value.wire !== null) within(el, el.firstChild, () => value.wire!(el, value.values!));
     return (tail = el);
@@ -306,7 +348,10 @@ function adopt(value: any): First | null {
     return (tail = el);
   }
   if (reactive(value)) {
-    if (!isComment(hc, "[")) return (tail = fresh(() => region(hp, value, hc)));
+    if (!isComment(hc, "[")) {
+      mismatch("a region (<!--[-->)", hc);
+      return (tail = fresh(() => region(hp, value, hc)));
+    }
     const end = holeEnd(hc!);
     hc = end.nextSibling;
     return (tail = region(hp, value, null, end));
@@ -332,6 +377,9 @@ function adopt(value: any): First | null {
   return (tail = hp.insertBefore(value, hc));
 }
 
+/** A compiled template's tag, by its clone function (one clone per template, made once). */
+const tags = new WeakMap<() => Node, string>();
+
 /** A compiled template's nodes, created. */
 function materialize(t: FkTemplate): Node {
   const root = t.clone();
@@ -340,13 +388,14 @@ function materialize(t: FkTemplate): Node {
 }
 
 /**
- * Mounts `code` over the markup fk/server wrote in `container`: the nodes
+ * Mounts `code` over the markup fk/server wrote in `container` (default:
+ * `#app`, where renderToResponse writes it): the nodes
  * there are taken over (none is created where the markup has it), and their
  * bindings and listeners attached. The resources' values the server sent (a
  * `<script type="fk/data">` at the end) are used instead of loading again.
  * Returns a function that unmounts the app.
  */
-export function hydrate(code: any, container: Element): () => void {
+export function hydrate(code: any, container: Element = document.getElementById("app")!): () => void {
   const s = container.lastChild as HTMLScriptElement | null;
   let data: Record<string, unknown> = {};
   if (s !== null && s.nodeName === "SCRIPT" && s.getAttribute("type") === "fk/data") {
@@ -361,11 +410,20 @@ export function hydrate(code: any, container: Element): () => void {
     text: (parent, s, before) => (position(parent, before), takeText(s)),
     mark: placeMark,
     el: takeElement,
-    m: (n) => (isComment(n, "[") ? holeEnd(n) : n),
+    m: (n) => {
+      if (isComment(n, "[")) return holeEnd(n);
+      mismatch("a hole (<!--[-->)", n);
+      return n;
+    },
     within,
     fresh,
     region: (r, fn) => within((r.last as Node).parentNode!, (r.first as Node).nextSibling, () => adoptRegion(r, fn)),
     row: adoptRow,
+    only: (el, s) => {
+      if (el.textContent === s) return;
+      mismatch(`the text "${s.slice(0, 40)}"`, el.firstChild, "set in the browser", el);
+      el.textContent = s;
+    },
   };
   hp = container;
   hc = container.firstChild;
@@ -535,6 +593,15 @@ function adoptRegion(r: Head, fn: BindingSource) {
       r.first = f;
       r.last = tail;
     }
+    // what the server wrote here and the browser does not render: removed
+    if (hc !== end) {
+      mismatch("the region's end", hc, "removed, the browser does not render it");
+      while (hc !== end) {
+        const n = hc!;
+        hc = n.nextSibling;
+        hp.removeChild(n);
+      }
+    }
   });
 }
 
@@ -627,7 +694,8 @@ function updateChild(this: Binding<Element>, prev: unknown) {
       if (s !== prev) t.data = s;
     } else if (prev === undefined) {
       // first render (or after non-text content); hydrating, the text is there
-      if (hy === null) el.textContent = s;
+      if (hy !== null) hy.only(el, s);
+      else el.textContent = s;
     } else {
       const f = el.firstChild;
       if (f !== null && f === el.lastChild && f.nodeType === 3) {
@@ -1032,7 +1100,8 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
     if (s !== null) {
       // a store property's text (`{row.label}`): the text node is its sink
       if (deref === 2 && storeText(v, s, el, null)) return;
-      if (s !== "" && hy === null) el.textContent = s;
+      if (hy !== null) hy.only(el, s);
+      else if (s !== "") el.textContent = s;
       // the text its first run would have returned (see updateChild)
       bindLive(updateChild, el, c, deref, index, undefined, svg).val = s;
       return;
@@ -1041,7 +1110,8 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
   }
   if (c == null) return;
   if (isText(c)) {
-    if (hy === null) el.textContent = String(c);
+    if (hy !== null) hy.only(el, String(c));
+    else el.textContent = String(c);
     return;
   }
   // a signal holding text (`<td>{cell}</td>`): a text node it writes itself

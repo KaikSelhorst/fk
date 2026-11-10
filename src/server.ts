@@ -1,59 +1,86 @@
 // fk/server: renders a page on the server, for the browser to hydrate.
 //
-//   import { renderToString, renderToStream } from "fk/server";
-//   const html = await renderToString(() => <App url={req.url} />);
-//   // or, streamed: the page at once, each Suspense's content when it loads
-//   new Response(renderToStream(() => <App />, { prefix: "<div id=app>", suffix: "</div>…" }))
-//   // then in the browser: hydrate(() => <App />, app)
+//   import { renderToResponse } from "fk/server";
+//   Bun.serve({ fetch: (request) => renderToResponse(() => <App url={request.url} />, { request, client: "/client.js" }) });
+//   // client.js: hydrate(() => <App />)
+//
+// renderToResponse writes the whole document (its head with the page's
+// <title>, <meta> and <link>, the app in <div id="app">, the client's
+// script), streamed or not, with the status a <Status> rendered.
+// renderToString and renderToStream give the app's markup to place yourself.
 //
 // The app's modules must be compiled for the server: the fk plugin with
 // `ssr: true` (fk/ssr-plugin as a preload, or in Bun.build). It writes each
 // template as a string and loads the server's DOM layer (src/server/dom.ts).
 import { createRoot } from "./reactive";
 import { shared } from "./resource";
-import { markup, streaming, type Later } from "./server/dom";
+import { collected, markup, streaming, type Later } from "./server/dom";
 
 export interface RenderOptions {
   /** how many times to render again for what loads (resources, lazy components) before giving up (default 10) */
   passes?: number;
-}
-
-export interface StreamOptions extends RenderOptions {
-  /** written first, right away (the document's start: `<!doctype html>…<div id="app">`) */
+  /** written before the app (the document's start); the page's head tags go before its `</head>` */
   prefix?: string;
-  /** written last, once every boundary is in (the container's end, the client's script) */
+  /** written after the app (the container's end, the client's script) */
   suffix?: string;
 }
 
-/** One render of `code` (or, with `owner`, of a boundary again) with the page's shared state set, then reset. */
-function pass<T>(data: Record<string, unknown>, wait: Promise<unknown>[], later: Later[] | null, fn: () => T): T {
+/** What one render of the page collected besides its markup (see head.ts). */
+interface Page {
+  head: Map<string, string>;
+  status: number;
+}
+
+const newPage = (): Page => ({ head: new Map(), status: 200 });
+
+/** One render of `code` (or of a boundary again) with the page's shared state set, then reset. */
+function pass<T>(data: Record<string, unknown>, wait: Promise<unknown>[], later: Later[] | null, page: Page, fn: () => T): T {
   shared.data = data;
   shared.i = shared.k = 0;
   shared.wait = wait;
   streaming.later = later;
+  collected.head = page.head;
+  collected.status = page.status;
   try {
     return fn();
   } finally {
+    page.status = collected.status;
     shared.data = null;
     shared.wait = null;
     streaming.later = null;
+    collected.head = null;
+    collected.status = 200;
   }
 }
 
+/** The prefix with the page's head tags before its `</head>`. */
+function prefixOf(options: RenderOptions, page: Page): string {
+  const p = options.prefix ?? "";
+  const at = p.lastIndexOf("</head>");
+  return at < 0 ? p : p.slice(0, at) + [...page.head.values()].join("") + p.slice(at);
+}
+
 /**
- * The markup of `code` (a component call: `() => <App />`), once its
- * resources and lazy components have loaded: it renders, waits for what the
- * render started loading, and renders again with it. The resources' values
- * follow the markup in a `<script type="fk/data">`, which `hydrate()` reads
- * (so the browser does not load them again) and removes.
+ * The app's markup (`code`: `() => <App />`), once its resources and lazy
+ * components have loaded: it renders, waits for what the render started
+ * loading, and renders again with it. The resources' values follow the
+ * markup in a `<script type="fk/data">`, which `hydrate()` reads (so the
+ * browser does not load them again) and removes.
  */
 export async function renderToString(code: () => any, options: RenderOptions = {}): Promise<string> {
+  const { html, page } = await renderPage(code, options);
+  return prefixOf(options, page) + html + (options.suffix ?? "");
+}
+
+/** The page rendered once everything it loads has loaded, and what it collected. */
+async function renderPage(code: () => any, options: RenderOptions): Promise<{ html: string; page: Page }> {
   const data: Record<string, unknown> = {};
   const passes = options.passes ?? 10;
   for (let n = 1; ; n++) {
     const wait: Promise<unknown>[] = [];
+    const page = newPage();
     let html = "";
-    pass(data, wait, null, () =>
+    pass(data, wait, null, page, () =>
       createRoot((dispose) => {
         try {
           html = markup(code());
@@ -62,21 +89,22 @@ export async function renderToString(code: () => any, options: RenderOptions = {
         }
       }, null),
     );
-    if (wait.length === 0 || n >= passes) return html + dataScript(data);
+    if (wait.length === 0 || n >= passes) return { html: html + dataScript(data), page };
     await Promise.all(wait);
   }
 }
 
 /**
- * The page as a stream: `prefix`, then the markup of `code` as soon as what
- * it loads outside any Suspense has loaded (a boundary still waiting writes
- * its fallback), then each boundary's content when its own loads end (with a
- * small script that puts it in the fallback's place), then the resources'
- * values and `suffix`. Once the stream ends, the page is what renderToString
- * writes: `hydrate()` takes it over (a module script runs after the page is
- * parsed).
+ * The app as a stream: `prefix`, then its markup as soon as what it loads
+ * outside any Suspense has loaded (a boundary still waiting writes its
+ * fallback), then each boundary's content when its own loads end (a small
+ * script puts it in the fallback's place, and its head tags in the head),
+ * then the resources' values and `suffix`. Once the stream ends, the page is
+ * what renderToString writes: `hydrate()` takes it over (a module script
+ * runs once the page is parsed). The prefix is written at once, unless it
+ * has a `</head>` for the page's head tags: then with the app's first part.
  */
-export function renderToStream(code: () => any, options: StreamOptions = {}): ReadableStream<Uint8Array> {
+export function renderToStream(code: () => any, options: RenderOptions = {}, onShell?: (page: Page) => void): ReadableStream<Uint8Array> {
   const passes = options.passes ?? 10;
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
@@ -84,18 +112,21 @@ export function renderToStream(code: () => any, options: StreamOptions = {}): Re
       const write = (s: string) => {
         if (s !== "") controller.enqueue(encoder.encode(s));
       };
-      write(options.prefix ?? "");
+      const late = (options.prefix ?? "").includes("</head>");
+      if (!late) write(options.prefix ?? "");
       const data: Record<string, unknown> = {};
       // the page's owner lives until the last boundary is written: they render in it
       let dispose = () => {};
       try {
         let later: Later[] = [];
+        let page = newPage();
         let html = "";
         for (let n = 1; ; n++) {
           const wait: Promise<unknown>[] = [];
           later = [];
+          page = newPage();
           dispose();
-          html = pass(data, wait, later, () =>
+          html = pass(data, wait, later, page, () =>
             createRoot((d) => {
               dispose = d;
               return markup(code());
@@ -104,18 +135,20 @@ export function renderToStream(code: () => any, options: StreamOptions = {}): Re
           if (wait.length === 0 || n >= passes) break;
           await Promise.all(wait);
         }
-        write(html + (later.length > 0 ? SWAP : ""));
+        onShell?.(page);
+        write((late ? defaults(prefixOf(options, page), page) : "") + html + (later.length > 0 ? SWAP : ""));
         // each boundary when its loads end, then the boundaries inside it
         const send = async (b: Later): Promise<void> => {
           let wait = b.wait;
           for (let n = 1; ; n++) {
             await Promise.all(wait);
-            const r = pass(data, [], [], b.render);
+            const r = pass(data, [], [], newPage(), b.render);
             if (r.wait.length > 0 && n < passes) {
               wait = r.wait;
               continue;
             }
-            write(`<template id="fk-b${b.id}">${r.html}</template><script>$fks("${b.id}")</script>`);
+            const head = r.head.size > 0 ? `<template id="fk-h${b.id}">${[...r.head.values()].join("")}</template>` : "";
+            write(`<template id="fk-b${b.id}">${r.html}</template>${head}<script>$fks("${b.id}")</script>`);
             await Promise.all(r.inside.map(send));
             return;
           }
@@ -132,16 +165,100 @@ export function renderToStream(code: () => any, options: StreamOptions = {}): Re
   });
 }
 
+export interface ResponseOptions extends RenderOptions {
+  /** the request: a search engine's crawler (by its user agent) gets the whole page at once, never streamed */
+  request?: Request;
+  /** stream the page (default true): each Suspense's content when it loads */
+  stream?: boolean;
+  /** the client's module script(s), written at the end of the body (unless `suffix` is given) */
+  client?: string | string[];
+  /** more of the head, as HTML (stylesheets, fonts), unless `prefix` is given */
+  head?: string;
+  /** the document's language (`<html lang>`), unless `prefix` is given */
+  lang?: string;
+  /** more headers (content-type is text/html) */
+  headers?: HeadersInit;
+}
+
+/** Search engines and link previews: they read the page's head and content as it first arrives. */
+const CRAWLER =
+  /bot\b|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|outbrain|pinterest|vkshare|w3c_validator|whatsapp|telegrambot|discordbot|google-inspectiontool|lighthouse/i;
+
+/**
+ * The page as a Response (for Bun.serve): the whole document, unless
+ * `prefix`/`suffix` give it (a doctype, a head with the page's `<title>`,
+ * `<meta>` and `<link>`, the app in `<div id="app">`, the client's script),
+ * with the status a `<Status>` rendered. Streamed by default; for a crawler
+ * (`request`), written at once with every Suspense's content, so the head
+ * and the page it reads are complete. Streamed, the status and the head are
+ * those of the page's first part, and each boundary's head tags reach the
+ * head with its content.
+ */
+export async function renderToResponse(code: () => any, options: ResponseOptions = {}): Promise<Response> {
+  const headers = new Headers(options.headers);
+  if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8");
+  const scripts = ([] as string[]).concat(options.client ?? []).map((src) => `<script type="module" src="${attr(src)}"></script>`);
+  const doc: RenderOptions = {
+    passes: options.passes,
+    prefix:
+      options.prefix ??
+      `<!doctype html><html${options.lang ? ` lang="${attr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${options.head ?? ""}</head><body><div id="app">`,
+    suffix: options.suffix ?? `</div>${scripts.join("")}</body></html>`,
+  };
+  const crawler = CRAWLER.test(options.request?.headers.get("user-agent") ?? "");
+  if (options.stream === false || crawler) {
+    const { html, page } = await renderPage(code, doc);
+    return new Response(defaults(prefixOf(doc, page), page) + html + doc.suffix, { status: page.status, headers });
+  }
+  let status = 200;
+  let shell!: () => void;
+  const first = new Promise<void>((r) => (shell = r));
+  const body = renderToStream(code, doc, (page) => {
+    status = page.status;
+    shell();
+  });
+  // the status is known once the page's first part has rendered (or the render failed)
+  const reader = body.getReader();
+  const head = reader.read();
+  await Promise.race([first, head]);
+  const rest = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        for (let r = await head; !r.done; r = await reader.read()) controller.enqueue(r.value);
+        controller.close();
+      } catch (e) {
+        controller.error(e);
+      }
+    },
+  });
+  return new Response(rest, { status, headers });
+}
+
+const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+const CHARSET = '<meta charset="utf-8">';
+const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
+
+/** The generated head's defaults give way to the page's own (its charset, its viewport). */
+function defaults(prefix: string, page: Page): string {
+  let p = prefix;
+  if (page.head.has("meta:charset")) p = p.replace(CHARSET, "");
+  if (page.head.has("meta:viewport")) p = p.replace(VIEWPORT, "");
+  return p;
+}
+
 /**
  * The script that puts a boundary's content in place (written once, before
  * the first): the nodes between `<!--fk-b<id>-->` and `<!--/fk-b<id>-->` (the
- * fallback) give way to the template's content; the template, the comments
- * and the scripts leave, so the page ends as renderToString writes it.
+ * fallback) give way to the template's content, its head tags go to the
+ * head (in place of those with the same key), and the templates, comments
+ * and scripts leave, so the page ends as renderToString writes it.
  */
 const SWAP =
-  "<script>$fks=function(i){var d=document,t=d.getElementById('fk-b'+i),w=d.createTreeWalker(d,128),s,n,x;" +
+  "<script>$fks=function(i){var d=document,t=d.getElementById('fk-b'+i),h=d.getElementById('fk-h'+i),w=d.createTreeWalker(d,128),s,n,x,e,k,q;" +
   "while((s=w.nextNode())&&s.data!=='fk-b'+i);for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-b'+i;n=x){x=n.nextSibling;n.remove()}" +
-  "s.replaceWith(t.content);n.remove();t.remove();d.currentScript.remove()};document.currentScript.remove()</script>";
+  "s.replaceWith(t.content);n.remove();t.remove();" +
+  "if(h){for(e of[...h.content.children]){if(e.localName==='title')d.title=e.textContent;else{k=e.getAttribute('data-fk');q=k&&d.head.querySelector('[data-fk=\"'+CSS.escape(k)+'\"]');q?q.replaceWith(e):d.head.append(e)}}h.remove()}" +
+  "d.currentScript.remove()};document.currentScript.remove()</script>";
 
 /** The resources' values, as JSON safe inside a script element (nothing if there are none). */
 function dataScript(data: Record<string, unknown>): string {
@@ -149,4 +266,3 @@ function dataScript(data: Record<string, unknown>): string {
   const json = JSON.stringify(data).replace(/</g, "\\u003c").replace(/[\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16));
   return `<script type="fk/data">${json}</script>`;
 }
-

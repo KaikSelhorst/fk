@@ -26,6 +26,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
+import { attrs as headAttrs, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
 import { serverMode } from "../reactive";
 
@@ -420,7 +421,7 @@ export interface Later {
   /** what it waits for */
   wait: Promise<unknown>[];
   /** renders its content again (where it is in the page: its owner, its context), with the boundaries inside it still waiting */
-  render: () => { html: string; wait: Promise<unknown>[]; inside: Later[] };
+  render: () => { html: string; wait: Promise<unknown>[]; inside: Later[]; head: Map<string, string> };
 }
 
 /**
@@ -441,16 +442,28 @@ export function Suspense(props: { fallback?: any; children?: any }) {
     const inside: Later[] = [];
     const prev = streaming.later;
     streaming.later = later !== null ? inside : null;
+    // its head tags too: the page's once its content is there
+    const outer = collected.head;
+    const head = (collected.head = new Map<string, string>());
     try {
       const html = runWithContext(SuspenseContext, b, () => markup(props.children));
-      return { html, wait: later !== null ? b.wait! : [], inside };
+      return { html, wait: later !== null ? b.wait! : [], inside, head };
     } finally {
       streaming.later = prev;
+      collected.head = outer;
     }
   };
   const first = render();
-  if (later === null) return new Markup(EMPTY + EMPTY + first.html + EMPTY + EMPTY);
+  const page = collected.head;
+  const keep = (h: Map<string, string>) => {
+    if (page !== null) for (const [k, v] of h) page.set(k, v);
+  };
+  if (later === null) {
+    keep(first.head);
+    return new Markup(EMPTY + EMPTY + first.html + EMPTY + EMPTY);
+  }
   if (first.wait.length === 0) {
+    keep(first.head);
     later.push(...first.inside);
     return new Markup(EMPTY + EMPTY + first.html + EMPTY + EMPTY);
   }
@@ -518,4 +531,42 @@ export function render(_code: any, _container: unknown): never {
 /** The browser hydrates; on the server there is nothing to hydrate. */
 export function hydrate(_code: any, _container: unknown): never {
   throw new Error("fk: hydrate() runs in the browser");
+}
+
+// ---------------------------------------------------------------------------
+// The head's tags and the status (src/head.ts is the browser's side)
+// ---------------------------------------------------------------------------
+
+/** What a render collects: the head's tags by key, and the status (fk/server sets and reads it around each render). */
+export const collected: { head: Map<string, string> | null; status: number } = { head: null, status: 200 };
+
+/** A head tag, written for the page's head (the latest rendered for a key wins). */
+function headTag(tag: string, props: Record<string, any>): null {
+  const h = collected.head;
+  if (h === null) return null;
+  const key = keyOf(tag, props);
+  let s: string;
+  if (tag === "title") s = `<title>${escText(text(props.children))}</title>`;
+  else {
+    // its key, for a streamed boundary's script to find it in the head
+    s = key !== null ? `<${tag} data-fk="${escAttr(key)}"` : `<${tag}`;
+    for (const k of headAttrs(props)) {
+      const v = read(props[k]);
+      if (v == null || v === false) continue;
+      s += v === true ? ` ${k}` : ` ${k}="${escAttr(String(v))}"`;
+    }
+    s += ">";
+  }
+  h.set(key ?? tag + h.size, s);
+  return null;
+}
+
+export const $Title = (p: Record<string, any>) => headTag("title", p);
+export const $Meta = (p: Record<string, any>) => headTag("meta", p);
+export const $Link = (p: Record<string, any>) => headTag("link", p);
+
+/** The response's status (renderToResponse answers with it). */
+export function Status(props: { code: number }): null {
+  collected.status = props.code;
+  return null;
 }

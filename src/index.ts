@@ -46,6 +46,10 @@ export {
   $listen,
   $delegate,
   $m,
+  $Title,
+  $Meta,
+  $Link,
+  Status,
   Show,
   Switch,
   Match,
@@ -59,4 +63,5 @@ export {
   type Component,
 } from "./dom";
 export { store, unwrap } from "./store";
+
 export { resource, type Resource, type ResourceOptions, type Fetcher, type FetchInfo } from "./resource";

@@ -1,6 +1,6 @@
 // Spread props stay live (compiled only: through the runtime, Bun's JSX
 // spreads the props object, which reads every getter once).
-import { container, fire } from "./dom-shim";
+import { container, fire, document } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { render, signal } from "fk";
 
@@ -80,20 +80,22 @@ describe.skipIf(!compiled)("spread props", () => {
 });
 
 describe.skipIf(!compiled)("text-only tags", () => {
-  test("a title with text and a live part; a textarea's value", () => {
+  test("a title with text and a live part (the document's); a textarea's value", () => {
     const root = container();
     const page = signal("home");
     const text = signal("a");
     render(
       <div>
-        <title>App - {page.value}</title>
+        <title>App - {() => page.value}</title>
         <textarea value={text.value} />
       </div>,
       root,
     );
-    expect(html(root)).toBe("<div><title>App - home</title><textarea></textarea></div>");
+    // a <title> goes to the document's head (see head.test.tsx)
+    expect(html(root)).toBe("<div><textarea></textarea></div>");
+    expect(document.title).toBe("App - home");
     page.value = "about";
-    expect(html(root)).toBe("<div><title>App - about</title><textarea></textarea></div>");
+    expect(document.title).toBe("App - about");
     const ta = root.firstChild!.lastChild as unknown as { value: string };
     expect(ta.value).toBe("a");
     text.value = "b";

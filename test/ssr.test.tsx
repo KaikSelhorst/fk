@@ -1,7 +1,7 @@
-import { container } from "./dom-shim";
+import { container, document } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { hydrate } from "fk";
-import { serverRender, serverStream } from "./ssr-helpers";
+import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
 import { navigate } from "fk/router";
 import * as basic from "./ssr/basic";
 import * as control from "./ssr/control";
@@ -10,6 +10,8 @@ import * as lazy from "./ssr/lazy";
 import * as routes from "./ssr/routes";
 import * as stores from "./ssr/stores";
 import * as stream from "./ssr/stream";
+import * as heads from "./ssr/heads";
+import * as mismatch from "./ssr/mismatch";
 
 const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
 const html = (root: Element) => strip(root.innerHTML);
@@ -231,5 +233,89 @@ describe("streaming", () => {
     const markup = root.innerHTML;
     const kept = takeOver(markup, () => stream.Page());
     expect(html(kept)).toBe("<main><h1>head data</h1><div><b>outer data</b><div><b>inner data</b></div></div></main>");
+  });
+});
+
+describe("head and status", () => {
+  test("renderToResponse: the whole document, its head, the status; a crawler gets it at once", async () => {
+    const { app, server } = await serverBuild("heads");
+    app.control.gated = false;
+    const res = await server.renderToResponse(() => app.Page({ missing: true }), { client: "/client.js", lang: "en", stream: false });
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const page = await res.text();
+    expect(page.startsWith('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport"')).toBe(true);
+    expect(page).toContain('<title>Post &amp; co</title><meta data-fk="meta:description" name="description" content="a post"><meta data-fk="meta:late" name="late" content="late"></head><body><div id="app">');
+    expect(page.endsWith('</div><script type="module" src="/client.js"></script></body></html>')).toBe(true);
+    // a crawler is never streamed: everything, at once
+    app.control.gated = true;
+    const bot = server.renderToResponse(() => app.Page({}), {
+      request: new Request("http://x/", { headers: { "user-agent": "Mozilla/5.0 (compatible; Googlebot/2.1)" } }),
+      client: "/client.js",
+    });
+    // it waits for the boundary's data before answering
+    await new Promise((r) => setTimeout(r, 10));
+    app.control.open();
+    const text = await (await bot).text();
+    expect(text).toContain('<meta data-fk="meta:late" name="late" content="late"></head>');
+    expect(text).not.toContain("fk-b");
+  });
+
+  test("streamed: the head of the first part at once, a boundary's head tags with its content", async () => {
+    const { app, server } = await serverBuild("heads");
+    app.control.gated = true;
+    const res = await server.renderToResponse(() => app.Page({ missing: true }), { client: "/client.js" });
+    // the status, from the page's first part
+    expect(res.status).toBe(404);
+    const reader = res.body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    expect(first).toContain("<title>Post &amp; co</title>");
+    expect(first).not.toContain('name="late"');
+    app.control.open();
+    let rest = "";
+    for (let r = await reader.read(); !r.done; r = await reader.read()) rest += new TextDecoder().decode(r.value);
+    expect(rest).toContain('<template id="fk-h.0"><meta data-fk="meta:late" name="late" content="late"></template>');
+  });
+
+  test("hydrated: the server's head tags taken over, the title live", async () => {
+    const { app, server } = await serverBuild("heads");
+    app.control.gated = false;
+    const page = await (await server.renderToResponse(() => app.Page({}), { stream: false })).text();
+    const head = page.slice(page.indexOf("<head>") + 6, page.indexOf("</head>"));
+    (document.head as any).innerHTML = head;
+    const meta = [...(document.head as any).childNodes].find((n: any) => n.getAttribute?.("name") === "description");
+    const body = page.slice(page.indexOf('<div id="app">') + 14, page.lastIndexOf("</div>"));
+    takeOver(body, () => heads.Page({}));
+    expect([...(document.head as any).childNodes].filter((n: any) => n.getAttribute?.("name") === "description")).toEqual([meta]);
+    expect(document.title).toBe("Post & co");
+    heads.title.value = "Other";
+    expect(document.title).toBe("Other & co");
+    (document.head as any).innerHTML = "";
+  });
+});
+
+describe("hydration mismatches", () => {
+  test("in development, a warning names what differs; the browser's is used", async () => {
+    const markup = await serverRender("mismatch", (app) => app.Page());
+    // the browser renders other data than the server
+    mismatch.label.value = "browser";
+    mismatch.flag.value = true;
+    const warnings: string[] = [];
+    const warn = console.warn;
+    console.warn = (m: string) => warnings.push(m);
+    const root = container();
+    root.innerHTML = markup;
+    try {
+      hydrate(() => mismatch.Page(), root);
+    } finally {
+      console.warn = warn;
+    }
+    expect(html(root)).toContain("<p>browser</p>");
+    expect(html(root)).toContain("<b>yes</b>");
+    expect(warnings.some((w) => w.includes('the text "browser" expected, the text "server" found in <p>: set'))).toBe(true);
+    expect(warnings.some((w) => w.includes("<b> expected, <i> found"))).toBe(true);
+    // and it stays live
+    mismatch.flag.value = false;
+    expect(html(root)).toContain("<i>no</i>");
   });
 });

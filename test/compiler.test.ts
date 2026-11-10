@@ -127,12 +127,14 @@ describe("compiler", () => {
   });
 
   test("text-only tags and an empty iframe are templates; script stays JSX", () => {
+    // a <title> outside an <svg> is the document's (src/head.ts); inside one, the svg's own
     const title = compile(`const el = <title>App - {page.value}</title>;`);
-    expect(templates(title)).toEqual(["<title></title>"]);
-    expect(title).toContain('["App - ", (page.value)].join("")');
+    expect(templates(title)).toEqual([]);
+    expect(title).toContain("_$c(_$Title, { get children() {");
+    expect(templates(compile(`const el = <svg><title>circle</title></svg>;`))).toEqual(["<title>circle</title>", "<svg></svg>"]);
+    expect(compile(`const el = <div><meta name="a" content={x} /><p>b</p></div>;`)).toContain('_$c(_$Meta, { name: "a", content: (x) })');
     expect(templates(compile(`const el = <textarea value={t.value} rows={3} />;`))).toEqual(["<textarea></textarea>"]);
     expect(templates(compile(`const el = <style>{css}</style>;`))).toEqual(["<style></style>"]);
-    expect(templates(compile(`const el = <title>Static</title>;`))).toEqual(["<title>Static</title>"]);
     expect(compile(`const el = <style>a > b {"{"}x{"}"}</style>;`)).toContain('["a > b ", ("{"), "x", ("}")].join("")');
     expect(templates(compile(`const el = <iframe src={u} />;`))).toEqual(["<iframe></iframe>"]);
     const script = `const el = <script src={u} />;`;

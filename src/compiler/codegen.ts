@@ -19,9 +19,13 @@ const jsxText = (raw: string): string | null => {
 import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
 import { classify, type Expr } from "./live";
 
-const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m"];
+const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc"];
+const SSR_HELPERS = ["$c", "$tpl", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
+
+/** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
+const HEAD_TAGS = new Set(["title", "meta", "link"]);
+const hoisted = (name: string, ancestors: string[]) => HEAD_TAGS.has(name) && !ancestors.includes("head") && !ancestors.includes("svg");
 
 const countNewlines = (s: string) => {
   let n = 0;
@@ -100,6 +104,8 @@ export class Codegen {
 
   /** see thunkComponents */
   private thunked: Set<string>;
+  /** the elements around the JSX being compiled, within a template (a head tag inside <head> or <svg> stays) */
+  private ancestors: string[] = [];
 
   constructor(
     private src: string,
@@ -108,6 +114,17 @@ export class Codegen {
     private ssr = false,
   ) {
     this.thunked = thunkComponents(src, module);
+  }
+
+  /** Compiles with `ancestors` around (see hoisted). */
+  private within<T>(ancestors: string[], fn: () => T): T {
+    const prev = this.ancestors;
+    this.ancestors = ancestors;
+    try {
+      return fn();
+    } finally {
+      this.ancestors = prev;
+    }
   }
 
   /** A point to roll back to (see reset), when the JSX being compiled turns out not to be compilable. */
@@ -147,6 +164,8 @@ export class Codegen {
   private nodeCode(node: JSXNode): { code: string; jsx: boolean } {
     let code: string;
     if (node.kind === "fragment") code = this.fragment(node);
+    // a <title>, <meta> or <link> outside <head> and <svg>: the head's (written where it is, rendered there)
+    else if (hoisted(node.name, this.ancestors)) code = this.component(node, `_$${node.name[0]!.toUpperCase()}${node.name.slice(1)}`);
     else if (isIntrinsic(node.name)) {
       if (!this.compilableRoot(node)) return { code: this.emitJSX(node), jsx: true };
       code = this.template(node);
@@ -201,7 +220,7 @@ export class Codegen {
    * when (and where) it uses them: `{props.name}` stays live, and a prop that
    * is never shown is never evaluated. Its children work the same way.
    */
-  private component(node: ElementNode): string {
+  private component(node: ElementNode, type = node.name): string {
     this.compiled = true;
     const kids = this.childValues(node.children);
     let children: string | null = null;
@@ -218,7 +237,7 @@ export class Codegen {
     const sources = propSources(node.attrs, children, thunks);
     // with spreads, one object that keeps every source's getters (see $merge)
     const props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
-    return `_$c(${node.name}, ${props})`;
+    return `_$c(${type}, ${props})`;
   }
 
   /** A fragment is its children: an array (or the single child), live ones as getters. */
@@ -398,9 +417,9 @@ export class Codegen {
           if (prev !== undefined && prev.kind === "text") prev.text += t;
           else slots.push({ kind: "text", text: t });
         } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
-        else if (c.kind === "element" && isIntrinsic(c.name) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
+        else if (c.kind === "element" && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
           slots.push({ kind: "el", node: c });
-        else slots.push({ kind: "dyn", x: { code: this.emit(c), live: false, deref: false } });
+        else slots.push({ kind: "dyn", x: { code: this.within(inner, () => this.emit(c)), live: false, deref: false } });
       }
 
       if (slots.length === 1 && slots[0]!.kind === "dyn") {
@@ -558,9 +577,9 @@ export class Codegen {
             if (prev !== undefined && prev.kind === "text") prev.text += t;
             else slots.push({ kind: "text", text: t });
           } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
-          else if (c.kind === "element" && isIntrinsic(c.name) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
+          else if (c.kind === "element" && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
             slots.push({ kind: "el", node: c });
-          else slots.push({ kind: "dyn", x: { code: this.emit(c), live: false, deref: false } });
+          else slots.push({ kind: "dyn", x: { code: this.within(inner, () => this.emit(c)), live: false, deref: false } });
         }
       if (slots.length === 1 && slots[0]!.kind === "dyn") dyn(`${textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)})`);
       else

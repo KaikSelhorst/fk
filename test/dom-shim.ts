@@ -20,6 +20,16 @@ class MNode {
     const p = this.parentNode;
     return p ? (p.childNodes[p.childNodes.indexOf(this) + 1] ?? null) : null;
   }
+  get nextElementSibling(): MNode | null {
+    const p = this.parentNode;
+    return p ? (p.childNodes.slice(p.childNodes.indexOf(this) + 1).find((c) => c.nodeType === 1) ?? null) : null;
+  }
+  remove() {
+    this.parentNode?.removeChild(this);
+  }
+  replaceWith(n: MNode) {
+    this.parentNode?.replaceChild(n, this);
+  }
   get previousSibling(): MNode | null {
     const p = this.parentNode;
     return p ? (p.childNodes[p.childNodes.indexOf(this) - 1] ?? null) : null;
@@ -254,7 +264,9 @@ function parseHTML(html: string, root: MNode, svg: boolean) {
 
 class MDocument extends MNode {
   listeners: Record<string, Function[]> = {};
+  head = new MElement("head");
   body = new MElement("body");
+  title = "";
   constructor() {
     super(9, "#document");
   }
