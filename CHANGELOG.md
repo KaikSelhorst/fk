@@ -15,6 +15,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   development, a save starts the server again (~150 ms) and reloads the
   page; the build makes `dist/server.js` (`bun dist/server.js`) and
   `dist/client/`.
+- A lazy component whose module arrives after the page hydrated takes over
+  the server's nodes in place, instead of creating them again (what the user
+  did there stays). +2 B gzip for apps that do not hydrate.
 - `example-ssr/`: a blog rendered on the server and hydrated (router, posts
   streamed in, a head per page, a 404), and both examples styled with the
   Trigger.dark palette.

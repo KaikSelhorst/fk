@@ -1822,6 +1822,17 @@ for the control-flow operations).
   alternating runs (21.1–24.7 ms against 22.4–24.7). Table and control the
   same as v0.24.0 (A/B, CPU 4x, 6 rounds).
 
+#### 31.4 A lazy component that arrives after hydrating · ✅
+- **Problem:** its region kept the server's nodes while the module loaded,
+  then replaced them with new ones (the DOM's state lost, the work done
+  twice).
+- **Done:** the region remembers its markers; on its next run (the
+  component arrived), it hydrates its range in place with the hydration
+  `hydrate()` made. The hook is set by hydration only: other apps carry a
+  null check in a region's update (+2 B gzip, table app 8,195 → 8,197).
+  Tested: the server's `<figure>` is the node in the page after the module
+  arrives.
+
 #### 31.2 Streaming · ✅
 - **Design:** `renderToStream` writes the page once what loads outside any
   Suspense has loaded; a Suspense still waiting writes its fallback between

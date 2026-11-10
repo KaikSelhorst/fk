@@ -339,7 +339,8 @@ render(
   over that markup: the nodes the server wrote are kept (none is created
   again), and their bindings and listeners attached. Resources start with
   the server's values (no second load); a lazy component not loaded yet
-  keeps the server's markup until it arrives. In development, what the
+  keeps the server's markup and takes it over when it arrives (nothing is
+  created again: its focus, scroll and input stay). In development, what the
   browser renders differently from the server (other data, a value only the
   browser has) is reported in the console, and the browser's is used; a
   production build trusts the server's markup (no check, full speed)
