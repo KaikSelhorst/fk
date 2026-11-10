@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-09
+
+The document's head from anywhere (plain `<title>`, `<meta>` and `<link>`),
+`renderToResponse` with `<Status>`, complete pages for search engines'
+crawlers, and hydration mismatches reported in development. Hydration is as
+fast as in v0.23.0 (the checks are for development only); the table and
+control benchmarks are the same speed as v0.24.0 (A/B, CPU 4x); apps that
+do not hydrate are +24 B gzip.
+
 ### Added
 
 - The document's head from anywhere: `<title>`, `<meta>` and `<link>`
@@ -972,7 +981,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/KaikSelhorst/fk/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/KaikSelhorst/fk/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/KaikSelhorst/fk/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/KaikSelhorst/fk/compare/v0.21.0...v0.22.0
