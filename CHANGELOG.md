@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-07
+
+Server rendering and hydration. `renderToString` (fk/server) writes the page
+with the same components, each template compiled to a string; `hydrate()`
+takes over the server's nodes in the browser. Against Solid, Svelte, Vue and
+React (a page of 1,000 rows): the fastest server render (0.24 ms against
+0.31–1.65) and the fastest hydration (19.9 ms against 41.6–87.2, CPU 4x).
+The table and control benchmarks are the same speed as v0.22.0 (A/B, CPU
+4x); apps that do not hydrate are +88 B gzip (8,088 → 8,176 B).
+
 ### Added
 
 - Server rendering: `renderToString(() => <App />)` from `fk/server`, and
@@ -923,7 +933,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/KaikSelhorst/fk/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/KaikSelhorst/fk/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/KaikSelhorst/fk/compare/v0.20.1...v0.21.0
 [0.20.1]: https://github.com/KaikSelhorst/fk/compare/v0.20.0...v0.20.1
