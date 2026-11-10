@@ -1749,6 +1749,48 @@ for the control-flow operations).
   `useSearch`, `setSearch` and `useNavigating` are only in apps that import
   them.
 
+### Priority 31: server rendering and hydration (after v0.22.0)
+
+#### 31.1 Design · ✅
+- **Server:** the fk plugin's `ssr` option compiles each template to a
+  string builder (`_tmpl$N(v)` concatenating static HTML and helper calls,
+  with the same slots the browser's template has) and loads
+  `src/server/dom.ts` in place of `dom.ts`: the same exports, writing
+  strings. The app's code runs as written. `renderToString` renders, waits
+  for what the render started (resources, lazy), and renders again; the
+  resources' values go after the markup in a `<script type="fk/data">`.
+- **Markers:** `<!--[-->…<!---->` around a hole or a region (a template's
+  own `<!>` ends it), `<!--$-->` for a node the client keeps empty (a
+  list's end, Suspense's bounds). Text needs no separator: hydration splits
+  text the HTML parser merged.
+- **Hydration:** nodes are created in document order (templates and
+  components materialize when inserted), so a cursor takes over the node in
+  place wherever one would be created; compiled walks reach a hole's marker
+  through `$m`, which skips the server's content. Regions take over their
+  range, lists their rows, Suspense its bounds; a Portal is created; a lazy
+  component not loaded keeps the server's nodes until it arrives. No node
+  the server wrote is created again (tested: every element and text kept,
+  in order).
+- **Leanness:** the hydration code is an object only `hydrate()` makes; an
+  app that does not hydrate carries the checks at the places that create
+  nodes: +88 B gzip (table app 8,088 → 8,176 B; the first version, with
+  the code inline, was +858 B). The table and control benchmarks are the
+  same speed as v0.22.0 (A/B, CPU 4x, 6 rounds).
+- **Measured** (`bench/browser/ssr.ts`: a header and 1,000 rows of a Row
+  component, each framework's SSR compiler, Bun 1.4.4, median of 10;
+  `bench/browser/hydrate.ts`: the same page hydrated, a new page per run,
+  CPU 4x, median of 10):
+
+  | | **fk** | Solid | Svelte | Vue | React |
+  |---|---|---|---|---|---|
+  | server render (ms) | **0.24** | 0.31 | 0.33 | 1.37 | 1.65 |
+  | markup gzip (kB) | **7.6** | 11.0 | 7.6 | 7.8 | 7.7 |
+  | hydration (ms) | **19.9** | 41.6 | 56.7 | 87.2 | 66.9 |
+  | client bundle gzip (kB) | 8.5 | 7.0 | 20.1 | 24.9 | 65.7 |
+
+  Every framework's page is checked to be the same text in the same
+  elements, and each hydration to keep the server's rows.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

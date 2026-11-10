@@ -323,6 +323,49 @@ render(
 );
 ```
 
+**Server rendering** (`fk/server`, its own entry point; hydration's code is only bundled by apps that call `hydrate()`, the others carry +88 B gzip of checks)
+- `renderToString(() => <App />)` renders the page on the server, with the
+  same components: each template is compiled to a string builder (no DOM on
+  the server). It waits for what the render starts loading (`resource()`,
+  `lazy()`) and renders again with it; the resources' values follow the
+  markup in a `<script type="fk/data">`
+- `hydrate(() => <App />, container)` in the browser takes over that markup:
+  the nodes the server wrote are kept (none is created again), and their
+  bindings and listeners attached. Resources start with the server's values
+  (no second load); a lazy component not loaded yet keeps the server's
+  markup until it arrives
+- the server's modules are compiled with the plugin's `ssr` option: in Bun,
+  `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a build,
+  `Bun.build({ plugins: [fk({ ssr: true })] })`. The browser's build is the
+  usual one
+- on the server, `effect()` and `onMount()` do not run (they are for the
+  browser), a `<Portal>` writes nothing (it renders when hydrated), and the
+  router renders `<Router url={request.url}>` (`<A>` links inside the Router)
+- the same data on both sides: the browser must render what the server did
+  (the same props, the same signals' values), or what differs is created
+  again
+
+```tsx
+// server.tsx (bunfig.toml: preload = ["fk/ssr-plugin"])
+import { renderToString } from "fk/server";
+import { App } from "./App";
+
+Bun.serve({
+  async fetch(req) {
+    const html = await renderToString(() => <App url={req.url} />);
+    return new Response(`<!doctype html><div id="app">${html}</div><script type="module" src="/client.js"></script>`, {
+      headers: { "content-type": "text/html" },
+    });
+  },
+});
+
+// client.tsx (built with fk(), as any fk app)
+import { hydrate } from "fk";
+import { App } from "./App";
+
+hydrate(() => <App />, document.getElementById("app")!);
+```
+
 ## Choosing a list
 
 | | use it when | cost |
@@ -370,7 +413,9 @@ and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
 
 ```
 src/reactive.ts      signals, memos, effects, ownership, context
-src/dom.ts           renderer, events, Show, Suspense, ErrorBoundary, For, render
+src/dom.ts           renderer, events, Show, Suspense, ErrorBoundary, For, render, hydrate
+src/server.ts        fk/server: renderToString
+src/server/dom.ts    the DOM layer on the server: the same API, writing strings
 src/resource.ts      resource: async data as a signal
 src/store.ts         store: plain objects and arrays, reactive per property
 src/jsx-runtime.ts   JSX runtime used by Bun (jsxImportSource: "fk")

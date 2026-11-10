@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Server rendering: `renderToString(() => <App />)` from `fk/server`, and
+  `hydrate(() => <App />, container)` in the browser, which takes over the
+  server's nodes (none is created again). Templates are compiled to strings
+  for the server (the plugin's `ssr` option, `fk/ssr-plugin` as a Bun
+  preload); resources load on the server and the browser starts with their
+  values; lazy components, Suspense, the router (`<Router url>`), stores
+  and every control flow component render on both sides. Against Solid,
+  Svelte, Vue and React (1,000 rows): fk renders on the server in 0.24 ms
+  against 0.31–1.65, and hydrates in 19.9 ms against 41.6–87.2 (CPU 4x).
+  Apps that do not hydrate: +88 B gzip, the same speed (A/B).
+
 ## [0.22.0] - 2026-12-06
 
 Router DX: the query string as a signal, typed parameters, lazy routes that
