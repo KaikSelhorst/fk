@@ -1661,6 +1661,21 @@ for the control-flow operations).
   features; mangling the internal property names saves 59 B (22.1). `For`
   (780 B) is fast paths that each pay for an operation.
 
+#### 29.10 Lazy mount on a cold page, again · measured
+- **Measured** (`experiments/control-split/cold.ts --profile`, the second
+  run of a page, as control.ts times it, CPU 4x): fk 18.2 ms, Solid 15.6;
+  `insertBefore` 2.81 ms in fk against 0.83 in Solid, `createTextNode` 0.79
+  against nothing. Each lazy row holds its place with an empty text node
+  (a row and a region need a node: lists move and remove rows by their
+  nodes), and that node goes into the page with the row's content: 2,000
+  nodes moved in against Solid's 1,000.
+- **Tried, dropped:** removing the empty text when the content arrives
+  while the Suspense holds the rows apart (not in the page, so cheap to
+  remove): lazy mount +6.0%, 6 of 6 rounds slower (A/B). Earlier: the
+  Suspense revealed first (29.8), −2.2%, within the noise.
+- **Left:** rows (and regions) of no node: a change to how lists and
+  regions hold their place, for one operation's first run; not done.
+
 #### 29.6 Looked at, nothing to gain
 - select, swap and remove row are ~2× vanilla at CPU 4x but under 1 ms:
   60–88% of their profile is garbage collection left by the previous
