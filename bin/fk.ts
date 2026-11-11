@@ -137,7 +137,13 @@ const LIVE =
  * src/hot.ts). Its script tags go into each page.
  */
 async function serveSSR(server: string, client: string) {
-  const g = globalThis as { fkPlugin?: boolean; fkServer?: ReturnType<typeof Bun.serve>; fkLive?: Set<ReadableStreamDefaultController> };
+  const g = globalThis as {
+    fkPlugin?: boolean;
+    fkServer?: ReturnType<typeof Bun.serve>;
+    fkLive?: Set<ReadableStreamDefaultController>;
+    fkChanged?: (file: string) => void;
+    fkSaves?: number;
+  };
   const pages = (g.fkLive ??= new Set());
   /** Sends `message` to the open pages (see LIVE). */
   const tell = (message: string) => {
@@ -155,17 +161,21 @@ async function serveSSR(server: string, client: string) {
   // --hot does not watch what a plugin loads (the JSX files): a change to one
   // writes .fk/hot.ts, which it watches, and --hot loads every module again
   const trigger = join(dir, "hot.ts");
+  // what a saved file does: set anew each time --hot runs this, so the
+  // watcher (made once) always runs the latest code of fk dev
+  g.fkChanged = (file) => {
+    if (/(^|[\\/])(node_modules|\.fk|dist)[\\/]/.test(file)) return;
+    // public/: a stylesheet loaded again in place, anything else reloads the page
+    if (/^public[\\/]/.test(file)) tell(file.endsWith(".css") ? "css" : "reload");
+    else if (/\.[jt]sx$/.test(file)) writeFileSync(trigger, `export {}; // ${(g.fkSaves = (g.fkSaves ?? 0) + 1)}\n`);
+  };
   if (!g.fkPlugin) {
     // the server's modules compiled for the server (once: --hot runs this module again)
     Bun.plugin(fk({ ssr: true, hot: true }));
     g.fkPlugin = true;
     writeFileSync(trigger, "export {};\n");
-    let n = 0;
     watch(root, { recursive: true }, (_, file) => {
-      if (file === null || /(^|[\\/])(node_modules|\.fk|dist)[\\/]/.test(file)) return;
-      // public/: a stylesheet loaded again in place, anything else reloads the page
-      if (/^public[\\/]/.test(file)) tell(file.endsWith(".css") ? "css" : "reload");
-      else if (/\.[jt]sx$/.test(file)) writeFileSync(trigger, `export {}; // ${++n}\n`);
+      if (file !== null) g.fkChanged!(file);
     });
   }
   await import(trigger);

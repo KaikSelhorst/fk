@@ -48,6 +48,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   elements inside, at the root of a list's row, left the next row looking for
   its nodes inside it (a mismatch, then "The new child element contains the
   parent"). The Lab's index page broke on it, in production too.
+- `fk dev` with a server: the file watcher, made once, kept the code of fk
+  dev it started with; it now runs the latest (a stylesheet in `public/`
+  was not loaded again on a server started before that change).
 
 ## [0.27.0] - 2026-12-11
 
