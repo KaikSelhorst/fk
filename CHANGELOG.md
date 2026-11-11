@@ -19,8 +19,8 @@ second (SvelteKit 4,946, Next.js 596) and 13.5 kB of JavaScript for a page
 - Hot components in `fk dev` (every mode: a page, `server.tsx`, `routes/`):
   a saved component's instances render its new code in place, the rest of
   the page stays and signals and stores made outside it keep their values;
-  no reload. 14 ms from the save to the page updated in the browser, against
-  SvelteKit 21, Nuxt 22, SolidStart 68 and Next.js 116 ms
+  no reload. 12 ms from the save to the page updated in the browser, against
+  SvelteKit 20, Nuxt 23, SolidStart 67 and Next.js 117 ms
   (`bench/dev/hmr.ts`). Nothing in production (a development-only branch).
 
 - Benchmarks in production against Next.js, SvelteKit, Nuxt and SolidStart

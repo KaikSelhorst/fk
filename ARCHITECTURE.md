@@ -16,13 +16,21 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | file | role |
 |---|---|
 | `src/reactive.ts` | signals, memos, effects, ownership, the scheduler, probing |
-| `src/dom.ts` | the renderer: inserting values, bindings, templates, `Show`, `Suspense`, `ErrorBoundary`, `For`, `Index`, events |
+| `src/dom.ts` | the renderer: inserting values, regions, bindings, templates, `Show`, `Switch`, `Dynamic`, `Portal`, `lazy`, `Suspense`, `ErrorBoundary`, `For`, `Index`, hydration |
+| `src/events.ts` | the delegated event types, shared by the renderer and the compiler |
+| `src/head.ts` | `<title>`, `<meta>` and `<link>` going to the document's head |
 | `src/resource.ts` | `resource()`: async data as a signal (bundled only when used) |
 | `src/store.ts` | `store()`: plain objects and arrays, reactive per property (bundled only when used) |
+| `src/router.ts` | `fk/router` (its own entry point) |
+| `src/server.ts` | `fk/server`: `renderToString`, `renderToStream`, `renderToResponse` |
+| `src/server/dom.ts` | `dom.ts`'s exports on the server, writing strings |
+| `src/routes.ts`, `src/routes-scan.ts` | `fk/routes`: file-based routing at runtime, and the scan of a `routes/` folder |
+| `src/hot.ts` | hot components, in development |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
-| `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests |
+| `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests (options `ssr`, `hot`, `routes`) |
+| `src/ssr-plugin.ts`, `src/dev-plugin.ts` | the plugin registered for the server, and as `fk dev` runs it |
 | `src/jsx-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
-| `bin/fk.ts` | the `fk dev` and `fk build` commands |
+| `bin/fk.ts` | the `fk dev` and `fk build` commands (a page, a server entry, or `routes/`) |
 
 ## 1. The reactive core (`src/reactive.ts`)
 
@@ -169,9 +177,33 @@ keeps rows by position and updates the item signal of the positions that
 changed. A row built from a template is placed without reading the DOM back
 (§ 13.1).
 
+**Regions.** A reactive value is a region: a `Head` (one object, with a
+shared update function instead of a closure) and an end marker. `insert()`
+returns where what it inserted begins (a node, or the `Head` of the region
+or list it begins with), so a region or a row keeps that and asks for the
+node only when it clears; rows need no markers of their own (§ 28.3). More
+than 8 nodes are cleared with one `Range` (§ 27.3).
+
 **`Show`** keeps its condition in a memo and only switches branches when the
 condition's truthiness changes; it reads its children only when shown, so
 `<Show when={user.value}>{user.value.name}</Show>` never reads a missing user.
+
+**`Switch`, `Dynamic`, `Portal`, `lazy`.** `Match` renders nothing: the
+`Switch` reads its cases' props and one memo returns the winner (its index,
+and its value for a keyed case), so only the conditions up to the winner are
+tracked and the same winner keeps its content (§ 28.1). `Dynamic` is a region
+over a memo of the component. A `Portal` inserts into its mount; a single
+element goes in alone, without markers, and an effect exists only when the
+mount changes or a waiting `Suspense` holds it (§ 27.5). A `lazy` component
+waits once per boundary (a counter of its instances in it), with no closure
+per instance (§ 27.4).
+
+**The head** (`src/head.ts`). The compiler turns `<title>`, `<meta>` and
+`<link>` outside an `<svg>` into `$Title`, `$Meta` and `$Link` components,
+rendered where written: a hidden branch's do nothing, a disposed one's go.
+One per key; the latest rendered wins and the one before comes back when it
+is disposed. In the browser each takes over the head's element with its key
+(`data-fk`, written by the server) (§ 31.3).
 
 **`store`.** A store is a `Proxy` over the plain object. Its proxy lives on
 the object under a hidden symbol, and its nodes (`StoreNode`, a `Source`) on
@@ -205,7 +237,103 @@ for. `Suspense` renders its children once, between two markers, and moves
 those nodes into a detached fragment while the count is above zero: their
 bindings keep running there, and the nodes come back unchanged.
 
-## 4. Changing fk safely
+## 4. The router (`src/router.ts`)
+
+Its own entry point: an app that does not import it carries none of it.
+`<Route>`s are read once from the Router's children (as `Switch` reads its
+cases), flattened into branches (the chain of routes to a leaf and its
+joined pattern) and sorted by specificity per segment: static, `:param`, the
+path's end, `*splat`. The match is a memo whose `equals` compares the branch
+and the parameters; each depth shows its route through a memo of the route,
+so a route stays mounted while its parameters change and a layout while its
+child changes (§ 30.1).
+
+The state (location, base, match) is per Router, through a context: in the
+browser the page has one, made on first use with its listeners; `<Router
+url>` on the server makes its own and touches no `window`. The state keeps
+the current `URL`, so a navigation resolves against it instead of reading
+`window.location` (§ 30.2). Links are one click listener on `window`, after
+fk's delegated handlers on `document`, so an `onClick` calling
+`preventDefault()` wins.
+
+Lazy routes: the Router keeps two matches, the location's and the one on
+screen; while a lazy component of the new branch loads, the old page stays.
+`pointerover` and `focusin` preload a link's lazy route, only when the Router
+has one (§ 30.3).
+
+## 5. Server rendering and hydration (`src/server.ts`, `src/server/dom.ts`)
+
+**On the server** the plugin's `ssr` option compiles each template to a
+string builder (static HTML concatenated with helper calls, with the slots
+the browser's template has) and loads `src/server/dom.ts` in place of
+`dom.ts`: the same exports, writing strings. The app's code runs as written.
+`renderToString` renders, waits for what the render started (resources,
+`lazy`), and renders again; the resources' values go after the markup in a
+`<script type="fk/data">`, keyed by their place (the Suspense's id and their
+order in it), not their order in the page. Markers: `<!--[-->…<!---->`
+around a hole or a region, `<!--$-->` for a node the client keeps empty
+(§ 31.1).
+
+**Streaming** (`renderToStream`): the page goes once what loads outside any
+`Suspense` has loaded; a boundary still waiting writes its fallback between
+`<!--fk-b<id>-->` comments and is rendered again in its owner when its loads
+end, sent as a `<template>` and a script that puts it in place. When the
+stream ends the page is what `renderToString` writes (§ 31.2).
+`renderToResponse` writes the document around it (head tags, `<Status>`,
+the client's script) and renders whole for crawlers (§ 31.3).
+
+**Hydration** (`hydrate()` in `dom.ts`): nodes are created in document
+order, so a cursor takes over the node in place wherever one would be
+created; compiled walks reach a hole's marker through `$m`. Regions take
+over their range, lists their rows, `Suspense` its bounds; a lazy component
+not loaded yet keeps the server's nodes and hydrates them when it arrives
+(§ 31.4). The hydration code is an object only `hydrate()` makes: other apps
+carry only the checks where nodes are created. Mismatch reports run in
+development only; a production build trusts the server's markup.
+
+## 6. File-based routing (`src/routes.ts`, `src/routes-scan.ts`)
+
+The CLI scans `routes/` (`routes-scan.ts`: files and folders are segments,
+`layout.tsx` is reserved, `_` and `.` files are helpers, a regex tells which
+export `load`) and writes `.fk/server.ts` and `.fk/client.ts` from it (on
+the client, each route a dynamic import). At runtime the files become
+fk/router's `<Route>`s (folders nest, layouts wrap), and each route's data
+is a `resource`: on the server it waits and goes with the page; in the
+browser its fetcher asks the server for that route's data (`x-fk-data`
+header, answered by `dataResponse`). The router keeps the page being left
+until the next route's module and data are there; one request per route and
+visit.
+
+`load` never reaches the browser: after the fk plugin compiles a route file
+for the client, Bun's transpiler drops the `load` export and the imports
+only it used (§ 32.1).
+
+## 7. Development: the CLI and hot components (`bin/fk.ts`, `src/hot.ts`)
+
+`fk dev` and `fk build` take a page (`index.html`: Bun's dev server and
+`Bun.build`), a server entry, or a folder with `routes/`. With a server, the
+dev server runs in a child process under `bun --hot`, so its modules load
+again in place on a save; `--hot` does not watch what a plugin loads, so a
+save of a `.tsx` writes `.fk/hot.ts`, which it watches. The client is bundled
+by Bun's dev server with the plugin from `src/dev-plugin.ts` (hot
+components, routes' `load` dropped), and its script tags go into each page.
+A small script in the page (an `EventSource` on `/__fk/live`) reloads a
+`public/` stylesheet in place, loads the routes' data again after the
+server's modules change, and reloads the page when the server restarts (a
+route added or removed).
+
+**Hot components.** With the plugin's `hot` option, each module that defines
+components ends with `$register(file, { Counter, … })` and, when every
+export is a component, `import.meta.hot.accept()`. `$register` keeps the
+latest code and a version signal per component; the renderer mounts a
+registered component as a region that reads the version and calls the
+latest code (`useHot`), so a new version renders every instance again in
+place, and signals made outside it keep their values. A module that exports
+anything else does not accept its update: Bun passes it to its importers, up
+to a reload. The renderer's hook is behind `process.env.NODE_ENV !==
+"production"`, removed from a production build.
+
+## 8. Changing fk safely
 
 - `bun run test` runs every test twice: compiled and through the runtime
   (`FK_COMPILE=0`). Tests of the live rule only run compiled

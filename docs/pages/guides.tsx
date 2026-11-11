@@ -145,6 +145,18 @@ const Reactivity = () => (
           </td>
           <td>group writes, read without subscribing, run when the owner is disposed</td>
         </tr>
+        <tr>
+          <td>
+            <code>createRoot(fn)</code>
+          </td>
+          <td>an owner of its own for what <code>fn</code> creates, disposed by the function it is given</td>
+        </tr>
+        <tr>
+          <td>
+            <code>isSignal(v)</code>, <code>access(v)</code>
+          </td>
+          <td>tell a signal or memo from another value; read a value, a signal or a getter alike</td>
+        </tr>
       </tbody>
     </table>
   </>
@@ -172,6 +184,29 @@ const Components = () => (
       <ErrorBoundary fallback={(error, reset) => <button onClick={reset}>Retry: {error.message}</button>}>
         <Chart />
       </ErrorBoundary>
+    `}</Code>
+    <h2>Elements</h2>
+    <p>
+      <code>onClick</code> and the other common events are delegated (one listener per type on the document); <code>on:focus</code> adds a
+      listener to the element itself. <code>classList</code> and <code>style</code> take objects, live per key. <code>ref</code> gets the
+      element, <code>onMount</code> runs once the component is in the page (not on the server).
+    </p>
+    <Code>{`
+      import { onMount } from "fk";
+
+      const Search = () => {
+        let input!: HTMLInputElement;
+        onMount(() => input.focus());
+        return (
+          <input
+            ref={(el) => (input = el)}
+            classList={{ empty: query.value === "" }}
+            style={{ color: color.value }}
+            onInput={(e) => (query.value = e.currentTarget.value)}
+            on:focus={() => (focused.value = true)}
+          />
+        );
+      };
     `}</Code>
   </>
 );
@@ -256,6 +291,74 @@ const Store = () => (
       state.todos.push({ text: "Ship", done: false }); // the list adds one row
       state.todos[0].done = true;                       // one checkbox updates
     `}</Code>
+    <p>
+      <code>{"<For each={state.todos}>"}</code> follows <code>push</code>, <code>splice</code>, index writes and the other array methods,
+      each notifying once; do a change of several steps (a swap) inside <code>batch()</code>, as event handlers already are. Class
+      instances, dates, maps and frozen objects are kept as they are, and <code>unwrap(state)</code> gives the plain object back. Signals
+      stay the fastest way to write fk; a store is the simplest for nested data.
+    </p>
+  </>
+);
+
+const Compiler = () => (
+  <>
+    <h1>Compiler</h1>
+    <p>
+      <code>fk dev</code> and <code>fk build</code> run a small JSX compiler (a Bun plugin). It keeps every expression live and turns the
+      static parts of the JSX into templates: the HTML is parsed once and cloned, and only the dynamic parts are wired.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>You write</th>
+          <th>Result</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>{"{count.value}"}</code>, <code>{"{format(user.value)}"}</code>
+          </td>
+          <td>live: updates when what it reads changes</td>
+        </tr>
+        <tr>
+          <td>
+            <code>{"{row.id}"}</code>
+          </td>
+          <td>static (it reads no signal): costs nothing</td>
+        </tr>
+        <tr>
+          <td>
+            <code>{"{count.peek()}"}</code>
+          </td>
+          <td>read once, on purpose</td>
+        </tr>
+        <tr>
+          <td>
+            <code>{"function User({ name })"}</code>
+          </td>
+          <td>still live: destructured props are read from the props object</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      Code in a component's body runs once, as in any function: the compiler warns about a destructured prop read there. With your own build
+      or tests, add the plugin:
+    </p>
+    <Code>{`
+      import { fk } from "fk/plugin";
+
+      await Bun.build({ entrypoints: ["index.html"], outdir: "dist", plugins: [fk()] });
+    `}</Code>
+    <Code lang="sh">{`
+      # bunfig.toml, for Bun's dev server and tests
+      [serve.static]
+      plugins = ["fk/plugin"]
+    `}</Code>
+    <p>
+      Without it (<code>FK_COMPILE=0</code>), JSX is plain JavaScript: <code>{"{count.value}"}</code> is read once, and only signals and
+      functions (<code>{"{count}"}</code>, <code>{"{() => count.value}"}</code>) are reactive.
+    </p>
   </>
 );
 
@@ -398,6 +501,52 @@ const Routing = () => (
       page it leaves until it has loaded, and starts loading when the pointer gets over a link to it. <code>useSearch()</code> and{" "}
       <code>setSearch()</code> handle the query string.
     </p>
+    <table>
+      <thead>
+        <tr>
+          <th>API</th>
+          <th>What it is</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>navigate(to, {"{ replace, state, scroll }"})</code>
+          </td>
+          <td>goes to a path of the app; <code>&lt;Navigate href&gt;</code> does it when rendered (a redirect)</td>
+        </tr>
+        <tr>
+          <td>
+            <code>useParams()</code>, <code>useLocation()</code>
+          </td>
+          <td>the route's parameters and the location, as signals</td>
+        </tr>
+        <tr>
+          <td>
+            <code>useMatch(path, end?)</code>
+          </td>
+          <td>the parameters when the location matches <code>path</code>, else <code>null</code></td>
+        </tr>
+        <tr>
+          <td>
+            <code>useNavigating()</code>
+          </td>
+          <td>true while a lazy route loads: for a progress bar</td>
+        </tr>
+        <tr>
+          <td>
+            <code>{"<Router base=\"/app\">"}</code>
+          </td>
+          <td>the path the app is served under: routes, links and <code>navigate()</code> leave it out</td>
+        </tr>
+        <tr>
+          <td>
+            <code>{"<Router url={request.url} onRedirect>"}</code>
+          </td>
+          <td>on the server: renders that URL with a state of its own; a <code>&lt;Navigate&gt;</code> calls <code>onRedirect(href)</code></td>
+        </tr>
+      </tbody>
+    </table>
   </>
 );
 
@@ -428,6 +577,16 @@ const Server = () => (
         <b>Mismatches.</b> In development, what the browser renders differently from the server is reported in the console.
       </li>
     </ul>
+    <p>
+      <code>renderToResponse</code> writes the whole document; <code>stream: false</code>, <code>head</code>, <code>lang</code>,{" "}
+      <code>headers</code>, or <code>prefix</code>/<code>suffix</code> change it. <code>renderToString</code> and{" "}
+      <code>renderToStream</code> give the app's markup alone, to place yourself. On the server <code>effect()</code> and{" "}
+      <code>onMount()</code> do not run, and a <code>Portal</code> renders when hydrated.
+    </p>
+    <p>
+      Without the CLI, compile the server's modules with the plugin's <code>ssr</code> option: <code>preload = ["fk/ssr-plugin"]</code> in{" "}
+      <code>bunfig.toml</code>, or <code>{"Bun.build({ plugins: [fk({ ssr: true })] })"}</code>.
+    </p>
   </>
 );
 
@@ -470,6 +629,18 @@ const Cli = () => (
       <tbody>
         <tr>
           <td>
+            <code>fk dev</code>
+          </td>
+          <td>in a folder with routes/ (or given it): pages rendered on the server and hydrated, with hot components</td>
+        </tr>
+        <tr>
+          <td>
+            <code>fk build</code>
+          </td>
+          <td>the same app: dist/server.js (run it with Bun) and dist/client/</td>
+        </tr>
+        <tr>
+          <td>
             <code>fk dev index.html</code>
           </td>
           <td>a single-page app, with hot components</td>
@@ -501,8 +672,8 @@ const Cli = () => (
     <h2>Hot components</h2>
     <p>
       In <code>fk dev</code> a saved component updates in place: each of its instances renders the new code, the rest of the page stays, and
-      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 14 ms from the save to
-      the page updated in the browser (SvelteKit 21, Nuxt 22, SolidStart 68, Next.js 116). With a server, its modules load again in the same
+      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 12 ms from the save to
+      the page updated in the browser (SvelteKit 20, Nuxt 23, SolidStart 67, Next.js 117). With a server, its modules load again in the same
       process; a changed <code>load</code> shows at once, the page keeps its state. Nothing of it is in a production build.
     </p>
     <Code>{`
@@ -534,6 +705,7 @@ export const GUIDES: Guide[] = [
   { slug: "control-flow", title: "Control flow", section: "Core", Page: ControlFlow },
   { slug: "lists", title: "Lists", section: "Core", Page: Lists },
   { slug: "stores", title: "Stores", section: "Core", Page: Store },
+  { slug: "compiler", title: "Compiler", section: "Core", Page: Compiler },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
   { slug: "router", title: "Router", section: "App", Page: Routing },

@@ -14,7 +14,10 @@ bun run bench   # reactive core benchmark
 `fk dev [index.html] [--port 3000] [--host]` serves this machine only;
 `--host` makes it reachable from the network. `fk build [index.html]
 [--outdir dist]` builds for production. Options may come before or after the
-entry file.
+entry file. The entry can also be a folder with `routes/` (file-based
+routing; none given in such a folder means it) or a server entry
+(`server.tsx [--client client.tsx]`): see "Server rendering" and
+"File-based routing" below.
 
 ## How it works
 
@@ -402,9 +405,9 @@ export default (p: PageProps<typeof load>) => (
 - a saved component updates in place on the page: each of its instances
   renders the new code, the rest of the page stays (the same nodes, scroll,
   focus, form input), and signals and stores made outside it keep their
-  values. Its own signals start again, its cleanups run. No reload: 14 ms
-  from the save to the page updated in the browser, against SvelteKit 21,
-  Nuxt 22, SolidStart 68 and Next.js 116 (`bench/dev/hmr.ts`)
+  values. Its own signals start again, its cleanups run. No reload: 12 ms
+  from the save to the page updated in the browser, against SvelteKit 20,
+  Nuxt 23, SolidStart 67 and Next.js 117 (`bench/dev/hmr.ts`)
 - with a server (`server.tsx` or `routes/`) the server's modules load again
   in the same process (`bun --hot`, no restart); a route's `load` changed
   shows at once: the page loads its routes' data again and keeps its state.
@@ -528,7 +531,7 @@ once; the browser is Edge with the CPU 4× slower):
 | server memory              | **52 MB** | 207 MB   | 87 MB     | 115 MB   | 78 MB      |
 | JavaScript for the home    | **13.5 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
 | script time while loading  | **1.9 ms**| 6.3 ms   | 5.0 ms    | 10.6 ms  | 9.9 ms     |
-| production build           | **43 ms** | 2.99 s   | 1.19 s    | 3.65 s   | 2.23 s     |
+| production build           | **53 ms** | 1.84 s   | 1.67 s    | 5.31 s   | 2.50 s     |
 | save → page updated (dev)  | **12 ms** | 117 ms   | 20 ms     | 23 ms    | 67 ms      |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
@@ -551,18 +554,28 @@ React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
 
 ```
 src/reactive.ts      signals, memos, effects, ownership, context
-src/dom.ts           renderer, events, Show, Suspense, ErrorBoundary, For, render, hydrate
-src/server.ts        fk/server: renderToString
-src/server/dom.ts    the DOM layer on the server: the same API, writing strings
+src/dom.ts           renderer, Show, Switch, Dynamic, Portal, lazy, Suspense, ErrorBoundary, For, Index, render, hydrate
+src/events.ts        event delegation
+src/head.ts          <title>, <meta> and <link> in the document's head
 src/resource.ts      resource: async data as a signal
 src/store.ts         store: plain objects and arrays, reactive per property
+src/router.ts        fk/router: Router, Route, A, navigate, useParams, useSearch...
+src/routes.ts        fk/routes: file-based routing at runtime (FileRouter, load's data)
+src/routes-scan.ts   reads a routes/ folder into routes (used by the CLI)
+src/server.ts        fk/server: renderToString, renderToStream, renderToResponse
+src/server/dom.ts    the DOM layer on the server: the same API, writing strings
+src/hot.ts           hot components in development
 src/jsx-runtime.ts   JSX runtime used by Bun (jsxImportSource: "fk")
 src/compiler/        JSX compiler: live expressions, templates, props
-src/plugin.ts        Bun plugin running the compiler
-bin/fk.ts            CLI: dev (Bun.serve + HMR) and build (Bun.build)
+src/plugin.ts        Bun plugin running the compiler (fk/plugin)
+src/ssr-plugin.ts    the plugin for server modules (fk/ssr-plugin)
+src/dev-plugin.ts    the plugin in fk dev, with hot components
+bin/fk.ts            CLI: dev and build, for a page, a server entry or routes/
 example/             example app
+example-ssr/         example app rendered on the server (a blog)
+docs/                the documentation site, made with fk (routes/)
 test/                tests with a custom minimal DOM (no jsdom)
-bench/               reactive core benchmark and browser benchmark
+bench/               benchmarks: reactive core, browser, servers, meta-frameworks
 ```
 
 ## Using it in another project
