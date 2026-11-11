@@ -511,8 +511,34 @@ data as new objects takes 26 ms with `For`, which recreates every row, and
   with fast paths for inserting or removing at the ends and for clearing.
 - **Small**: the whole example, framework included, is ~5 kB gzipped.
 
-See `bench/browser/` for a comparison against vanilla JS, Solid, React, Svelte
-and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
+## Benchmarks
+
+`bash bench/all.sh <name>` runs every benchmark against every framework
+(about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
+writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
+latest (`bench/results/v0.28.0/`): fk comes first in 60 of 72 metrics.
+
+The same blog in production (`bench/meta/run.ts`, served by Bun, data at
+once; the browser is Edge with the CPU 4× slower):
+
+|                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
+| -------------------------- | --------- | -------- | --------- | -------- | ---------- |
+| home, requests per second  | **11,587**| 596      | 4,946     | 1,788    | 4,239      |
+| home, latency p99          | **11 ms** | 137 ms   | 24 ms     | 71 ms    | 31 ms      |
+| server memory              | **52 MB** | 207 MB   | 87 MB     | 115 MB   | 78 MB      |
+| JavaScript for the home    | **13.5 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
+| script time while loading  | **1.9 ms**| 6.3 ms   | 5.0 ms    | 10.6 ms  | 9.9 ms     |
+| production build           | **43 ms** | 2.99 s   | 1.19 s    | 3.65 s   | 2.23 s     |
+| save → page updated (dev)  | **12 ms** | 117 ms   | 20 ms     | 23 ms    | 67 ms      |
+
+Where fk is not first: first contentful paint (Next.js 56 ms, fk 84: the
+browser's first frame, the same with no script at all), a navigation
+(SolidStart 16.6 ms, fk 18.3), the bundle of the table app (Solid 7.1 kB,
+fk 8.1), memory per `Dynamic` slot (React 142 B, fk 606), the dashboard's
+garbage collection (Svelte 139 ms, fk 161), and a few within 5%.
+
+See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
+React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
 `OPTIMIZATIONS.md` for every optimization measured, kept or dropped.
 
 ## Layout

@@ -173,6 +173,39 @@
           }
         },
         {
+          "label": "dev server start, no cache",
+          "unit": "ms",
+          "values": {
+            "fk": 116,
+            "next": 2355,
+            "sveltekit": 1376,
+            "nuxt": 3369,
+            "solidstart": 2449
+          }
+        },
+        {
+          "label": "dev server start, with its cache",
+          "unit": "ms",
+          "values": {
+            "fk": 99,
+            "next": 1814,
+            "sveltekit": 769,
+            "nuxt": 2366,
+            "solidstart": 2222
+          }
+        },
+        {
+          "label": "save → server answers with it",
+          "unit": "ms",
+          "values": {
+            "fk": 62.3,
+            "next": 151,
+            "sveltekit": 62.6,
+            "nuxt": 108,
+            "solidstart": 92.2
+          }
+        },
+        {
           "label": "production build",
           "unit": "ms",
           "values": {

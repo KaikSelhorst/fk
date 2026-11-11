@@ -53,7 +53,7 @@ function verdict(r: Row): { first: boolean; text: string } | null {
   const best = others.reduce((a, b) => (better(r, b[1], a[1]) ? b : a));
   if (!better(r, best[1], fk)) {
     const x = times(r, fk, best[1]);
-    return { first: true, text: x < 1.05 ? `fk first, close to ${nameOf(best[0])}` : `fk first · ${x.toFixed(x >= 10 ? 0 : 1)}× ${nameOf(best[0])}` };
+    return { first: true, text: x < 1.05 ? `fk first, close to ${nameOf(best[0])}` : `fk first · ${x.toFixed(x >= 10 ? 0 : 1)}× ahead of ${nameOf(best[0])}` };
   }
   return { first: false, text: `${nameOf(best[0])} first · fk ${times(r, best[1], fk).toFixed(2)}× behind` };
 }

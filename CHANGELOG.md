@@ -15,6 +15,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   SvelteKit 21, Nuxt 22, SolidStart 68 and Next.js 116 ms
   (`bench/dev/hmr.ts`). Nothing in production (a development-only branch).
 
+- Benchmarks in production against Next.js, SvelteKit, Nuxt and SolidStart
+  (`bench/meta/run.ts`): the same blog built and served by Bun; requests per
+  second (fk 11,587, SvelteKit 4,946, Next.js 596), latency, server memory,
+  JavaScript per page (13.5 kB; Next.js 136), script time, first paint and a
+  navigation in the browser. `bash bench/all.sh` runs every benchmark of the
+  repository against every framework and `bench/collect.ts` gathers them for
+  the docs' Benchmarks page, rewritten: every result, grouped, with fk's
+  place in each (first in 60 of 72).
+
 ### Changed
 
 - `fk dev` with a server (`server.tsx`, `routes/`) runs it with `bun --hot`:
