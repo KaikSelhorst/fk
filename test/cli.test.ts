@@ -181,3 +181,68 @@ describe("server rendering (a server entry)", () => {
     }
   }, 60000);
 });
+
+describe("file-based routing (a routes/ folder)", () => {
+  const APP = resolve(import.meta.dir, "routes-app");
+
+  /** Waits until the server answers. */
+  const ready = async (base: string) => {
+    const deadline = Date.now() + 15000;
+    while (!(await reachable(`${base}/style.css`)) && Date.now() < deadline) await Bun.sleep(100);
+  };
+
+  test("fk dev: each file a page with its load's data; a navigation's data; the status; load never in the browser", async () => {
+    const port = freePort();
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: APP, stdout: "pipe", stderr: "pipe" });
+    try {
+      const base = `http://localhost:${port}`;
+      await ready(base);
+      const home = await (await fetch(`${base}/`)).text();
+      // the layout's data and the page's, in the page and sent for hydration
+      expect(home).toContain('<a href="/">routes app</a>');
+      expect(home).toContain('<li><a href="/posts/one">First post</a></li>');
+      expect(home).toContain('<link data-fk="link:stylesheet /style.css" rel="stylesheet" href="/style.css">');
+      expect(home).toContain('<script type="fk/data">{":0":{"site":"routes app"},":1":[');
+      const post = await fetch(`${base}/posts/two`);
+      expect(post.status).toBe(200);
+      expect(await post.text()).toContain("<title>Second post</title>");
+      expect((await fetch(`${base}/posts/nope`)).status).toBe(404);
+      const missing = await fetch(`${base}/x/y`);
+      expect(missing.status).toBe(404);
+      expect((await missing.text()).replace(/<!--[^>]*-->/g, "")).toContain("<h1>Not found: /x/y</h1>");
+      // a navigation's data: the route file's load, as JSON
+      const data = await fetch(`${base}/posts/one`, { headers: { "x-fk-data": "4" } });
+      expect(await data.json()).toEqual({ slug: "one", title: "First post", body: "The first." });
+      // the browser's code has no load, nor what only load imports
+      const client = await (await fetch(`${base}/client.js`)).text();
+      expect(client).toContain("preloadRoutes");
+      expect(client).not.toContain("server-only-db-secret");
+    } finally {
+      proc.kill();
+      await proc.exited;
+    }
+  }, 30000);
+
+  test("fk build: dist/server.js answers pages and data; no load in dist/client/", async () => {
+    const out = mkdtempSync(join(tmpdir(), "fk-routes-build-"));
+    try {
+      const build = Bun.spawnSync([process.execPath, CLI, "build", "--outdir", out], { cwd: APP, stdout: "pipe", stderr: "pipe" });
+      expect(build.exitCode).toBe(0);
+      const files = readdirSync(join(out, "client"));
+      for (const f of files.filter((f) => f.endsWith(".js"))) expect(await Bun.file(join(out, "client", f)).text()).not.toContain("server-only-db-secret");
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(out, "server.js")], { env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      try {
+        const base = `http://localhost:${port}`;
+        await ready(base);
+        expect(await (await fetch(`${base}/posts/one`)).text()).toContain("<h1>First post</h1>");
+        expect(await (await fetch(`${base}/`, { headers: { "x-fk-data": "2" } })).json()).toHaveLength(2);
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 60000);
+});

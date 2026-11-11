@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { cpSync, existsSync, mkdtempSync, rmSync, watch, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative } from "node:path";
 import { fk } from "../src/plugin";
+import { manifest, scanRoutes } from "../src/routes-scan";
 
 const PLUGIN = resolve(import.meta.dir, "../src/plugin.ts");
 
@@ -37,7 +38,17 @@ for (let i = 0; i < args.length; i++) {
   else positional.push(a);
 }
 if (positional.length > 1) fail(`one entry file, got ${positional.join(", ")}`);
-const entry = positional[0] ?? "index.html";
+// a folder with routes/ (or none given, in one): file-based routing (fk/routes)
+const given = positional[0];
+const routesRoot =
+  given !== undefined
+    ? existsSync(join(given, "routes")) && statSync(given).isDirectory()
+      ? resolve(given)
+      : null
+    : existsSync("routes") && !existsSync("index.html")
+      ? resolve(".")
+      : null;
+const entry = given ?? "index.html";
 const flag = (name: string, fallback: string) => {
   const v = flags.get(`--${name}`);
   return typeof v === "string" ? v : fallback;
@@ -66,6 +77,32 @@ function clientOf(server: string): string {
   fail(`no client entry next to ${server} (client.tsx), nor --client`);
 }
 
+/**
+ * File-based routing: the server and the client of `routes/`, written into
+ * `.fk/` (the routes scanned now: a dev restart picks up new files).
+ */
+function generate(root: string): { server: string; client: string } {
+  const routes = scanRoutes(join(root, "routes"), (m) => console.warn(`\x1b[33mfk\x1b[0m routes/${m}`));
+  const dir = join(root, ".fk");
+  mkdirSync(dir, { recursive: true });
+  const server = join(dir, "server.ts");
+  const client = join(dir, "client.ts");
+  writeFileSync(
+    server,
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, FileRouter } from "fk/routes";\n${manifest(routes, "server")}\n` +
+      `export default async (request: Request) => (await dataResponse(routes, request)) ?? renderToResponse(() => FileRouter({ routes, request }), { request });\n`,
+  );
+  writeFileSync(
+    client,
+    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes } from "fk/routes";\n${manifest(routes, "client")}\n` +
+      `await preloadRoutes(routes);\nhydrate(() => FileRouter({ routes }));\n`,
+  );
+  return { server, client };
+}
+
+/** The app's folder: public/ is there (the routes' folder, or the server entry's). */
+const appRoot = (server: string) => routesRoot ?? dirname(resolve(server));
+
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
 const clientBuild = (client: string, production: boolean, outdir?: string) =>
   Bun.build({
@@ -77,7 +114,7 @@ const clientBuild = (client: string, production: boolean, outdir?: string) =>
     sourcemap: production ? "linked" : "inline",
     naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
-    plugins: [fk()],
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined })],
   });
 
 /** The client's script as the page refers to it. */
@@ -97,7 +134,7 @@ async function serveSSR(server: string, client: string) {
   const built = await clientBuild(client, false);
   if (!built.success) for (const log of built.logs) console.error(log);
   const files = new Map(built.outputs.map((o) => [o.path.replace(/^\.?\/?/, "/"), o]));
-  const pub = join(dirname(resolve(server)), "public");
+  const pub = join(appRoot(server), "public");
   const enc = new TextEncoder();
   const live = enc.encode(LIVE);
   const s = Bun.serve({
@@ -141,9 +178,9 @@ async function devSSR(server: string, client: string) {
     });
   };
   let timer: ReturnType<typeof setTimeout> | null = null;
-  const root = dirname(resolve(server));
+  const root = appRoot(server);
   watch(root, { recursive: true }, (_event, file) => {
-    if (file === null || /(^|[\\/])(node_modules|dist|\.git)([\\/]|$)/.test(file)) return;
+    if (file === null || /(^|[\\/])(node_modules|dist|\.git|\.fk)([\\/]|$)/.test(file)) return;
     if (timer !== null) clearTimeout(timer);
     timer = setTimeout(async () => {
       const c = child;
@@ -176,7 +213,7 @@ async function buildSSR(server: string, client: string, outdir: string) {
     for (const log of built.logs) console.error(log);
     process.exit(1);
   }
-  const pub = join(dirname(resolve(server)), "public");
+  const pub = join(appRoot(server), "public");
   if (existsSync(pub)) cpSync(pub, join(outdir, "client"), { recursive: true });
   const temp = mkdtempSync(join(tmpdir(), "fk-build-"));
   const main = join(temp, "server.ts");
@@ -223,10 +260,20 @@ console.log("fk → " + server.url);
   console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${relative(process.cwd(), join(outdir, "server.js"))}`);
 }
 
-const ssr = /\.[jt]sx?$/.test(entry);
+const ssr = routesRoot !== null || /\.[jt]sx?$/.test(entry);
 
 switch (command) {
   case "dev": {
+    if (routesRoot !== null) {
+      // the child writes the server and the client from routes/ (anew on each restart)
+      const gen = join(routesRoot, ".fk");
+      const files = { server: join(gen, "server.ts"), client: join(gen, "client.ts") };
+      if (process.env.FK_SSR_CHILD) {
+        generate(routesRoot);
+        await serveSSR(files.server, files.client);
+      } else await devSSR(files.server, files.client);
+      break;
+    }
     if (ssr) {
       const client = clientOf(entry);
       if (process.env.FK_SSR_CHILD) await serveSSR(entry, client);
@@ -271,6 +318,11 @@ switch (command) {
   }
   case "build": {
     const outdir = flag("outdir", "dist");
+    if (routesRoot !== null) {
+      const files = generate(routesRoot);
+      await buildSSR(files.server, files.client, outdir);
+      break;
+    }
     if (ssr) {
       await buildSSR(entry, clientOf(entry), outdir);
       break;

@@ -20,7 +20,23 @@ export interface FkPluginOptions {
    * strings, and fk's DOM layer is the server's (src/server/dom.ts).
    */
   ssr?: boolean;
+  /**
+   * The app's `routes/` folder (file-based routing, fk/routes): in the
+   * browser's build, its files lose their `load` export and what only it
+   * imports (it runs on the server).
+   */
+  routes?: string;
 }
+
+/** A route file for the browser: its `load` and the imports only `load` used removed (see the routes option). */
+const dropLoad = (code: string) =>
+  new Bun.Transpiler({
+    loader: "tsx",
+    exports: { eliminate: ["load"] },
+    trimUnusedImports: true,
+    deadCodeElimination: true,
+    tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } },
+  }).transformSync(code);
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -51,7 +67,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => console.warn(`${path}: ${message}`);
-        const contents = skip ? source : compile(source, { module, warn, ssr });
+        let contents = skip ? source : compile(source, { module, warn, ssr });
+        if (!ssr && options.routes !== undefined && path.startsWith(options.routes) && /\bload\b/.test(contents)) contents = dropLoad(contents);
         // what stays JSX goes to fk's runtime: a plugin's output loaded at
         // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
         // (on the first line, so line numbers stay)

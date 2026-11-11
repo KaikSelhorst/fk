@@ -1,0 +1,285 @@
+// fk/routes: file-based routing. The fk CLI scans `routes/` (see
+// routes-scan.ts) and builds a server and a client from it; this is what
+// they run.
+//
+//   routes/layout.tsx        a layout (reserved name): wraps its folder's pages
+//   routes/index.tsx         /
+//   routes/posts/[slug].tsx  /posts/:slug
+//   routes/[...rest].tsx     anything else
+//
+// A page or a layout may export `load`, which runs on the server only (the
+// browser's build drops it, and what only it imports): its result is the
+// component's `data`. On the server the page waits for its data and sends
+// it with the page (a resource: hydration does not load it again); in the
+// browser, a navigation fetches the next route's data and code, and keeps
+// the page it leaves until both are there.
+import { FkElement, type Component } from "./dom";
+import { onCleanup, untrack } from "./reactive";
+import { resource } from "./resource";
+import { Route, Router, useLocation, useParams, type Params } from "./router";
+
+/** What `load` gets. */
+export interface LoadArgs {
+  params: Params;
+  url: URL;
+  /** the request (on the server; a data request when navigating) */
+  request: Request;
+}
+
+/** A page's or a layout's props: `PageProps<typeof load>`. */
+export interface PageProps<L extends (args: LoadArgs) => unknown = () => undefined> {
+  data: Awaited<ReturnType<L>>;
+  params: Params;
+  children?: any;
+}
+
+/** A route module: its component and, maybe, its `load`. */
+export interface RouteModule {
+  default: Component<any>;
+  load?: (args: LoadArgs) => unknown;
+}
+
+/** A route file, as the CLI writes the manifest (see routes-scan.ts). */
+export interface RouteEntry {
+  id: string;
+  kind: "page" | "layout";
+  /** its folder's segments, as patterns ("posts", ":slug") */
+  dir: string[];
+  /** a page's own segment ("" for index, ":slug", "*rest") */
+  seg: string;
+  /** whether it exports load */
+  load: boolean;
+  /** the module (the server imports them all), or its import (the browser loads it when needed) */
+  mod: RouteModule | (() => Promise<RouteModule>);
+}
+
+/** The modules the browser has loaded, by route id. */
+const mods = new Map<string, RouteModule>();
+/**
+ * What a route's data depends on: a page's, its path and query; a layout's,
+ * its folder's part of the path ("/", "/posts", "/users/42"), so a layout's
+ * load runs again only when that part changes, not on every navigation
+ * under it.
+ */
+function dataKey(e: RouteEntry, path: string): string {
+  if (e.kind === "page") return path;
+  const segs = path.split("?")[0]!.split("/").filter(Boolean);
+  return "/" + segs.slice(0, e.dir.length).join("/");
+}
+
+/** Whether route `e` renders at `pathname` (a page: its pattern matches; a layout: the path is in its folder). */
+function covers(e: RouteEntry, pathname: string): boolean {
+  if (e.kind === "page") return match(patternOf(e), pathname) !== null;
+  const segs = pathname.split("/").filter(Boolean);
+  return e.dir.length <= segs.length && e.dir.every((d, i) => d[0] === ":" || d[0] === "*" || d === segs[i]);
+}
+
+/** Each route's data for the key it was last fetched for (see dataKey): the one shown, or the one a navigation goes to. */
+const cache = new Map<string, { key: string; data: unknown }>();
+const cached = (e: RouteEntry, path: string) => cache.get(e.id)?.key === dataKey(e, path);
+
+/** Data requests on their way, by route and key: one request each, however many ask. */
+const pending = new Map<string, Promise<unknown>>();
+
+/** The data of route `e` at `path` (the page's, with the base), from the server: a navigation in the browser. */
+function fetchData(e: RouteEntry, path: string): Promise<unknown> {
+  const key = dataKey(e, path);
+  const k = e.id + " " + key;
+  let p = pending.get(k);
+  if (p === undefined) {
+    p = fetch(path, { headers: { "x-fk-data": e.id } })
+      .then((r) => {
+        if (!r.ok) throw new Error(`fk/routes: the data of ${path} answered ${r.status}`);
+        return r.json();
+      })
+      .then((d) => {
+        cache.set(e.id, { key, data: d });
+        return d;
+      })
+      .finally(() => pending.delete(k));
+    pending.set(k, p);
+  }
+  return p;
+}
+
+const moduleOf = (e: RouteEntry) => (typeof e.mod === "function" ? mods.get(e.id) : e.mod);
+
+/**
+ * A route's component: its module's component with `data` (its load's,
+ * live) and `params`. In the browser it can be preloaded for a path (its
+ * module and data), and the router waits for that before showing it.
+ */
+function routeComponent(e: RouteEntry, request: Request | undefined): Component<any> {
+  const C = (props: { children?: any }) => {
+    const params = useParams();
+    const loc = useLocation();
+    const m = moduleOf(e)!;
+    let data: { readonly value: unknown } | null = null;
+    if (e.load) {
+      // what its data depends on, while the location is one it renders (a
+      // page being left does not load for the next page's path)
+      let last = "";
+      data = resource(
+        () => {
+          const l = loc.value;
+          if (covers(e, l.pathname)) last = dataKey(e, l.pathname + l.search);
+          return last;
+        },
+        () => {
+          if (request !== undefined) return m.load!({ params: params.value, url: new URL(request.url), request });
+          // fetched ahead (the router waited for it), else now
+          const path = location.pathname + location.search;
+          return cached(e, path) ? cache.get(e.id)!.data : fetchData(e, path);
+        },
+      );
+      if (request === undefined) {
+        // in the browser, what the server sent counts as fetched for its key
+        if (!cache.has(e.id)) {
+          const d = untrack(() => data!.value);
+          if (d !== undefined) cache.set(e.id, { key: last, data: d });
+        }
+        // its data lives while it is on the page: a later visit loads it again
+        onCleanup(() => cache.delete(e.id));
+      }
+    }
+    return untrack(
+      () =>
+        new FkElement(m.default, {
+          get data() {
+            return data?.value;
+          },
+          get params() {
+            return params.value;
+          },
+          get children() {
+            return props.children;
+          },
+        }),
+    );
+  };
+  if (request === undefined) {
+    // the router waits for these before showing the route (see fk/router)
+    (C as any).preload = (path: string) =>
+      Promise.all([
+        mods.has(e.id) || typeof e.mod !== "function" ? null : e.mod().then((m) => mods.set(e.id, m)),
+        e.load && !cached(e, path) ? fetchData(e, path) : null,
+      ]);
+    (C as any).ready = (path: string) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path));
+  }
+  return C;
+}
+
+interface Folder {
+  layout: RouteEntry | null;
+  pages: RouteEntry[];
+  kids: Map<string, Folder>;
+}
+
+/** The folders of the route files, as a tree. */
+function folders(routes: RouteEntry[]): Folder {
+  const root: Folder = { layout: null, pages: [], kids: new Map() };
+  for (const e of routes) {
+    let f = root;
+    for (const seg of e.dir) {
+      let k = f.kids.get(seg);
+      if (k === undefined) f.kids.set(seg, (k = { layout: null, pages: [], kids: new Map() }));
+      f = k;
+    }
+    if (e.kind === "layout") f.layout = e;
+    else f.pages.push(e);
+  }
+  return root;
+}
+
+/** A folder as <Route>s: its layout (or a group) around its pages and its folders. */
+function routesOf(f: Folder, seg: string, request: Request | undefined): FkElement {
+  const children: FkElement[] = [];
+  for (const p of f.pages) children.push(new FkElement(Route, { path: "/" + p.seg, component: routeComponent(p, request) }));
+  for (const [s, k] of f.kids) children.push(routesOf(k, s, request));
+  return new FkElement(Route, { path: "/" + seg, component: f.layout !== null ? routeComponent(f.layout, request) : undefined, children });
+}
+
+/**
+ * The app of a `routes/` folder: a Router whose routes are its files. On the
+ * server, `request` is the one being answered.
+ */
+export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
+  return new FkElement(Router, { url: props.request?.url, children: routesOf(folders(props.routes), "", props.request) });
+}
+
+/** The full pattern of a page: "/posts/:slug". */
+const patternOf = (e: RouteEntry) => "/" + [...e.dir, e.seg].filter((s) => s !== "").join("/");
+
+/** Matches `path` against `pattern`: its parameters, or null. */
+function match(pattern: string, path: string): Params | null {
+  const ps = pattern.split("/").filter(Boolean);
+  const ss = path.split("/").filter(Boolean).map((s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  });
+  const params: Params = {};
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i]!;
+    if (p[0] === "*") {
+      params[p.slice(1) || "*"] = ss.slice(i).join("/");
+      return params;
+    }
+    if (i >= ss.length) return null;
+    if (p[0] === ":") params[p.slice(1)] = ss[i]!;
+    else if (p !== ss[i]) return null;
+  }
+  return ss.length === ps.length ? params : null;
+}
+
+/** How specific a pattern is (higher first), as the router ranks: per segment, static, :param, the path's end, *splat. */
+const rank = (pattern: string) =>
+  pattern
+    .split("/")
+    .filter(Boolean)
+    .map((s) => (s[0] === "*" ? "1" : s[0] === ":" ? "3" : "4"))
+    .join("") + "2";
+
+/** The page that answers `path`, and its parameters. */
+export function findPage(routes: RouteEntry[], path: string): { page: RouteEntry; params: Params } | null {
+  const pages = routes.filter((e) => e.kind === "page").sort((a, b) => (rank(patternOf(b)) > rank(patternOf(a)) ? 1 : -1));
+  for (const page of pages) {
+    const params = match(patternOf(page), path);
+    if (params !== null) return { page, params };
+  }
+  return null;
+}
+
+/** The route files that render `path`: its page and the layouts around it (outermost first). */
+export function chainOf(routes: RouteEntry[], page: RouteEntry): RouteEntry[] {
+  const layouts = routes.filter((e) => e.kind === "layout" && e.dir.length <= page.dir.length && e.dir.every((s, i) => s === page.dir[i]));
+  return [...layouts.sort((a, b) => a.dir.length - b.dir.length), page];
+}
+
+/**
+ * On the server: answers a navigation's data request (the header
+ * `x-fk-data` names the route file), or null for any other request.
+ */
+export async function dataResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
+  const id = request.headers.get("x-fk-data");
+  if (id === null) return null;
+  const url = new URL(request.url);
+  const e = routes.find((r) => r.id === id);
+  const found = findPage(routes, url.pathname);
+  if (e === undefined || !e.load || found === null) return new Response("no such data", { status: 404 });
+  const data = await (e.mod as RouteModule).load!({ params: found.params, url, request });
+  return Response.json(data ?? null, { headers: { "cache-control": "no-store" } });
+}
+
+/** In the browser, before hydrating: loads the modules of the page being shown (and its layouts). */
+export async function preloadRoutes(routes: RouteEntry[]): Promise<void> {
+  const found = findPage(routes, location.pathname);
+  if (found === null) return;
+  await Promise.all(
+    chainOf(routes, found.page).map(async (e) => {
+      if (typeof e.mod === "function" && !mods.has(e.id)) mods.set(e.id, await e.mod());
+    }),
+  );
+}

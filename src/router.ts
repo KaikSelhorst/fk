@@ -204,7 +204,7 @@ function onHover(e: Event) {
   const url = linkTo(s, e.target);
   if (url === null) return;
   const m = find(s.list, segments(at(url, s.base, null, "").pathname));
-  if (m !== null) load(m);
+  if (m !== null) load(m, url.pathname + url.search);
 }
 
 /** The pathname's segments, decoded: one memo per state, made on first use (outside any owner: it lives as long as the state). */
@@ -366,17 +366,25 @@ function find(list: Branch[], segs: string[]): Match | null {
   return null;
 }
 
-type MaybeLazy = Component<any> & { preload?: () => Promise<unknown> };
+/**
+ * A route component that loads before it shows: a lazy one (`preload`), or
+ * one whose readiness depends on the URL it goes to (`ready`: a file
+ * route's data, see fk/routes). `path` is that URL's path and query.
+ */
+type MaybeLazy = Component<any> & { preload?: (path: string) => Promise<unknown>; ready?: (path: string) => boolean };
 
 /** The lazy components that have loaded (through the router: it cannot see the others). */
 const loaded = new WeakSet<object>();
 
-/** The lazy components of a match still to load. */
-const toLoad = (m: Match) =>
-  m.branch.routes.map((r) => r.component as MaybeLazy | undefined).filter((c): c is MaybeLazy => typeof c?.preload === "function" && !loaded.has(c));
+/** The components of a match still to load for `path`. */
+const toLoad = (m: Match, path: string) =>
+  m.branch.routes
+    .map((r) => r.component as MaybeLazy | undefined)
+    .filter((c): c is MaybeLazy => typeof c?.preload === "function" && !(c.ready !== undefined ? c.ready(path) : loaded.has(c)));
 
-/** Loads the lazy components of a match (each load starts once: see lazy). */
-const load = (m: Match) => Promise.all(toLoad(m).map((c) => c.preload!().then(() => loaded.add(c))));
+/** Loads the components of a match for `path` (a lazy one's load starts once: see lazy). */
+const load = (m: Match, path: string) =>
+  Promise.all(toLoad(m, path).map((c) => c.preload!(path).then(() => c.ready === undefined && loaded.add(c))));
 
 const sameParams = (a: Params, b: Params) => {
   const ka = Object.keys(a);
@@ -422,13 +430,14 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
   const match = (s.match = memo<Match | null>(
     () => {
       const m = want.value;
+      const to = s.url.pathname + s.url.search;
       // the first page shows at once (a Suspense around shows its fallback)
-      if (!s.lazy || shown === undefined || m === null || m === arrived.value || toLoad(m).length === 0) return (shown = m);
+      if (!s.lazy || shown === undefined || m === null || m === arrived.value || toLoad(m, to).length === 0) return (shown = m);
       // loaded or failed (the route then throws its error), it shows if the location is still there
       const done = () => {
         if (want.peek() === m) arrived.value = m;
       };
-      load(m).then(done, done);
+      load(m, to).then(done, done);
       return shown;
     },
     { equals: sameMatch },

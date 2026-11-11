@@ -253,6 +253,8 @@ function load(r: Node) {
     return;
   }
   if (p === null || typeof p !== "object" || typeof (p as PromiseLike<unknown>).then !== "function") {
+    // on the server, a value at once is sent to the browser too
+    if (r.k !== null && r.w !== null) shared.data![r.k] = p;
     batchCall(ok, r, p);
     return;
   }
@@ -304,10 +306,13 @@ function set(this: Node, v: unknown) {
 /** The function of a resource's computation: reads the source (tracked) and loads. */
 function track(this: Computation<any>): unknown {
   const r = this as Node;
-  r.src = access(r.source);
+  const s = access(r.source);
+  // the same source again (it ran for something else it read): nothing to load
+  if (r.id !== 0 && s === r.src) return r.val;
+  r.src = s;
   // its first load was done on the server: it starts with that value (see resource)
   if (r.id < 0) {
-    r.id = 0;
+    r.id = 1;
     return r.val;
   }
   untrackWith(load, r);
