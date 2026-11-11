@@ -38,7 +38,7 @@ export const Home = () => (
       <Stat value="8 kB" label="a whole app" detail="1,000 rows, framework included, gzip" />
       <Stat value="0.24 ms" label="server render" detail="1,000 rows; Solid 0.31, React 1.65" />
       <Stat value="2×" label="faster hydration" detail="than Solid; 3× Svelte, 4× Vue" />
-      <Stat value="0.15 s" label="save to reload" detail="fk dev, server rendering" />
+      <Stat value="14 ms" label="save to page updated" detail="hot components, no reload; SvelteKit 21, Next.js 116" />
     </section>
     <section class="split">
       <div>

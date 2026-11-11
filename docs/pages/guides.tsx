@@ -55,12 +55,12 @@ const QuickStart = () => (
       );
     `}</Code>
     <Code lang="sh">{`
-      fk dev                             # in the folder with routes/: pages on the server, reloaded on each save
+      fk dev                             # in the folder with routes/: pages on the server, hot components
       fk build && bun dist/server.js     # production
     `}</Code>
     <p>A single-page app (rendered in the browser only) is an <code>index.html</code> and a module:</p>
     <Code lang="sh">{`
-      fk dev index.html      # development server, with HMR
+      fk dev index.html      # development server, hot components
       fk build index.html    # minified production build in dist/
     `}</Code>
     <p>Without routes/, a page rendered on the server is a server entry and a client entry:</p>
@@ -77,7 +77,7 @@ const QuickStart = () => (
       hydrate(() => <App />);
     `}</Code>
     <Code lang="sh">{`
-      fk dev server.tsx                           # rendered on the server, reloaded on each save
+      fk dev server.tsx                           # rendered on the server, hot components
       fk build server.tsx && bun dist/server.js   # production
     `}</Code>
     <p>
@@ -472,7 +472,7 @@ const Cli = () => (
           <td>
             <code>fk dev index.html</code>
           </td>
-          <td>a single-page app with HMR</td>
+          <td>a single-page app, with hot components</td>
         </tr>
         <tr>
           <td>
@@ -484,7 +484,7 @@ const Cli = () => (
           <td>
             <code>fk dev server.tsx</code>
           </td>
-          <td>rendered on the server and hydrated; on each save the server starts again (~150 ms) and the page reloads</td>
+          <td>rendered on the server and hydrated, with hot components (the server's modules load again in place)</td>
         </tr>
         <tr>
           <td>
@@ -497,6 +497,24 @@ const Cli = () => (
     <p>
       <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, <code>--client</code> (the client entry,
       default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are.
+    </p>
+    <h2>Hot components</h2>
+    <p>
+      In <code>fk dev</code> a saved component updates in place: each of its instances renders the new code, the rest of the page stays, and
+      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 14 ms from the save to
+      the page updated in the browser (SvelteKit 21, Nuxt 22, SolidStart 68, Next.js 116). With a server, its modules load again in the same
+      process; a changed <code>load</code> shows at once, the page keeps its state. Nothing of it is in a production build.
+    </p>
+    <Code>{`
+      // store.ts: keeps its value across saves of Counter.tsx
+      export const count = signal(0);
+
+      // Counter.tsx: save it, every <Counter /> shows the new markup
+      export const Counter = () => <button onClick={() => count.value++}>clicked {count.value}</button>;
+    `}</Code>
+    <p>
+      A module that exports anything but components (a store, a helper) takes its update through the modules that import it, up to a reload:
+      keep stores in their own files.
     </p>
   </>
 );

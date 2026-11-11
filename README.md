@@ -352,7 +352,7 @@ render(
 - `fk dev server.tsx` runs it all, with nothing to configure: the server
   entry's default export is the request handler (`renderToResponse`), the
   client is `client.tsx` next to it (or `--client`), `public/` is served,
-  and on each save the server starts again (~150 ms) and the page reloads.
+  and a save updates the page in place (hot components, below).
   `fk build server.tsx` makes `dist/server.js` (`bun dist/server.js`, `PORT`
   and `HOST` from the environment) and `dist/client/`. A complete app:
   `example-ssr/` (a blog: router, data streamed in, head per page, a 404)
@@ -380,7 +380,8 @@ render(
   and visit; a layout's load runs again only when its folder's part of the
   path changes)
 - `fk dev` and `fk build` in the folder that has `routes/` write the server
-  and the client themselves (in `.fk/`); `public/` is served
+  and the client themselves (in `.fk/`, to leave out of git); `public/` is
+  served
 
 ```tsx
 // routes/posts/[slug].tsx
@@ -395,6 +396,31 @@ export default (p: PageProps<typeof load>) => (
     <h1>{p.data.title}</h1>
   </article>
 );
+```
+
+**Hot components** (`fk dev`, every mode: nothing to write)
+- a saved component updates in place on the page: each of its instances
+  renders the new code, the rest of the page stays (the same nodes, scroll,
+  focus, form input), and signals and stores made outside it keep their
+  values. Its own signals start again, its cleanups run. No reload: 14 ms
+  from the save to the page updated in the browser, against SvelteKit 21,
+  Nuxt 22, SolidStart 68 and Next.js 116 (`bench/dev/hmr.ts`)
+- with a server (`server.tsx` or `routes/`) the server's modules load again
+  in the same process (`bun --hot`, no restart); a route's `load` changed
+  shows at once: the page loads its routes' data again and keeps its state.
+  A route added or removed starts the server again and reloads the page
+- a module that exports anything but components (a store, a helper) takes
+  its update through the modules that import it, up to a reload if none
+  can; keep stores in their own files and they keep their values
+- nothing in production: the hook is a development-only branch, removed
+  from a production build
+
+```tsx
+// store.ts: its value survives saves of Counter.tsx
+export const count = signal(0);
+
+// Counter.tsx: save it, every <Counter /> shows the new markup, count stays
+export const Counter = () => <button onClick={() => count.value++}>clicked {count.value}</button>;
 ```
 
 **The document's head** (no import: only the tags an app writes are bundled)

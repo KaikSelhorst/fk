@@ -6,6 +6,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Hot components in `fk dev` (every mode: a page, `server.tsx`, `routes/`):
+  a saved component's instances render its new code in place, the rest of
+  the page stays and signals and stores made outside it keep their values;
+  no reload. 14 ms from the save to the page updated in the browser, against
+  SvelteKit 21, Nuxt 22, SolidStart 68 and Next.js 116 ms
+  (`bench/dev/hmr.ts`). Nothing in production (a development-only branch).
+
+### Changed
+
+- `fk dev` with a server (`server.tsx`, `routes/`) runs it with `bun --hot`:
+  its modules load again in the same process on a save, instead of the
+  server starting again and the page reloading (a save answered with the new
+  page in 66 ms, was 141). A route's `load` changed: the page loads its
+  routes' data again and keeps its state. The client is bundled by Bun's dev
+  server (with its hot module replacement): its script tags go into each
+  page. A route added or removed still starts the server again.
+- The package's `sideEffects` lists `src/index.ts` (was `false`): with
+  `false`, Bun's dev server sent fk's index again with an importer's update,
+  and the page reloaded.
+
 ## [0.27.0] - 2026-12-11
 
 File-based routing: a `routes/` folder is the app, `load` runs on the
