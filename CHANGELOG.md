@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-11
+
+Hot components: a saved component updates in place in `fk dev`, the page
+keeps its state, in 12 ms (SvelteKit 20, Next.js 117). Benchmarks against
+Next.js, SvelteKit, Nuxt and SolidStart in production: 11,587 requests per
+second (SvelteKit 4,946, Next.js 596) and 13.5 kB of JavaScript for a page
+(Next.js 136); fk comes first in 60 of 72 metrics.
+
 ### Added
 
 - Hot components in `fk dev` (every mode: a page, `server.tsx`, `routes/`):
@@ -1082,7 +1090,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/KaikSelhorst/fk/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/KaikSelhorst/fk/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/KaikSelhorst/fk/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/KaikSelhorst/fk/compare/v0.24.0...v0.25.0
