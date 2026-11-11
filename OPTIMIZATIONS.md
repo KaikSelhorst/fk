@@ -1871,6 +1871,41 @@ for the control-flow operations).
   (renderToWebStream), React 2.87 (renderToReadableStream); Svelte 5 has no
   streaming.
 
+### Priority 32: file-based routing (after v0.26.0)
+
+#### 32.1 Design · ✅ (chosen in the docs' Lab: route files with a load export)
+- **Scan** (`routes-scan.ts`, by the CLI): files and folders are segments,
+  `layout.tsx` is reserved (a look-alike, `Layout.tsx`, is reported), `_`
+  and `.` files are helpers; a regex tells which files export `load`. The
+  CLI writes `.fk/server.ts` (every module imported) and `.fk/client.ts`
+  (each module a dynamic import) from it, anew on each dev restart.
+- **Runtime** (`fk/routes`): the files become fk/router's `<Route>`s
+  (folders nest, layouts wrap). Each route's data is a `resource`: on the
+  server it waits and is sent with the page (hydration does not load it
+  again); in the browser its fetcher asks the server for that route's data
+  (`x-fk-data`). The router keeps the page being left until the next
+  route's module and data are there (`preload(path)`, `ready(path)`).
+- **load never in the browser:** the plugin compiles a route file, then
+  Bun's transpiler drops the `load` export and the imports only it used
+  (`exports.eliminate`, `trimUnusedImports`). Tested: a secret in a module
+  only `load` imports is in no client file.
+- **One request per route and visit,** measured in Edge
+  (`experiments/routes/check.ts`): first version 4 requests per
+  navigation: the router's memo asked again while waiting (now one request
+  in flight per route and key), the page being left fetched for the next
+  page's path (a page loads only for paths its pattern matches), a resource
+  reloaded when its source ran again with the same value (fixed in
+  resource), and a layout loaded on every navigation (its data depends on
+  its folder's part of the path). Data lives while its route is on the page:
+  coming back loads it again.
+- **Measured:** the client of a routed app, 9,357 B gzip, against 9,400 B
+  for the same pages with fk/router and resources by hand. A page request
+  (route, two loads, render, head) 0.27 ms, a navigation's data 0.21 ms
+  (HTTP on this machine, one at a time). `bench/dev` with fk on file routes
+  and loads, as the others: start 108 ms (SvelteKit 1.34 s, SolidStart
+  2.34, Next.js 2.38, Nuxt 3.31), save 141 ms (SvelteKit 63 ms, SolidStart
+  98, Nuxt 110, Next.js 159), build 31 ms (1.28–4.41 s).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

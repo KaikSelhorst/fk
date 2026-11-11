@@ -6,6 +6,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- File-based routing (`fk/routes`): a `routes/` folder is the app, with
+  nothing to configure (`fk dev`, `fk build`). Each file is a page
+  (`[slug]`, `[...rest]`), `layout.tsx` (a reserved name) its folder's
+  layout, and `export const load` runs on the server only (dropped from the
+  browser's build with what only it imports): its result is the page's
+  `data`, sent with the page, fetched for a navigation (the page left stays
+  until the next one's data and code are there; one request per route and
+  visit). The same app is no bigger than with fk/router by hand (9,357
+  against 9,400 B gzip); a page request takes 0.27 ms; the dev server
+  starts in 108 ms and builds in 31 ms (Next.js, SvelteKit, Nuxt and
+  SolidStart: 1.3–3.3 s and 1.3–4.4 s).
+
+### Changed
+
+- A resource with a reactive source loads only when the source's value
+  changes, as documented (a re-run for something else it read loaded again).
+- fk/router: a component's `preload(path)` gets the URL it is loaded for,
+  and `ready(path)` tells whether it is (for routes whose data depends on
+  the URL); `lazy` ignores both.
+
 ## [0.26.0] - 2026-12-10
 
 Server rendering with nothing to configure: `fk dev server.tsx` (the page

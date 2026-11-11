@@ -364,6 +364,39 @@ render(
   browser), a `<Portal>` writes nothing (it renders when hydrated), and the
   router renders `<Router url={request.url}>` (`<A>` links inside the Router)
 
+**File-based routing** (`fk/routes`: a `routes/` folder, nothing to configure)
+- each file is a page: `routes/index.tsx` is `/`, `routes/about.tsx` is
+  `/about`, `routes/posts/[slug].tsx` is `/posts/:slug`,
+  `routes/[...rest].tsx` the rest of the path (a 404). `layout.tsx` is a
+  reserved name: its folder's layout (it shows the page as `children`); a
+  page at `/layout` is `layout/index.tsx`. Files starting with `_` or `.`,
+  tests and declarations are not routes
+- `export const load = ({ params, url, request }) => …` runs on the server
+  only: the browser's build drops it, and what only it imports (a database,
+  a secret). Its result is the component's `data`
+  (`PageProps<typeof load>`). The page waits for it and sends it with the
+  page; in the browser a navigation fetches the next route's data and code,
+  keeping the page it leaves until both are there (one request per route
+  and visit; a layout's load runs again only when its folder's part of the
+  path changes)
+- `fk dev` and `fk build` in the folder that has `routes/` write the server
+  and the client themselves (in `.fk/`); `public/` is served
+
+```tsx
+// routes/posts/[slug].tsx
+import type { PageProps } from "fk/routes";
+import { db } from "../lib/db";
+
+export const load = ({ params }) => db.post(params.slug);
+
+export default (p: PageProps<typeof load>) => (
+  <article>
+    <title>{p.data.title}</title>
+    <h1>{p.data.title}</h1>
+  </article>
+);
+```
+
 **The document's head** (no import: only the tags an app writes are bundled)
 - `<title>`, `<meta>` and `<link>` written in any component go to the
   document's head, on the server and in the browser: one per key (a meta's

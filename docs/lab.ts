@@ -41,14 +41,20 @@ export const FEATURES: Feature[] = [
     slug: "file-routing",
     title: "File-based routing and route data",
     question: "How does an app declare its pages and the data each one needs?",
-    status: "decided",
+    status: "built",
     chosen: "load",
     options: [
       {
         id: "load",
         name: "Route files with a load export",
-        summary: "A file per route; `load` runs on the server before the page renders, its result is the page's props.",
-        code: `// routes/posts/[slug].tsx  →  /posts/:slug
+        summary: "A file per route; `load` runs on the server before the page renders, its result is the page's props. `layout.tsx` is a reserved name: a folder's layout, never a page.",
+        code: `// routes/layout.tsx        →  wraps every page (children)
+// routes/index.tsx         →  /
+// routes/posts/[slug].tsx  →  /posts/:slug
+// routes/[...rest].tsx     →  anything else (a 404)
+// a page at /layout: routes/layout/index.tsx
+
+// routes/posts/[slug].tsx
 export const load = ({ params }) => db.post(params.slug);
 
 export default (p: { data: Post }) => (
