@@ -29,11 +29,12 @@ const bin = (dir: string, name: string) => join(dir, "node_modules/.bin", name);
 const D = (name: string) => join(import.meta.dir, name);
 const FW: Record<string, Framework> = {
   fk: {
-    dir: join(ROOT, "example-ssr"),
-    dev: (port) => [process.execPath, join(ROOT, "bin/fk.ts"), "dev", "server.tsx", "--port", String(port)],
-    build: [process.execPath, join(ROOT, "bin/fk.ts"), "build", "server.tsx", "--outdir", "/tmp/fk-dev-bench-dist"],
-    caches: [],
-    page: "App.tsx",
+    // file-based routing with load, as the others
+    dir: D("fk"),
+    dev: (port) => [process.execPath, join(ROOT, "bin/fk.ts"), "dev", "--port", String(port)],
+    build: [process.execPath, join(ROOT, "bin/fk.ts"), "build", "--outdir", "/tmp/fk-dev-bench-dist"],
+    caches: [".fk"],
+    page: "routes/index.tsx",
   },
   next: {
     dir: D("next"),
