@@ -1,0 +1,239 @@
+// The results of bench/all.sh, gathered for the docs' Benchmarks page:
+//   bun bench/collect.ts <name>   (bench/results/<name>/*.json → docs/benchmarks.json)
+// Each section is a group of rows; each row a metric with a value per
+// framework (null: not measured, or the framework has no equivalent).
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+const name = Bun.argv[2];
+if (!name) throw new Error("usage: bun bench/collect.ts <name>");
+const R = join(import.meta.dir, "results", name);
+const read = async (f: string) => (existsSync(join(R, f)) ? await Bun.file(join(R, f)).json() : null);
+
+export interface Row {
+  label: string;
+  unit: string;
+  /** false: higher is better */
+  lower?: boolean;
+  values: Record<string, number | null>;
+}
+export interface Section {
+  id: string;
+  group: string;
+  title: string;
+  /** how it is measured, and where */
+  source: string;
+  rows: Row[];
+}
+
+/** Three significant digits (and whole numbers from 1,000 on). */
+const round = (v: number | null | undefined): number | null =>
+  v == null || !Number.isFinite(v) ? null : Math.abs(v) >= 100 ? Math.round(v) : Number(v.toPrecision(3));
+const row = (label: string, unit: string, values: Record<string, number | null | undefined>, lower = true): Row => ({
+  label,
+  unit,
+  ...(lower ? {} : { lower: false }),
+  values: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, round(v)])),
+});
+const each = <T,>(results: Record<string, T>, f: (r: T) => number | null | undefined) =>
+  Object.fromEntries(Object.entries(results).map(([k, r]) => [k, f(r)]));
+const geomean = (xs: number[]) => Math.exp(xs.reduce((a, x) => a + Math.log(x), 0) / xs.length);
+
+const sections: Section[] = [];
+
+// ---------------------------------------------------------------- meta-frameworks
+const meta = await read("meta.json");
+if (meta) {
+  const r = meta.results as Record<string, Record<string, number | null>>;
+  const pick = (k: string) => each(r, (x) => x[k]);
+  const src = `bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once`;
+  sections.push({
+    id: "meta-server",
+    group: "Meta-frameworks",
+    title: "Server, in production",
+    source: `${src}. 64 requests in flight for 8 s; memory after them`,
+    rows: [
+      row("home: requests per second", "req/s", pick("homeRps"), false),
+      row("home: latency p50", "ms", pick("homeP50")),
+      row("home: latency p99", "ms", pick("homeP99")),
+      row("post: requests per second", "req/s", pick("postRps"), false),
+      row("post: latency p99", "ms", pick("postP99")),
+      row("server memory", "MB", pick("memory")),
+      row("server start", "ms", pick("start")),
+    ],
+  });
+  sections.push({
+    id: "meta-browser",
+    group: "Meta-frameworks",
+    title: "Page, in the browser",
+    source: `${src}. Edge, CPU 4× slower, no cache, median of ${meta.runs} loads; JavaScript as the browser loads it for the home, each file gzipped`,
+    rows: [
+      row("JavaScript for the home (gzip)", "kB", each(r, (x) => (x.js == null ? null : x.js / 1024))),
+      row("HTML of the home (gzip)", "kB", each(r, (x) => (x.html == null ? null : x.html / 1024))),
+      row("script time while loading (with hydration)", "ms", pick("script")),
+      row("first contentful paint", "ms", pick("fcp")),
+      row("navigation to a post (click → shown)", "ms", pick("navigate")),
+    ],
+  });
+}
+
+// ---------------------------------------------------------------- development
+const dev = await read("dev.json");
+const hmr = await read("hmr.json");
+const metaBuild = meta ? each(meta.results as Record<string, any>, (x) => x.build) : null;
+if (dev || hmr) {
+  const d = (dev ?? {}) as Record<string, Record<string, number | null>>;
+  const rows: Row[] = [];
+  if (hmr) rows.push(row("save → page updated in the browser", "ms", each(hmr as Record<string, any>, (x) => x.save)));
+  if (dev) {
+    rows.push(row("dev server start, no cache", "ms", each(d, (x) => x.cold)));
+    rows.push(row("dev server start, with its cache", "ms", each(d, (x) => x.warm)));
+    rows.push(row("save → server answers with it", "ms", each(d, (x) => x.save)));
+  }
+  if (metaBuild ?? dev) rows.push(row("production build", "ms", metaBuild ?? each(d, (x) => x.build)));
+  sections.push({
+    id: "dev",
+    group: "Meta-frameworks",
+    title: "Development",
+    source: "bench/dev: the same blog; a save changes the home's heading (median of 3 to 5); hot updates measured in the page, without a reload in any",
+    rows,
+  });
+}
+
+// ---------------------------------------------------------------- server rendering
+const ssr = await read("ssr.json");
+const hydrate = await read("hydrate.json");
+if (ssr || hydrate) {
+  const rows: Row[] = [];
+  if (ssr) {
+    rows.push(row("render to a string", "ms", each(ssr.results, (x: any) => x.ms)));
+    rows.push(row("stream the whole page", "ms", each(ssr.results, (x: any) => x.stream)));
+  }
+  if (hydrate) rows.push(row("hydrate in the browser (CPU 4×)", "ms", hydrate.results));
+  sections.push({
+    id: "ssr",
+    group: "Rendering",
+    title: "Server rendering and hydration",
+    source: `bench/browser/ssr.ts and hydrate.ts: a header and ${ssr?.rows ?? 1000} rows of a Row component, median of ${ssr?.runs ?? 10}`,
+    rows,
+  });
+}
+
+// ---------------------------------------------------------------- the table
+for (const [file, cpu] of [["table-4x.json", "4×"], ["table-1x.json", "1×"]] as const) {
+  const t = await read(file);
+  if (!t) continue;
+  const res = t.results as Record<string, { script: Record<string, number>; memory?: number }>;
+  delete res["fk-store"];
+  const ops = Object.keys(Object.values(res)[0]!.script);
+  const ratio: Record<string, number[]> = {};
+  for (const op of ops) {
+    const best = Math.min(...Object.values(res).map((r) => r.script[op]!));
+    for (const [fw, r] of Object.entries(res)) (ratio[fw] ??= []).push(r.script[op]! / best);
+  }
+  const rows = [row("geometric mean, × the fastest", "×", each(ratio, geomean))];
+  if (cpu === "4×") {
+    for (const op of ops) rows.push(row(op, "ms", each(res, (r) => r.script[op])));
+    rows.push(row("memory with 1,000 rows", "MB", each(res, (r) => r.memory)));
+  }
+  sections.push({
+    id: `table-${cpu === "4×" ? "4x" : "1x"}`,
+    group: "In the browser",
+    title: cpu === "4×" ? "Table operations (CPU 4×)" : "Table operations (CPU 1×)",
+    source: `bench/browser/run.ts: the js-framework-benchmark app; script time from the click to the next frame, median of ${t.runs}`,
+    rows,
+  });
+}
+
+const fw4 = async (file: string, id: string, title: string, source: string, rows: (r: Record<string, any>) => Row[]) => {
+  const j = await read(file);
+  if (j) sections.push({ id, group: "In the browser", title, source: source.replace("{runs}", j.runs), rows: rows(j.results) });
+};
+await fw4("router.json", "router", "Routing (CPU 4×)", "bench/browser/router.ts: 100 navigations, median of {runs}", (r) => [
+  row("page change", "ms", each(r, (x) => x.pageChange)),
+  row("parameter change", "ms", each(r, (x) => x.paramChange)),
+  row("link click", "ms", each(r, (x) => x.linkClick)),
+]);
+await fw4("async.json", "async", "Async data (CPU 4×)", "bench/browser/async.ts: 1,000 cards loading through resource/Suspense and each framework's equivalent, median of {runs}", (r) => [
+  row("mount", "ms", each(r, (x) => x.mount)),
+  row("refetch", "ms", each(r, (x) => x.refetch)),
+  row("unmount", "ms", each(r, (x) => x.unmount)),
+  row("memory per card", "bytes", each(r, (x) => x.bytesPerCard)),
+]);
+await fw4("dashboard.json", "dashboard", "Live dashboard (CPU 4×)", "bench/browser/dashboard.ts: 10,000 reactive cells, ticks of 1,000 changes, median of {runs}", (r) => [
+  row("create", "ms", each(r, (x) => x.create)),
+  row("tick, median", "ms", each(r, (x) => x.tickMedian)),
+  row("tick, p95", "ms", each(r, (x) => x.tickP95)),
+  row("garbage collection", "ms", each(r, (x) => x.gc)),
+  row("memory per cell", "bytes", each(r, (x) => x.bytesPerCell)),
+]);
+await fw4("control.json", "control", "Dynamic, Switch, Portal and lazy (CPU 4×)", "bench/browser/control.ts: 1,000 of each against each framework's equivalent, median of {runs}", (r) => [
+  row("Dynamic: mount", "ms", each(r, (x) => x.dynamicMount)),
+  row("Dynamic: switch", "ms", each(r, (x) => x.dynamicSwitch)),
+  row("Switch: change", "ms", each(r, (x) => x.switchChange)),
+  row("Portal: mount", "ms", each(r, (x) => x.portalMount)),
+  row("lazy: mount", "ms", each(r, (x) => x.lazyMount)),
+  row("memory per slot", "bytes", each(r, (x) => x.bytesPerSlot)),
+]);
+
+// ---------------------------------------------------------------- startup, memory, size
+const startup = await read("startup.json");
+if (startup) {
+  const res = startup.results as Record<string, { fcp: number; script: number }>;
+  delete res["fk-store"];
+  const sizes = startup.sizes as Record<string, { gzip: number }>;
+  sections.push({
+    id: "startup",
+    group: "Size and memory",
+    title: "Startup and size",
+    source: `bench/browser/startup.ts: the table app opened cold, CPU ${startup.throttle}×, median of ${startup.runs}; bundle: the whole app, framework included`,
+    rows: [
+      row("bundle (gzip)", "kB", Object.fromEntries(Object.keys(res).map((f) => [f, sizes[f] ? sizes[f].gzip / 1024 : null]))),
+      row("first paint", "ms", each(res, (x) => x.fcp)),
+      row("script time while loading", "ms", each(res, (x) => x.script)),
+    ],
+  });
+}
+const memory: Record<string, { js: number; native: number }> = {};
+for (const f of existsSync(R) ? readdirSync(R) : []) {
+  const m = /^memory-(.+)\.json$/.exec(f);
+  if (m) memory[m[1]!] = await read(f);
+}
+const gc = await read("gc.json");
+if (Object.keys(memory).length > 0 || gc) {
+  const rows: Row[] = [];
+  if (Object.keys(memory).length > 0) {
+    rows.push(row("JS heap per row", "bytes", each(memory, (x) => x.js)));
+    rows.push(row("DOM and layout per row", "bytes", each(memory, (x) => x.native)));
+  }
+  if (gc) {
+    const first = Object.keys(Object.values(gc.results as Record<string, Record<string, unknown>>)[0]!)[0]!;
+    rows.push(row(`allocated: ${first}`, "MB", each(gc.results, (x: any) => x[first].allocated)));
+    rows.push(row(`garbage collection: ${first}`, "ms", each(gc.results, (x: any) => x[first].gc)));
+  }
+  sections.push({
+    id: "memory",
+    group: "Size and memory",
+    title: "Memory",
+    source: "bench/browser/memory.ts (heap snapshots with 0 and 1,000 rows: what each row retains) and gc.ts (allocation and collection per operation)",
+    rows,
+  });
+}
+
+// ---------------------------------------------------------------- reactive core
+const core = await read("core.json");
+if (core) {
+  const res = core.results as Record<string, Record<string, number>>;
+  sections.push({
+    id: "core",
+    group: "Reactive core",
+    title: "Signals",
+    source: `bench/core/run.ts: fk's reactive core against Solid, Preact signals, alien-signals and Vue's reactivity, in Bun ${core.bun}, median of ${core.runs}; the kairo scenarios are js-reactivity-benchmark's`,
+    rows: [row("geometric mean, × the fastest", "×", core.geomean), ...Object.entries(res).map(([s, v]) => row(s, "ms", v))],
+  });
+}
+
+const env = { name, bun: meta?.bun ?? core?.bun ?? Bun.version, browser: (await read("table-4x.json"))?.version ?? null };
+const out = join(import.meta.dir, "../docs/benchmarks.json");
+await Bun.write(out, JSON.stringify({ env, sections }, null, 2) + "\n");
+console.log(`${sections.length} sections → docs/benchmarks.json`);

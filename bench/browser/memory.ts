@@ -96,6 +96,12 @@ console.log("  bytes/row  objs/row  type     name");
 for (const d of js.slice(0, 25))
   console.log(`  ${d.size.toFixed(0).padStart(9)}  ${d.count.toFixed(1).padStart(8)}  ${d.k}`);
 
+// for bench/all.sh: memory-<framework>.json
+await Bun.write(
+  join(import.meta.dir, `memory-${FW}.json`),
+  JSON.stringify({ rows: ROWS, js: sum(js), native: sum(diff.filter((d) => d.k.startsWith("native"))) }, null, 2),
+);
+
 await browser.close();
 server.stop(true);
 process.exit(0);

@@ -1,83 +1,159 @@
-// The measurements, with each framework as a bar (shorter is better unless said).
-import { For } from "fk";
+// The measurements: every benchmark of bench/ (bench/all.sh, gathered by
+// bench/collect.ts into ../benchmarks.json), each framework as a bar.
+import { For, Show, signal } from "fk";
+import data from "../benchmarks.json";
 
 interface Row {
   label: string;
   unit: string;
-  /** lower is better (else higher) */
+  /** false: higher is better */
   lower?: boolean;
   values: Record<string, number | null>;
 }
+interface Section {
+  id: string;
+  group: string;
+  title: string;
+  source: string;
+  rows: Row[];
+}
 
-const FW = ["fk", "solid", "svelte", "vue", "react"];
+const SECTIONS = data.sections as Section[];
+const GROUPS = [...new Set(SECTIONS.map((s) => s.group))];
 
-const Bench = (p: { title: string; source: string; rows: Row[] }) => (
-  <section class="bench">
-    <h2>{p.title}</h2>
-    <p class="muted">{p.source}</p>
-    <For each={p.rows}>
-      {(row: Row) => {
-        const vals = Object.values(row.values).filter((v): v is number => v !== null);
-        const max = Math.max(...vals);
-        const best = row.lower === false ? Math.max(...vals) : Math.min(...vals);
-        return (
-          <div class="bench-row">
-            <h3>{row.label}</h3>
-            <For each={FW.filter((f) => f in row.values)}>
-              {(f: string) => {
-                const v = row.values[f]!;
-                return (
-                  <div class={`bar-line${f === "fk" ? " own" : ""}`}>
-                    <span class="name">{f}</span>
-                    <span class="track">
-                      <span class={`bar${v === best ? " best" : ""}`} style={`width:${v === null ? 0 : Math.max(2, (v / max) * 100)}%`} />
-                    </span>
-                    <span class="value">{v === null ? "—" : `${v} ${row.unit}`}</span>
-                  </div>
-                );
-              }}
-            </For>
+/** Display names, in the order bars are shown. */
+const NAMES: Record<string, string> = {
+  fk: "fk",
+  vanilla: "vanilla JS",
+  solid: "Solid",
+  svelte: "Svelte",
+  vue: "Vue",
+  react: "React",
+  preact: "Preact",
+  alien: "alien-signals",
+  next: "Next.js",
+  sveltekit: "SvelteKit",
+  nuxt: "Nuxt",
+  solidstart: "SolidStart",
+};
+const ORDER = Object.keys(NAMES);
+const nameOf = (f: string) => NAMES[f] ?? f;
+/** vanilla JS is the floor to compare against, not a framework in the ranking */
+const ranked = (r: Row) => Object.entries(r.values).filter((e): e is [string, number] => e[1] !== null && e[0] !== "vanilla");
+
+const better = (r: Row, a: number, b: number) => (r.lower === false ? a > b : a < b);
+/** How many times better `a` is than `b` (≥ 1 when a is better). */
+const times = (r: Row, a: number, b: number) => (r.lower === false ? a / b : b / a);
+
+/** fk's place in a row: first (and by how much), or behind whom. */
+function verdict(r: Row): { first: boolean; text: string } | null {
+  const fk = r.values.fk;
+  const others = ranked(r).filter(([f]) => f !== "fk");
+  if (fk == null || others.length === 0) return null;
+  const best = others.reduce((a, b) => (better(r, b[1], a[1]) ? b : a));
+  if (!better(r, best[1], fk)) {
+    const x = times(r, fk, best[1]);
+    return { first: true, text: x < 1.05 ? `fk first, close to ${nameOf(best[0])}` : `fk first · ${x.toFixed(x >= 10 ? 0 : 1)}× ${nameOf(best[0])}` };
+  }
+  return { first: false, text: `${nameOf(best[0])} first · fk ${times(r, best[1], fk).toFixed(2)}× behind` };
+}
+
+const fmt = (v: number, unit: string) => {
+  const n = v >= 1000 ? v.toLocaleString("en", { maximumFractionDigits: 0 }) : String(v);
+  return unit === "×" ? `${n}×` : unit === "req/s" ? `${n}/s` : `${n} ${unit}`;
+};
+
+const Bars = (p: { row: Row }) => {
+  const r = p.row;
+  const entries = Object.entries(r.values)
+    .filter((e): e is [string, number] => e[1] !== null)
+    .sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
+  const max = Math.max(...entries.map((e) => e[1]));
+  const ranks = ranked(r);
+  const best = ranks.length > 0 ? ranks.reduce((a, b) => (better(r, b[1], a[1]) ? b : a))[0] : "";
+  const v = verdict(r);
+  return (
+    <div class="bench-row">
+      <div class="bench-head">
+        <h3>{r.label}</h3>
+        <span class="hint">{r.lower === false ? "higher is better" : "lower is better"}</span>
+      </div>
+      <For each={entries}>
+        {([f, x]: [string, number]) => (
+          <div class={`bar-line${f === "fk" ? " own" : ""}${f === "vanilla" ? " floor" : ""}${f === best ? " best" : ""}`}>
+            <span class="name">{nameOf(f)}</span>
+            <span class="track">
+              <span class="bar" style={`width:${Math.max(1.5, (x / max) * 100)}%`} />
+            </span>
+            <span class="value">{fmt(x, r.unit)}</span>
           </div>
-        );
-      }}
-    </For>
+        )}
+      </For>
+      {v !== null ? <p class={`verdict${v.first ? " first" : ""}`}>{v.text}</p> : null}
+    </div>
+  );
+};
+
+const SectionView = (p: { s: Section }) => (
+  <section class="bench" id={p.s.id}>
+    <h2>{p.s.title}</h2>
+    <p class="muted">{p.s.source}</p>
+    <div class="bench-grid">
+      <For each={p.s.rows}>{(r: Row) => <Bars row={r} />}</For>
+    </div>
   </section>
 );
 
-export const Benchmarks = () => (
-  <>
-    <title>Benchmarks · fk</title>
-    <h1>Benchmarks</h1>
-    <p class="lead">
-      Every number is measured in this repository (<code>bench/</code>), each framework with its own idiomatic code and compiler, in Edge with
-      the CPU slowed 4× unless said. Shorter bars are better.
-    </p>
-    <Bench
-      title="Server rendering"
-      source="bench/browser/ssr.ts and hydrate.ts: a header and 1,000 rows of a Row component"
-      rows={[
-        { label: "render to a string", unit: "ms", values: { fk: 0.24, solid: 0.31, svelte: 0.33, vue: 1.37, react: 1.65 } },
-        { label: "stream the whole page", unit: "ms", values: { fk: 0.39, solid: 1.95, vue: 1.67, react: 2.87 } },
-        { label: "hydrate in the browser", unit: "ms", values: { fk: 19.9, solid: 41.6, svelte: 56.7, vue: 87.2, react: 66.9 } },
-      ]}
-    />
-    <Bench
-      title="Updates in the browser"
-      source="bench/browser/run.ts (js-framework-benchmark operations): geometric mean of the JavaScript time, × the fastest"
-      rows={[{ label: "table operations, geometric mean", unit: "×", values: { fk: 1.2, solid: 1.53, svelte: 2.06, vue: 3.47, react: 5.23 } }]}
-    />
-    <Bench
-      title="Routing"
-      source="bench/browser/router.ts: 100 navigations"
-      rows={[
-        { label: "page change", unit: "ms", values: { fk: 238, solid: 1050, vue: 1074, react: 1218 } },
-        { label: "parameter change", unit: "ms", values: { fk: 110, solid: 254, vue: 359, react: 414 } },
-      ]}
-    />
-    <Bench
-      title="Bundle size"
-      source="the table app, framework included, gzip"
-      rows={[{ label: "whole app", unit: "kB", values: { fk: 8.2, solid: 7.1, svelte: 20.3, vue: 23.2, react: 66.0 } }]}
-    />
-  </>
-);
+/** Rows where fk is measured, and those where it comes first (vanilla JS aside). */
+const score = (sections: Section[]) => {
+  const rows = sections.flatMap((s) => s.rows).filter((r) => verdict(r) !== null);
+  return { total: rows.length, first: rows.filter((r) => verdict(r)!.first).length };
+};
+
+export const Benchmarks = () => {
+  const group = signal<string>("all");
+  const all = score(SECTIONS);
+  return (
+    <>
+      <title>Benchmarks · fk</title>
+      <h1>Benchmarks</h1>
+      <p class="lead">
+        Every number is measured in this repository (<code>bench/</code>, all of it with <code>bash bench/all.sh</code>), each framework with its
+        own idiomatic code and compiler, in Edge, with Bun {data.env.bun}. Against the meta-frameworks (Next.js, SvelteKit, Nuxt, SolidStart) the
+        same blog is built for production; against the UI libraries (Solid, Svelte, Vue, React) the same apps run in the page.
+      </p>
+      <div class="bench-score">
+        <b>
+          {all.first} of {all.total}
+        </b>
+        <span>metrics where fk comes first</span>
+        <small>vanilla JS (hand-written DOM code) shown as the floor, not ranked</small>
+      </div>
+      <nav class="bench-tabs" aria-label="Benchmark groups">
+        <For each={["all", ...GROUPS]}>
+          {(g: string) => {
+            const s = score(g === "all" ? SECTIONS : SECTIONS.filter((x) => x.group === g));
+            return (
+              <button class={() => (group.value === g ? "active" : "")} onClick={() => (group.value = g)}>
+                {g === "all" ? "Everything" : g}
+                <small>
+                  {s.first}/{s.total}
+                </small>
+              </button>
+            );
+          }}
+        </For>
+      </nav>
+      <For each={GROUPS}>
+        {(g: string) => (
+          <Show when={() => group.value === "all" || group.value === g}>
+            <div class="bench-group">
+              <h4 class="eyebrow">{g}</h4>
+              <For each={SECTIONS.filter((s) => s.group === g)}>{(s: Section) => <SectionView s={s} />}</For>
+            </div>
+          </Show>
+        )}
+      </For>
+    </>
+  );
+};

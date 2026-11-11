@@ -24,3 +24,4 @@ dist-hydrate
 ssr.json
 hydrate.json
 dist-stream
+memory-*.json

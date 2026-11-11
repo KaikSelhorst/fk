@@ -11,7 +11,7 @@
 // Usage: bun bench/dev/run.ts [--only fk,next]
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { FW, start } from "./frameworks";
+import { env, FW, start } from "./frameworks";
 
 const args = Bun.argv.slice(2);
 const ONLY = (args.includes("--only") ? args[args.indexOf("--only") + 1]! : "fk,next,sveltekit,nuxt,solidstart").split(",");

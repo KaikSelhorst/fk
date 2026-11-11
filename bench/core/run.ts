@@ -325,6 +325,7 @@ const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
 console.log(`Bun ${Bun.version} · median of ${RUNS} runs, libraries interleaved in a rotating order · ms (× the fastest)\n`);
 console.log("".padEnd(38) + LIBS.map((l) => l.name.padStart(16)).join(""));
 const ratios: number[][] = LIBS.map(() => []);
+const out: Record<string, Record<string, number>> = {};
 for (const [name, run] of Object.entries(scenarios)) {
   if (ONLY && !ONLY.split("|").some((o) => name.includes(o))) continue;
   for (const l of LIBS) run(l); // warmup
@@ -343,7 +344,12 @@ for (const [name, run] of Object.entries(scenarios)) {
   const meds = times.map(median);
   const best = Math.min(...meds);
   meds.forEach((m, i) => ratios[i]!.push(m / best));
+  out[name] = Object.fromEntries(LIBS.map((l, i) => [l.name, meds[i]!]));
   console.log(name.padEnd(38) + meds.map((m) => `${m.toFixed(1)} (${(m / best).toFixed(2)})`.padStart(16)).join(""));
 }
 const geo = ratios.map((rs) => Math.exp(rs.reduce((a, r) => a + Math.log(r), 0) / rs.length));
 console.log("geometric mean".padEnd(38) + geo.map((g) => g.toFixed(2).padStart(16)).join(""));
+await Bun.write(
+  new URL("core.json", import.meta.url).pathname,
+  JSON.stringify({ bun: Bun.version, runs: RUNS, results: out, geomean: Object.fromEntries(LIBS.map((l, i) => [l.name, geo[i]!])) }, null, 2),
+);

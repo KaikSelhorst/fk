@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { listPosts } from "../data";
 
+// rendered on each request, as in the other apps (Next.js would otherwise render it once, at build time)
+export const dynamic = "force-dynamic";
+
 export default async function Home() {
   const posts = await listPosts();
   return (

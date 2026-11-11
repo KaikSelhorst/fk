@@ -1,0 +1,904 @@
+{
+  "env": {
+    "name": "v0.28.0",
+    "bun": "1.4.4",
+    "browser": "Edg/157.0.4341.46"
+  },
+  "sections": [
+    {
+      "id": "meta-server",
+      "group": "Meta-frameworks",
+      "title": "Server, in production",
+      "source": "bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once. 64 requests in flight for 8 s; memory after them",
+      "rows": [
+        {
+          "label": "home: requests per second",
+          "unit": "req/s",
+          "lower": false,
+          "values": {
+            "fk": 11587,
+            "next": 596,
+            "sveltekit": 4946,
+            "nuxt": 1788,
+            "solidstart": 4239
+          }
+        },
+        {
+          "label": "home: latency p50",
+          "unit": "ms",
+          "values": {
+            "fk": 5.02,
+            "next": 106,
+            "sveltekit": 12.8,
+            "nuxt": 33.7,
+            "solidstart": 13.2
+          }
+        },
+        {
+          "label": "home: latency p99",
+          "unit": "ms",
+          "values": {
+            "fk": 11.1,
+            "next": 137,
+            "sveltekit": 24.4,
+            "nuxt": 70.6,
+            "solidstart": 31.3
+          }
+        },
+        {
+          "label": "post: requests per second",
+          "unit": "req/s",
+          "lower": false,
+          "values": {
+            "fk": 10994,
+            "next": 538,
+            "sveltekit": 4744,
+            "nuxt": 1929,
+            "solidstart": 4602
+          }
+        },
+        {
+          "label": "post: latency p99",
+          "unit": "ms",
+          "values": {
+            "fk": 11.6,
+            "next": 172,
+            "sveltekit": 25.4,
+            "nuxt": 65.6,
+            "solidstart": 29.2
+          }
+        },
+        {
+          "label": "server memory",
+          "unit": "MB",
+          "values": {
+            "fk": 52.4,
+            "next": 207,
+            "sveltekit": 87.1,
+            "nuxt": 115,
+            "solidstart": 78.1
+          }
+        },
+        {
+          "label": "server start",
+          "unit": "ms",
+          "values": {
+            "fk": 20.9,
+            "next": 331,
+            "sveltekit": 52.3,
+            "nuxt": 112,
+            "solidstart": 53
+          }
+        }
+      ]
+    },
+    {
+      "id": "meta-browser",
+      "group": "Meta-frameworks",
+      "title": "Page, in the browser",
+      "source": "bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once. Edge, CPU 4× slower, no cache, median of 10 loads; JavaScript as the browser loads it for the home, each file gzipped",
+      "rows": [
+        {
+          "label": "JavaScript for the home (gzip)",
+          "unit": "kB",
+          "values": {
+            "fk": 13.5,
+            "next": 136,
+            "sveltekit": 34.2,
+            "nuxt": 74.6,
+            "solidstart": 19.1
+          }
+        },
+        {
+          "label": "HTML of the home (gzip)",
+          "unit": "kB",
+          "values": {
+            "fk": 0.44,
+            "next": 1.93,
+            "sveltekit": 0.856,
+            "nuxt": 0.947,
+            "solidstart": 1.02
+          }
+        },
+        {
+          "label": "script time while loading (with hydration)",
+          "unit": "ms",
+          "values": {
+            "fk": 1.88,
+            "next": 6.3,
+            "sveltekit": 5.01,
+            "nuxt": 10.6,
+            "solidstart": 9.87
+          }
+        },
+        {
+          "label": "first contentful paint",
+          "unit": "ms",
+          "values": {
+            "fk": 84,
+            "next": 56,
+            "sveltekit": 124,
+            "nuxt": 100,
+            "solidstart": 116
+          }
+        },
+        {
+          "label": "navigation to a post (click → shown)",
+          "unit": "ms",
+          "values": {
+            "fk": 18.3,
+            "next": 25.3,
+            "sveltekit": 34.9,
+            "nuxt": 23.4,
+            "solidstart": 16.6
+          }
+        }
+      ]
+    },
+    {
+      "id": "dev",
+      "group": "Meta-frameworks",
+      "title": "Development",
+      "source": "bench/dev: the same blog; a save changes the home's heading (median of 3 to 5); hot updates measured in the page, without a reload in any",
+      "rows": [
+        {
+          "label": "save → page updated in the browser",
+          "unit": "ms",
+          "values": {
+            "fk": 12,
+            "next": 117,
+            "sveltekit": 20,
+            "nuxt": 23,
+            "solidstart": 67
+          }
+        },
+        {
+          "label": "production build",
+          "unit": "ms",
+          "values": {
+            "fk": 52.9,
+            "next": 1838,
+            "sveltekit": 1666,
+            "nuxt": 5310,
+            "solidstart": 2500
+          }
+        }
+      ]
+    },
+    {
+      "id": "ssr",
+      "group": "Rendering",
+      "title": "Server rendering and hydration",
+      "source": "bench/browser/ssr.ts and hydrate.ts: a header and 1000 rows of a Row component, median of 10",
+      "rows": [
+        {
+          "label": "render to a string",
+          "unit": "ms",
+          "values": {
+            "fk": 0.26,
+            "solid": 0.309,
+            "react": 1.78,
+            "vue": 1.32,
+            "svelte": 0.408
+          }
+        },
+        {
+          "label": "stream the whole page",
+          "unit": "ms",
+          "values": {
+            "fk": 0.334,
+            "solid": 1.83,
+            "react": 2.83,
+            "vue": 1.49,
+            "svelte": null
+          }
+        },
+        {
+          "label": "hydrate in the browser (CPU 4×)",
+          "unit": "ms",
+          "values": {
+            "fk": 23.4,
+            "solid": 50.9,
+            "react": 72.3,
+            "vue": 84.4,
+            "svelte": 54.8
+          }
+        }
+      ]
+    },
+    {
+      "id": "table-4x",
+      "group": "In the browser",
+      "title": "Table operations (CPU 4×)",
+      "source": "bench/browser/run.ts: the js-framework-benchmark app; script time from the click to the next frame, median of 10",
+      "rows": [
+        {
+          "label": "geometric mean, × the fastest",
+          "unit": "×",
+          "values": {
+            "vanilla": 1.08,
+            "fk": 1.2,
+            "solid": 1.67,
+            "react": 5.78,
+            "svelte": 2.22,
+            "vue": 3.86
+          }
+        },
+        {
+          "label": "create 1,000 rows",
+          "unit": "ms",
+          "values": {
+            "vanilla": 21.8,
+            "fk": 18.6,
+            "solid": 24.7,
+            "react": 61,
+            "svelte": 29.3,
+            "vue": 54.3
+          }
+        },
+        {
+          "label": "replace 1,000 rows",
+          "unit": "ms",
+          "values": {
+            "vanilla": 44.9,
+            "fk": 39.2,
+            "solid": 54,
+            "react": 104,
+            "svelte": 64.9,
+            "vue": 90.4
+          }
+        },
+        {
+          "label": "update every 10th row",
+          "unit": "ms",
+          "values": {
+            "vanilla": 2.1,
+            "fk": 1.45,
+            "solid": 2.6,
+            "react": 11.5,
+            "svelte": 3.25,
+            "vue": 8.6
+          }
+        },
+        {
+          "label": "select row",
+          "unit": "ms",
+          "values": {
+            "vanilla": 0.75,
+            "fk": 1,
+            "solid": 2,
+            "react": 5.55,
+            "svelte": 4.9,
+            "vue": 4.25
+          }
+        },
+        {
+          "label": "swap 2 rows",
+          "unit": "ms",
+          "values": {
+            "vanilla": 0.9,
+            "fk": 1.35,
+            "solid": 2.6,
+            "react": 49.4,
+            "svelte": 3.45,
+            "vue": 5.1
+          }
+        },
+        {
+          "label": "remove row",
+          "unit": "ms",
+          "values": {
+            "vanilla": 0.8,
+            "fk": 1.6,
+            "solid": 2.3,
+            "react": 7.85,
+            "svelte": 3.3,
+            "vue": 14
+          }
+        },
+        {
+          "label": "create 10,000 rows",
+          "unit": "ms",
+          "values": {
+            "vanilla": 224,
+            "fk": 236,
+            "solid": 256,
+            "react": 1156,
+            "svelte": 304,
+            "vue": 541
+          }
+        },
+        {
+          "label": "append 1,000 to 1,000",
+          "unit": "ms",
+          "values": {
+            "vanilla": 22.7,
+            "fk": 25.6,
+            "solid": 27.1,
+            "react": 70.7,
+            "svelte": 32.9,
+            "vue": 59.1
+          }
+        },
+        {
+          "label": "clear 1,000 rows",
+          "unit": "ms",
+          "values": {
+            "vanilla": 24.7,
+            "fk": 25.9,
+            "solid": 25.5,
+            "react": 40.1,
+            "svelte": 27.5,
+            "vue": 33.1
+          }
+        },
+        {
+          "label": "memory with 1,000 rows",
+          "unit": "MB",
+          "values": {
+            "vanilla": 0.838,
+            "fk": 1.45,
+            "solid": 1.72,
+            "react": 3.22,
+            "svelte": 2.07,
+            "vue": 2.84
+          }
+        }
+      ]
+    },
+    {
+      "id": "table-1x",
+      "group": "In the browser",
+      "title": "Table operations (CPU 1×)",
+      "source": "bench/browser/run.ts: the js-framework-benchmark app; script time from the click to the next frame, median of 10",
+      "rows": [
+        {
+          "label": "geometric mean, × the fastest",
+          "unit": "×",
+          "values": {
+            "vanilla": 1.11,
+            "fk": 1.07,
+            "solid": 1.37,
+            "react": 4.81,
+            "svelte": 1.81,
+            "vue": 3.28
+          }
+        }
+      ]
+    },
+    {
+      "id": "router",
+      "group": "In the browser",
+      "title": "Routing (CPU 4×)",
+      "source": "bench/browser/router.ts: 100 navigations, median of 10",
+      "rows": [
+        {
+          "label": "page change",
+          "unit": "ms",
+          "values": {
+            "vanilla": 149,
+            "fk": 198,
+            "solid": 859,
+            "vue": 898,
+            "react": 1262
+          }
+        },
+        {
+          "label": "parameter change",
+          "unit": "ms",
+          "values": {
+            "vanilla": 86.6,
+            "fk": 96.8,
+            "solid": 221,
+            "vue": 364,
+            "react": 444
+          }
+        },
+        {
+          "label": "link click",
+          "unit": "ms",
+          "values": {
+            "vanilla": 159,
+            "fk": 213,
+            "solid": 886,
+            "vue": 931,
+            "react": 1327
+          }
+        }
+      ]
+    },
+    {
+      "id": "async",
+      "group": "In the browser",
+      "title": "Async data (CPU 4×)",
+      "source": "bench/browser/async.ts: 1,000 cards loading through resource/Suspense and each framework's equivalent, median of 10",
+      "rows": [
+        {
+          "label": "mount",
+          "unit": "ms",
+          "values": {
+            "vanilla": 15.9,
+            "fk": 33.5,
+            "solid": 55.7,
+            "vue": 141,
+            "react": 441
+          }
+        },
+        {
+          "label": "refetch",
+          "unit": "ms",
+          "values": {
+            "vanilla": 5.4,
+            "fk": 18.3,
+            "solid": 35.2,
+            "vue": 30.7,
+            "react": 375
+          }
+        },
+        {
+          "label": "unmount",
+          "unit": "ms",
+          "values": {
+            "vanilla": 7.5,
+            "fk": 11.9,
+            "solid": 13,
+            "vue": 12.1,
+            "react": 37.4
+          }
+        },
+        {
+          "label": "memory per card",
+          "unit": "bytes",
+          "values": {
+            "vanilla": 110,
+            "fk": 920,
+            "solid": 3284,
+            "vue": 3005,
+            "react": 978
+          }
+        }
+      ]
+    },
+    {
+      "id": "dashboard",
+      "group": "In the browser",
+      "title": "Live dashboard (CPU 4×)",
+      "source": "bench/browser/dashboard.ts: 10,000 reactive cells, ticks of 1,000 changes, median of 5",
+      "rows": [
+        {
+          "label": "create",
+          "unit": "ms",
+          "values": {
+            "vanilla": 31.3,
+            "fk": 46,
+            "solid": 58.2,
+            "svelte": 130,
+            "vue": 54.4,
+            "react": 61.6
+          }
+        },
+        {
+          "label": "tick, median",
+          "unit": "ms",
+          "values": {
+            "vanilla": 11,
+            "fk": 12.7,
+            "solid": 20.3,
+            "svelte": 18.8,
+            "vue": 30.6,
+            "react": 33.4
+          }
+        },
+        {
+          "label": "tick, p95",
+          "unit": "ms",
+          "values": {
+            "vanilla": 12,
+            "fk": 14,
+            "solid": 22.3,
+            "svelte": 20.9,
+            "vue": 33.8,
+            "react": 36.2
+          }
+        },
+        {
+          "label": "garbage collection",
+          "unit": "ms",
+          "values": {
+            "vanilla": 153,
+            "fk": 161,
+            "solid": 170,
+            "svelte": 139,
+            "vue": 175,
+            "react": 154
+          }
+        },
+        {
+          "label": "memory per cell",
+          "unit": "bytes",
+          "values": {
+            "vanilla": 37.7,
+            "fk": 116,
+            "solid": 471,
+            "svelte": 1003,
+            "vue": 350,
+            "react": 358
+          }
+        }
+      ]
+    },
+    {
+      "id": "control",
+      "group": "In the browser",
+      "title": "Dynamic, Switch, Portal and lazy (CPU 4×)",
+      "source": "bench/browser/control.ts: 1,000 of each against each framework's equivalent, median of 10",
+      "rows": [
+        {
+          "label": "Dynamic: mount",
+          "unit": "ms",
+          "values": {
+            "vanilla": 3,
+            "fk": 10.9,
+            "solid": 15.3,
+            "svelte": 31.6,
+            "vue": 20.5,
+            "react": 14.7
+          }
+        },
+        {
+          "label": "Dynamic: switch",
+          "unit": "ms",
+          "values": {
+            "vanilla": 8.1,
+            "fk": 13.7,
+            "solid": 13.4,
+            "svelte": 39.5,
+            "vue": 56.2,
+            "react": 17.3
+          }
+        },
+        {
+          "label": "Switch: change",
+          "unit": "ms",
+          "values": {
+            "vanilla": 8.4,
+            "fk": 13.1,
+            "solid": 21.4,
+            "svelte": 22.9,
+            "vue": 15.4,
+            "react": 14.5
+          }
+        },
+        {
+          "label": "Portal: mount",
+          "unit": "ms",
+          "values": {
+            "vanilla": 3.2,
+            "fk": 8.9,
+            "solid": 19.3,
+            "svelte": null,
+            "vue": 53.6,
+            "react": 15
+          }
+        },
+        {
+          "label": "lazy: mount",
+          "unit": "ms",
+          "values": {
+            "vanilla": 5,
+            "fk": 13.5,
+            "solid": 12,
+            "svelte": null,
+            "vue": 54.2,
+            "react": 326
+          }
+        },
+        {
+          "label": "memory per slot",
+          "unit": "bytes",
+          "values": {
+            "vanilla": 21.2,
+            "fk": 606,
+            "solid": 1197,
+            "svelte": 1270,
+            "vue": 1599,
+            "react": 142
+          }
+        }
+      ]
+    },
+    {
+      "id": "startup",
+      "group": "Size and memory",
+      "title": "Startup and size",
+      "source": "bench/browser/startup.ts: the table app opened cold, CPU 4×, median of 15; bundle: the whole app, framework included",
+      "rows": [
+        {
+          "label": "bundle (gzip)",
+          "unit": "kB",
+          "values": {
+            "vanilla": 1.2,
+            "fk": 8.1,
+            "solid": 7.11,
+            "react": 66,
+            "svelte": 20.3,
+            "vue": 23.2
+          }
+        },
+        {
+          "label": "first paint",
+          "unit": "ms",
+          "values": {
+            "vanilla": 100,
+            "fk": 100,
+            "solid": 104,
+            "react": 160,
+            "svelte": 116,
+            "vue": 112
+          }
+        },
+        {
+          "label": "script time while loading",
+          "unit": "ms",
+          "values": {
+            "vanilla": 1,
+            "fk": 2.86,
+            "solid": 3.14,
+            "react": 14.9,
+            "svelte": 5.97,
+            "vue": 6
+          }
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "group": "Size and memory",
+      "title": "Memory",
+      "source": "bench/browser/memory.ts (heap snapshots with 0 and 1,000 rows: what each row retains) and gc.ts (allocation and collection per operation)",
+      "rows": [
+        {
+          "label": "JS heap per row",
+          "unit": "bytes",
+          "values": {
+            "solid": 866,
+            "fk": 490,
+            "react": 1452,
+            "svelte": 884,
+            "vue": 1672,
+            "vanilla": 80.1
+          }
+        },
+        {
+          "label": "DOM and layout per row",
+          "unit": "bytes",
+          "values": {
+            "solid": 11428,
+            "fk": 11334,
+            "react": 12477,
+            "svelte": 11373,
+            "vue": 12328,
+            "vanilla": 11497
+          }
+        },
+        {
+          "label": "allocated: create 1,000 rows",
+          "unit": "MB",
+          "values": {
+            "vanilla": 0.288,
+            "fk": 0.68,
+            "solid": 1.19,
+            "react": 1.7,
+            "svelte": 1.44,
+            "vue": 2.18
+          }
+        },
+        {
+          "label": "garbage collection: create 1,000 rows",
+          "unit": "ms",
+          "values": {
+            "vanilla": 1.68,
+            "fk": 0,
+            "solid": 0,
+            "react": 0,
+            "svelte": 0,
+            "vue": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "core",
+      "group": "Reactive core",
+      "title": "Signals",
+      "source": "bench/core/run.ts: fk's reactive core against Solid, Preact signals, alien-signals and Vue's reactivity, in Bun 1.4.4, median of 7; the kairo scenarios are js-reactivity-benchmark's",
+      "rows": [
+        {
+          "label": "geometric mean, × the fastest",
+          "unit": "×",
+          "values": {
+            "fk": 1.01,
+            "solid": 3.34,
+            "preact": 1.44,
+            "alien": 1.23,
+            "vue": 2.22
+          }
+        },
+        {
+          "label": "create 100k signals + effects",
+          "unit": "ms",
+          "values": {
+            "fk": 17.6,
+            "solid": 27.8,
+            "preact": 33.8,
+            "alien": 28.1,
+            "vue": 39.8
+          }
+        },
+        {
+          "label": "200k writes, chain of 10 memos",
+          "unit": "ms",
+          "values": {
+            "fk": 57.4,
+            "solid": 300,
+            "preact": 70.9,
+            "alien": 76.9,
+            "vue": 117
+          }
+        },
+        {
+          "label": "fan-out: 1 → 10k effects, 100 writes",
+          "unit": "ms",
+          "values": {
+            "fk": 26.5,
+            "solid": 75.4,
+            "preact": 70.6,
+            "alien": 30,
+            "vue": 60.7
+          }
+        },
+        {
+          "label": "selection in 10k rows (memo per row)",
+          "unit": "ms",
+          "values": {
+            "fk": 50.3,
+            "solid": 129,
+            "preact": 49.1,
+            "alien": 54.1,
+            "vue": 117
+          }
+        },
+        {
+          "label": "wide diamond: 1k memos → 1 effect",
+          "unit": "ms",
+          "values": {
+            "fk": 18.9,
+            "solid": 72.3,
+            "preact": 25.8,
+            "alien": 17.9,
+            "vue": 46.2
+          }
+        },
+        {
+          "label": "deep: 1k-memo chain, 1k writes",
+          "unit": "ms",
+          "values": {
+            "fk": 31.6,
+            "solid": 157,
+            "preact": 43.9,
+            "alien": 30.9,
+            "vue": 74
+          }
+        },
+        {
+          "label": "kairo avoidable propagation",
+          "unit": "ms",
+          "values": {
+            "fk": 10,
+            "solid": 38.8,
+            "preact": 15.9,
+            "alien": 15,
+            "vue": 21.9
+          }
+        },
+        {
+          "label": "kairo broad propagation",
+          "unit": "ms",
+          "values": {
+            "fk": 9.14,
+            "solid": 34.5,
+            "preact": 12.4,
+            "alien": 9.49,
+            "vue": 17.4
+          }
+        },
+        {
+          "label": "kairo deep propagation",
+          "unit": "ms",
+          "values": {
+            "fk": 7.84,
+            "solid": 35.7,
+            "preact": 9.5,
+            "alien": 8.76,
+            "vue": 14.8
+          }
+        },
+        {
+          "label": "kairo diamond",
+          "unit": "ms",
+          "values": {
+            "fk": 12.6,
+            "solid": 45.7,
+            "preact": 20.1,
+            "alien": 14,
+            "vue": 27.1
+          }
+        },
+        {
+          "label": "kairo mux",
+          "unit": "ms",
+          "values": {
+            "fk": 7.32,
+            "solid": 19.1,
+            "preact": 7.47,
+            "alien": 7.07,
+            "vue": 11.9
+          }
+        },
+        {
+          "label": "kairo repeated observers",
+          "unit": "ms",
+          "values": {
+            "fk": 4.23,
+            "solid": 11.7,
+            "preact": 6.59,
+            "alien": 8.69,
+            "vue": 13.9
+          }
+        },
+        {
+          "label": "kairo triangle",
+          "unit": "ms",
+          "values": {
+            "fk": 9.61,
+            "solid": 39.7,
+            "preact": 11.8,
+            "alien": 11,
+            "vue": 17.4
+          }
+        },
+        {
+          "label": "kairo unstable",
+          "unit": "ms",
+          "values": {
+            "fk": 8.89,
+            "solid": 20.3,
+            "preact": 13.4,
+            "alien": 13.3,
+            "vue": 23.4
+          }
+        }
+      ]
+    }
+  ]
+}
