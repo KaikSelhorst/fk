@@ -41,6 +41,24 @@
 
 * { box-sizing: border-box; }
 ::selection { background: var(--selection); color: var(--bright); }
+
+/* scrollbars: thin, dark, the thumb lighter on hover (Chromium and Safari;
+   Firefox gets the standard properties) */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--selected); border: 3px solid transparent; border-radius: 999px; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+::-webkit-scrollbar-thumb:active { background-color: var(--text); }
+/* the sidebar and code blocks: only while the pointer is over them */
+.sidebar::-webkit-scrollbar, .code pre::-webkit-scrollbar { width: 8px; height: 8px; }
+.sidebar::-webkit-scrollbar-thumb, .code pre::-webkit-scrollbar-thumb { background-color: transparent; border-width: 2px; }
+.sidebar:hover::-webkit-scrollbar-thumb, .code pre:hover::-webkit-scrollbar-thumb { background-color: var(--selected); }
+.sidebar:hover::-webkit-scrollbar-thumb:hover, .code pre:hover::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
+@supports not selector(::-webkit-scrollbar) {
+  html { scrollbar-width: thin; scrollbar-color: var(--selected) transparent; }
+  .sidebar, .code pre { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+  .sidebar:hover, .code pre:hover { scrollbar-color: var(--selected) transparent; }
+}
 html { scroll-behavior: smooth; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 var(--font); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, h4 { color: var(--bright); font-weight: 600; line-height: 1.25; letter-spacing: -0.015em; }
@@ -94,6 +112,7 @@ code, pre { font-family: var(--mono); }
 /* tables */
 table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.9rem; }
 th, td { text-align: left; padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+td code { white-space: nowrap; }
 th { color: var(--muted); font-weight: 500; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; }
 
 /* buttons */
