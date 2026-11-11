@@ -9,7 +9,7 @@
       "id": "meta-server",
       "group": "Meta-frameworks",
       "title": "Server, in production",
-      "source": "bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once. 64 requests in flight for 8 s; memory after them",
+      "source": "bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once. 64 requests in flight for 8 s; memory after them. Every page rendered on each request: Next.js with force-dynamic (its default renders the home once, at build time, then serves that file: 2,796/s; on Node instead of Bun it renders 471/s); its post page is rendered per request by default",
       "rows": [
         {
           "label": "home: requests per second",

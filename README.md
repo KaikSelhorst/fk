@@ -531,6 +531,12 @@ once; the browser is Edge with the CPU 4× slower):
 | production build           | **43 ms** | 2.99 s   | 1.19 s    | 3.65 s   | 2.23 s     |
 | save → page updated (dev)  | **12 ms** | 117 ms   | 20 ms     | 23 ms    | 67 ms      |
 
+Every page is rendered on each request. Next.js renders ~2 ms of CPU per
+request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
+596/s on Bun, 471/s on Node); its default, a home rendered once at build
+time and served as a file, gives 2,796/s, still a quarter of fk rendering
+each time.
+
 Where fk is not first: first contentful paint (Next.js 56 ms, fk 84: the
 browser's first frame, the same with no script at all), a navigation
 (SolidStart 16.6 ms, fk 18.3), the bundle of the table app (Solid 7.1 kB,

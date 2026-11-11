@@ -51,7 +51,7 @@ if (meta) {
     id: "meta-server",
     group: "Meta-frameworks",
     title: "Server, in production",
-    source: `${src}. 64 requests in flight for 8 s; memory after them`,
+    source: `${src}. 64 requests in flight for 8 s; memory after them. Every page rendered on each request: Next.js with force-dynamic (its default renders the home once, at build time, then serves that file: 2,796/s; on Node instead of Bun it renders 471/s); its post page is rendered per request by default`,
     rows: [
       row("home: requests per second", "req/s", pick("homeRps"), false),
       row("home: latency p50", "ms", pick("homeP50")),
