@@ -1,86 +1,20 @@
-// Development servers compared: fk (example-ssr) against Next.js, SvelteKit,
+// Development servers compared: fk (bench/dev/fk, file routes) against Next.js, SvelteKit,
 // Nuxt and SolidStart, each with the same small app (a home with 50 ms of
 // data, a post with 300 ms), run with Bun (`bun --bun`: no Node here).
 //   - start: from the command to the home page served with its content
 //     (Vite and Next compile a route on its first request: included), with
 //     no cache, then again with the cache the first start left
-//   - save: the home's <h1> changed on disk, until the page shows it
+//   - save: the home's <h1> changed on disk, until the server answers with
+//     it (in the browser, see hmr.ts)
 //     (median of 3)
 //   - build: the production build
 // Usage: bun bench/dev/run.ts [--only fk,next]
 import { rmSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { FW, start } from "./frameworks";
 
-const ROOT = resolve(import.meta.dir, "../..");
 const args = Bun.argv.slice(2);
 const ONLY = (args.includes("--only") ? args[args.indexOf("--only") + 1]! : "fk,next,sveltekit,nuxt,solidstart").split(",");
-
-interface Framework {
-  dir: string;
-  dev: (port: number) => string[];
-  build: string[];
-  /** caches a start with no cache removes */
-  caches: string[];
-  /** the file with the home's <h1>Posts…</h1> */
-  page: string;
-}
-
-const bin = (dir: string, name: string) => join(dir, "node_modules/.bin", name);
-const D = (name: string) => join(import.meta.dir, name);
-const FW: Record<string, Framework> = {
-  fk: {
-    // file-based routing with load, as the others
-    dir: D("fk"),
-    dev: (port) => [process.execPath, join(ROOT, "bin/fk.ts"), "dev", "--port", String(port)],
-    build: [process.execPath, join(ROOT, "bin/fk.ts"), "build", "--outdir", "/tmp/fk-dev-bench-dist"],
-    caches: [".fk"],
-    page: "routes/index.tsx",
-  },
-  next: {
-    dir: D("next"),
-    dev: (port) => [process.execPath, "--bun", bin(D("next"), "next"), "dev", "--port", String(port)],
-    build: [process.execPath, "--bun", bin(D("next"), "next"), "build"],
-    caches: [".next"],
-    page: "app/page.tsx",
-  },
-  sveltekit: {
-    dir: D("sveltekit"),
-    dev: (port) => [process.execPath, "--bun", bin(D("sveltekit"), "vite"), "dev", "--port", String(port), "--strictPort"],
-    build: [process.execPath, "--bun", bin(D("sveltekit"), "vite"), "build"],
-    caches: [".svelte-kit", "node_modules/.vite", "build"],
-    page: "src/routes/+page.svelte",
-  },
-  nuxt: {
-    dir: D("nuxt"),
-    dev: (port) => [process.execPath, "--bun", bin(D("nuxt"), "nuxt"), "dev", "--port", String(port)],
-    build: [process.execPath, "--bun", bin(D("nuxt"), "nuxt"), "build"],
-    caches: [".nuxt", ".output", "node_modules/.cache", "node_modules/.vite"],
-    page: "app/pages/index.vue",
-  },
-  solidstart: {
-    dir: D("solidstart"),
-    dev: (port) => [process.execPath, "--bun", bin(D("solidstart"), "vite"), "dev", "--port", String(port), "--strictPort"],
-    build: [process.execPath, "--bun", bin(D("solidstart"), "vite"), "build"],
-    caches: ["node_modules/.vite", ".output", ".solid", "dist"],
-    page: "src/routes/index.tsx",
-  },
-};
-
-const env = { ...process.env, NUXT_TELEMETRY_DISABLED: "1", NEXT_TELEMETRY_DISABLED: "1", BROWSER: "none" };
-
-/** Starts `cmd` in a process group of its own (a dev server's workers stop with it). */
-function start(cmd: string[], cwd: string) {
-  const p = Bun.spawn(["setsid", ...cmd], { cwd, env, stdout: "pipe", stderr: "pipe" });
-  return {
-    async stop() {
-      try {
-        process.kill(-p.pid, "SIGKILL");
-      } catch {}
-      await p.exited;
-    },
-    output: async () => (await new Response(p.stderr).text()).slice(-2000),
-  };
-}
 
 /** Polls the page until it has `text`; ms from `t0`, or null after 120 s. */
 async function until(url: string, text: string, t0: number): Promise<number | null> {
