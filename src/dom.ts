@@ -112,6 +112,16 @@ export function useElements(): void {
   buildElement = createElement;
 }
 
+/**
+ * In development, hot components (src/hot.ts): a registered component is
+ * mounted through a region that renders it again when its module is
+ * updated. Null otherwise; a production build drops its checks.
+ */
+let hotWrap: ((type: Component<any>, props: any) => () => unknown) | null = null;
+export function useHot(wrap: (type: Component<any>, props: any) => () => unknown): void {
+  hotWrap = wrap;
+}
+
 // ---------------------------------------------------------------------------
 // Insertion
 // ---------------------------------------------------------------------------
@@ -348,6 +358,8 @@ function adopt(value: any): First | null {
   }
   if (value instanceof FkElement) {
     const t = value.type;
+    // development only (fk dev): gone from a production build
+    if (process.env.NODE_ENV !== "production" && hotWrap !== null && typeof t !== "string" && (t as any).$hot !== undefined) return adopt(hotWrap(t, value.props));
     if (typeof t !== "string") return adopt(untrack(() => t(value.props)));
     const el = takeElement(t);
     if (el === null) return (tail = hp.insertBefore(fresh(() => buildElement(t, value.props)), hc));
@@ -508,6 +520,8 @@ export function insert(parent: Node, value: any, before: Node | null = null): Fi
   }
   if (value instanceof FkElement) {
     const t = value.type;
+    // development only (fk dev): gone from a production build
+    if (process.env.NODE_ENV !== "production" && hotWrap !== null && typeof t !== "string" && (t as any).$hot !== undefined) return insert(parent, hotWrap(t, value.props), before);
     return typeof t === "string"
       ? (tail = parent.insertBefore(buildElement(t, value.props), before))
       : insert(parent, untrack(() => t(value.props)), before);

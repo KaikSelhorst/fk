@@ -4,13 +4,16 @@
   "type": "module",
   "description": "Reactive, Virtual DOM-free web framework built for Bun.",
   "module": "src/index.ts",
-  "sideEffects": false,
+  "sideEffects": [
+    "./src/index.ts"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./jsx-runtime": "./src/jsx-runtime.ts",
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
     "./router": "./src/router.ts",
     "./routes": "./src/routes.ts",
+    "./hot": "./src/hot.ts",
     "./plugin": "./src/plugin.ts",
     "./compiler": "./src/compiler/index.ts",
     "./server": "./src/server.ts",

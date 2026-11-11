@@ -1,12 +1,13 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative } from "node:path";
 import { fk } from "../src/plugin";
 import { manifest, scanRoutes } from "../src/routes-scan";
 
-const PLUGIN = resolve(import.meta.dir, "../src/plugin.ts");
+// in development: the plugin with hot components (see src/hot.ts)
+const PLUGIN = resolve(import.meta.dir, "../src/dev-plugin.ts");
 
 const USAGE = `usage:
   fk dev   [index.html] [--port 3000] [--host]   development server with HMR
@@ -87,12 +88,12 @@ function generate(root: string): { server: string; client: string } {
   mkdirSync(dir, { recursive: true });
   const server = join(dir, "server.ts");
   const client = join(dir, "client.ts");
-  writeFileSync(
+  writeIfChanged(
     server,
     `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, FileRouter } from "fk/routes";\n${manifest(routes, "server")}\n` +
       `export default async (request: Request) => (await dataResponse(routes, request)) ?? renderToResponse(() => FileRouter({ routes, request }), { request });\n`,
   );
-  writeFileSync(
+  writeIfChanged(
     client,
     `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes } from "fk/routes";\n${manifest(routes, "client")}\n` +
       `await preloadRoutes(routes);\nhydrate(() => FileRouter({ routes }));\n`,
@@ -120,36 +121,74 @@ const clientBuild = (client: string, production: boolean, outdir?: string) =>
 /** The client's script as the page refers to it. */
 const clientURL = (client: string) => `/${basename(client).replace(/\.[jt]sx?$/, "")}.js`;
 
-/** In development: the page reloads when the server restarts (it loses this connection, then reloads once it answers again). */
+/**
+ * In development: the page reloads when the server restarts (it loses this
+ * connection, then reloads once it answers again); a message tells it the
+ * server's modules were loaded again (routes load their data again).
+ */
 const LIVE =
-  '<script>(()=>{const s=new EventSource("/__fk/live");s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
+  '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=()=>dispatchEvent(new Event("fk:data"));s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
 
-/** The development server for a server entry (run in the child: see dev). */
+/**
+ * The development server for a server entry (in the child, run with
+ * `bun --hot`: the server's modules are loaded again on a change, in this
+ * process). The client is a bundle of Bun's dev server, with hot module
+ * replacement: a saved component updates in place on the page (see
+ * src/hot.ts). Its script tags go into each page.
+ */
 async function serveSSR(server: string, client: string) {
-  // the server's modules compiled for the server, from here on
-  Bun.plugin(fk({ ssr: true }));
-  process.env.FK_CLIENT ??= clientURL(client);
+  const g = globalThis as { fkPlugin?: boolean; fkServer?: ReturnType<typeof Bun.serve>; fkLive?: Set<ReadableStreamDefaultController> };
+  const pages = (g.fkLive ??= new Set());
+  const root = appRoot(server);
+  const dir = join(root, ".fk");
+  mkdirSync(dir, { recursive: true });
+  // --hot does not watch what a plugin loads (the JSX files): a change to one
+  // writes .fk/hot.ts, which it watches, and --hot loads every module again
+  const trigger = join(dir, "hot.ts");
+  if (!g.fkPlugin) {
+    // the server's modules compiled for the server (once: --hot runs this module again)
+    Bun.plugin(fk({ ssr: true, hot: true }));
+    g.fkPlugin = true;
+    writeFileSync(trigger, "export {};\n");
+    let n = 0;
+    watch(root, { recursive: true }, (_, file) => {
+      if (file !== null && /\.[jt]sx$/.test(file) && !/(^|[\\/])(node_modules|\.fk|dist)[\\/]/.test(file)) writeFileSync(trigger, `export {}; // ${++n}\n`);
+    });
+  }
+  await import(trigger);
   const handler = (await import(resolve(server))).default;
   if (typeof handler !== "function") fail(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
-  const built = await clientBuild(client, false);
-  if (!built.success) for (const log of built.logs) console.error(log);
-  const files = new Map(built.outputs.map((o) => [o.path.replace(/^\.?\/?/, "/"), o]));
+  // the client as Bun's dev server bundles it, from a page of its own
+  const shellPath = join(dir, "shell.html");
+  writeIfChanged(shellPath, `<!doctype html><html><head></head><body><script type="module" src="${relative(dir, client)}"></script></body></html>\n`);
+  const shell = (await import(shellPath)).default;
   const pub = join(appRoot(server), "public");
   const enc = new TextEncoder();
   const live = enc.encode(LIVE);
-  const s = Bun.serve({
+  const options = {
     port: Number(flag("port", "3000")),
     hostname: flags.has("--host") ? "0.0.0.0" : "localhost",
     // the reload's connection stays open
     idleTimeout: 0,
-    async fetch(request) {
+    development: { hmr: true, console: true },
+    routes: { "/__fk/shell": shell },
+    async fetch(request: Request) {
       const path = new URL(request.url).pathname;
       if (path === "/__fk/live")
         return request.method === "HEAD"
           ? new Response(null, { status: 204 })
-          : new Response(new ReadableStream({ start: (c) => c.enqueue(enc.encode(": live\n\n")) }), { headers: { "content-type": "text/event-stream" } });
-      const file = files.get(path);
-      if (file !== undefined) return new Response(file);
+          : new Response(
+              new ReadableStream({
+                start: (c) => {
+                  pages.add(c);
+                  c.enqueue(enc.encode(": live\n\n"));
+                },
+                cancel: () => {
+                  for (const c of pages) if (c.desiredSize === null) pages.delete(c);
+                },
+              }),
+              { headers: { "content-type": "text/event-stream" } },
+            );
       if (path !== "/" && !path.includes("..")) {
         const f = Bun.file(join(pub, decodeURIComponent(path)));
         if (await f.exists()) return new Response(f);
@@ -160,45 +199,86 @@ async function serveSSR(server: string, client: string) {
       const body = res.body.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(live) }));
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     },
-  });
-  console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)})`);
+  };
+  // --hot ran this again: the same server, with the new handler
+  if (g.fkServer !== undefined) {
+    g.fkServer.reload(options);
+    // the pages load their routes' data again (a load may have changed)
+    const message = enc.encode("data: server\n\n");
+    for (const c of pages)
+      try {
+        c.enqueue(message);
+      } catch {
+        pages.delete(c);
+      }
+    return;
+  }
+  const s = (g.fkServer = Bun.serve(options));
+  // the client's script tags, as Bun's dev server writes them (with its hot module replacement)
+  const page = await (await fetch(new URL("/__fk/shell", s.url))).text();
+  process.env.FK_CLIENT_HTML = (page.match(/<script[\s\S]*?<\/script>/g) ?? []).join("");
+  console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)}, hot components)`);
+}
+
+/** Writes `content` unless the file has it already (a write would make --hot run again). */
+function writeIfChanged(path: string, content: string) {
+  if (existsSync(path) && readFileSync(path, "utf8") === content) return;
+  writeFileSync(path, content);
 }
 
 /**
- * `fk dev server.tsx`: the server runs in a child, started again on each
- * change of the project's files (the server's modules and the client's are
- * built anew), and the page reloads.
+ * `fk dev server.tsx` (or a routes/ folder): the server runs in a child,
+ * with `bun --hot` (its modules loaded again on a change, the page's
+ * components updated in place by Bun's hot module replacement). With
+ * routes/, a file added or removed starts it again (the routes change), and
+ * the page reloads.
  */
-async function devSSR(server: string, client: string) {
+async function devSSR(server: string, _client: string) {
+  // Bun's dev server bundles the client with the fk plugin: hot components, and the routes' load dropped
+  const temp = mkdtempSync(join(tmpdir(), "fk-dev-"));
+  const config = join(temp, "bunfig.toml");
+  writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\n`);
   let child: ReturnType<typeof Bun.spawn> | null = null;
   const start = () => {
-    child = Bun.spawn([process.execPath, import.meta.path, ...Bun.argv.slice(2)], {
-      env: { ...process.env, FK_SSR_CHILD: "1" },
+    child = Bun.spawn([process.execPath, `--config=${config}`, "--hot", import.meta.path, ...Bun.argv.slice(2)], {
+      env: { ...process.env, FK_SSR_CHILD: "1", FK_ROUTES: routesRoot !== null ? join(routesRoot, "routes") : "" },
       stdio: ["inherit", "inherit", "inherit"],
     });
   };
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const root = appRoot(server);
-  watch(root, { recursive: true }, (_event, file) => {
-    if (file === null || /(^|[\\/])(node_modules|dist|\.git|\.fk)([\\/]|$)/.test(file)) return;
-    if (timer !== null) clearTimeout(timer);
-    timer = setTimeout(async () => {
-      const c = child;
-      if (c !== null) {
-        c.kill("SIGTERM");
-        await c.exited;
-      }
-      start();
-    }, 50);
-  });
+  if (routesRoot !== null) {
+    // a route added or removed: the routes are written again, the server starts again
+    let names = routeFiles(routesRoot);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    watch(join(routesRoot, "routes"), { recursive: true }, () => {
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const now = routeFiles(routesRoot);
+        if (now === names) return;
+        names = now;
+        const c = child;
+        if (c !== null) {
+          c.kill("SIGTERM");
+          await c.exited;
+        }
+        start();
+      }, 50);
+    });
+  }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, async () => {
       child?.kill(signal);
       await child?.exited;
+      rmSync(temp, { recursive: true, force: true });
       process.exit(0);
     });
   start();
 }
+
+/** The route files' names under `root/routes`, as one string (to tell an added or removed one). */
+const routeFiles = (root: string) =>
+  scanRoutes(join(root, "routes"), () => {})
+    .map((r) => r.file)
+    .join("\n");
 
 /**
  * `fk build server.tsx`: dist/client/ (the client, minified, and public/)

@@ -120,6 +120,9 @@ describe("cli", () => {
   });
 });
 
+/** The client's script in a page fk dev served (Bun's dev server's bundle). */
+const clientSrc = (page: string) => /<script type="module" crossorigin src="([^"]+)" data-bun-dev-server-script>/.exec(page)![1]!;
+
 describe("server rendering (a server entry)", () => {
   const SSR = resolve(import.meta.dir, "../example-ssr");
 
@@ -135,11 +138,13 @@ describe("server rendering (a server entry)", () => {
       expect(page).toContain("<title>fk blog</title>");
       expect(page).toContain('<ul class="posts"><li>');
       expect(page).toContain('<script type="fk/data">');
-      expect(page).toContain('<script type="module" src="/client.js"></script>');
       expect(page).toContain("/__fk/live");
-      const client = await fetch(`${base}/client.js`);
+      // the client, as Bun's dev server bundles it: with hot components
+      const client = await fetch(base + clientSrc(page));
       expect(client.headers.get("content-type")).toContain("javascript");
-      expect(await client.text()).toContain("hydrate");
+      const code = await client.text();
+      expect(code).toContain("hydrate");
+      expect(code).toContain("import.meta.hot.accept");
       expect((await fetch(`${base}/nope`)).status).toBe(404);
     } finally {
       proc.kill();
@@ -214,7 +219,7 @@ describe("file-based routing (a routes/ folder)", () => {
       const data = await fetch(`${base}/posts/one`, { headers: { "x-fk-data": "4" } });
       expect(await data.json()).toEqual({ slug: "one", title: "First post", body: "The first." });
       // the browser's code has no load, nor what only load imports
-      const client = await (await fetch(`${base}/client.js`)).text();
+      const client = await (await fetch(base + clientSrc(home))).text();
       expect(client).toContain("preloadRoutes");
       expect(client).not.toContain("server-only-db-secret");
     } finally {

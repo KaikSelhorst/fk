@@ -77,6 +77,11 @@ export function h(type: string | Component<any>, props?: Record<string, any> | n
 
 export function useElements(): void {}
 
+let hotWrap: ((type: Component<any>, props: any) => () => unknown) | null = null;
+export function useHot(wrap: (type: Component<any>, props: any) => () => unknown): void {
+  hotWrap = wrap;
+}
+
 // ---------------------------------------------------------------------------
 // Rendering
 // ---------------------------------------------------------------------------
@@ -107,6 +112,8 @@ export function markup(value: any): string {
   if (value instanceof ServerElement) return element(value.tag, value.props, false);
   if (value instanceof FkElement) {
     const t = value.type;
+    // in development, a hot component is a region, as in the browser (see useHot in ../dom.ts)
+    if (hotWrap !== null && typeof t !== "string" && (t as any).$hot !== undefined) return markup(hotWrap(t, value.props));
     return typeof t === "string" ? element(t, value.props, false) : markup(untrack(() => t(value.props)));
   }
   // a live value: a region on the client

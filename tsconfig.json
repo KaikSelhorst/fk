@@ -17,6 +17,7 @@
       "fk": ["./src/index.ts"],
       "fk/router": ["./src/router.ts"],
       "fk/routes": ["./src/routes.ts"],
+      "fk/hot": ["./src/hot.ts"],
       "fk/server": ["./src/server.ts"],
       "fk/server-dom": ["./src/server/dom.ts"],
       "fk/jsx-runtime": ["./src/jsx-runtime.ts"],

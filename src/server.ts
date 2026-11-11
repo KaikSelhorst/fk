@@ -201,7 +201,11 @@ const CRAWLER =
 export async function renderToResponse(code: () => any, options: ResponseOptions = {}): Promise<Response> {
   const headers = new Headers(options.headers);
   if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8");
-  const scripts = ([] as string[]).concat(options.client ?? process.env.FK_CLIENT ?? []).map((src) => `<script type="module" src="${attr(src)}"></script>`);
+  // the client: given, or the fk CLI's (fk dev: Bun's dev server's script tags, with hot module replacement)
+  const scripts =
+    options.client === undefined && process.env.FK_CLIENT_HTML
+      ? [process.env.FK_CLIENT_HTML]
+      : ([] as string[]).concat(options.client ?? process.env.FK_CLIENT ?? []).map((src) => `<script type="module" src="${attr(src)}"></script>`);
   const doc: RenderOptions = {
     passes: options.passes,
     prefix:

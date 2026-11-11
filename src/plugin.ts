@@ -26,6 +26,43 @@ export interface FkPluginOptions {
    * imports (it runs on the server).
    */
   routes?: string;
+  /**
+   * Hot components (development: fk dev turns it on): each module registers
+   * its components, and one that exports only components accepts its own
+   * updates (see src/hot.ts).
+   */
+  hot?: boolean;
+}
+
+/** A module's top-level components: capitalized functions, classes and constants. */
+const COMPONENT = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+|const\s+|let\s+|var\s+|class\s+)([A-Z][\w$]*)/gm;
+/** Exports that are not components (a store, a signal, a helper): the module cannot take its update alone. */
+const OTHER_EXPORT = /^export\s+(?:async\s+)?(?:const|let|var|function\*?|class)\s+(?!load\b)[a-z_$]|^export\s*(?:\{|\*)/m;
+/** `export default` of an expression (an anonymous component), at the start of a line. */
+const DEFAULT_EXPR = /^export\s+default\s+(?!(?:async\s+)?function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])/m;
+
+/** A module's code with its components registered for hot updates (see the hot option). */
+function hotModule(source: string, code: string, path: string, module: string, ssr: boolean): string {
+  const names = new Set<string>();
+  for (const m of source.matchAll(COMPONENT)) names.add(m[1]!);
+  let entries = [...names];
+  // an anonymous default export: named, so it can be registered
+  if (DEFAULT_EXPR.test(code)) {
+    code = code.replace(DEFAULT_EXPR, () => "const $$default = ") + "\nexport default $$default;";
+    entries.push("default: $$default");
+  }
+  if (entries.length === 0) return code;
+  // in Bun's dev bundler, called directly (it reads the call; behind a test
+  // it does not take it); on the server, registered only (the same regions)
+  const accept = !ssr && !OTHER_EXPORT.test(source);
+  return (
+    code +
+    // from fk/hot, which only this code imports: Bun's dev server sends a
+    // module shared by the app (fk's index) again with an update that changes
+    // what an importer uses of it, and that update would reload the page
+    `\n;import { $register as _$register } from ${JSON.stringify(module + "/hot")};\n_$register(${JSON.stringify(path)}, { ${entries.join(", ")} });\n` +
+    (accept ? "import.meta.hot.accept();\n" : "")
+  );
 }
 
 /** A route file for the browser: its `load` and the imports only `load` used removed (see the routes option). */
@@ -69,6 +106,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const warn = (message: string) => console.warn(`${path}: ${message}`);
         let contents = skip ? source : compile(source, { module, warn, ssr });
         if (!ssr && options.routes !== undefined && path.startsWith(options.routes) && /\bload\b/.test(contents)) contents = dropLoad(contents);
+        if (options.hot && !/[\\/]node_modules[\\/]/.test(path)) contents = hotModule(source, contents, path, module, ssr);
         // what stays JSX goes to fk's runtime: a plugin's output loaded at
         // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
         // (on the first line, so line numbers stay)

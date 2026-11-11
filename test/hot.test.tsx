@@ -1,0 +1,167 @@
+// Hot components (fk dev): a component registered again with new code
+// updates its instances in place; signals made outside it keep their values.
+// In both modes (compiled by test/preload.ts, or FK_COMPILE=0).
+import { container, fire } from "./dom-shim";
+import { describe, expect, test } from "bun:test";
+import { For, hydrate, onCleanup, render, signal } from "fk";
+import { $register } from "fk/hot";
+import { fk } from "../src/plugin";
+import { serverRender } from "./ssr-helpers";
+import * as hot from "./ssr/hot";
+
+const html = (root: any) => root.innerHTML.replace(/<!--[^>]*-->/g, "");
+const tick = () => new Promise<void>((r) => queueMicrotask(r));
+
+describe("hot components", () => {
+  test("a component's instances take its new code; a store keeps its value", async () => {
+    const count = signal(0);
+    const V1 = (p: { label: string }) => (
+      <button onClick={() => count.value++}>
+        {p.label} one: {() => count.value}
+      </button>
+    );
+    $register("/app/Counter.tsx", { Counter: V1 });
+    const root = container();
+    render(
+      () => (
+        <div>
+          <V1 label="a" />
+          <p>x</p>
+          <V1 label="b" />
+        </div>
+      ),
+      root,
+    );
+    fire((root.firstElementChild as any).firstElementChild, "click");
+    expect(html(root)).toBe("<div><button>a one: 1</button><p>x</p><button>b one: 1</button></div>");
+    const p = (root.firstElementChild as any).firstElementChild.nextElementSibling;
+    // the module runs again (a save): a new function under the same name
+    const V2 = (props: { label: string }) => <i>{props.label} two: {() => count.value}</i>;
+    $register("/app/Counter.tsx", { Counter: V2 });
+    await tick();
+    expect(html(root)).toBe("<div><i>a two: 1</i><p>x</p><i>b two: 1</i></div>");
+    // what is around it stays: the same node
+    expect((root.firstElementChild as any).firstElementChild.nextElementSibling).toBe(p);
+    count.value = 5;
+    expect(html(root)).toBe("<div><i>a two: 5</i><p>x</p><i>b two: 5</i></div>");
+    // new instances, from the old reference too, render the new code
+    const more = container();
+    render(() => <V1 label="c" />, more);
+    expect(html(more)).toBe("<i>c two: 5</i>");
+  });
+
+  test("a component's own signals start again; its cleanups run", async () => {
+    let cleaned = 0;
+    const A = () => {
+      const n = signal(10);
+      onCleanup(() => cleaned++);
+      return <b onClick={() => n.value++}>{() => n.value}</b>;
+    };
+    $register("/app/Own.tsx", { A });
+    const root = container();
+    render(() => <A />, root);
+    fire(root.firstElementChild, "click");
+    expect(html(root)).toBe("<b>11</b>");
+    $register("/app/Own.tsx", {
+      A: () => {
+        const n = signal(10);
+        return <b>{() => n.value} new</b>;
+      },
+    });
+    await tick();
+    expect(html(root)).toBe("<b>10 new</b>");
+    expect(cleaned).toBe(1);
+  });
+
+  test("inside a list, each row updates", async () => {
+    const Row = (p: { v: string }) => <li>{p.v}</li>;
+    $register("/app/Row.tsx", { Row });
+    const items = signal(["a", "b"]);
+    const root = container();
+    render(() => <ul><For each={items}>{(v: string) => <Row v={v} />}</For></ul>, root);
+    $register("/app/Row.tsx", { Row: (p: { v: string }) => <li>{p.v}!</li> });
+    await tick();
+    expect(html(root)).toBe("<ul><li>a!</li><li>b!</li></ul>");
+    items.value = ["a", "b", "c"];
+    expect(html(root)).toBe("<ul><li>a!</li><li>b!</li><li>c!</li></ul>");
+  });
+
+  test("a component another module exports again stays its own module's", async () => {
+    const Home = () => <p>one</p>;
+    $register("/app/home.tsx", { Home });
+    // routes/index.tsx: export default Home
+    $register("/app/routes/index.tsx", { default: Home });
+    const root = container();
+    render(() => <Home />, root);
+    $register("/app/home.tsx", { Home: () => <p>two</p> });
+    await tick();
+    expect(html(root)).toBe("<p>two</p>");
+  });
+
+  test("the same function registered again changes nothing", async () => {
+    let runs = 0;
+    const S = () => (runs++, <span>s</span>);
+    $register("/app/Same.tsx", { S });
+    const root = container();
+    render(() => <S />, root);
+    $register("/app/Same.tsx", { S });
+    await tick();
+    expect(runs).toBe(1);
+  });
+});
+
+describe("hot components, server rendered", () => {
+  test("hydrated in place, then updated by new code", async () => {
+    const markup = await serverRender("hot", (app) => app.Page());
+    const root = container();
+    root.innerHTML = markup;
+    const h1 = root.firstElementChild!.firstElementChild;
+    hydrate(() => hot.Page(), root);
+    // the server's nodes, taken over
+    expect(root.firstElementChild!.firstElementChild).toBe(h1);
+    expect(html(root)).toBe("<main><h1>hot</h1><b>7</b><button>1</button></main>");
+    hot.count.value = 2;
+    expect(html(root)).toBe("<main><h1>hot</h1><b>7</b><button>2</button></main>");
+    $register("/app/hot.tsx", { Badge: (p: { n: number }) => <em>{p.n * 2}</em> });
+    await tick();
+    expect(html(root)).toBe("<main><h1>hot</h1><em>14</em><button>2</button></main>");
+    expect(root.firstElementChild!.firstElementChild).toBe(h1);
+  });
+});
+
+/** The plugin's output for `source` (as fk dev's hot option compiles it). */
+async function transform(source: string, options: { ssr?: boolean } = {}): Promise<string> {
+  let load: any;
+  fk({ hot: true, ...options }).setup({ onLoad: (o: any, f: any) => !String(o.filter).includes("dom") && (load = f) } as any);
+  const path = `/tmp/fk-hot-${Math.random().toString(36).slice(2)}.tsx`;
+  await Bun.write(path, source);
+  return (await load({ path })).contents;
+}
+
+describe("the plugin's hot option", () => {
+  test("a module of components registers them and accepts its update", async () => {
+    const out = await transform('export const Counter = () => <b>1</b>;\nfunction Inner() { return <i /> }\nexport default () => <Counter />;\n');
+    expect(out).toContain('import { $register as _$register } from "fk/hot"');
+    expect(out).toMatch(/_\$register\("[^"]+", \{ Counter, Inner, default: \$\$default \}\)/);
+    expect(out).toContain("const $$default = ");
+    expect(out).toContain("export default $$default;");
+    expect(out).toContain("import.meta.hot.accept();");
+  });
+
+  test("a route's load does not stop it; another export does", async () => {
+    expect(await transform("export const load = () => 1;\nexport const Page = () => <b />;\n")).toContain("import.meta.hot.accept();");
+    const store = await transform("export const count = 1;\nexport const Page = () => <b />;\n");
+    expect(store).toContain("_$register(");
+    expect(store).not.toContain("import.meta.hot");
+  });
+
+  test("on the server: registered, no accept", async () => {
+    const out = await transform("export const Page = () => <b />;\n", { ssr: true });
+    expect(out).toContain("_$register(");
+    expect(out).not.toContain("import.meta.hot");
+  });
+
+  test("a module without components is left as it is", async () => {
+    expect(await transform("export const count = 1;\n")).not.toContain("$register");
+  });
+});

@@ -15,7 +15,7 @@
 // the page it leaves until both are there.
 import { FkElement, type Component } from "./dom";
 import { onCleanup, untrack } from "./reactive";
-import { resource } from "./resource";
+import { resource, type Resource } from "./resource";
 import { Route, Router, useLocation, useParams, type Params } from "./router";
 
 /** What `load` gets. */
@@ -78,6 +78,18 @@ function covers(e: RouteEntry, pathname: string): boolean {
 const cache = new Map<string, { key: string; data: unknown }>();
 const cached = (e: RouteEntry, path: string) => cache.get(e.id)?.key === dataKey(e, path);
 
+/**
+ * In development, the routes' data shown: fk dev reloads the server's modules
+ * on a save and tells the page ("fk:data"), which loads them again (a
+ * changed load shows, the page keeps its state).
+ */
+const live = new Set<{ refetch(): void }>();
+if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
+  addEventListener("fk:data", () => {
+    cache.clear();
+    for (const r of live) r.refetch();
+  });
+
 /** Data requests on their way, by route and key: one request each, however many ask. */
 const pending = new Map<string, Promise<unknown>>();
 
@@ -114,7 +126,7 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
     const params = useParams();
     const loc = useLocation();
     const m = moduleOf(e)!;
-    let data: { readonly value: unknown } | null = null;
+    let data: Resource<unknown> | null = null;
     if (e.load) {
       // what its data depends on, while the location is one it renders (a
       // page being left does not load for the next page's path)
@@ -140,6 +152,11 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
         }
         // its data lives while it is on the page: a later visit loads it again
         onCleanup(() => cache.delete(e.id));
+        if (process.env.NODE_ENV !== "production") {
+          const r = data;
+          live.add(r);
+          onCleanup(() => live.delete(r));
+        }
       }
     }
     return untrack(
