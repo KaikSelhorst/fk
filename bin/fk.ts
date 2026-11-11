@@ -127,7 +127,7 @@ const clientURL = (client: string) => `/${basename(client).replace(/\.[jt]sx?$/,
  * server's modules were loaded again (routes load their data again).
  */
 const LIVE =
-  '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=()=>dispatchEvent(new Event("fk:data"));s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
+  '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=(m)=>{if(m.data==="css")for(const l of document.querySelectorAll("link[rel=stylesheet]")){const u=new URL(l.href);if(u.origin===location.origin){u.searchParams.set("fk",Date.now());l.href=u.href}}else if(m.data==="reload")location.reload();else dispatchEvent(new Event("fk:data"))};s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
 
 /**
  * The development server for a server entry (in the child, run with
@@ -139,6 +139,16 @@ const LIVE =
 async function serveSSR(server: string, client: string) {
   const g = globalThis as { fkPlugin?: boolean; fkServer?: ReturnType<typeof Bun.serve>; fkLive?: Set<ReadableStreamDefaultController> };
   const pages = (g.fkLive ??= new Set());
+  /** Sends `message` to the open pages (see LIVE). */
+  const tell = (message: string) => {
+    const m = new TextEncoder().encode(`data: ${message}\n\n`);
+    for (const c of pages)
+      try {
+        c.enqueue(m);
+      } catch {
+        pages.delete(c);
+      }
+  };
   const root = appRoot(server);
   const dir = join(root, ".fk");
   mkdirSync(dir, { recursive: true });
@@ -152,7 +162,10 @@ async function serveSSR(server: string, client: string) {
     writeFileSync(trigger, "export {};\n");
     let n = 0;
     watch(root, { recursive: true }, (_, file) => {
-      if (file !== null && /\.[jt]sx$/.test(file) && !/(^|[\\/])(node_modules|\.fk|dist)[\\/]/.test(file)) writeFileSync(trigger, `export {}; // ${++n}\n`);
+      if (file === null || /(^|[\\/])(node_modules|\.fk|dist)[\\/]/.test(file)) return;
+      // public/: a stylesheet loaded again in place, anything else reloads the page
+      if (/^public[\\/]/.test(file)) tell(file.endsWith(".css") ? "css" : "reload");
+      else if (/\.[jt]sx$/.test(file)) writeFileSync(trigger, `export {}; // ${++n}\n`);
     });
   }
   await import(trigger);
@@ -193,6 +206,14 @@ async function serveSSR(server: string, client: string) {
         const f = Bun.file(join(pub, decodeURIComponent(path)));
         if (await f.exists()) return new Response(f);
       }
+      // a page: the client's script tags as Bun's dev server writes them now
+      // (with its hot module replacement). They name the bundle's version:
+      // once the client's code changes, older tags make Bun's client reload
+      // the page, again and again
+      if (request.method === "GET" && !request.headers.has("x-fk-data")) {
+        const shell = await (await fetch(new URL("/__fk/shell", request.url))).text();
+        process.env.FK_CLIENT_HTML = (shell.match(/<script[\s\S]*?<\/script>/g) ?? []).join("");
+      }
       const res: Response = await handler(request);
       // a page: the reload's script at its end
       if (res.body === null || !res.headers.get("content-type")?.includes("text/html")) return res;
@@ -204,19 +225,10 @@ async function serveSSR(server: string, client: string) {
   if (g.fkServer !== undefined) {
     g.fkServer.reload(options);
     // the pages load their routes' data again (a load may have changed)
-    const message = enc.encode("data: server\n\n");
-    for (const c of pages)
-      try {
-        c.enqueue(message);
-      } catch {
-        pages.delete(c);
-      }
+    tell("server");
     return;
   }
   const s = (g.fkServer = Bun.serve(options));
-  // the client's script tags, as Bun's dev server writes them (with its hot module replacement)
-  const page = await (await fetch(new URL("/__fk/shell", s.url))).text();
-  process.env.FK_CLIENT_HTML = (page.match(/<script[\s\S]*?<\/script>/g) ?? []).join("");
   console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)}, hot components)`);
 }
 

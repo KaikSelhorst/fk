@@ -1,5 +1,5 @@
 import { container, document } from "./dom-shim";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { hydrate } from "fk";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
 import { navigate } from "fk/router";
@@ -148,10 +148,15 @@ describe("router", () => {
     expect(markup).toContain('href="/users/1"');
     expect(strip(markup)).toContain("user 2");
     navigate("/users/2");
+    const warn = spyOn(console, "warn");
     const root = takeOver(markup, () => routes.App({}));
-    expect(html(root)).toBe('<div><nav><a href="/">home</a><a href="/users/1">one</a></nav><p>user 2</p></div>');
+    // no mismatch: each row's link (its elements inside) taken over, not the next one looked for inside it
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    // links with elements inside, in a list: taken over too
+    expect(html(root)).toBe('<div><nav><a href="/">home</a><a href="/users/1">one</a></nav><ul><a href="/items/a" class="card"><b>a</b><i>item</i></a><a href="/items/b" class="card"><b>b</b><i>item</i></a></ul><p>user 2</p></div>');
     navigate("/users/1");
-    expect(html(root)).toBe('<div><nav><a href="/">home</a><a href="/users/1" class="active" aria-current="page">one</a></nav><p>user 1</p></div>');
+    expect(html(root)).toBe('<div><nav><a href="/">home</a><a href="/users/1" class="active" aria-current="page">one</a></nav><ul><a href="/items/a" class="card"><b>a</b><i>item</i></a><a href="/items/b" class="card"><b>b</b><i>item</i></a></ul><p>user 1</p></div>');
     navigate("/");
   });
 });

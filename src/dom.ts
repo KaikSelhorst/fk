@@ -391,8 +391,14 @@ function adopt(value: any): First | null {
     if (f !== null) tail = value.$t;
     return f;
   }
-  // a node already taken over (an element a component took, see $el), or one the server could not write
-  if (value.parentNode !== null) return (tail = value);
+  // a node already taken over (an element a component took, see $el: its
+  // children were taken over inside it), or one the server could not write:
+  // the cursor goes on after it
+  if (value.parentNode !== null) {
+    hp = value.parentNode;
+    hc = value.nextSibling;
+    return (tail = value);
+  }
   return (tail = hp.insertBefore(value, hc));
 }
 

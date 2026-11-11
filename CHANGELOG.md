@@ -33,9 +33,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
   routes' data again and keeps its state. The client is bundled by Bun's dev
   server (with its hot module replacement): its script tags go into each
   page. A route added or removed still starts the server again.
+- `fk dev` with a server: a stylesheet in `public/` is loaded again in place
+  when saved; another file there reloads the page.
 - The package's `sideEffects` lists `src/index.ts` (was `false`): with
   `false`, Bun's dev server sent fk's index again with an importer's update,
   and the page reloaded.
+
+### Fixed
+
+- `fk dev` with a server: once the client's code changed, pages named the
+  bundle Bun had built at the start, and Bun's client reloaded the page over
+  and over. Each page now names the bundle as it is.
+- Hydration: an element a component makes itself (fk/router's `<A>`) with
+  elements inside, at the root of a list's row, left the next row looking for
+  its nodes inside it (a mismatch, then "The new child element contains the
+  parent"). The Lab's index page broke on it, in production too.
 
 ## [0.27.0] - 2026-12-11
 

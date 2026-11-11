@@ -196,6 +196,31 @@ describe("file-based routing (a routes/ folder)", () => {
     while (!(await reachable(`${base}/style.css`)) && Date.now() < deadline) await Bun.sleep(100);
   };
 
+  test("fk dev: a page names the client's bundle as it is now (stale tags made Bun's client reload the page forever)", async () => {
+    const port = freePort();
+    const file = join(APP, "routes/about.tsx");
+    const original = await Bun.file(file).text();
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: APP, stdout: "pipe", stderr: "pipe" });
+    try {
+      const base = `http://localhost:${port}`;
+      await ready(base);
+      const before = clientSrc(await (await fetch(`${base}/`)).text());
+      // the client's code changes: Bun bundles it again, under a new version
+      await Bun.write(file, original.replace("<h1>About</h1>", "<h1>About us</h1>"));
+      let after = before;
+      for (let i = 0; i < 100 && after === before; i++) {
+        await Bun.sleep(50);
+        after = clientSrc(await (await fetch(`${base}/`)).text());
+      }
+      expect(after).not.toBe(before);
+      expect(after).toBe(clientSrc(await (await fetch(`${base}/__fk/shell`)).text()));
+    } finally {
+      await Bun.write(file, original);
+      proc.kill();
+      await proc.exited;
+    }
+  }, 30000);
+
   test("fk dev: each file a page with its load's data; a navigation's data; the status; load never in the browser", async () => {
     const port = freePort();
     const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: APP, stdout: "pipe", stderr: "pipe" });
