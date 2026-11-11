@@ -1,15 +1,28 @@
 // The Lab: implementation options for the features under study, compared.
+// The data comes from the routes' load (routes/lab): it is not in the
+// browser's bundle, only in the pages that show it.
 import { For, Show, signal } from "fk";
-import { A, useParams } from "fk/router";
+import { A } from "fk/router";
 import { Code } from "../code";
-import { CRITERIA, FEATURES, type Feature, type Option } from "../lab";
+import type { CRITERIA as Criteria, Feature, Option } from "../lab";
 
-const total = (o: Option) => CRITERIA.reduce((s, c) => s + o.scores[c.key], 0);
+type Criterion = (typeof Criteria)[number];
+
+const total = (o: Option, criteria: Criterion[]) => criteria.reduce((s, c) => s + o.scores[c.key], 0);
 
 /** Text with `code` in backticks, as code. */
 const Text = (p: { children: string }) => p.children.split("`").map((part, i) => (i % 2 === 1 ? <code>{part}</code> : part));
 
-export const LabIndex = () => (
+/** A feature, as the Lab's index lists it. */
+export interface FeatureSummary {
+  slug: string;
+  title: string;
+  question: string;
+  status: Feature["status"];
+  count: number;
+}
+
+export const LabIndex = (p: { features: FeatureSummary[] }) => (
   <>
     <title>Lab · fk</title>
     <h1>Lab</h1>
@@ -18,13 +31,13 @@ export const LabIndex = () => (
       its options side by side, decide.
     </p>
     <div class="cards">
-      <For each={FEATURES}>
-        {(f: Feature) => (
+      <For each={p.features}>
+        {(f: FeatureSummary) => (
           <A href={`/lab/${f.slug}`} class="card feature">
             <span class={`badge ${f.status}`}>{f.status}</span>
             <h2>{f.title}</h2>
             <p>{f.question}</p>
-            <small>{f.options.length} options</small>
+            <small>{f.count} options</small>
           </A>
         )}
       </For>
@@ -33,12 +46,12 @@ export const LabIndex = () => (
 );
 
 /** The criteria as bars, one column per option. */
-const Matrix = (p: { feature: Feature }) => (
+const Matrix = (p: { feature: Feature; criteria: Criterion[] }) => (
   <div class="matrix" style={`--cols:${p.feature.options.length}`}>
     <span />
     <For each={p.feature.options}>{(o: Option) => <b class={o.recommended ? "rec" : ""}>{o.name}</b>}</For>
-    <For each={CRITERIA}>
-      {(c: (typeof CRITERIA)[number]) => (
+    <For each={p.criteria}>
+      {(c: Criterion) => (
         <>
           <span class="crit" title={c.hint}>
             {c.label}
@@ -58,7 +71,7 @@ const Matrix = (p: { feature: Feature }) => (
       )}
     </For>
     <span class="crit total">Total</span>
-    <For each={p.feature.options}>{(o: Option) => <span class="score total">{total(o)} / 25</span>}</For>
+    <For each={p.feature.options}>{(o: Option) => <span class="score total">{total(o, p.criteria)} / {p.criteria.length * 5}</span>}</For>
   </div>
 );
 
@@ -96,14 +109,12 @@ const OptionCard = (p: { option: Option; chosen?: boolean }) => (
   </article>
 );
 
-export const LabFeature = () => {
-  const params = useParams<"/lab/:feature">();
-  const feature = () => FEATURES.find((f) => f.slug === params.value.feature);
+export const LabFeature = (p: { feature: Feature; criteria: Criterion[] }) => {
   // side by side, or one option at a time (its tab)
   const view = signal<"side" | "tabs">("side");
   const tab = signal(0);
   return (
-    <Show when={feature()} fallback={<p>No such feature.</p>}>
+    <Show when={p.feature}>
       {(f: Feature) => (
         <>
           <title>{f.title} · Lab · fk</title>
@@ -112,7 +123,7 @@ export const LabFeature = () => {
           </p>
           <h1>{f.title}</h1>
           <p class="lead">{f.question}</p>
-          <Matrix feature={f} />
+          <Matrix feature={f} criteria={p.criteria} />
           <div class="toolbar">
             <div class="segmented">
               <button class={view.value === "side" ? "on" : ""} onClick={() => (view.value = "side")}>

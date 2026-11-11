@@ -41,12 +41,29 @@ const Intro = () => (
 const QuickStart = () => (
   <>
     <h1>Quick start</h1>
-    <p>fk runs on Bun. A single-page app is an <code>index.html</code> and a module:</p>
+    <p>
+      fk runs on Bun. An app is a <code>routes/</code> folder: each file a page, rendered on the server and hydrated in the browser, with
+      nothing to configure.
+    </p>
+    <Code title="routes/index.tsx">{`
+      export const load = () => db.posts(); // on the server only
+
+      export default (p) => (
+        <ul>
+          <For each={p.data}>{(post) => <li>{post.title}</li>}</For>
+        </ul>
+      );
+    `}</Code>
+    <Code lang="sh">{`
+      fk dev                             # in the folder with routes/: pages on the server, reloaded on each save
+      fk build && bun dist/server.js     # production
+    `}</Code>
+    <p>A single-page app (rendered in the browser only) is an <code>index.html</code> and a module:</p>
     <Code lang="sh">{`
       fk dev index.html      # development server, with HMR
       fk build index.html    # minified production build in dist/
     `}</Code>
-    <p>A page rendered on the server and hydrated in the browser is a server entry and a client entry:</p>
+    <p>Without routes/, a page rendered on the server is a server entry and a client entry:</p>
     <Code title="server.tsx">{`
       import { renderToResponse } from "fk/server";
       import { App } from "./App";
@@ -268,6 +285,91 @@ const Async = () => (
   </>
 );
 
+const FileRouting = () => (
+  <>
+    <h1>File routing</h1>
+    <p>
+      In a <code>routes/</code> folder each file is a page, and <code>fk dev</code> / <code>fk build</code> make the server and the client
+      from it.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>file</th>
+          <th>route</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>routes/index.tsx</code>
+          </td>
+          <td>
+            <code>/</code>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <code>routes/about.tsx</code>
+          </td>
+          <td>
+            <code>/about</code>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <code>routes/posts/[slug].tsx</code>
+          </td>
+          <td>
+            <code>/posts/:slug</code>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <code>routes/[...rest].tsx</code>
+          </td>
+          <td>anything else (a 404)</td>
+        </tr>
+        <tr>
+          <td>
+            <code>routes/layout.tsx</code>
+          </td>
+          <td>a layout (a reserved name): wraps its folder's pages</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      A page or a layout may export <code>load</code>. It runs on the server only: the browser's build drops it, with what only it imports (a
+      database, a secret). Its result is the component's <code>data</code>.
+    </p>
+    <Code title="routes/posts/[slug].tsx">{`
+      import type { PageProps } from "fk/routes";
+      import { db } from "../../lib/db";
+
+      export const load = ({ params }) => db.post(params.slug);
+
+      export default (p: PageProps<typeof load>) => (
+        <article>
+          <title>{p.data.title}</title>
+          <h1>{p.data.title}</h1>
+        </article>
+      );
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>On the server</b> the page waits for its data and sends it with the page: hydration does not load it again.
+      </li>
+      <li>
+        <b>A navigation</b> fetches the next route's data and code, and keeps the page it leaves until both are there: one request per route
+        and visit.
+      </li>
+      <li>
+        <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
+      </li>
+    </ul>
+  </>
+);
+
 const Routing = () => (
   <>
     <h1>Router</h1>
@@ -415,6 +517,7 @@ export const GUIDES: Guide[] = [
   { slug: "lists", title: "Lists", section: "Core", Page: Lists },
   { slug: "stores", title: "Stores", section: "Core", Page: Store },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
+  { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
   { slug: "router", title: "Router", section: "App", Page: Routing },
   { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "head", title: "Head and status", section: "App", Page: Head },
