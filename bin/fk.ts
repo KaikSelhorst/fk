@@ -10,15 +10,20 @@ import { manifest, scanRoutes } from "../src/routes-scan";
 const PLUGIN = resolve(import.meta.dir, "../src/dev-plugin.ts");
 
 const USAGE = `usage:
-  fk dev   [index.html] [--port 3000] [--host]   development server with HMR
+  fk dev   [index.html] [--port 3000] [--host]   development server with hot components
                                                  (--host: reachable from the network, not only this machine)
   fk build [index.html] [--outdir dist]          minified production build
+
+  with a routes/ folder (file-based routing, fk/routes), in that folder or
+  given as the entry; fk writes the server and the client into .fk/:
+  fk dev   [folder] [--port 3000] [--host]       pages rendered on the server, hot components
+  fk build [folder] [--outdir dist]              dist/server.js (run it: bun dist/server.js) and dist/client/
 
   with a server entry (a .tsx/.ts module whose default export is the
   request handler, renderToResponse from fk/server), the app is rendered
   on the server and hydrated in the browser:
   fk dev   server.tsx [--client client.tsx] [--port 3000] [--host]
-                                                 server and client rebuilt on each change, the page reloaded
+                                                 hot components; the server's modules load again in place (bun --hot)
   fk build server.tsx [--client client.tsx] [--outdir dist]
                                                  dist/server.js (run it: bun dist/server.js) and dist/client/`;
 
