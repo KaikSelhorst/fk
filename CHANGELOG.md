@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-11
+
+File-based routing: a `routes/` folder is the app, `load` runs on the
+server only and its data goes with the page and with each navigation. The
+same app is no bigger than with fk/router by hand; `fk dev` starts in 108 ms
+and builds in 31 ms against 1.3–4.4 s for Next.js, SvelteKit, Nuxt and
+SolidStart.
+
 ### Added
 
 - File-based routing (`fk/routes`): a `routes/` folder is the app, with
@@ -1028,7 +1036,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.26.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/KaikSelhorst/fk/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/KaikSelhorst/fk/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/KaikSelhorst/fk/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/KaikSelhorst/fk/compare/v0.23.0...v0.24.0
