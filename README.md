@@ -135,6 +135,9 @@ await Bun.build({ entrypoints: ["index.html"], outdir: "dist", plugins: [fk()] }
 plugins = ["fk/plugin"]
 ```
 
+Another tool can call the compiler itself: `compile(source, { ssr?, warn? })`
+from `fk/compiler` returns the module's code with its JSX compiled.
+
 ## API
 
 **Reactivity** (`src/reactive.ts`)
@@ -147,6 +150,9 @@ plugins = ["fk/plugin"]
 - `selector(source)` returns `isSelected(key)`, which only re-runs the readers of the
   previous and the next key (O(1) selection in large lists)
 - `untrack(fn)`, `onCleanup(fn)`, `createRoot(fn)`, `access(v)`
+- `getOwner()` and `runWithOwner(owner, fn)`: keep the current owner and run
+  code under it later (after an `await`, in a callback), so that what it
+  creates is disposed with it and sees its context
 
 **Stores** (`src/store.ts`, only bundled when used)
 - `store(obj)` makes a plain object or array, and everything reachable from it,
@@ -196,6 +202,9 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 
 **DOM** (`src/dom.ts`)
 - `render(<App />, el)` mounts the app and returns a function that unmounts it
+- `insert(parent, value, before?)` inserts anything JSX can show (nodes, text,
+  signals, arrays, components) into `parent`, live; `resolve(value)` turns it
+  into DOM nodes right away, as a `DocumentFragment` (refs, Providers)
 - `<Show when fallback>` renders conditionally and disposes the inactive branch
 - `<Suspense fallback>` shows `fallback` while a resource read inside waits for
   its first value. Its children render right away (that is how their

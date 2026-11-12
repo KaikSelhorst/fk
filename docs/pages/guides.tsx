@@ -157,6 +157,12 @@ const Reactivity = () => (
           </td>
           <td>tell a signal or memo from another value; read a value, a signal or a getter alike</td>
         </tr>
+        <tr>
+          <td>
+            <code>getOwner()</code>, <code>runWithOwner(owner, fn)</code>
+          </td>
+          <td>keep the current owner and run code under it later (after an <code>await</code>): what it creates is disposed with it and sees its context</td>
+        </tr>
       </tbody>
     </table>
   </>
@@ -208,6 +214,10 @@ const Components = () => (
         );
       };
     `}</Code>
+    <p>
+      Outside JSX, <code>insert(parent, value, before?)</code> puts anything JSX can show (nodes, text, signals, arrays, components) into a
+      node, live, and <code>resolve(value)</code> turns it into DOM nodes right away, as a <code>DocumentFragment</code>.
+    </p>
   </>
 );
 
@@ -393,6 +403,10 @@ const Compiler = () => (
     <p>
       Without it (<code>FK_COMPILE=0</code>), JSX is plain JavaScript: <code>{"{count.value}"}</code> is read once, and only signals and
       functions (<code>{"{count}"}</code>, <code>{"{() => count.value}"}</code>) are reactive.
+    </p>
+    <p>
+      Another tool can call the compiler itself: <code>compile(source, {"{ ssr, warn }"})</code> from <code>fk/compiler</code> returns the
+      module's code with its JSX compiled.
     </p>
   </>
 );
@@ -704,7 +718,12 @@ const Cli = () => (
       <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, <code>--client</code> (the client entry,
       default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are.
     </p>
-    <h2>Hot components</h2>
+  </>
+);
+
+const Hot = () => (
+  <>
+    <h1>Hot components</h1>
     <p>
       In <code>fk dev</code> a saved component updates in place: each of its instances renders the new code, the rest of the page stays, and
       signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 13 ms from the save to
@@ -739,12 +758,13 @@ export const GUIDES: Guide[] = [
   { slug: "components", title: "Components", section: "Core", Page: Components },
   { slug: "control-flow", title: "Control flow", section: "Core", Page: ControlFlow },
   { slug: "lists", title: "Lists", section: "Core", Page: Lists },
-  { slug: "stores", title: "Stores", section: "Core", Page: Store },
-  { slug: "compiler", title: "Compiler", section: "Core", Page: Compiler },
+  { slug: "stores", title: "Stores", section: "Data", Page: Store },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
   { slug: "router", title: "Router", section: "App", Page: Routing },
   { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "head", title: "Head and status", section: "App", Page: Head },
-  { slug: "cli", title: "CLI", section: "App", Page: Cli },
+  { slug: "cli", title: "CLI", section: "Tools", Page: Cli },
+  { slug: "hot-components", title: "Hot components", section: "Tools", Page: Hot },
+  { slug: "compiler", title: "Compiler", section: "Tools", Page: Compiler },
 ];
