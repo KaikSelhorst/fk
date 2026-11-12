@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-12
+
+`fk/virtual`: a list that renders only the rows in view, from a fixed pool
+of rows. 100,000 rows mounted in 11.7 ms and scrolled at 268 µs per row step
+(Solid with TanStack Virtual: 22.7 ms and 963 µs), in 6.2 kB of JavaScript
+for the page (17.7). Every benchmark measured again without the browser's
+back/forward cache: fk comes first in 64 of 76 metrics.
+
 ### Added
 
 - `fk/virtual`: `<VirtualList each rowHeight height?>` renders only the rows
@@ -1117,7 +1125,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/KaikSelhorst/fk/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/KaikSelhorst/fk/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/KaikSelhorst/fk/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/KaikSelhorst/fk/compare/v0.25.0...v0.26.0

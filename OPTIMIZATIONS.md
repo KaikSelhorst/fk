@@ -48,6 +48,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.26.0 | features: fk dev and fk build for server rendering, example-ssr; 31.4 lazy hydrated in place (+2 B gzip); 29.10 cold lazy mount measured | — | 490 B (Solid: 866 B) |
 | v0.27.0 | features: file-based routing, fk/routes (32.1; no bigger than fk/router by hand; dev start 108 ms, build 31 ms) | — | 490 B (Solid: 866 B) |
 | v0.28.0 | features: hot components (development only: the production bundle the same size); benchmarks against the meta-frameworks in production (bench/meta, bench/all.sh) | — | 490 B (Solid: 866 B) |
+| v0.29.0 | features: `fk/virtual` (24.2; its own entry point, nothing for apps without it); a memo's `peek()` up to date (table the same, A/B; +6 B gzip); every benchmark without the back/forward cache (fk first in 64 of 76) | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put
