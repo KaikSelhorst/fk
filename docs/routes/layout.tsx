@@ -10,6 +10,7 @@ export default (p: { children?: any }) => (
       </A>
       <nav>
         <A href="/docs/introduction">Docs</A>
+        <A href="/architecture">Architecture</A>
         <A href="/benchmarks">Benchmarks</A>
         <A href="/lab">Lab</A>
         <a href="https://github.com/KaikSelhorst/fk" rel="external">

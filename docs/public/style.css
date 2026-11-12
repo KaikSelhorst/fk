@@ -207,6 +207,36 @@ a.card:hover { border-color: var(--selected); color: var(--text); transform: tra
 .verdict { margin: 0.6rem 0 0; font: 0.75rem var(--mono); color: var(--warning); }
 .verdict.first { color: var(--accent); }
 
+/* architecture */
+.arch { max-width: 56rem; }
+.arch-head { margin-bottom: 2rem; }
+.arch-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin: 0 0 3rem; }
+.arch-lane { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.9rem 1rem 1rem; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.arch-lane-name { font: 0.7rem var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 0.2rem; }
+.arch-lane a { position: relative; padding: 0.4rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--bright); font-size: 0.875rem; }
+.arch-lane a:hover { border-color: var(--accent-ring); color: var(--accent); }
+.arch-lane a + a::before { content: ""; position: absolute; left: 1.1rem; top: calc(-0.4rem - 1px); width: 1px; height: 0.4rem; background: var(--selected); }
+.arch-step { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: 1.25rem; padding: 0.5rem 0 1.5rem; scroll-margin-top: 4.5rem; }
+.arch-num { position: relative; display: flex; justify-content: center; }
+.arch-num { font: 600 0.9rem var(--mono); color: var(--accent); }
+.arch-step .arch-num { align-items: flex-start; padding-top: 0.15rem; }
+.arch-step .arch-num::after { content: ""; position: absolute; top: 2rem; bottom: -1.5rem; left: 50%; width: 1px; background: var(--border); }
+.arch-step:last-of-type .arch-num::after { display: none; }
+.arch-body { min-width: 0; }
+.arch-body .eyebrow { margin: 0; font-size: 0.72rem; }
+.arch-body h2 { margin: 0.2rem 0 0.75rem; }
+.arch-ol { padding-left: 1.3rem; }
+.arch-ol ul { padding-left: 1.1rem; margin: 0.4rem 0; }
+.arch-demo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1px; margin: 1.25rem 0; background: var(--border); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.arch-demo-app, .arch-demo-log { margin: 0; padding: 1.1rem 1.25rem; background: var(--panel); }
+.arch-demo-app .counter { display: flex; align-items: center; gap: 1rem; }
+.arch-demo-app p { margin: 0; color: var(--bright); }
+.arch-demo-log { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.35rem 1rem; align-content: center; font-size: 0.85rem; }
+.arch-demo-log dt { color: var(--muted); }
+.arch-demo-log dd { margin: 0; font-family: var(--mono); color: var(--accent); overflow-wrap: anywhere; }
+.arch-more { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
+.arch-more h2 { margin-top: 0; }
+
 @media (max-width: 860px) {
   .docs { grid-template-columns: 1fr; }
   .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
@@ -215,5 +245,9 @@ a.card:hover { border-color: var(--selected); color: var(--text); transform: tra
   .split, .options { grid-template-columns: 1fr; }
   .matrix { grid-template-columns: 8rem repeat(var(--cols), minmax(0, 1fr)); font-size: 0.8rem; }
   .bench-grid { grid-template-columns: 1fr; }
+  .arch-flow, .arch-demo { grid-template-columns: 1fr; }
+  .arch-step { grid-template-columns: 1.75rem minmax(0, 1fr); gap: 0.75rem; }
+  .top { gap: 1rem; padding: 0 1rem; }
+  .top nav { gap: 1rem; overflow-x: auto; }
   .bar-line { grid-template-columns: 5.5rem minmax(0, 1fr) 5.5rem; gap: 0.5rem; }
 }
