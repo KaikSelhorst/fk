@@ -20,7 +20,12 @@ const FLAGS = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", 
   "--window-size=1280,900", "--disable-extensions", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
   // no 60fps cap: rAF fires as soon as the framework finishes, which
   // precisely separates script time from layout/paint time
-  "--disable-frame-rate-limit", "--disable-gpu-vsync"];
+  "--disable-frame-rate-limit", "--disable-gpu-vsync",
+  // a page left for about:blank goes into the back/forward cache, and loading
+  // its URL again then paints ~55 ms later (Edge, CPU 4×): a cold load would
+  // pay for the page before it, and only pages that can be cached would (a
+  // response with Cache-Control: no-store, as Next.js sends, cannot)
+  "--disable-features=BackForwardCache"];
 
 /** Reads lines from a stream continuously (without closing the process pipe). */
 function lines(stream: ReadableStream<Uint8Array>, onLine: (l: string) => void) {
