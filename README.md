@@ -621,7 +621,7 @@ npm (the name `fk` there is another package): add it from its Git
 repository, at a release tag, and add it again with a newer tag to upgrade.
 
 ```bash
-bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.29.0
+bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.29.1
 bunx fk dev index.html   # the fk command comes with it
 ```
 

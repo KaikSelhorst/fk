@@ -6,6 +6,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-12
+
 ### Fixed
 
 - `fk dev` and `fk build` with nothing to run (no `routes/`, no
@@ -1134,7 +1136,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.29.1...HEAD
+[0.29.1]: https://github.com/KaikSelhorst/fk/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/KaikSelhorst/fk/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/KaikSelhorst/fk/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/KaikSelhorst/fk/compare/v0.26.0...v0.27.0
