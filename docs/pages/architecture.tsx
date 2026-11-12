@@ -176,7 +176,7 @@ export const Architecture = () => (
       <ul class="points">
         <li>
           <b>Only what is used.</b> The helpers are plain exports, so the bundler keeps only those the compiled code calls. The router (
-          <code>fk/router</code>), the server, stores, resources and head tags are each in the bundle only when the app uses them: a whole app
+          <code>fk/router</code>), the virtual list (<code>fk/virtual</code>), the server, stores, resources and head tags are each in the bundle only when the app uses them: a whole app
           of 1,000 rows is 8 kB gzip, framework included.
         </li>
         <li>
