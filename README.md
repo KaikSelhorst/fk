@@ -614,10 +614,35 @@ test/                tests with a custom minimal DOM (no jsdom)
 bench/               benchmarks: reactive core, browser, servers, meta-frameworks
 ```
 
-## Using it in another project
+## Installation
+
+fk runs on Bun (tested with 1.4.4) and has no other dependency. It is not on
+npm (the name `fk` there is another package): add it from its Git
+repository, at a release tag, and add it again with a newer tag to upgrade.
+
+```bash
+bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.29.0
+bunx fk dev index.html   # the fk command comes with it
+```
 
 In the project's `tsconfig.json`:
 
 ```json
-{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "fk" } }
+{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "fk", "module": "Preserve", "moduleResolution": "bundler", "types": ["bun"] } }
+```
+
+For `bun test`, load the compiler before the tests (without it, JSX is plain
+JavaScript and `{count.value}` is read once):
+
+```toml
+# bunfig.toml
+[test]
+preload = ["./fk-preload.ts"]
+```
+
+```ts
+// fk-preload.ts
+import { plugin } from "bun";
+import { fk } from "fk/plugin";
+plugin(fk());
 ```

@@ -1,6 +1,7 @@
 // The guides: each a page of the docs, listed in order (the sidebar and the
 // routes come from GUIDES).
 import { Code } from "../code";
+import { A } from "fk/router";
 
 const Intro = () => (
   <>
@@ -35,6 +36,79 @@ const Intro = () => (
     <p>
       The component above never runs again: a click writes the signal, and fk updates the one text node that shows it.
     </p>
+  </>
+);
+
+const Install = () => (
+  <>
+    <h1>Installation</h1>
+    <p>
+      fk runs on <a href="https://bun.sh">Bun</a> (tested with 1.4.4): Bun transpiles, serves and bundles the app, so fk has no other
+      dependency. It is not on npm (the name <code>fk</code> there is another package): add it from its Git repository, at a release tag.
+    </p>
+    <Code lang="sh">{`
+      bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.29.0
+    `}</Code>
+    <p>
+      To upgrade, add it again with the new tag. The <code>fk</code> command comes with it: <code>bunx fk</code>, or from the
+      project's scripts.
+    </p>
+    <h2>TypeScript</h2>
+    <p>JSX goes through fk's runtime and types:</p>
+    <Code title="tsconfig.json">{`
+      {
+        "compilerOptions": {
+          "jsx": "react-jsx",
+          "jsxImportSource": "fk",
+          "module": "Preserve",
+          "moduleResolution": "bundler",
+          "types": ["bun"]
+        }
+      }
+    `}</Code>
+    <h2>A first page</h2>
+    <Code title="index.html">{`
+      <!doctype html>
+      <html>
+        <head><meta charset="utf-8" /><title>App</title></head>
+        <body>
+          <div id="app"></div>
+          <script type="module" src="./main.tsx"></script>
+        </body>
+      </html>
+    `}</Code>
+    <Code title="main.tsx">{`
+      import { render, signal } from "fk";
+
+      const count = signal(0);
+
+      render(<button onClick={() => count.value++}>clicked {count.value} times</button>, document.getElementById("app")!);
+    `}</Code>
+    <Code title="package.json">{`
+      "scripts": {
+        "dev": "fk dev index.html",
+        "build": "fk build index.html"
+      }
+    `}</Code>
+    <p>
+      <code>bun run dev</code> serves it with hot components; <code>bun run build</code> writes the minified app to <code>dist/</code>. For
+      pages rendered on the server, see the <A href="/docs/quick-start">Quick start</A>.
+    </p>
+    <h2>Tests</h2>
+    <p>
+      <code>bun test</code> compiles JSX with fk's compiler once the plugin is loaded first; without it, JSX is plain JavaScript and an
+      expression such as <code>{"{count.value}"}</code> is read once.
+    </p>
+    <Code title="bunfig.toml">{`
+      [test]
+      preload = ["./fk-preload.ts"]
+    `}</Code>
+    <Code title="fk-preload.ts">{`
+      import { plugin } from "bun";
+      import { fk } from "fk/plugin";
+
+      plugin(fk());
+    `}</Code>
   </>
 );
 
@@ -81,7 +155,7 @@ const QuickStart = () => (
       fk build server.tsx && bun dist/server.js   # production
     `}</Code>
     <p>
-      In <code>tsconfig.json</code>, <code>"jsx": "react-jsx"</code> and <code>"jsxImportSource": "fk"</code>.
+      To add fk to a project and set up TypeScript and tests, see <A href="/docs/installation">Installation</A>.
     </p>
   </>
 );
@@ -753,6 +827,7 @@ export interface Guide {
 
 export const GUIDES: Guide[] = [
   { slug: "introduction", title: "Introduction", section: "Start", Page: Intro },
+  { slug: "installation", title: "Installation", section: "Start", Page: Install },
   { slug: "quick-start", title: "Quick start", section: "Start", Page: QuickStart },
   { slug: "reactivity", title: "Reactivity", section: "Core", Page: Reactivity },
   { slug: "components", title: "Components", section: "Core", Page: Components },
