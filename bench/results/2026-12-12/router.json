@@ -1,0 +1,38 @@
+{
+  "throttle": 4,
+  "runs": 10,
+  "results": {
+    "vanilla": {
+      "pageChange": 186.99999976158142,
+      "paramChange": 110.59999966621399,
+      "linkClick": 192.7999997138977
+    },
+    "fk": {
+      "pageChange": 252.69999957084656,
+      "paramChange": 125.70000100135803,
+      "linkClick": 283.3000018596649
+    },
+    "solid": {
+      "pageChange": 1254.2000000476837,
+      "paramChange": 338.2999999523163,
+      "linkClick": 1343.4000017642975
+    },
+    "vue": {
+      "pageChange": 1218,
+      "paramChange": 425.199999332428,
+      "linkClick": 1254.6000001430511
+    },
+    "react": {
+      "pageChange": 1415.900002002716,
+      "paramChange": 545.9000005722046,
+      "linkClick": 1454.7000017166138
+    }
+  },
+  "sizes": {
+    "vanilla": 692,
+    "fk": 7830,
+    "solid": 16245,
+    "vue": 34077,
+    "react": 82322
+  }
+}

@@ -542,32 +542,35 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.28.0/`): fk comes first in 60 of 72 metrics.
+latest (`bench/results/2026-12-12/`): fk comes first in 64 of 76 metrics.
 
 The same blog in production (`bench/meta/run.ts`, served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
-| home, requests per second  | **11,587**| 596      | 4,946     | 1,788    | 4,239      |
-| home, latency p99          | **11 ms** | 137 ms   | 24 ms     | 71 ms    | 31 ms      |
-| server memory              | **52 MB** | 207 MB   | 87 MB     | 115 MB   | 78 MB      |
+| home, requests per second  | **10,741**| 566      | 4,911     | 1,893    | 4,477      |
+| home, latency p99          | **12 ms** | 181 ms   | 25 ms     | 67 ms    | 29 ms      |
+| server memory              | **53 MB** | 222 MB   | 87 MB     | 113 MB   | 78 MB      |
 | JavaScript for the home    | **13.5 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
-| script time while loading  | **1.9 ms**| 6.3 ms   | 5.0 ms    | 10.6 ms  | 9.9 ms     |
-| production build           | **53 ms** | 1.84 s   | 1.67 s    | 5.31 s   | 2.50 s     |
-| save → page updated (dev)  | **12 ms** | 117 ms   | 20 ms     | 23 ms    | 67 ms      |
+| script time while loading  | **0.9 ms**| 6.9 ms   | 1.6 ms    | 4.4 ms   | 2.2 ms     |
+| first contentful paint     | **40 ms** | 60 ms    | 64 ms     | 56 ms    | 48 ms      |
+| production build           | **55 ms** | 1.95 s   | 1.94 s    | 6.03 s   | 2.86 s     |
+| save → page updated (dev)  | **13 ms** | 117 ms   | 20 ms     | 21 ms    | 74 ms      |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
 request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
-596/s on Bun, 471/s on Node); its default, a home rendered once at build
+566/s on Bun, 471/s on Node); its default, a home rendered once at build
 time and served as a file, gives 2,796/s, still a quarter of fk rendering
 each time.
 
-Where fk is not first: first contentful paint (Next.js 56 ms, fk 84: the
-browser's first frame, the same with no script at all), a navigation
-(SolidStart 16.6 ms, fk 18.3), the bundle of the table app (Solid 7.1 kB,
-fk 8.1), memory per `Dynamic` slot (React 142 B, fk 606), the dashboard's
-garbage collection (Svelte 139 ms, fk 161), and a few within 5%.
+Where fk is not first: a navigation (SolidStart 10.5 ms and Nuxt 11.3, fk
+13.1: the apps do different work on a click; SolidStart's makes no round
+trip to the server), the bundle of the table app (Solid 7.1 kB, fk 8.1),
+memory per `Dynamic` slot (React 77 B, fk 601), the dashboard's garbage
+collection (Svelte 142 ms, fk 156), and a few within 8%: clearing 1,000
+rows, `Dynamic` and `lazy`, and five signal benchmarks against alien-signals
+and Preact.
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and

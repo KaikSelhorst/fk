@@ -1,6 +1,6 @@
 {
   "fk": {
-    "save": 12,
+    "save": 13,
     "reloads": 0
   },
   "next": {
@@ -12,11 +12,11 @@
     "reloads": 0
   },
   "nuxt": {
-    "save": 23,
+    "save": 21,
     "reloads": 0
   },
   "solidstart": {
-    "save": 67,
+    "save": 74,
     "reloads": 0
   }
 }
