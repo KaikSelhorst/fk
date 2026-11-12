@@ -24,6 +24,20 @@ describe("reactive", () => {
     expect(() => ((double as { value: number }).value = 1)).toThrow(/read-only/);
   });
 
+  test("a memo's peek() is up to date, without subscribing", () => {
+    const a = signal(1);
+    const double = createRoot(() => memo(() => a.value * 2));
+    // never read: computed by peek()
+    expect(double.peek()).toBe(2);
+    a.value = 5;
+    expect(double.peek()).toBe(10);
+    const seen: number[] = [];
+    createRoot(() => effect(() => seen.push(double.peek() + a.value)));
+    a.value = 6;
+    a.value = 7;
+    expect(seen).toEqual([15, 18, 21]);
+  });
+
   test("effect re-runs only on change", () => {
     const s = signal(0);
     const seen: number[] = [];

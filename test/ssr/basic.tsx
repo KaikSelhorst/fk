@@ -1,7 +1,7 @@
 // Fixtures for test/ssr.test.tsx: rendered on the server (a server build) and
 // hydrated in the browser shim. Live reads are written as functions: the
 // suite also runs without the compiler (FK_COMPILE=0).
-import { For, Show, signal } from "fk";
+import { For, memo, Show, signal } from "fk";
 
 export const count = signal(1);
 export const items = signal(["a", "b"]);
@@ -24,3 +24,12 @@ export const Basic = (props: { title: string }) => (
 );
 
 const Child = (p: { label: string }) => <span>{p.label}</span>;
+
+// a memo shown next to other content, never read before hydration
+export const base = signal(1);
+export const tripled = memo(() => base.value * 3);
+export const MemoText = () => (
+  <p>
+    <b>n</b> {tripled}
+  </p>
+);

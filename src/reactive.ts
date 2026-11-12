@@ -66,8 +66,9 @@ export class Source<T = any> {
   set value(v: T) {
     write(this, v);
   }
-  /** Reads the value without subscribing. */
+  /** Reads the value without subscribing (a memo is brought up to date first, as by `.value`). */
   peek(): T {
+    if (this.state !== CLEAN) updateIfNecessary(this as unknown as Computation);
     return this.val;
   }
   /** Called from its sink's owner's cleanups (as a Selector's): stops writing text node `t`. */

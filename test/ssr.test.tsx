@@ -161,6 +161,19 @@ describe("router", () => {
   });
 });
 
+describe("memos", () => {
+  test("a memo next to other content, never read before: its text taken over, then updated", async () => {
+    const markup = await serverRender("basic", (app) => app.MemoText());
+    const warn = spyOn(console, "warn");
+    const root = takeOver(markup, () => basic.MemoText());
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    expect(html(root)).toBe("<p><b>n</b> 3</p>");
+    basic.base.value = 7;
+    expect(html(root)).toBe("<p><b>n</b> 21</p>");
+  });
+});
+
 describe("stores", () => {
   test.if(compiled)("a store's texts, taken over as its sinks", async () => {
     const markup = await serverRender("stores", (app) => app.Rows());
