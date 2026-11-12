@@ -54,10 +54,14 @@ const Install = () => (
       project's scripts.
     </p>
     <h2>TypeScript</h2>
-    <p>JSX goes through fk's runtime and types:</p>
+    <p>
+      JSX goes through fk's runtime and types, and fk's sources use the DOM's types (the <code>tsconfig.json</code> of{" "}
+      <code>bun init</code> has only <code>ESNext</code>):
+    </p>
     <Code title="tsconfig.json">{`
       {
         "compilerOptions": {
+          "lib": ["ESNext", "DOM", "DOM.Iterable"],
           "jsx": "react-jsx",
           "jsxImportSource": "fk",
           "module": "Preserve",
@@ -91,8 +95,10 @@ const Install = () => (
       }
     `}</Code>
     <p>
-      <code>bun run dev</code> serves it with hot components; <code>bun run build</code> writes the minified app to <code>dist/</code>. For
-      pages rendered on the server, see the <A href="/docs/quick-start">Quick start</A>.
+      <code>bun run dev</code> serves it with hot components; <code>bun run build</code> writes the minified app to <code>dist/</code>. With no
+      entry, <code>fk dev</code> and <code>fk build</code> look for a <code>routes/</code> folder or an <code>index.html</code> in the current
+      folder. For pages rendered on the server (a <code>routes/</code> folder at the app's root, each file a page), see the{" "}
+      <A href="/docs/quick-start">Quick start</A>.
     </p>
     <h2>Tests</h2>
     <p>

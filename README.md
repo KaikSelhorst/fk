@@ -625,10 +625,14 @@ bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.29.0
 bunx fk dev index.html   # the fk command comes with it
 ```
 
+With no entry, `fk dev` and `fk build` look for a `routes/` folder (each
+file a page, rendered on the server) or an `index.html` in the current
+folder.
+
 In the project's `tsconfig.json`:
 
 ```json
-{ "compilerOptions": { "jsx": "react-jsx", "jsxImportSource": "fk", "module": "Preserve", "moduleResolution": "bundler", "types": ["bun"] } }
+{ "compilerOptions": { "lib": ["ESNext", "DOM", "DOM.Iterable"], "jsx": "react-jsx", "jsxImportSource": "fk", "module": "Preserve", "moduleResolution": "bundler", "types": ["bun"] } }
 ```
 
 For `bun test`, load the compiler before the tests (without it, JSX is plain
