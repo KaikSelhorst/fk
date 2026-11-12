@@ -10,6 +10,10 @@
     "types": ["bun"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
+    // the stricter options of `bun init`: an app's tsconfig checks fk's sources too
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,

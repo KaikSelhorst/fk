@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `fk dev` and `fk build` with nothing to run (no `routes/`, no
+  `index.html`, or a missing entry) said `Cannot find module …/index.html`:
+  they now say what they look for, and name a `pages/` or `src/pages/` folder
+  found instead of `routes/`.
+- An app type-checked with `bun init`'s `tsconfig.json` got two errors in
+  fk's sources (`noImplicitOverride`): fk is now checked with those options.
+
 ## [0.29.0] - 2026-12-12
 
 `fk/virtual`: a list that renders only the rows in view, from a fixed pool

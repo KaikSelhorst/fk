@@ -158,7 +158,7 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
     this.cleanups = [this, undefined];
   }
 
-  get value(): T | undefined {
+  override get value(): T | undefined {
     // read while waiting for its first value: suspend the nearest boundary
     if (!this.ready && this.phase === LOADING) suspend(this);
     return super.value;
@@ -183,7 +183,7 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
    * the load in flight. A re-run (the source changed) also clears cleanups:
    * then it only registers again, and the new load replaces the old one.
    */
-  unsubscribe() {
+  override unsubscribe() {
     if (!this.disposed) {
       this.cleanups = [this, undefined];
       return;

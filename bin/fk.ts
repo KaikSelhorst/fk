@@ -55,6 +55,16 @@ const routesRoot =
       ? resolve(".")
       : null;
 const entry = given ?? "index.html";
+// nothing to run: say what fk looks for, not a module resolution error
+if ((command === "dev" || command === "build") && routesRoot === null && !existsSync(entry)) {
+  if (given !== undefined) fail(`no such file or folder: ${given}`);
+  const near = ["src/routes", "pages", "src/pages", "app", "src/app"].find((d) => existsSync(d) && statSync(d).isDirectory());
+  fail(
+    `nothing to run in ${process.cwd()}: fk ${command} looks for a routes/ folder or an index.html here` +
+      (near !== undefined ? `\n  (${near}/ found: fk's pages go in routes/ at the app's root, or run fk ${command} <folder> with the folder holding routes/)` : "") +
+      `\n  or give the entry: fk ${command} index.html, fk ${command} server.tsx, fk ${command} <folder>\n`,
+  );
+}
 const flag = (name: string, fallback: string) => {
   const v = flags.get(`--${name}`);
   return typeof v === "string" ? v : fallback;

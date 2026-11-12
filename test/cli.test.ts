@@ -65,6 +65,26 @@ describe("cli", () => {
     }
   });
 
+  test("with nothing to run, fk says what it looks for (not a module error)", () => {
+    const dir = mkdtempSync(join(tmpdir(), "fk-cli-"));
+    try {
+      mkdirSync(join(dir, "src", "pages"), { recursive: true });
+      for (const command of ["dev", "build"]) {
+        const r = Bun.spawnSync([process.execPath, CLI, command], { cwd: dir });
+        expect(r.exitCode).toBe(1);
+        const err = r.stderr.toString();
+        expect(err).toContain("looks for a routes/ folder or an index.html");
+        expect(err).toContain("src/pages/ found");
+        expect(err).not.toContain("Cannot find module");
+      }
+      const r = Bun.spawnSync([process.execPath, CLI, "dev", "app.html"], { cwd: dir });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr.toString()).toContain("no such file or folder: app.html");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("fk dev serves this machine only; --host serves the network", async () => {
     const lan = lanAddress();
     const local = await dev();
