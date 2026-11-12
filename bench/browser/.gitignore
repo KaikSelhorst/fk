@@ -25,3 +25,4 @@ ssr.json
 hydrate.json
 dist-stream
 memory-*.json
+virtual.json

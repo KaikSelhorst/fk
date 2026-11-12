@@ -1,5 +1,6 @@
-// Experiment: a virtual list of 100,000 rows (600 px viewport, 30 px rows,
-// overscan 5) in five versions:
+// A virtual list of 100,000 rows (600 px viewport, 30 px rows, overscan 5)
+// in six versions:
+//   fk-virtual      fk/virtual's VirtualList, as an app writes it
 //   fk              fk with its own VirtualList (rows keyed by index, each placed on its own)
 //   fk-pool         a fixed pool of rows: moving by one row changes one row
 //   fk-index        the same with Index rows (kept while scrolling, their item changes)
@@ -38,7 +39,7 @@ const solid: BunPlugin = {
   },
 };
 
-const PAGES = ["fk", "fk-pool", "fk-index", "fk-tanstack", "solid-tanstack"];
+const PAGES = ["fk-virtual", "fk", "fk-pool", "fk-index", "fk-tanstack", "solid-tanstack"];
 const outdir = join(import.meta.dir, "dist-virtual");
 const page = await Bun.file(join(import.meta.dir, "shared/page.html")).text();
 const sizes: Record<string, number> = {};
@@ -125,6 +126,13 @@ row("scroll step (µs)", (p) => out[p]!.step.toFixed(0));
 row("rows in the DOM", (p) => String(out[p]!.rows));
 row("JS heap of the list (kB)", (p) => (out[p]!.heap / 1024).toFixed(0));
 row("bundle gzip (kB)", (p) => (sizes[p]! / 1024).toFixed(2));
+
+// for bench/collect.ts: fk/virtual against Solid with TanStack Virtual (the experiments stay here)
+const pick = (p: string) => ({ ...out[p]!, bundle: sizes[p]! });
+await Bun.write(
+  join(import.meta.dir, "virtual.json"),
+  JSON.stringify({ throttle: THROTTLE, runs: RUNS, results: { fk: pick("fk-virtual"), solid: pick("solid-tanstack") }, pages: out, sizes }, null, 2),
+);
 
 await browser.close();
 server.stop(true);

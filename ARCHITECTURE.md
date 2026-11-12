@@ -24,6 +24,7 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/router.ts` | `fk/router` (its own entry point) |
 | `src/server.ts` | `fk/server`: `renderToString`, `renderToStream`, `renderToResponse` |
 | `src/server/dom.ts` | `dom.ts`'s exports on the server, writing strings |
+| `src/virtual.ts` | `fk/virtual`: `VirtualList` (its own entry point) |
 | `src/routes.ts`, `src/routes-scan.ts` | `fk/routes`: file-based routing at runtime, and the scan of a `routes/` folder |
 | `src/hot.ts` | hot components, in development |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
@@ -260,6 +261,17 @@ Lazy routes: the Router keeps two matches, the location's and the one on
 screen; while a lazy component of the new branch loads, the old page stays.
 `pointerover` and `focusin` preload a link's lazy route, only when the Router
 has one (§ 30.3).
+
+### The virtual list (`src/virtual.ts`)
+
+`fk/virtual`, its own entry point, renders a fixed pool of rows: those that
+fit, one more, and the overscan on each side. Row k shows the item i of the
+window with i % P === k, so moving the window by one row changes one row's
+index, item and `translateY`; scrolling creates and disposes nothing. The
+pool is an `Index` over `[0 … P-1]` (it hydrates and follows the list's
+length like any list), each row with a memo for its index and one for its
+item. Its elements are made with `$el`, `$attr` and `$child`, as `<A>`'s:
+the same code renders on the server and takes the server's rows over (§ 24.2).
 
 ## 5. Server rendering and hydration (`src/server.ts`, `src/server/dom.ts`)
 

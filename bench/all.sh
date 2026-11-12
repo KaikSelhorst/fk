@@ -22,6 +22,7 @@ for f in vanilla fk solid react svelte vue; do try memory-$f "timeout 300 bun me
 try gc "bun gc.ts --runs 20 --only vanilla,fk,solid,svelte,vue,react && cp gc.json $R/gc.json"
 try dashboard "bun dashboard.ts --runs 5 --ticks 300 --throttle 4 && cp dashboard.json $R/dashboard.json"
 try async "bun async.ts --runs 10 --throttle 4 && cp async.json $R/async.json"
+try virtual "bun virtual.ts --runs 7 && cp virtual.json $R/virtual.json"
 try control "bun control.ts --runs 10 --throttle 4 && cp control.json $R/control.json"
 try router "bun router.ts --runs 10 --throttle 4 && cp router.json $R/router.json"
 try ssr "bun ssr.ts --runs 10 && cp ssr.json $R/ssr.json"

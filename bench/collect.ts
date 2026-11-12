@@ -167,6 +167,12 @@ await fw4("dashboard.json", "dashboard", "Live dashboard (CPU 4×)", "bench/brow
   row("garbage collection", "ms", each(r, (x) => x.gc)),
   row("memory per cell", "bytes", each(r, (x) => x.bytesPerCell)),
 ]);
+await fw4("virtual.json", "virtual", "Virtual list (CPU 4×)", "bench/browser/virtual.ts: 100,000 rows, a 600 px viewport, 30 px rows, overscan 5; fk/virtual against Solid with TanStack Virtual (@tanstack/solid-virtual); scrolling is 600 steps of 17 px, each forcing layout; median of {runs}", (r) => [
+  row("mount 100,000 rows", "ms", each(r, (x) => x.mount)),
+  row("scroll step", "µs", each(r, (x) => x.step)),
+  row("memory of the list", "kB", each(r, (x) => x.heap / 1024)),
+  row("bundle (gzip)", "kB", each(r, (x) => x.bundle / 1024)),
+]);
 await fw4("control.json", "control", "Dynamic, Switch, Portal and lazy (CPU 4×)", "bench/browser/control.ts: 1,000 of each against each framework's equivalent, median of {runs}", (r) => [
   row("Dynamic: mount", "ms", each(r, (x) => x.dynamicMount)),
   row("Dynamic: switch", "ms", each(r, (x) => x.dynamicSwitch)),

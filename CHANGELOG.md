@@ -6,6 +6,32 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `fk/virtual`: `<VirtualList each rowHeight height?>` renders only the rows
+  in view and `overscan` (3) around them, from a fixed pool of rows:
+  scrolling moves rows and changes what they show, it creates none. Rows
+  have one height; without `height` the element's own is measured (and
+  again when it changes). `item` and `index` are signals; `each` takes an
+  array, a signal or a store array; other props go to the scrolling element.
+  Rendered on the server and hydrated. 100,000 rows (CPU 4x): mounted in
+  10.7 ms and scrolled at 268 µs per row step, against 22.9 ms and 951 µs
+  for Solid with TanStack Virtual; 6.2 kB of JavaScript for the page (17.7).
+  Its own entry point: apps that do not import it carry none of it.
+
+### Fixed
+
+- A memo's `peek()` returned its last value without bringing it up to date
+  (or `undefined` before its first read): it now computes it as `.value`
+  does. Hydrating, a memo shown next to other content (`<p><b>n</b> {m}</p>`,
+  compiled) that nothing had read yet was taken for an empty text: a
+  mismatch, and its updates added text instead of replacing it.
+- Benchmarks: the browser keeps no back/forward cache. A page left for
+  `about:blank` went into it, and loading its URL again then painted ~55 ms
+  later; only pages that can be cached paid for it (Next.js sends
+  `Cache-Control: no-store`). fk's first paint in production is 36 ms (was
+  84; Next.js 56).
+
 ## [0.28.0] - 2026-12-11
 
 Hot components: a saved component updates in place in `fk dev`, the page

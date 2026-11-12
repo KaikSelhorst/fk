@@ -1155,6 +1155,44 @@ Five theories, each measured at its ceiling before any implementation.
   heights; TanStack also measures variable heights, which is what its size
   pays for.
 
+#### 24.2 `fk/virtual`, the pool as a feature · ✅
+- **Design** (src/virtual.ts): the pool of 24.1 made of fk's own parts. The
+  pool is an `<Index>` over `[0 … P-1]` (P = rows that fit + 1 + 2 ×
+  overscan, at most the list's length); row k has two memos, its index
+  (`start + (k − start % P + P) % P`) and its item, and one style binding
+  (its `translateY`). Per scroll event: one signal write; when the window's
+  first index changes, P index memos re-run (integer math) and only the rows
+  whose index changed write their item and position. Nothing is created or
+  disposed while scrolling; the pool changes size only with the list or the
+  viewport (ResizeObserver when `height` is left out).
+- **Why `Index` and `$el`** rather than the prototype's hand-made rows: server
+  rendering, hydration (the rows the server sent are taken over), store
+  arrays and a pool that follows the list's length come with them, and
+  `$el`/`$attr`/`$child` (as fk/router's `<A>`) keep the JSX runtime out of
+  compiled apps.
+- **Measured** (bench/browser/virtual.ts, same setup as 24.1, median of 7):
+
+  | | fk/virtual | fk, pool (24.1) | fk, keyed by index | fk + virtual-core | Solid + solid-virtual |
+  |---|---|---|---|---|---|
+  | mount | 10.7 ms | 8.5 | 11.3 | 22.0 | 22.9 |
+  | scroll step | **268 µs** | 300 | 410 | 583 | 951 |
+  | heap of the list | 80 kB | **14** | 70 | 484 | 537 |
+  | rows in the DOM | 31 | 30 | 25 | 25 | 25 |
+  | bundle gzip | 6.22 kB | **5.91** | 7.53 | 16.74 | 17.69 |
+
+  Ahead of TanStack Virtual on every measure (with Solid: 2.1× faster to
+  mount, 3.5× to scroll, 6.7× less memory, a third of the bundle). Against
+  the bare prototype: +0.31 kB and 2.2 ms more to mount at 4x, and 66 kB more
+  heap, a fixed cost that does not grow with the list (the bytecode of the
+  list code it runs, as `fk-index` in 24.1: 44 kB); scrolling as fast.
+- **Found on the way:** a memo's `peek()` returned `val` as it was (stale, or
+  `undefined` before a first read). `$insert` peeks a memo to know whether it
+  shows text, so hydrating `<p><b>n</b> {m}</p>` with an unread memo took it
+  for an empty text (a mismatch, then text added on each update). `peek()`
+  now brings a memo up to date as `read()` does: +6 B gzip, and the table
+  the same on every operation (bench/browser/ab.ts, 4 rounds at 4x, twice:
+  only "append 1,000" unclear, +7.7% then −5.2%).
+
 ### Priority 25: an efficient `store()` (after v0.17.0)
 
 #### 25.1 A store faster than Solid's signals · ✅

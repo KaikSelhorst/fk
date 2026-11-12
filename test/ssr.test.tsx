@@ -12,6 +12,7 @@ import * as stores from "./ssr/stores";
 import * as stream from "./ssr/stream";
 import * as heads from "./ssr/heads";
 import * as mismatch from "./ssr/mismatch";
+import * as virtual from "./ssr/virtual";
 
 const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
 const html = (root: Element) => strip(root.innerHTML);
@@ -171,6 +172,24 @@ describe("memos", () => {
     expect(html(root)).toBe("<p><b>n</b> 3</p>");
     basic.base.value = 7;
     expect(html(root)).toBe("<p><b>n</b> 21</p>");
+  });
+});
+
+describe("virtual", () => {
+  test("a VirtualList's first rows, rendered on the server and taken over", async () => {
+    const markup = await serverRender("virtual", (app) => app.List());
+    expect(markup).toContain('id="list"');
+    expect(markup).toContain("transform:translateY(60px)");
+    expect(strip(markup)).not.toContain("row 8");
+    const warn = spyOn(console, "warn");
+    const root = takeOver(markup, () => virtual.List());
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+    const scroller = root.firstChild as any;
+    const rows = () => [...scroller.firstChild.childNodes].filter((n: any) => n.nodeType === 1).map((r: any) => r.textContent);
+    expect(rows()).toEqual(["0 row 0", "1 row 1", "2 row 2", "3 row 3", "4 row 4", "5 row 5", "6 row 6", "7 row 7"]);
+    virtual.items.value = virtual.items.value.map((t) => t.toUpperCase());
+    expect(rows()[3]).toBe("3 ROW 3");
   });
 });
 

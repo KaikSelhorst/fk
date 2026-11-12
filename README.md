@@ -249,6 +249,15 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `<Show when={user.value}>` reads its children only when shown, so
   `{user.value.name}` inside it never runs while `user` is empty
 
+**Virtual list** (`fk/virtual`, its own entry point)
+- `<VirtualList each={items} rowHeight={32} height={600}>{(item, index) => …}</VirtualList>`
+  renders only the rows in view, plus `overscan` (3) on each side, from a fixed
+  pool of rows: scrolling moves rows, it creates none. Rows have one height;
+  without `height` the element's own (from CSS) is measured. `item` and `index`
+  are signals (a row shows another item as the list scrolls); `class`, `style`
+  and other props go to the scrolling element. Rendered on the server and
+  hydrated like the rest
+
 **Router** (`fk/router`, its own entry point: apps that do not import it carry none of it)
 - `<Router base?>` renders the `<Route path component>` that matches the
   location. Paths take `:name` parameters and a final `*name` (or `*`) for
@@ -482,11 +491,25 @@ hydrate(() => <App path={location.pathname} />);
 | `For` | you keep the same objects and change the list (add, remove, reorder) | fastest to create rows |
 | `For by` | data arrives as new objects with stable ids (APIs, immutable updates) and rows have their own state | rows survive refetches; reordering moves them |
 | `Index` | lists of primitives, or where the position matters, not the identity | nothing ever moves; only changed positions update |
+| `VirtualList` (`fk/virtual`) | thousands of rows of one height, in a scrolling box | only the rows in view exist; scrolling moves them |
 
 Measured on 1,000 rows (CPU 4x, `bench/browser/lists.ts`): refetching the same
 data as new objects takes 26 ms with `For`, which recreates every row, and
 7.6 ms with `For by` or `Index`; creating the rows costs more with them
 (15–16 ms vs 11 ms), since each row gets a signal for its item.
+
+Long lists (thousands of rows): `fk/virtual` renders the rows in view only.
+100,000 rows (CPU 4x, `bench/browser/virtual.ts`): mounted in 10.7 ms and
+scrolled at 268 µs per row step, against 22.9 ms and 951 µs for Solid with
+TanStack Virtual; 6.2 kB of JavaScript for the page (17.7 kB).
+
+```tsx
+import { VirtualList } from "fk/virtual";
+
+<VirtualList each={users} rowHeight={40} class="users" style="height:100%">
+  {(user, index) => <div class="user">{index.value + 1}. {user.value.name}</div>}
+</VirtualList>
+```
 
 ## Performance tips
 
@@ -562,6 +585,7 @@ src/store.ts         store: plain objects and arrays, reactive per property
 src/router.ts        fk/router: Router, Route, A, navigate, useParams, useSearch...
 src/routes.ts        fk/routes: file-based routing at runtime (FileRouter, load's data)
 src/routes-scan.ts   reads a routes/ folder into routes (used by the CLI)
+src/virtual.ts       fk/virtual: VirtualList, a list rendering only the rows in view
 src/server.ts        fk/server: renderToString, renderToStream, renderToResponse
 src/server/dom.ts    the DOM layer on the server: the same API, writing strings
 src/hot.ts           hot components in development
