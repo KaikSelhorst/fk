@@ -15,7 +15,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   again when it changes). `item` and `index` are signals; `each` takes an
   array, a signal or a store array; other props go to the scrolling element.
   Rendered on the server and hydrated. 100,000 rows (CPU 4x): mounted in
-  10.7 ms and scrolled at 268 µs per row step, against 22.9 ms and 951 µs
+  11.7 ms and scrolled at 268 µs per row step, against 22.7 ms and 963 µs
   for Solid with TanStack Virtual; 6.2 kB of JavaScript for the page (17.7).
   Its own entry point: apps that do not import it carry none of it.
 
@@ -29,8 +29,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Benchmarks: the browser keeps no back/forward cache. A page left for
   `about:blank` went into it, and loading its URL again then painted ~55 ms
   later; only pages that can be cached paid for it (Next.js sends
-  `Cache-Control: no-store`). fk's first paint in production is 36 ms (was
-  84; Next.js 56).
+  `Cache-Control: no-store`). fk's first paint in production is 40 ms (was
+  84; SolidStart 48, Next.js 60). Every benchmark measured again: fk comes
+  first in 64 of 76 metrics (60 of 72 before; the 4 new are fk/virtual's).
 
 ## [0.28.0] - 2026-12-11
 

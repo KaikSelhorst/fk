@@ -306,7 +306,7 @@ const Lists = () => (
       <li>On the server, the first rows are rendered; hydration takes them over.</li>
     </ul>
     <p>
-      100,000 rows, CPU 4×: mounted in 10.7 ms and scrolled at 268 µs per row step; Solid with TanStack Virtual takes 22.9 ms and 951 µs.
+      100,000 rows, CPU 4×: mounted in 11.7 ms and scrolled at 268 µs per row step; Solid with TanStack Virtual takes 22.7 ms and 963 µs.
     </p>
   </>
 );
@@ -707,8 +707,8 @@ const Cli = () => (
     <h2>Hot components</h2>
     <p>
       In <code>fk dev</code> a saved component updates in place: each of its instances renders the new code, the rest of the page stays, and
-      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 12 ms from the save to
-      the page updated in the browser (SvelteKit 20, Nuxt 23, SolidStart 67, Next.js 117). With a server, its modules load again in the same
+      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 13 ms from the save to
+      the page updated in the browser (SvelteKit 20, Nuxt 21, SolidStart 74, Next.js 117). With a server, its modules load again in the same
       process; a changed <code>load</code> shows at once, the page keeps its state. Nothing of it is in a production build.
     </p>
     <Code>{`

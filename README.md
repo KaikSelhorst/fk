@@ -414,9 +414,9 @@ export default (p: PageProps<typeof load>) => (
 - a saved component updates in place on the page: each of its instances
   renders the new code, the rest of the page stays (the same nodes, scroll,
   focus, form input), and signals and stores made outside it keep their
-  values. Its own signals start again, its cleanups run. No reload: 12 ms
+  values. Its own signals start again, its cleanups run. No reload: 13 ms
   from the save to the page updated in the browser, against SvelteKit 20,
-  Nuxt 23, SolidStart 67 and Next.js 117 (`bench/dev/hmr.ts`)
+  Nuxt 21, SolidStart 74 and Next.js 117 (`bench/dev/hmr.ts`)
 - with a server (`server.tsx` or `routes/`) the server's modules load again
   in the same process (`bun --hot`, no restart); a route's `load` changed
   shows at once: the page loads its routes' data again and keeps its state.
@@ -499,8 +499,8 @@ data as new objects takes 26 ms with `For`, which recreates every row, and
 (15–16 ms vs 11 ms), since each row gets a signal for its item.
 
 Long lists (thousands of rows): `fk/virtual` renders the rows in view only.
-100,000 rows (CPU 4x, `bench/browser/virtual.ts`): mounted in 10.7 ms and
-scrolled at 268 µs per row step, against 22.9 ms and 951 µs for Solid with
+100,000 rows (CPU 4x, `bench/browser/virtual.ts`): mounted in 11.7 ms and
+scrolled at 268 µs per row step, against 22.7 ms and 963 µs for Solid with
 TanStack Virtual; 6.2 kB of JavaScript for the page (17.7 kB).
 
 ```tsx
