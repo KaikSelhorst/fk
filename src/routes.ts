@@ -315,33 +315,99 @@ function foreign(request: Request, allowed: RouteModule["origins"]): boolean {
   return host !== asked;
 }
 
+/** The pages and endpoints of a manifest, ranked, their patterns split (endpointResponse); null: no endpoint. */
+const ranked = new WeakMap<RouteEntry[], { e: RouteEntry; segs: string[] }[] | null>();
+
+/** A path's segments, decoded. */
+function segsOf(path: string): string[] {
+  const out: string[] = [];
+  for (const s of path.split("/")) {
+    if (s === "") continue;
+    if (!s.includes("%")) out.push(s);
+    else
+      try {
+        out.push(decodeURIComponent(s));
+      } catch {
+        out.push(s);
+      }
+  }
+  return out;
+}
+
+/** As match, on split patterns and paths. */
+function matchSegs(ps: string[], ss: string[]): Params | null {
+  const params: Params = {};
+  for (let i = 0; i < ps.length; i++) {
+    const p = ps[i]!;
+    if (p[0] === "*") {
+      params[p.slice(1) || "*"] = ss.slice(i).join("/");
+      return params;
+    }
+    if (i >= ss.length) return null;
+    if (p[0] === ":") params[p.slice(1)] = ss[i]!;
+    else if (p !== ss[i]) return null;
+  }
+  return ss.length === ps.length ? params : null;
+}
+
 /**
  * On the server: answers a request for an endpoint (a route file with `GET`,
  * `POST`… or `fetch`), when one is the most specific route for its path;
  * null otherwise (a page answers it).
  */
 export async function endpointResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
-  const url = new URL(request.url);
-  // the most specific of the pages and endpoints: a page more specific than an endpoint answers its path
-  const found = findPage(
-    routes.map((e) => (e.kind === "endpoint" ? { ...e, kind: "page" as const, endpoint: true } : e)),
-    url.pathname,
-  ) as { page: RouteEntry & { endpoint?: true }; params: Params } | null;
-  if (found === null || !found.page.endpoint) return null;
-  const m = found.page.mod as RouteModule;
+  let order = ranked.get(routes);
+  if (order === undefined) {
+    // the pages and endpoints, the most specific first (once per manifest): a
+    // page more specific than an endpoint answers its path; an app of pages
+    // only has nothing here
+    order = routes.some((e) => e.kind === "endpoint")
+      ? routes
+          .filter((e) => e.kind !== "layout")
+          .map((e) => ({ e, pattern: patternOf(e) }))
+          .sort((a, b) => (rank(b.pattern) > rank(a.pattern) ? 1 : -1))
+          .map(({ e, pattern }) => ({ e, segs: pattern.split("/").filter(Boolean) }))
+      : null;
+    ranked.set(routes, order);
+  }
+  if (order === null) return null;
+  // the path, without parsing the whole URL
+  const href = request.url;
+  const from = href.indexOf("/", href.indexOf("//") + 2);
+  // (a request's URL has no #fragment)
+  const q = href.indexOf("?", from);
+  const path = from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q);
+  const ss = segsOf(path);
+  let found: { e: RouteEntry; params: Params } | null = null;
+  for (const r of order) {
+    const params = matchSegs(r.segs, ss);
+    if (params !== null) {
+      found = { e: r.e, params };
+      break;
+    }
+  }
+  if (found === null || found.e.kind !== "endpoint") return null;
+  const m = found.e.mod as RouteModule;
   // a router mounted: the request as it came, every method and path under it
   if (m.fetch !== undefined) return m.fetch(request);
   const method = request.method.toUpperCase();
-  const methods: Method[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
-  const allow = methods.filter((k) => m[k] !== undefined || (k === "HEAD" && m.GET !== undefined) || k === "OPTIONS").join(", ");
   const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
   if (write && foreign(request, m.origins)) return new Response("a write from another site", { status: 403 });
   const handler = m[method as Method] ?? (method === "HEAD" ? m.GET : undefined);
   if (handler === undefined) {
-    if (method === "OPTIONS") return new Response(null, { status: 204, headers: { allow } });
-    return new Response(null, { status: 405, headers: { allow } });
+    const methods: Method[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+    const allow = methods.filter((k) => m[k] !== undefined || (k === "HEAD" && m.GET !== undefined) || k === "OPTIONS").join(", ");
+    return new Response(null, { status: method === "OPTIONS" ? 204 : 405, headers: { allow } });
   }
-  const out = await handler({ params: found.params, url, request });
+  let url: URL | undefined;
+  const out = await handler({
+    params: found.params,
+    // parsed when a handler reads it
+    get url() {
+      return (url ??= new URL(href));
+    },
+    request,
+  });
   const res = out instanceof Response ? out : out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
   // HEAD from GET: its headers, no body
   return method === "HEAD" && m.HEAD === undefined ? new Response(null, { status: res.status, headers: res.headers }) : res;

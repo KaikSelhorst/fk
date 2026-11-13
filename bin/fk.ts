@@ -110,7 +110,7 @@ function generate(root: string): { server: string; client: string } {
   writeIfChanged(
     server,
     `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter } from "fk/routes";\n${manifest(routes, "server")}\nconst pages = routes.filter((r) => r.kind !== "endpoint");\n` +
-      `export default async (request: Request) =>\n  (await dataResponse(routes, request)) ?? (await endpointResponse(routes, request)) ?? renderToResponse(() => FileRouter({ routes: pages, request }), { request });\n`,
+      `export default async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request }), { request });\n`,
   );
   writeIfChanged(
     client,
@@ -341,17 +341,24 @@ async function buildSSR(server: string, client: string, outdir: string) {
   writeFileSync(
     main,
     `import handler from ${JSON.stringify(resolve(server))};
-import { join, normalize } from "node:path";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 const dir = join(import.meta.dir, "client");
+// the client's files and public/, listed once (they do not change): a request
+// is looked up here, with no file system call for the others
+const files = new Set();
+for (const e of readdirSync(dir, { recursive: true, withFileTypes: true }))
+  if (e.isFile()) files.add("/" + join(e.parentPath ?? e.path, e.name).slice(dir.length + 1).replaceAll("\\\\", "/"));
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
   hostname: process.env.HOST ?? "0.0.0.0",
-  async fetch(request) {
-    const path = normalize(decodeURIComponent(new URL(request.url).pathname));
-    if (path !== "/" && !path.includes("..")) {
-      const file = Bun.file(join(dir, path));
-      if (await file.exists()) return new Response(file);
-    }
+  fetch(request) {
+    const url = request.url;
+    const start = url.indexOf("/", url.indexOf("//") + 2);
+    const end = url.indexOf("?", start);
+    let path = end === -1 ? url.slice(start) : url.slice(start, end);
+    if (path.includes("%")) try { path = decodeURIComponent(path); } catch {}
+    if (files.has(path)) return new Response(Bun.file(dir + path));
     return handler(request);
   },
 });
