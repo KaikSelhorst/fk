@@ -521,8 +521,8 @@ const FileRouting = () => (
   <>
     <h1>File routing</h1>
     <p>
-      In a <code>routes/</code> folder each file is a page, and <code>fk dev</code> / <code>fk build</code> make the server and the client
-      from it.
+      In a <code>routes/</code> folder each file is a page (or an endpoint, see <a href="#api-routes">API routes</a>), and{" "}
+      <code>fk dev</code> / <code>fk build</code> make the server and the client from it.
     </p>
     <table>
       <thead>
@@ -568,6 +568,18 @@ const FileRouting = () => (
           </td>
           <td>a layout (a reserved name): wraps its folder's pages</td>
         </tr>
+        <tr>
+          <td>
+            <code>routes/api/likes.ts</code>
+          </td>
+          <td>an endpoint: no default export, <code>GET</code>, <code>POST</code>…</td>
+        </tr>
+        <tr>
+          <td>
+            <code>routes/api/[...rest].ts</code>
+          </td>
+          <td>a router mounted: exports <code>fetch</code>, gets the rest of <code>/api</code></td>
+        </tr>
       </tbody>
     </table>
     <p>
@@ -599,7 +611,7 @@ const FileRouting = () => (
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
       </li>
     </ul>
-    <h2>API routes</h2>
+    <h2 id="api-routes">API routes</h2>
     <p>
       A file in <code>routes/</code> with no default export, exporting <code>GET</code>, <code>POST</code>, <code>PUT</code>,{" "}
       <code>PATCH</code> or <code>DELETE</code>, answers its path. A handler gets what <code>load</code> gets and returns a{" "}

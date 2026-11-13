@@ -386,9 +386,9 @@ render(
   router renders `<Router url={request.url}>` (`<A>` links inside the Router)
 
 **File-based routing** (`fk/routes`: a `routes/` folder, nothing to configure)
-- each file is a page: `routes/index.tsx` is `/`, `routes/about.tsx` is
-  `/about`, `routes/posts/[slug].tsx` is `/posts/:slug`,
-  `routes/[...rest].tsx` the rest of the path (a 404). `layout.tsx` is a
+- each file is a page (or an endpoint, below): `routes/index.tsx` is `/`,
+  `routes/about.tsx` is `/about`, `routes/posts/[slug].tsx` is
+  `/posts/:slug`, `routes/[...rest].tsx` the rest of the path (a 404). `layout.tsx` is a
   reserved name: its folder's layout (it shows the page as `children`); a
   page at `/layout` is `layout/index.tsx`. Files starting with `_` or `.`,
   tests and declarations are not routes

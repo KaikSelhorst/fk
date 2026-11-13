@@ -331,7 +331,9 @@ Writes from another `Origin` are refused there, before the handler (§ 32.2).
 ## 7. Development: the CLI and hot components (`bin/fk.ts`, `src/hot.ts`)
 
 `fk dev` and `fk build` take a page (`index.html`: Bun's dev server and
-`Bun.build`), a server entry, or a folder with `routes/`. With a server, the
+`Bun.build`), a server entry, or a folder with `routes/`. `fk build`'s server
+(`dist/server.js`) lists its static files (the client's, `public/`'s) once at
+start: a request is a `Set` lookup, then the app's handler. With a server, the
 dev server runs in a child process under `bun --hot`, so its modules load
 again in place on a save; `--hot` does not watch what a plugin loads, so a
 save of a `.tsx` writes `.fk/hot.ts`, which it watches. The client is bundled
