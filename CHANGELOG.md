@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-12
+
+API routes. Every benchmark measured again (`bench/results/v0.30.0/`): fk
+comes first in 72 of 81 metrics, API routes included.
+
 ### Added
 
 - API routes in `fk/routes`: a file with no default export that exports
@@ -17,9 +22,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (Hono's `app.fetch`): every request under its path, unchanged, while a
   more specific file answers its own. Never in the browser's bundle, and
   nothing in it for apps without them. Measured against the others' API
-  routes in production (`bench/meta/api.ts`): `GET` 44,818 requests per
-  second (SolidStart 27,414, Nuxt 23,769, SvelteKit 9,769, Next.js 2,016),
-  `POST` 33,284 (Nuxt 22,768).
+  routes in production (`bench/meta/api.ts`): `GET` 39,453 requests per
+  second (SolidStart 24,607, Nuxt 20,860, SvelteKit 10,787, Next.js 1,787;
+  Bun alone 52,933), `POST` 32,479 (SolidStart 22,104, Nuxt 19,942).
 
 ### Changed
 
@@ -1175,7 +1180,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.29.3...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/KaikSelhorst/fk/compare/v0.29.3...v0.30.0
 [0.29.3]: https://github.com/KaikSelhorst/fk/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/KaikSelhorst/fk/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/KaikSelhorst/fk/compare/v0.29.0...v0.29.1

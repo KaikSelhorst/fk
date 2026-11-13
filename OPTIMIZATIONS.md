@@ -52,6 +52,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.29.1 | CLI and types fixes only (nothing to run is explained; `override` for `bun init`'s tsconfig): the runtime is v0.29.0's | — | 490 B (Solid: 866 B) |
 | v0.29.2 | CLI fix only (a folder without routes/ is explained): the runtime is v0.29.0's | — | 490 B (Solid: 866 B) |
 | v0.29.3 | every benchmark measured again (fk first in 65 of 76); benchmark scripts cleaned up: the runtime is v0.29.0's | — | 490 B (Solid: 866 B) |
+| v0.30.0 | features: API routes in fk/routes (32.2, 32.3; nothing in the browser's bundle; GET 39,453/s, SolidStart 24,607); fk build's static files listed at start (fk first in 72 of 81) | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put
