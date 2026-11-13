@@ -4,9 +4,7 @@
 import { For, Show, signal } from "fk";
 import { A } from "fk/router";
 import { Code } from "../code";
-import type { CRITERIA as Criteria, Feature, Option } from "../lab";
-
-type Criterion = (typeof Criteria)[number];
+import type { CriterionInfo as Criterion, Feature, Option } from "../lab";
 
 const total = (o: Option, criteria: Criterion[]) => criteria.reduce((s, c) => s + o.scores[c.key], 0);
 
@@ -123,6 +121,22 @@ export const LabFeature = (p: { feature: Feature; criteria: Criterion[] }) => {
           </p>
           <h1>{f.title}</h1>
           <p class="lead">{f.question}</p>
+          <Show when={f.notes}>
+            {(notes: string[]) => (
+              <div class="notes">
+                <b>Whichever option is chosen</b>
+                <ul>
+                  <For each={notes}>
+                    {(t: string) => (
+                      <li>
+                        <Text>{t}</Text>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+              </div>
+            )}
+          </Show>
           <Matrix feature={f} criteria={p.criteria} />
           <div class="toolbar">
             <div class="segmented">
@@ -137,7 +151,7 @@ export const LabFeature = (p: { feature: Feature; criteria: Criterion[] }) => {
           <Show
             when={view.value === "tabs"}
             fallback={
-              <div class="options" style={`--cols:${f.options.length}`}>
+              <div class={f.options.length > 3 ? "options many" : "options"} style={`--cols:${f.options.length}`}>
                 <For each={f.options}>{(o: Option) => <OptionCard option={o} chosen={o.id === f.chosen} />}</For>
               </div>
             }

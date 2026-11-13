@@ -4,7 +4,11 @@ import type { PageProps } from "fk/routes";
 import { CRITERIA, FEATURES } from "../../lab";
 import { LabFeature } from "../../pages/lab";
 
-export const load = ({ params }: { params: { feature?: string } }) => ({ feature: FEATURES.find((f) => f.slug === params.feature) ?? null, criteria: CRITERIA });
+export const load = ({ params }: { params: { feature?: string } }) => {
+  const feature = FEATURES.find((f) => f.slug === params.feature) ?? null;
+  // the common criteria, then the feature's own
+  return { feature, criteria: [...CRITERIA, ...(feature?.criteria ?? [])] };
+};
 
 export default (p: PageProps<typeof load>) => (
   <main class="page-body">

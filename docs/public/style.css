@@ -148,7 +148,7 @@ a.card:hover { border-color: var(--selected); color: var(--text); transform: tra
 
 /* the lab */
 .crumbs { color: var(--muted); font-size: 0.875rem; }
-.matrix { display: grid; grid-template-columns: 11rem repeat(var(--cols), minmax(0, 1fr)); gap: 0.6rem 1rem; align-items: center; margin: 2rem 0; padding: 1.25rem; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.matrix { display: grid; grid-template-columns: 11rem repeat(var(--cols), minmax(6.5rem, 1fr)); overflow-x: auto; gap: 0.6rem 1rem; align-items: center; margin: 2rem 0; padding: 1.25rem; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 .matrix > b { font-size: 0.85rem; }
 .matrix > b.rec::after { content: " ★"; color: var(--accent); }
 .crit { display: flex; flex-direction: column; color: var(--bright); font-size: 0.875rem; }
@@ -166,6 +166,12 @@ a.card:hover { border-color: var(--selected); color: var(--text); transform: tra
 .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--text); }
 .tabs button.on { color: var(--bright); border-bottom-color: var(--accent); }
 .options { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 1rem; }
+/* more options than fit side by side: as many columns as fit, then the next row */
+.options.many { grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr)); }
+.notes { margin: 1.5rem 0 0; padding: 1rem 1.25rem; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); }
+.notes b { font-size: 0.85rem; }
+.notes ul { margin: 0.5rem 0 0; padding-left: 1.1rem; }
+.notes li { margin: 0.35rem 0; }
 .option { display: flex; flex-direction: column; }
 .option.recommended { border-color: var(--accent-ring); }
 .option.chosen { border-color: var(--property); box-shadow: 0 0 0 1px var(--property); }
@@ -243,7 +249,7 @@ a.card:hover { border-color: var(--selected); color: var(--text); transform: tra
   .content { padding: 2rem 1.25rem; }
   .stats { grid-template-columns: repeat(2, 1fr); margin: 0 1.25rem; }
   .split, .options { grid-template-columns: 1fr; }
-  .matrix { grid-template-columns: 8rem repeat(var(--cols), minmax(0, 1fr)); font-size: 0.8rem; }
+  .matrix { grid-template-columns: 8rem repeat(var(--cols), minmax(5.5rem, 1fr)); font-size: 0.8rem; }
   .bench-grid { grid-template-columns: 1fr; }
   .arch-flow, .arch-demo { grid-template-columns: 1fr; }
   .arch-step { grid-template-columns: 1.75rem minmax(0, 1fr); gap: 0.75rem; }

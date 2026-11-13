@@ -5,7 +5,13 @@
 
 export type Criterion = "dx" | "performance" | "size" | "effort" | "familiar";
 
-export const CRITERIA: { key: Criterion; label: string; hint: string }[] = [
+export interface CriterionInfo {
+  key: string;
+  label: string;
+  hint: string;
+}
+
+export const CRITERIA: (CriterionInfo & { key: Criterion })[] = [
   { key: "dx", label: "DX", hint: "how little an app writes and has to know" },
   { key: "performance", label: "Performance", hint: "speed at runtime, server and browser" },
   { key: "size", label: "Size", hint: "what an app carries (higher: smaller)" },
@@ -22,7 +28,8 @@ export interface Option {
   cons: string[];
   /** what it costs, as estimated or measured */
   cost: string;
-  scores: Record<Criterion, number>;
+  /** every criterion's score, the feature's own included */
+  scores: Record<Criterion, number> & Record<string, number>;
   recommended?: boolean;
 }
 
@@ -33,6 +40,10 @@ export interface Feature {
   status: "studying" | "decided" | "built";
   /** the option chosen, once decided */
   chosen?: string;
+  /** criteria that only matter for this feature, after the common ones */
+  criteria?: CriterionInfo[];
+  /** what holds whichever option is chosen */
+  notes?: string[];
   options: Option[];
 }
 
@@ -109,7 +120,33 @@ const Post = () => {
     title: "Server functions and actions",
     question: "How does the browser call code that must run on the server (a database, a secret)?",
     status: "studying",
+    criteria: [
+      { key: "security", label: "Security", hint: "how hard it is to expose more than meant (each call is a public endpoint)" },
+      { key: "noJs", label: "Without JS", hint: "works before hydration, or with JavaScript off" },
+    ],
+    notes: [
+      "After a write, the page's data is stale: the `load` of the routes on the page runs again (as Remix and SvelteKit do after an action), unless the call says otherwise.",
+      "Every server function is a public HTTP endpoint: its arguments come from the network and are checked there (a schema, or plain code), and a call from another site is refused (the `Origin` header).",
+      "Arguments and results go through one serializer, the one that already carries `load` data into the page (dates, maps, undefined).",
+    ],
     options: [
+      {
+        id: "api",
+        name: "API routes",
+        summary: "A file in `routes/` exporting `GET`, `POST`… handles that path's requests: plain `Request` in, `Response` out. The base the others can be built on; fk/routes has no such files yet.",
+        code: `// routes/api/likes/[slug].ts
+export const POST = async ({ params }) => Response.json(await db.like(params.slug));
+
+// Post.tsx
+const like = async () => {
+  const r = await fetch(\`/api/likes/\${post.slug}\`, { method: "POST" });
+  count.value = await r.json();
+};`,
+        pros: ["Plain HTTP: any client can call it (a mobile app, a webhook)", "Nothing in the browser's bundle", "Known from every server framework"],
+        cons: ["No types between the two sides", "fetch, JSON and errors written by hand on each call", "The page's data is not reloaded by itself"],
+        cost: "0 kB in the browser",
+        scores: { dx: 2, performance: 5, size: 5, effort: 5, familiar: 5, security: 3, noJs: 3 },
+      },
       {
         id: "use-server",
         name: '"use server" functions',
@@ -122,10 +159,29 @@ const Post = () => {
 
 <button onClick={async () => (count.value = await like(post.slug))}>Like</button>`,
         pros: ["Just a function, typed end to end", "Known from Next.js and SolidStart", "The compiler already sees every module"],
-        cons: ["Easy to forget it is a network call (errors, latency)", "Needs a serializer for arguments and results"],
+        cons: [
+          "Easy to forget it is a network call (errors, latency) and a public endpoint",
+          "Variables it closes over must be sent or refused: the line between server and browser is inside a file",
+        ],
         cost: "~0.6 kB gzip (the client's call and serializer)",
-        scores: { dx: 5, performance: 4, size: 4, effort: 3, familiar: 5 },
-        recommended: true,
+        scores: { dx: 5, performance: 4, size: 4, effort: 3, familiar: 5, security: 2, noJs: 2 },
+      },
+      {
+        id: "server-fn",
+        name: "server$() wrapper",
+        summary: "`server$(fn)` marks a function as server-only without a directive: the compiler replaces the call's argument with a reference to the server's copy (Qwik).",
+        code: `import { server$ } from "fk/server-fn";
+
+const like = server$(async (slug: string) => {
+  await db.like(slug);
+  return db.likes(slug);
+});
+
+<button onClick={async () => (count.value = await like(post.slug))}>Like</button>`,
+        pros: ["Typed end to end, an import instead of a string directive", "Visible in the code: a plain function call to grep for"],
+        cons: ["Same line between server and browser inside a file", "Less known than \"use server\""],
+        cost: "~0.6 kB gzip",
+        scores: { dx: 5, performance: 4, size: 4, effort: 3, familiar: 3, security: 2, noJs: 1 },
       },
       {
         id: "action",
@@ -140,10 +196,28 @@ export const like = action(async (slug: string) => {
 // Post.tsx
 import { like } from "./posts.server";
 <button onClick={() => like(post.slug)}>Like</button>`,
-        pros: ["Server code is visible by its file name", "No directive inside functions"],
+        pros: ["Server code is visible by its file name: nothing of it can leak by a closure", "No directive inside functions"],
         cons: ["One more file per feature", "A new convention to learn"],
         cost: "~0.6 kB gzip",
-        scores: { dx: 4, performance: 4, size: 4, effort: 3, familiar: 3 },
+        scores: { dx: 4, performance: 4, size: 4, effort: 3, familiar: 3, security: 3, noJs: 2 },
+      },
+      {
+        id: "rpc",
+        name: "Typed RPC router",
+        summary: "One object of procedures on the server, each with its input's schema; the browser gets a typed client of it (tRPC, Hono RPC).",
+        code: `// server/api.ts
+export const api = router({
+  like: procedure.input(z.string()).mutation(({ input }) => db.like(input)),
+});
+
+// Post.tsx
+import { client } from "fk/rpc";
+const api = client<typeof api>();
+<button onClick={async () => (count.value = await api.like(post.slug))}>Like</button>`,
+        pros: ["Every endpoint in one place, each input checked", "Typed end to end, known from tRPC"],
+        cons: ["A layer of its own to learn and write", "A schema library to choose", "Far from the rest of fk (routes, components)"],
+        cost: "~1 kB gzip (the client proxy), plus the schema library on the server",
+        scores: { dx: 3, performance: 4, size: 3, effort: 2, familiar: 3, security: 4, noJs: 1 },
       },
       {
         id: "forms",
@@ -153,10 +227,37 @@ import { like } from "./posts.server";
 export const actions = { like: async ({ params }) => db.like(params.slug) };
 
 <form method="post" action="?/like"><button>Like</button></form>`,
-        pros: ["Works without JavaScript (progressive enhancement)", "Plain HTML forms"],
+        pros: ["Works without JavaScript (progressive enhancement)", "Plain HTML forms", "The route's load runs again after it (SvelteKit)"],
         cons: ["Only for forms", "Results come back as a new page or an enhanced submit"],
         cost: "~0.3 kB gzip (form enhancement)",
-        scores: { dx: 3, performance: 5, size: 5, effort: 4, familiar: 4 },
+        scores: { dx: 3, performance: 5, size: 5, effort: 4, familiar: 4, security: 4, noJs: 5 },
+      },
+      {
+        id: "route-actions",
+        name: "Route actions, from forms and from code",
+        summary: "A route's actions, as in form actions, also callable from code: `useAction(name)` gives a function with `pending`, `result` and `error` as signals; after it, the route's `load` runs again (Remix's fetchers, SolidStart's submissions).",
+        code: `// routes/posts/[slug].tsx
+export const actions = { like: async ({ params }) => db.like(params.slug) };
+
+export default (p) => {
+  const like = useAction("like");
+  return (
+    <>
+      <form method="post" action="?/like"><button>Like</button></form>
+      <button onClick={() => like()} disabled={like.pending}>Like {p.data.likes}</button>
+    </>
+  );
+};`,
+        pros: [
+          "One action for the form (no JavaScript) and the button (no reload)",
+          "pending and error are signals: the page shows them with no code of its own",
+          "The page's data follows by itself: the load runs again",
+          "Server code stays in the route that uses it, in fk/routes' convention",
+        ],
+        cons: ["Tied to a route: code that several pages call lives in one of them, or in an API route", "Less of a plain function than \"use server\""],
+        cost: "~0.5 kB gzip (the call, the signals, the form enhancement)",
+        scores: { dx: 5, performance: 5, size: 4, effort: 3, familiar: 4, security: 4, noJs: 5 },
+        recommended: true,
       },
     ],
   },
