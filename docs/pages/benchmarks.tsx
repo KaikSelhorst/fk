@@ -24,7 +24,9 @@ const GROUPS = [...new Set(SECTIONS.map((s) => s.group))];
 /** Display names, in the order bars are shown. */
 const NAMES: Record<string, string> = {
   fk: "fk",
+  "fk-hono": "fk + Hono",
   vanilla: "vanilla JS",
+  bun: "Bun alone",
   solid: "Solid",
   svelte: "Svelte",
   vue: "Vue",
@@ -38,8 +40,11 @@ const NAMES: Record<string, string> = {
 };
 const ORDER = Object.keys(NAMES);
 const nameOf = (f: string) => NAMES[f] ?? f;
-/** vanilla JS is the floor to compare against, not a framework in the ranking */
-const ranked = (r: Row) => Object.entries(r.values).filter((e): e is [string, number] => e[1] !== null && e[0] !== "vanilla");
+/** The floors to compare against (vanilla JS, Bun with no framework), not frameworks in the ranking. */
+const FLOORS = new Set(["vanilla", "bun"]);
+/** fk itself in another setup (a router mounted): shown, not a rival of fk. */
+const OWN = new Set(["fk", "fk-hono"]);
+const ranked = (r: Row) => Object.entries(r.values).filter((e): e is [string, number] => e[1] !== null && !FLOORS.has(e[0]));
 
 const better = (r: Row, a: number, b: number) => (r.lower === false ? a > b : a < b);
 /** How many times better `a` is than `b` (≥ 1 when a is better). */
@@ -48,7 +53,7 @@ const times = (r: Row, a: number, b: number) => (r.lower === false ? a / b : b /
 /** fk's place in a row: first (and by how much), or behind whom. */
 function verdict(r: Row): { first: boolean; text: string } | null {
   const fk = r.values.fk;
-  const others = ranked(r).filter(([f]) => f !== "fk");
+  const others = ranked(r).filter(([f]) => !OWN.has(f));
   if (fk == null || others.length === 0) return null;
   const best = others.reduce((a, b) => (better(r, b[1], a[1]) ? b : a));
   if (!better(r, best[1], fk)) {
@@ -80,7 +85,7 @@ const Bars = (p: { row: Row }) => {
       </div>
       <For each={entries}>
         {([f, x]: [string, number]) => (
-          <div class={`bar-line${f === "fk" ? " own" : ""}${f === "vanilla" ? " floor" : ""}${f === best ? " best" : ""}`}>
+          <div class={`bar-line${OWN.has(f) ? " own" : ""}${FLOORS.has(f) ? " floor" : ""}${f === best ? " best" : ""}`}>
             <span class="name">{nameOf(f)}</span>
             <span class="track">
               <span class="bar" style={`width:${Math.max(1.5, (x / max) * 100)}%`} />
@@ -127,7 +132,7 @@ export const Benchmarks = () => {
           {all.first} of {all.total}
         </b>
         <span>metrics where fk comes first</span>
-        <small>vanilla JS (hand-written DOM code) shown as the floor, not ranked</small>
+        <small>vanilla JS (hand-written DOM code) and Bun with no framework shown as floors, not ranked</small>
       </div>
       <nav class="bench-tabs" aria-label="Benchmark groups">
         <For each={["all", ...GROUPS]}>

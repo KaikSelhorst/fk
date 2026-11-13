@@ -77,6 +77,26 @@ if (meta) {
   });
 }
 
+// ---------------------------------------------------------------- API routes
+const api = await read("api.json");
+if (api) {
+  const pick = (k: string) => each(api as Record<string, Record<string, number>>, (x) => x[k]);
+  sections.push({
+    id: "meta-api",
+    group: "Meta-frameworks",
+    title: "API routes, in production",
+    source:
+      "bench/meta/api.ts: the same endpoint in each framework's own way (GET a post as JSON, POST a JSON body read), built for production and served by Bun; data returned at once. 64 requests in flight for 8 s; memory after them. fk + Hono: the same API in a Hono app mounted in fk (`export const fetch`); Bun alone: Bun.serve's routes, the floor",
+    rows: [
+      row("GET: requests per second", "req/s", pick("getRps"), false),
+      row("GET: latency p99", "ms", pick("getP99")),
+      row("POST: requests per second", "req/s", pick("postRps"), false),
+      row("POST: latency p99", "ms", pick("postP99")),
+      row("server memory", "MB", pick("memory")),
+    ],
+  });
+}
+
 // ---------------------------------------------------------------- development
 const dev = await read("dev.json");
 const hmr = await read("hmr.json");

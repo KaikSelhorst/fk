@@ -1,8 +1,10 @@
 // A load generator, one of several processes bench/meta/run.ts starts at once:
 // `concurrency` requests in flight to `url` for `seconds`, keep-alive. Prints
-// {count, errors, latencies (ms, every request)} as JSON.
-// Usage: bun load.ts <url> <concurrency> <seconds>
-const [url, c, s] = Bun.argv.slice(2);
+// {count, errors, latencies (ms, every request)} as JSON. A method and a body
+// (JSON) make every request that method with that body.
+// Usage: bun load.ts <url> <concurrency> <seconds> [method] [json body]
+const [url, c, s, method = "GET", body] = Bun.argv.slice(2);
+const init: RequestInit = body === undefined ? { method } : { method, body, headers: { "content-type": "application/json" } };
 const concurrency = Number(c);
 const end = performance.now() + Number(s) * 1000;
 const latencies: number[] = [];
@@ -12,7 +14,7 @@ async function loop() {
   while (performance.now() < end) {
     const t0 = performance.now();
     try {
-      const r = await fetch(url!);
+      const r = await fetch(url!, init);
       await r.arrayBuffer();
       if (r.status !== 200) errors++;
       else latencies.push(performance.now() - t0);
