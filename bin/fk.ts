@@ -56,6 +56,10 @@ const routesRoot =
       : null;
 const entry = given ?? "index.html";
 // nothing to run: say what fk looks for, not a module resolution error
+if ((command === "dev" || command === "build") && routesRoot === null && given !== undefined && existsSync(given) && statSync(given).isDirectory()) {
+  const pages = existsSync(join(given, "pages")) ? `\n  (${join(given, "pages")}/ found: fk's pages go in ${join(given, "routes")}/)` : "";
+  fail(`${given} has no routes/ folder: fk ${command} <folder> runs the pages in <folder>/routes/${pages}\n`);
+}
 if ((command === "dev" || command === "build") && routesRoot === null && !existsSync(entry)) {
   if (given !== undefined) fail(`no such file or folder: ${given}`);
   const near = ["src/routes", "pages", "src/pages", "app", "src/app"].find((d) => existsSync(d) && statSync(d).isDirectory());

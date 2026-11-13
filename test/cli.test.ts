@@ -80,6 +80,11 @@ describe("cli", () => {
       const r = Bun.spawnSync([process.execPath, CLI, "dev", "app.html"], { cwd: dir });
       expect(r.exitCode).toBe(1);
       expect(r.stderr.toString()).toContain("no such file or folder: app.html");
+      // a folder given without routes/ in it
+      const s = Bun.spawnSync([process.execPath, CLI, "dev", "./src/"], { cwd: dir });
+      expect(s.exitCode).toBe(1);
+      expect(s.stderr.toString()).toContain("has no routes/ folder");
+      expect(s.stderr.toString()).toContain("src/pages/ found: fk's pages go in src/routes/");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

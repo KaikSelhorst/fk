@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `fk dev <folder>` with no `routes/` in the folder said `Cannot find
+  module`: it now says so, and names a `pages/` folder found there.
+
 ## [0.29.1] - 2026-12-12
 
 ### Fixed
