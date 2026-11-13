@@ -1,0 +1,43 @@
+{
+  "throttle": 4,
+  "runs": 10,
+  "results": {
+    "vanilla": {
+      "mount": 16.09999990463257,
+      "refetch": 6.799999952316284,
+      "unmount": 9.200000047683716,
+      "bytesPerCard": 110.096
+    },
+    "fk": {
+      "mount": 39.89999985694885,
+      "refetch": 20.699999809265137,
+      "unmount": 14.200000047683716,
+      "bytesPerCard": 923.224
+    },
+    "solid": {
+      "mount": 64.60000014305115,
+      "refetch": 39.5,
+      "unmount": 15.400000095367432,
+      "bytesPerCard": 3284.008
+    },
+    "vue": {
+      "mount": 163.20000004768372,
+      "refetch": 35.10000014305115,
+      "unmount": 15.5,
+      "bytesPerCard": 3005.216
+    },
+    "react": {
+      "mount": 466,
+      "refetch": 412.09999990463257,
+      "unmount": 14.900000095367432,
+      "bytesPerCard": 988.424
+    }
+  },
+  "sizes": {
+    "vanilla": 572,
+    "fk": 8084,
+    "solid": 7483,
+    "vue": 26347,
+    "react": 67258
+  }
+}

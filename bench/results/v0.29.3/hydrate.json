@@ -1,0 +1,19 @@
+{
+  "rows": 1000,
+  "runs": 10,
+  "throttle": 4,
+  "results": {
+    "fk": 10.5,
+    "solid": 25,
+    "react": 42.90000009536743,
+    "vue": 44,
+    "svelte": 31
+  },
+  "sizes": {
+    "fk": 9106,
+    "solid": 7153,
+    "react": 67323,
+    "vue": 25484,
+    "svelte": 20565
+  }
+}
