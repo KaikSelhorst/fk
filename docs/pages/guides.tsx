@@ -599,6 +599,52 @@ const FileRouting = () => (
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
       </li>
     </ul>
+    <h2>API routes</h2>
+    <p>
+      A file in <code>routes/</code> with no default export, exporting <code>GET</code>, <code>POST</code>, <code>PUT</code>,{" "}
+      <code>PATCH</code> or <code>DELETE</code>, answers its path. A handler gets what <code>load</code> gets and returns a{" "}
+      <code>Response</code>, or data sent as JSON. Nothing of it reaches the browser.
+    </p>
+    <Code title="routes/api/posts/[slug].ts">{`
+      import type { HandlerArgs } from "fk/routes";
+
+      export const GET = ({ params }: HandlerArgs) => db.post(params.slug); // JSON
+
+      export const POST = async ({ params, request }: HandlerArgs) => {
+        const user = await session(request);
+        if (!user) return new Response(null, { status: 401 });
+        return Response.json(await db.like(params.slug, user), { status: 201 });
+      };
+    `}</Code>
+    <p>
+      An API that grows, or that will become a project of its own, can live in a router: a catch-all file that exports <code>fetch</code>{" "}
+      hands it every request under its path, of any method, unchanged. Hono, or any function from a <code>Request</code> to a{" "}
+      <code>Response</code>. The router's code imports nothing of fk, so it moves to its own server as it is.
+    </p>
+    <Code title="routes/api/[...rest].ts">{`
+      import { app } from "../../api/app"; // new Hono().basePath("/api"), its routes and middleware
+
+      export const fetch = app.fetch;
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>The most specific file wins,</b> as for pages: <code>routes/api/health.ts</code> answers <code>/api/health</code> next to the
+        router. The router's middleware runs for the router's routes only.
+      </li>
+      <li>
+        <b>A method a file does not export</b> gets 405 with an <code>Allow</code> header; <code>HEAD</code> comes from <code>GET</code>,{" "}
+        <code>OPTIONS</code> is answered. Data returned is JSON; <code>undefined</code> is 204. Nothing is cached unless the response says so.
+      </li>
+      <li>
+        <b>A write from another site</b> (<code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code> whose{" "}
+        <code>Origin</code> is not the site's) gets 403; <code>export const origins = ["https://app.example.com"]</code> (or{" "}
+        <code>"*"</code>) allows others. Requests with no <code>Origin</code> (a server, curl) pass. A router does its own checks.
+      </li>
+      <li>
+        <b>A page that also exports</b> <code>GET</code> or <code>POST</code> stays a page, and <code>fk dev</code> says so: an endpoint is a
+        file of its own.
+      </li>
+    </ul>
   </>
 );
 

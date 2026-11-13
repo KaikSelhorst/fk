@@ -1950,6 +1950,28 @@ for the control-flow operations).
   2.34, Next.js 2.38, Nuxt 3.31), save 141 ms (SvelteKit 63 ms, SolidStart
   98, Nuxt 110, Next.js 159), build 31 ms (1.28–4.41 s).
 
+#### 32.2 API routes · ✅ (chosen in the docs' Lab: method exports, and a router when it grows)
+- **Design:** a route file with no default export and `GET`, `POST`… is an
+  endpoint; one that exports `fetch` is a router mounted (Hono's
+  `app.fetch`), every request under its path handed to it unchanged, so an
+  API can start as files and leave as a project of its own. `default` stays
+  a page's component, hence `fetch` and not a default export.
+- **What the others' users complain about**, and fk's answer: Next.js's
+  cached `GET` (nothing is cached here), `route.ts`/`+server.ts` names (any
+  name), Remix's one `action` for every method (one export per method),
+  SvelteKit's all-or-nothing origin check (`export const origins` per
+  file), h3's own event API (plain Request and Response).
+- **Size, for apps without endpoints:** the first version cost +43 B gzip
+  in the browser (module-level constants, `findPage` made generic, a filter
+  in the route tree). The constants moved into `endpointResponse` (server
+  only, tree-shaken), `findPage` stayed as it was, and the generated server
+  leaves endpoints out of the app instead of the runtime: the routes app's
+  client is the same size as before (38,561 B, 16,203 → 16,204 B gzip,
+  file hashes).
+- **Checked** with a Hono app mounted under `/api`: its middleware runs for
+  its routes and not for a method file next to it; the same `app.ts` served
+  alone by Bun answers the same.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

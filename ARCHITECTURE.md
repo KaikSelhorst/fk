@@ -320,6 +320,14 @@ visit.
 for the client, Bun's transpiler drops the `load` export and the imports
 only it used (§ 32.1).
 
+A file with no default export that exports HTTP methods or `fetch` is an
+endpoint: the scan marks it, the client's manifest leaves it out (the
+browser never imports it), and the server's leaves it out of the app.
+`endpointResponse` answers a request first when an endpoint is the most
+specific route for its path (pages and endpoints ranked together): a
+method's handler, or the request unchanged to `fetch` (a router mounted).
+Writes from another `Origin` are refused there, before the handler (§ 32.2).
+
 ## 7. Development: the CLI and hot components (`bin/fk.ts`, `src/hot.ts`)
 
 `fk dev` and `fk build` take a page (`index.html`: Bun's dev server and

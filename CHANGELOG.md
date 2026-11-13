@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- API routes in `fk/routes`: a file with no default export that exports
+  `GET`, `POST`, `PUT`, `PATCH` or `DELETE` answers its path, with what
+  `load` gets; it returns a `Response`, or data sent as JSON. 405 with
+  `Allow` for other methods, `HEAD` from `GET`, `OPTIONS` answered; a write
+  from another site's `Origin` gets 403 unless the file lists it
+  (`export const origins`). A catch-all that exports `fetch` mounts a router
+  (Hono's `app.fetch`): every request under its path, unchanged, while a
+  more specific file answers its own. Never in the browser's bundle, and
+  nothing in it for apps without them.
+
 ## [0.29.3] - 2026-12-12
 
 Every benchmark measured again (`bench/results/v0.29.3/`): fk comes first in

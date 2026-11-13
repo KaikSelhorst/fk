@@ -403,6 +403,17 @@ render(
 - `fk dev` and `fk build` in the folder that has `routes/` write the server
   and the client themselves (in `.fk/`, to leave out of git); `public/` is
   served
+- API routes: a file with no default export that exports `GET`, `POST`,
+  `PUT`, `PATCH` or `DELETE` answers its path. A handler gets what `load`
+  gets and returns a `Response`, or data sent as JSON (`undefined`: 204). A
+  method it does not export gets 405 with `Allow`; `HEAD` comes from `GET`.
+  A write whose `Origin` is another site gets 403, unless the file lists it
+  (`export const origins = [...]`, or `"*"`). Never in the browser's bundle
+- a router: a catch-all that exports `fetch` (`export const fetch =
+  app.fetch`, Hono or any function from a `Request` to a `Response`) gets
+  every request under its path, unchanged; the most specific file still
+  answers its own path. The router's code needs nothing of fk, so it can
+  move to a project of its own
 
 ```tsx
 // routes/posts/[slug].tsx
@@ -417,6 +428,15 @@ export default (p: PageProps<typeof load>) => (
     <h1>{p.data.title}</h1>
   </article>
 );
+```
+
+```ts
+// routes/api/posts/[slug].ts: an endpoint
+export const GET = ({ params }) => db.post(params.slug);
+export const POST = async ({ params }) => Response.json(await db.like(params.slug), { status: 201 });
+
+// routes/api/[...rest].ts: the rest of /api, to a Hono app
+export const fetch = app.fetch;
 ```
 
 **Hot components** (`fk dev`, every mode: nothing to write)

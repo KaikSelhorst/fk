@@ -129,7 +129,8 @@ const Post = () => {
     slug: "api-routes",
     title: "API routes",
     question: "How does an app answer HTTP requests that are not pages: JSON for its own code, a mobile app, a webhook?",
-    status: "studying",
+    status: "built",
+    chosen: "methods-and-router",
     criteria: [
       { key: "types", label: "Typed calls", hint: "the browser's call typed from the route, with no code of its own" },
       { key: "web", label: "Web standard", hint: "plain Request in, Response out: code and knowledge carry over to other servers" },
