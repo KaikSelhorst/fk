@@ -7,7 +7,7 @@ Playwright or Puppeteer.
 
 ```bash
 bun install
-bash full.sh v0.10.0                            # every benchmark below, into results/v0.10.0/
+bash ../all.sh v0.30.0                          # every benchmark of the repository, into ../results/v0.30.0/
 bun run bench                                   # build + every framework, 10 runs
 bun run.ts --runs 3 --only fk,solid             # subset
 bun run.ts --throttle 4                         # 4x slower CPU

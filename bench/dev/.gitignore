@@ -8,3 +8,4 @@ dist
 .solid
 next-env.d.ts
 results.json
+hmr.json

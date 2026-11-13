@@ -1966,7 +1966,7 @@ for the control-flow operations).
 ### Priority 5: reactive core
 
 The core is already fast: ~35 ns per node and 1M writes in 380 ms on a chain of
-10 memos (`bun run bench`). In the browser profile it is only ~9% of creation.
+10 memos (`bench/reactive.ts`, since replaced by `bench/core/`). In the browser profile it is only ~9% of creation.
 
 - **5.1** `stale()` is recursive. An explicit stack avoids *stack overflows* on
   deep graphs (>10k levels) and is slightly faster. ❌ measured, dropped in v0.3.0 (see Progress). 🔥 · S

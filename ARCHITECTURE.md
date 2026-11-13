@@ -356,7 +356,7 @@ to a reload. The renderer's hook is behind `process.env.NODE_ENV !==
 - Performance: measure before keeping a change. `bench/browser/` has the table
   benchmark (`run.ts`), CPU profiles (`prof.ts`), memory (`memory.ts`),
   allocation and GC (`gc.ts`), a live dashboard (`dashboard.ts`), lists and
-  startup; `bash full.sh <folder>` runs them all. Compare against the previous
+  startup; `bash bench/all.sh <name>` runs them all (and the meta-frameworks). Compare against the previous
   version in the same session (results between sessions vary), alternate
   which version runs first in each round (the second one tends to be slower,
   § 14.8), and record what was kept and what was dropped in `OPTIMIZATIONS.md`.

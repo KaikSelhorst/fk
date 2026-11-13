@@ -8,7 +8,7 @@ the production build.
 bun run dev     # development server at http://localhost:3000
 bun run build   # minified build in dist/
 bun run test    # tests, compiled and uncompiled
-bun run bench   # reactive core benchmark
+bun run bench   # reactive core against Solid, Preact, alien-signals and Vue
 ```
 
 `fk dev [index.html] [--port 3000] [--host]` serves this machine only;

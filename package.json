@@ -29,7 +29,7 @@
     "build": "bun bin/fk.ts build example/index.html",
     "test": "bun test && FK_COMPILE=0 bun test",
     "typecheck": "tsc --noEmit -p .",
-    "bench": "bun bench/reactive.ts"
+    "bench": "bun bench/core/run.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.4",
