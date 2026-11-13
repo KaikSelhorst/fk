@@ -47,7 +47,7 @@ const Install = () => (
       dependency. It is not on npm (the name <code>fk</code> there is another package): add it from its Git repository, at a release tag.
     </p>
     <Code lang="sh">{`
-      bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.29.3
+      bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.30.0
     `}</Code>
     <p>
       To upgrade, add it again with the new tag. The <code>fk</code> command comes with it: <code>bunx fk</code>, or from the
@@ -396,7 +396,7 @@ const Lists = () => (
       <li>On the server, the first rows are rendered; hydration takes them over.</li>
     </ul>
     <p>
-      100,000 rows, CPU 4×: mounted in 14.2 ms and scrolled at 278 µs per row step; Solid with TanStack Virtual takes 22.1 ms and 961 µs.
+      100,000 rows, CPU 4×: mounted in 13.5 ms and scrolled at 290 µs per row step; Solid with TanStack Virtual takes 22.6 ms and 996 µs.
     </p>
   </>
 );
@@ -864,8 +864,8 @@ const Hot = () => (
     <h1>Hot components</h1>
     <p>
       In <code>fk dev</code> a saved component updates in place: each of its instances renders the new code, the rest of the page stays, and
-      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 14 ms from the save to
-      the page updated in the browser (SvelteKit 18, Nuxt 22, SolidStart 68, Next.js 117). With a server, its modules load again in the same
+      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 17 ms from the save to
+      the page updated in the browser (SvelteKit 21, Nuxt 21, SolidStart 69, Next.js 118). With a server, its modules load again in the same
       process; a changed <code>load</code> shows at once, the page keeps its state. Nothing of it is in a production build.
     </p>
     <Code>{`
