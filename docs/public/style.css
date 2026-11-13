@@ -170,6 +170,8 @@ a.card:hover { border-color: var(--selected); color: var(--text); transform: tra
 .options.many { grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr)); }
 .notes { margin: 1.5rem 0 0; padding: 1rem 1.25rem; background: var(--panel); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); }
 .notes b { font-size: 0.85rem; }
+.prior { margin-top: 3rem; }
+.prior > p { margin: 0 0 1rem; }
 .notes ul { margin: 0.5rem 0 0; padding-left: 1.1rem; }
 .notes li { margin: 0.35rem 0; }
 .option { display: flex; flex-direction: column; }

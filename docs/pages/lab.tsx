@@ -4,7 +4,7 @@
 import { For, Show, signal } from "fk";
 import { A } from "fk/router";
 import { Code } from "../code";
-import type { CriterionInfo as Criterion, Feature, Option } from "../lab";
+import type { CriterionInfo as Criterion, Feature, Option, Prior } from "../lab";
 
 const total = (o: Option, criteria: Criterion[]) => criteria.reduce((s, c) => s + o.scores[c.key], 0);
 
@@ -167,6 +167,35 @@ export const LabFeature = (p: { feature: Feature; criteria: Criterion[] }) => {
             </div>
             {/* keyed: the selected option's card made anew (its code block is computed once) */}
             <Show when={f.options[tab.value]}>{(o: Option) => <OptionCard option={o} chosen={o.id === f.chosen} />}</Show>
+          </Show>
+          <Show when={f.frameworks}>
+            {(frameworks: Prior[]) => (
+              <section class="prior">
+                <h2>How frameworks do it</h2>
+                <p>Each framework's way today, and what its users complain about most in issues and discussions.</p>
+                <div class="options many">
+                  <For each={frameworks}>
+                    {(fw: Prior) => (
+                      <article class="card option">
+                        <header>
+                          <h3>{fw.name}</h3>
+                        </header>
+                        <Code>{fw.code}</Code>
+                        <ul class="cons">
+                          <For each={fw.complaints}>
+                            {(t: string) => (
+                              <li>
+                                <Text>{t}</Text>
+                              </li>
+                            )}
+                          </For>
+                        </ul>
+                      </article>
+                    )}
+                  </For>
+                </div>
+              </section>
+            )}
           </Show>
         </>
       )}
