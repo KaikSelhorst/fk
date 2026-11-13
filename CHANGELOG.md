@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.3] - 2026-12-12
+
+Every benchmark measured again (`bench/results/v0.29.3/`): fk comes first in
+65 of 76 metrics (64 in v0.29.0); the runtime is v0.29.0's.
+
+### Changed
+
+- `bun run bench` runs `bench/core/` (fk against Solid, Preact,
+  alien-signals and Vue) instead of the old fk-only `bench/reactive.ts`.
+  Scripts that `bench/all.sh` and `bench/core/` replaced are gone, and the
+  benchmarks' outputs are no longer in git.
+
 ## [0.29.2] - 2026-12-12
 
 ### Fixed
@@ -1143,7 +1155,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.29.2...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.29.3...HEAD
+[0.29.3]: https://github.com/KaikSelhorst/fk/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/KaikSelhorst/fk/compare/v0.29.1...v0.29.2
 [0.29.1]: https://github.com/KaikSelhorst/fk/compare/v0.29.0...v0.29.1
 [0.29.0]: https://github.com/KaikSelhorst/fk/compare/v0.28.0...v0.29.0
