@@ -573,12 +573,13 @@ import { VirtualList } from "fk/virtual";
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
 latest (`bench/results/v0.29.3/`): fk comes first in 65 of 76 metrics.
 
-The same blog in production (`bench/meta/run.ts`, served by Bun, data at
+The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
 | home, requests per second  | **10,100**| 595      | 4,967     | 1,723    | 4,250      |
+| API route, GET per second  | **44,818**| 2,016    | 9,769     | 23,769   | 27,414     |
 | home, latency p99          | **13 ms** | 140 ms   | 24 ms     | 77 ms    | 32 ms      |
 | server memory              | **53 MB** | 221 MB   | 85 MB     | 115 MB   | 79 MB      |
 | JavaScript for the home    | **13.5 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |

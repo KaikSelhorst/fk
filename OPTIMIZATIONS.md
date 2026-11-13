@@ -1972,6 +1972,36 @@ for the control-flow operations).
   its routes and not for a method file next to it; the same `app.ts` served
   alone by Bun answers the same.
 
+#### 32.3 API routes measured against the meta-frameworks · ✅
+- **Benchmark** (`bench/meta/api.ts`, in `all.sh`): the same endpoint in
+  each framework's own way (`GET` a post as JSON, `POST` a JSON body read),
+  production builds served by Bun, 64 requests in flight for 8 s; fk also
+  with a Hono app mounted, and Bun.serve's routes alone as the floor.
+- **First version: fk was third.** `GET` 14,846/s, behind SolidStart
+  (24,822) and Nuxt (22,342); a Hono app mounted in fk was faster than fk's
+  own method files (18,468).
+- **What it cost** (fk's generated handler called in process, 100,000
+  calls: 3.67 µs per `GET`, of which the route's own work is 0.85):
+  - the production server looked every request up on disk
+    (`Bun.file(path).exists()`) before the app, in case it was a static
+    file: now the client's files and `public/` are listed once at start (they
+    do not change), a request is a `Set` lookup;
+  - `endpointResponse` copied and sorted the routes, and split every
+    pattern, on each request: now ranked and split once per manifest, and
+    nothing at all for an app with no endpoint;
+  - the path came from `new URL`, its segments from split, filter and map:
+    now sliced from the URL string, one loop (the `URL` is made only when a
+    handler reads `url`);
+  - the `Allow` header was built for every request: now only for 405 and
+    `OPTIONS`;
+  - `dataResponse` was awaited for every request: now only with its header.
+- **Result:** 2.19 µs per `GET` (−40%), 3.17 per `POST` (was 4.55). Over
+  HTTP: `GET` 44,818/s (SolidStart 27,414, Nuxt 23,769, SvelteKit 9,769,
+  Next.js 2,016; Bun alone 58,418), `POST` 33,284/s (Nuxt 22,768, SolidStart
+  22,515), p99 3.1 and 4.0 ms; fk with Hono mounted 32,980 and 22,521.
+  Pages: the same (home 10,151/s, as before: rendering is most of a page's
+  time). The browser's bundle: the same (16,203 → 16,200 B gzip).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

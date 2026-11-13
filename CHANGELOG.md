@@ -16,7 +16,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`export const origins`). A catch-all that exports `fetch` mounts a router
   (Hono's `app.fetch`): every request under its path, unchanged, while a
   more specific file answers its own. Never in the browser's bundle, and
-  nothing in it for apps without them.
+  nothing in it for apps without them. Measured against the others' API
+  routes in production (`bench/meta/api.ts`): `GET` 44,818 requests per
+  second (SolidStart 27,414, Nuxt 23,769, SvelteKit 9,769, Next.js 2,016),
+  `POST` 33,284 (Nuxt 22,768).
+
+### Changed
+
+- `fk build`'s server lists its static files once at start instead of
+  asking the disk on every request.
 
 ## [0.29.3] - 2026-12-12
 
