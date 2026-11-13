@@ -266,12 +266,22 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(missing.status).toBe(404);
       expect((await missing.text()).replace(/<!--[^>]*-->/g, "")).toContain("<h1>Not found: /x/y</h1>");
       // a navigation's data: the route file's load, as JSON
-      const data = await fetch(`${base}/posts/one`, { headers: { "x-fk-data": "4" } });
+      const data = await fetch(`${base}/posts/one`, { headers: { "x-fk-data": "6" } });
       expect(await data.json()).toEqual({ slug: "one", title: "First post", body: "The first." });
+      // endpoints: a file's methods, and a router mounted under /api
+      expect(await (await fetch(`${base}/api/posts/two`)).json()).toEqual({ slug: "two", title: "Second post", body: "The second." });
+      expect((await fetch(`${base}/api/posts/nope`)).status).toBe(404);
+      const liked = await fetch(`${base}/api/posts/one`, { method: "POST", body: "me" });
+      expect(liked.status).toBe(201);
+      expect(await liked.json()).toEqual({ liked: "one", by: "me" });
+      expect((await fetch(`${base}/api/posts/one`, { method: "POST", headers: { origin: "https://elsewhere.example" } })).status).toBe(403);
+      expect((await fetch(`${base}/api/posts/one`, { method: "PUT" })).headers.get("allow")).toBe("GET, HEAD, POST, OPTIONS");
+      expect(await (await fetch(`${base}/api/users/7`, { method: "DELETE" })).json()).toEqual({ router: "DELETE /api/users/7" });
       // the browser's code has no load, nor what only load imports
       const client = await (await fetch(base + clientSrc(home))).text();
       expect(client).toContain("preloadRoutes");
       expect(client).not.toContain("server-only-db-secret");
+      expect(client).not.toContain("api/posts");
     } finally {
       proc.kill();
       await proc.exited;
@@ -291,7 +301,9 @@ describe("file-based routing (a routes/ folder)", () => {
         const base = `http://localhost:${port}`;
         await ready(base);
         expect(await (await fetch(`${base}/posts/one`)).text()).toContain("<h1>First post</h1>");
-        expect(await (await fetch(`${base}/`, { headers: { "x-fk-data": "2" } })).json()).toHaveLength(2);
+        expect(await (await fetch(`${base}/`, { headers: { "x-fk-data": "4" } })).json()).toHaveLength(2);
+        expect(await (await fetch(`${base}/api/posts/one`)).json()).toEqual({ slug: "one", title: "First post", body: "The first." });
+        expect(await (await fetch(`${base}/api/x`, { method: "POST" })).json()).toEqual({ router: "POST /api/x" });
       } finally {
         proc.kill();
         await proc.exited;

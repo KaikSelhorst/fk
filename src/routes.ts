@@ -6,6 +6,8 @@
 //   routes/index.tsx         /
 //   routes/posts/[slug].tsx  /posts/:slug
 //   routes/[...rest].tsx     anything else
+//   routes/api/likes.ts      an endpoint: exports GET, POST… (no component)
+//   routes/api/[...rest].ts  exports fetch: a router (Hono…) gets every request under /api
 //
 // A page or a layout may export `load`, which runs on the server only (the
 // browser's build drops it, and what only it imports): its result is the
@@ -33,16 +35,36 @@ export interface PageProps<L extends (args: LoadArgs) => unknown = () => undefin
   children?: any;
 }
 
-/** A route module: its component and, maybe, its `load`. */
+/** What an endpoint's handler gets: the same as `load`. */
+export type HandlerArgs = LoadArgs;
+
+/**
+ * An endpoint's handler: a Response, or data sent as JSON (`undefined`: 204
+ * No Content).
+ */
+export type Handler = (args: HandlerArgs) => unknown;
+
+/** A route module: a page's or a layout's component and, maybe, its `load`; an endpoint's handlers. */
 export interface RouteModule {
-  default: Component<any>;
+  default?: Component<any>;
   load?: (args: LoadArgs) => unknown;
+  GET?: Handler;
+  POST?: Handler;
+  PUT?: Handler;
+  PATCH?: Handler;
+  DELETE?: Handler;
+  HEAD?: Handler;
+  OPTIONS?: Handler;
+  /** a router's handler (Hono's `app.fetch`…): every request under the file's path, unchanged */
+  fetch?: (request: Request) => Response | Promise<Response>;
+  /** sites (origins) whose writes this endpoint accepts besides its own; `"*"`: any */
+  origins?: readonly string[] | "*";
 }
 
 /** A route file, as the CLI writes the manifest (see routes-scan.ts). */
 export interface RouteEntry {
   id: string;
-  kind: "page" | "layout";
+  kind: "page" | "layout" | "endpoint";
   /** its folder's segments, as patterns ("posts", ":slug") */
   dir: string[];
   /** a page's own segment ("" for index, ":slug", "*rest") */
@@ -161,7 +183,7 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
     }
     return untrack(
       () =>
-        new FkElement(m.default, {
+        new FkElement(m.default!, {
           get data() {
             return data?.value;
           },
@@ -217,7 +239,8 @@ function routesOf(f: Folder, seg: string, request: Request | undefined): FkEleme
 }
 
 /**
- * The app of a `routes/` folder: a Router whose routes are its files. On the
+ * The app of a `routes/` folder: a Router whose routes are its files (pages
+ * and layouts: the server's manifest leaves its endpoints out of it). On the
  * server, `request` is the one being answered.
  */
 export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
@@ -267,6 +290,61 @@ export function findPage(routes: RouteEntry[], path: string): { page: RouteEntry
     if (params !== null) return { page, params };
   }
   return null;
+}
+
+type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
+
+/**
+ * A write from another site (a form or a fetch on a page elsewhere, with this
+ * site's cookies): its `Origin` names a host other than the one asked, and
+ * the endpoint does not list it. Requests with no `Origin` (curl, servers)
+ * are not a browser's, and pass.
+ */
+function foreign(request: Request, allowed: RouteModule["origins"]): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null || allowed === "*") return false;
+  if (allowed?.includes(origin)) return false;
+  let host: string;
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return true;
+  }
+  // behind a proxy, the host the browser asked for
+  const asked = request.headers.get("x-forwarded-host")?.split(",")[0]!.trim() ?? request.headers.get("host") ?? new URL(request.url).host;
+  return host !== asked;
+}
+
+/**
+ * On the server: answers a request for an endpoint (a route file with `GET`,
+ * `POST`… or `fetch`), when one is the most specific route for its path;
+ * null otherwise (a page answers it).
+ */
+export async function endpointResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
+  const url = new URL(request.url);
+  // the most specific of the pages and endpoints: a page more specific than an endpoint answers its path
+  const found = findPage(
+    routes.map((e) => (e.kind === "endpoint" ? { ...e, kind: "page" as const, endpoint: true } : e)),
+    url.pathname,
+  ) as { page: RouteEntry & { endpoint?: true }; params: Params } | null;
+  if (found === null || !found.page.endpoint) return null;
+  const m = found.page.mod as RouteModule;
+  // a router mounted: the request as it came, every method and path under it
+  if (m.fetch !== undefined) return m.fetch(request);
+  const method = request.method.toUpperCase();
+  const methods: Method[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
+  const allow = methods.filter((k) => m[k] !== undefined || (k === "HEAD" && m.GET !== undefined) || k === "OPTIONS").join(", ");
+  const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
+  if (write && foreign(request, m.origins)) return new Response("a write from another site", { status: 403 });
+  const handler = m[method as Method] ?? (method === "HEAD" ? m.GET : undefined);
+  if (handler === undefined) {
+    if (method === "OPTIONS") return new Response(null, { status: 204, headers: { allow } });
+    return new Response(null, { status: 405, headers: { allow } });
+  }
+  const out = await handler({ params: found.params, url, request });
+  const res = out instanceof Response ? out : out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
+  // HEAD from GET: its headers, no body
+  return method === "HEAD" && m.HEAD === undefined ? new Response(null, { status: res.status, headers: res.headers }) : res;
 }
 
 /** The route files that render `path`: its page and the layouts around it (outermost first). */
