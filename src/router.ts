@@ -17,8 +17,9 @@
 //   page load (not with a modifier key, a `target`, `download` or
 //   `rel="external"`). `<A>` adds the base and marks the active link.
 // - A lazy route keeps the page it leaves on screen until it has loaded
-//   (`useNavigating()` is true meanwhile); a link to one starts the load when
-//   the pointer gets over it or it gets the focus.
+//   (`useNavigating()` is true meanwhile); a link to one starts loading its
+//   code when the pointer gets over it or it gets the focus, and a route
+//   file's data when it is pressed (used by the click, dropped without one).
 // - In the browser, the location is the page's: one router per page. On the
 //   server, `<Router url>` renders that URL, with a state of its own (requests
 //   render at the same time) and without touching `window`.
@@ -169,6 +170,9 @@ function browser(): RouterState {
   window.addEventListener("click", onClick);
   window.addEventListener("pointerover", onHover);
   window.addEventListener("focusin", onHover);
+  window.addEventListener("pointerdown", onPress);
+  window.addEventListener("pointerup", onRelease);
+  window.addEventListener("pointercancel", onRelease);
   return s;
 }
 
@@ -271,14 +275,44 @@ function onClick(e: MouseEvent) {
   go(s, url, {});
 }
 
-/** The pointer over a link (or the focus on it): the lazy routes it goes to start loading. */
-function onHover(e: Event) {
+/** The route a link goes to, if the router loads it: the match and its path. */
+function routeOf(e: Event): [Match, string] | null {
   const s = page!;
-  if (!s.lazy) return;
+  if (!s.lazy) return null;
   const url = linkTo(s, e.target);
-  if (url === null) return;
-  const m = find(s.list, segments(at(url, s.base, null, "").pathname));
-  if (m !== null) load(m, url.pathname + url.search);
+  const m = url === null ? null : find(s.list, segments(at(url, s.base, null, "").pathname));
+  return m === null ? null : [m, url!.pathname + url!.search];
+}
+
+/** The pointer over a link (or the focus on it): the code of the routes it goes to starts loading, not their data. */
+function onHover(e: Event) {
+  const r = routeOf(e);
+  if (r !== null) load(r[0], r[1], false);
+}
+
+/** The routes whose data a pressed link asked for. */
+let pressed: Match | null = null;
+
+/**
+ * A link pressed: the data of the routes it goes to is asked for now, about
+ * 100 ms ahead of the click; the navigation the click starts takes it.
+ */
+function onPress(e: PointerEvent) {
+  if (e.button !== 0) return;
+  const r = routeOf(e);
+  if (r === null) return;
+  pressed = r[0];
+  for (const c of r[0].branch.routes) (c.component as MaybeLazy | undefined)?.press?.(r[1]);
+}
+
+/** The pointer released: once its click (if any) has started a navigation, what it did not use is dropped. */
+function onRelease() {
+  const m = pressed;
+  if (m === null) return;
+  pressed = null;
+  setTimeout(() => {
+    for (const c of m.branch.routes) (c.component as MaybeLazy | undefined)?.release?.();
+  });
 }
 
 /** The pathname's segments, decoded: one memo per state, made on first use (outside any owner: it lives as long as the state). */
@@ -445,7 +479,14 @@ function find(list: Branch[], segs: string[]): Match | null {
  * one whose readiness depends on the URL it goes to (`ready`: a file
  * route's data, see fk/routes). `path` is that URL's path and query.
  */
-type MaybeLazy = Component<any> & { preload?: (path: string) => Promise<unknown>; ready?: (path: string) => boolean };
+type MaybeLazy = Component<any> & {
+  preload?: (path: string, data?: boolean) => Promise<unknown>;
+  ready?: (path: string) => boolean;
+  /** a link to it pressed: its data asked for ahead of the click (a route file's: see fk/routes) */
+  press?: (path: string) => void;
+  /** the pointer released: what was asked for ahead and not used is dropped */
+  release?: () => void;
+};
 
 /** The lazy components that have loaded (through the router: it cannot see the others). */
 const loaded = new WeakSet<object>();
@@ -456,9 +497,9 @@ const toLoad = (m: Match, path: string) =>
     .map((r) => r.component as MaybeLazy | undefined)
     .filter((c): c is MaybeLazy => typeof c?.preload === "function" && !(c.ready !== undefined ? c.ready(path) : loaded.has(c)));
 
-/** Loads the components of a match for `path` (a lazy one's load starts once: see lazy). */
-const load = (m: Match, path: string) =>
-  Promise.all(toLoad(m, path).map((c) => c.preload!(path).then(() => c.ready === undefined && loaded.add(c))));
+/** Loads the components of a match for `path` (a lazy one's load starts once: see lazy); `data`: false, their code alone. */
+const load = (m: Match, path: string, data?: boolean) =>
+  Promise.all(toLoad(m, path).map((c) => c.preload!(path, data).then(() => c.ready === undefined && loaded.add(c))));
 
 const sameParams = (a: Params, b: Params) => {
   const ka = Object.keys(a);

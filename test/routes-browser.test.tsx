@@ -1,6 +1,6 @@
 // fk/routes in the browser: a navigation fetches the next page's data, and
 // follows what the server answers for it (test/routes.test.ts is the server).
-import { container, window } from "./dom-shim";
+import { container, fire, window } from "./dom-shim";
 import { afterEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render } from "fk";
 import { navigate } from "fk/router";
@@ -31,7 +31,7 @@ const answer = (by: Record<string, () => Response>) => {
 };
 
 const routes: RouteEntry[] = [
-  { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <p>home</p> } },
+  { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <a href="/dashboard">dashboard</a> } },
   { id: "login", kind: "page", dir: [], seg: "login", load: false, mod: { default: () => <p>login</p> } },
   { id: "dashboard", kind: "page", dir: [], seg: "dashboard", load: true, mod: { default: (p: { data: { n: number } }) => <p>dashboard {p.data.n}</p> } },
 ];
@@ -43,7 +43,7 @@ describe("a navigation's data", () => {
     const asked = answer({ "/dashboard": () => new Response(null, { status: 204, headers: { "x-fk-redirect": "/login" } }) });
     const root = container();
     unmount = render(() => FileRouter({ routes }), root);
-    expect(html(root)).toBe("<p>home</p>");
+    expect(html(root)).toBe('<a href="/dashboard">dashboard</a>');
     navigate("/dashboard");
     await tick();
     expect(asked).toEqual(["/dashboard"]);
@@ -76,3 +76,45 @@ describe("a navigation's data", () => {
     expect(html(root)).toBe("<p>status 403</p>");
   });
 });
+
+describe("data ahead of a click: never kept for later", () => {
+  // the link on the home page; each answer counts, so a stale one shows
+  const app = () => {
+    let n = 0;
+    const asked = answer({ "/dashboard": () => Response.json({ n: ++n }) });
+    const root = container();
+    unmount = render(() => FileRouter({ routes }), root);
+    return { root, asked, link: root.firstChild as unknown as Element };
+  };
+
+  test("the pointer over a link loads no data", async () => {
+    const { asked, link } = app();
+    fire(link, "pointerover");
+    await tick();
+    expect(asked).toEqual([]);
+  });
+
+  test("pressed, its data comes ahead of the click; the click uses it", async () => {
+    const { root, asked, link } = app();
+    fire(link, "pointerdown", { button: 0 });
+    await tick();
+    expect(asked).toEqual(["/dashboard"]);
+    fire(link, "pointerup", { button: 0 });
+    fire(link, "click", { button: 0 });
+    await tick();
+    expect(asked).toEqual(["/dashboard"]);
+    expect(html(root)).toBe("<p>dashboard 1</p>");
+  });
+
+  test("pressed and not clicked: dropped, a later click loads it again", async () => {
+    const { root, asked, link } = app();
+    fire(link, "pointerdown", { button: 0 });
+    fire(link, "pointerup", { button: 0 });
+    await tick();
+    fire(link, "click", { button: 0 });
+    await tick();
+    expect(asked).toEqual(["/dashboard", "/dashboard"]);
+    expect(html(root)).toBe("<p>dashboard 2</p>");
+  });
+});
+

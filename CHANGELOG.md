@@ -8,6 +8,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The pointer over a link loaded the route's data too and kept it until the
+  route showed: a click minutes later showed that old data, with no request.
+  The pointer over a link now loads the route's code only; pressing it asks
+  for the data (about 100 ms ahead of the click), and an answer no click uses
+  is dropped when the pointer is released.
 - A link to another host with the page's scheme (`<A href="//cdn.example.com">`)
   was a type error: it is a URL, accepted as `https://…` is.
 

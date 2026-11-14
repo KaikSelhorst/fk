@@ -155,13 +155,24 @@ if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
 /** Data requests on their way, by route and key: one request each, however many ask. */
 const pending = new Map<string, Promise<unknown>>();
 
+/**
+ * Requests sent when a link is pressed, ahead of its click (by route and
+ * key): the navigation the click starts takes the answer; with no click,
+ * they are dropped when the pointer is released. Never kept for later.
+ */
+const ahead = new Map<string, Promise<Response>>();
+
+const ask = (e: RouteEntry, path: string) => fetch(path, { headers: { "x-fk-data": e.id } });
+
 /** The data of route `e` at `path` (the page's, with the base), from the server: a navigation in the browser. */
 function fetchData(e: RouteEntry, path: string): Promise<unknown> {
   const key = dataKey(e, path);
   const k = e.id + " " + key;
   let p = pending.get(k);
   if (p === undefined) {
-    p = fetch(path, { headers: { "x-fk-data": e.id } })
+    const sent = ahead.get(k);
+    ahead.delete(k);
+    p = (sent ?? ask(e, path))
       .then((r) => {
         // the load redirected: go there instead (the route it leaves never shows)
         const to = r.headers.get("x-fk-redirect");
@@ -260,11 +271,23 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
   };
   if (request === undefined) {
     // the router waits for these before showing the route (see fk/router)
-    (C as any).preload = (path: string) =>
+    // the router asks for the code alone when the pointer is over a link,
+    // and for the data too when it navigates
+    (C as any).preload = (path: string, data = true) =>
       Promise.all([
         mods.has(e.id) || typeof e.mod !== "function" ? null : e.mod().then((m) => mods.set(e.id, m)),
-        e.load && !cached(e, path) ? fetchData(e, path) : null,
+        data && e.load && !cached(e, path) ? fetchData(e, path) : null,
       ]);
+    // a link pressed: its data is asked for now, for the click that follows
+    (C as any).press = (path: string) => {
+      const k = e.id + " " + dataKey(e, path);
+      if (e.load && !cached(e, path) && !pending.has(k) && !ahead.has(k)) {
+        const r = ask(e, path);
+        r.catch(() => {});
+        ahead.set(k, r);
+      }
+    };
+    (C as any).release = () => ahead.clear();
     (C as any).ready = (path: string) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path));
   }
   return C;

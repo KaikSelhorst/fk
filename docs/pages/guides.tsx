@@ -638,7 +638,8 @@ const FileRouting = () => (
       </li>
       <li>
         <b>A navigation</b> fetches the next route's data and code, and keeps the page it leaves until both are there: one request per route
-        and visit.
+        and visit. The pointer over a link loads the route's code; pressing it asks for the data, about 100 ms ahead of the click, and an
+        answer no click uses is dropped: nothing is kept for later.
       </li>
       <li>
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).

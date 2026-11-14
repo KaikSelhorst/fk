@@ -309,9 +309,10 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - route components can be `lazy()`. Going to one that has not loaded keeps
   the page it leaves on screen until it has (`useNavigating()` is true
   meanwhile: show a progress bar with it); the first page of the app shows
-  the fallback of a `Suspense` around. A link to a lazy route starts its load
-  when the pointer gets over it or it gets the focus, so it is often loaded
-  before the click
+  the fallback of a `Suspense` around. A link to a lazy route starts loading
+  its code when the pointer gets over it or it gets the focus, so it is often
+  loaded before the click; a route file's data is asked for when the link is
+  pressed (used by the click, dropped without one)
 - in the browser, one router per page (the location is the page's).
   ~1.8 kB gzip, `<A>` ~0.4 kB more (`bench/browser/experiments/router-size`)
 - on the server, `<Router url={request.url}>` renders that URL with a state
