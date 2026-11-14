@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-13
+
+One way to write a route: `[id]` and `[...rest]` in `fk/router` as in route
+files, and a key's parameters always in `params` (breaking: `:id`, `*rest`
+and `href(key, params)` are gone). A link's data is asked for when it is
+pressed, never kept from a hover. Every benchmark measured again
+(`bench/results/v0.32.0/`): fk comes first in 71 of 81 metrics.
+
 ### Changed
 
 - One way to write a parameter: `<Route path="/users/[id]">` and a final
@@ -25,6 +33,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   is dropped when the pointer is released.
 - A link to another host with the page's scheme (`<A href="//cdn.example.com">`)
   was a type error: it is a URL, accepted as `https://…` is.
+- A `<Navigate>` rendered on the server answered a 302 with the full URL in
+  `Location`; it is the path now, as `redirect()` gives.
 
 ## [0.31.0] - 2026-12-13
 
@@ -1257,7 +1267,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/KaikSelhorst/fk/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/KaikSelhorst/fk/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/KaikSelhorst/fk/compare/v0.29.3...v0.30.0
 [0.29.3]: https://github.com/KaikSelhorst/fk/compare/v0.29.2...v0.29.3
