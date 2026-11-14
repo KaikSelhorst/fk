@@ -403,7 +403,7 @@ describe("a Response a route's load throws or returns", () => {
       }
       const navigates = await render("/guarded/navigates");
       expect(navigates.status).toBe(302);
-      expect(navigates.headers.get("location")).toBe("http://localhost/posts/a%20b");
+      expect(navigates.headers.get("location")).toBe("/posts/a%20b");
       const denied = await render("/guarded/denied");
       expect(denied.status).toBe(403);
       expect(await denied.json()).toEqual({ code: "FORBIDDEN" });

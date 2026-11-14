@@ -334,8 +334,10 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
     url: request?.url,
     // on the server, a <Navigate> rendered is a 302 instead of the page (a
     // Response thrown: see fk/server)
+    // with a relative Location, as redirect() writes it (the host a server
+    // behind a proxy sees is not the site's)
     onRedirect: (to: string) => {
-      throw Response.redirect(new URL(to, request!.url), 302);
+      throw new Response(null, { status: 302, headers: { location: to } });
     },
     children: routesOf(folders(props.routes), "", request),
   });
