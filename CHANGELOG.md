@@ -8,6 +8,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Event props are typed: `onClick`, `onKeyDown` and the other camel-case
+  names, `onkeydown`-like ones and `on:name` give their event, with the
+  element as `currentTarget` (`onInput={(e) => e.currentTarget.value}`, an
+  `InputEvent`). A handler with no type on its event was an implicit `any`,
+  an error in a strict project. Types only.
+- `bun run typecheck` checks the docs too (built first, for their routes'
+  types).
 - Typed routes. Each file in `routes/` has a key, its path without the
   extension (`"/posts/[slug]"`); `fk dev` and `fk build` write the files'
   types into `.fk/routes.d.ts`, brought in by `fk-env.d.ts` (written next to

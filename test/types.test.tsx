@@ -111,3 +111,24 @@ test("server rendering types", () => {
   };
   expect(typesOnly).toBeDefined();
 });
+
+test("event props: the event and its element", () => {
+  const typesOnly = () => {
+    // the element as currentTarget, delegated or not; the event by its name
+    <input onInput={(e) => { const el: HTMLInputElement = e.currentTarget; is<Equal<typeof e.data, string | null>>(); return el.value; }} />;
+    <button onClick={(e) => { const el: HTMLButtonElement = e.currentTarget; return [el.disabled, e.clientX]; }} />;
+    <div onKeyDown={(e) => e.key} onPointerMove={(e) => e.pointerId} onDblClick={(e) => e.detail} />;
+    <form onSubmit={(e) => (e.preventDefault(), e.submitter)} />;
+    // lowercase names and on: listeners
+    <div onkeydown={(e) => e.key} on:focus={(e) => { const el: HTMLDivElement = e.currentTarget; return [el.dataset, e.relatedTarget]; }} />;
+    // a handler written with the event's type keeps working
+    <input onInput={(e: InputEvent) => e.data} onChange={(e: Event) => e.type} />;
+    // a custom event: not typed, and not an error
+    <div onFkSomething={(e) => e} />;
+    // @ts-expect-error a click is no keyboard event
+    <button onClick={(e) => e.key} />;
+    // @ts-expect-error a handler is a function
+    <button onClick="alert(1)" />;
+  };
+  expect(typesOnly).toBeDefined();
+});

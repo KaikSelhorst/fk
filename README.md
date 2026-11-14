@@ -253,7 +253,9 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `<Index each>{(item, i) => ...}</Index>` is a list by position; `item` is a signal
 - `createContext(defaultValue)`, `<Ctx.Provider value>`, `useContext(Ctx)`
 - `onMount(fn)` and `ref={(el) => ...}`
-- Special props: `onClick` (delegated), `on:event` (direct listener),
+- Special props: `onClick` (delegated), `on:event` (direct listener), each
+  handler's event typed by its name with the element as `currentTarget`
+  (`onInput={(e) => e.currentTarget.value}`),
   `classList={{ active: on.value }}`, `style={{ color: c.value }}`
 - `<Show when={user.value}>` reads its children only when shown, so
   `{user.value.name}` inside it never runs while `user` is empty

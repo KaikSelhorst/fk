@@ -267,7 +267,8 @@ const Components = () => (
     <h2>Elements</h2>
     <p>
       <code>onClick</code> and the other common events are delegated (one listener per type on the document); <code>on:focus</code> adds a
-      listener to the element itself. <code>classList</code> and <code>style</code> take objects, live per key. <code>ref</code> gets the
+      listener to the element itself. A handler's event is typed by its name, with the element as <code>currentTarget</code>:{" "}
+      <code>{"onInput={(e) => e.currentTarget.value}"}</code>. <code>classList</code> and <code>style</code> take objects, live per key. <code>ref</code> gets the
       element, <code>onMount</code> runs once the component is in the page (not on the server).
     </p>
     <Code>{`
