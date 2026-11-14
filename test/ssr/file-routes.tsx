@@ -1,5 +1,6 @@
 // fk/routes for test/ssr.test.tsx: pages whose load fails, rendered on the server.
-import { ErrorBoundary } from "fk";
+import { ErrorBoundary, Show } from "fk";
+import { Navigate } from "fk/router";
 import { error, FileRouter, redirect, type RouteEntry, type RouteModule } from "fk/routes";
 
 export const calls = { now: 0, later: 0 };
@@ -9,6 +10,17 @@ export const routes: RouteEntry[] = [
   { id: "now", kind: "page", dir: [], seg: "now", load: true, mod: page(() => { calls.now++; throw new Error("not signed in"); }) },
   { id: "later", kind: "page", dir: [], seg: "later", load: true, mod: page(async () => { calls.later++; await Bun.sleep(1); throw new Error("no database"); }) },
   { id: "fine", kind: "page", dir: [], seg: "fine", load: true, mod: page(async () => "ok") },
+  // a page that reads its data at once, as most do: no `data ?` guard
+  {
+    id: "direct",
+    kind: "page",
+    dir: [],
+    seg: "direct",
+    load: true,
+    mod: { default: (p: { data: { title: string } }) => <h1>{p.data.title}</h1>, load: async () => (await Bun.sleep(1), { title: "Signals" }) },
+  },
+  // an error that is no lack of data: no load to wait for
+  { id: "throws", kind: "page", dir: [], seg: "throws", load: false, mod: { default: () => { throw new Error("a bug"); } } },
   // under a layout that catches errors: a Response thrown still answers the request
   {
     id: "guard",
@@ -21,6 +33,15 @@ export const routes: RouteEntry[] = [
   { id: "throws", kind: "page", dir: ["guarded"], seg: "throws", load: true, mod: page(async () => { await Bun.sleep(1); throw redirect("/login"); }) },
   { id: "returns", kind: "page", dir: ["guarded"], seg: "returns", load: true, mod: page(() => redirect("/login")) },
   { id: "denied", kind: "page", dir: ["guarded"], seg: "denied", load: true, mod: page(() => { throw error({ code: "FORBIDDEN" }, 403); }) },
+  // a <Navigate> rendered: a redirect decided in the page, not in its load
+  {
+    id: "navigates",
+    kind: "page",
+    dir: ["guarded"],
+    seg: "navigates",
+    load: false,
+    mod: { default: () => <Show when={false} fallback={<Navigate to="/posts/[slug]" params={{ slug: "a b" }} />}>never</Show> },
+  },
   { id: "broken", kind: "page", dir: ["guarded"], seg: "broken", load: true, mod: page(() => { throw new Error("db down"); }) },
 ];
 

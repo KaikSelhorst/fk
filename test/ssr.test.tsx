@@ -375,6 +375,12 @@ describe("a route's load that fails", () => {
       expect(render("/later")).rejects.toThrow("no database");
       await Bun.sleep(20);
       expect(app.calls).toEqual({ now: 1, later: 1 });
+      // a page reading data.title at once: its first pass fails for the lack of
+      // the data, and the page renders once the load ends (it answered 500)
+      const direct = await render("/direct");
+      expect(direct.status).toBe(200);
+      expect(strip(await direct.text())).toContain("<h1>Signals</h1>");
+      expect(render("/throws")).rejects.toThrow("a bug");
       const ok = await render("/fine");
       expect(ok.status).toBe(200);
       expect(strip(await ok.text())).toContain("<h1>data ok</h1>");
@@ -395,6 +401,9 @@ describe("a Response a route's load throws or returns", () => {
         expect(r.status).toBe(302);
         expect(r.headers.get("location")).toBe("/login");
       }
+      const navigates = await render("/guarded/navigates");
+      expect(navigates.status).toBe(302);
+      expect(navigates.headers.get("location")).toBe("http://localhost/posts/a%20b");
       const denied = await render("/guarded/denied");
       expect(denied.status).toBe(403);
       expect(await denied.json()).toEqual({ code: "FORBIDDEN" });

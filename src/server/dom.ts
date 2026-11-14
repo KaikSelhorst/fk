@@ -457,6 +457,11 @@ export function Suspense(props: { fallback?: any; children?: any }) {
     try {
       const html = runWithContext(SuspenseContext, b, () => markup(props.children));
       return { html, wait: later !== null ? b.wait! : [], inside, head };
+    } catch (e) {
+      // streamed, waiting for its data: content that failed for the lack of it
+      // is rendered again when the data is there (the fallback meanwhile)
+      if (later === null || b.wait!.length === 0) throw e;
+      return { html: "", wait: b.wait!, inside, head };
     } finally {
       streaming.later = prev;
       collected.head = outer;

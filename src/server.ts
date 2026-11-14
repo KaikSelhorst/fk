@@ -93,15 +93,21 @@ async function renderPage(code: () => any, options: RenderOptions): Promise<{ ht
     const wait: Promise<unknown>[] = [];
     const page = newPage();
     let html = "";
-    pass(data, wait, null, page, () =>
-      createRoot((dispose) => {
-        try {
-          html = markup(code());
-        } finally {
-          dispose();
-        }
-      }, null),
-    );
+    try {
+      pass(data, wait, null, page, () =>
+        createRoot((dispose) => {
+          try {
+            html = markup(code());
+          } finally {
+            dispose();
+          }
+        }, null),
+      );
+    } catch (e) {
+      // a pass that still waits for data may fail for the lack of it (a page
+      // reading `data.title` before its load ends): only the last pass counts
+      if (wait.length === 0 || n >= passes) throw e;
+    }
     if (wait.length === 0 || n >= passes) return { html: html + dataScript(data), page };
     await Promise.all(wait);
   }
@@ -139,12 +145,17 @@ export function renderToStream(code: () => any, options: RenderOptions = {}, onS
           later = [];
           page = newPage();
           dispose();
-          html = pass(data, wait, later, page, () =>
-            createRoot((d) => {
-              dispose = d;
-              return markup(code());
-            }, null),
-          );
+          try {
+            html = pass(data, wait, later, page, () =>
+              createRoot((d) => {
+                dispose = d;
+                return markup(code());
+              }, null),
+            );
+          } catch (e) {
+            // as in renderPage: a pass waiting for data may fail for the lack of it
+            if (wait.length === 0 || n >= passes) throw e;
+          }
           if (wait.length === 0 || n >= passes) break;
           await Promise.all(wait);
         }
