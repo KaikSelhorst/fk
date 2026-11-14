@@ -18,7 +18,7 @@
 import { FkElement, type Component } from "./dom";
 import { onCleanup, untrack } from "./reactive";
 import { resource, type Resource } from "./resource";
-import { href, navigate, Route, Router, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type To } from "./router";
+import { href, navigate, Route, Router, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type To, type WithParams } from "./router";
 
 export { href, type ParamsOf, type RouteKey } from "./router";
 
@@ -63,13 +63,13 @@ export interface TypedResponse<T, S extends number> extends Response {
 export const error = <const T, const S extends number>(body: T, status: S): TypedResponse<T, S> => Response.json(body, { status }) as TypedResponse<T, S>;
 
 /**
- * A redirect (302) to a page, by key and parameters like `href`, or to any
+ * A redirect (302) to a page, by key and `params` like `href`, or to any
  * path or URL: `throw redirect("/login")` in a load or an endpoint. On the
  * server the response is sent as it is; in a navigation the router goes
  * there instead.
  */
-export function redirect<T extends string>(to: To<T>, ...params: T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? [params?: ParamsOf<T>] : [params: ParamsOf<T>]) : []): Response {
-  return new Response(null, { status: 302, headers: { location: href<string>(to, ...(params as [])) } });
+export function redirect<T extends string>(to: To<T>, ...options: WithParams<T>): Response {
+  return new Response(null, { status: 302, headers: { location: href<string>(to, ...(options as unknown as [])) } });
 }
 
 /**

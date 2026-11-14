@@ -734,7 +734,7 @@ const TypedRoutes = () => (
       navigate("/posts/[slug]", { params: { slug } });
       <Navigate href="/login" />; // a redirect when rendered: on the server, a 302
       useParams<"/posts/[slug]">(); // in any component of the page: { slug: string }
-      href("/posts/[slug]", { slug }); // "/posts/signals"
+      href("/posts/[slug]", { params: { slug } }); // "/posts/signals"
 
       const res = await api.get("/api/posts/[slug]", { params: { slug } });
       const post = await res.json(); // what GET returns, as JSON: a Date is a string
@@ -814,10 +814,10 @@ const Routing = () => (
         </tr>
         <tr>
           <td>
-            <code>href(key, params)</code>
+            <code>{"href(key, { params })"}</code>
           </td>
           <td>
-            a page's path from its key: <code>href("/posts/[slug]", {"{ slug }"})</code> is <code>/posts/signals</code>
+            a page's path from its key: <code>{'href("/posts/[slug]", { params: { slug } })'}</code> is <code>/posts/signals</code>
           </td>
         </tr>
         <tr>

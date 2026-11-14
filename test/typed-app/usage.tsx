@@ -10,20 +10,20 @@ const is = <T extends true>() => {};
 
 export async function usage(slug: string) {
   // links: a page's key and its parameters
-  href("/posts/[slug]", { slug });
+  href("/posts/[slug]", { params: { slug } });
   href("/login");
   href(`/posts/${slug}`); // a path a page matches
   href("/posts/signals?tab=2");
   // @ts-expect-error a page that does not exist
-  href("/post/[slug]", { slug });
+  href("/post/[slug]", { params: { slug } });
   // @ts-expect-error a parameter missing
   href("/posts/[slug]");
   // @ts-expect-error a parameter of another name
-  href("/posts/[slug]", { id: slug });
+  href("/posts/[slug]", { params: { id: slug } });
   // @ts-expect-error a path no page matches
   href(`/post/${slug}`);
   // @ts-expect-error an endpoint is no page
-  href("/api/posts/[slug]", { slug });
+  href("/api/posts/[slug]", { params: { slug } });
 
   <A href="/posts/[slug]" params={{ slug }}>post</A>;
   <A href={`/posts/${slug}`}>post</A>;

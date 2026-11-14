@@ -77,7 +77,7 @@ const call =
       init.body = JSON.stringify(o.json);
       init.headers = { "content-type": "application/json", ...(o.headers as Record<string, string>) };
     }
-    return fetch(href<string>(to, ...((o.params === undefined ? [] : [o.params]) as [])), init);
+    return fetch(href<string>(to, ...([o] as unknown as [])), init);
   };
 
 /** The app's endpoints, by method: `api.get(key, { params })`, `api.post(key, { params, json })`… */

@@ -99,13 +99,20 @@ export type ParamsFor<T extends string> = T extends RouteKey<"page"> ? ({} exten
 const fill = (to: string, params?: Params) =>
   params ? to.replace(/\[(\.{3})?([^\]]+)\]/g, (_, rest, k) => (rest ? params[k]!.split("/") : [params[k]!]).map(encodeURIComponent).join("/")) : to;
 
+/** The options of `T`: its `params`, required when it is a page's key with any. */
+export type WithParams<T extends string, O = {}> = T extends RouteKey<"page">
+  ? {} extends ParamsOf<T>
+    ? [options?: O & ParamsFor<T>]
+    : [options: O & ParamsFor<T>]
+  : [options?: O & { params?: undefined }];
+
 /**
- * A page's path, from its key and parameters: `href("/posts/[slug]", { slug })`
- * is "/posts/signals". The key and the parameters are checked against the
- * app's routes (fk's types).
+ * A page's path, from its key and parameters: `href("/posts/[slug]", {
+ * params: { slug } })` is "/posts/signals". The key and the parameters are
+ * checked against the app's routes (fk's types).
  */
-export function href<T extends string>(to: To<T>, ...params: T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? [params?: ParamsOf<T>] : [params: ParamsOf<T>]) : []): string {
-  return fill(to, params[0] as Params | undefined);
+export function href<T extends string>(to: To<T>, ...options: WithParams<T>): string {
+  return fill(to, (options[0] as { params?: Params } | undefined)?.params);
 }
 
 /** The location the router follows (as the browser's, without the base). */
@@ -222,7 +229,7 @@ const withBase = (base: string, to: string) => (base !== "" && to.startsWith("/"
  * a full URL of the same origin, without a page load. Another origin is a
  * plain page load. In the browser only: on the server, render `<Navigate>`.
  */
-export function navigate<T extends string>(to: To<T>, ...options: T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? [options?: NavigateOptions & ParamsFor<T>] : [options: NavigateOptions & ParamsFor<T>]) : [options?: NavigateOptions]): void {
+export function navigate<T extends string>(to: To<T>, ...options: WithParams<T, Omit<NavigateOptions, "params">>): void {
   const s = browser();
   const o: NavigateOptions = options[0] ?? {};
   go(s, new URL(withBase(s.base, fill(to, o.params)), s.url), o);

@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A key's parameters always go in `params`: `href(key, { params })` and
+  `redirect(key, { params })`, as `navigate`, `api` and `<A params>` take
+  them (they were the second argument).
+
 ### Fixed
 
 - The pointer over a link loaded the route's data too and kept it until the

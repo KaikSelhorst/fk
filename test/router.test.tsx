@@ -514,10 +514,10 @@ describe("links", () => {
   });
 });
 
-describe("route keys: to and params", () => {
+describe("route keys: href and params", () => {
   test("href fills a key's parameters, encoded; a rest keeps its slashes", () => {
-    expect(href("/posts/[slug]", { slug: "a b" })).toBe("/posts/a%20b");
-    expect(href("/docs/[...rest]", { rest: "guide/a b" })).toBe("/docs/guide/a%20b");
+    expect(href("/posts/[slug]", { params: { slug: "a b" } })).toBe("/posts/a%20b");
+    expect(href("/docs/[...rest]", { params: { rest: "guide/a b" } })).toBe("/docs/guide/a%20b");
     expect(href("/about")).toBe("/about");
   });
 

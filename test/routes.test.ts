@@ -187,8 +187,8 @@ describe("redirect() and error(): Responses, returned or thrown", () => {
     const r = redirect("/login");
     expect(r.status).toBe(302);
     expect(r.headers.get("location")).toBe("/login");
-    expect(redirect("/posts/[slug]", { slug: "a b" }).headers.get("location")).toBe("/posts/a%20b");
-    expect(redirect("/docs/[...rest]", { rest: "a b/c" }).headers.get("location")).toBe("/docs/a%20b/c");
+    expect(redirect("/posts/[slug]", { params: { slug: "a b" } }).headers.get("location")).toBe("/posts/a%20b");
+    expect(redirect("/docs/[...rest]", { params: { rest: "a b/c" } }).headers.get("location")).toBe("/docs/a%20b/c");
   });
 
   test("error: its body as JSON, with its status", async () => {
