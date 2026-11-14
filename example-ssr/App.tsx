@@ -37,7 +37,7 @@ const Home = () => {
 };
 
 const PostBody = () => {
-  const params = useParams<"/posts/:slug">();
+  const params = useParams<"/posts/[slug]">();
   const post = resource(() => params.value.slug, getPost);
   return (
     <Show when={post.value} fallback={<NotFound />}>
@@ -74,8 +74,8 @@ export const App = (p: { url?: string }) => (
   <Router url={p.url}>
     <Route component={Layout}>
       <Route path="/" component={Home} />
-      <Route path="/posts/:slug" component={Post} />
-      <Route path="*" component={NotFound} />
+      <Route path="/posts/[slug]" component={Post} />
+      <Route path="/[...rest]" component={NotFound} />
     </Route>
   </Router>
 );

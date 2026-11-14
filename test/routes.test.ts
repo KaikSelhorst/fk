@@ -39,7 +39,7 @@ describe("scanning routes/", () => {
     try {
       const routes = scanRoutes(root, () => {});
       const shown = routes.map((r) => `${r.kind} /${[...r.dir, r.seg].join("/")} ${r.load ? "load" : ""}`.trim());
-      expect(shown).toEqual(["page /*rest", "page /about load", "page /", "page /layout/", "layout / load", "page /posts/:slug load", "layout /posts/"]);
+      expect(shown).toEqual(["page /[...rest]", "page /about load", "page /", "page /layout/", "layout / load", "page /posts/[slug] load", "layout /posts/"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -81,7 +81,7 @@ describe("scanning endpoints", () => {
     try {
       const routes = scanRoutes(root, () => {});
       expect(routes.map((r) => `${r.kind} /${[...r.dir, r.seg].join("/")}`)).toEqual([
-        "endpoint /api/*rest",
+        "endpoint /api/[...rest]",
         "page /api/helper",
         "endpoint /api/likes",
         "endpoint /api/listed",
@@ -112,16 +112,16 @@ describe("endpoints", () => {
   const e = (id: string, dir: string[], seg: string, mod: RouteModule): RouteEntry => ({ id, kind: "endpoint", dir, seg, load: false, mod });
   const seen: string[] = [];
   const routes: RouteEntry[] = [
-    { id: "rest", kind: "page", dir: [], seg: "*rest", load: false, mod: { default: () => null } },
+    { id: "rest", kind: "page", dir: [], seg: "[...rest]", load: false, mod: { default: () => null } },
     { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => null } },
-    e("likes", ["api", "posts"], ":slug", {
+    e("likes", ["api", "posts"], "[slug]", {
       GET: ({ params }) => ({ slug: params.slug, likes: 3 }),
       POST: async ({ request, params }) => new Response(`liked ${params.slug} ${await request.text()}`, { status: 201 }),
       DELETE: () => undefined,
     }),
     e("open", ["api"], "open", { POST: () => "ok", origins: ["https://app.example"] }),
     // a router, mounted: everything else under /api
-    e("router", ["api"], "*rest", {
+    e("router", ["api"], "[...rest]", {
       fetch: (request) => {
         seen.push(`${request.method} ${new URL(request.url).pathname}`);
         return new Response("from the router");
@@ -171,7 +171,7 @@ describe("endpoints", () => {
     seen.length = 0;
     expect(await (await call("/api/users/7?x=1", { method: "PATCH" }))!.text()).toBe("from the router");
     expect(seen).toEqual(["PATCH /api/users/7"]);
-    // /api/posts/:slug and /api/open are files of their own
+    // /api/posts/[slug] and /api/open are files of their own
     expect(await (await call("/api/posts/a"))!.json()).toEqual({ slug: "a", likes: 3 });
     expect(seen.length).toBe(1);
   });
@@ -263,12 +263,12 @@ describe("route keys and types", () => {
 describe("matching", () => {
   const r = (id: string, kind: "page" | "layout", dir: string[], seg: string): RouteEntry => ({ id, kind, dir, seg, load: false, mod: { default: () => null } });
   const routes = [
-    r("rest", "page", [], "*rest"),
+    r("rest", "page", [], "[...rest]"),
     r("home", "page", [], ""),
     r("about", "page", [], "about"),
     r("root", "layout", [], ""),
     r("new", "page", ["posts"], "new"),
-    r("post", "page", ["posts"], ":slug"),
+    r("post", "page", ["posts"], "[slug]"),
     r("posts", "layout", ["posts"], ""),
   ];
 

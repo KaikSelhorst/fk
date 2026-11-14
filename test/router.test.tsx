@@ -30,7 +30,7 @@ describe("Router", () => {
       <Router>
         <Route path="/" component={Home} />
         <Route path="/about" component={About} />
-        <Route path="*" component={NotFound} />
+        <Route path="/[...rest]" component={NotFound} />
       </Router>,
     );
     expect(html(root)).toBe("<p>home</p>");
@@ -64,10 +64,10 @@ describe("Router", () => {
     };
     const root = mount(
       <Router>
-        <Route path="*" component={NotFound} />
-        <Route path="/users/:id" component={User} />
+        <Route path="/[...rest]" component={NotFound} />
+        <Route path="/users/[id]" component={User} />
         <Route path="/users/new" component={New} />
-        <Route path="/users/*rest" component={Files} />
+        <Route path="/users/[...rest]" component={Files} />
       </Router>,
     );
     navigate("/users/new");
@@ -87,8 +87,8 @@ describe("Router", () => {
     };
     const root = mount(
       <Router>
-        <Route path="/f/:name" component={Show} />
-        <Route path="/all/*" component={Show} />
+        <Route path="/f/[name]" component={Show} />
+        <Route path="/all/[...all]" component={Show} />
       </Router>,
     );
     navigate("/f/a%20b/");
@@ -96,7 +96,7 @@ describe("Router", () => {
     navigate("/f/%E0%A4%A");
     expect(html(root)).toBe('<p>{"name":"%E0%A4%A"}</p>');
     navigate("/all");
-    expect(html(root)).toBe('<p>{"*":""}</p>');
+    expect(html(root)).toBe('<p>{"all":""}</p>');
   });
 
   test("a route stays mounted while it matches: only its parameters change", () => {
@@ -110,7 +110,7 @@ describe("Router", () => {
     };
     const root = mount(
       <Router>
-        <Route path="/users/:id" component={User} />
+        <Route path="/users/[id]" component={User} />
         <Route path="/" component={Home} />
       </Router>,
     );
@@ -136,7 +136,7 @@ describe("Router", () => {
     };
     const root = mount(
       <Router>
-        <Route path="/users/:id" component={User} />
+        <Route path="/users/[id]" component={User} />
       </Router>,
     );
     navigate("/users/1");
@@ -161,7 +161,7 @@ describe("Router", () => {
         <Route path="/" component={Home} />
         <Route path="/users" component={Users}>
           <Route path="/" component={List} />
-          <Route path=":id" component={User} />
+          <Route path="[id]" component={User} />
         </Route>
       </Router>,
     );
@@ -209,7 +209,7 @@ describe("Router", () => {
   test("navigate: replace, state, the same URL adds no entry, relative paths, scrolling", () => {
     const root = mount(
       <Router>
-        <Route path="/*" component={Home} />
+        <Route path="/[...rest]" component={Home} />
       </Router>,
     );
     const n = history.length;
@@ -481,7 +481,7 @@ describe("links", () => {
           tab
         </A>
         <Router>
-          <Route path="/*" component={() => null} />
+          <Route path="/[...rest]" component={() => null} />
         </Router>
       </nav>,
     );
@@ -499,10 +499,10 @@ describe("links", () => {
   test("useMatch", () => {
     mount(
       <Router>
-        <Route path="/*" component={() => null} />
+        <Route path="/[...rest]" component={() => null} />
       </Router>,
     );
-    const exact = useMatch("/users/:id");
+    const exact = useMatch("/users/[id]");
     const below = useMatch("/users", false);
     navigate("/users/5");
     expect(exact.value).toEqual({ id: "5" });
@@ -526,7 +526,7 @@ describe("route keys: href and params", () => {
     const root = mount(
       <Router>
         <Route path="/" component={() => <A href="/users/[id]" params={{ id: "7" }}>seven</A>} />
-        <Route path="/users/:id" component={User} />
+        <Route path="/users/[id]" component={User} />
       </Router>,
     );
     expect(html(root)).toBe('<a href="/users/7">seven</a>');
@@ -540,7 +540,7 @@ describe("route keys: href and params", () => {
     mount(
       <Router>
         <Route path="/" component={() => <Navigate href="/users/[id]" params={{ id: "3" }} />} />
-        <Route path="/users/:id" component={() => <p>user</p>} />
+        <Route path="/users/[id]" component={() => <p>user</p>} />
       </Router>,
     );
     await Promise.resolve();
@@ -597,7 +597,7 @@ describe("on the server: <Router url>", () => {
     };
     const root = mount(
       <Router url="https://example.com/shop/users/7?x=1#ignored" base="/shop">
-        <Route path="/users/:id" component={User} />
+        <Route path="/users/[id]" component={User} />
       </Router>,
     );
     expect(html(root)).toBe("<p>7 ?x=1</p>");
@@ -616,7 +616,7 @@ describe("on the server: <Router url>", () => {
     };
     const app = (url: string) => (
       <Router url={url} base="/b">
-        <Route path="/p/:id" component={Page} />
+        <Route path="/p/[id]" component={Page} />
       </Router>
     );
     const a = container();

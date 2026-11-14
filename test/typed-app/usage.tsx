@@ -66,8 +66,6 @@ export async function usage(slug: string) {
   is<Equal<typeof params.value, { slug: string }>>();
   // @ts-expect-error a key no file has
   useParams<"/posts/[id]">().value.id;
-  // a router pattern, as before
-  is<Equal<ReturnType<typeof useParams<"/users/:id">>["value"], { id: string }>>();
 
   // calls: the return of the endpoint's method, as JSON
   const res = await api.get("/api/posts/[slug]", { params: { slug } });

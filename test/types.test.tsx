@@ -68,7 +68,7 @@ test("router types", () => {
   const Page = (p: { children?: any }) => <main>{p.children}</main>;
   <Router base="/app">
     <Route path="/" component={Page}>
-      <Route path=":id" component={() => null} />
+      <Route path="[id]" component={() => null} />
     </Route>
   </Router>;
   // @ts-expect-error a link needs an href
@@ -83,12 +83,12 @@ test("router types", () => {
     navigate("/x", { replace: true, state: { a: 1 }, scroll: false });
     const id: string | undefined = useParams().value.id;
     const search: string = useLocation().value.search;
-    const m: Record<string, string> | null = useMatch("/users/:id").value;
-    const typed: { id: string; rest: string } = useParams<"/users/:id/*rest">().value;
+    const m: Record<string, string> | null = useMatch("/users/[id]").value;
+    const typed: { id: string; rest: string } = useParams<"/users/[id]/[...rest]">().value;
     // @ts-expect-error not a parameter of the pattern
-    useParams<"/users/:id">().value.name;
-    const all: string = useParams<"/files/*">().value["*"];
-    const t: { slug: string } | null = useMatch("/posts/:slug").value;
+    useParams<"/users/[id]">().value.name;
+    const all: string = useParams<"/files/[...path]">().value.path;
+    const t: { slug: string } | null = useMatch("/posts/[slug]").value;
     const tab: string | undefined = useSearch<"tab">().value.tab;
     // @ts-expect-error not one of the keys
     useSearch<"tab">().value.q;

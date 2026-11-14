@@ -71,7 +71,7 @@ export const FEATURES: Feature[] = [
         summary: "A file per route; `load` runs on the server before the page renders, its result is the page's props. `layout.tsx` is a reserved name: a folder's layout, never a page.",
         code: `// routes/layout.tsx        →  wraps every page (children)
 // routes/index.tsx         →  /
-// routes/posts/[slug].tsx  →  /posts/:slug
+// routes/posts/[slug].tsx  →  /posts/[slug]
 // routes/[...rest].tsx     →  anything else (a 404)
 // a page at /layout: routes/layout/index.tsx
 
@@ -96,7 +96,7 @@ export default (p: { data: Post }) => (
         summary: "A file per route; data stays a `resource` in the component, streamed by its Suspense as today.",
         code: `// routes/posts/[slug].tsx
 export default () => {
-  const params = useParams<"/posts/:slug">();
+  const params = useParams<"/posts/[slug]">();
   const post = resource(() => params.value.slug, getPost);
   return <Suspense fallback={<Spinner />}><Post post={post.value} /></Suspense>;
 };`,
@@ -110,7 +110,7 @@ export default () => {
         name: "Routes in code, a loader prop",
         summary: "Keep `<Route>` in JSX and add `loader`, run before the route renders (on the server first).",
         code: `<Router>
-  <Route path="/posts/:slug" component={Post}
+  <Route path="/posts/[slug]" component={Post}
          loader={({ params }) => getPost(params.slug)} />
 </Router>
 

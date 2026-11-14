@@ -243,8 +243,9 @@ bindings keep running there, and the nodes come back unchanged.
 Its own entry point: an app that does not import it carries none of it.
 `<Route>`s are read once from the Router's children (as `Switch` reads its
 cases), flattened into branches (the chain of routes to a leaf and its
-joined pattern) and sorted by specificity per segment: static, `:param`, the
-path's end, `*splat`. The match is a memo whose `equals` compares the branch
+joined pattern) and sorted by specificity per segment: static, `[param]`, the
+path's end, `[...rest]`. Patterns are written as route files are named, so
+fk/routes passes its files' segments to the Router as they are. The match is a memo whose `equals` compares the branch
 and the parameters; each depth shows its route through a memo of the route,
 so a route stays mounted while its parameters change and a layout while its
 child changes (§ 30.1).

@@ -585,7 +585,7 @@ const FileRouting = () => (
             <code>routes/posts/[slug].tsx</code>
           </td>
           <td>
-            <code>/posts/:slug</code>
+            <code>/posts/signals</code>, <code>/posts/hello</code>…
           </td>
         </tr>
         <tr>
@@ -776,16 +776,16 @@ const Routing = () => (
       import { A, Route, Router, useParams } from "fk/router";
 
       const User = () => {
-        const params = useParams<"/users/:id">(); // { id: string }
+        const params = useParams<"/users/[id]">(); // { id: string }
         return <h1>User {params.value.id}</h1>;
       };
 
       <Router>
         <Route path="/" component={Home} />
         <Route path="/users" component={UsersLayout}>
-          <Route path="/:id" component={User} />
+          <Route path="/[id]" component={User} />
         </Route>
-        <Route path="*" component={NotFound} />
+        <Route path="/[...rest]" component={NotFound} />
       </Router>
     `}</Code>
     <p>

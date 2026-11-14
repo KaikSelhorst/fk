@@ -8,7 +8,7 @@ hydrate(() => (
   <Router>
     <Route component={Layout}>
       <Route path="/" component={Home} />
-      <Route path="/posts/:slug" component={Post} />
+      <Route path="/posts/[slug]" component={Post} />
     </Route>
   </Router>
 ));

@@ -271,10 +271,10 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 
 **Router** (`fk/router`, its own entry point: apps that do not import it carry none of it)
 - `<Router base?>` renders the `<Route path component>` that matches the
-  location. Paths take `:name` parameters and a final `*name` (or `*`) for
-  the rest of the path. The most specific route wins, whatever the order
-  they are written in: per segment, a static name beats a `:param`, which
-  beats a `*splat`
+  location. Paths take `[name]` parameters and a final `[...name]` for the
+  rest of the path, as route files name them. The most specific route wins,
+  whatever the order they are written in: per segment, a static name beats a
+  `[param]`, which beats a `[...rest]`
 - nested routes add to their parent's path, and the parent's component
   shows the matching child as its `children`: a layout stays mounted while
   its child changes. A route with nested routes matches only through one of
@@ -293,9 +293,9 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   routing, a 302)
 - `useParams()`, `useLocation()` (`pathname`, `search`, `hash`, `state`) and
   `useMatch(path, end?)` are signals: `{params.value.id}` stays live.
-  `useParams<"/users/:id">()` types the parameters from the pattern
-  (`{ id: string }`), `useParams<"/posts/[slug]">()` from a route file's key
-  (checked against the files), and `useMatch("/posts/:slug")` infers them
+  `useParams<"/users/[id]">()` types the parameters from the pattern
+  (`{ id: string }`; with file routing, the pattern is a file's key, checked
+  against the files), and `useMatch("/posts/[slug]")` infers them
 - `useSearch()` is the query string as a signal (`{ tab: "2" }`;
   `useSearch<"tab" | "q">()` types the keys); `setSearch({ tab: 2, q: null })`
   changes some keys and keeps the others (`null`, `undefined` or `false`
@@ -341,9 +341,9 @@ render(
       <Route path="/" component={Home} />
       <Route path="/users" component={Users}>
         <Route path="/" component={UserList} />
-        <Route path="/:id" component={User} />
+        <Route path="/[id]" component={User} />
       </Route>
-      <Route path="*" component={NotFound} />
+      <Route path="/[...rest]" component={NotFound} />
     </Router>
   </>,
   document.getElementById("app")!,
@@ -394,7 +394,7 @@ render(
 **File-based routing** (`fk/routes`: a `routes/` folder, nothing to configure)
 - each file is a page (or an endpoint, below): `routes/index.tsx` is `/`,
   `routes/about.tsx` is `/about`, `routes/posts/[slug].tsx` is
-  `/posts/:slug`, `routes/[...rest].tsx` the rest of the path (a 404). `layout.tsx` is a
+  `/posts/[slug]`, `routes/[...rest].tsx` the rest of the path (a 404). `layout.tsx` is a
   reserved name: its folder's layout (it shows the page as `children`); a
   page at `/layout` is `layout/index.tsx`. Files starting with `_` or `.`,
   tests and declarations are not routes

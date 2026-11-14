@@ -39,7 +39,7 @@ render(
       <Route path="/about" component={About} />
       <Route path="/users" component={Users}>
         <Route path="/" component={UserList} />
-        <Route path="/:id" component={User} />
+        <Route path="/[id]" component={User} />
       </Route>
     </Router>
   </>,

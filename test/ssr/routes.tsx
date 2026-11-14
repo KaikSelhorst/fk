@@ -34,7 +34,7 @@ export const App = (props: { url?: string }) => (
   <Router url={props.url}>
     <Route component={Layout}>
       <Route path="/" component={Home} />
-      <Route path="/users/:id" component={User} />
+      <Route path="/users/[id]" component={User} />
     </Route>
   </Router>
 );

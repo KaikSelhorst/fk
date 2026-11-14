@@ -2024,6 +2024,12 @@ for the control-flow operations).
   `navigate`; a shorter `fill` saved 4, one `href` prop instead of `href` and `to` 7); file routing +198 B with the
   redirect a navigation follows and a failed load kept like data;
   `fk/api` 391 B, for apps that import it.
+- **After v0.31.0:** a link's data asked for when it is pressed, not when
+  the pointer is over it (data fetched on hover was kept until the route
+  showed: a later click showed it stale). First in the router, +146 B gzip
+  for every app with it; moved to fk/routes (its listeners installed by
+  `FileRouter`, the router only exports the link's route), the router is
+  +37 B (6,846 → 6,883: `[param]` parsing and loading code without data).
 
 ### Priority 4: lists (`For`)
 

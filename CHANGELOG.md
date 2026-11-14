@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- One way to write a parameter: `<Route path="/users/[id]">` and a final
+  `[...rest]`, as route files are named, in `fk/router` too (it took `:id`
+  and `*rest`); `useParams<"/users/[id]">()` and `useMatch` read the same.
+  A bare `*` route is `/[...rest]`.
 - A key's parameters always go in `params`: `href(key, { params })` and
   `redirect(key, { params })`, as `navigate`, `api` and `<A params>` take
   them (they were the second argument).

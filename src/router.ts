@@ -4,13 +4,15 @@
 //     <Route path="/" component={Home} />
 //     <Route path="/users" component={Users}>   // a layout: shows the child in props.children
 //       <Route path="/" component={UserList} />
-//       <Route path="/:id" component={User} />
+//       <Route path="/[id]" component={User} />
 //     </Route>
-//     <Route path="*" component={NotFound} />
+//     <Route path="/[...rest]" component={NotFound} />
 //   </Router>
 //
+// - Parameters are written as route files name them: `[id]`, and a final
+//   `[...rest]` for the rest of the path.
 // - The most specific route wins, not the first one written: per segment, a
-//   static one beats a `:param`, which beats a `*splat`.
+//   static one beats a `[param]`, which beats a `[...rest]`.
 // - A route stays mounted while it matches: going from /users/1 to /users/2
 //   only updates `useParams()`; a layout stays while its children change.
 // - Clicks on plain `<a href>` links to the same origin navigate without a
@@ -28,14 +30,8 @@
 import { $attr, $child, $el, FkElement, Fragment, resolve, type Component } from "./dom";
 import { memo, runWithContext, runWithOwner, signal, untrack, useContext, type Context, type ReadonlySignal, type Signal } from "./reactive";
 
-/** The parameters of the current route: `{ id: "42" }` for `/users/:id`. */
+/** The parameters of the current route: `{ id: "42" }` for `/users/[id]`. */
 export type Params = Record<string, string>;
-
-type SegmentParams<S extends string> = S extends `:${infer N}` ? { [K in N]: string } : S extends `*${infer N}` ? { [K in N extends "" ? "*" : N]: string } : {};
-type Split<P extends string> = P extends `${infer A}/${infer B}` ? SegmentParams<A> & Split<B> : SegmentParams<P>;
-
-/** The parameters of a path pattern: `PathParams<"/users/:id/*rest">` is `{ id: string; rest: string }`. */
-export type PathParams<P extends string> = string extends P ? Params : { [K in keyof Split<P>]: string };
 
 // ---------------------------------------------------------------------------
 // Typed routes: the routes/ folder's files, by key
@@ -61,7 +57,7 @@ export type RouteKey<Kind = "page" | "layout" | "endpoint"> = Known extends true
 
 type KeySegment<S extends string> = S extends `[...${infer N}]` ? { [K in N]: string } : S extends `[${infer N}]` ? { [K in N]: string } : {};
 type KeySplit<P extends string> = P extends `${infer A}/${infer B}` ? KeySegment<A> & KeySplit<B> : KeySegment<P>;
-/** The parameters of a route's key: `ParamsOf<"/posts/[slug]">` is `{ slug: string }`; any key not known, `Params`. */
+/** The parameters of a pattern or a route file's key: `ParamsOf<"/posts/[slug]/[...rest]">` is `{ slug: string; rest: string }`; any string, `Params`. */
 export type ParamsOf<K extends string> = [K] extends [never] ? Params : string extends K ? Params : { [N in keyof KeySplit<K>]: string };
 
 /** A key as the paths it matches: "/posts/[slug]" is `/posts/${string}`. */
@@ -177,9 +173,6 @@ function browser(): RouterState {
   window.addEventListener("click", onClick);
   window.addEventListener("pointerover", onHover);
   window.addEventListener("focusin", onHover);
-  window.addEventListener("pointerdown", onPress);
-  window.addEventListener("pointerup", onRelease);
-  window.addEventListener("pointercancel", onRelease);
   return s;
 }
 
@@ -282,7 +275,7 @@ function onClick(e: MouseEvent) {
   go(s, url, {});
 }
 
-/** The route a link goes to, if the router loads it: the match and its path. */
+/** The route a link (the event's target, or inside it) goes to, if the router loads it: the match and its path. */
 function routeOf(e: Event): [Match, string] | null {
   const s = page!;
   if (!s.lazy) return null;
@@ -297,29 +290,14 @@ function onHover(e: Event) {
   if (r !== null) load(r[0], r[1], false);
 }
 
-/** The routes whose data a pressed link asked for. */
-let pressed: Match | null = null;
-
 /**
- * A link pressed: the data of the routes it goes to is asked for now, about
- * 100 ms ahead of the click; the navigation the click starts takes it.
+ * The components of the route a link goes to, and its path: for fk/routes,
+ * which asks for a route file's data when a link is pressed (not imported,
+ * not in the bundle).
  */
-function onPress(e: PointerEvent) {
-  if (e.button !== 0) return;
+export function linkRoute(e: Event): [(MaybeLazy | undefined)[], string] | null {
   const r = routeOf(e);
-  if (r === null) return;
-  pressed = r[0];
-  for (const c of r[0].branch.routes) (c.component as MaybeLazy | undefined)?.press?.(r[1]);
-}
-
-/** The pointer released: once its click (if any) has started a navigation, what it did not use is dropped. */
-function onRelease() {
-  const m = pressed;
-  if (m === null) return;
-  pressed = null;
-  setTimeout(() => {
-    for (const c of m.branch.routes) (c.component as MaybeLazy | undefined)?.release?.();
-  });
+  return r === null ? null : [r[0].branch.routes.map((x) => x.component as MaybeLazy | undefined), r[1]];
 }
 
 /** The pathname's segments, decoded: one memo per state, made on first use (outside any owner: it lives as long as the state). */
@@ -372,7 +350,7 @@ const PARAM = 3;
 const END = 2;
 const SPLAT = 1;
 
-/** A path pattern's segments: a static name, `:param` or a final `*splat`. */
+/** A path pattern's segments: a static name, `[param]` or a final `[...rest]`. */
 interface Segment {
   kind: number;
   /** the name to match (static) or the parameter's name */
@@ -383,11 +361,11 @@ function parse(path: string): Segment[] {
   const out: Segment[] = [];
   for (const s of path.split("/")) {
     if (s === "") continue;
-    if (s[0] === ":") out.push({ kind: PARAM, name: s.slice(1) });
-    else if (s[0] === "*") {
-      out.push({ kind: SPLAT, name: s.slice(1) || "*" });
+    if (s.startsWith("[...")) {
+      out.push({ kind: SPLAT, name: s.slice(4, -1) });
       break;
-    } else out.push({ kind: STATIC, name: s });
+    }
+    out.push(s[0] === "[" ? { kind: PARAM, name: s.slice(1, -1) } : { kind: STATIC, name: s });
   }
   return out;
 }
@@ -491,8 +469,6 @@ type MaybeLazy = Component<any> & {
   ready?: (path: string) => boolean;
   /** a link to it pressed: its data asked for ahead of the click (a route file's: see fk/routes) */
   press?: (path: string) => void;
-  /** the pointer released: what was asked for ahead and not used is dropped */
-  release?: () => void;
 };
 
 /** The lazy components that have loaded (through the router: it cannot see the others). */
@@ -586,7 +562,7 @@ function level(match: ReadonlySignal<Match | null>, i: number): () => unknown {
 
 /**
  * A route of a `<Router>`: `component` shows when `path` matches. Paths take
- * `:name` parameters and a final `*name` (or `*`) for the rest. Nested
+ * `[name]` parameters and a final `[...name]` for the rest. Nested
  * routes add to their parent's path; the parent's component shows the
  * matching child as its `children` (a route without a component only groups
  * its children under its path). It renders nothing by itself: the Router
@@ -614,17 +590,16 @@ export function Navigate(props: { href: string; params?: Params; replace?: boole
 
 /**
  * The current route's parameters (with its parents'), as a signal.
- * `useParams<"/users/:id">()` types them from the route's pattern, and
- * `useParams<"/posts/[slug]">()` from a route file's key (checked against
- * the app's routes).
+ * `useParams<"/posts/[slug]">()` types them from the route's pattern (with
+ * file routing, its file's key, checked against the app's routes).
  */
 export function useParams<P extends string = string>(): ReadonlySignal<ParamsAt<P>> {
   const s = state();
   return memo(() => s.match?.value?.params ?? noParams, { equals: sameParams }) as ReadonlySignal<ParamsAt<P>>;
 }
 
-/** The parameters of a pattern ("/users/:id") or of a route file's key ("/posts/[slug]"; a key no file has: never). */
-type ParamsAt<P extends string> = P extends `${string}[${string}]${string}` ? (P extends RouteKey<"page" | "layout"> ? ParamsOf<P> : never) : PathParams<P>;
+/** The parameters of a pattern ("/posts/[slug]"); with fk's types, one that is no route file's key: never. */
+type ParamsAt<P extends string> = P extends `${string}[${string}]${string}` ? (P extends RouteKey<"page" | "layout"> ? ParamsOf<P> : never) : ParamsOf<P>;
 
 /** Whether a navigation waits for a lazy route to load (the page it leaves is still on screen), as a signal. */
 export function useNavigating(): ReadonlySignal<boolean> {
@@ -637,13 +612,13 @@ export function useNavigating(): ReadonlySignal<boolean> {
  * signal of its parameters, or null. `end: false` also matches what is
  * below it: "/users" then matches "/users/42".
  */
-export function useMatch<P extends string>(pattern: P | (() => P), end = true): ReadonlySignal<PathParams<P> | null> {
+export function useMatch<P extends string>(pattern: P | (() => P), end = true): ReadonlySignal<ParamsOf<P> | null> {
   const segs = path(state());
   // parsed once (again only when a live pattern changes)
   const p = typeof pattern === "function" ? memo(() => parse(pattern())) : { value: parse(pattern) };
   return memo(() => matchPattern(p.value, segs.value, !end), {
     equals: (a, b) => a === b || (a !== null && b !== null && sameParams(a, b)),
-  }) as ReadonlySignal<PathParams<P> | null>;
+  }) as ReadonlySignal<ParamsOf<P> | null>;
 }
 
 /** Where an `<A>` or a `<Navigate>` goes: `href`, a path or a page's key (checked, see To), with the key's `params`. */

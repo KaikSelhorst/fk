@@ -23,12 +23,6 @@ export interface ScannedRoute {
 }
 
 const EXT = /\.(tsx|ts|jsx|js)$/;
-/** a file or folder name as a route segment */
-const segment = (name: string) => {
-  const m = /^\[(\.\.\.)?([^\]]+)\]$/.exec(name);
-  if (m === null) return name;
-  return m[1] ? "*" + m[2] : ":" + m[2];
-};
 /** whether a module exports `name` (a declaration, or in an export list) */
 const exports = (name: string) =>
   new RegExp(`export\\s+(?:const|let|var|async\\s+function|function)\\s+(?:${name})\\b|export\\s*\\{[^}]*\\b(?:${name})\\b[^}]*\\}`);
@@ -45,7 +39,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       if (name.startsWith("_") || name.startsWith(".")) continue;
       const path = join(dir, name);
       if (statSync(path).isDirectory()) {
-        walk(path, [...segs, segment(name)]);
+        walk(path, [...segs, name]);
         continue;
       }
       if (!EXT.test(name) || name.endsWith(".d.ts") || /\.(test|spec)\./.test(name)) continue;
@@ -62,7 +56,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         id: String(out.length),
         kind,
         dir: segs,
-        seg: kind === "layout" || base === "index" ? "" : segment(base),
+        seg: kind === "layout" || base === "index" ? "" : base,
         load: kind !== "endpoint" && LOAD.test(code),
         file: path,
       });

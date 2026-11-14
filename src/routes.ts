@@ -18,7 +18,7 @@
 import { FkElement, type Component } from "./dom";
 import { onCleanup, untrack } from "./reactive";
 import { resource, type Resource } from "./resource";
-import { href, navigate, Route, Router, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type To, type WithParams } from "./router";
+import { href, linkRoute, navigate, Route, Router, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type To, type WithParams } from "./router";
 
 export { href, type ParamsOf, type RouteKey } from "./router";
 
@@ -99,9 +99,9 @@ export interface RouteModule {
 export interface RouteEntry {
   id: string;
   kind: "page" | "layout" | "endpoint";
-  /** its folder's segments, as patterns ("posts", ":slug") */
+  /** its folder's segments, as patterns ("posts", "[slug]") */
   dir: string[];
-  /** a page's own segment ("" for index, ":slug", "*rest") */
+  /** a page's own segment ("" for index, "[slug]", "[...rest]") */
   seg: string;
   /** whether it exports load */
   load: boolean;
@@ -127,7 +127,7 @@ function dataKey(e: RouteEntry, path: string): string {
 function covers(e: RouteEntry, pathname: string): boolean {
   if (e.kind === "page") return match(patternOf(e), pathname) !== null;
   const segs = pathname.split("/").filter(Boolean);
-  return e.dir.length <= segs.length && e.dir.every((d, i) => d[0] === ":" || d[0] === "*" || d === segs[i]);
+  return e.dir.length <= segs.length && e.dir.every((d, i) => d[0] === "[" || d === segs[i]);
 }
 
 /** A load's result on the server: a Response it returned is thrown, so the page is not rendered with it as data. */
@@ -287,7 +287,7 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
         ahead.set(k, r);
       }
     };
-    (C as any).release = () => ahead.clear();
+
     (C as any).ready = (path: string) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path));
   }
   return C;
@@ -324,12 +324,31 @@ function routesOf(f: Folder, seg: string, request: Request | undefined): FkEleme
 }
 
 /**
+ * In the browser, once: a link pressed asks for its route files' data, about
+ * 100 ms ahead of the click, whose navigation takes it (see ahead); the
+ * pointer released, once the click's handler has run, drops what was not.
+ */
+let pressing = false;
+function listenPress() {
+  if (pressing) return;
+  pressing = true;
+  window.addEventListener("pointerdown", (e) => {
+    const r = e.button === 0 ? linkRoute(e) : null;
+    if (r !== null) for (const c of r[0]) (c as { press?: (path: string) => void } | undefined)?.press?.(r[1]);
+  });
+  const drop = () => setTimeout(() => ahead.clear());
+  window.addEventListener("pointerup", drop);
+  window.addEventListener("pointercancel", drop);
+}
+
+/**
  * The app of a `routes/` folder: a Router whose routes are its files (pages
  * and layouts: the server's manifest leaves its endpoints out of it). On the
  * server, `request` is the one being answered.
  */
 export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
   const request = props.request;
+  if (request === undefined) listenPress();
   return new FkElement(Router, {
     url: request?.url,
     // on the server, a <Navigate> rendered is a 302 instead of the page (a
@@ -343,7 +362,7 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
   });
 }
 
-/** The full pattern of a page: "/posts/:slug". */
+/** The full pattern of a page: "/posts/[slug]". */
 const patternOf = (e: RouteEntry) => "/" + [...e.dir, e.seg].filter((s) => s !== "").join("/");
 
 /** Matches `path` against `pattern`: its parameters, or null. */
@@ -356,26 +375,15 @@ function match(pattern: string, path: string): Params | null {
       return s;
     }
   });
-  const params: Params = {};
-  for (let i = 0; i < ps.length; i++) {
-    const p = ps[i]!;
-    if (p[0] === "*") {
-      params[p.slice(1) || "*"] = ss.slice(i).join("/");
-      return params;
-    }
-    if (i >= ss.length) return null;
-    if (p[0] === ":") params[p.slice(1)] = ss[i]!;
-    else if (p !== ss[i]) return null;
-  }
-  return ss.length === ps.length ? params : null;
+  return matchSegs(ps, ss);
 }
 
-/** How specific a pattern is (higher first), as the router ranks: per segment, static, :param, the path's end, *splat. */
+/** How specific a pattern is (higher first), as the router ranks: per segment, static, [param], the path's end, [...rest]. */
 const rank = (pattern: string) =>
   pattern
     .split("/")
     .filter(Boolean)
-    .map((s) => (s[0] === "*" ? "1" : s[0] === ":" ? "3" : "4"))
+    .map((s) => (s.startsWith("[...") ? "1" : s[0] === "[" ? "3" : "4"))
     .join("") + "2";
 
 /** The page that answers `path`, and its parameters. */
@@ -435,12 +443,12 @@ function matchSegs(ps: string[], ss: string[]): Params | null {
   const params: Params = {};
   for (let i = 0; i < ps.length; i++) {
     const p = ps[i]!;
-    if (p[0] === "*") {
-      params[p.slice(1) || "*"] = ss.slice(i).join("/");
+    if (p.startsWith("[...")) {
+      params[p.slice(4, -1)] = ss.slice(i).join("/");
       return params;
     }
     if (i >= ss.length) return null;
-    if (p[0] === ":") params[p.slice(1)] = ss[i]!;
+    if (p[0] === "[") params[p.slice(1, -1)] = ss[i]!;
     else if (p !== ss[i]) return null;
   }
   return ss.length === ps.length ? params : null;
