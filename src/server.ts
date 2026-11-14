@@ -33,9 +33,21 @@ interface Page {
 
 const newPage = (): Page => ({ head: new Map(), status: 200 });
 
+/** A page's resources' values by place (sent to the browser). */
+type Data = Record<string, unknown>;
+
+/** The errors of a page's failed loads, by place (see shared.failed): kept beside its data, never sent. */
+const failures = new WeakMap<Data, Data>();
+const failedOf = (data: Data) => {
+  let f = failures.get(data);
+  if (f === undefined) failures.set(data, (f = {}));
+  return f;
+};
+
 /** One render of `code` (or of a boundary again) with the page's shared state set, then reset. */
-function pass<T>(data: Record<string, unknown>, wait: Promise<unknown>[], later: Later[] | null, page: Page, fn: () => T): T {
+function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, page: Page, fn: () => T): T {
   shared.data = data;
+  shared.failed = failedOf(data);
   shared.i = shared.k = 0;
   shared.wait = wait;
   streaming.later = later;
@@ -46,6 +58,7 @@ function pass<T>(data: Record<string, unknown>, wait: Promise<unknown>[], later:
   } finally {
     page.status = collected.status;
     shared.data = null;
+    shared.failed = null;
     shared.wait = null;
     streaming.later = null;
     collected.head = null;

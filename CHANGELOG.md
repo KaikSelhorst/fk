@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A route's `load` that failed on the server rendered the page without its
+  data, answered 200, and logged nothing; one that failed later (a rejected
+  promise) also ran again on each of the render's passes, up to 10 times. The
+  page now fails: the server answers 500 with the error in its log, and in
+  the browser the nearest `ErrorBoundary` gets it. On the server, any
+  resource whose load failed starts failed on the next pass instead of
+  loading again (+47 B gzip for apps using `resource`).
+
 ## [0.30.0] - 2026-12-12
 
 API routes. Every benchmark measured again (`bench/results/v0.30.0/`): fk

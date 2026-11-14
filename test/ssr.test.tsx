@@ -358,3 +358,26 @@ describe("hydration mismatches", () => {
     expect(html(root)).toContain("<i>no</i>");
   });
 });
+
+describe("a route's load that fails", () => {
+  const req = (path: string) => new Request("http://localhost" + path);
+  // a page rendered with no data, answered 200, was the bug
+  for (const stream of [true, false]) {
+    test(`fails the page, thrown at once or later, and is called once (${stream ? "streamed" : "at once"})`, async () => {
+      const { app, server } = await serverBuild("file-routes");
+      app.calls.now = app.calls.later = 0;
+      // one request per page, as fk's server renders it
+      const render = (path: string) => {
+        const request = req(path);
+        return server.renderToResponse(() => app.App(request), { request, stream });
+      };
+      expect(render("/now")).rejects.toThrow("not signed in");
+      expect(render("/later")).rejects.toThrow("no database");
+      await Bun.sleep(20);
+      expect(app.calls).toEqual({ now: 1, later: 1 });
+      const ok = await render("/fine");
+      expect(ok.status).toBe(200);
+      expect(strip(await ok.text())).toContain("<h1>data ok</h1>");
+    });
+  }
+});

@@ -185,6 +185,9 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
       () =>
         new FkElement(m.default!, {
           get data() {
+            // its load failed: the page has no data to show (the server answers
+            // 500; in the browser, the nearest ErrorBoundary shows it)
+            if (data !== null && data.error !== undefined) throw data.error;
             return data?.value;
           },
           get params() {

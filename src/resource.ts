@@ -86,10 +86,19 @@ const same = (a: unknown, b: unknown) => a === b;
  * (fk/server), `wait` collects the loads to wait for (a boundary's own
  * `wait` when streaming) and `data` their values; in the browser, while
  * hydrating, a resource whose value the server sent starts with it and does
- * not load.
+ * not load. On the server, `failed` collects the errors of the loads that
+ * failed, by place: the next pass starts them failed instead of loading them
+ * again (it is never sent to the browser).
  */
-export const shared: { data: Record<string, unknown> | null; i: number; k: number; wait: Promise<unknown>[] | null } = {
+export const shared: {
+  data: Record<string, unknown> | null;
+  failed: Record<string, unknown> | null;
+  i: number;
+  k: number;
+  wait: Promise<unknown>[] | null;
+} = {
   data: null,
+  failed: null,
   i: 0,
   k: 0,
   wait: null,
@@ -264,7 +273,8 @@ function load(r: Node) {
   const k = r.k;
   if (k !== null && r.w !== null) {
     const data = shared.data!;
-    r.w.push(Promise.resolve(p).then((v) => (data[k] = v), () => {}));
+    const failed = shared.failed!;
+    r.w.push(Promise.resolve(p).then((v) => (data[k] = v), (e) => (failed[k] = e)));
   }
   (p as PromiseLike<unknown>).then(
     (v) => {
@@ -346,6 +356,7 @@ export function resource(a: any, b?: any, c?: any): Resource<unknown> {
     if ((sent = k in data)) initial = data[k];
     w = bd?.wait ?? shared.wait;
   }
+  const failed = shared.failed;
   const r = new ResourceNode<unknown, unknown>(source, sourced ? b : a, initial);
   r.k = k;
   r.w = w;
@@ -353,6 +364,10 @@ export function resource(a: any, b?: any, c?: any): Resource<unknown> {
   if (sent) {
     r.ready = true;
     r.id = -1;
+  } else if (failed !== null && k! in failed) {
+    // its load failed in an earlier pass on the server: failed again, not loaded again
+    r.id = -1;
+    fail.call(r, failed[k!]);
   }
   // a reactive source is tracked: the node runs (and loads) now and on every
   // change; any other source loads once, with nothing to track
