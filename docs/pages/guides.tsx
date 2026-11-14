@@ -262,15 +262,8 @@ const Components = () => (
       <Greeting name={name.value} />; // updates when name changes; Greeting does not run again
     `}</Code>
     <p>
-      Context passes values down without props: <code>createContext</code>, its <code>Provider</code>, and <code>useContext</code>. Errors in
-      rendering go to the nearest <code>ErrorBoundary</code>; <code>Portal</code> renders into another node; <code>Dynamic</code> renders a
-      component (or a tag) chosen at runtime.
+      Context passes values down without props: <code>createContext</code>, its <code>Provider</code>, and <code>useContext</code>.
     </p>
-    <Code>{`
-      <ErrorBoundary fallback={(error, reset) => <button onClick={reset}>Retry: {error.message}</button>}>
-        <Chart />
-      </ErrorBoundary>
-    `}</Code>
     <h2>Elements</h2>
     <p>
       <code>onClick</code> and the other common events are delegated (one listener per type on the document); <code>on:focus</code> adds a
@@ -316,6 +309,43 @@ const ControlFlow = () => (
         <Match when={tab.value === "posts"}><Posts /></Match>
         <Match when={tab.value === "about"}><About /></Match>
       </Switch>
+    `}</Code>
+    <h2>Errors</h2>
+    <p>
+      An error thrown while rendering, or in an effect, goes to the nearest <code>ErrorBoundary</code>: it shows its fallback, and{" "}
+      <code>reset</code> renders the children again.
+    </p>
+    <Code>{`
+      <ErrorBoundary fallback={(error, reset) => <button onClick={reset}>Retry: {error.message}</button>}>
+        <Chart />
+      </ErrorBoundary>
+    `}</Code>
+    <h2>Chosen at runtime, rendered elsewhere</h2>
+    <p>
+      <code>Dynamic</code> renders a component, or a tag, chosen at runtime; <code>Portal</code> renders its children into another node (the
+      body by default), with the context of where it is written.
+    </p>
+    <Code>{`
+      <Dynamic component={editing.value ? Editor : Viewer} post={post.value} />
+      <Dynamic component={level.value === 1 ? "h1" : "h2"}>{title.value}</Dynamic>
+
+      <Portal mount={document.body}>
+        <dialog open>…</dialog>
+      </Portal>
+    `}</Code>
+    <h2 id="code-splitting">Code splitting</h2>
+    <p>
+      <code>lazy()</code> loads a component on first use, in a chunk of its own; a <code>Suspense</code> around shows its fallback meanwhile.{" "}
+      <code>Chart.preload()</code> starts loading it early (on hover, say).
+    </p>
+    <Code>{`
+      import { lazy, Suspense } from "fk";
+
+      const Chart = lazy(() => import("./Chart"));
+
+      <Suspense fallback={<p>Loading the chart…</p>}>
+        <Chart data={points.value} />
+      </Suspense>
     `}</Code>
   </>
 );
@@ -512,7 +542,8 @@ const Async = () => (
       </Suspense>
     `}</Code>
     <p>
-      <code>lazy()</code> loads a component on first use; <code>Chart.preload()</code> starts it early.
+      Components loaded on first use (<code>lazy</code>) wait in a <code>Suspense</code> too: see{" "}
+      <a href="/docs/control-flow#code-splitting">Control flow</a>.
     </p>
   </>
 );
@@ -521,7 +552,7 @@ const FileRouting = () => (
   <>
     <h1>File routing</h1>
     <p>
-      In a <code>routes/</code> folder each file is a page (or an endpoint, see <a href="#api-routes">API routes</a>), and{" "}
+      In a <code>routes/</code> folder each file is a page (or an endpoint, see <a href="/docs/api-routes">API routes</a>), and{" "}
       <code>fk dev</code> / <code>fk build</code> make the server and the client from it.
     </p>
     <table>
@@ -611,7 +642,15 @@ const FileRouting = () => (
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
       </li>
     </ul>
-    <h2 id="api-routes">API routes</h2>
+    <p>
+      A file with no default export is an endpoint instead: see <a href="/docs/api-routes">API routes</a>.
+    </p>
+  </>
+);
+
+const ApiRoutes = () => (
+  <>
+    <h1>API routes</h1>
     <p>
       A file in <code>routes/</code> with no default export, exporting <code>GET</code>, <code>POST</code>, <code>PUT</code>,{" "}
       <code>PATCH</code> or <code>DELETE</code>, answers its path. A handler gets what <code>load</code> gets and returns a{" "}
@@ -900,6 +939,7 @@ export const GUIDES: Guide[] = [
   { slug: "stores", title: "Stores", section: "Data", Page: Store },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
+  { slug: "api-routes", title: "API routes", section: "App", Page: ApiRoutes },
   { slug: "router", title: "Router", section: "App", Page: Routing },
   { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "head", title: "Head and status", section: "App", Page: Head },

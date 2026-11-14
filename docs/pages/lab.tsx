@@ -6,7 +6,7 @@ import { A } from "fk/router";
 import { Code } from "../code";
 import type { CriterionInfo as Criterion, Feature, Option, Prior } from "../lab";
 
-const total = (o: Option, criteria: Criterion[]) => criteria.reduce((s, c) => s + o.scores[c.key], 0);
+const total = (o: Option, criteria: Criterion[]) => criteria.reduce((s, c) => s + (o.scores[c.key] ?? 0), 0);
 
 /** Text with `code` in backticks, as code. */
 const Text = (p: { children: string }) => p.children.split("`").map((part, i) => (i % 2 === 1 ? <code>{part}</code> : part));
@@ -59,7 +59,7 @@ const Matrix = (p: { feature: Feature; criteria: Criterion[] }) => (
             {(o: Option) => (
               <span class="score">
                 <span class="track">
-                  <span class="bar" style={`width:${(o.scores[c.key] / 5) * 100}%`} />
+                  <span class="bar" style={`width:${((o.scores[c.key] ?? 0) / 5) * 100}%`} />
                 </span>
                 <span class="value">{o.scores[c.key]}</span>
               </span>
