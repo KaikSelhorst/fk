@@ -29,6 +29,10 @@ export async function usage(slug: string) {
   <A href={`/posts/${slug}`}>post</A>;
   <A href="/posts/signals">post</A>;
   <A href="https://github.com">elsewhere</A>;
+  <A href="mailto:hi@example.com">mail</A>;
+  <A href="//cdn.example.com/x">another host, this page's scheme</A>;
+  // @ts-expect-error no scheme and no slash: a path relative to this page, not a site
+  <A href="www.example.com">a typo for https://</A>;
   <A href={String(Math.random())}>built at runtime: not checked</A>;
   // @ts-expect-error a path no page matches
   <A href="/post/signals">post</A>;

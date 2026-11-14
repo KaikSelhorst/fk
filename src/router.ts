@@ -70,7 +70,8 @@ type Pattern<K extends string> = K extends `${infer A}[${string}]${infer B}` ? `
  * Where a link, `navigate` or `redirect` may go: a page's key (with its
  * parameters), a path one of the pages matches ("/posts/signals",
  * `/posts/${slug}`, with a query or a hash), a relative one ("?tab=2",
- * "#top", "../"), a URL with a scheme, or a string built at runtime. A path
+ * "#top", "../"), a URL with a scheme or another host ("//cdn.example"), or
+ * a string built at runtime. A path
  * no page matches, or a key no page has, is an error.
  */
 export type To<T extends string> = string extends T
@@ -86,6 +87,7 @@ export type To<T extends string> = string extends T
         | `${Pattern<RouteKey<"page">>}${"?" | "#"}${string}`
         | `${"?" | "#" | "."}${string}`
         | `${string}:${string}`
+        | `//${string}`
     ? T
     : RouteKey<"page">;
 

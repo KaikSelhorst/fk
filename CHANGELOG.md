@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A link to another host with the page's scheme (`<A href="//cdn.example.com">`)
+  was a type error: it is a URL, accepted as `https://…` is.
+
 ## [0.31.0] - 2026-12-13
 
 Typed routes: a file renamed, a parameter changed or what an endpoint
