@@ -306,7 +306,16 @@ function routesOf(f: Folder, seg: string, request: Request | undefined): FkEleme
  * server, `request` is the one being answered.
  */
 export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
-  return new FkElement(Router, { url: props.request?.url, children: routesOf(folders(props.routes), "", props.request) });
+  const request = props.request;
+  return new FkElement(Router, {
+    url: request?.url,
+    // on the server, a <Navigate> rendered is a 302 instead of the page (a
+    // Response thrown: see fk/server)
+    onRedirect: (to: string) => {
+      throw Response.redirect(new URL(to, request!.url), 302);
+    },
+    children: routesOf(folders(props.routes), "", request),
+  });
 }
 
 /** The full pattern of a page: "/posts/:slug". */

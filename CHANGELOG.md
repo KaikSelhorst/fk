@@ -13,6 +13,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   element as `currentTarget` (`onInput={(e) => e.currentTarget.value}`, an
   `InputEvent`). A handler with no type on its event was an implicit `any`,
   an error in a strict project. Types only.
+- `useParams<"/posts/[slug]">()` types a component's parameters from its
+  route file's key (an unknown key: `never`), and `<Navigate to params>`
+  takes a page's key, as `<A>` does.
 - `bun run typecheck` checks the docs too (built first, for their routes'
   types).
 - Typed routes. Each file in `routes/` has a key, its path without the
@@ -36,6 +39,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A page whose `load` is async and that reads its data at once
+  (`<h1>{p.data.title}</h1>`, no `data ?` guard) answered 500: the server's
+  first pass, made to find what the page loads, rendered it before the data
+  and failed. A pass that still waits for data may now fail: the page
+  renders again once the data is there (in a streamed `Suspense`, its
+  fallback meanwhile); only an error with nothing left to wait for fails it.
+- With file routing, a `<Navigate>` rendered on the server did nothing: the
+  page was sent, and the browser went away once hydrated. It is now a 302.
 - A route's `load` that failed on the server rendered the page without its
   data, answered 200, and logged nothing; one that failed later (a rejected
   promise) also ran again on each of the render's passes, up to 10 times. The

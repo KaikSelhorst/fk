@@ -726,11 +726,13 @@ const TypedRoutes = () => (
       export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug); // slug: string
     `}</Code>
     <Code title="anywhere">{`
-      import { A, href, navigate } from "fk/router";
+      import { A, href, Navigate, navigate, useParams } from "fk/router";
       import { api } from "fk/api";
 
       <A to="/posts/[slug]" params={{ slug }}>read</A>;
       navigate("/posts/[slug]", { params: { slug } });
+      <Navigate to="/login" />; // a redirect when rendered: on the server, a 302
+      useParams<"/posts/[slug]">(); // in any component of the page: { slug: string }
       href("/posts/[slug]", { slug }); // "/posts/signals"
 
       const res = await api.get("/api/posts/[slug]", { params: { slug } });

@@ -534,6 +534,19 @@ describe("route keys: to and params", () => {
     expect(window.location.pathname).toBe("/users/a%20b");
     expect(html(root)).toBe("<p>user a b</p>");
   });
+
+  test("<Navigate to params> goes to the key filled, replacing the entry", async () => {
+    const before = history.length;
+    mount(
+      <Router>
+        <Route path="/" component={() => <Navigate to="/users/[id]" params={{ id: "3" }} />} />
+        <Route path="/users/:id" component={() => <p>user</p>} />
+      </Router>,
+    );
+    await Promise.resolve();
+    expect(window.location.pathname).toBe("/users/3");
+    expect(history.length).toBe(before);
+  });
 });
 
 describe("base", () => {

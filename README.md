@@ -288,12 +288,14 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `navigate(to, { params, replace, state, scroll })` goes to a path of the app
   (`"/users/42"`, `"?tab=2"`, `"#top"`, relative paths), or to a page's key
   with its `params` (file routing, below), and scrolls to the
-  top or to the `#hash` target; `<Navigate href>` does it when rendered (a
-  redirect, replacing the entry)
+  top or to the `#hash` target; `<Navigate href>` (or `to` and `params`) does
+  it when rendered (a redirect, replacing the entry; on the server, with file
+  routing, a 302)
 - `useParams()`, `useLocation()` (`pathname`, `search`, `hash`, `state`) and
   `useMatch(path, end?)` are signals: `{params.value.id}` stays live.
   `useParams<"/users/:id">()` types the parameters from the pattern
-  (`{ id: string }`), and `useMatch("/posts/:slug")` infers them
+  (`{ id: string }`), `useParams<"/posts/[slug]">()` from a route file's key
+  (checked against the files), and `useMatch("/posts/:slug")` infers them
 - `useSearch()` is the query string as a signal (`{ tab: "2" }`;
   `useSearch<"tab" | "q">()` types the keys); `setSearch({ tab: 2, q: null })`
   changes some keys and keeps the others (`null`, `undefined` or `false`

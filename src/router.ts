@@ -547,13 +547,16 @@ export function Route(_props: { path?: string; component?: Component<any>; child
 }
 
 /**
- * Goes to `href` when it renders, replacing the entry (a redirect:
- * `<Show when={user.value} fallback={<Navigate href="/login" />}>`). On the
- * server, the Router's `onRedirect` gets it.
+ * Goes to `href` (or `to`, a page's key with its `params`) when it renders,
+ * replacing the entry (a redirect: `<Show when={user.value} fallback={<Navigate
+ * href="/login" />}>`). On the server, the Router's `onRedirect` gets it
+ * (with file routing: a 302 instead of the page).
  */
-export function Navigate(props: { href: string; replace?: boolean; state?: unknown }): null {
+export function Navigate<T extends string>(props: LinkTarget<T> & { replace?: boolean; state?: unknown }): null;
+export function Navigate(props: { href?: string; to?: string; params?: Params; replace?: boolean; state?: unknown }): null {
   const s = state();
-  const { href, replace = true } = props;
+  const href = fill(props.to ?? props.href!, props.params);
+  const replace = props.replace ?? true;
   if (s.redirect !== null) s.redirect(withBase(s.base, href));
   else queueMicrotask(() => navigate(href, { replace, state: props.state }));
   return null;
@@ -561,12 +564,17 @@ export function Navigate(props: { href: string; replace?: boolean; state?: unkno
 
 /**
  * The current route's parameters (with its parents'), as a signal.
- * `useParams<"/users/:id">()` types them from the route's pattern.
+ * `useParams<"/users/:id">()` types them from the route's pattern, and
+ * `useParams<"/posts/[slug]">()` from a route file's key (checked against
+ * the app's routes).
  */
-export function useParams<P extends string = string>(): ReadonlySignal<PathParams<P>> {
+export function useParams<P extends string = string>(): ReadonlySignal<ParamsAt<P>> {
   const s = state();
-  return memo(() => s.match?.value?.params ?? noParams, { equals: sameParams }) as ReadonlySignal<PathParams<P>>;
+  return memo(() => s.match?.value?.params ?? noParams, { equals: sameParams }) as ReadonlySignal<ParamsAt<P>>;
 }
+
+/** The parameters of a pattern ("/users/:id") or of a route file's key ("/posts/[slug]"; a key no file has: never). */
+type ParamsAt<P extends string> = P extends `${string}[${string}]${string}` ? (P extends RouteKey<"page" | "layout"> ? ParamsOf<P> : never) : PathParams<P>;
 
 /** Whether a navigation waits for a lazy route to load (the page it leaves is still on screen), as a signal. */
 export function useNavigating(): ReadonlySignal<boolean> {

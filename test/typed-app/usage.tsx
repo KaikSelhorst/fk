@@ -2,7 +2,7 @@
 // as an expected error must be one (tsc fails if it is not), and nothing
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
-import { A, href, navigate } from "fk/router";
+import { A, href, Navigate, navigate, useParams } from "fk/router";
 import type { LoadArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -46,6 +46,21 @@ export async function usage(slug: string) {
   navigate("/posts/[slug]");
   // @ts-expect-error a page that does not exist
   navigate("/settings");
+
+  <Navigate to="/posts/[slug]" params={{ slug }} />;
+  <Navigate href="/anything" />;
+  // @ts-expect-error a parameter missing
+  <Navigate to="/posts/[slug]" />;
+  // @ts-expect-error a page that does not exist
+  <Navigate to="/settings" />;
+
+  // a component's parameters, by its route file's key
+  const params = useParams<"/posts/[slug]">();
+  is<Equal<typeof params.value, { slug: string }>>();
+  // @ts-expect-error a key no file has
+  useParams<"/posts/[id]">().value.id;
+  // a router pattern, as before
+  is<Equal<ReturnType<typeof useParams<"/users/:id">>["value"], { id: string }>>();
 
   // calls: the return of the endpoint's method, as JSON
   const res = await api.get("/api/posts/[slug]", { params: { slug } });
