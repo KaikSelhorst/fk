@@ -273,10 +273,20 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
     // the router waits for these before showing the route (see fk/router)
     // the router asks for the code alone when the pointer is over a link,
     // and for the data too when it navigates
+    // its code's import, once (a link's click and the router both ask for
+    // it); a failed one is asked for again next time
+    let importing: Promise<unknown> | undefined;
     (C as any).preload = (path: string, data = true) =>
       Promise.all([
-        mods.has(e.id) || typeof e.mod !== "function" ? null : e.mod().then((m) => mods.set(e.id, m)),
+        // the data first: the server's answer is the one that comes last
         data && e.load && !cached(e, path) ? fetchData(e, path) : null,
+        mods.has(e.id) || typeof e.mod !== "function" ? null : (importing ??= e.mod().then(
+              (m) => mods.set(e.id, m),
+              (err) => {
+                importing = undefined;
+                throw err;
+              },
+            )),
       ]);
     // a link pressed: its data is asked for now, for the click that follows
     (C as any).press = (path: string) => {

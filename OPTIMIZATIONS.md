@@ -2031,6 +2031,14 @@ for the control-flow operations).
   for every app with it; moved to fk/routes (its listeners installed by
   `FileRouter`, the router only exports the link's route), the router is
   +37 B (6,846 → 6,883: `[param]` parsing and loading code without data).
+- **After v0.32.0:** the navigation to a post, click to shown (the blog of
+  `bench/meta`, CPU 4×), 11.1 → 10.2 ms (A/B, 4 alternated runs of 15 each;
+  SolidStart 10.9). Measured: the requests left ~2.5 ms after the click,
+  behind `pushState` (~1 ms) and the location's update, which imported the
+  route's module a second time. Now the click starts the route's loading
+  before `pushState`, the data request goes before the module's import (the
+  server's answer comes last), and the import is made once. +13 B gzip for
+  the router (7,679 → 7,692 with `<A>`), +31 B for file routing.
 
 ### Priority 4: lists (`For`)
 

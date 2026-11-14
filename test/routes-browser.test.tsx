@@ -118,3 +118,25 @@ describe("data ahead of a click: never kept for later", () => {
   });
 });
 
+describe("a click on a link", () => {
+  test("its route's data and code are asked for before the history entry, once each", async () => {
+    // where the page was when the data was asked for
+    const at: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      at.push(location.pathname);
+      return input === "/dashboard" ? Response.json({ n: 1 }) : new Response(null, { status: 404 });
+    }) as typeof fetch;
+    let imports = 0;
+    const lazy: RouteEntry[] = routes.map((e) =>
+      e.id === "dashboard" ? { ...e, mod: () => (imports++, Promise.resolve(e.mod as any)) } : e,
+    );
+    const root = container();
+    unmount = render(() => FileRouter({ routes: lazy }), root);
+    fire(root.firstChild as unknown as Element, "click", { button: 0 });
+    await tick();
+    expect(at).toEqual(["/"]);
+    expect(imports).toBe(1);
+    expect(html(root)).toBe("<p>dashboard 1</p>");
+  });
+});
+

@@ -272,6 +272,9 @@ function onClick(e: MouseEvent) {
   // only the hash changes: the browser scrolls (and the router hears popstate)
   if (url.pathname === s.url.pathname && url.search === s.url.search && url.hash !== "") return;
   e.preventDefault();
+  // the route it goes to starts loading before the history entry is written
+  const r = routeOf(e);
+  if (r !== null) load(r[0], r[1]);
   go(s, url, {});
 }
 

@@ -320,7 +320,9 @@ listens for a link pressed (the router tells which route it goes to) and
 sends the data request ahead, which the click's navigation takes; releasing
 the pointer drops any it did not take, after the click's handler: data
 fetched ahead is never kept for a later visit, and apps of fk/router alone
-carry none of it.
+carry none of it. On the click, the route starts loading (its data first,
+then its module, each asked for once) before the history entry is written:
+`pushState` and the location's update run while the requests travel.
 
 `load` never reaches the browser: after the fk plugin compiles a route file
 for the client, Bun's transpiler drops the `load` export and the imports
