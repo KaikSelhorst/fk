@@ -25,16 +25,17 @@ export async function usage(slug: string) {
   // @ts-expect-error an endpoint is no page
   href("/api/posts/[slug]", { slug });
 
-  <A to="/posts/[slug]" params={{ slug }}>post</A>;
+  <A href="/posts/[slug]" params={{ slug }}>post</A>;
   <A href={`/posts/${slug}`}>post</A>;
-  <A to="/posts/signals">post</A>;
-  <A to={`/posts/${slug}`}>post</A>;
+  <A href="/posts/signals">post</A>;
+  <A href="https://github.com">elsewhere</A>;
+  <A href={String(Math.random())}>built at runtime: not checked</A>;
   // @ts-expect-error a path no page matches
-  <A to="/post/signals">post</A>;
+  <A href="/post/signals">post</A>;
   // @ts-expect-error a parameter missing
-  <A to="/posts/[slug]">post</A>;
+  <A href="/posts/[slug]">post</A>;
   // @ts-expect-error a page that does not exist
-  <A to="/nope">post</A>;
+  <A href="/nope">post</A>;
 
   navigate("/posts/[slug]", { params: { slug } });
   navigate("/login", { replace: true });
@@ -47,12 +48,14 @@ export async function usage(slug: string) {
   // @ts-expect-error a page that does not exist
   navigate("/settings");
 
-  <Navigate to="/posts/[slug]" params={{ slug }} />;
+  <Navigate href="/posts/[slug]" params={{ slug }} />;
+  <Navigate href="/login" />;
+  // @ts-expect-error a path no page matches
   <Navigate href="/anything" />;
   // @ts-expect-error a parameter missing
-  <Navigate to="/posts/[slug]" />;
+  <Navigate href="/posts/[slug]" />;
   // @ts-expect-error a page that does not exist
-  <Navigate to="/settings" />;
+  <Navigate href="/settings" />;
 
   // a component's parameters, by its route file's key
   const params = useParams<"/posts/[slug]">();

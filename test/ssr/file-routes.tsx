@@ -40,7 +40,7 @@ export const routes: RouteEntry[] = [
     dir: ["guarded"],
     seg: "navigates",
     load: false,
-    mod: { default: () => <Show when={false} fallback={<Navigate to="/posts/[slug]" params={{ slug: "a b" }} />}>never</Show> },
+    mod: { default: () => <Show when={false} fallback={<Navigate href="/posts/[slug]" params={{ slug: "a b" }} />}>never</Show> },
   },
   { id: "broken", kind: "page", dir: ["guarded"], seg: "broken", load: true, mod: page(() => { throw new Error("db down"); }) },
 ];

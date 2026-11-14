@@ -521,11 +521,11 @@ describe("route keys: to and params", () => {
     expect(href("/about")).toBe("/about");
   });
 
-  test("<A to params> links to the key filled, and is active there; navigate takes a key and its params", () => {
+  test("<A href params> links to the key filled, and is active there; navigate takes a key and its params", () => {
     const User = () => <p>user {() => useParams().value.id}</p>;
     const root = mount(
       <Router>
-        <Route path="/" component={() => <A to="/users/[id]" params={{ id: "7" }}>seven</A>} />
+        <Route path="/" component={() => <A href="/users/[id]" params={{ id: "7" }}>seven</A>} />
         <Route path="/users/:id" component={User} />
       </Router>,
     );
@@ -535,11 +535,11 @@ describe("route keys: to and params", () => {
     expect(html(root)).toBe("<p>user a b</p>");
   });
 
-  test("<Navigate to params> goes to the key filled, replacing the entry", async () => {
+  test("<Navigate href params> goes to the key filled, replacing the entry", async () => {
     const before = history.length;
     mount(
       <Router>
-        <Route path="/" component={() => <Navigate to="/users/[id]" params={{ id: "3" }} />} />
+        <Route path="/" component={() => <Navigate href="/users/[id]" params={{ id: "3" }} />} />
         <Route path="/users/:id" component={() => <p>user</p>} />
       </Router>,
     );

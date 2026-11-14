@@ -547,15 +547,15 @@ export function Route(_props: { path?: string; component?: Component<any>; child
 }
 
 /**
- * Goes to `href` (or `to`, a page's key with its `params`) when it renders,
+ * Goes to `href` (a path, or a page's key with its `params`) when it renders,
  * replacing the entry (a redirect: `<Show when={user.value} fallback={<Navigate
  * href="/login" />}>`). On the server, the Router's `onRedirect` gets it
  * (with file routing: a 302 instead of the page).
  */
 export function Navigate<T extends string>(props: LinkTarget<T> & { replace?: boolean; state?: unknown }): null;
-export function Navigate(props: { href?: string; to?: string; params?: Params; replace?: boolean; state?: unknown }): null {
+export function Navigate(props: { href: string; params?: Params; replace?: boolean; state?: unknown }): null {
   const s = state();
-  const href = fill(props.to ?? props.href!, props.params);
+  const href = fill(props.href, props.params);
   const replace = props.replace ?? true;
   if (s.redirect !== null) s.redirect(withBase(s.base, href));
   else queueMicrotask(() => navigate(href, { replace, state: props.state }));
@@ -596,26 +596,26 @@ export function useMatch<P extends string>(pattern: P | (() => P), end = true): 
   }) as ReadonlySignal<PathParams<P> | null>;
 }
 
-/** Where an `<A>` goes: `to`, a page's key with its `params` (checked), or `href`, any string. */
-type LinkTarget<T extends string> = ({ to: To<T>; href?: undefined } & ParamsFor<T>) | { href: string; to?: undefined; params?: undefined };
+/** Where an `<A>` or a `<Navigate>` goes: `href`, a path or a page's key (checked, see To), with the key's `params`. */
+type LinkTarget<T extends string> = { href: To<T> } & ParamsFor<T>;
 type LinkProps = { activeClass?: string; end?: boolean; class?: string; children?: any; [key: string]: any };
 
 /**
- * A link in the app: an `<a>` going to `to`, a page's key with its `params`
- * (`<A to="/posts/[slug]" params={{ slug }}>`, checked against the app's
- * routes), or to `href`, with the router's base added, and
+ * A link in the app: an `<a>` going to `href`, a path or a page's key with
+ * its `params` (`<A href="/posts/[slug]" params={{ slug }}>`; with fk's
+ * types, checked against the app's routes), with the router's base added, and
  * `activeClass` (default "active") and `aria-current="page"` while the
  * location matches it (or is below it, unless `end`). Other props are set
  * as attributes (live when they read a signal), and `on…` functions as
  * event listeners.
  */
 export function A<T extends string>(props: LinkTarget<T> & LinkProps): Element;
-export function A(props: LinkProps & { href?: string; to?: string; params?: Params }): Element {
+export function A(props: LinkProps & { href: string; params?: Params }): Element {
   // the one in place while hydrating; on the server, one that writes markup
   const a = $el("a");
   const s = state();
-  // where it goes: a key filled with its parameters, or the href as given
-  const to = () => fill(props.to ?? props.href!, props.params);
+  // where it goes: a key filled with its parameters, or the path as given
+  const to = () => fill(props.href, props.params);
   const active = useMatch(() => to().split(/[?#]/)[0]!, props.end ?? false);
   // read with the location (a Router created after this link sets the base,
   // then the location), in a memo: the attribute is written only when it changes
@@ -629,7 +629,7 @@ export function A(props: LinkProps & { href?: string; to?: string; params?: Para
   // the other props: attributes (live when they are getters) and `on…` handlers
   // (not the whole JSX prop logic: it would weigh more than the router)
   for (const k of Object.keys(props)) {
-    if (k === "href" || k === "to" || k === "params" || k === "activeClass" || k === "end" || k === "class" || k === "children") continue;
+    if (k === "href" || k === "params" || k === "activeClass" || k === "end" || k === "class" || k === "children") continue;
     const d = Object.getOwnPropertyDescriptor(props, k)!;
     if (d.get === undefined && typeof d.value === "function" && k.startsWith("on")) a.addEventListener(k.slice(2).toLowerCase(), d.value);
     else $attr(a, k, d.get !== undefined ? () => props[k] : d.value);
