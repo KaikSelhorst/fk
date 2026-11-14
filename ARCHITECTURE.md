@@ -315,10 +315,12 @@ is a `resource`: on the server it waits and goes with the page; in the
 browser its fetcher asks the server for that route's data (`x-fk-data`
 header, answered by `dataResponse`). The router keeps the page being left
 until the next route's module and data are there; one request per route and
-visit. The pointer over a link loads its route's module only; pressing it
-sends the data request (`press`), which the click's navigation takes, and
-releasing the pointer drops any it did not take (`release`, after the
-click's handler): data fetched ahead is never kept for a later visit.
+visit. The pointer over a link loads its route's module only. fk/routes
+listens for a link pressed (the router tells which route it goes to) and
+sends the data request ahead, which the click's navigation takes; releasing
+the pointer drops any it did not take, after the click's handler: data
+fetched ahead is never kept for a later visit, and apps of fk/router alone
+carry none of it.
 
 `load` never reaches the browser: after the fk plugin compiles a route file
 for the client, Bun's transpiler drops the `load` export and the imports
