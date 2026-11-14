@@ -283,8 +283,9 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - clicks on plain `<a href>` links to this app navigate without a page load
   (not with a modifier key or another button, a `target`, `download` or
   `rel="external"`, nor when a handler called `preventDefault()`)
-- `navigate(to, { replace, state, scroll })` goes to a path of the app
-  (`"/users/42"`, `"?tab=2"`, `"#top"`, relative paths) and scrolls to the
+- `navigate(to, { params, replace, state, scroll })` goes to a path of the app
+  (`"/users/42"`, `"?tab=2"`, `"#top"`, relative paths), or to a page's key
+  with its `params` (file routing, below), and scrolls to the
   top or to the `#hash` target; `<Navigate href>` does it when rendered (a
   redirect, replacing the entry)
 - `useParams()`, `useLocation()` (`pathname`, `search`, `hash`, `state`) and
@@ -295,7 +296,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   `useSearch<"tab" | "q">()` types the keys); `setSearch({ tab: 2, q: null })`
   changes some keys and keeps the others (`null`, `undefined` or `false`
   removes one) without scrolling, with the options of `navigate()`
-- `<A href activeClass? end?>` is an `<a>` with the base added to its `href`,
+- `<A href activeClass? end?>` (or `<A to params>`, a page's key) is an `<a>` with the base added to its `href`,
   and `activeClass` (default `"active"`) and `aria-current="page"` while the
   location is its path or below it (only its path with `end`); other props
   are attributes, `on…` functions are listeners
@@ -414,13 +415,26 @@ render(
   every request under its path, unchanged; the most specific file still
   answers its own path. The router's code needs nothing of fk, so it can
   move to a project of its own
+- a `Response` a load or an endpoint throws or returns is the answer:
+  `throw redirect("/login")` is a 302 (in a navigation, the router goes
+  there); `return error({ code: "AUTH" }, 401)` is `Response.json` with a
+  status. An `Error` thrown goes to the nearest `ErrorBoundary`, else 500
+- typed routes: each file's key is its path without the extension
+  (`"/posts/[slug]"`). `fk dev` and `fk build` write the files' types into
+  `.fk/routes.d.ts`, which `fk-env.d.ts` brings in (commit it; in CI,
+  `fk build && tsc`). `LoadArgs<"/posts/[slug]">` types `params.slug`;
+  `<A to params>`, `navigate`, `href()` and `api` (`fk/api`, 0.4 kB) are
+  checked against the files: a file renamed, a parameter changed or what an
+  endpoint returns changed is an error at every place that uses it.
+  `api.get` gives the Response: what `GET` returns is the 200's body, each
+  `error(body, status)` returned its status's
 
 ```tsx
 // routes/posts/[slug].tsx
-import type { PageProps } from "fk/routes";
+import type { LoadArgs, PageProps } from "fk/routes";
 import { db } from "../lib/db";
 
-export const load = ({ params }) => db.post(params.slug);
+export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug);
 
 export default (p: PageProps<typeof load>) => (
   <article>
@@ -437,6 +451,17 @@ export const POST = async ({ params }) => Response.json(await db.like(params.slu
 
 // routes/api/[...rest].ts: the rest of /api, to a Hono app
 export const fetch = app.fetch;
+```
+
+```tsx
+// anywhere: checked against routes/
+import { api } from "fk/api";
+import { A, navigate } from "fk/router";
+
+const res = await api.get("/api/posts/[slug]", { params: { slug } });
+if (res.status === 401) return navigate("/login");
+const post = await res.json(); // what GET returns, as JSON
+<A to="/posts/[slug]" params={{ slug }}>{post.title}</A>;
 ```
 
 **Hot components** (`fk dev`, every mode: nothing to write)
@@ -615,7 +640,8 @@ src/resource.ts      resource: async data as a signal
 src/store.ts         store: plain objects and arrays, reactive per property
 src/router.ts        fk/router: Router, Route, A, navigate, useParams, useSearch...
 src/routes.ts        fk/routes: file-based routing at runtime (FileRouter, load's data)
-src/routes-scan.ts   reads a routes/ folder into routes (used by the CLI)
+src/routes-scan.ts   reads a routes/ folder into routes and their types (used by the CLI)
+src/api.ts           fk/api: calls to the app's endpoints, typed from their files
 src/virtual.ts       fk/virtual: VirtualList, a list rendering only the rows in view
 src/server.ts        fk/server: renderToString, renderToStream, renderToResponse
 src/server/dom.ts    the DOM layer on the server: the same API, writing strings

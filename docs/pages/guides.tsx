@@ -618,10 +618,11 @@ const FileRouting = () => (
       database, a secret). Its result is the component's <code>data</code>.
     </p>
     <Code title="routes/posts/[slug].tsx">{`
-      import type { PageProps } from "fk/routes";
+      import type { LoadArgs, PageProps } from "fk/routes";
       import { db } from "../../lib/db";
 
-      export const load = ({ params }) => db.post(params.slug);
+      // the file's own key types its parameters: see Typed routes
+      export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug);
 
       export default (p: PageProps<typeof load>) => (
         <article>
@@ -640,6 +641,12 @@ const FileRouting = () => (
       </li>
       <li>
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
+      </li>
+      <li>
+        <b>A Response thrown or returned</b> is the answer instead of the page: <code>throw redirect("/login")</code> sends a 302 when the page
+        is opened, and in a navigation the router goes there; <code>error(body, status)</code> is sent with its status, and the browser's
+        nearest <code>ErrorBoundary</code> gets it. An <code>Error</code> thrown goes to the nearest <code>ErrorBoundary</code>; with none, the
+        server answers 500, with the error in its log.
       </li>
     </ul>
     <p>
@@ -687,6 +694,11 @@ const ApiRoutes = () => (
         <code>OPTIONS</code> is answered. Data returned is JSON; <code>undefined</code> is 204. Nothing is cached unless the response says so.
       </li>
       <li>
+        <b>Errors are Responses:</b> <code>return error({"{ code: \"AUTH\" }"}, 401)</code> is <code>Response.json</code> with a status, its
+        body typed for the caller (<a href="/docs/typed-routes">Typed routes</a>); <code>redirect("/login")</code> is a 302. Thrown, either is
+        sent too, but untyped: TypeScript does not type what a function throws.
+      </li>
+      <li>
         <b>A write from another site</b> (<code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code> whose{" "}
         <code>Origin</code> is not the site's) gets 403; <code>export const origins = ["https://app.example.com"]</code> (or{" "}
         <code>"*"</code>) allows others. Requests with no <code>Origin</code> (a server, curl) pass. A router does its own checks.
@@ -694,6 +706,56 @@ const ApiRoutes = () => (
       <li>
         <b>A page that also exports</b> <code>GET</code> or <code>POST</code> stays a page, and <code>fk dev</code> says so: an endpoint is a
         file of its own.
+      </li>
+    </ul>
+  </>
+);
+
+const TypedRoutes = () => (
+  <>
+    <h1>Typed routes</h1>
+    <p>
+      Each file in <code>routes/</code> has a key, its path without the extension: <code>"/posts/[slug]"</code>, <code>"/api/likes"</code>,{" "}
+      <code>"/"</code> for the index. <code>fk dev</code> and <code>fk build</code> write the files' keys, kinds and modules into{" "}
+      <code>.fk/routes.d.ts</code>; <code>fk-env.d.ts</code>, next to <code>routes/</code>, brings them into TypeScript (commit it). Then
+      links, <code>navigate</code>, loads and calls are checked against the files: rename one, change a parameter or what an endpoint
+      returns, and every place that depends on it is an error, wherever it is.
+    </p>
+    <Code title="routes/posts/[slug].tsx">{`
+      export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug); // slug: string
+    `}</Code>
+    <Code title="anywhere">{`
+      import { A, href, navigate } from "fk/router";
+      import { api } from "fk/api";
+
+      <A to="/posts/[slug]" params={{ slug }}>read</A>;
+      navigate("/posts/[slug]", { params: { slug } });
+      href("/posts/[slug]", { slug }); // "/posts/signals"
+
+      const res = await api.get("/api/posts/[slug]", { params: { slug } });
+      const post = await res.json(); // what GET returns, as JSON: a Date is a string
+
+      // routes/posts/[slug].tsx renamed to [id].tsx:
+      // error TS2322: Type '"/posts/[slug]"' is not assignable to type '"/" | "/posts/[id]" | …'
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Paths too:</b> <code>{'<A to="/posts/signals">'}</code> and <code>{"navigate(`/posts/${slug}`)"}</code> are checked against the
+        pages' patterns; a string built at runtime is not, and <code>{"<A href>"}</code> takes any string. A key no file has, a parameter
+        missing or misnamed, a method an endpoint does not export: errors.
+      </li>
+      <li>
+        <b>Each status typed:</b> an endpoint's <code>return error(body, status)</code> types that status's body for{" "}
+        <code>api</code>: <code>if (res.status === 401)</code> narrows <code>res.json()</code> to it. A plain <code>Response</code> returned is
+        untyped, and so is what is thrown.
+      </li>
+      <li>
+        <b>A call is a fetch:</b> <code>api.get(key, {"{ params, headers… }"})</code>, <code>api.post(key, {"{ params, json }"})</code> give the
+        Response, whatever its status; nothing is thrown or cached for you. <code>fk/api</code> is its own entry point (0.4 kB).
+      </li>
+      <li>
+        <b>In CI</b> the types come from the build: <code>fk build && tsc --noEmit</code>. Without them, any key is accepted and parameters
+        are untyped.
       </li>
     </ul>
   </>
@@ -723,7 +785,9 @@ const Routing = () => (
       </Router>
     `}</Code>
     <p>
-      Plain <code>&lt;a href&gt;</code> links navigate without a page load; <code>&lt;A&gt;</code> adds the active class. A lazy route keeps the
+      Plain <code>&lt;a href&gt;</code> links navigate without a page load; <code>&lt;A&gt;</code> adds the active class, and with file
+      routing goes to a page by its key: <code>{"<A to=\"/posts/[slug]\" params={{ slug }}>"}</code>, checked by the{" "}
+      <a href="/docs/typed-routes">routes' types</a>. A lazy route keeps the
       page it leaves until it has loaded, and starts loading when the pointer gets over a link to it. <code>useSearch()</code> and{" "}
       <code>setSearch()</code> handle the query string.
     </p>
@@ -737,9 +801,20 @@ const Routing = () => (
       <tbody>
         <tr>
           <td>
-            <code>navigate(to, {"{ replace, state, scroll }"})</code>
+            <code>navigate(to, {"{ params, replace, state, scroll }"})</code>
           </td>
-          <td>goes to a path of the app; <code>&lt;Navigate href&gt;</code> does it when rendered (a redirect)</td>
+          <td>
+            goes to a path of the app, or a page's key with its <code>params</code>; <code>&lt;Navigate href&gt;</code> does it when rendered (a
+            redirect)
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <code>href(key, params)</code>
+          </td>
+          <td>
+            a page's path from its key: <code>href("/posts/[slug]", {"{ slug }"})</code> is <code>/posts/signals</code>
+          </td>
         </tr>
         <tr>
           <td>
@@ -895,6 +970,10 @@ const Cli = () => (
       <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, <code>--client</code> (the client entry,
       default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are.
     </p>
+    <p>
+      With <code>routes/</code>, both write the routes' types into <code>.fk/routes.d.ts</code> and <code>fk-env.d.ts</code>, which brings them
+      into TypeScript (commit it). In CI, <code>fk build && tsc --noEmit</code>: the build writes the types the check reads.
+    </p>
   </>
 );
 
@@ -940,6 +1019,7 @@ export const GUIDES: Guide[] = [
   { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
   { slug: "api-routes", title: "API routes", section: "App", Page: ApiRoutes },
+  { slug: "typed-routes", title: "Typed routes", section: "App", Page: TypedRoutes },
   { slug: "router", title: "Router", section: "App", Page: Routing },
   { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "head", title: "Head and status", section: "App", Page: Head },

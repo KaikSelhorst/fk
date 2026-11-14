@@ -6,6 +6,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Typed routes. Each file in `routes/` has a key, its path without the
+  extension (`"/posts/[slug]"`); `fk dev` and `fk build` write the files'
+  types into `.fk/routes.d.ts`, brought in by `fk-env.d.ts` (written next to
+  `routes/`, to commit). `LoadArgs<"/posts/[slug]">` and
+  `HandlerArgs<key>` type the parameters, `PageProps<typeof load>` the
+  page's; `<A to="/posts/[slug]" params={{ slug }}>`, `navigate(key, {
+  params })` and `href(key, params)` are checked against the pages (a path
+  too, against their patterns); `fk/api` (`api.get(key, { params })`, 0.39
+  kB gzip, its own entry point) gives the endpoint's Response, typed per
+  status from what the handler returns. A file renamed, a parameter changed
+  or a return changed is a type error at every place that uses it. Without
+  the types, any key is accepted. `fk/router` +86 B gzip (a key's
+  parameters filled); the core the same.
+- `redirect(to)` (a 302) and `error(body, status)` (`Response.json` with a
+  status, its body typed for the caller when returned) in `fk/routes`: a
+  Response a load or an endpoint throws or returns is the answer. In a
+  navigation, a load's redirect takes the router there, and another status
+  goes to the nearest `ErrorBoundary` as the Response.
+
 ### Fixed
 
 - A route's `load` that failed on the server rendered the page without its

@@ -328,6 +328,25 @@ specific route for its path (pages and endpoints ranked together): a
 method's handler, or the request unchanged to `fetch` (a router mounted).
 Writes from another `Origin` are refused there, before the handler (§ 32.2).
 
+A `Response` a load or a handler throws or returns is the answer: the
+endpoint sends it; a page's load fails its resource with it, the server's
+`ErrorBoundary` lets it through and `renderToResponse` sends it instead of
+the page. A navigation's data request cannot follow a redirect itself
+(fetch would, and not tell where), so `dataResponse` answers a redirect
+with `x-fk-redirect` and the router goes there. On the server, a resource
+whose load failed starts failed on the render's next pass (its error kept
+per page beside the data, never sent), so a load runs once per request.
+
+Typed routes are types only. The scan writes `.fk/routes.d.ts`, which
+augments fk/router's `Register` with each file's key (its path in routes/),
+kind and module; `fk-env.d.ts` references it, since tsconfig's default
+include skips hidden folders. The parameters come from the key's brackets,
+a call's reply from the handler's return type (`error()`'s status and body,
+data as JSON). A lookup per call, measured against nested RPC types and URL
+patterns (`bench/types/run.ts`: 2.5 s for 2,000 routes, against 7.3 and
+18). At runtime, a key is filled by `href` (in fk/router: `<A to>` and
+`navigate` use it), and `fk/api` is a fetch with the key filled.
+
 ## 7. Development: the CLI and hot components (`bin/fk.ts`, `src/hot.ts`)
 
 `fk dev` and `fk build` take a page (`index.html`: Bun's dev server and

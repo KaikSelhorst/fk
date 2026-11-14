@@ -2003,6 +2003,27 @@ for the control-flow operations).
   Pages: the same (home 10,151/s, as before: rendering is most of a page's
   time). The browser's bundle: the same (16,203 → 16,200 B gzip).
 
+#### 32.4 Typed routes · ✅
+- **Design** (the Lab's "typed routes", six ways compared): a generated map
+  from each file's key to its kind and module, looked up per call, against
+  nested RPC types (Hono's client) and a URL matched against every route's
+  pattern (Nuxt's `$fetch`).
+- **Measured in the editor** (`bench/types/run.ts`: `tsc` over N endpoints
+  and N typed calls), check time at 100 / 500 / 2,000 routes: the map 0.02 /
+  0.21 / 2.5 s; nested RPC types 0.03 / 0.51 / 7.3 s; URL patterns 0.04 /
+  0.83 / 18 s (32 million type instantiations: every call tried against
+  every route). Kept: the map.
+- **The parameters come from the key** (`[slug]` in the key's string, a
+  template literal type), so the generated file is one line per route.
+- **A path, not only a key:** `<A to="/posts/signals">` is checked against
+  the pages' patterns (`/posts/${string}`); a string with brackets must be
+  a key, so a renamed one is never taken for a path.
+- **Size** (gzip): the core the same (the table app 8,891 B); `fk/router`
+  +86 B (6,767 → 6,853: the key filled with its parameters, in `<A>` and
+  `navigate`; a shorter `fill` saved 4); file routing +198 B with the
+  redirect a navigation follows and a failed load kept like data;
+  `fk/api` 391 B, for apps that import it.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
