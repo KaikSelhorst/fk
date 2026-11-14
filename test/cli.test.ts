@@ -1,6 +1,6 @@
 // The fk CLI (bin/fk.ts) and plugin, run as real processes.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fk } from "../src/plugin";
@@ -313,3 +313,51 @@ describe("file-based routing (a routes/ folder)", () => {
     }
   }, 60000);
 });
+
+describe("typed routes (fk-env.d.ts and .fk/routes.d.ts)", () => {
+  const TYPED = resolve(import.meta.dir, "typed-app");
+  const TSC = resolve(import.meta.dir, "../node_modules/typescript/bin/tsc");
+  const build = (app: string) => {
+    const out = mkdtempSync(join(tmpdir(), "fk-typed-"));
+    const r = Bun.spawnSync([process.execPath, CLI, "build", app, "--outdir", out], { stdout: "pipe", stderr: "pipe" });
+    rmSync(out, { recursive: true, force: true });
+    expect(r.exitCode).toBe(0);
+  };
+  const tsc = (app: string) => {
+    const r = Bun.spawnSync([process.execPath, TSC, "-p", app], { stdout: "pipe", stderr: "pipe" });
+    return { ok: r.exitCode === 0, out: r.stdout.toString() + r.stderr.toString() };
+  };
+
+  test("fk build writes the routes' types; links, navigate, loads and calls are checked against the files", () => {
+    build(TYPED);
+    expect(readFileSync(join(TYPED, "fk-env.d.ts"), "utf8")).toContain('/// <reference path="./.fk/routes.d.ts" />');
+    expect(readFileSync(join(TYPED, ".fk/routes.d.ts"), "utf8")).toContain('"/posts/[slug]": { kind: "page"');
+    // usage.tsx marks each misuse as an expected error: tsc passes only if each is one, and nothing else is
+    const r = tsc(TYPED);
+    expect(r.out).toBe("");
+    expect(r.ok).toBe(true);
+  }, 60000);
+
+  test("a route file renamed ([slug] to [id]): every link, navigate, load and call that names it is an error", () => {
+    // beside typed-app (its tsconfig extends the repo's); typed-app* is out of the repo's tsconfig
+    const app = resolve(import.meta.dir, `typed-app-renamed-${process.pid}`);
+    try {
+      cpSync(TYPED, app, { recursive: true, filter: (f) => !f.includes(".fk") });
+      renameSync(join(app, "routes/posts/[slug].tsx"), join(app, "routes/posts/[id].tsx"));
+      renameSync(join(app, "routes/api/posts/[slug].ts"), join(app, "routes/api/posts/[id].ts"));
+      build(app);
+      const r = tsc(app);
+      expect(r.ok).toBe(false);
+      const at = (file: string) => r.out.split("\n").filter((l) => l.includes(`/${file}(`) || l.startsWith(`${file}(`)).length;
+      // the files themselves name their old key
+      expect(at("routes/posts/[id].tsx")).toBeGreaterThan(0);
+      expect(at("routes/api/posts/[id].ts")).toBeGreaterThan(0);
+      // the link on the home page, and the uses elsewhere: href, <A>, navigate, api, LoadArgs
+      expect(at("routes/index.tsx")).toBeGreaterThan(0);
+      expect(at("usage.tsx")).toBeGreaterThanOrEqual(6);
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+    }
+  }, 60000);
+});
+

@@ -1,5 +1,8 @@
 {
   "include": ["src", "test", "bin", "example"],
+  // apps with a routes/ folder: their routes' types (fk-env.d.ts) would type
+  // every other test's links; each is checked on its own (test/cli.test.ts)
+  "exclude": ["node_modules", "test/typed-app*", "test/routes-app"],
   "compilerOptions": {
     "target": "ESNext",
     "module": "Preserve",
@@ -21,6 +24,7 @@
       "fk": ["./src/index.ts"],
       "fk/router": ["./src/router.ts"],
       "fk/routes": ["./src/routes.ts"],
+      "fk/api": ["./src/api.ts"],
       "fk/virtual": ["./src/virtual.ts"],
       "fk/hot": ["./src/hot.ts"],
       "fk/server": ["./src/server.ts"],

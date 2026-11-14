@@ -410,6 +410,8 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
       }, getOwner());
     } catch (e) {
       void owner;
+      // a Response thrown (a load's redirect) is the page's answer, not an error to show
+      if (e instanceof Response) throw e;
       const f = props.fallback;
       return typeof f === "function" && f.length > 0 ? untrack(() => f(e, () => {})) : f;
     }

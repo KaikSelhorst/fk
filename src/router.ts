@@ -36,6 +36,75 @@ type Split<P extends string> = P extends `${infer A}/${infer B}` ? SegmentParams
 /** The parameters of a path pattern: `PathParams<"/users/:id/*rest">` is `{ id: string; rest: string }`. */
 export type PathParams<P extends string> = string extends P ? Params : { [K in keyof Split<P>]: string };
 
+// ---------------------------------------------------------------------------
+// Typed routes: the routes/ folder's files, by key
+// ---------------------------------------------------------------------------
+
+/**
+ * The app's route files, filled by the types fk writes from routes/
+ * (`.fk/routes.d.ts`, which `fk-env.d.ts` brings in): `routes` maps each
+ * file's key, its path in routes/ without the extension (`"/posts/[slug]"`;
+ * an index is its folder's, `"/"`), to its kind and its module. Without it,
+ * any string is a route and parameters are untyped.
+ */
+export interface Register {}
+
+/** The route files by key (empty without fk's types). */
+export type RouteMap = Register extends { routes: infer R } ? R : {};
+/** Whether the app's route files are known (fk wrote their types). */
+type Known = keyof RouteMap extends never ? false : true;
+/** The key of a file of `kind`: "page", "layout" or "endpoint". */
+export type RouteKey<Kind = "page" | "layout" | "endpoint"> = Known extends true
+  ? { [K in keyof RouteMap]: RouteMap[K] extends { kind: Kind } ? K : never }[keyof RouteMap] & string
+  : string;
+
+type KeySegment<S extends string> = S extends `[...${infer N}]` ? { [K in N]: string } : S extends `[${infer N}]` ? { [K in N]: string } : {};
+type KeySplit<P extends string> = P extends `${infer A}/${infer B}` ? KeySegment<A> & KeySplit<B> : KeySegment<P>;
+/** The parameters of a route's key: `ParamsOf<"/posts/[slug]">` is `{ slug: string }`; any key not known, `Params`. */
+export type ParamsOf<K extends string> = [K] extends [never] ? Params : string extends K ? Params : { [N in keyof KeySplit<K>]: string };
+
+/** A key as the paths it matches: "/posts/[slug]" is `/posts/${string}`. */
+type Pattern<K extends string> = K extends `${infer A}[${string}]${infer B}` ? `${A}${string}${Pattern<B>}` : K;
+
+/**
+ * Where a link, `navigate` or `redirect` may go: a page's key (with its
+ * parameters), a path one of the pages matches ("/posts/signals",
+ * `/posts/${slug}`, with a query or a hash), a relative one ("?tab=2",
+ * "#top", "../"), a URL with a scheme, or a string built at runtime. A path
+ * no page matches, or a key no page has, is an error.
+ */
+export type To<T extends string> = string extends T
+  ? T
+  : T extends `${string}[${string}]${string}`
+    ? // a key ("[slug]"): one of the pages', never a path that happens to match
+      T extends RouteKey<"page">
+      ? T
+      : RouteKey<"page">
+    : T extends
+        | RouteKey<"page">
+        | Pattern<RouteKey<"page">>
+        | `${Pattern<RouteKey<"page">>}${"?" | "#"}${string}`
+        | `${"?" | "#" | "."}${string}`
+        | `${string}:${string}`
+    ? T
+    : RouteKey<"page">;
+
+/** The parameters `T` needs, if it is a page's key with any. */
+export type ParamsFor<T extends string> = T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? { params?: ParamsOf<T> } : { params: ParamsOf<T> }) : { params?: undefined };
+
+/** `[slug]` and `[...rest]` in `to` filled from `params`, each value encoded (a rest's slashes kept). */
+const fill = (to: string, params?: Params) =>
+  params ? to.replace(/\[(\.{3})?([^\]]+)\]/g, (_, rest, k) => (rest ? params[k]!.split("/") : [params[k]!]).map(encodeURIComponent).join("/")) : to;
+
+/**
+ * A page's path, from its key and parameters: `href("/posts/[slug]", { slug })`
+ * is "/posts/signals". The key and the parameters are checked against the
+ * app's routes (fk's types).
+ */
+export function href<T extends string>(to: To<T>, ...params: T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? [params?: ParamsOf<T>] : [params: ParamsOf<T>]) : []): string {
+  return fill(to, params[0] as Params | undefined);
+}
+
 /** The location the router follows (as the browser's, without the base). */
 export interface RouterLocation {
   /** without the router's base: "/users/42" */
@@ -49,6 +118,8 @@ export interface RouterLocation {
 }
 
 export interface NavigateOptions {
+  /** the key's parameters (`navigate("/posts/[slug]", { params: { slug } })`) */
+  params?: Params;
   /** replaces the current history entry instead of adding one */
   replace?: boolean;
   /** kept with the history entry (`useLocation().value.state`) */
@@ -145,9 +216,10 @@ const withBase = (base: string, to: string) => (base !== "" && to.startsWith("/"
  * a full URL of the same origin, without a page load. Another origin is a
  * plain page load. In the browser only: on the server, render `<Navigate>`.
  */
-export function navigate(to: string, options: NavigateOptions = {}): void {
+export function navigate<T extends string>(to: To<T>, ...options: T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? [options?: NavigateOptions & ParamsFor<T>] : [options: NavigateOptions & ParamsFor<T>]) : [options?: NavigateOptions]): void {
   const s = browser();
-  go(s, new URL(withBase(s.base, to), s.url), options);
+  const o: NavigateOptions = options[0] ?? {};
+  go(s, new URL(withBase(s.base, fill(to, o.params)), s.url), o);
 }
 
 function go(s: RouterState, url: URL, options: NavigateOptions) {
@@ -516,21 +588,30 @@ export function useMatch<P extends string>(pattern: P | (() => P), end = true): 
   }) as ReadonlySignal<PathParams<P> | null>;
 }
 
+/** Where an `<A>` goes: `to`, a page's key with its `params` (checked), or `href`, any string. */
+type LinkTarget<T extends string> = ({ to: To<T>; href?: undefined } & ParamsFor<T>) | { href: string; to?: undefined; params?: undefined };
+type LinkProps = { activeClass?: string; end?: boolean; class?: string; children?: any; [key: string]: any };
+
 /**
- * A link in the app: an `<a>` with the router's base added to `href`, and
+ * A link in the app: an `<a>` going to `to`, a page's key with its `params`
+ * (`<A to="/posts/[slug]" params={{ slug }}>`, checked against the app's
+ * routes), or to `href`, with the router's base added, and
  * `activeClass` (default "active") and `aria-current="page"` while the
  * location matches it (or is below it, unless `end`). Other props are set
  * as attributes (live when they read a signal), and `on…` functions as
  * event listeners.
  */
-export function A(props: { href: string; activeClass?: string; end?: boolean; class?: string; children?: any; [key: string]: any }): Element {
+export function A<T extends string>(props: LinkTarget<T> & LinkProps): Element;
+export function A(props: LinkProps & { href?: string; to?: string; params?: Params }): Element {
   // the one in place while hydrating; on the server, one that writes markup
   const a = $el("a");
   const s = state();
-  const active = useMatch(() => props.href.split(/[?#]/)[0]!, props.end ?? false);
+  // where it goes: a key filled with its parameters, or the href as given
+  const to = () => fill(props.to ?? props.href!, props.params);
+  const active = useMatch(() => to().split(/[?#]/)[0]!, props.end ?? false);
   // read with the location (a Router created after this link sets the base,
   // then the location), in a memo: the attribute is written only when it changes
-  const href = memo(() => (s.loc.value, withBase(s.base, props.href)));
+  const href = memo(() => (s.loc.value, withBase(s.base, to())));
   $attr(a, "href", href);
   $attr(a, "class", () => {
     const c = props.class ?? "";
@@ -540,7 +621,7 @@ export function A(props: { href: string; activeClass?: string; end?: boolean; cl
   // the other props: attributes (live when they are getters) and `on…` handlers
   // (not the whole JSX prop logic: it would weigh more than the router)
   for (const k of Object.keys(props)) {
-    if (k === "href" || k === "activeClass" || k === "end" || k === "class" || k === "children") continue;
+    if (k === "href" || k === "to" || k === "params" || k === "activeClass" || k === "end" || k === "class" || k === "children") continue;
     const d = Object.getOwnPropertyDescriptor(props, k)!;
     if (d.get === undefined && typeof d.value === "function" && k.startsWith("on")) a.addEventListener(k.slice(2).toLowerCase(), d.value);
     else $attr(a, k, d.get !== undefined ? () => props[k] : d.value);

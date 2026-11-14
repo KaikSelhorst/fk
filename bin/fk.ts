@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statS
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative } from "node:path";
 import { fk } from "../src/plugin";
-import { manifest, scanRoutes } from "../src/routes-scan";
+import { manifest, routeTypes, scanRoutes } from "../src/routes-scan";
 
 // in development: the plugin with hot components (see src/hot.ts)
 const PLUGIN = resolve(import.meta.dir, "../src/dev-plugin.ts");
@@ -105,6 +105,11 @@ function generate(root: string): { server: string; client: string } {
   const routes = scanRoutes(join(root, "routes"), (m) => console.warn(`\x1b[33mfk\x1b[0m routes/${m}`));
   const dir = join(root, ".fk");
   mkdirSync(dir, { recursive: true });
+  // the routes' types, and the file that brings them into the app's TypeScript
+  // (.fk/ is out of tsconfig's default include, as a hidden folder)
+  const types = join(dir, "routes.d.ts");
+  writeIfChanged(types, routeTypes(join(root, "routes"), routes, types));
+  writeIfChanged(join(root, "fk-env.d.ts"), FK_ENV);
   const server = join(dir, "server.ts");
   const client = join(dir, "client.ts");
   writeIfChanged(
@@ -119,6 +124,11 @@ function generate(root: string): { server: string; client: string } {
   );
   return { server, client };
 }
+
+/** fk-env.d.ts, in the app's folder: brings the routes' types in (commit it; fk dev and fk build write what it points to). */
+const FK_ENV = `// written by fk: the routes' types, which fk dev and fk build write into .fk/ (commit this file)
+/// <reference path="./.fk/routes.d.ts" />
+`;
 
 /** The app's folder: public/ is there (the routes' folder, or the server entry's). */
 const appRoot = (server: string) => routesRoot ?? dirname(resolve(server));

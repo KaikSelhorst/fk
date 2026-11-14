@@ -212,6 +212,16 @@ const CRAWLER =
  * head with its content.
  */
 export async function renderToResponse(code: () => any, options: ResponseOptions = {}): Promise<Response> {
+  try {
+    return await respond(code, options);
+  } catch (e) {
+    // a Response thrown while rendering (a load's redirect() or error()) is sent instead of the page
+    if (e instanceof Response) return e;
+    throw e;
+  }
+}
+
+async function respond(code: () => any, options: ResponseOptions): Promise<Response> {
   const headers = new Headers(options.headers);
   if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8");
   // the client: given, or the fk CLI's (fk dev: Bun's dev server's script tags, with hot module replacement)

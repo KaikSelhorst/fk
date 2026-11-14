@@ -381,3 +381,27 @@ describe("a route's load that fails", () => {
     });
   }
 });
+
+describe("a Response a route's load throws or returns", () => {
+  for (const stream of [true, false]) {
+    test(`is the answer, even under an ErrorBoundary; an Error is the boundary's (${stream ? "streamed" : "at once"})`, async () => {
+      const { app, server } = await serverBuild("file-routes");
+      const render = (path: string) => {
+        const request = new Request("http://localhost" + path);
+        return server.renderToResponse(() => app.App(request), { request, stream });
+      };
+      for (const path of ["/guarded/throws", "/guarded/returns"]) {
+        const r = await render(path);
+        expect(r.status).toBe(302);
+        expect(r.headers.get("location")).toBe("/login");
+      }
+      const denied = await render("/guarded/denied");
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toEqual({ code: "FORBIDDEN" });
+      const broken = await render("/guarded/broken");
+      expect(broken.status).toBe(200);
+      expect(strip(await broken.text())).toContain("<p>caught</p>");
+    });
+  }
+});
+

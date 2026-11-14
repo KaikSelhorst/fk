@@ -10,7 +10,7 @@
 //   api/likes.ts     an endpoint: no default export, and `GET`, `POST`… or
 //                    `fetch` (a router's, mounted: every request under its path)
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 export interface ScannedRoute {
   id: string;
@@ -70,6 +70,40 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
   };
   walk(root, []);
   return out;
+}
+
+/**
+ * A route file's key, its path in routes/ without the extension, as the
+ * types and the calls name it: "/posts/[slug]"; an index is its folder's
+ * ("/", "/posts"); a layout keeps its name ("/posts/layout").
+ */
+export function routeKey(root: string, file: string): string {
+  const path = relative(root, file).split(sep).join("/").replace(EXT, "");
+  return "/" + (path === "index" ? "" : path.replace(/\/index$/, ""));
+}
+
+/**
+ * The routes' types (`.fk/routes.d.ts`): each file's key, its kind and its
+ * module, for fk/router's Register (typed keys, parameters, links, calls).
+ */
+export function routeTypes(root: string, routes: ScannedRoute[], out: string): string {
+  const from = dirname(out);
+  const entries = routes.map((r) => {
+    let mod = relative(from, r.file).split(sep).join("/").replace(EXT, "");
+    if (!mod.startsWith(".")) mod = "./" + mod;
+    return `      ${JSON.stringify(routeKey(root, r.file))}: { kind: ${JSON.stringify(r.kind)}; module: typeof import(${JSON.stringify(mod)}) };`;
+  });
+  return `// written by fk from routes/ (do not edit): fk-env.d.ts brings it in
+export {};
+
+declare module "fk/router" {
+  interface Register {
+    routes: {
+${entries.join("\n")}
+    };
+  }
+}
+`;
 }
 
 /** The manifest's code: the server imports every module, the browser each when it is needed (an endpoint, never). */

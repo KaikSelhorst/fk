@@ -1,0 +1,75 @@
+// What the routes' types check, wherever a route is used: each line marked
+// as an expected error must be one (tsc fails if it is not), and nothing
+// else may be. test/cli.test.ts builds this app and runs tsc on it.
+import { api } from "fk/api";
+import { A, href, navigate } from "fk/router";
+import type { LoadArgs } from "fk/routes";
+
+type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+const is = <T extends true>() => {};
+
+export async function usage(slug: string) {
+  // links: a page's key and its parameters
+  href("/posts/[slug]", { slug });
+  href("/login");
+  href(`/posts/${slug}`); // a path a page matches
+  href("/posts/signals?tab=2");
+  // @ts-expect-error a page that does not exist
+  href("/post/[slug]", { slug });
+  // @ts-expect-error a parameter missing
+  href("/posts/[slug]");
+  // @ts-expect-error a parameter of another name
+  href("/posts/[slug]", { id: slug });
+  // @ts-expect-error a path no page matches
+  href(`/post/${slug}`);
+  // @ts-expect-error an endpoint is no page
+  href("/api/posts/[slug]", { slug });
+
+  <A to="/posts/[slug]" params={{ slug }}>post</A>;
+  <A href={`/posts/${slug}`}>post</A>;
+  <A to="/posts/signals">post</A>;
+  <A to={`/posts/${slug}`}>post</A>;
+  // @ts-expect-error a path no page matches
+  <A to="/post/signals">post</A>;
+  // @ts-expect-error a parameter missing
+  <A to="/posts/[slug]">post</A>;
+  // @ts-expect-error a page that does not exist
+  <A to="/nope">post</A>;
+
+  navigate("/posts/[slug]", { params: { slug } });
+  navigate("/login", { replace: true });
+  navigate("?tab=2");
+  navigate(`/posts/${slug}`);
+  // @ts-expect-error a path no page matches
+  navigate(`/post/${slug}`);
+  // @ts-expect-error a parameter missing
+  navigate("/posts/[slug]");
+  // @ts-expect-error a page that does not exist
+  navigate("/settings");
+
+  // calls: the return of the endpoint's method, as JSON
+  const res = await api.get("/api/posts/[slug]", { params: { slug } });
+  const post = await res.json();
+  is<Equal<typeof post, { slug: string; title: string; likes: number; at: string }>>();
+  const liked = await (await api.post("/api/posts/[slug]", { params: { slug } })).json();
+  is<Equal<typeof liked, { slug: string; likes: number }>>();
+  // @ts-expect-error the file exports no DELETE
+  api.delete("/api/posts/[slug]", { params: { slug } });
+  // @ts-expect-error a parameter missing
+  api.get("/api/posts/[slug]");
+  // @ts-expect-error a page is no endpoint
+  api.get("/posts/[slug]", { params: { slug } });
+
+  // each status's body, from the endpoint's error() calls
+  const me = await api.get("/api/me/[slug]", { params: { slug } });
+  // @ts-expect-error a status the endpoint never answers
+  if (me.status === 409) return;
+  if (me.status === 401) is<Equal<Awaited<ReturnType<typeof me.json>>, { code: "AUTH"; message: "sign in" }>>();
+  else if (me.status === 403) is<Equal<Awaited<ReturnType<typeof me.json>>, { code: "FORBIDDEN" }>>();
+  else is<Equal<Awaited<ReturnType<typeof me.json>>, { slug: string; title: string; likes: number; at: string }>>();
+}
+
+// a load's parameters, by its file's key
+export const load = ({ params }: LoadArgs<"/posts/[slug]">) => params.slug.toUpperCase();
+// @ts-expect-error a key that is no file
+export const wrong = ({ params }: LoadArgs<"/posts/[id]">) => params;

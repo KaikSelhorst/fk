@@ -5,8 +5,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, endpointResponse, findPage, type RouteEntry, type RouteModule } from "../src/routes";
-import { manifest, scanRoutes } from "../src/routes-scan";
+import { chainOf, dataResponse, endpointResponse, error, findPage, redirect, type RouteEntry, type RouteModule } from "../src/routes";
+import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
 function folder(files: Record<string, string>): string {
@@ -179,6 +179,84 @@ describe("endpoints", () => {
   test("a path a page answers more specifically is the page's: null, the app renders it", async () => {
     expect(await call("/")).toBeNull();
     expect(await call("/about")).toBeNull();
+  });
+});
+
+describe("redirect() and error(): Responses, returned or thrown", () => {
+  test("redirect: a 302 to a key filled with its parameters (encoded), or to any path", () => {
+    const r = redirect("/login");
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("/login");
+    expect(redirect("/posts/[slug]", { slug: "a b" }).headers.get("location")).toBe("/posts/a%20b");
+    expect(redirect("/docs/[...rest]", { rest: "a b/c" }).headers.get("location")).toBe("/docs/a%20b/c");
+  });
+
+  test("error: its body as JSON, with its status", async () => {
+    const r = error({ code: "AUTH" }, 401);
+    expect(r.status).toBe(401);
+    expect(r.headers.get("content-type")).toContain("application/json");
+    expect(await r.json()).toEqual({ code: "AUTH" });
+  });
+
+  const e = (id: string, seg: string, mod: RouteModule): RouteEntry => ({ id, kind: "endpoint", dir: ["api"], seg, load: false, mod });
+  const p = (id: string, seg: string, load: RouteModule["load"]): RouteEntry => ({ id, kind: "page", dir: [], seg, load: true, mod: { default: () => null, load } });
+  const routes: RouteEntry[] = [
+    e("thrown", "thrown", { GET: () => { throw redirect("/login"); }, POST: () => { throw error({ code: "AUTH" }, 401); } }),
+    e("fails", "fails", { GET: () => { throw new Error("db down"); } }),
+    p("goes", "goes", async () => { throw redirect("/login"); }),
+    p("returns", "returns", () => redirect("/login")),
+    p("denied", "denied", () => { throw error({ code: "FORBIDDEN" }, 403); }),
+    p("fine", "fine", () => ({ ok: true })),
+  ];
+  const at = (path: string, init?: RequestInit) => new Request("http://site.test" + path, init);
+
+  test("an endpoint that throws a Response answers with it; any other error is the server's", async () => {
+    const r = (await endpointResponse(routes, at("/api/thrown")))!;
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("/login");
+    const denied = (await endpointResponse(routes, at("/api/thrown", { method: "POST" })))!;
+    expect(denied.status).toBe(401);
+    expect(await denied.json()).toEqual({ code: "AUTH" });
+    expect(endpointResponse(routes, at("/api/fails"))).rejects.toThrow("db down");
+  });
+
+  test("a navigation's data: a load's redirect, thrown or returned, tells where to go; another status is sent as it is", async () => {
+    const data = (path: string, id: string) => dataResponse(routes, at(path, { headers: { "x-fk-data": id } }));
+    for (const [path, id] of [["/goes", "goes"], ["/returns", "returns"]] as const) {
+      const r = (await data(path, id))!;
+      expect(r.status).toBe(204);
+      expect(r.headers.get("x-fk-redirect")).toBe("/login");
+    }
+    const denied = (await data("/denied", "denied"))!;
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ code: "FORBIDDEN" });
+    expect(await (await data("/fine", "fine"))!.json()).toEqual({ ok: true });
+  });
+});
+
+describe("route keys and types", () => {
+  test("a file's key is its path in routes/ without the extension; an index is its folder's", () => {
+    const root = "/app/routes";
+    expect(routeKey(root, "/app/routes/index.tsx")).toBe("/");
+    expect(routeKey(root, "/app/routes/posts/index.tsx")).toBe("/posts");
+    expect(routeKey(root, "/app/routes/posts/[slug].tsx")).toBe("/posts/[slug]");
+    expect(routeKey(root, "/app/routes/docs/[...rest].tsx")).toBe("/docs/[...rest]");
+    expect(routeKey(root, "/app/routes/posts/layout.tsx")).toBe("/posts/layout");
+    expect(routeKey(root, "/app/routes/api/likes.ts")).toBe("/api/likes");
+  });
+
+  test("the types name each file's key, kind and module, relative to .fk/", () => {
+    const root = folder({ "routes/index.tsx": page, "routes/posts/[slug].tsx": page, "routes/api/likes.ts": "export const GET = () => 1;" });
+    try {
+      const routes = scanRoutes(join(root, "routes"));
+      const types = routeTypes(join(root, "routes"), routes, join(root, ".fk/routes.d.ts"));
+      expect(types).toContain('declare module "fk/router"');
+      expect(types).toContain('"/": { kind: "page"; module: typeof import("../routes/index") };');
+      expect(types).toContain('"/posts/[slug]": { kind: "page"; module: typeof import("../routes/posts/[slug]") };');
+      expect(types).toContain('"/api/likes": { kind: "endpoint"; module: typeof import("../routes/api/likes") };');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

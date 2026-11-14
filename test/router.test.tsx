@@ -1,7 +1,7 @@
 import { container, document, fire, history, window } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, lazy, onCleanup, render, Suspense } from "fk";
-import { A, Navigate, navigate, Route, Router, setSearch, useLocation, useMatch, useNavigating, useParams, useSearch } from "fk/router";
+import { A, href, Navigate, navigate, Route, Router, setSearch, useLocation, useMatch, useNavigating, useParams, useSearch } from "fk/router";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const compiled = process.env.FK_COMPILE !== "0";
@@ -511,6 +511,28 @@ describe("links", () => {
     expect(exact.value).toBe(null);
     navigate("/team");
     expect(below.value).toBe(null);
+  });
+});
+
+describe("route keys: to and params", () => {
+  test("href fills a key's parameters, encoded; a rest keeps its slashes", () => {
+    expect(href("/posts/[slug]", { slug: "a b" })).toBe("/posts/a%20b");
+    expect(href("/docs/[...rest]", { rest: "guide/a b" })).toBe("/docs/guide/a%20b");
+    expect(href("/about")).toBe("/about");
+  });
+
+  test("<A to params> links to the key filled, and is active there; navigate takes a key and its params", () => {
+    const User = () => <p>user {() => useParams().value.id}</p>;
+    const root = mount(
+      <Router>
+        <Route path="/" component={() => <A to="/users/[id]" params={{ id: "7" }}>seven</A>} />
+        <Route path="/users/:id" component={User} />
+      </Router>,
+    );
+    expect(html(root)).toBe('<a href="/users/7">seven</a>');
+    navigate("/users/[id]", { params: { id: "a b" } });
+    expect(window.location.pathname).toBe("/users/a%20b");
+    expect(html(root)).toBe("<p>user a b</p>");
   });
 });
 

@@ -13,6 +13,7 @@
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
     "./router": "./src/router.ts",
     "./routes": "./src/routes.ts",
+    "./api": "./src/api.ts",
     "./virtual": "./src/virtual.ts",
     "./hot": "./src/hot.ts",
     "./plugin": "./src/plugin.ts",

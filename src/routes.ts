@@ -18,36 +18,70 @@
 import { FkElement, type Component } from "./dom";
 import { onCleanup, untrack } from "./reactive";
 import { resource, type Resource } from "./resource";
-import { Route, Router, useLocation, useParams, type Params } from "./router";
+import { href, navigate, Route, Router, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type To } from "./router";
 
-/** What `load` gets. */
-export interface LoadArgs {
-  params: Params;
+export { href, type ParamsOf, type RouteKey } from "./router";
+
+/**
+ * What `load` gets. `LoadArgs<"/posts/[slug]">`, the file's own key (its
+ * path in routes/), types its parameters (`params.slug: string`): with fk's
+ * types, a key that is no file is an error.
+ */
+export interface LoadArgs<K extends RouteKey = never> {
+  params: ParamsOf<K>;
   url: URL;
   /** the request (on the server; a data request when navigating) */
   request: Request;
 }
 
-/** A page's or a layout's props: `PageProps<typeof load>`. */
-export interface PageProps<L extends (args: LoadArgs) => unknown = () => undefined> {
-  data: Awaited<ReturnType<L>>;
-  params: Params;
+/**
+ * A page's or a layout's props: `PageProps<typeof load>` (its data and its
+ * parameters from its load), or `PageProps<"/posts/[slug]">` for one
+ * without a load. A Response the load returns (a redirect) is not data.
+ */
+export interface PageProps<L extends ((args: any) => unknown) | RouteKey = () => undefined> {
+  data: L extends (args: any) => infer D ? Exclude<Awaited<D>, Response> : undefined;
+  params: L extends string ? ParamsOf<L> : L extends (args: { params: infer P }) => unknown ? (unknown extends P ? Params : P) : Params;
   children?: any;
 }
 
-/** What an endpoint's handler gets: the same as `load`. */
-export type HandlerArgs = LoadArgs;
+/** What an endpoint's handler gets: the same as `load` (`HandlerArgs<"/api/posts/[slug]">`). */
+export type HandlerArgs<K extends RouteKey = never> = LoadArgs<K>;
+
+/** A Response whose JSON body is `T` and status `S`, for the caller's types (see error and fk/api). */
+export interface TypedResponse<T, S extends number> extends Response {
+  readonly status: S;
+  json(): Promise<T>;
+}
+
+/**
+ * A JSON response with a status, its body typed for the caller:
+ * `return error({ code: "AUTH" }, 401)` in an endpoint, and `api.get` gives
+ * `{ code: string }` when the status is 401. Returned, it is typed; thrown,
+ * it is sent the same, but TypeScript does not type what is thrown.
+ */
+export const error = <const T, const S extends number>(body: T, status: S): TypedResponse<T, S> => Response.json(body, { status }) as TypedResponse<T, S>;
+
+/**
+ * A redirect (302) to a page, by key and parameters like `href`, or to any
+ * path or URL: `throw redirect("/login")` in a load or an endpoint. On the
+ * server the response is sent as it is; in a navigation the router goes
+ * there instead.
+ */
+export function redirect<T extends string>(to: To<T>, ...params: T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? [params?: ParamsOf<T>] : [params: ParamsOf<T>]) : []): Response {
+  return new Response(null, { status: 302, headers: { location: href<string>(to, ...(params as [])) } });
+}
 
 /**
  * An endpoint's handler: a Response, or data sent as JSON (`undefined`: 204
  * No Content).
  */
-export type Handler = (args: HandlerArgs) => unknown;
+export type Handler = (args: HandlerArgs<any>) => unknown;
 
 /** A route module: a page's or a layout's component and, maybe, its `load`; an endpoint's handlers. */
 export interface RouteModule {
   default?: Component<any>;
-  load?: (args: LoadArgs) => unknown;
+  load?: (args: LoadArgs<any>) => unknown;
   GET?: Handler;
   POST?: Handler;
   PUT?: Handler;
@@ -96,8 +130,14 @@ function covers(e: RouteEntry, pathname: string): boolean {
   return e.dir.length <= segs.length && e.dir.every((d, i) => d[0] === ":" || d[0] === "*" || d === segs[i]);
 }
 
+/** A load's result on the server: a Response it returned is thrown, so the page is not rendered with it as data. */
+const sent = (v: unknown) => {
+  if (v instanceof Response) throw v;
+  return v;
+};
+
 /** Each route's data for the key it was last fetched for (see dataKey): the one shown, or the one a navigation goes to. */
-const cache = new Map<string, { key: string; data: unknown }>();
+const cache = new Map<string, { key: string; data: unknown; failed?: unknown }>();
 const cached = (e: RouteEntry, path: string) => cache.get(e.id)?.key === dataKey(e, path);
 
 /**
@@ -123,12 +163,23 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
   if (p === undefined) {
     p = fetch(path, { headers: { "x-fk-data": e.id } })
       .then((r) => {
-        if (!r.ok) throw new Error(`fk/routes: the data of ${path} answered ${r.status}`);
-        return r.json();
-      })
-      .then((d) => {
-        cache.set(e.id, { key, data: d });
-        return d;
+        // the load redirected: go there instead (the route it leaves never shows)
+        const to = r.headers.get("x-fk-redirect");
+        if (to !== null) {
+          navigate(to, { replace: true });
+          return undefined;
+        }
+        // a status the load answered (a Response it threw or returned), or its
+        // failure: the nearest ErrorBoundary gets the Response
+        if (!r.ok) {
+          // kept as data is: the page the router then shows starts failed
+          cache.set(e.id, { key, data: undefined, failed: r });
+          throw r;
+        }
+        return r.json().then((d) => {
+          cache.set(e.id, { key, data: d });
+          return d;
+        });
       })
       .finally(() => pending.delete(k));
     pending.set(k, p);
@@ -160,10 +211,18 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
           return last;
         },
         () => {
-          if (request !== undefined) return m.load!({ params: params.value, url: new URL(request.url), request });
+          if (request !== undefined) {
+            const out = m.load!({ params: params.value, url: new URL(request.url), request });
+            // a Response returned (a redirect) is thrown, as one thrown is: it is
+            // sent instead of the page (see fk/server)
+            return out instanceof Promise ? out.then(sent) : sent(out);
+          }
           // fetched ahead (the router waited for it), else now
           const path = location.pathname + location.search;
-          return cached(e, path) ? cache.get(e.id)!.data : fetchData(e, path);
+          const c = cached(e, path) ? cache.get(e.id)! : null;
+          if (c === null) return fetchData(e, path);
+          if (c.failed !== undefined) throw c.failed;
+          return c.data;
         },
       );
       if (request === undefined) {
@@ -403,14 +462,21 @@ export async function endpointResponse(routes: RouteEntry[], request: Request): 
     return new Response(null, { status: method === "OPTIONS" ? 204 : 405, headers: { allow } });
   }
   let url: URL | undefined;
-  const out = await handler({
-    params: found.params,
-    // parsed when a handler reads it
-    get url() {
-      return (url ??= new URL(href));
-    },
-    request,
-  });
+  let out: unknown;
+  try {
+    out = await handler({
+      params: found.params,
+      // parsed when a handler reads it
+      get url() {
+        return (url ??= new URL(href));
+      },
+      request,
+    });
+  } catch (e) {
+    // a Response thrown (redirect(), error()) is the answer, as one returned
+    if (!(e instanceof Response)) throw e;
+    out = e;
+  }
   const res = out instanceof Response ? out : out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
   // HEAD from GET: its headers, no body
   return method === "HEAD" && m.HEAD === undefined ? new Response(null, { status: res.status, headers: res.headers }) : res;
@@ -433,7 +499,21 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
   const e = routes.find((r) => r.id === id);
   const found = findPage(routes, url.pathname);
   if (e === undefined || !e.load || found === null) return new Response("no such data", { status: 404 });
-  const data = await (e.mod as RouteModule).load!({ params: found.params, url, request });
+  let data: unknown;
+  try {
+    data = await (e.mod as RouteModule).load!({ params: found.params, url, request });
+  } catch (err) {
+    if (!(err instanceof Response)) throw err;
+    data = err;
+  }
+  if (data instanceof Response) {
+    // a redirect: the navigation goes there (fetch would follow it, and the
+    // browser would not tell where); any other status as it is
+    const to = data.headers.get("location");
+    return to !== null && data.status >= 300 && data.status < 400
+      ? new Response(null, { status: 204, headers: { "x-fk-redirect": to, "cache-control": "no-store" } })
+      : data;
+  }
   return Response.json(data ?? null, { headers: { "cache-control": "no-store" } });
 }
 
