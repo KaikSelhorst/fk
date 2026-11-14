@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-13
+
+Typed routes: a file renamed, a parameter changed or what an endpoint
+returns changed is a type error at every link, navigation, load and call
+that uses it. Redirects and errors are plain Responses. Every benchmark
+measured again (`bench/results/v0.31.0/`): fk comes first in 71 of 81
+metrics.
+
 ### Added
 
 - Event props are typed: `onClick`, `onKeyDown` and the other camel-case
@@ -1229,7 +1237,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/KaikSelhorst/fk/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/KaikSelhorst/fk/compare/v0.29.3...v0.30.0
 [0.29.3]: https://github.com/KaikSelhorst/fk/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/KaikSelhorst/fk/compare/v0.29.1...v0.29.2
