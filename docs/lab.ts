@@ -372,7 +372,7 @@ export default (p) => <h1>{p.data.title}</h1>;`,
     ],
     notes: [
       "TypeScript does not see file names: whatever is chosen, something writes the routes' types from `routes/`, which the CLI already reads for `.fk/server.ts`.",
-      "The types must exist without `fk dev` running: `tsc` in CI needs them (SvelteKit's `svelte-kit sync`, React Router's `typegen`).",
+      "The types must exist for `tsc` in CI, where nothing ran: SvelteKit has `svelte-kit sync`, React Router `typegen`. fk needs no command of its own: `fk build` (63 ms for the blog) writes them, so CI runs `fk build && tsc`.",
       "Nothing reaches the browser's bundle but what a call needs; a helper is its own entry point, nothing for apps without it.",
       "Data crosses as JSON: a `Date` arrives as a string, a `Map` as `{}`. The caller's type is the JSON of the return (`Json<T>`), not the return itself.",
       "A handler returning a `Response` has no typed body; returning data is what types the call.",
@@ -470,7 +470,7 @@ const post = await trpc.post.query(slug);`,
       {
         id: "registry",
         name: "A generated map, typed href() and api",
-        summary: "`fk dev`, `fk build` and `fk types` write `.fk/routes.d.ts`: one entry per file, keyed by the file's own path (`\"/posts/[slug]\"`), with its parameters, its `load`'s data and each method's return. `LoadArgs<\"/posts/[slug]\">`, `href(\"/posts/[slug]\", { slug })` and `api.get(\"/api/posts/[slug]\", { slug })` look the key up.",
+        summary: "`fk dev` and `fk build` write `.fk/routes.d.ts`: one entry per file, keyed by the file's own path (`\"/posts/[slug]\"`), with its parameters, its `load`'s data and each method's return. `LoadArgs<\"/posts/[slug]\">`, `href(\"/posts/[slug]\", { slug })` and `api.get(\"/api/posts/[slug]\", { slug })` look the key up.",
         code: `// routes/api/posts/[slug].ts
 export const GET = ({ params }: HandlerArgs<"/api/posts/[slug]">) => db.post(params.slug);
 
@@ -487,7 +487,7 @@ const post = await api.get("/api/posts/[slug]", { slug }); // { title: string; l
           "Plain URLs underneath: curl and other clients call the same endpoints",
         ],
         cons: [
-          "A generated file, and `fk types` for CI",
+          "A generated file: CI runs `fk build` before `tsc`",
           "The route's own key written in its file (`LoadArgs<\"/posts/[slug]\">`), checked by the map",
         ],
         cost: "types only; href and api in their own entry point (a few hundred bytes, estimated)",
