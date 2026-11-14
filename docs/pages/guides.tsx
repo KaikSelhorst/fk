@@ -427,7 +427,7 @@ const Lists = () => (
       <li>On the server, the first rows are rendered; hydration takes them over.</li>
     </ul>
     <p>
-      100,000 rows, CPU 4×: mounted in 13.5 ms and scrolled at 290 µs per row step; Solid with TanStack Virtual takes 22.6 ms and 996 µs.
+      100,000 rows, CPU 4×: mounted in 11.7 ms and scrolled at 269 µs per row step; Solid with TanStack Virtual takes 22.1 ms and 943 µs.
     </p>
   </>
 );
@@ -729,9 +729,9 @@ const TypedRoutes = () => (
       import { A, href, Navigate, navigate, useParams } from "fk/router";
       import { api } from "fk/api";
 
-      <A to="/posts/[slug]" params={{ slug }}>read</A>;
+      <A href="/posts/[slug]" params={{ slug }}>read</A>;
       navigate("/posts/[slug]", { params: { slug } });
-      <Navigate to="/login" />; // a redirect when rendered: on the server, a 302
+      <Navigate href="/login" />; // a redirect when rendered: on the server, a 302
       useParams<"/posts/[slug]">(); // in any component of the page: { slug: string }
       href("/posts/[slug]", { slug }); // "/posts/signals"
 
@@ -743,8 +743,8 @@ const TypedRoutes = () => (
     `}</Code>
     <ul class="points">
       <li>
-        <b>Paths too:</b> <code>{'<A to="/posts/signals">'}</code> and <code>{"navigate(`/posts/${slug}`)"}</code> are checked against the
-        pages' patterns; a string built at runtime is not, and <code>{"<A href>"}</code> takes any string. A key no file has, a parameter
+        <b>Paths too:</b> <code>{'<A href="/posts/signals">'}</code> and <code>{"navigate(`/posts/${slug}`)"}</code> are checked against the
+        pages' patterns, as is a URL's own form (<code>"?tab=2"</code>, <code>"https://…"</code>); a string built at runtime is not. A key no file has, a parameter
         missing or misnamed, a method an endpoint does not export: errors.
       </li>
       <li>
@@ -789,7 +789,7 @@ const Routing = () => (
     `}</Code>
     <p>
       Plain <code>&lt;a href&gt;</code> links navigate without a page load; <code>&lt;A&gt;</code> adds the active class, and with file
-      routing goes to a page by its key: <code>{"<A to=\"/posts/[slug]\" params={{ slug }}>"}</code>, checked by the{" "}
+      routing goes to a page by its key: <code>{"<A href=\"/posts/[slug]\" params={{ slug }}>"}</code>, checked by the{" "}
       <a href="/docs/typed-routes">routes' types</a>. A lazy route keeps the
       page it leaves until it has loaded, and starts loading when the pointer gets over a link to it. <code>useSearch()</code> and{" "}
       <code>setSearch()</code> handle the query string.
@@ -985,8 +985,8 @@ const Hot = () => (
     <h1>Hot components</h1>
     <p>
       In <code>fk dev</code> a saved component updates in place: each of its instances renders the new code, the rest of the page stays, and
-      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 17 ms from the save to
-      the page updated in the browser (SvelteKit 21, Nuxt 21, SolidStart 69, Next.js 118). With a server, its modules load again in the same
+      signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 16 ms from the save to
+      the page updated in the browser (SvelteKit 20, Nuxt 24, SolidStart 67, Next.js 116). With a server, its modules load again in the same
       process; a changed <code>load</code> shows at once, the page keeps its state. Nothing of it is in a production build.
     </p>
     <Code>{`

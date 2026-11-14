@@ -2015,12 +2015,12 @@ for the control-flow operations).
   every route). Kept: the map.
 - **The parameters come from the key** (`[slug]` in the key's string, a
   template literal type), so the generated file is one line per route.
-- **A path, not only a key:** `<A to="/posts/signals">` is checked against
+- **A path, not only a key:** `<A href="/posts/signals">` is checked against
   the pages' patterns (`/posts/${string}`); a string with brackets must be
   a key, so a renamed one is never taken for a path.
 - **Size** (gzip): the core the same (the table app 8,891 B); `fk/router`
-  +86 B (6,767 → 6,853: the key filled with its parameters, in `<A>` and
-  `navigate`; a shorter `fill` saved 4); file routing +198 B with the
+  +79 B (6,767 → 6,846: the key filled with its parameters, in `<A>` and
+  `navigate`; a shorter `fill` saved 4, one `href` prop instead of `href` and `to` 7); file routing +198 B with the
   redirect a navigation follows and a failed load kept like data;
   `fk/api` 391 B, for apps that import it.
 

@@ -1,0 +1,234 @@
+{
+  "throttle": 1,
+  "runs": 20,
+  "results": {
+    "vanilla": {
+      "create 1,000 rows": {
+        "gc": 1.5073,
+        "count": 0.45,
+        "total": 54.700000047683716,
+        "allocated": 0.29296875
+      },
+      "replace 1,000 rows": {
+        "gc": 1.4773999999999998,
+        "count": 0.3,
+        "total": 42.59999990463257,
+        "allocated": 0.29833984375
+      },
+      "update every 10th row": {
+        "gc": 1.864,
+        "count": 0.35,
+        "total": 6.299999952316284,
+        "allocated": 0.00244140625
+      },
+      "create 10,000 rows": {
+        "gc": 7.363049999999999,
+        "count": 0.7,
+        "total": 563.1000001430511,
+        "allocated": 2.896728515625
+      },
+      "append 1,000 to 1,000": {
+        "gc": 1.0445,
+        "count": 0.4,
+        "total": 48.5,
+        "allocated": 0.2880859375
+      },
+      "clear 1,000 rows": {
+        "gc": 1.39995,
+        "count": 0.3,
+        "total": 4.8999998569488525,
+        "allocated": 0.000732421875
+      }
+    },
+    "fk": {
+      "create 1,000 rows": {
+        "gc": 0,
+        "count": 0,
+        "total": 49.299999952316284,
+        "allocated": 0.673095703125
+      },
+      "replace 1,000 rows": {
+        "gc": 0.8356,
+        "count": 0.3,
+        "total": 41.40000009536743,
+        "allocated": 0.727294921875
+      },
+      "update every 10th row": {
+        "gc": 0.57805,
+        "count": 0.2,
+        "total": 6.799999952316284,
+        "allocated": 0.00390625
+      },
+      "create 10,000 rows": {
+        "gc": 6.416849999999999,
+        "count": 0.75,
+        "total": 561.3999998569489,
+        "allocated": 6.542724609375
+      },
+      "append 1,000 to 1,000": {
+        "gc": 2.0729999999999995,
+        "count": 0.8,
+        "total": 55.700000047683716,
+        "allocated": 0.69384765625
+      },
+      "clear 1,000 rows": {
+        "gc": 0.6522500000000001,
+        "count": 0.2,
+        "total": 4,
+        "allocated": 0.031005859375
+      }
+    },
+    "solid": {
+      "create 1,000 rows": {
+        "gc": 0,
+        "count": 0,
+        "total": 49.90000009536743,
+        "allocated": 1.199462890625
+      },
+      "replace 1,000 rows": {
+        "gc": 1.7296500000000001,
+        "count": 0.4,
+        "total": 41.700000047683716,
+        "allocated": 1.283203125
+      },
+      "update every 10th row": {
+        "gc": 2.1116,
+        "count": 0.35,
+        "total": 8.900000095367432,
+        "allocated": 0.047119140625
+      },
+      "create 10,000 rows": {
+        "gc": 14.582600000000003,
+        "count": 0.95,
+        "total": 602.0999999046326,
+        "allocated": 11.794677734375
+      },
+      "append 1,000 to 1,000": {
+        "gc": 3.3176,
+        "count": 0.6,
+        "total": 46.59999990463257,
+        "allocated": 1.2109375
+      },
+      "clear 1,000 rows": {
+        "gc": 1.7277499999999997,
+        "count": 0.3,
+        "total": 6.1000001430511475,
+        "allocated": 0.099853515625
+      }
+    },
+    "react": {
+      "create 1,000 rows": {
+        "gc": 0,
+        "count": 0,
+        "total": 60.299999952316284,
+        "allocated": 1.683349609375
+      },
+      "replace 1,000 rows": {
+        "gc": 0.5003500000000001,
+        "count": 0.2,
+        "total": 49.200000047683716,
+        "allocated": 2.47509765625
+      },
+      "update every 10th row": {
+        "gc": 0.3981,
+        "count": 0.15,
+        "total": 9.200000047683716,
+        "allocated": 0.3203125
+      },
+      "create 10,000 rows": {
+        "gc": 5.1685,
+        "count": 0.3,
+        "total": 733.7000000476837,
+        "allocated": 16.881103515625
+      },
+      "append 1,000 to 1,000": {
+        "gc": 1.8811499999999999,
+        "count": 0.6,
+        "total": 65.5,
+        "allocated": 1.892578125
+      },
+      "clear 1,000 rows": {
+        "gc": 1.0310000000000001,
+        "count": 0.25,
+        "total": 8.300000190734863,
+        "allocated": 0.775634765625
+      }
+    },
+    "svelte": {
+      "create 1,000 rows": {
+        "gc": 0,
+        "count": 0,
+        "total": 51.30000019073486,
+        "allocated": 1.443359375
+      },
+      "replace 1,000 rows": {
+        "gc": 2.7191999999999994,
+        "count": 0.6,
+        "total": 46.799999952316284,
+        "allocated": 1.6748046875
+      },
+      "update every 10th row": {
+        "gc": 0.1359,
+        "count": 0.05,
+        "total": 6.700000047683716,
+        "allocated": 0.024169921875
+      },
+      "create 10,000 rows": {
+        "gc": 11.79425,
+        "count": 0.6,
+        "total": 614.1999998092651,
+        "allocated": 14.259521484375
+      },
+      "append 1,000 to 1,000": {
+        "gc": 2.1107500000000003,
+        "count": 0.55,
+        "total": 47.69999980926514,
+        "allocated": 1.4619140625
+      },
+      "clear 1,000 rows": {
+        "gc": 1.5333,
+        "count": 0.3,
+        "total": 6.200000047683716,
+        "allocated": 0.189208984375
+      }
+    },
+    "vue": {
+      "create 1,000 rows": {
+        "gc": 0,
+        "count": 0,
+        "total": 56.40000009536743,
+        "allocated": 2.14453125
+      },
+      "replace 1,000 rows": {
+        "gc": 0,
+        "count": 0,
+        "total": 46.40000009536743,
+        "allocated": 2.48779296875
+      },
+      "update every 10th row": {
+        "gc": 0.5266,
+        "count": 0.2,
+        "total": 8.100000143051147,
+        "allocated": 0.170166015625
+      },
+      "create 10,000 rows": {
+        "gc": 13.668699999999998,
+        "count": 1.05,
+        "total": 632.9000000953674,
+        "allocated": 20.590576171875
+      },
+      "append 1,000 to 1,000": {
+        "gc": 0.5677,
+        "count": 0.15,
+        "total": 52.90000009536743,
+        "allocated": 2.23193359375
+      },
+      "clear 1,000 rows": {
+        "gc": 1.40775,
+        "count": 0.25,
+        "total": 6.700000047683716,
+        "allocated": 0.30859375
+      }
+    }
+  }
+}

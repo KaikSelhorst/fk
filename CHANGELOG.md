@@ -14,7 +14,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `InputEvent`). A handler with no type on its event was an implicit `any`,
   an error in a strict project. Types only.
 - `useParams<"/posts/[slug]">()` types a component's parameters from its
-  route file's key (an unknown key: `never`), and `<Navigate to params>`
+  route file's key (an unknown key: `never`), and `<Navigate href params>`
   takes a page's key, as `<A>` does.
 - `bun run typecheck` checks the docs too (built first, for their routes'
   types).
@@ -23,13 +23,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   types into `.fk/routes.d.ts`, brought in by `fk-env.d.ts` (written next to
   `routes/`, to commit). `LoadArgs<"/posts/[slug]">` and
   `HandlerArgs<key>` type the parameters, `PageProps<typeof load>` the
-  page's; `<A to="/posts/[slug]" params={{ slug }}>`, `navigate(key, {
+  page's; `<A href="/posts/[slug]" params={{ slug }}>`, `navigate(key, {
   params })` and `href(key, params)` are checked against the pages (a path
   too, against their patterns); `fk/api` (`api.get(key, { params })`, 0.39
   kB gzip, its own entry point) gives the endpoint's Response, typed per
   status from what the handler returns. A file renamed, a parameter changed
   or a return changed is a type error at every place that uses it. Without
-  the types, any key is accepted. `fk/router` +86 B gzip (a key's
+  the types, any key is accepted. `fk/router` +79 B gzip (a key's
   parameters filled); the core the same.
 - `redirect(to)` (a 302) and `error(body, status)` (`Response.json` with a
   status, its body typed for the caller when returned) in `fk/routes`: a

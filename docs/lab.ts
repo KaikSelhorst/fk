@@ -379,7 +379,7 @@ export default (p) => <h1>{p.data.title}</h1>;`,
       "A handler returning a `Response` has no typed body; returning data is what types the call.",
       "A request body typed with no check is a lie: it is `unknown` unless a validator gives its type (Hono's `zValidator`).",
       "Errors are Responses, not an fk format: `error(body, status)` is `Response.json` with a status, `redirect(to)` a 302; a load or an endpoint returns or throws them. TypeScript does not type what is thrown: an error's body is typed for the caller when it is returned.",
-      "Built: `<A to params>` (TanStack Router's Link was the one liked most), `navigate(to, { params })`, `href()`, `LoadArgs<key>`, `PageProps<typeof load>`, `fk/api`. A literal path is checked against the pages' patterns; a string built at runtime is not. A key renamed is an error that lists the keys there are.",
+      "Built: `<A href params>` (TanStack Router's Link was the one liked most), `navigate(to, { params })`, `href()`, `LoadArgs<key>`, `PageProps<typeof load>`, `fk/api`. A literal path is checked against the pages' patterns; a string built at runtime is not. A key renamed is an error that lists the keys there are.",
       "Measured (`bun bench/types/run.ts`): `tsc` over N endpoints and N typed calls (one GET each, a parameter, a JSON return), check time at 100 / 500 / 2,000 routes: a generated map 0.02 / 0.21 / 2.5 s; nested RPC types 0.03 / 0.50 / 7.2 s; URL strings matched against patterns 0.04 / 0.81 / 18.1 s (32 million type instantiations, every call tried against every route).",
     ],
     frameworks: [
@@ -473,7 +473,7 @@ const post = await trpc.post.query(slug);`,
       {
         id: "registry",
         name: "A generated map, typed href() and api",
-        summary: "`fk dev` and `fk build` write `.fk/routes.d.ts` (and `fk-env.d.ts`, which brings it in): one entry per file, keyed by the file's own path (`\"/posts/[slug]\"`), with its kind and module; the parameters come from the key. `LoadArgs<\"/posts/[slug]\">`, `<A to params>`, `navigate`, `href` and `api.get` look the key up.",
+        summary: "`fk dev` and `fk build` write `.fk/routes.d.ts` (and `fk-env.d.ts`, which brings it in): one entry per file, keyed by the file's own path (`\"/posts/[slug]\"`), with its kind and module; the parameters come from the key. `LoadArgs<\"/posts/[slug]\">`, `<A href params>`, `navigate`, `href` and `api.get` look the key up.",
         code: `// routes/api/posts/[slug].ts
 export const GET = async ({ params, request }: HandlerArgs<"/api/posts/[slug]">) => {
   if (!(await sessions.get(request))) return error({ code: "AUTH" }, 401);
@@ -485,7 +485,7 @@ import { api } from "fk/api";
 const res = await api.get("/api/posts/[slug]", { params: { slug } });
 if (res.status === 401) (await res.json()).code; // "AUTH"
 const post = await res.json(); // { title: string; likes: number }
-<A to="/posts/[slug]" params={{ slug }}>{post.title}</A>;
+<A href="/posts/[slug]" params={{ slug }}>{post.title}</A>;
 
 // [slug].ts renamed to [id].ts: every one of these is an error`,
         pros: [
@@ -498,7 +498,7 @@ const post = await res.json(); // { title: string; likes: number }
           "A generated file: CI runs `fk build` before `tsc`",
           "The route's own key written in its file (`LoadArgs<\"/posts/[slug]\">`), checked by the map",
         ],
-        cost: "measured: fk/api 0.39 kB gzip, on its own; fk/router +86 B (a key's parameters filled); the core the same",
+        cost: "measured: fk/api 0.39 kB gzip, on its own; fk/router +79 B (a key's parameters filled); the core the same",
         scores: { dx: 5, performance: 5, size: 4, effort: 3, familiar: 4, breaks: 5, editor: 5 },
         recommended: true,
       },

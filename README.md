@@ -288,7 +288,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `navigate(to, { params, replace, state, scroll })` goes to a path of the app
   (`"/users/42"`, `"?tab=2"`, `"#top"`, relative paths), or to a page's key
   with its `params` (file routing, below), and scrolls to the
-  top or to the `#hash` target; `<Navigate href>` (or `to` and `params`) does
+  top or to the `#hash` target; `<Navigate href params?>` does
   it when rendered (a redirect, replacing the entry; on the server, with file
   routing, a 302)
 - `useParams()`, `useLocation()` (`pathname`, `search`, `hash`, `state`) and
@@ -300,7 +300,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   `useSearch<"tab" | "q">()` types the keys); `setSearch({ tab: 2, q: null })`
   changes some keys and keeps the others (`null`, `undefined` or `false`
   removes one) without scrolling, with the options of `navigate()`
-- `<A href activeClass? end?>` (or `<A to params>`, a page's key) is an `<a>` with the base added to its `href`,
+- `<A href params? activeClass? end?>` is an `<a>` with the base added to its `href` (a path, or a page's key filled with its `params`),
   and `activeClass` (default `"active"`) and `aria-current="page"` while the
   location is its path or below it (only its path with `end`); other props
   are attributes, `on…` functions are listeners
@@ -427,7 +427,7 @@ render(
   (`"/posts/[slug]"`). `fk dev` and `fk build` write the files' types into
   `.fk/routes.d.ts`, which `fk-env.d.ts` brings in (commit it; in CI,
   `fk build && tsc`). `LoadArgs<"/posts/[slug]">` types `params.slug`;
-  `<A to params>`, `navigate`, `href()` and `api` (`fk/api`, 0.4 kB) are
+  `<A href params>`, `navigate`, `href()` and `api` (`fk/api`, 0.4 kB) are
   checked against the files: a file renamed, a parameter changed or what an
   endpoint returns changed is an error at every place that uses it.
   `api.get` gives the Response: what `GET` returns is the 200's body, each
@@ -465,16 +465,16 @@ import { A, navigate } from "fk/router";
 const res = await api.get("/api/posts/[slug]", { params: { slug } });
 if (res.status === 401) return navigate("/login");
 const post = await res.json(); // what GET returns, as JSON
-<A to="/posts/[slug]" params={{ slug }}>{post.title}</A>;
+<A href="/posts/[slug]" params={{ slug }}>{post.title}</A>;
 ```
 
 **Hot components** (`fk dev`, every mode: nothing to write)
 - a saved component updates in place on the page: each of its instances
   renders the new code, the rest of the page stays (the same nodes, scroll,
   focus, form input), and signals and stores made outside it keep their
-  values. Its own signals start again, its cleanups run. No reload: 17 ms
-  from the save to the page updated in the browser, against SvelteKit 21,
-  Nuxt 21, SolidStart 69 and Next.js 118 (`bench/dev/hmr.ts`)
+  values. Its own signals start again, its cleanups run. No reload: 16 ms
+  from the save to the page updated in the browser, against SvelteKit 20,
+  Nuxt 24, SolidStart 67 and Next.js 116 (`bench/dev/hmr.ts`)
 - with a server (`server.tsx` or `routes/`) the server's modules load again
   in the same process (`bun --hot`, no restart); a route's `load` changed
   shows at once: the page loads its routes' data again and keeps its state.
@@ -557,8 +557,8 @@ data as new objects takes 26 ms with `For`, which recreates every row, and
 (15–16 ms vs 11 ms), since each row gets a signal for its item.
 
 Long lists (thousands of rows): `fk/virtual` renders the rows in view only.
-100,000 rows (CPU 4x, `bench/browser/virtual.ts`): mounted in 13.5 ms and
-scrolled at 290 µs per row step, against 22.6 ms and 996 µs for Solid with
+100,000 rows (CPU 4x, `bench/browser/virtual.ts`): mounted in 11.7 ms and
+scrolled at 269 µs per row step, against 22.1 ms and 943 µs for Solid with
 TanStack Virtual; 6.2 kB of JavaScript for the page (17.7 kB).
 
 ```tsx
@@ -600,34 +600,35 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.30.0/`): fk comes first in 72 of 81 metrics.
+latest (`bench/results/v0.31.0/`): fk comes first in 71 of 81 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
-| home, requests per second  | **10,059**| 566      | 4,833     | 1,754    | 4,104      |
-| API route, GET per second  | **39,453**| 1,787    | 10,787    | 20,860   | 24,607     |
-| home, latency p99          | **13 ms** | 142 ms   | 25 ms     | 73 ms    | 33 ms      |
-| server memory              | **53 MB** | 217 MB   | 86 MB     | 114 MB   | 77 MB      |
-| JavaScript for the home    | **13.5 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
-| script time while loading  | **0.9 ms**| 6.3 ms   | 1.6 ms    | 4.1 ms   | 2.0 ms     |
+| home, requests per second  | **10,315**| 600      | 4,924     | 1,791    | 4,088      |
+| API route, GET per second  | **40,171**| 2,004    | 10,592    | 21,935   | 27,841     |
+| home, latency p99          | **13 ms** | 163 ms   | 24 ms     | 71 ms    | 32 ms      |
+| server memory              | **55 MB** | 212 MB   | 90 MB     | 114 MB   | 78 MB      |
+| JavaScript for the home    | **13.8 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
+| script time while loading  | **0.8 ms**| 6.0 ms   | 1.5 ms    | 4.0 ms   | 1.9 ms     |
 | first contentful paint     | **40 ms** | 52 ms    | 64 ms     | 48 ms    | 48 ms      |
-| production build           | **63 ms** | 2.15 s   | 1.64 s    | 5.51 s   | 2.57 s     |
-| save → page updated (dev)  | **17 ms** | 118 ms   | 21 ms     | 21 ms    | 69 ms      |
+| production build           | **69 ms** | 2.39 s   | 1.47 s    | 5.00 s   | 2.50 s     |
+| save → page updated (dev)  | **16 ms** | 116 ms   | 20 ms     | 24 ms    | 67 ms      |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
 request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
-566/s on Bun, 471/s on Node); its default, a home rendered once at build
+600/s on Bun, 471/s on Node); its default, a home rendered once at build
 time and served as a file, gives 2,796/s, still a quarter of fk rendering
 each time.
 
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.1),
-memory per `Dynamic` slot (React 105 B, fk 601), the dashboard's garbage
-collection (Svelte 140 ms, fk 161), and a few within 11%: appending to and
-clearing the table (Solid), three signal benchmarks against alien-signals,
-and a save answered by the development server (SvelteKit 62.9 ms, fk 66.5).
+memory per `Dynamic` slot (React 78 B, fk 601), the dashboard's garbage
+collection (Svelte 135 ms, fk 158), and a few within 13%: switching a
+`Dynamic` and mounting a `lazy` (Solid), replacing the table's rows (Solid
+51.3 ms, fk 51.6), three signal benchmarks against alien-signals and Preact,
+and a save answered by the development server (SvelteKit 66.1 ms, fk 67.6).
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and

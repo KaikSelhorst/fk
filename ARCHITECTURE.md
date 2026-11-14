@@ -344,7 +344,7 @@ include skips hidden folders. The parameters come from the key's brackets,
 a call's reply from the handler's return type (`error()`'s status and body,
 data as JSON). A lookup per call, measured against nested RPC types and URL
 patterns (`bench/types/run.ts`: 2.5 s for 2,000 routes, against 7.3 and
-18). At runtime, a key is filled by `href` (in fk/router: `<A to>` and
+18). At runtime, a key is filled by `href` (in fk/router: `<A href>` and
 `navigate` use it), and `fk/api` is a fetch with the key filled.
 
 ## 7. Development: the CLI and hot components (`bin/fk.ts`, `src/hot.ts`)
