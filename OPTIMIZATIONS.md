@@ -56,6 +56,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.31.0 | features: typed routes (32.4; types only, fk/router +79 B gzip, fk/api 391 B on its own), redirect() and error() as Responses, typed events; fixes: a failing or async load, Navigate on the server (fk first in 71 of 81) | — | 490 B (Solid: 866 B) |
 | v0.32.0 | one param syntax (`[id]`, `[...rest]`) and `{ params }` everywhere; a link's data asked for when pressed, from fk/routes (fk/router +37 B gzip); fixes: `//host` links, Navigate's relative Location (fk first in 71 of 81) | — | 490 B (Solid: 866 B) |
 | v0.32.1 | a clicked link's route loads before `pushState`, data first, its module imported once (navigation to a post 11.1 → 10.2 ms, A/B; router +13 B gzip); one matcher for fk/router and fk/routes (file routing −91 B); shared control flow helpers and HTML names; fix: `fk dev` and an encoded `../` | — | 490 B (Solid: 866 B) |
+| v0.32.2 | fk build's files named by their content (the entry too) and immutable, public/ revalidated with an ETag (the blog's home, second visit: 37,393 → 1,478 B, 41.7 → 33.9 ms); the browser's bundle the same | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put

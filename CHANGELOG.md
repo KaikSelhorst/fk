@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.32.2] - 2026-12-13
+
+`fk build`'s files are cached by the browser: every built file is named by
+its content and sent as immutable, `public/` is revalidated with an `ETag`.
+A second visit downloads no JavaScript. Pages and data are still never
+cached.
+
 ### Added
 
 - `fk build`'s server sends the built files (all named by their content,
@@ -1301,7 +1308,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.32.1...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.32.2...HEAD
+[0.32.2]: https://github.com/KaikSelhorst/fk/compare/v0.32.1...v0.32.2
 [0.32.1]: https://github.com/KaikSelhorst/fk/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/KaikSelhorst/fk/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/KaikSelhorst/fk/compare/v0.30.0...v0.31.0
