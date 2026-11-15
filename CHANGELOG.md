@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.32.3] - 2026-12-13
+
+A fix for `fk build`, which emptied its `--outdir` without looking
+(`--outdir .` deleted the app): upgrade. Its files are now compressed at
+build time (brotli and gzip), a first visit downloading less than half.
+
 ### Fixed
 
 - `fk build` (with a server or `routes/`) emptied its `--outdir` without
@@ -1331,7 +1337,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.32.2...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.32.3...HEAD
+[0.32.3]: https://github.com/KaikSelhorst/fk/compare/v0.32.2...v0.32.3
 [0.32.2]: https://github.com/KaikSelhorst/fk/compare/v0.32.1...v0.32.2
 [0.32.1]: https://github.com/KaikSelhorst/fk/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/KaikSelhorst/fk/compare/v0.31.0...v0.32.0
