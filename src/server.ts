@@ -14,7 +14,7 @@
 // template as a string and loads the server's DOM layer (src/server/dom.ts).
 import { createRoot } from "./reactive";
 import { shared } from "./resource";
-import { collected, markup, streaming, type Later } from "./server/dom";
+import { collected, escAttr, markup, streaming, type Later } from "./server/dom";
 
 export interface RenderOptions {
   /** how many times to render again for what loads (resources, lazy components) before giving up (default 10) */
@@ -239,12 +239,12 @@ async function respond(code: () => any, options: ResponseOptions): Promise<Respo
   const scripts =
     options.client === undefined && process.env.FK_CLIENT_HTML
       ? [process.env.FK_CLIENT_HTML]
-      : ([] as string[]).concat(options.client ?? process.env.FK_CLIENT ?? []).map((src) => `<script type="module" src="${attr(src)}"></script>`);
+      : ([] as string[]).concat(options.client ?? process.env.FK_CLIENT ?? []).map((src) => `<script type="module" src="${escAttr(src)}"></script>`);
   const doc: RenderOptions = {
     passes: options.passes,
     prefix:
       options.prefix ??
-      `<!doctype html><html${options.lang ? ` lang="${attr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${options.head ?? ""}</head><body><div id="app">`,
+      `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${options.head ?? ""}</head><body><div id="app">`,
     suffix: options.suffix ?? `</div>${scripts.join("")}</body></html>`,
   };
   const crawler = CRAWLER.test(options.request?.headers.get("user-agent") ?? "");
@@ -276,7 +276,6 @@ async function respond(code: () => any, options: ResponseOptions): Promise<Respo
   return new Response(rest, { status, headers });
 }
 
-const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 const CHARSET = '<meta charset="utf-8">';
 const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
 

@@ -18,6 +18,8 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/reactive.ts` | signals, memos, effects, ownership, the scheduler, probing |
 | `src/dom.ts` | the renderer: inserting values, regions, bindings, templates, `Show`, `Switch`, `Dynamic`, `Portal`, `lazy`, `Suspense`, `ErrorBoundary`, `For`, `Index`, hydration |
 | `src/events.ts` | the delegated event types, shared by the renderer and the compiler |
+| `src/elements.ts` | void elements and the props set as DOM properties, shared by the renderer, the server and the compiler |
+| `src/flow.ts` | what the control flow components read from their props, in the browser and on the server |
 | `src/head.ts` | `<title>`, `<meta>` and `<link>` going to the document's head |
 | `src/resource.ts` | `resource()`: async data as a signal (bundled only when used) |
 | `src/store.ts` | `store()`: plain objects and arrays, reactive per property (bundled only when used) |

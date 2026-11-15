@@ -2046,6 +2046,13 @@ for the control-flow operations).
   and the manifest ranked once (`findPage` sorted the pages on every data
   request). File routing −91 B gzip (client.js 4,429 → 4,336); the router
   +3 B for the exports; endpoints the same (GET 38.9k vs 39.7k/s, A/B, noise).
+- **Other copies:** `unwrap`, `prop` and `plainChildren` were written twice
+  (dom.ts, server/dom.ts), `VOID` twice (the compiler, server/dom.ts),
+  `PROPERTIES` twice (dom.ts, the compiler: a prop missing from one list
+  would be set as an attribute by one and a property by the other), and the
+  server's attribute escape twice. Now `src/flow.ts` and `src/elements.ts`,
+  one escape. The bundles the same (table app raw bytes identical, gzip
+  8,303 → 8,295 from the order; router 7,695 → 7,698).
 
 ### Priority 4: lists (`For`)
 

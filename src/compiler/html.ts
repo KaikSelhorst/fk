@@ -3,7 +3,7 @@
 
 export const SVG_NS = "http://www.w3.org/2000/svg";
 
-export const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
+export { PROPERTIES, VOID } from "../elements";
 
 /** Tags whose content the HTML parser does not treat as markup, or that it handles specially. */
 export const UNSAFE_TAGS = new Set([
@@ -41,11 +41,6 @@ const CLOSES_P = new Set([
 
 const TABLE_PARTS = new Set(["caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th"]);
 
-/** Props that the runtime always sets as DOM properties (never as attributes). */
-export const PROPERTIES = new Set([
-  "value", "checked", "selected", "muted", "indeterminate", "defaultValue", "defaultChecked",
-  "innerHTML", "textContent", "innerText", "srcObject",
-]);
 
 
 /** A lowercase, plain name: an HTML/SVG element (`<div>`), not a component (`<Show>`, `<a.b>`). */

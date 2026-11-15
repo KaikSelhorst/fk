@@ -39,7 +39,9 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
+import { PROPERTIES } from "./elements";
 import { DELEGATED } from "./events";
+import { plainChildren, prop, unwrap } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
 
 // the head's tags (<title>, <meta>, <link> anywhere) and Status: the browser's side
@@ -554,14 +556,6 @@ export function insert(parent: Node, value: any, before: Node | null = null): Fi
 }
 
 
-function unwrap(v: unknown): unknown {
-  for (;;) {
-    if (typeof v === "function") v = v();
-    else if (isSignal(v)) v = v.value;
-    else return v;
-  }
-}
-
 /** Reads a binding source: a getter or a signal. */
 function get(src: BindingSource): unknown {
   return typeof src === "function" ? src() : src.value;
@@ -910,20 +904,6 @@ function createElement(tag: string, props: Record<string, any>, existing?: Eleme
   if (ref !== undefined) ref(el);
   return el;
 }
-
-const PROPERTIES = new Set([
-  "value",
-  "checked",
-  "selected",
-  "muted",
-  "indeterminate",
-  "defaultValue",
-  "defaultChecked",
-  "innerHTML",
-  "textContent",
-  "innerText",
-  "srcObject",
-]);
 
 function setProp(el: Element, key: string, value: any, svg: boolean) {
   // events: onClick, onInput, on:custom-event
@@ -1415,27 +1395,6 @@ export function createContext<T>(defaultValue: T): Context<T> & { Provider: Comp
 // ---------------------------------------------------------------------------
 // Control flow
 // ---------------------------------------------------------------------------
-
-/**
- * A prop of a control flow component. Compiled code passes the live ones as
- * thunks, `{ $$: { when: () => x } }`, not getters (see THUNK_PROPS in the
- * compiler): reading one calls it, as reading the getter would.
- */
-const prop = (props: any, key: string): any => {
-  const t = props.$$?.[key];
-  return t !== undefined ? t() : props[key];
-};
-
-/**
- * The children when they are a plain value, which a keyed callback is;
- * undefined when live (a getter or a thunk), read only when shown.
- */
-function plainChildren(props: any): unknown {
-  const l = props.$$;
-  if (l !== undefined) return l.children === undefined ? props.children : undefined;
-  const d = Object.getOwnPropertyDescriptor(props, "children");
-  return d?.get === undefined ? d?.value : undefined;
-}
 
 /** Renders `children` when `when` is truthy. Disposes the inactive branch. */
 export function Show<T>(props: {

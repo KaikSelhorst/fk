@@ -26,6 +26,8 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
+import { VOID } from "../elements";
+import { plainChildren, prop, unwrap } from "../flow";
 import { attrs as headAttrs, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
 import { serverMode } from "../reactive";
@@ -86,23 +88,14 @@ export function useHot(wrap: (type: Component<any>, props: any) => () => unknown
 // Rendering
 // ---------------------------------------------------------------------------
 
-const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 /** an empty text node, which the client keeps (see the header) */
 const EMPTY = "<!--$-->";
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const escText = (s: string) => (/[&<>]/.test(s) ? s.replace(/[&<>]/g, (c) => ESC[c]!) : s);
-const escAttr = (s: string) => (/[&"<]/.test(s) ? s.replace(/[&"<]/g, (c) => ESC[c]!) : s);
+export const escAttr = (s: string) => (/[&"<]/.test(s) ? s.replace(/[&"<]/g, (c) => ESC[c]!) : s);
 
 const reactive = (v: unknown) => typeof v === "function" || isSignal(v);
-
-function unwrap(v: unknown): unknown {
-  for (;;) {
-    if (typeof v === "function") v = v();
-    else if (isSignal(v)) v = v.value;
-    else return v;
-  }
-}
 
 /** The markup of any renderable value, as insert() would render it in the browser. */
 export function markup(value: any): string {
@@ -334,18 +327,6 @@ export function createContext<T>(defaultValue: T): Context<T> & { Provider: Comp
 // ---------------------------------------------------------------------------
 // Control flow: the markup the browser's components make, read once
 // ---------------------------------------------------------------------------
-
-const prop = (props: any, key: string): any => {
-  const t = props.$$?.[key];
-  return t !== undefined ? t() : props[key];
-};
-
-function plainChildren(props: any): unknown {
-  const l = props.$$;
-  if (l !== undefined) return l.children === undefined ? props.children : undefined;
-  const d = Object.getOwnPropertyDescriptor(props, "children");
-  return d?.get === undefined ? d?.value : undefined;
-}
 
 // Show, Switch, Dynamic and ErrorBoundary are regions in the browser: they
 // return a function, which markup() writes between region markers.
