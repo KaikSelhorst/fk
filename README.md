@@ -381,7 +381,11 @@ render(
   client is `client.tsx` next to it (or `--client`), `public/` is served,
   and a save updates the page in place (hot components, below).
   `fk build server.tsx` makes `dist/server.js` (`bun dist/server.js`, `PORT`
-  and `HOST` from the environment) and `dist/client/`. A complete app:
+  and `HOST` from the environment) and `dist/client/`. The built files are
+  named by their content (`client-k0jt0544.js`) and sent as immutable (a
+  browser keeps them: a second visit downloads no JavaScript); `public/`'s
+  are revalidated (`no-cache` and an `ETag`: a 304 when unchanged); pages
+  and data are never cached. A complete app:
   `example-ssr/` (a blog: router, data streamed in, head per page, a 404)
 - without the CLI, the server's modules are compiled with the plugin's `ssr`
   option: in Bun, `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a

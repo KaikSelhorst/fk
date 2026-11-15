@@ -142,12 +142,14 @@ const clientBuild = (client: string, production: boolean, outdir?: string) =>
     minify: production,
     splitting: true,
     sourcemap: production ? "linked" : "inline",
-    naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
+    // in production every file is named by its content, the entry too: a
+    // browser keeps them for good (see buildSSR)
+    naming: { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
     plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined })],
   });
 
-/** The client's script as the page refers to it. */
+/** The client's script as the page refers to it (in development: Bun's dev server names it). */
 const clientURL = (client: string) => `/${basename(client).replace(/\.[jt]sx?$/, "")}.js`;
 
 /**
@@ -355,21 +357,34 @@ async function buildSSR(server: string, client: string, outdir: string) {
     for (const log of built.logs) console.error(log);
     process.exit(1);
   }
+  const clientDir = join(outdir, "client");
+  // the built files, each named by its content (the entry too): the server
+  // sends them as immutable; public/'s, named by you, are revalidated
+  const hashed = built.outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/"));
+  const entryURL = hashed[built.outputs.findIndex((o) => o.kind === "entry-point")]!;
   const pub = join(appRoot(server), "public");
-  if (existsSync(pub)) cpSync(pub, join(outdir, "client"), { recursive: true });
+  if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true });
   const temp = mkdtempSync(join(tmpdir(), "fk-build-"));
   const main = join(temp, "server.ts");
   writeFileSync(
     main,
     `import handler from ${JSON.stringify(resolve(server))};
-import { readdirSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 const dir = join(import.meta.dir, "client");
+// the build's files: named by their content, a browser keeps them for good
+const hashed = new Set(${JSON.stringify(hashed)});
+const IMMUTABLE = { "cache-control": "public, max-age=31536000, immutable" };
 // the client's files and public/, listed once (they do not change): a request
-// is looked up here, with no file system call for the others
-const files = new Set();
+// is looked up here, with no file system call for the others; public/'s with
+// an ETag (size and time), so a browser asks again and gets a 304
+const files = new Map();
 for (const e of readdirSync(dir, { recursive: true, withFileTypes: true }))
-  if (e.isFile()) files.add("/" + join(e.parentPath ?? e.path, e.name).slice(dir.length + 1).replaceAll("\\\\", "/"));
+  if (e.isFile()) {
+    const path = "/" + join(e.parentPath ?? e.path, e.name).slice(dir.length + 1).replaceAll("\\\\", "/");
+    const s = statSync(dir + path);
+    files.set(path, hashed.has(path) ? IMMUTABLE : { "cache-control": "no-cache", etag: \`W/"\${s.size.toString(36)}-\${Math.floor(s.mtimeMs).toString(36)}"\` });
+  }
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
   hostname: process.env.HOST ?? "0.0.0.0",
@@ -379,7 +394,11 @@ const server = Bun.serve({
     const end = url.indexOf("?", start);
     let path = end === -1 ? url.slice(start) : url.slice(start, end);
     if (path.includes("%")) try { path = decodeURIComponent(path); } catch {}
-    if (files.has(path)) return new Response(Bun.file(dir + path));
+    const headers = files.get(path);
+    if (headers !== undefined)
+      return headers.etag !== undefined && request.headers.get("if-none-match") === headers.etag
+        ? new Response(null, { status: 304, headers })
+        : new Response(Bun.file(dir + path), { headers });
     return handler(request);
   },
 });
@@ -393,7 +412,7 @@ console.log("fk → " + server.url);
     minify: true,
     sourcemap: "linked",
     naming: "server.[ext]",
-    define: { "process.env.NODE_ENV": '"production"', "process.env.FK_CLIENT": JSON.stringify(clientURL(client)) },
+    define: { "process.env.NODE_ENV": '"production"', "process.env.FK_CLIENT": JSON.stringify(entryURL) },
     plugins: [fk({ ssr: true })],
   });
   rmSync(temp, { recursive: true, force: true });

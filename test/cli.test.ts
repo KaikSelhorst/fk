@@ -182,13 +182,15 @@ describe("server rendering (a server entry)", () => {
     }
   }, 30000);
 
-  test("fk build server.tsx: dist/server.js serves the page and dist/client/ the client", async () => {
+  test("fk build server.tsx: dist/server.js serves the page and dist/client/ the client; built files immutable, public/ revalidated", async () => {
     const out = mkdtempSync(join(tmpdir(), "fk-ssr-build-"));
     try {
       const build = Bun.spawnSync([process.execPath, CLI, "build", "server.tsx", "--outdir", out], { cwd: SSR, stdout: "pipe", stderr: "pipe" });
       expect(build.exitCode).toBe(0);
       expect(existsSync(join(out, "server.js"))).toBe(true);
-      expect(existsSync(join(out, "client", "client.js"))).toBe(true);
+      // the entry named by its content, as the chunks are
+      const entry = readdirSync(join(out, "client")).find((f) => /^client-[a-z0-9]+\.js$/.test(f))!;
+      expect(entry).toBeDefined();
       expect(existsSync(join(out, "client", "style.css"))).toBe(true);
       const port = freePort();
       const proc = Bun.spawn([process.execPath, join(out, "server.js")], { env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
@@ -200,13 +202,26 @@ describe("server rendering (a server entry)", () => {
         // streamed: the post's content after its fallback, put in place by the page's script
         expect(page).toContain("Loading the post…");
         expect(page).toContain('<template id="fk-b.0"><!--[--><article>');
-        expect(page).toContain('<script type="module" src="/client.js"></script>');
+        expect(page).toContain(`<script type="module" src="/${entry}"></script>`);
+        // the page itself is never cached
+        expect((await fetch(`${base}/posts/signals`)).headers.get("cache-control")).toBeNull();
         expect(page).not.toContain("/__fk/live");
         // a crawler gets it whole
         const bot = await (await fetch(`${base}/posts/signals`, { headers: { "user-agent": "Googlebot/2.1" } })).text();
         expect(bot).toContain("<title>Signals, not re-renders · fk blog</title>");
         expect(bot).not.toContain("fk-b");
-        expect((await fetch(`${base}/client.js`)).ok).toBe(true);
+        const js = await fetch(`${base}/${entry}`);
+        expect(js.ok).toBe(true);
+        expect(js.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+        // public/: named by the app, revalidated: the same ETag is a 304
+        const css = await fetch(`${base}/style.css`);
+        expect(css.headers.get("cache-control")).toBe("no-cache");
+        const etag = css.headers.get("etag")!;
+        expect(etag).toMatch(/^W\/"/);
+        const again = await fetch(`${base}/style.css`, { headers: { "if-none-match": etag } });
+        expect(again.status).toBe(304);
+        expect(await again.text()).toBe("");
+        expect((await fetch(`${base}/style.css`, { headers: { "if-none-match": 'W/"other"' } })).status).toBe(200);
       } finally {
         proc.kill();
         await proc.exited;

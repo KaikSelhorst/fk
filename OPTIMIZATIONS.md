@@ -2054,6 +2054,14 @@ for the control-flow operations).
   server's attribute escape twice. Now `src/flow.ts` and `src/elements.ts`,
   one escape. The bundles the same (table app raw bytes identical, gzip
   8,303 → 8,295 from the order; router 7,695 → 7,698).
+- **After v0.32.1, caching of the build's files:** `dist/server.js` sent
+  them with no `Cache-Control` and no validator, so a second visit
+  downloaded every script again. Now every built file is named by its
+  content (the entry was `client.js`) and immutable; `public/` is
+  revalidated (weak `ETag` from size and time, 304). The blog's home, second
+  visit (Edge, CPU 4×, median of 7): 37,393 → 1,478 B over the network,
+  load 41.7 → 33.9 ms. Nothing in the browser's bundle; pages and data
+  stay uncached (no implicit cache).
 
 ### Priority 4: lists (`For`)
 

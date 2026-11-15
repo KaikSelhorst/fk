@@ -975,6 +975,12 @@ const Cli = () => (
       default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are.
     </p>
     <p>
+      <b>Caching, in production:</b> the files <code>fk build</code> makes are named by their content (<code>client-k0jt0544.js</code>) and sent
+      as immutable, so a second visit downloads no JavaScript (the blog's home: 37 kB → 1.5 kB, the HTML alone). Files in{" "}
+      <code>public/</code> keep their names: the browser asks again with an <code>ETag</code> and gets a 304 when nothing changed. Pages and
+      data are never cached.
+    </p>
+    <p>
       With <code>routes/</code>, both write the routes' types into <code>.fk/routes.d.ts</code> and <code>fk-env.d.ts</code>, which brings them
       into TypeScript (commit it). In CI, <code>fk build && tsc --noEmit</code>: the build writes the types the check reads.
     </p>

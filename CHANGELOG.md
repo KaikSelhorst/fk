@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `fk build`'s server sends the built files (all named by their content,
+  the client's entry too: `client-k0jt0544.js`) with
+  `Cache-Control: public, max-age=31536000, immutable`, and `public/`'s
+  with `no-cache` and an `ETag`, answering 304 when the browser's matches.
+  A second visit of the blog's home downloads 1.5 kB instead of 37 kB (the
+  HTML alone) and loads in 33.9 ms instead of 41.7 (CPU 4×). Pages and data
+  are not cached.
+
 ## [0.32.1] - 2026-12-13
 
 A security fix for `fk dev`, which served files outside `public/` for an

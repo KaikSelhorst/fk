@@ -364,7 +364,12 @@ patterns (`bench/types/run.ts`: 2.5 s for 2,000 routes, against 7.3 and
 `fk dev` and `fk build` take a page (`index.html`: Bun's dev server and
 `Bun.build`), a server entry, or a folder with `routes/`. `fk build`'s server
 (`dist/server.js`) lists its static files (the client's, `public/`'s) once at
-start: a request is a `Set` lookup, then the app's handler. With a server, the
+start: a request is a `Map` lookup, then the app's handler. The client's
+files are all named by their content, the entry too (the server, built
+after it, gets its name), so they go with `Cache-Control: immutable`: a new
+build is new names. `public/`'s keep the names the app gave them: `no-cache`
+with an `ETag` (size and time, read at start), answered 304 when the
+browser's matches. With a server, the
 dev server runs in a child process under `bun --hot`, so its modules load
 again in place on a save; `--hot` does not watch what a plugin loads, so a
 save of a `.tsx` writes `.fk/hot.ts`, which it watches. The client is bundled
