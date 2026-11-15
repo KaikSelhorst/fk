@@ -346,7 +346,7 @@ export function setSearch(values: Record<string, string | number | boolean | nul
 // Matching
 // ---------------------------------------------------------------------------
 
-// the weights that rank routes (see rank): a pattern that ends where the
+// the weights that rank routes (see specific): a pattern that ends where the
 // path ends is more specific than a splat there
 const STATIC = 4;
 const PARAM = 3;
@@ -354,13 +354,14 @@ const END = 2;
 const SPLAT = 1;
 
 /** A path pattern's segments: a static name, `[param]` or a final `[...rest]`. */
-interface Segment {
+export interface Segment {
   kind: number;
   /** the name to match (static) or the parameter's name */
   name: string;
 }
 
-function parse(path: string): Segment[] {
+/** A pattern's segments ("/posts/[slug]"): one parser for fk/router and fk/routes (the server's pages and endpoints). */
+export function parse(path: string): Segment[] {
   const out: Segment[] = [];
   for (const s of path.split("/")) {
     if (s === "") continue;
@@ -374,7 +375,7 @@ function parse(path: string): Segment[] {
 }
 
 /** The pathname's segments, decoded ("a%20b" is "a b"). */
-function segments(pathname: string): string[] {
+export function segments(pathname: string): string[] {
   const out: string[] = [];
   for (const s of pathname.split("/")) {
     if (s === "") continue;
@@ -388,7 +389,7 @@ function segments(pathname: string): string[] {
 }
 
 /** Matches `pattern` against `path`: the parameters, or null. `prefix`: `path` may go on. */
-function matchPattern(pattern: Segment[], path: string[], prefix: boolean): Params | null {
+export function matchPattern(pattern: Segment[], path: string[], prefix: boolean): Params | null {
   const params: Params = {};
   for (let i = 0; i < pattern.length; i++) {
     const p = pattern[i]!;
@@ -443,11 +444,11 @@ function branches(routes: RouteDef[], parents: RouteDef[], pattern: Segment[], o
   return out;
 }
 
-/** More specific first: per segment, static, then `:param`, then `*splat`; the order written on a tie. */
-function rank(a: Branch, b: Branch): number {
-  const n = Math.max(a.pattern.length, b.pattern.length);
+/** For a sort, more specific first: per segment, static, then `[param]`, then `[...rest]`; the order written on a tie. */
+export function specific(a: Segment[], b: Segment[]): number {
+  const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i++) {
-    const d = (b.pattern[i]?.kind ?? END) - (a.pattern[i]?.kind ?? END);
+    const d = (b[i]?.kind ?? END) - (a[i]?.kind ?? END);
     if (d !== 0) return d;
   }
   return 0;
@@ -521,7 +522,7 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
     s.base = base;
     s.loc.value = read(s);
   }
-  const list = (s.list = branches(collect(props.children, []), [], [], []).sort(rank));
+  const list = (s.list = branches(collect(props.children, []), [], [], []).sort((a, b) => specific(a.pattern, b.pattern)));
   s.lazy = list.some((b) => b.routes.some((r) => typeof (r.component as MaybeLazy | undefined)?.preload === "function"));
   // the match of the location, and the one on screen: a lazy route that has
   // not loaded waits off screen, behind the page it leaves

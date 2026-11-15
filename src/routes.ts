@@ -18,7 +18,7 @@
 import { FkElement, type Component } from "./dom";
 import { onCleanup, untrack } from "./reactive";
 import { resource, type Resource } from "./resource";
-import { href, linkRoute, navigate, Route, Router, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type To, type WithParams } from "./router";
+import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type Segment, type To, type WithParams } from "./router";
 
 export { href, type ParamsOf, type RouteKey } from "./router";
 
@@ -124,11 +124,7 @@ function dataKey(e: RouteEntry, path: string): string {
 }
 
 /** Whether route `e` renders at `pathname` (a page: its pattern matches; a layout: the path is in its folder). */
-function covers(e: RouteEntry, pathname: string): boolean {
-  if (e.kind === "page") return match(patternOf(e), pathname) !== null;
-  const segs = pathname.split("/").filter(Boolean);
-  return e.dir.length <= segs.length && e.dir.every((d, i) => d[0] === "[" || d === segs[i]);
-}
+const covers = (e: RouteEntry, pathname: string) => matchPattern(patternOf(e), segments(pathname), e.kind === "layout") !== null;
 
 /** A load's result on the server: a Response it returned is thrown, so the page is not rendered with it as data. */
 const sent = (v: unknown) => {
@@ -372,38 +368,40 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
   });
 }
 
-/** The full pattern of a page: "/posts/[slug]". */
-const patternOf = (e: RouteEntry) => "/" + [...e.dir, e.seg].filter((s) => s !== "").join("/");
-
-/** Matches `path` against `pattern`: its parameters, or null. */
-function match(pattern: string, path: string): Params | null {
-  const ps = pattern.split("/").filter(Boolean);
-  const ss = path.split("/").filter(Boolean).map((s) => {
-    try {
-      return decodeURIComponent(s);
-    } catch {
-      return s;
-    }
-  });
-  return matchSegs(ps, ss);
+/** A route's pattern, parsed once: a page's or an endpoint's ("/posts/[slug]"), a layout's folder ("/posts"). */
+const patterns = new WeakMap<RouteEntry, Segment[]>();
+function patternOf(e: RouteEntry): Segment[] {
+  let p = patterns.get(e);
+  if (p === undefined) patterns.set(e, (p = parse([...e.dir, e.kind === "layout" ? "" : e.seg].join("/"))));
+  return p;
 }
 
-/** How specific a pattern is (higher first), as the router ranks: per segment, static, [param], the path's end, [...rest]. */
-const rank = (pattern: string) =>
-  pattern
-    .split("/")
-    .filter(Boolean)
-    .map((s) => (s.startsWith("[...") ? "1" : s[0] === "[" ? "3" : "4"))
-    .join("") + "2";
+/** The pages and endpoints of a manifest, the most specific first (once per manifest), as fk/router ranks its routes. */
+const ranked = new WeakMap<RouteEntry[], RouteEntry[]>();
+function rankedOf(routes: RouteEntry[]): RouteEntry[] {
+  let r = ranked.get(routes);
+  if (r === undefined) ranked.set(routes, (r = routes.filter((e) => e.kind !== "layout").sort((a, b) => specific(patternOf(a), patternOf(b)))));
+  return r;
+}
+
+/** Whether a manifest has endpoints (once per manifest). */
+const apis = new WeakMap<RouteEntry[], boolean>();
+
+/** The page or endpoint that answers `path` (the most specific), and its parameters. */
+function find(routes: RouteEntry[], path: string, kind?: "page"): { e: RouteEntry; params: Params } | null {
+  const ss = segments(path);
+  for (const e of rankedOf(routes)) {
+    if (kind !== undefined && e.kind !== kind) continue;
+    const params = matchPattern(patternOf(e), ss, false);
+    if (params !== null) return { e, params };
+  }
+  return null;
+}
 
 /** The page that answers `path`, and its parameters. */
 export function findPage(routes: RouteEntry[], path: string): { page: RouteEntry; params: Params } | null {
-  const pages = routes.filter((e) => e.kind === "page").sort((a, b) => (rank(patternOf(b)) > rank(patternOf(a)) ? 1 : -1));
-  for (const page of pages) {
-    const params = match(patternOf(page), path);
-    if (params !== null) return { page, params };
-  }
-  return null;
+  const found = find(routes, path, "page");
+  return found === null ? null : { page: found.e, params: found.params };
 }
 
 type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
@@ -429,40 +427,6 @@ function foreign(request: Request, allowed: RouteModule["origins"]): boolean {
   return host !== asked;
 }
 
-/** The pages and endpoints of a manifest, ranked, their patterns split (endpointResponse); null: no endpoint. */
-const ranked = new WeakMap<RouteEntry[], { e: RouteEntry; segs: string[] }[] | null>();
-
-/** A path's segments, decoded. */
-function segsOf(path: string): string[] {
-  const out: string[] = [];
-  for (const s of path.split("/")) {
-    if (s === "") continue;
-    if (!s.includes("%")) out.push(s);
-    else
-      try {
-        out.push(decodeURIComponent(s));
-      } catch {
-        out.push(s);
-      }
-  }
-  return out;
-}
-
-/** As match, on split patterns and paths. */
-function matchSegs(ps: string[], ss: string[]): Params | null {
-  const params: Params = {};
-  for (let i = 0; i < ps.length; i++) {
-    const p = ps[i]!;
-    if (p.startsWith("[...")) {
-      params[p.slice(4, -1)] = ss.slice(i).join("/");
-      return params;
-    }
-    if (i >= ss.length) return null;
-    if (p[0] === "[") params[p.slice(1, -1)] = ss[i]!;
-    else if (p !== ss[i]) return null;
-  }
-  return ss.length === ps.length ? params : null;
-}
 
 /**
  * On the server: answers a request for an endpoint (a route file with `GET`,
@@ -470,36 +434,17 @@ function matchSegs(ps: string[], ss: string[]): Params | null {
  * null otherwise (a page answers it).
  */
 export async function endpointResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
-  let order = ranked.get(routes);
-  if (order === undefined) {
-    // the pages and endpoints, the most specific first (once per manifest): a
-    // page more specific than an endpoint answers its path; an app of pages
-    // only has nothing here
-    order = routes.some((e) => e.kind === "endpoint")
-      ? routes
-          .filter((e) => e.kind !== "layout")
-          .map((e) => ({ e, pattern: patternOf(e) }))
-          .sort((a, b) => (rank(b.pattern) > rank(a.pattern) ? 1 : -1))
-          .map(({ e, pattern }) => ({ e, segs: pattern.split("/").filter(Boolean) }))
-      : null;
-    ranked.set(routes, order);
-  }
-  if (order === null) return null;
+  // an app of pages only has nothing here
+  let any = apis.get(routes);
+  if (any === undefined) apis.set(routes, (any = routes.some((e) => e.kind === "endpoint")));
+  if (!any) return null;
   // the path, without parsing the whole URL
   const href = request.url;
   const from = href.indexOf("/", href.indexOf("//") + 2);
   // (a request's URL has no #fragment)
   const q = href.indexOf("?", from);
-  const path = from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q);
-  const ss = segsOf(path);
-  let found: { e: RouteEntry; params: Params } | null = null;
-  for (const r of order) {
-    const params = matchSegs(r.segs, ss);
-    if (params !== null) {
-      found = { e: r.e, params };
-      break;
-    }
-  }
+  // a page more specific than an endpoint answers its path
+  const found = find(routes, from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q));
   if (found === null || found.e.kind !== "endpoint") return null;
   const m = found.e.mod as RouteModule;
   // a router mounted: the request as it came, every method and path under it

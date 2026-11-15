@@ -310,7 +310,9 @@ The CLI scans `routes/` (`routes-scan.ts`: files and folders are segments,
 `layout.tsx` is reserved, `_` and `.` files are helpers, a regex tells which
 export `load`) and writes `.fk/server.ts` and `.fk/client.ts` from it (on
 the client, each route a dynamic import). At runtime the files become
-fk/router's `<Route>`s (folders nest, layouts wrap), and each route's data
+fk/router's `<Route>`s (folders nest, layouts wrap); the server finds a
+request's page or endpoint with the router's own matcher (one parser, one
+ranking: the server and the browser never choose differently). Each route's data
 is a `resource`: on the server it waits and goes with the page; in the
 browser its fetcher asks the server for that route's data (`x-fk-data`
 header, answered by `dataResponse`). The router keeps the page being left

@@ -11,6 +11,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A click on a link starts its route's loading before the history entry is
   written, with the data asked for before the code, which is imported once:
   the navigation to a post in `bench/meta` goes from 11.1 to 10.2 ms (CPU 4×).
+- `fk/routes` matches paths with `fk/router`'s matcher: the server (pages,
+  data, endpoints) and the browser rank routes by one rule; file routing is
+  91 B smaller.
 
 ## [0.32.0] - 2026-12-13
 

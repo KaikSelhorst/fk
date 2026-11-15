@@ -2039,6 +2039,13 @@ for the control-flow operations).
   before `pushState`, the data request goes before the module's import (the
   server's answer comes last), and the import is made once. +13 B gzip for
   the router (7,679 → 7,692 with `<A>`), +31 B for file routing.
+- **One matcher:** fk/routes had its own copy of the router's (parse, match,
+  rank, written again with a string rank), for the server's pages, data and
+  endpoints and a layout's folder. It now uses fk/router's (`parse`,
+  `segments`, `matchPattern`, `specific`), each route's pattern parsed once
+  and the manifest ranked once (`findPage` sorted the pages on every data
+  request). File routing −91 B gzip (client.js 4,429 → 4,336); the router
+  +3 B for the exports; endpoints the same (GET 38.9k vs 39.7k/s, A/B, noise).
 
 ### Priority 4: lists (`For`)
 
