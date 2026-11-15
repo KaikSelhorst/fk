@@ -2072,6 +2072,16 @@ for the control-flow operations).
   now at level 5, +55 ms), in parallel in the thread pool +32 ms
   (≈20 → 53 ms). The page's HTML is still sent as it is: compressing it
   would cost CPU on every request (a streamed page, chunk by chunk).
+- **The build's time, with compression** (the blog, the whole command,
+  median of 7): v0.32.2 35 ms; brotli 11 on every file, then the server
+  77 ms. Measured: the biggest file's brotli 11 alone took 20 ms, at 10
+  7.8 ms for 1.8% more (8,104 → 8,254 B), at 9 0.8 ms for 7% more; source
+  maps were most of the threads' work. Now brotli 10, no source maps (the
+  devtools' alone), compressed while the server builds, and the size report
+  takes the gzip sizes made for it (it gzipped each file again): 51 ms
+  (+16). Not done: the client and the server built side by side (the
+  server reading the entry's name at start): the compression waits for the
+  client anyway, ~5 ms at most.
 
 ### Priority 4: lists (`For`)
 

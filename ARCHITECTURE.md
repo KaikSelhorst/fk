@@ -370,10 +370,11 @@ after it, gets its name), so they go with `Cache-Control: immutable`: a new
 build is new names. `public/`'s keep the names the app gave them: `no-cache`
 with an `ETag` (size and time, read at start), answered 304 when the
 browser's matches. Text files are compressed once, at build time, side by
-side in the thread pool (brotli at its best level, source maps at a fast
-one; gzip): a `.br` and a `.gz` beside each, kept when 10% smaller, and the
-server sends the one `Accept-Encoding` allows (`Vary`, each its own ETag).
-Nothing is compressed per request. With a server, the
+side in the thread pool and while the server builds (brotli 10, gzip 9; not
+source maps): a `.br` and a `.gz` beside each, kept when 10% smaller. The
+server finds them beside their files when it starts and sends the one
+`Accept-Encoding` allows (`Vary`, each its own ETag). Nothing is compressed
+per request. With a server, the
 dev server runs in a child process under `bun --hot`, so its modules load
 again in place on a save; `--hot` does not watch what a plugin loads, so a
 save of a `.tsx` writes `.fk/hot.ts`, which it watches. The client is bundled

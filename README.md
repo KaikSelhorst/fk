@@ -385,9 +385,10 @@ render(
   named by their content (`client-k0jt0544.js`) and sent as immutable (a
   browser keeps them: a second visit downloads no JavaScript); `public/`'s
   are revalidated (`no-cache` and an `ETag`: a 304 when unchanged); pages
-  and data are never cached. Text files (scripts, styles, maps, svg…) are
+  and data are never cached. Text files (scripts, styles, svg, json…) are
   compressed at build time, brotli and gzip, and sent as the browser takes
-  them: the blog's home is 16.5 kB instead of 37.6 kB. A complete app:
+  them: the blog's home is 16.5 kB instead of 37.6 kB (gzip; brotli, over
+  HTTPS, smaller still). A complete app:
   `example-ssr/` (a blog: router, data streamed in, head per page, a 404)
 - without the CLI, the server's modules are compiled with the plugin's `ssr`
   option: in Bun, `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a
