@@ -1,8 +1,13 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip as gzipCb } from "node:zlib";
+
+const brotli = promisify(brotliCompress);
+const gzip = promisify(gzipCb);
 import { fk } from "../src/plugin";
 import { manifest, routeTypes, scanRoutes } from "../src/routes-scan";
 
@@ -148,6 +153,45 @@ const clientBuild = (client: string, production: boolean, outdir?: string) =>
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
     plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined })],
   });
+
+/** The files worth compressing: text (scripts, styles, maps, markup, data). */
+const COMPRESSIBLE = /\.(js|mjs|css|map|html|json|svg|txt|xml|wasm|ico)$/;
+
+/**
+ * Writes a brotli (`.br`) and a gzip (`.gz`) copy beside each compressible
+ * file of `dir` that they make smaller (done once, at build time), and
+ * returns them by path ("/client-k0jt0544.js": ["br", "gzip"]).
+ */
+async function compress(dir: string): Promise<Record<string, string[]>> {
+  const out: Record<string, string[]> = {};
+  // each file in Bun's thread pool, side by side
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && COMPRESSIBLE.test(e.name));
+  await Promise.all(
+    files.map(async (e) => {
+      const file = join(e.parentPath, e.name);
+      const data = readFileSync(file);
+      // the best level for what a page downloads; source maps (the devtools'
+      // alone) at a fast one: at the best, they took 9 of every 10 ms
+      const quality = e.name.endsWith(".map") ? 5 : 11;
+      const [br, gz] = await Promise.all([
+        brotli(data, { params: { [constants.BROTLI_PARAM_QUALITY]: quality, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }),
+        gzip(data, { level: 9 }),
+      ]);
+      const encodings: string[] = [];
+      // only a copy at least 10% smaller is worth it
+      if (br.length < data.length * 0.9) {
+        writeFileSync(file + ".br", br);
+        encodings.push("br");
+      }
+      if (gz.length < data.length * 0.9) {
+        writeFileSync(file + ".gz", gz);
+        encodings.push("gzip");
+      }
+      if (encodings.length > 0) out["/" + relative(dir, file).replaceAll("\\", "/")] = encodings;
+    }),
+  );
+  return out;
+}
 
 /** The client's script as the page refers to it (in development: Bun's dev server names it). */
 const clientURL = (client: string) => `/${basename(client).replace(/\.[jt]sx?$/, "")}.js`;
@@ -364,6 +408,7 @@ async function buildSSR(server: string, client: string, outdir: string) {
   const entryURL = hashed[built.outputs.findIndex((o) => o.kind === "entry-point")]!;
   const pub = join(appRoot(server), "public");
   if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true });
+  const packed = await compress(clientDir);
   const temp = mkdtempSync(join(tmpdir(), "fk-build-"));
   const main = join(temp, "server.ts");
   writeFileSync(
@@ -374,7 +419,11 @@ import { join } from "node:path";
 const dir = join(import.meta.dir, "client");
 // the build's files: named by their content, a browser keeps them for good
 const hashed = new Set(${JSON.stringify(hashed)});
-const IMMUTABLE = { "cache-control": "public, max-age=31536000, immutable" };
+const IMMUTABLE = "public, max-age=31536000, immutable";
+// files compressed at build time (text: scripts, styles, maps, svg…), by
+// path: their encodings, each a file beside it (.br, .gz)
+const packed = new Map(Object.entries(${JSON.stringify(packed)}));
+const EXT = { br: ".br", gzip: ".gz" };
 // the client's files and public/, listed once (they do not change): a request
 // is looked up here, with no file system call for the others; public/'s with
 // an ETag (size and time), so a browser asks again and gets a 304
@@ -382,8 +431,19 @@ const files = new Map();
 for (const e of readdirSync(dir, { recursive: true, withFileTypes: true }))
   if (e.isFile()) {
     const path = "/" + join(e.parentPath ?? e.path, e.name).slice(dir.length + 1).replaceAll("\\\\", "/");
+    // a compressed copy is sent for its file, never by its own name
+    const of = path.slice(0, -3);
+    if ((path.endsWith(".br") && packed.get(of)?.includes("br")) || (path.endsWith(".gz") && packed.get(of)?.includes("gzip"))) continue;
     const s = statSync(dir + path);
-    files.set(path, hashed.has(path) ? IMMUTABLE : { "cache-control": "no-cache", etag: \`W/"\${s.size.toString(36)}-\${Math.floor(s.mtimeMs).toString(36)}"\` });
+    const encodings = packed.get(path) ?? [];
+    const tag = \`\${s.size.toString(36)}-\${Math.floor(s.mtimeMs).toString(36)}\`;
+    const headers = hashed.has(path) ? { "cache-control": IMMUTABLE } : { "cache-control": "no-cache", etag: \`W/"\${tag}"\` };
+    if (encodings.length > 0) headers.vary = "accept-encoding";
+    const type = Bun.file(dir + path).type;
+    const variants = {};
+    for (const enc of encodings)
+      variants[enc] = { ...headers, "content-type": type, "content-encoding": enc, ...(headers.etag ? { etag: \`W/"\${tag}-\${enc}"\` } : {}) };
+    files.set(path, { headers, variants });
   }
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
@@ -394,11 +454,24 @@ const server = Bun.serve({
     const end = url.indexOf("?", start);
     let path = end === -1 ? url.slice(start) : url.slice(start, end);
     if (path.includes("%")) try { path = decodeURIComponent(path); } catch {}
-    const headers = files.get(path);
-    if (headers !== undefined)
+    const f = files.get(path);
+    if (f !== undefined) {
+      let headers = f.headers;
+      let file = path;
+      // the compressed copy the browser takes: brotli, else gzip
+      const v = f.variants;
+      if (v.br !== undefined || v.gzip !== undefined) {
+        const accept = request.headers.get("accept-encoding") ?? "";
+        const enc = v.br !== undefined && accept.includes("br") ? "br" : v.gzip !== undefined && accept.includes("gzip") ? "gzip" : null;
+        if (enc !== null) {
+          headers = v[enc];
+          file = path + EXT[enc];
+        }
+      }
       return headers.etag !== undefined && request.headers.get("if-none-match") === headers.etag
         ? new Response(null, { status: 304, headers })
-        : new Response(Bun.file(dir + path), { headers });
+        : new Response(Bun.file(dir + file), { headers });
+    }
     return handler(request);
   },
 });

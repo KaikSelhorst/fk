@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `fk build` compresses the client's text files (scripts, styles, source
+  maps, svg, json…) with brotli and gzip once, at build time, and its
+  server sends the copy the browser accepts (`Content-Encoding`,
+  `Vary: accept-encoding`; `public/`'s files with an ETag per encoding). The
+  blog's home, first visit: 37.6 → 16.5 kB over the network, loaded in
+  583 ms instead of 684 on a slow mobile network (1.6 Mbps, 150 ms; CPU
+  4×). The build takes ~30 ms more (compressed in parallel).
+
 ## [0.32.2] - 2026-12-13
 
 `fk build`'s files are cached by the browser: every built file is named by

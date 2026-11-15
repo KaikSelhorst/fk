@@ -981,6 +981,11 @@ const Cli = () => (
       data are never cached.
     </p>
     <p>
+      <b>Compression:</b> scripts, styles and other text files are compressed when you build (brotli and gzip), never per request, and each
+      browser gets the one it accepts: the blog's home downloads 16.5 kB instead of 37.6 kB, and loads in 583 ms instead of 684 on a slow
+      mobile network.
+    </p>
+    <p>
       With <code>routes/</code>, both write the routes' types into <code>.fk/routes.d.ts</code> and <code>fk-env.d.ts</code>, which brings them
       into TypeScript (commit it). In CI, <code>fk build && tsc --noEmit</code>: the build writes the types the check reads.
     </p>

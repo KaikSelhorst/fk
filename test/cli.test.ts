@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
+import { brotliDecompressSync } from "node:zlib";
 import { join, resolve } from "node:path";
 import { fk } from "../src/plugin";
 
@@ -222,6 +223,26 @@ describe("server rendering (a server entry)", () => {
         expect(again.status).toBe(304);
         expect(await again.text()).toBe("");
         expect((await fetch(`${base}/style.css`, { headers: { "if-none-match": 'W/"other"' } })).status).toBe(200);
+        // compressed at build time: brotli, else gzip, else as it is; the same bytes once decoded
+        const plain = await (await fetch(`${base}/${entry}`, { headers: { "accept-encoding": "identity" }, decompress: false })).arrayBuffer();
+        const br = await fetch(`${base}/${entry}`, { headers: { "accept-encoding": "gzip, deflate, br" }, decompress: false });
+        expect(br.headers.get("content-encoding")).toBe("br");
+        expect(br.headers.get("content-type")).toContain("javascript");
+        expect(br.headers.get("vary")).toBe("accept-encoding");
+        expect(br.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+        const brBody = new Uint8Array(await br.arrayBuffer());
+        expect(brBody.length).toBeLessThan(plain.byteLength / 2);
+        expect(Buffer.from(brotliDecompressSync(brBody)).equals(Buffer.from(plain))).toBe(true);
+        const gz = await fetch(`${base}/${entry}`, { headers: { "accept-encoding": "gzip" }, decompress: false });
+        expect(gz.headers.get("content-encoding")).toBe("gzip");
+        expect(Buffer.from(Bun.gunzipSync(new Uint8Array(await gz.arrayBuffer()))).equals(Buffer.from(plain))).toBe(true);
+        // public/ too, each encoding its own ETag
+        const cssBr = await fetch(`${base}/style.css`, { headers: { "accept-encoding": "br" }, decompress: false });
+        expect(cssBr.headers.get("content-encoding")).toBe("br");
+        const cssPlain = await fetch(`${base}/style.css`, { headers: { "accept-encoding": "identity" } });
+        expect(cssPlain.headers.get("content-encoding")).toBeNull();
+        expect(cssBr.headers.get("etag")).not.toBe(cssPlain.headers.get("etag"));
+        expect((await fetch(`${base}/style.css`, { headers: { "accept-encoding": "br", "if-none-match": cssBr.headers.get("etag")! } })).status).toBe(304);
       } finally {
         proc.kill();
         await proc.exited;

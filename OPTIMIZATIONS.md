@@ -2063,6 +2063,15 @@ for the control-flow operations).
   visit (Edge, CPU 4×, median of 7): 37,393 → 1,478 B over the network,
   load 41.7 → 33.9 ms. Nothing in the browser's bundle; pages and data
   stay uncached (no implicit cache).
+- **After v0.32.2, compression:** the build's files went uncompressed.
+  Now brotli and gzip copies are written at build time and chosen by
+  `Accept-Encoding`. First visit of the blog's home (no cache, CPU 4×):
+  37,637 → 16,543 B; load 38.9 → 32.7 ms locally, 683.5 → 583.1 ms on a
+  slow mobile network (1.6 Mbps down, 150 ms). Build time: brotli 11 on
+  every file +310 ms (source maps 257 of it: they are the devtools' alone,
+  now at level 5, +55 ms), in parallel in the thread pool +32 ms
+  (≈20 → 53 ms). The page's HTML is still sent as it is: compressing it
+  would cost CPU on every request (a streamed page, chunk by chunk).
 
 ### Priority 4: lists (`For`)
 
