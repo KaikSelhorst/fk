@@ -171,6 +171,11 @@ describe("server rendering (a server entry)", () => {
       expect(code).toContain("hydrate");
       expect(code).toContain("import.meta.hot.accept");
       expect((await fetch(`${base}/nope`)).status).toBe(404);
+      // a path that is not valid percent-encoding is no file: the page answers (404), not an error
+      expect((await fetch(`${base}/a%zz`)).status).toBe(404);
+      expect((await fetch(`${base}/style%2Ecss`)).ok).toBe(true);
+      // nothing outside public/, written plainly or encoded
+      expect(await (await fetch(`${base}/%2e%2e%2fserver.tsx`)).text()).not.toContain("import");
     } finally {
       proc.kill();
       await proc.exited;

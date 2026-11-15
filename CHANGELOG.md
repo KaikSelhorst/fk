@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `fk dev` served files outside `public/` for a path with an encoded `../`
+  (`/%2e%2e%2fserver.tsx` gave the server's source; with `--host`, to the
+  network): the path is checked once decoded. A path that is not valid
+  percent-encoding (`/a%zz`) answered 500; it names no file, and the page
+  answers. `fk build`'s server was not affected (it serves a list of files).
+
 ### Changed
 
 - A click on a link starts its route's loading before the history entry is

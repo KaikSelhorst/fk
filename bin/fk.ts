@@ -241,8 +241,10 @@ async function serveSSR(server: string, client: string) {
               }),
               { headers: { "content-type": "text/event-stream" } },
             );
-      if (path !== "/" && !path.includes("..")) {
-        const f = Bun.file(join(pub, decodeURIComponent(path)));
+      // public/'s files; a path that is not valid percent-encoding names none
+      const file = path === "/" ? null : decoded(path);
+      if (file !== null && !file.includes("..")) {
+        const f = Bun.file(join(pub, file));
         if (await f.exists()) return new Response(f);
       }
       // a page: the client's script tags as Bun's dev server writes them now
@@ -272,6 +274,15 @@ async function serveSSR(server: string, client: string) {
 }
 
 /** Writes `content` unless the file has it already (a write would make --hot run again). */
+/** A URL's path decoded ("a%20b" is "a b"); null when it is not valid percent-encoding. */
+function decoded(path: string): string | null {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return null;
+  }
+}
+
 function writeIfChanged(path: string, content: string) {
   if (existsSync(path) && readFileSync(path, "utf8") === content) return;
   writeFileSync(path, content);
