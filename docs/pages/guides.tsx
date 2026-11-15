@@ -972,7 +972,9 @@ const Cli = () => (
     </table>
     <p>
       <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, <code>--client</code> (the client entry,
-      default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are.
+      default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are. <code>fk build</code>{" "}
+      empties its folder first, so it takes only a new or empty one, or one it built: never the app's, <code>routes/</code> or{" "}
+      <code>public/</code>.
     </p>
     <p>
       <b>Caching, in production:</b> the files <code>fk build</code> makes are named by their content (<code>client-k0jt0544.js</code>) and sent

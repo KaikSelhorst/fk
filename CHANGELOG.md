@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `fk build` (with a server or `routes/`) emptied its `--outdir` without
+  looking: `--outdir .` deleted the whole app, `routes` or `public` their
+  files. It now empties only a new or empty folder or one it built
+  (`server.js`, `client/`), and refuses a folder inside `public/` (copied
+  into the build: the build crashed) or `routes/` (its files would be
+  routes), saying what it found.
+- The size `fk build` prints took the gzip copies it had made by a path
+  they never matched, and compressed every file again.
+
 ### Added
 
 - `fk build` compresses the client's text files (scripts, styles, svg,

@@ -178,7 +178,8 @@ async function compress(dir: string): Promise<Map<string, number>> {
       // only a copy at least 10% smaller is worth it
       if (br.length < data.length * 0.9) writeFileSync(file + ".br", br);
       if (gz.length < data.length * 0.9) writeFileSync(file + ".gz", gz);
-      sizes.set(file, gz.length);
+      // by absolute path, as Bun.build names its outputs
+      sizes.set(resolve(file), gz.length);
     }),
   );
   return sizes;
@@ -384,8 +385,35 @@ const routeFiles = (root: string) =>
  * and dist/server.js, a server of its own (the handler behind Bun.serve,
  * serving the client's files; PORT and HOST from the environment).
  */
+/** What `fk build` writes into its folder (with a server): it empties a folder holding only these. */
+const BUILT = new Set(["server.js", "server.js.map", "client"]);
+
+/**
+ * The output folder, checked before it is emptied: a new or empty folder,
+ * or one an earlier `fk build` wrote. Anything else (`--outdir .`, `routes`,
+ * a folder with your files) is refused: emptying it would delete them.
+ */
+function checkOutdir(outdir: string, root: string) {
+  // inside public/ (copied into it) or routes/ (its files would be routes)
+  const out = resolve(outdir);
+  for (const name of ["public", "routes"]) {
+    const dir = join(resolve(root), name);
+    if (out === dir || out.startsWith(dir + "/") || out.startsWith(dir + "\\"))
+      fail(`--outdir ${outdir} is inside ${name}/: ${name === "public" ? "public/ is copied into the build" : "its files would be taken for routes"}; give a folder outside it (default: dist)`);
+  }
+  if (!existsSync(outdir)) return;
+  if (!statSync(outdir).isDirectory()) fail(`--outdir ${outdir}: a file, not a folder`);
+  const other = readdirSync(outdir).filter((n) => !BUILT.has(n));
+  if (other.length > 0)
+    fail(
+      `--outdir ${outdir} has files fk build did not write (${other.slice(0, 5).join(", ")}${other.length > 5 ? ", …" : ""}); ` +
+        `fk build empties its folder first: give it a new or empty folder, or one it built (server.js, client/)`,
+    );
+}
+
 async function buildSSR(server: string, client: string, outdir: string) {
   const t0 = performance.now();
+  checkOutdir(outdir, appRoot(server));
   rmSync(outdir, { recursive: true, force: true });
   const built = await clientBuild(client, true, join(outdir, "client"));
   if (!built.success) {
@@ -396,7 +424,8 @@ async function buildSSR(server: string, client: string, outdir: string) {
   // the built files, each named by its content (the entry too): the server
   // sends them as immutable; public/'s, named by you, are revalidated
   const hashed = built.outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/"));
-  const entryURL = hashed[built.outputs.findIndex((o) => o.kind === "entry-point")]!;
+  // the entry's script (a CSS file imported by the client is an entry too)
+  const entryURL = hashed[built.outputs.findIndex((o) => o.kind === "entry-point" && o.path.endsWith(".js"))]!;
   const pub = join(appRoot(server), "public");
   if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true });
   // compressed while the server builds (it finds the copies when it starts)
@@ -489,7 +518,7 @@ console.log("fk → " + server.url);
   const gzipped = await compressing;
   for (const out of [...built.outputs, ...result.outputs]) {
     if (out.kind === "sourcemap") continue;
-    const gz = gzipped.get(out.path) ?? Bun.gzipSync(await out.arrayBuffer()).length;
+    const gz = gzipped.get(resolve(out.path)) ?? Bun.gzipSync(await out.arrayBuffer()).length;
     console.log(`  ${relative(process.cwd(), out.path).padEnd(40)} ${(out.size / 1024).toFixed(2)} kB  (gzip ${(gz / 1024).toFixed(2)} kB)`);
   }
   console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${relative(process.cwd(), join(outdir, "server.js"))}`);

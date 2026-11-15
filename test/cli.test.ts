@@ -329,6 +329,38 @@ describe("file-based routing (a routes/ folder)", () => {
     }
   }, 30000);
 
+  test("fk build empties only a folder it built: never the app, routes/, public/ or a folder with other files", () => {
+    const build = (outdir: string) => Bun.spawnSync([process.execPath, CLI, "build", "--outdir", outdir], { cwd: APP, stdout: "pipe", stderr: "pipe" });
+    for (const [outdir, says] of [
+      [".", "has files fk build did not write"],
+      ["routes", "is inside routes/"],
+      ["public", "is inside public/"],
+      ["public/out", "is inside public/"],
+    ] as const) {
+      const r = build(outdir);
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr.toString()).toContain(says);
+    }
+    // the app as it was
+    expect(existsSync(join(APP, "routes", "index.tsx"))).toBe(true);
+    expect(existsSync(join(APP, "public", "style.css"))).toBe(true);
+    expect(existsSync(join(APP, "public", "out"))).toBe(false);
+    // a folder with your files: refused, kept; one fk built: built again
+    const out = mkdtempSync(join(tmpdir(), "fk-outdir-"));
+    try {
+      writeFileSync(join(out, "notes.txt"), "mine");
+      const refused = build(out);
+      expect(refused.exitCode).toBe(1);
+      expect(refused.stderr.toString()).toContain("notes.txt");
+      expect(readFileSync(join(out, "notes.txt"), "utf8")).toBe("mine");
+      rmSync(join(out, "notes.txt"));
+      expect(build(out).exitCode).toBe(0);
+      expect(build(out).exitCode).toBe(0);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("fk build: dist/server.js answers pages and data; no load in dist/client/", async () => {
     const out = mkdtempSync(join(tmpdir(), "fk-routes-build-"));
     try {
