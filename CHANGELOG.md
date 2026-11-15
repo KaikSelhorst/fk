@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-13
+
+A security fix for `fk dev`, which served files outside `public/` for an
+encoded `../` (upgrade if you run it with `--host`). A click on a link
+starts its route's loading sooner (the navigation to a post, 11.1 → 10.2 ms),
+and the server and the browser match routes with one matcher.
+
 ### Fixed
 
 - `fk dev` served files outside `public/` for a path with an encoded `../`
@@ -1284,7 +1291,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.32.1...HEAD
+[0.32.1]: https://github.com/KaikSelhorst/fk/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/KaikSelhorst/fk/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/KaikSelhorst/fk/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/KaikSelhorst/fk/compare/v0.29.3...v0.30.0
