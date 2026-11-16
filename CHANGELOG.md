@@ -15,6 +15,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   otherwise. A layout's load still does not guard the pages under it (as in
   Remix and SvelteKit): the docs now say so, and show `parent()` for a page
   that needs the layout's check.
+- An object from data spread on an element (`<div {...props}>`) could run
+  code. On the server, a key that is no attribute name
+  (`x" onfocus="…`, `a><img onerror=…>`) was written into the HTML as it
+  was; it is now left out (named in a warning in development), in head
+  tags too. In the browser, an event prop that is not a function
+  (`onclick: "alert(1)"`) became an inline handler; it is now ignored,
+  with a warning in development. The browser's bundle is the same size.
+  `test/security.test.tsx` gathers these cases with the escaping of text,
+  attribute values, the head and the page's data script.
 
 ## [0.33.0] - 2026-12-13
 

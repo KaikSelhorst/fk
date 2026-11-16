@@ -1,0 +1,33 @@
+// Untrusted values rendered on the server, for test/security.test.tsx.
+import { resource, Suspense } from "fk";
+
+/** An object from data (a CMS, JSON) spread on an element. */
+export const Spread = (p: { props: Record<string, unknown> }) => <div {...p.props}>x</div>;
+
+/** A string from data as text, as an attribute's value, in a textarea. */
+export const Text = (p: { s: string }) => (
+  <section>
+    <p title={p.s} data-x={p.s}>
+      {p.s}
+    </p>
+    <textarea value={p.s} />
+  </section>
+);
+
+/** The head: a title and a meta from data. */
+export const Head = (p: { s: string; props: Record<string, unknown> }) => (
+  <main>
+    <title>{p.s}</title>
+    <meta name="description" content={p.s} {...p.props} />
+  </main>
+);
+
+/** A resource's value, sent to the browser in the page's data script. */
+export const Data = (p: { s: string }) => {
+  const v = resource(async () => p.s);
+  return (
+    <Suspense fallback={null}>
+      <b>{() => v.value?.length}</b>
+    </Suspense>
+  );
+};

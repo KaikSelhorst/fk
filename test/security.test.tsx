@@ -1,0 +1,106 @@
+// Security: what an attacker controls (data rendered, spread or sent in the
+// page; requests to the server) never becomes code or reaches what it should
+// not. Elsewhere: a write from another site refused (routes.test.ts, "a write
+// from another site"), a navigation's data only for its path's files
+// (routes.test.ts), fk dev's public files and an encoded `../`, fk build's
+// --outdir (cli.test.ts).
+import { container } from "./dom-shim";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { render } from "fk";
+import { serverBuild, serverRender } from "./ssr-helpers";
+
+/** Keys and values an attacker could put in an object the app spreads. */
+const EVIL: Record<string, unknown> = JSON.parse(
+  JSON.stringify({
+    title: "ok",
+    onclick: "alert(1)",
+    onMouseOver: "alert(2)",
+    'x" autofocus onfocus="alert(3)': "1",
+    "data-a><img src=x onerror=alert(4)>": "2",
+    "a=b": "3",
+    "a/b": "4",
+    "a\tb": "5",
+  }),
+);
+const PAYLOAD = `"'><script>alert(5)</script>&amp;\u2028\u2029`;
+
+let warn: ReturnType<typeof spyOn<Console, "warn">>;
+beforeEach(() => {
+  warn = spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => warn.mockRestore());
+
+describe("on the server", () => {
+  test("a spread's keys that are no attribute name are left out; event props never written", async () => {
+    const html = await serverRender("security", (app) => app.Spread({ props: EVIL }));
+    expect(html).toBe('<div title="ok">x</div>');
+    // each one named in development
+    expect(warn.mock.calls.map((c) => c[0])).toEqual(
+      ['x" autofocus onfocus="alert(3)', "data-a><img src=x onerror=alert(4)>", "a=b", "a/b", "a\tb"].map(
+        (k) => `fk: ${JSON.stringify(k)} is not an attribute name: left out of the HTML`,
+      ),
+    );
+  });
+
+  test("text, attribute values and a textarea's value are escaped", async () => {
+    const html = await serverRender("security", (app) => app.Text({ s: PAYLOAD }));
+    expect(html).not.toContain("<script>");
+    expect(html).toContain(`title="&quot;'>&lt;script>alert(5)&lt;/script>&amp;amp;\u2028\u2029"`);
+    expect(html).toContain(`>&quot;'&gt;&lt;script&gt;alert(5)&lt;/script&gt;&amp;amp;\u2028\u2029</p>`.replace("&quot;", '"'));
+    expect(html).toContain(`"'&gt;&lt;script&gt;alert(5)&lt;/script&gt;&amp;amp;\u2028\u2029</textarea>`);
+  });
+
+  test("the head: a title's text and a meta's values escaped, its bad names left out", async () => {
+    const { app, server } = await serverBuild("security");
+    const page = await (await server.renderToResponse(() => app.Head({ s: PAYLOAD, props: EVIL }), { stream: false })).text();
+    const head = page.slice(page.indexOf("<head>"), page.indexOf("</head>"));
+    expect(head).not.toContain("<script>");
+    expect(head).toContain(`<title>"'&gt;&lt;script&gt;alert(5)&lt;/script&gt;&amp;amp;\u2028\u2029</title>`);
+    expect(head).not.toContain("onfocus");
+    expect(head).not.toContain("onerror");
+    expect(head).not.toContain("onclick");
+  });
+
+  test("data sent in the page cannot close its script, nor break it with a line separator", async () => {
+    const html = await serverRender("security", (app) => app.Data({ s: "</script><script>alert(6)</script>\u2028\u2029" }));
+    const script = html.slice(html.indexOf('<script type="fk/data">'));
+    // one script: the value's own tags are <, the separators escaped
+    expect(script.match(/<\/script>/g)).toHaveLength(1);
+    expect(script).not.toContain("<script>alert");
+    expect(script).not.toMatch(/[\u2028\u2029]/);
+    const json = script.slice('<script type="fk/data">'.length, script.indexOf("</script>"));
+    expect(Object.values(JSON.parse(json))).toEqual(["</script><script>alert(6)</script>\u2028\u2029"]);
+  });
+});
+
+describe("in the browser", () => {
+  test("an event prop from data that is not a function is ignored, never an inline handler", () => {
+    const root = container();
+    render(() => <div {...EVIL} />, root);
+    const div = root.firstChild as Element;
+    expect(div.getAttribute("onclick")).toBeNull();
+    expect(div.getAttribute("onmouseover")).toBeNull();
+    expect(div.getAttribute("title")).toBe("ok");
+    expect(warn.mock.calls.map((c) => c[0])).toEqual([
+      "fk: onclick takes a function, got string: ignored (a string is never set as an inline handler)",
+      "fk: onMouseOver takes a function, got string: ignored (a string is never set as an inline handler)",
+    ]);
+  });
+
+  test("an event prop that is null, undefined or false sets nothing and warns of nothing", () => {
+    const root = container();
+    const off: Record<string, unknown> = { onClick: undefined, onInput: null, onKeyDown: false }; // as data would have them
+    render(() => <input {...off} />, root);
+    expect(root.innerHTML).not.toContain("on");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("text and attribute values from data stay text", () => {
+    const root = container();
+    render(() => <p title={PAYLOAD}>{PAYLOAD}</p>, root);
+    const p = root.firstChild as Element;
+    expect(p.childNodes.length).toBe(1);
+    expect(p.textContent).toBe(PAYLOAD);
+    expect(p.getAttribute("title")).toBe(PAYLOAD);
+  });
+});

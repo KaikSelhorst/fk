@@ -146,6 +146,18 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
 
 const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText"]);
 
+/**
+ * A name HTML reads as one attribute: no space, quote, `>`, `/`, `=` or
+ * control character. A spread's keys may come from data, and a key such as
+ * `x" onfocus="…` would write attributes (or tags) of its own.
+ */
+const NAME = /^[^\s"'>/=\x00-\x1f\x7f]+$/;
+const named = (k: string) => {
+  if (NAME.test(k)) return true;
+  if (process.env.NODE_ENV !== "production") console.warn(`fk: ${JSON.stringify(k)} is not an attribute name: left out of the HTML`);
+  return false;
+};
+
 /** The attributes of a props object (a spread, an element descriptor). */
 function attrs(props: Record<string, unknown> | null | undefined): string {
   if (props == null) return "";
@@ -153,7 +165,7 @@ function attrs(props: Record<string, unknown> | null | undefined): string {
   // class and classList make one attribute, where the first of them is
   const list = "classList" in props;
   for (const k of Object.keys(props)) {
-    if (SKIP.has(k) || (k.charCodeAt(0) === 111 && k.charCodeAt(1) === 110) /* on… */) continue;
+    if (SKIP.has(k) || (k.charCodeAt(0) === 111 && k.charCodeAt(1) === 110) /* on… */ || !named(k)) continue;
     if (k === "class" || k === "className") {
       if (!list) s += $sa("class", props[k]);
     } else if (k === "classList") s += $scls(props.class ?? props.className, props.classList);
@@ -549,6 +561,7 @@ function headTag(tag: string, props: Record<string, unknown>): null {
     // its key, for a streamed boundary's script to find it in the head
     s = key !== null ? `<${tag} data-fk="${escAttr(key)}"` : `<${tag}`;
     for (const k of headAttrs(props)) {
+      if (!named(k)) continue;
       const v = read(props[k]);
       if (v == null || v === false) continue;
       s += v === true ? ` ${k}` : ` ${k}="${escAttr(String(v))}"`;

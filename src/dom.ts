@@ -927,7 +927,14 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
 
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
   // events: onClick, onInput, on:custom-event
-  if (key.charCodeAt(0) === 111 && key.charCodeAt(1) === 110 && typeof value === "function") {
+  if (key.charCodeAt(0) === 111 && key.charCodeAt(1) === 110) {
+    // only a function: a string would become an attribute the browser runs
+    // as code (onclick="…"), from data spread on the element
+    if (typeof value !== "function") {
+      if (process.env.NODE_ENV !== "production" && value != null && value !== false)
+        console.warn(`fk: ${key} takes a function, got ${typeof value}: ignored (a string is never set as an inline handler)`);
+      return;
+    }
     if (key.charCodeAt(2) === 58 /* : */) {
       const name = key.slice(3);
       (el as unknown as Bag)["$$on" + name] = value;
