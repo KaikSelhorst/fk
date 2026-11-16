@@ -18,7 +18,7 @@
 // server's (src/server/dom.ts) collects them for fk/server to write.
 import { isSignal, onCleanup, renderEffect, untrack } from "./reactive";
 
-type Props = Record<string, any>;
+type Props = Record<string, unknown>;
 
 /** A value as read where it is used: getters and signals read (live inside an effect). */
 export function read(v: unknown): unknown {

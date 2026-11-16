@@ -27,7 +27,7 @@
 //   render at the same time) and without touching `window`.
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
-import { $attr, $child, $el, FkElement, Fragment, resolve, type Component } from "./dom";
+import { $attr, $child, $el, FkElement, Fragment, resolve, type AnyComponent, type Component } from "./dom";
 import { memo, runWithContext, runWithOwner, signal, untrack, useContext, type Context, type ReadonlySignal, type Signal } from "./reactive";
 
 /** The parameters of the current route: `{ id: "42" }` for `/users/[id]`. */
@@ -408,7 +408,7 @@ export function matchPattern(pattern: Segment[], path: string[], prefix: boolean
 /** A route as written: `<Route path component>`, with its nested routes. */
 interface RouteDef {
   path: string;
-  component: Component<any> | undefined;
+  component: AnyComponent | undefined;
   children: RouteDef[];
 }
 
@@ -427,7 +427,7 @@ interface Match {
 function collect(c: unknown, out: RouteDef[]): RouteDef[] {
   if (Array.isArray(c)) for (const x of c) collect(x, out);
   else if (c instanceof FkElement && c.type === Route) {
-    const p = c.props;
+    const p = c.props as Parameters<typeof Route>[0];
     out.push({ path: p.path ?? "/", component: p.component, children: collect(p.children, []) });
   } else if (c instanceof FkElement && c.type === Fragment) collect(c.props.children, out);
   return out;
@@ -468,7 +468,7 @@ function find(list: Branch[], segs: string[]): Match | null {
  * one whose readiness depends on the URL it goes to (`ready`: a file
  * route's data, see fk/routes). `path` is that URL's path and query.
  */
-type MaybeLazy = Component<any> & {
+export type MaybeLazy = AnyComponent & {
   preload?: (path: string, data?: boolean) => Promise<unknown>;
   ready?: (path: string) => boolean;
   /** a link to it pressed: its data asked for ahead of the click (a route file's: see fk/routes) */
@@ -572,7 +572,7 @@ function level(match: ReadonlySignal<Match | null>, i: number): () => unknown {
  * its children under its path). It renders nothing by itself: the Router
  * reads its props.
  */
-export function Route(_props: { path?: string; component?: Component<any>; children?: any }): null {
+export function Route(_props: { path?: string; component?: AnyComponent; children?: any }): null {
   return null;
 }
 

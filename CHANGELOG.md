@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- fk's own code has no `any` left but its public props (`children`,
+  `fallback`, an element's attributes, `JSX.Element`): unknown values are
+  `unknown`, any component `(props: never) => unknown`, expandos and
+  proxies typed. The bundles are the same code (compared with names
+  normalized: the table app, the router, the blog's client and server).
+
 ### Added
 
 - `useLayoutData("/posts/layout")` (fk/routes): a layout's data in any

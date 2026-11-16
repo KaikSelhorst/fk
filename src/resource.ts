@@ -126,7 +126,7 @@ class Info<T> implements FetchInfo<T> {
 // The internals are module functions rather than methods: the minifier
 // shortens their names, not those of methods.
 
-class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<T> {
+class ResourceNode extends Computation<unknown> implements Resource<unknown> {
   /** IDLE, LOADING or FAILED (not `state`: Source uses that name) */
   declare phase: number;
   /** the state as a signal, created when `loading` or `error` is first read (most resources only show their value) */
@@ -137,20 +137,20 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
   /** the boundaries waiting for the first load (almost always one) */
   declare boundaries: Boundary[] | null;
   /** the load in flight */
-  declare info: Info<T> | null;
+  declare info: Info<unknown> | null;
   /** id of the latest load: older results are ignored */
   declare id: number;
-  declare src: S | undefined;
+  declare src: unknown;
   /** what it loads from: a signal, a getter or a value */
   declare source: unknown;
-  declare fetcher: Fetcher<S, T>;
+  declare fetcher: Fetcher<unknown, unknown>;
   /** its place among the page's resources while rendering on the server or hydrating, else null (see shared) */
   declare k: string | null;
   /** on the server: the loads its page (or its boundary, streaming) waits for */
   declare w: Promise<unknown>[] | null;
 
-  constructor(source: unknown, fetcher: Fetcher<S, T>, initial: T | undefined) {
-    super(initial, track as (this: Computation<T | undefined>, prev: T | undefined) => T | undefined, RENDER, same);
+  constructor(source: unknown, fetcher: Fetcher<unknown, unknown>, initial: unknown) {
+    super(initial, track, RENDER, same);
     this.source = source;
     this.fetcher = fetcher;
     this.phase = IDLE;
@@ -167,7 +167,7 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
     this.cleanups = [this, undefined];
   }
 
-  override get value(): T | undefined {
+  override get value(): unknown {
     // read while waiting for its first value: suspend the nearest boundary
     if (!this.ready && this.phase === LOADING) suspend(this);
     return super.value;
@@ -183,7 +183,7 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
     // disposed: nothing to load into
     if (!this.disposed) untrackWith(load, this);
   }
-  mutate(v: T | undefined) {
+  mutate(v: unknown) {
     this.ready = true;
     batchCall(set, this, v);
   }
@@ -203,7 +203,7 @@ class ResourceNode<S, T> extends Computation<T | undefined> implements Resource<
   }
 }
 
-type Node = ResourceNode<any, any>;
+type Node = ResourceNode;
 
 /** Source's `value` setter, for the module functions (`super.value =` in a method) */
 const write = Object.getOwnPropertyDescriptor(Source.prototype, "value")!.set!;
@@ -314,7 +314,7 @@ function set(this: Node, v: unknown) {
 }
 
 /** The function of a resource's computation: reads the source (tracked) and loads. */
-function track(this: Computation<any>): unknown {
+function track(this: Computation<unknown>): unknown {
   const r = this as Node;
   const s = access(r.source);
   // the same source again (it ran for something else it read): nothing to load
@@ -341,10 +341,10 @@ export function resource<S, T>(
   fetcher: Fetcher<NonNullable<Exclude<S, false>>, T>,
   options?: ResourceOptions<T>,
 ): Resource<T>;
-export function resource(a: any, b?: any, c?: any): Resource<unknown> {
+export function resource(a: unknown, b?: unknown, c?: ResourceOptions<unknown>): Resource<unknown> {
   const sourced = typeof b === "function";
   const source = sourced ? a : true;
-  let initial = (sourced ? c : b)?.initial;
+  let initial = (sourced ? c : (b as ResourceOptions<unknown> | undefined))?.initial;
   // rendering on the server or hydrating: its place among the page's resources
   const data = shared.data;
   let k: string | null = null;
@@ -357,7 +357,7 @@ export function resource(a: any, b?: any, c?: any): Resource<unknown> {
     w = bd?.wait ?? shared.wait;
   }
   const failed = shared.failed;
-  const r = new ResourceNode<unknown, unknown>(source, sourced ? b : a, initial);
+  const r = new ResourceNode(source, (sourced ? b : a) as Fetcher<unknown, unknown>, initial);
   r.k = k;
   r.w = w;
   // a value the server loaded: no first load (an id below 0 tells track)

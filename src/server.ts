@@ -80,13 +80,13 @@ function prefixOf(options: RenderOptions, page: Page): string {
  * markup in a `<script type="fk/data">`, which `hydrate()` reads (so the
  * browser does not load them again) and removes.
  */
-export async function renderToString(code: () => any, options: RenderOptions = {}): Promise<string> {
+export async function renderToString(code: () => unknown, options: RenderOptions = {}): Promise<string> {
   const { html, page } = await renderPage(code, options);
   return prefixOf(options, page) + html + (options.suffix ?? "");
 }
 
 /** The page rendered once everything it loads has loaded, and what it collected. */
-async function renderPage(code: () => any, options: RenderOptions): Promise<{ html: string; page: Page }> {
+async function renderPage(code: () => unknown, options: RenderOptions): Promise<{ html: string; page: Page }> {
   const data: Record<string, unknown> = {};
   const passes = options.passes ?? 10;
   for (let n = 1; ; n++) {
@@ -123,7 +123,7 @@ async function renderPage(code: () => any, options: RenderOptions): Promise<{ ht
  * runs once the page is parsed). The prefix is written at once, unless it
  * has a `</head>` for the page's head tags: then with the app's first part.
  */
-export function renderToStream(code: () => any, options: RenderOptions = {}, onShell?: (page: Page) => void): ReadableStream<Uint8Array> {
+export function renderToStream(code: () => unknown, options: RenderOptions = {}, onShell?: (page: Page) => void): ReadableStream<Uint8Array> {
   const passes = options.passes ?? 10;
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
@@ -222,7 +222,7 @@ const CRAWLER =
  * those of the page's first part, and each boundary's head tags reach the
  * head with its content.
  */
-export async function renderToResponse(code: () => any, options: ResponseOptions = {}): Promise<Response> {
+export async function renderToResponse(code: () => unknown, options: ResponseOptions = {}): Promise<Response> {
   try {
     return await respond(code, options);
   } catch (e) {
@@ -232,7 +232,7 @@ export async function renderToResponse(code: () => any, options: ResponseOptions
   }
 }
 
-async function respond(code: () => any, options: ResponseOptions): Promise<Response> {
+async function respond(code: () => unknown, options: ResponseOptions): Promise<Response> {
   const headers = new Headers(options.headers);
   if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8");
   // the client: given, or the fk CLI's (fk dev: Bun's dev server's script tags, with hot module replacement)

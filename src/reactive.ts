@@ -28,10 +28,11 @@ export type Equals<T> = ((a: T, b: T) => boolean) | false;
 // no field definitions (smaller), and the shape is the same, in the same order.
 
 /** Anything that can be read and observed. Signals use this lean node directly. */
-export class Source<T = any> {
+export class Source<T = unknown> {
   /** the current value (internal: `value` is the tracked accessor) */
   declare val: T;
-  declare equals: Equals<T>;
+  /** (a method's type, bivariant: any node is a Source<unknown> to the module's functions) */
+  declare equals: { eq(a: T, b: T): boolean }["eq"] | false;
   /**
    * Observers interleaved with their slots: [observer, slot, observer, slot…].
    * `slot` is the position of this source in the observer's `sources`. One
@@ -107,13 +108,13 @@ export class Source<T = any> {
 }
 
 /** A memo or an effect: a source that also depends on other sources and owns children. */
-export class Computation<T = any> extends Source<T> implements Owner {
+export class Computation<T = unknown> extends Source<T> implements Owner {
   /**
    * Typed with `this`: it must be called as a method, `node.fn(prev)`, which
    * bindings rely on. A detached call (`const f = node.fn; f(prev)`) does not
    * type-check.
    */
-  declare fn: (this: Computation<T>, prev: T) => T;
+  declare fn: { run(this: Computation<T>, prev: T): T }["run"];
   /** MEMO, RENDER (a binding, the renderer's effects: run first) or USER (`effect()`: runs after the DOM is updated) */
   declare effect: number;
   declare owner: Owner | null;
@@ -445,7 +446,7 @@ function run(node: Computation) {
   newSources = null;
   node.runId = ++runCounter;
   node.state = CLEAN;
-  let value: any;
+  let value: unknown;
   try {
     value = node.fn(node.val);
   } catch (e) {
@@ -992,7 +993,7 @@ export function createRoot<T>(fn: (dispose: () => void) => T, parent: Owner | nu
 
 /** Something cleanups can hold without a closure (a selector, a resource): called as `unsubscribe(key, owner)`. */
 export interface Unsubscriber {
-  unsubscribe(key: any, owner: any): void;
+  unsubscribe(key: unknown, owner: unknown): void;
 }
 
 /**

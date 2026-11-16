@@ -89,7 +89,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
     if (d.get === undefined && typeof d.value === "function" && k.startsWith("on")) outer.addEventListener(k.slice(2).toLowerCase(), d.value);
     else $attr(outer, k, d.get !== undefined ? () => props[k] : d.value);
   }
-  outer.addEventListener("scroll", () => (top.value = outer.scrollTop), { passive: true } as any);
+  outer.addEventListener("scroll", () => (top.value = outer.scrollTop), { passive: true });
   $child(outer, new FkElement(Inner, {}), false);
 
   let ro: ResizeObserver | undefined;

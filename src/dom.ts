@@ -58,14 +58,32 @@ const READ = Symbol.for("fk.read");
 
 export type Component<P = {}> = (props: P) => any;
 
+/** Any component, whatever its props: what fk stores and calls without knowing them (a call passes its props `as never`). */
+export type AnyComponent = (props: never) => unknown;
+
+/** An object read or written by a computed key (an element's listeners, a style, a store's raw object): its properties unknown. */
+export type Bag = Record<PropertyKey, unknown>;
+
+/** A component fk dev's hot module replacement registered (see hot.ts). */
+export type HotComponent = AnyComponent & { $hot?: string };
+
+/** A hole's end marker while hydrating, with the start it belongs to (see holeEnd). */
+type HoleEnd = Node & { $s?: Node };
+
+/** A node on an event's path: its handlers by event (`$$click`, `$$onscroll`), and what bubbling reads. */
+type Listening = Bag & { disabled?: boolean; parentNode: Node | null; host?: Node };
+
+/** A fragment fk filled (resolve, Suspense, For): its first node and its last, which a region inserting it takes. */
+type Filled = DocumentFragment & { $h?: First | null; $t?: First };
+
 /**
  * Descriptor created by JSX. It is materialized top-down (parents before
  * children), which makes Context and ownership work correctly.
  */
 export class FkElement {
-  declare readonly type: string | Component<any>;
-  declare readonly props: Record<string, any>;
-  constructor(type: string | Component<any>, props: Record<string, any>) {
+  declare readonly type: string | AnyComponent;
+  declare readonly props: Record<string, unknown>;
+  constructor(type: string | AnyComponent, props: Record<string, unknown>) {
     this.type = type;
     this.props = props;
   }
@@ -76,14 +94,14 @@ export class FkElement {
  * then wired with its dynamic parts. Its values are evaluated eagerly (where
  * the JSX is written) and the DOM is created lazily, exactly like FkElement.
  */
-type Values = (i: number) => any;
+type Values = (i: number) => unknown;
 
 export class FkTemplate {
   declare readonly clone: () => Node;
-  declare readonly wire: ((root: any, values: Values) => void) | null;
+  declare readonly wire: ((root: Node, values: Values) => void) | null;
   /** the instance's values: `values(i)` evaluates its expression number i */
   declare readonly values: Values | null;
-  constructor(clone: () => Node, wire: ((root: any, values: Values) => void) | null, values: Values | null) {
+  constructor(clone: () => Node, wire: ((root: Node, values: Values) => void) | null, values: Values | null) {
     this.clone = clone;
     this.wire = wire;
     this.values = values;
@@ -92,7 +110,7 @@ export class FkTemplate {
 
 export const Fragment = (props: { children?: any }) => props.children;
 
-export function h(type: string | Component<any>, props?: Record<string, any> | null, ...children: any[]): FkElement {
+export function h(type: string | AnyComponent, props?: Record<string, unknown> | null, ...children: unknown[]): FkElement {
   useElements();
   const p = props ? { ...props } : {};
   if (children.length) p.children = children.length === 1 ? children[0] : children;
@@ -105,7 +123,7 @@ export function h(type: string | Component<any>, props?: Record<string, any> | n
  * do, and they install createElement here (useElements), so a compiled app
  * that never goes through them does not include the runtime element path.
  */
-let buildElement = (tag: string, _props: Record<string, any>, _el?: Element): Element => {
+let buildElement = (tag: string, _props: Record<string, unknown>, _el?: Element): Element => {
   throw new Error(`fk: <${tag}> needs the JSX runtime or h()`);
 };
 
@@ -119,8 +137,8 @@ export function useElements(): void {
  * mounted through a region that renders it again when its module is
  * updated. Null otherwise; a production build drops its checks.
  */
-let hotWrap: ((type: Component<any>, props: any) => () => unknown) | null = null;
-export function useHot(wrap: (type: Component<any>, props: any) => () => unknown): void {
+let hotWrap: ((type: AnyComponent, props: unknown) => () => unknown) | null = null;
+export function useHot(wrap: (type: AnyComponent, props: unknown) => () => unknown): void {
   hotWrap = wrap;
 }
 
@@ -197,8 +215,8 @@ let tail: First = null!;
  * hydrate carries none of it, only the checks.
  */
 interface Hydration {
-  insert(parent: Node, value: any, before: Node | null): First | null;
-  adopt(value: any): First | null;
+  insert(parent: Node, value: unknown, before: Node | null): First | null;
+  adopt(value: unknown): First | null;
   text(parent: Node, s: string, before: Node | null): Text;
   mark(node: Node): Node;
   el(tag: string): Element | null;
@@ -206,7 +224,7 @@ interface Hydration {
   within<T>(parent: Node, at: Node | null, fn: () => T): T;
   fresh<T>(fn: () => T): T;
   region(r: Head, fn: BindingSource): void;
-  row(row: Row, content: any): void;
+  row(row: Row, content: unknown): void;
   /** an element whose only child is the text `s`: the server's, checked */
   only(el: Element, s: string): void;
 }
@@ -233,7 +251,7 @@ function holeEnd(start: Node): Node {
     const d = (n as Comment).data;
     if (d === "[") depth++;
     else if (d === "" && depth-- === 0) {
-      (n as any).$s = start;
+      (n as HoleEnd).$s = start;
       return n;
     }
   }
@@ -347,7 +365,7 @@ function within<T>(parent: Node, at: Node | null, fn: () => T): T {
  * insert() while hydrating: takes over the nodes of `value` at the cursor.
  * Returns where they begin and sets `tail`, as insert() does.
  */
-function adopt(value: any): First | null {
+function adopt(value: unknown): First | null {
   if (value == null || value === true || value === false) return null;
   if (value instanceof FkTemplate) {
     // in development, its tag is checked (found once per template, kept on
@@ -361,8 +379,8 @@ function adopt(value: any): First | null {
   if (value instanceof FkElement) {
     const t = value.type;
     // development only (fk dev): gone from a production build
-    if (process.env.NODE_ENV !== "production" && hotWrap !== null && typeof t !== "string" && (t as any).$hot !== undefined) return adopt(hotWrap(t, value.props));
-    if (typeof t !== "string") return adopt(untrack(() => t(value.props)));
+    if (process.env.NODE_ENV !== "production" && hotWrap !== null && typeof t !== "string" && (t as HotComponent).$hot !== undefined) return adopt(hotWrap(t, value.props));
+    if (typeof t !== "string") return adopt(untrack(() => t(value.props as never)));
     const el = takeElement(t);
     if (el === null) return (tail = hp.insertBefore(fresh(() => buildElement(t, value.props)), hc));
     within(el, el.firstChild, () => buildElement(t, value.props, el));
@@ -385,23 +403,24 @@ function adopt(value: any): First | null {
     }
     return f;
   }
-  if (value.nodeType === undefined) return (tail = takeText(String(value)));
-  if (value.nodeType === 11) {
+  // past the checks above: a node, or a primitive (no nodeType) shown as text
+  if ((value as Node).nodeType === undefined) return (tail = takeText(String(value)));
+  if ((value as Node).nodeType === 11) {
     // what is still in a fragment fk made (a list's end) was written as <!--$-->
-    for (let n = value.firstChild; n !== null; n = value.firstChild) placeMark(n);
-    const f: First | null = value.$h ?? null;
-    if (f !== null) tail = value.$t;
+    for (let n = (value as Filled).firstChild; n !== null; n = (value as Filled).firstChild) placeMark(n);
+    const f: First | null = (value as Filled).$h ?? null;
+    if (f !== null) tail = (value as Filled).$t!;
     return f;
   }
   // a node already taken over (an element a component took, see $el: its
   // children were taken over inside it), or one the server could not write:
   // the cursor goes on after it
-  if (value.parentNode !== null) {
-    hp = value.parentNode;
-    hc = value.nextSibling;
-    return (tail = value);
+  if ((value as Node).parentNode !== null) {
+    hp = (value as Node).parentNode!;
+    hc = (value as Node).nextSibling;
+    return (tail = value as Node);
   }
-  return (tail = hp.insertBefore(value, hc));
+  return (tail = hp.insertBefore(value as Node, hc));
 }
 
 /** A compiled template's nodes, created. */
@@ -419,7 +438,7 @@ function materialize(t: FkTemplate): Node {
  * `<script type="fk/data">` at the end) are used instead of loading again.
  * Returns a function that unmounts the app.
  */
-export function hydrate(code: any, container: Element = document.getElementById("app")!): () => void {
+export function hydrate(code: unknown, container: Element = document.getElementById("app")!): () => void {
   const s = container.lastChild as HTMLScriptElement | null;
   let data: Record<string, unknown> = {};
   if (s !== null && s.nodeName === "SCRIPT" && s.getAttribute("type") === "fk/data") {
@@ -468,7 +487,7 @@ export function hydrate(code: any, container: Element = document.getElementById(
  * (its first child), or, in a fragment fk made, where the cursor is.
  */
 function position(parent: Node, before: Node | null) {
-  const s = before !== null ? (before as any).$s : undefined;
+  const s = before !== null ? (before as HoleEnd).$s : undefined;
   if (s !== undefined) {
     hp = parent;
     hc = s.nextSibling;
@@ -503,7 +522,7 @@ function adoptLater(r: Head, fn: BindingSource): boolean {
 }
 
 /** A list row's content while hydrating (see placeRow). */
-function adoptRow(row: Row, content: any) {
+function adoptRow(row: Row, content: unknown) {
   const f = adopt(content);
   row.first = row.last = f ?? placeMark(text(""));
   if (f !== null) row.last = tail;
@@ -518,7 +537,7 @@ export function $el(tag: string): Element {
  * Inserts any renderable value into `parent`, before `before`. Returns where
  * it begins (null: it inserted nothing), and sets `tail` to where it ends.
  */
-export function insert(parent: Node, value: any, before: Node | null = null): First | null {
+export function insert(parent: Node, value: unknown, before: Node | null = null): First | null {
   if (hy !== null) return hy.insert(parent, value, before);
   if (value == null || value === true || value === false) return null;
   if (value instanceof FkTemplate) {
@@ -529,10 +548,10 @@ export function insert(parent: Node, value: any, before: Node | null = null): Fi
   if (value instanceof FkElement) {
     const t = value.type;
     // development only (fk dev): gone from a production build
-    if (process.env.NODE_ENV !== "production" && hotWrap !== null && typeof t !== "string" && (t as any).$hot !== undefined) return insert(parent, hotWrap(t, value.props), before);
+    if (process.env.NODE_ENV !== "production" && hotWrap !== null && typeof t !== "string" && (t as HotComponent).$hot !== undefined) return insert(parent, hotWrap(t, value.props), before);
     return typeof t === "string"
       ? (tail = parent.insertBefore(buildElement(t, value.props), before))
-      : insert(parent, untrack(() => t(value.props)), before);
+      : insert(parent, untrack(() => t(value.props as never)), before);
   }
   if (reactive(value)) return (tail = region(parent, value, before));
   if (Array.isArray(value)) {
@@ -544,13 +563,14 @@ export function insert(parent: Node, value: any, before: Node | null = null): Fi
     }
     return f;
   }
-  if (value.nodeType === undefined) return (tail = parent.insertBefore(text(String(value)), before));
-  if (value.nodeType !== 11) return (tail = parent.insertBefore(value, before));
+  // past the checks above: a node, or a primitive (no nodeType) shown as text
+  if ((value as Node).nodeType === undefined) return (tail = parent.insertBefore(text(String(value)), before));
+  if ((value as Node).nodeType !== 11) return (tail = parent.insertBefore(value as Node, before));
   // a fragment fk made (resolve, a list) knows where it begins and ends
-  const f: First | null = value.$h ?? value.firstChild;
+  const f: First | null = (value as Filled).$h ?? (value as Filled).firstChild;
   if (f === null) return null;
-  const l: First = value.$t ?? value.lastChild;
-  parent.insertBefore(value, before);
+  const l: First = (value as Filled).$t ?? (value as Filled).lastChild!;
+  parent.insertBefore(value as Node, before);
   tail = l;
   return f;
 }
@@ -566,7 +586,7 @@ function get(src: BindingSource): unknown {
  * binding's key, the index of a compiled expression in its template's values
  * getter (undefined otherwise, so a plain getter sees no argument).
  */
-function getAt(b: Binding<any>): unknown {
+function getAt(b: Binding<unknown>): unknown {
   const s = b.src;
   return typeof s === "function" ? (s as (k: unknown) => unknown)(b.key) : s.value;
 }
@@ -588,9 +608,9 @@ function region(parent: Node, fn: BindingSource, before: Node | null, node?: Nod
   const r =
     node === undefined
       ? new Head(before as Node, parent, svg, undefined)
-      : hy !== null && (node as any).$s !== undefined
+      : hy !== null && (node as HoleEnd).$s !== undefined
         ? // hydrating: its content is between the markers (see adoptRegion)
-          new Head((node as any).$s, node, svg, undefined)
+          new Head((node as HoleEnd).$s!, node, svg, undefined)
         : new Head(node, node, svg, node.nodeType === 3 ? (node as Text) : null);
   renderEffect(() => {
     // hydrating, its first value is computed where its content is (a
@@ -614,7 +634,7 @@ function adoptRegion(r: Head, fn: BindingSource) {
   const end = r.last as Node;
   const open = r.first as Node;
   const start = open.nextSibling!;
-  const v: any = unwrap(get(fn));
+  const v: unknown = unwrap(get(fn));
   r.text = null;
   untrack(() => {
     // a lazy component not loaded yet: the server's nodes stay, taken over when it arrives
@@ -653,7 +673,7 @@ function adoptRegion(r: Head, fn: BindingSource) {
 }
 
 function updateRegion(r: Head) {
-  const v: any = r.v;
+  const v: unknown = r.v;
   r.v = undefined;
   // text, or "" for nothing
   const s = textOf(v);
@@ -703,7 +723,7 @@ function updateRegion(r: Head) {
 }
 
 /** insert() with inSVG set to `svg` (an SVG subtree or not). */
-function insertAs(svg: boolean, parent: Node, value: any, before: Node | null): First | null {
+function insertAs(svg: boolean, parent: Node, value: unknown, before: Node | null): First | null {
   const prevSVG = inSVG;
   inSVG = svg;
   try {
@@ -717,7 +737,7 @@ function insertAs(svg: boolean, parent: Node, value: any, before: Node | null): 
  * The element's children from any value: a signal or getter is a region that
  * is the element's only child (no markers, uses textContent: see updateChild).
  */
-function children(el: Element, c: any, svg: boolean) {
+function children(el: Element, c: unknown, svg: boolean) {
   if (reactive(c)) bind(updateChild, el, c, undefined, svg);
   else insertAs(svg, el, c, null);
 }
@@ -882,14 +902,14 @@ function clearRange(parent: Node, from: Node, last: Node) {
 // ---------------------------------------------------------------------------
 
 /** An element from a descriptor; `existing`: the one hydration took over, filled instead. */
-function createElement(tag: string, props: Record<string, any>, existing?: Element): Element {
+function createElement(tag: string, props: Record<string, unknown>, existing?: Element): Element {
   const svg = inSVG || tag === "svg";
   const el = existing ?? (svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag));
   let ref: ((el: Element) => void) | undefined;
   for (const key in props) {
     if (key === "children") continue;
     if (key === "ref") {
-      ref = props.ref;
+      ref = props.ref as (el: Element) => void;
       continue;
     }
     setProp(el, key, props[key], svg);
@@ -905,21 +925,21 @@ function createElement(tag: string, props: Record<string, any>, existing?: Eleme
   return el;
 }
 
-function setProp(el: Element, key: string, value: any, svg: boolean) {
+function setProp(el: Element, key: string, value: unknown, svg: boolean) {
   // events: onClick, onInput, on:custom-event
   if (key.charCodeAt(0) === 111 && key.charCodeAt(1) === 110 && typeof value === "function") {
     if (key.charCodeAt(2) === 58 /* : */) {
       const name = key.slice(3);
-      (el as any)["$$on" + name] = value;
+      (el as unknown as Bag)["$$on" + name] = value;
       el.addEventListener(name, direct);
       return;
     }
     const name = key.slice(2).toLowerCase();
     if (DELEGATED.has(name)) {
-      (el as any)["$$" + name] = value;
+      (el as unknown as Bag)["$$" + name] = value;
       delegate(name);
     } else {
-      (el as any)["$$on" + name] = value;
+      (el as unknown as Bag)["$$on" + name] = value;
       el.addEventListener(name, direct);
     }
     return;
@@ -927,7 +947,7 @@ function setProp(el: Element, key: string, value: any, svg: boolean) {
   if (key === "style" && value !== null && typeof value === "object") {
     const style = (el as HTMLElement).style;
     for (const k in value) {
-      const v = value[k];
+      const v = (value as Bag)[k];
       if (reactive(v)) bind(updateStyle, style, v, k, false);
       else setStyle(style, k, v);
     }
@@ -936,7 +956,7 @@ function setProp(el: Element, key: string, value: any, svg: boolean) {
   if (key === "classList" && value !== null && typeof value === "object") {
     const list = el.classList;
     for (const k in value) {
-      const v = value[k];
+      const v = (value as Bag)[k];
       if (reactive(v)) bind(updateToggle, list, v, k, false);
       else if (v) list.add(k);
     }
@@ -946,28 +966,29 @@ function setProp(el: Element, key: string, value: any, svg: boolean) {
   else assign(el, key, value, svg);
 }
 
-function setStyle(style: CSSStyleDeclaration, key: string, value: any) {
+function setStyle(style: CSSStyleDeclaration, key: string, value: unknown) {
   if (key.includes("-")) {
     if (value == null || value === false) style.removeProperty(key);
     else style.setProperty(key, String(value));
-  } else (style as any)[key] = value == null || value === false ? "" : value;
+  } else (style as unknown as Bag)[key] = value == null || value === false ? "" : value;
 }
 
-function assign(el: Element, key: string, value: any, svg: boolean) {
+function assign(el: Element, key: string, value: unknown, svg: boolean) {
   if (key === "class" || key === "className") {
-    if (svg) el.setAttribute("class", value ?? "");
+    // (any value: the DOM makes it a string)
+    if (svg) el.setAttribute("class", (value ?? "") as string);
     else setClassName(el as HTMLElement, value);
     return;
   }
   if (key === "style") {
     if (value == null) el.removeAttribute("style");
     else if (typeof value === "string") (el as HTMLElement).style.cssText = value;
-    else for (const k in value) setStyle((el as HTMLElement).style, k, value[k]);
+    else for (const k in value as Bag) setStyle((el as HTMLElement).style, k, (value as Bag)[k]);
     return;
   }
   if (key === "classList") {
     // a whole object (a live `classList={{ active: on.value }}`): toggle each key
-    for (const k in value) el.classList.toggle(k, !!value[k]);
+    for (const k in value as Bag) el.classList.toggle(k, !!(value as Bag)[k]);
     return;
   }
   if (PROPERTIES.has(key)) {
@@ -996,21 +1017,21 @@ function dispatch(e: Event) {
 /** Walks from the target up to the root, calling the delegated handlers. */
 function bubble(e: Event) {
   const key = "$$" + e.type;
-  let node: any = e.target;
+  let node = e.target as Listening | null;
   Object.defineProperty(e, "currentTarget", { configurable: true, get: () => node ?? document });
   while (node != null) {
-    const handler = node[key];
+    const handler = node[key] as ((e: Event) => void) | undefined;
     if (handler !== undefined && !node.disabled) {
       handler.call(node, e);
       if (e.cancelBubble) return;
     }
-    node = node.parentNode ?? node.host ?? null;
+    node = (node.parentNode ?? node.host ?? null) as Listening | null;
   }
 }
 
 /** Shared listener for non-delegated events; the handler lives on the element. */
-function direct(this: any, e: Event) {
-  batchCall(this["$$on" + e.type], this, e);
+function direct(this: Listening, e: Event) {
+  batchCall(this["$$on" + e.type] as (this: Listening, e: Event) => void, this, e);
 }
 
 // ---------------------------------------------------------------------------
@@ -1052,11 +1073,11 @@ export function $template(html: string, svg: number, elements: number): () => No
 }
 
 /** A compiled component call: live props are getters on `props`. */
-export function $c(type: Component<any>, props: Record<string, any>): FkElement {
+export function $c(type: AnyComponent, props: Record<string, unknown>): FkElement {
   return new FkElement(type, props);
 }
 
-export function $tpl(clone: () => Node, wire: ((root: any, values: Values) => void) | null, values: Values | null) {
+export function $tpl(clone: () => Node, wire: ((root: Node, values: Values) => void) | null, values: Values | null) {
   return new FkTemplate(clone, wire, values);
 }
 
@@ -1079,7 +1100,7 @@ const at = (values: Values, index: number) => values(index);
 /** `x.value`: a signal is returned as is (and bound directly); anything else is read */
 const atValue = (values: Values, index: number) => {
   const x = values(index);
-  return isSignal(x) ? x : x.value;
+  return isSignal(x) ? x : (x as { value: unknown }).value;
 };
 
 /** 1. Evaluates expression `index`, recording what it reads (see probe). */
@@ -1112,22 +1133,22 @@ function bindLive<E>(
 }
 
 /** 3. The value for the plain path: the probed value if it read nothing, else a getter. */
-function plainValue(v: unknown, values: Values, deref: number | undefined, index: number): any {
+function plainValue(v: unknown, values: Values, deref: number | undefined, index: number): unknown {
   if (!probeLive()) return v;
   probeDrop();
   return getterAt(values, deref, index);
 }
 
 /** Dynamic attribute/property/event, same rules as JSX props. */
-export function $prop(el: Element, key: string, value: any, svg: boolean, deref?: number, index?: number) {
-  if (index !== undefined) value = plainValue(probeValue(value, deref, index), value, deref, index);
+export function $prop(el: Element, key: string, value: unknown, svg: boolean, deref?: number, index?: number) {
+  if (index !== undefined) value = plainValue(probeValue(value as Values, deref, index), value as Values, deref, index);
   setProp(el, key, value, svg);
 }
 
 /** The element's only child, same rules as JSX children. */
-export function $child(el: Element, c: any, svg: boolean, deref?: number, index?: number) {
+export function $child(el: Element, c: unknown, svg: boolean, deref?: number, index?: number) {
   if (index !== undefined) {
-    const v = probeValue(c, deref, index);
+    const v = probeValue(c as Values, deref, index);
     // live text, or nothing to show yet (`{user.value?.name}` while loading)
     const s = probeLive() ? textOf(v) : null;
     if (s !== null) {
@@ -1138,10 +1159,10 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
         if (process.env.NODE_ENV !== "production") hy.only(el, s);
       } else if (s !== "") el.textContent = s;
       // the text its first run would have returned (see updateChild)
-      bindLive(updateChild, el, c, deref, index, undefined, svg).val = s;
+      bindLive(updateChild, el, c as Values, deref, index, undefined, svg).val = s;
       return;
     }
-    c = plainValue(v, c, deref, index);
+    c = plainValue(v, c as Values, deref, index);
   }
   if (c == null) return;
   if (isText(c)) {
@@ -1158,26 +1179,26 @@ export function $child(el: Element, c: any, svg: boolean, deref?: number, index?
 }
 
 /** A child among static siblings, inserted at a `<!>` marker. */
-export function $insert(parent: Node, value: any, marker: Node, svg: boolean, deref?: number, index?: number) {
+export function $insert(parent: Node, value: unknown, marker: Node, svg: boolean, deref?: number, index?: number) {
   if (index !== undefined) {
-    const v = probeValue(value, deref, index);
+    const v = probeValue(value as Values, deref, index);
     // live text, or nothing yet (`Total: {n.value}`, `{user.value?.name}`): a
     // text node before the marker (faster than replacing it) and a
     // closure-free binding, from the probe: the expression runs once (17.2)
     const s = probeLive() ? textOf(v) : null;
     if (s !== null) {
       if (deref === 2 && storeText(v, s, parent, marker)) return;
-      bindLive(updateInsert, textAt(parent, s, marker), value, deref, index, undefined, svg).val = s;
+      bindLive(updateInsert, textAt(parent, s, marker), value as Values, deref, index, undefined, svg).val = s;
       return;
     }
-    value = plainValue(v, value, deref, index);
+    value = plainValue(v, value as Values, deref, index);
   }
   // a signal holding text (`{count.value}` compiles to the signal): a text
   // node it writes itself; a memo, the same binding as above, bound to it
   if (trySink(parent, value, svg, marker)) return;
   const s = isSignal(value) ? textOf(value.peek()) : null;
   if (s !== null) {
-    bind(updateInsert, textAt(parent, s, marker), value, undefined, svg, s);
+    bind(updateInsert, textAt(parent, s, marker), value as BindingSource, undefined, svg, s);
     return;
   }
   if (reactive(value)) region(parent, value, null, marker, svg);
@@ -1188,17 +1209,17 @@ export function $insert(parent: Node, value: any, marker: Node, svg: boolean, de
 }
 
 /** class on an HTML element (resolved by the compiler). */
-export function $class(el: HTMLElement, value: any, deref?: number, index?: number) {
+export function $class(el: HTMLElement, value: unknown, deref?: number, index?: number) {
   setOrBind(updateClassName, setClass, el, undefined, value, deref, index);
 }
 
 /** Plain attribute (resolved by the compiler). */
-export function $attr(el: Element, name: string, value: any, deref?: number, index?: number) {
+export function $attr(el: Element, name: string, value: unknown, deref?: number, index?: number) {
   setOrBind(updateAttribute, setAttribute, el, name, value, deref, index);
 }
 
 /** DOM property such as `value` or `checked` (resolved by the compiler). */
-export function $property(el: Element, name: string, value: any, deref?: number, index?: number) {
+export function $property(el: Element, name: string, value: unknown, deref?: number, index?: number) {
   setOrBind(updateProperty, setProperty, el as unknown as Record<string, unknown>, name, value, deref, index);
 }
 
@@ -1208,20 +1229,20 @@ export function $property(el: Element, name: string, value: any, deref?: number,
  */
 function setOrBind<E, K extends string | undefined>(
   update: (this: Binding<E>) => void,
-  set: (el: E, key: K, value: any) => void,
+  set: (el: E, key: K, value: unknown) => void,
   el: E,
   key: K,
-  value: any,
+  value: unknown,
   deref: number | undefined,
   index: number | undefined,
 ) {
   if (index !== undefined) {
-    const v = probeValue(value, deref, index);
+    const v = probeValue(value as Values, deref, index);
     if (isLiveValue(v)) {
-      bindLive(update, el, value, deref, index, key, false);
+      bindLive(update, el, value as Values, deref, index, key, false);
       return set(el, key, v);
     }
-    value = plainValue(v, value, deref, index);
+    value = plainValue(v, value as Values, deref, index);
   }
   if (reactive(value)) bind(update, el, value, key, false);
   else set(el, key, value);
@@ -1232,13 +1253,13 @@ function setOrBind<E, K extends string | undefined>(
 // registers nothing, as with createElement; the generic setProp is not needed
 // (and stays out of compiled apps that do not use it).
 export function $on(el: Element, key: string, value: unknown) {
-  if (typeof value === "function") (el as any)[key] = value;
+  if (typeof value === "function") (el as unknown as Bag)[key] = value;
 }
 
 /** Non-delegated event, with a listener on the element. */
 export function $listen(el: Element, name: string, value: unknown) {
   if (typeof value === "function") {
-    (el as any)["$$on" + name] = value;
+    (el as unknown as Bag)["$$on" + name] = value;
     el.addEventListener(name, direct);
   }
 }
@@ -1278,14 +1299,14 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
 }
 
 /** Sets a <select>'s pending value (see setProperty) once one of its options has it. */
-function selectPending(el: any) {
-  const v = el.$$value;
+function selectPending(el: Node) {
+  const v = (el as unknown as Bag).$$value;
   if (v === undefined) return;
-  el.value = v;
-  if (el.value === String(v)) el.$$value = undefined;
+  (el as unknown as Bag).value = v;
+  if ((el as unknown as Bag).value === String(v)) (el as unknown as Bag).$$value = undefined;
 }
 
-function setAttribute(el: Element, key: string, value: any) {
+function setAttribute(el: Element, key: string, value: unknown) {
   if (value == null || value === false) el.removeAttribute(key);
   else el.setAttribute(key, value === true ? "" : String(value));
 }
@@ -1303,18 +1324,18 @@ export function $ref(el: Element, fn: unknown) {
  * that is a getter in its source stays a getter: spreading never reads a live
  * prop early. The keys are those the sources have when merged.
  */
-export function $merge(...sources: any[]): Record<string, any> {
-  const out: Record<string, any> = {};
-  for (const s of sources) if (s != null) copyProps(out, s, null);
+export function $merge(...sources: unknown[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const s of sources) if (s != null) copyProps(out, s as Bag, null);
   return out;
 }
 
 /** The props not destructured by name (`...rest`), getters kept. */
-export function $rest(props: Record<string, any>, used: string[]): Record<string, any> {
+export function $rest(props: Record<string, unknown>, used: string[]): Record<string, unknown> {
   return copyProps({}, props, used);
 }
 
-function copyProps(out: Record<string, any>, s: any, skip: string[] | null) {
+function copyProps(out: Record<string, unknown>, s: Bag, skip: string[] | null) {
   // a store's keys are all live: its proxy tracks them on read
   const store = s[RAW] !== undefined;
   for (const k of Object.keys(s)) {
@@ -1337,9 +1358,9 @@ function copyProps(out: Record<string, any>, s: any, skip: string[] | null) {
  * once, as when written out. `children` fill the element only if the JSX
  * gives it none.
  */
-export function $spread(el: Element, props: Record<string, any> | null | undefined, svg: boolean, hasChildren: boolean) {
+export function $spread(el: Element, props: Record<string, unknown> | null | undefined, svg: boolean, hasChildren: boolean) {
   if (props == null) return;
-  const store = (props as any)[RAW] !== undefined;
+  const store = (props as Bag)[RAW] !== undefined;
   for (const k of Object.keys(props)) {
     if (k === "key") continue;
     const getter = store || Object.getOwnPropertyDescriptor(props, k)!.get !== undefined;
@@ -1356,9 +1377,9 @@ export function $spread(el: Element, props: Record<string, any> | null | undefin
 // ---------------------------------------------------------------------------
 
 /** Mounts the app into `container`. Returns a function that unmounts it. */
-export function render(code: any, container: Element): () => void {
+export function render(code: unknown, container: Element): () => void {
   return createRoot((dispose) => {
-    insert(container, typeof code === "function" && !(code instanceof FkElement) ? untrack(code) : code);
+    insert(container, typeof code === "function" && !(code instanceof FkElement) ? untrack(code as () => unknown) : code);
     return () => {
       dispose();
       container.textContent = "";
@@ -1367,12 +1388,12 @@ export function render(code: any, container: Element): () => void {
 }
 
 /** Resolves `value` into DOM nodes right away (useful for refs and Providers). */
-export function resolve(value: any): DocumentFragment {
+export function resolve(value: unknown): DocumentFragment {
   const frag = document.createDocumentFragment();
   // where it begins, for whatever inserts it (see insert); hydrating, the
   // nodes are taken over in place and the fragment stays empty
-  const f = ((frag as any).$h = hy !== null ? hy.adopt(value) : insert(frag, value, null));
-  if (f !== null) (frag as any).$t = tail;
+  const f = ((frag as Filled).$h = hy !== null ? hy.adopt(value) : insert(frag, value, null));
+  if (f !== null) (frag as Filled).$t = tail;
   return frag;
 }
 
@@ -1441,19 +1462,19 @@ interface Win {
  * `Match` cases are direct children (or inside a fragment).
  */
 export function Switch(props: { fallback?: any; children?: any }) {
-  const cases: Record<string, any>[] = [];
+  const cases: Record<string, unknown>[] = [];
   collectCases(prop(props, "children"), cases);
   // per case: its keyed callback, if it has one (a plain function value
   // taking the value; compiled children may be a getter, read only when shown)
-  const keyed: (((v: any) => unknown) | undefined)[] = [];
+  const keyed: (((v: unknown) => unknown) | undefined)[] = [];
   for (let i = 0; i < cases.length; i++) {
-    const c = plainChildren(cases[i]);
-    keyed.push(typeof c === "function" && c.length > 0 ? (c as (v: any) => unknown) : undefined);
+    const c = plainChildren(cases[i]!);
+    keyed.push(typeof c === "function" && c.length > 0 ? (c as (v: unknown) => unknown) : undefined);
   }
   const win = memo<Win>(
     () => {
       for (let i = 0; i < cases.length; i++) {
-        const v = access(prop(cases[i], "when"));
+        const v = access(prop(cases[i]!, "when"));
         if (v) return { i, v };
       }
       return { i: -1, v: undefined };
@@ -1464,12 +1485,12 @@ export function Switch(props: { fallback?: any; children?: any }) {
     const w = win.value;
     if (w.i < 0) return prop(props, "fallback") ?? null;
     const k = keyed[w.i];
-    return k !== undefined ? untrack(() => k(w.v)) : prop(cases[w.i], "children");
+    return k !== undefined ? untrack(() => k(w.v)) : prop(cases[w.i]!, "children");
   };
 }
 
 /** The props of every `Match` in `children` (arrays and fragments flattened). */
-function collectCases(c: any, out: Record<string, any>[]) {
+function collectCases(c: unknown, out: Record<string, unknown>[]) {
   if (Array.isArray(c)) for (let i = 0; i < c.length; i++) collectCases(c[i], out);
   else if (c instanceof FkElement) {
     if (c.type === Match) out.push(c.props);
@@ -1563,8 +1584,8 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   if (h !== null) {
     h.mark(stop);
     h.mark(end);
-    (out as any).$h = first;
-    (out as any).$t = end;
+    (out as Filled).$h = first;
+    (out as Filled).$t = end;
   } else {
     content.insertBefore(start, content.firstChild);
     content.appendChild(stop);
@@ -1606,8 +1627,8 @@ export function Suspense(props: { fallback?: any; children?: any }) {
  * component creates nothing. A function is always the component itself, never
  * read as a getter; `null` renders nothing.
  */
-export function Dynamic<P extends Record<string, any>>(
-  props: P & { component: Component<any> | string | ReadonlySignal<Component<any> | string | null | undefined> | null | undefined },
+export function Dynamic<P extends Record<string, unknown>>(
+  props: P & { component: AnyComponent | string | ReadonlySignal<AnyComponent | string | null | undefined> | null | undefined },
 ) {
   // the namespace where it is rendered: a tag inside an <svg> is an SVG element
   const svg = inSVG;
@@ -1625,7 +1646,7 @@ export function Dynamic<P extends Record<string, any>>(
 }
 
 /** An element of tag `tag`, with `props` set as a spread sets them (getters live). */
-function dynamicElement(tag: string, props: Record<string, any>, inSvg: boolean): Element {
+function dynamicElement(tag: string, props: Record<string, unknown>, inSvg: boolean): Element {
   const svg = inSvg || tag === "svg";
   let el: Element | null = null;
   if (hy !== null) {
@@ -1712,7 +1733,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
  * `ErrorBoundary`. Once loaded, it renders as a plain call of the component.
  * `preload()` starts the load early (on hover, after the first paint…).
  */
-export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { default: T }>): T & { preload(): Promise<T> } {
+export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { default: T }>): T & { preload(): Promise<T> } {
   let comp: T | undefined;
   let promise: Promise<T> | undefined;
   // the load the instances wait for: null when none is in flight
@@ -1730,9 +1751,9 @@ export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { def
         throw e;
       },
     ));
-  const Lazy = (props: any) => {
+  const Lazy = (props: Record<string, unknown>) => {
     // hydrating, a region as on the server (it may arrive after the page)
-    if (comp !== undefined) return hy !== null ? () => new FkElement(comp!, props) : comp(props);
+    if (comp !== undefined) return hy !== null ? () => new FkElement(comp!, props) : comp(props as never);
     if (cur === null) {
       const a: Attempt = (cur = { ready: signal(false), waits: [], error: undefined });
       const settle = () => {
@@ -1765,7 +1786,7 @@ export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { def
       return new FkElement(comp!, props);
     };
   };
-  (Lazy as any).preload = preload;
+  (Lazy as typeof Lazy & { preload?: typeof preload }).preload = preload;
   return Lazy as unknown as T & { preload(): Promise<T> };
 }
 
@@ -1809,11 +1830,11 @@ function arrive(this: Attempt) {
 
 /** A rendered list row. It is also the owner of everything the row creates. */
 interface Row extends Owner {
-  item: any;
+  item: unknown;
   /** what the row is matched by: the item itself, or `by(item)` */
-  key: any;
+  key: unknown;
   /** the item as a signal, for lists that pass `item` as a getter (For with `by`, Index) */
-  value: Signal<any> | undefined;
+  value: Signal<unknown> | undefined;
   /** where it begins and ends: a node, or the Head of a region or list it begins or ends with */
   first: First;
   last: First;
@@ -1826,7 +1847,7 @@ interface Row extends Owner {
 type ListSource<T> = Reactive<readonly T[] | null | undefined>;
 
 /** Fallback content shown before a list's end marker while the list is empty. */
-function listFallback(end: Node, owner: Owner | null, content: () => any) {
+function listFallback(end: Node, owner: Owner | null, content: () => unknown) {
   // `start`: a marker before the fallback (a pointer to its first node would
   // miss a region at its start adding nodes before it: see region)
   let current: { start: Node; dispose: () => void } | null = null;
@@ -1853,7 +1874,7 @@ function listFallback(end: Node, owner: Owner | null, content: () => any) {
 }
 
 /** Places a row's nodes in `target`: from where its content begins to its last node. */
-function placeRow(row: Row, target: Node, content: any) {
+function placeRow(row: Row, target: Node, content: unknown) {
   if (hy !== null) {
     hy.row(row, content);
     return;
@@ -1877,7 +1898,7 @@ function newRow(
   owner: Owner | null,
   item: unknown,
   key: unknown,
-  value: Signal<any> | undefined,
+  value: Signal<unknown> | undefined,
   index: Signal<number> | undefined,
   oldIndex: number,
   fill: (row: Row, target: Node) => void,
@@ -1908,7 +1929,7 @@ function dropRows(parent: Node, rows: Row[], from: number, to: number) {
  */
 function list<T>(
   end: Node,
-  props: { each: ListSource<T>; fallback?: any },
+  props: { each: ListSource<T>; fallback?: unknown },
   update: (parent: Node, list: readonly T[], rows: Row[]) => Row[],
 ): Node {
   const root = document.createDocumentFragment();
@@ -1917,8 +1938,8 @@ function list<T>(
   const fallback = listFallback(end, getOwner(), () => prop(props, "fallback"));
   // where it begins: its first row, the fallback, or its end marker
   const h = new Head(end, end, false, null);
-  (root as any).$h = h;
-  (root as any).$t = end;
+  (root as Filled).$h = h;
+  (root as Filled).$t = end;
   const reconcile = (parent: Node, list: readonly T[], n: number) => {
     if (n > 0) {
       fallback.hide(parent);
@@ -1967,9 +1988,10 @@ export function For<T, K>(props: {
 }): Node;
 export function For<T>(props: {
   each: ListSource<T>;
-  fallback?: any;
+  fallback?: unknown;
   by?: (item: T) => unknown;
-  children: (item: any, index: ReadonlySignal<number>) => any;
+  // the item, or its signal with `by`: what each overload's children take
+  children: (item: never, index: ReadonlySignal<number>) => unknown;
 }): Node {
   const end = text("");
   const owner = getOwner();
@@ -1978,7 +2000,7 @@ export function For<T>(props: {
   const keyOf = prop(props, "by");
 
   const fill = (row: Row, target: Node) => {
-    placeRow(row, target, render(row.value ?? row.item, row.index!));
+    placeRow(row, target, render((row.value ?? row.item) as never, row.index!));
   };
   const createRow = (item: T, key: unknown, i: number, target: Node): Row =>
     newRow(owner, item, key, keyOf !== undefined ? signal(item) : undefined, withIndex ? signal(i) : undefined, 0, fill, target);
@@ -1997,8 +2019,8 @@ export function For<T>(props: {
     const n = list.length;
     // a store array is diffed raw (no proxy per read); its items still reach
     // the rows through the store (see store.ts)
-    at = (list as any)[READ];
-    const keys: readonly unknown[] = keyOf !== undefined ? list.map(keyOf) : ((list as any)[RAW] ?? list);
+    at = (list as unknown as Bag)[READ] as ((i: number) => T) | undefined;
+    const keys: readonly unknown[] = keyOf !== undefined ? list.map(keyOf) : (((list as unknown as Bag)[RAW] as readonly unknown[] | undefined) ?? list);
 
     // sized up front, filled from both ends; not Array.from({ length: n }),
     // which fills it first (remove row +28%, swap +17%, measured)
@@ -2045,7 +2067,7 @@ export function For<T>(props: {
     } else if (ns > ne) {
       for (let i = os; i <= oe; i++) removeRow(parent, old[i]!);
     } else {
-      const map = new Map<any, Row>();
+      const map = new Map<unknown, Row>();
       for (let i = oe; i >= os; i--) {
         const r = old[i]!;
         r.oldIndex = i;
@@ -2123,7 +2145,7 @@ export function Index<T>(props: {
   const render = prop(props, "children");
 
   const fill = (row: Row, target: Node) => {
-    placeRow(row, target, render(row.value!, row.oldIndex));
+    placeRow(row, target, render(row.value as ReadonlySignal<T>, row.oldIndex));
   };
 
   return list(end, props, (parent, list, rows) => {
@@ -2132,8 +2154,8 @@ export function Index<T>(props: {
     const common = n < old ? n : old;
     // a store array is compared raw (no proxy trap per index, as in For); a
     // row's `item` is the raw item, its signal holds it as the store gives it
-    const raw: readonly T[] = (list as any)[RAW] ?? list;
-    const at: ((i: number) => T) | undefined = (list as any)[READ];
+    const raw: readonly T[] = ((list as unknown as Bag)[RAW] as readonly T[] | undefined) ?? list;
+    const at = (list as unknown as Bag)[READ] as ((i: number) => T) | undefined;
     for (let i = 0; i < common; i++) {
       const r = rows[i]!;
       const x = raw[i];

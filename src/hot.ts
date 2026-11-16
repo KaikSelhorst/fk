@@ -9,12 +9,12 @@
 // (Bun's hot module replacement runs the module again). A module that
 // exports anything else (a signal, a store) does not accept its update:
 // Bun passes it on, up to a reload of the page.
-import { useHot, type Component } from "./dom";
+import { useHot, type AnyComponent, type Component, type HotComponent } from "./dom";
 import { signal, untrack, type Signal } from "./reactive";
 
 interface Hot {
   /** the component's latest code */
-  impl: Component<any>;
+  impl: AnyComponent;
   /** bumped when the code changes: its instances render again */
   version: Signal<number>;
 }
@@ -24,11 +24,11 @@ const registry = new Map<string, Hot>();
 
 // a registered component is mounted as a region that reads its version
 useHot((type, props) => {
-  const hot = registry.get((type as any).$hot)!;
+  const hot = registry.get((type as HotComponent).$hot!)!;
   return () => {
     hot.version.value;
     const impl = hot.impl;
-    return untrack(() => impl(props));
+    return untrack(() => impl(props as never));
   };
 });
 
@@ -40,12 +40,12 @@ export function $register(file: string, components: Record<string, unknown>): vo
     const id = file + "#" + name;
     // a component another module exports again (`export default Home`): its
     // own module registered it first (imports run first), and keeps it
-    if ((c as any).$hot !== undefined && (c as any).$hot !== id) continue;
-    (c as any).$hot = id;
+    if ((c as HotComponent).$hot !== undefined && (c as HotComponent).$hot !== id) continue;
+    (c as HotComponent).$hot = id;
     const hot = registry.get(id);
-    if (hot === undefined) registry.set(id, { impl: c as Component<any>, version: signal(0) });
+    if (hot === undefined) registry.set(id, { impl: c as AnyComponent, version: signal(0) });
     else if (hot.impl !== c) {
-      hot.impl = c as Component<any>;
+      hot.impl = c as AnyComponent;
       // after the module has run (and Bun has applied the update): its
       // instances render again outside the update
       queueMicrotask(() => hot.version.value++);

@@ -19,7 +19,7 @@ export type Json<T> = T extends { toJSON(): infer J }
   ? Json<J>
   : T extends string | number | boolean | null
     ? T
-    : T extends undefined | symbol | ((...args: any[]) => any)
+    : T extends undefined | symbol | ((...args: never[]) => unknown)
       ? never
       : T extends readonly (infer U)[]
         ? Json<U>[]
@@ -55,7 +55,7 @@ type KeyFor<M extends Method> = RouteKey<"endpoint"> extends infer K extends str
 /** What endpoint `K` answers to `M`. */
 type ReplyOf<K extends string, M extends Method> = K extends keyof RouteMap
   ? RouteMap[K] extends { module: infer Mod }
-    ? Mod extends { [N in M]: (...args: any[]) => infer R }
+    ? Mod extends { [N in M]: (...args: never[]) => infer R }
       ? Reply<Awaited<R>>
       : Response
     : Response

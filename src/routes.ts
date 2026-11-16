@@ -15,10 +15,10 @@
 // it with the page (a resource: hydration does not load it again); in the
 // browser, a navigation fetches the next route's data and code, and keeps
 // the page it leaves until both are there.
-import { FkElement, resolve, type Component } from "./dom";
+import { FkElement, resolve, type AnyComponent, type Component } from "./dom";
 import { onCleanup, runWithContext, untrack, useContext, type Context, type ReadonlySignal } from "./reactive";
 import { resource, type Resource } from "./resource";
-import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type RouteMap, type Segment, type To, type WithParams } from "./router";
 
 export { href, type ParamsOf, type RouteKey } from "./router";
 
@@ -39,8 +39,8 @@ export interface LoadArgs<K extends RouteKey = never> {
  * parameters from its load), or `PageProps<"/posts/[slug]">` for one
  * without a load. A Response the load returns (a redirect) is not data.
  */
-export interface PageProps<L extends ((args: any) => unknown) | RouteKey = () => undefined> {
-  data: L extends (args: any) => infer D ? Exclude<Awaited<D>, Response> : undefined;
+export interface PageProps<L extends ((args: never) => unknown) | RouteKey = () => undefined> {
+  data: L extends (args: never) => infer D ? Exclude<Awaited<D>, Response> : undefined;
   params: L extends string ? ParamsOf<L> : L extends (args: { params: infer P }) => unknown ? (unknown extends P ? Params : P) : Params;
   children?: any;
 }
@@ -113,12 +113,13 @@ export function redirect<T extends string>(to: To<T>, ...options: WithParams<T>)
  * An endpoint's handler: a Response, or data sent as JSON (`undefined`: 204
  * No Content).
  */
-export type Handler = (args: HandlerArgs<any>) => unknown;
+export type Handler = { bivariance(args: HandlerArgs): unknown }["bivariance"];
 
 /** A route module: a page's or a layout's component and, maybe, its `load`; an endpoint's handlers. */
 export interface RouteModule {
-  default?: Component<any>;
-  load?: (args: LoadArgs<any>) => unknown;
+  default?: AnyComponent;
+  // a method's parameter is bivariant: a load typed by its key's params fits
+  load?(args: LoadArgs): unknown;
   GET?: Handler;
   POST?: Handler;
   PUT?: Handler;
@@ -238,8 +239,8 @@ const moduleOf = (e: RouteEntry) => (typeof e.mod === "function" ? mods.get(e.id
  * live) and `params`. In the browser it can be preloaded for a path (its
  * module and data), and the router waits for that before showing it.
  */
-function routeComponent(e: RouteEntry, request: Request | undefined): Component<any> {
-  const C = (props: { children?: any }) => {
+function routeComponent(e: RouteEntry, request: Request | undefined): AnyComponent {
+  const C: MaybeLazy = (props: { children?: unknown }) => {
     const params = useParams();
     const loc = useLocation();
     const m = moduleOf(e)!;
@@ -316,7 +317,7 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
     // its code's import, once (a link's click and the router both ask for
     // it); a failed one is asked for again next time
     let importing: Promise<unknown> | undefined;
-    (C as any).preload = (path: string, data = true) =>
+    C.preload = (path: string, data = true) =>
       Promise.all([
         // the data first: the server's answer is the one that comes last
         data && e.load && !cached(e, path) ? fetchData(e, path) : null,
@@ -329,7 +330,7 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
             )),
       ]);
     // a link pressed: its data is asked for now, for the click that follows
-    (C as any).press = (path: string) => {
+    C.press = (path: string) => {
       const k = e.id + " " + dataKey(e, path);
       if (e.load && !cached(e, path) && !pending.has(k) && !ahead.has(k)) {
         const r = ask(e, path);
@@ -338,7 +339,7 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
       }
     };
 
-    (C as any).ready = (path: string) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path));
+    C.ready = (path: string) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path));
   }
   return C;
 }
@@ -479,9 +480,9 @@ function foreign(request: Request, allowed: RouteModule["origins"]): boolean {
  */
 export async function endpointResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
   // an app of pages only has nothing here
-  let any = apis.get(routes);
-  if (any === undefined) apis.set(routes, (any = routes.some((e) => e.kind === "endpoint")));
-  if (!any) return null;
+  let has = apis.get(routes);
+  if (has === undefined) apis.set(routes, (has = routes.some((e) => e.kind === "endpoint")));
+  if (!has) return null;
   // the path, without parsing the whole URL
   const href = request.url;
   const from = href.indexOf("/", href.indexOf("//") + 2);

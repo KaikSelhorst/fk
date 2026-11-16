@@ -38,16 +38,19 @@ const RAW = Symbol.for("fk.raw");
 
 export type Component<P = {}> = (props: P) => any;
 
+/** Any component, whatever its props (as in dom.ts). */
+export type AnyComponent = (props: never) => unknown;
+
 export class FkElement {
-  declare readonly type: string | Component<any>;
-  declare readonly props: Record<string, any>;
-  constructor(type: string | Component<any>, props: Record<string, any>) {
+  declare readonly type: string | AnyComponent;
+  declare readonly props: Record<string, unknown>;
+  constructor(type: string | AnyComponent, props: Record<string, unknown>) {
     this.type = type;
     this.props = props;
   }
 }
 
-type Values = (i: number) => any;
+type Values = (i: number) => unknown;
 
 /** A compiled template: `clone` is its string builder (the compiler's SSR mode). */
 export class FkTemplate {
@@ -71,7 +74,7 @@ export class Markup {
 
 export const Fragment = (props: { children?: any }) => props.children;
 
-export function h(type: string | Component<any>, props?: Record<string, any> | null, ...children: any[]): FkElement {
+export function h(type: string | AnyComponent, props?: Record<string, unknown> | null, ...children: unknown[]): FkElement {
   const p = props ? { ...props } : {};
   if (children.length) p.children = children.length === 1 ? children[0] : children;
   return new FkElement(type, p);
@@ -79,8 +82,8 @@ export function h(type: string | Component<any>, props?: Record<string, any> | n
 
 export function useElements(): void {}
 
-let hotWrap: ((type: Component<any>, props: any) => () => unknown) | null = null;
-export function useHot(wrap: (type: Component<any>, props: any) => () => unknown): void {
+let hotWrap: ((type: AnyComponent, props: Record<string, unknown>) => () => unknown) | null = null;
+export function useHot(wrap: (type: AnyComponent, props: Record<string, unknown>) => () => unknown): void {
   hotWrap = wrap;
 }
 
@@ -98,7 +101,7 @@ export const escAttr = (s: string) => (/[&"<]/.test(s) ? s.replace(/[&"<]/g, (c)
 const reactive = (v: unknown) => typeof v === "function" || isSignal(v);
 
 /** The markup of any renderable value, as insert() would render it in the browser. */
-export function markup(value: any): string {
+export function markup(value: unknown): string {
   if (value == null || value === true || value === false) return "";
   if (value instanceof FkTemplate) return value.clone(value.values);
   if (value instanceof Markup) return value.html;
@@ -106,8 +109,8 @@ export function markup(value: any): string {
   if (value instanceof FkElement) {
     const t = value.type;
     // in development, a hot component is a region, as in the browser (see useHot in ../dom.ts)
-    if (hotWrap !== null && typeof t !== "string" && (t as any).$hot !== undefined) return markup(hotWrap(t, value.props));
-    return typeof t === "string" ? element(t, value.props, false) : markup(untrack(() => t(value.props)));
+    if (hotWrap !== null && typeof t !== "string" && (t as AnyComponent & { $hot?: string }).$hot !== undefined) return markup(hotWrap(t, value.props));
+    return typeof t === "string" ? element(t, value.props, false) : markup(untrack(() => t(value.props as never)));
   }
   // a live value: a region on the client
   if (reactive(value)) return "<!--[-->" + markup(unwrap(value)) + "<!---->";
@@ -124,7 +127,7 @@ export function markup(value: any): string {
 const content = (v: unknown) => markup(reactive(v) ? unwrap(v) : v);
 
 /** An element from a descriptor (the JSX runtime, h(), Dynamic) or a spread. */
-function element(tag: string, props: Record<string, any>, compiledChildren: boolean): string {
+function element(tag: string, props: Record<string, unknown>, compiledChildren: boolean): string {
   let html = "<" + tag + attrs(props);
   html += ">";
   if (VOID.has(tag)) return html;
@@ -133,7 +136,7 @@ function element(tag: string, props: Record<string, any>, compiledChildren: bool
 }
 
 /** What fills an element from its props: `innerHTML`, `textContent`, `value` of a textarea, or `children`. */
-function childrenOf(tag: string, props: Record<string, any>): string {
+function childrenOf(tag: string, props: Record<string, unknown>): string {
   if (props.innerHTML != null) return String(unwrap(props.innerHTML));
   const t = props.textContent ?? props.innerText;
   if (t != null) return escText(String(unwrap(t)));
@@ -144,7 +147,7 @@ function childrenOf(tag: string, props: Record<string, any>): string {
 const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText"]);
 
 /** The attributes of a props object (a spread, an element descriptor). */
-function attrs(props: Record<string, any> | null | undefined): string {
+function attrs(props: Record<string, unknown> | null | undefined): string {
   if (props == null) return "";
   let s = "";
   // class and classList make one attribute, where the first of them is
@@ -178,7 +181,7 @@ export function $tpl(clone: (values: Values | null) => string, _wire: null, valu
   return new FkTemplate(clone, null, values);
 }
 
-export function $c(type: Component<any>, props: Record<string, any>): FkElement {
+export function $c(type: AnyComponent, props: Record<string, unknown>): FkElement {
   return new FkElement(type, props);
 }
 
@@ -219,12 +222,12 @@ export function $sraw(value: unknown): string {
 }
 
 /** A spread on a compiled element: its attributes. */
-export function $ss(props: Record<string, any> | null | undefined): string {
+export function $ss(props: Record<string, unknown> | null | undefined): string {
   return attrs(props);
 }
 
 /** A spread's children, when the JSX gives the element none. */
-export function $ssc(tag: string, props: Record<string, any> | null | undefined): string {
+export function $ssc(tag: string, props: Record<string, unknown> | null | undefined): string {
   return props == null ? "" : childrenOf(tag, props);
 }
 
@@ -240,7 +243,7 @@ export const $class = clientOnly("$class");
 /** An element made by code that makes its own (fk/router's `<A>`, see $el): its props, written by markup(). */
 class ServerElement {
   declare readonly tag: string;
-  declare readonly props: Record<string, any>;
+  declare readonly props: Record<string, unknown>;
   constructor(tag: string) {
     this.tag = tag;
     this.props = {};
@@ -269,22 +272,22 @@ export function $on() {}
 export function $listen() {}
 export function $ref() {}
 export function $delegate() {}
-export function $m(n: any) {
+export function $m(n: unknown) {
   return n;
 }
 export function sinkToRegion() {}
 
-export function $merge(...sources: any[]): Record<string, any> {
-  const out: Record<string, any> = {};
-  for (const s of sources) if (s != null) copyProps(out, s, null);
+export function $merge(...sources: unknown[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const s of sources) if (s != null) copyProps(out, s as Record<PropertyKey, unknown>, null);
   return out;
 }
 
-export function $rest(props: Record<string, any>, used: string[]): Record<string, any> {
+export function $rest(props: Record<string, unknown>, used: string[]): Record<string, unknown> {
   return copyProps({}, props, used);
 }
 
-function copyProps(out: Record<string, any>, s: any, skip: string[] | null) {
+function copyProps(out: Record<string, unknown>, s: Record<PropertyKey, unknown>, skip: string[] | null) {
   const store = s[RAW] !== undefined;
   for (const k of Object.keys(s)) {
     if (skip !== null && skip.includes(k)) continue;
@@ -305,7 +308,7 @@ function copyProps(out: Record<string, any>, s: any, skip: string[] | null) {
 // ---------------------------------------------------------------------------
 
 /** Renders into markup right away (Providers, boundaries): what `resolve()` gives in the browser. */
-export function resolve(value: any): Markup {
+export function resolve(value: unknown): Markup {
   return new Markup(markup(value));
 }
 
@@ -344,7 +347,7 @@ export function Match<T>(_props: { when: Reactive<T>; children?: any }): null {
   return null;
 }
 
-function collectCases(c: any, out: Record<string, any>[]) {
+function collectCases(c: unknown, out: Record<string, unknown>[]) {
   if (Array.isArray(c)) for (let i = 0; i < c.length; i++) collectCases(c[i], out);
   else if (c instanceof FkElement) {
     if (c.type === Match) out.push(c.props);
@@ -353,7 +356,7 @@ function collectCases(c: any, out: Record<string, any>[]) {
 }
 
 export function Switch(props: { fallback?: any; children?: any }) {
-  const cases: Record<string, any>[] = [];
+  const cases: Record<string, unknown>[] = [];
   collectCases(prop(props, "children"), cases);
   return () => {
     for (const c of cases) {
@@ -366,7 +369,7 @@ export function Switch(props: { fallback?: any; children?: any }) {
   };
 }
 
-export function Dynamic<P extends Record<string, any>>(props: P & { component: Component<any> | string | ReadonlySignal<Component<any> | string | null | undefined> | null | undefined }) {
+export function Dynamic<P extends Record<string, unknown>>(props: P & { component: AnyComponent | string | ReadonlySignal<AnyComponent | string | null | undefined> | null | undefined }) {
   const rest = $rest(props, ["component"]);
   return () => {
     const c = props.component;
@@ -468,7 +471,7 @@ export function Suspense(props: { fallback?: any; children?: any }) {
 }
 
 /** Lists: the rows, then the list's end (an empty node on the client). */
-function rows<T>(items: readonly T[] | null | undefined, fallback: any, each: (item: T, i: number) => any): Markup {
+function rows<T>(items: readonly T[] | null | undefined, fallback: unknown, each: (item: T, i: number) => unknown): Markup {
   let html = "";
   if (items == null || items.length === 0) {
     const f = fallback;
@@ -499,7 +502,7 @@ export function Index<T>(props: { each: Reactive<readonly T[] | null | undefined
 // lazy: loaded before the page is written (renderToString waits for it)
 // ---------------------------------------------------------------------------
 
-export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { default: T }>): T & { preload(): Promise<T> } {
+export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { default: T }>): T & { preload(): Promise<T> } {
   let comp: T | undefined;
   let promise: Promise<T> | undefined;
   const preload = () =>
@@ -508,23 +511,23 @@ export function lazy<T extends Component<any>>(load: () => PromiseLike<T | { def
       if (typeof c !== "function") throw new Error("fk: lazy() loaded no component (does the module have a default export?)");
       return (comp = c as T);
     }));
-  const Lazy = (props: any) => {
+  const Lazy = (props: Record<string, unknown>) => {
     // a region in the browser (it may hydrate before its module is there)
     // the page (or its boundary, streaming) waits for it
     if (comp === undefined) (useContext(SuspenseContext)?.wait ?? shared.wait)?.push(preload().catch(() => {}));
     return () => (comp === undefined ? null : new FkElement(comp, props));
   };
-  (Lazy as any).preload = preload;
+  (Lazy as typeof Lazy & { preload?: typeof preload }).preload = preload;
   return Lazy as unknown as T & { preload(): Promise<T> };
 }
 
 /** Mounting is the browser's: on the server, renderToString (fk/server) writes the page. */
-export function render(_code: any, _container: unknown): never {
+export function render(_code: unknown, _container: unknown): never {
   throw new Error("fk: render() mounts in the browser; on the server, use renderToString from fk/server");
 }
 
 /** The browser hydrates; on the server there is nothing to hydrate. */
-export function hydrate(_code: any, _container: unknown): never {
+export function hydrate(_code: unknown, _container: unknown): never {
   throw new Error("fk: hydrate() runs in the browser");
 }
 
@@ -536,7 +539,7 @@ export function hydrate(_code: any, _container: unknown): never {
 export const collected: { head: Map<string, string> | null; status: number } = { head: null, status: 200 };
 
 /** A head tag, written for the page's head (the latest rendered for a key wins). */
-function headTag(tag: string, props: Record<string, any>): null {
+function headTag(tag: string, props: Record<string, unknown>): null {
   const h = collected.head;
   if (h === null) return null;
   const key = keyOf(tag, props);
@@ -556,9 +559,9 @@ function headTag(tag: string, props: Record<string, any>): null {
   return null;
 }
 
-export const $Title = (p: Record<string, any>) => headTag("title", p);
-export const $Meta = (p: Record<string, any>) => headTag("meta", p);
-export const $Link = (p: Record<string, any>) => headTag("link", p);
+export const $Title = (p: Record<string, unknown>) => headTag("title", p);
+export const $Meta = (p: Record<string, unknown>) => headTag("meta", p);
+export const $Link = (p: Record<string, unknown>) => headTag("link", p);
 
 /** The response's status (renderToResponse answers with it). */
 export function Status(props: { code: number }): null {

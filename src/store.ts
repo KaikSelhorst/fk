@@ -59,16 +59,19 @@ function wrappable(v: unknown): v is object {
  * Each proxy has a handler of its own, which holds the object's nodes (one
  * hidden property on the object, its proxy, and no other).
  */
-interface Handler extends ProxyHandler<any> {
+/** A store's object or array, read and written by any key. */
+type Bag = Record<PropertyKey, unknown>;
+
+interface Handler extends ProxyHandler<Bag> {
   nodes: Nodes | null;
 }
 
 function wrap<T extends object>(value: T): T {
-  const p = (value as any)[PROXY];
+  const p = (value as Bag)[PROXY] as T | undefined;
   if (p !== undefined) return p;
   const handler: Handler = Object.create(Array.isArray(value) ? arrays : objects);
   handler.nodes = null;
-  const proxy = new Proxy(value, handler);
+  const proxy = new Proxy(value, handler as ProxyHandler<T>);
   Object.defineProperty(value, PROXY, { ...hidden, value: proxy });
   return proxy;
 }
@@ -89,7 +92,7 @@ function notify(h: Handler, key: PropertyKey, value: unknown) {
 
 const read = (value: unknown) => (wrappable(value) ? wrap(value) : value);
 
-const objects: ProxyHandler<any> = {
+const objects: ProxyHandler<Bag> = {
   get(this: Handler, target, key, receiver) {
     if (key === RAW) return target;
     // with the proxy as `this`: a getter's reads are tracked too
@@ -138,18 +141,18 @@ const objects: ProxyHandler<any> = {
 };
 
 /** Runs an array method on the raw array, then notifies once. */
-function mutate(h: Handler, target: any[], method: string, args: unknown[]) {
+function mutate(h: Handler, target: unknown[], method: string, args: unknown[]) {
   for (let i = 0; i < args.length; i++) args[i] = unwrap(args[i]);
-  const result = (Array.prototype as any)[method].apply(target, args);
+  const result = (Array.prototype as unknown as Record<string, Function>)[method]!.apply(target, args);
   notify(h, ITEMS, 0);
   return method === "splice" ? result : read(result);
 }
 
-const arrays: ProxyHandler<any[]> = {
+const arrays: ProxyHandler<unknown[]> = {
   get(this: Handler, target, key) {
     if (key === RAW) return target;
     if (key === READ) return (i: number) => read(target[i]);
-    const value = (target as any)[key];
+    const value = (target as unknown as Bag)[key];
     if (typeof key === "symbol") return value;
     if (typeof value === "function") {
       const h = this;
@@ -169,13 +172,13 @@ const arrays: ProxyHandler<any[]> = {
   },
   set(this: Handler, target, key, value) {
     const raw = unwrap(value);
-    if ((target as any)[key] === raw && key in target) return true;
-    (target as any)[key] = raw;
+    if ((target as unknown as Bag)[key] === raw && key in target) return true;
+    (target as unknown as Bag)[key] = raw;
     notify(this, ITEMS, 0);
     return true;
   },
   deleteProperty(this: Handler, target, key) {
-    delete (target as any)[key];
+    delete (target as unknown as Bag)[key];
     notify(this, ITEMS, 0);
     return true;
   },
@@ -197,5 +200,5 @@ export function store<T extends object>(value: T): T {
 
 /** The plain object behind a store (or the value itself). Reading it is not tracked. */
 export function unwrap<T>(value: T): T {
-  return (value !== null && typeof value === "object" && (value as any)[RAW]) || value;
+  return (value !== null && typeof value === "object" && ((value as Bag)[RAW] as T | undefined)) || value;
 }
