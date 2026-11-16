@@ -736,6 +736,7 @@ const TypedRoutes = () => (
       <Navigate href="/login" />; // a redirect when rendered: on the server, a 302
       useParams<"/posts/[slug]">(); // in any component of the page: { slug: string }
       useLayoutData("/posts/layout").value; // routes/posts/layout.tsx's load, below it: typed by it
+      // in a page's load: await parent("/posts/layout"), the layout's load run once for the request
       href("/posts/[slug]", { params: { slug } }); // "/posts/signals"
 
       const res = await api.get("/api/posts/[slug]", { params: { slug } });

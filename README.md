@@ -418,7 +418,10 @@ render(
 - a layout's data below it: `useLayoutData("/posts/layout")`, by the
   layout file's key, in any component of a page under it: a signal of what
   its load returned (no second request); typed by that load, and a key that
-  is no layout is a type error
+  is no layout is a type error. In a page's (or a nested layout's) load:
+  `const { user } = await parent("/posts/layout")`, the same data, typed,
+  the layout's load run once for the request (a redirect it gives is the
+  page's too)
 - `fk dev` and `fk build` in the folder that has `routes/` write the server
   and the client themselves (in `.fk/`, to leave out of git); `public/` is
   served

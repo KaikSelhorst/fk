@@ -3,10 +3,27 @@
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import { A, href, Navigate, navigate, useParams } from "fk/router";
-import { useLayoutData, type DataOf, type LoadArgs } from "fk/routes";
+import { useLayoutData, type DataOf, type HandlerArgs, type LoadArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
+
+// a layout's data in a page's load: parent(key), typed by the layout's load
+export const postLoad = async ({ parent }: LoadArgs<"/posts/[slug]">) => {
+  const posts = await parent("/posts/layout");
+  is<Equal<typeof posts, { categories: string[]; since: Date }>>();
+  // @ts-expect-error a layout that does not exist
+  await parent("/blog/layout");
+  // @ts-expect-error a page's key is no layout
+  await parent("/posts/[slug]");
+  return posts.categories;
+};
+// an endpoint has no layout: no parent
+export const handler = (args: HandlerArgs<"/api/posts/[slug]">) => {
+  // @ts-expect-error parent is a load's
+  args.parent;
+  return args.params.slug;
+};
 
 // a layout's data, read by its key below it: typed by its load
 export function Categories() {

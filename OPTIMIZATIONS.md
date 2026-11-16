@@ -2080,6 +2080,12 @@ for the control-flow operations).
   (the blog's client.js 4,354 → 4,418; +80 B with the key and the signal
   made by each layout). Hydration unchanged (checked in the browser: no
   mismatch, navigations as before).
+- **parent() in a load:** a request's loads kept by route on the Request
+  (WeakMap), so a layout's load runs once for the layout and every parent()
+  below it. First in routes.ts as is: +334 B gzip in the browser for code
+  only the server runs; now `serverLoad` is an export the generated server
+  passes to FileRouter (`load`), the browser never imports it: +33 B (the
+  blog's client.js 4,415 → 4,448: the loader passed down the routes).
 - **The build's time, with compression** (the blog, the whole command,
   median of 7): v0.32.2 35 ms; brotli 11 on every file, then the server
   77 ms. Measured: the biggest file's brotli 11 alone took 20 ms, at 10

@@ -374,7 +374,7 @@ describe("a route's load that fails", () => {
       expect(render("/now")).rejects.toThrow("not signed in");
       expect(render("/later")).rejects.toThrow("no database");
       await Bun.sleep(20);
-      expect(app.calls).toEqual({ now: 1, later: 1 });
+      expect(app.calls).toMatchObject({ now: 1, later: 1 });
       // a page reading data.title at once: its first pass fails for the lack of
       // the data, and the page renders once the load ends (it answered 500)
       const direct = await render("/direct");
@@ -399,6 +399,27 @@ describe("a layout's data, read below it (useLayoutData)", () => {
       const member = strip(await (await render("/team/inner/member")).text());
       expect(member).toContain('<section data-team="fk team"><div class="inner"><h1>member of fk team</h1></div></section>');
       expect(render("/team/stray")).rejects.toThrow('useLayoutData("/elsewhere/layout"): no such layout around this component (around it: /team/layout)');
+    });
+  }
+});
+
+describe("a layout's data in a page's load (parent)", () => {
+  for (const stream of [true, false]) {
+    test(`typed by its key, the layout's load run once; not above: an error; a redirect: followed (${stream ? "streamed" : "at once"})`, async () => {
+      const { app, server } = await serverBuild("file-routes");
+      const render = (path: string) => {
+        const request = new Request("http://localhost" + path);
+        return server.renderToResponse(() => app.App(request), { request, stream });
+      };
+      app.calls.team = 0;
+      const stats = await render("/team/stats");
+      expect(strip(await stats.text())).toContain('<section data-team="fk team"><h1>data fk team stats</h1></section>');
+      // the layout's own data and the page's parent(): one load
+      expect(app.calls.team).toBe(1);
+      expect(render("/team/lost")).rejects.toThrow('parent("/guarded/layout"): no such layout above this route (above it: /team/layout)');
+      const gate = await render("/gate/inside");
+      expect(gate.status).toBe(302);
+      expect(gate.headers.get("location")).toBe("/login");
     });
   }
 });

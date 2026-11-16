@@ -1,9 +1,9 @@
 // fk/routes for test/ssr.test.tsx: pages whose load fails, rendered on the server.
 import { ErrorBoundary, Show } from "fk";
 import { Navigate } from "fk/router";
-import { error, FileRouter, redirect, useLayoutData, type RouteEntry, type RouteModule } from "fk/routes";
+import { error, FileRouter, redirect, serverLoad, useLayoutData, type RouteEntry, type RouteModule } from "fk/routes";
 
-export const calls = { now: 0, later: 0 };
+export const calls = { now: 0, later: 0, team: 0 };
 const page = (load: RouteModule["load"]): RouteModule => ({ default: (p: { data: unknown }) => <h1>data {String(p.data)}</h1>, load });
 
 export const routes: RouteEntry[] = [
@@ -50,7 +50,7 @@ export const routes: RouteEntry[] = [
     dir: ["team"],
     seg: "",
     load: true,
-    mod: { default: (p: { data: { name: string }; children?: any }) => <section data-team={p.data.name}>{p.children}</section>, load: async () => (await Bun.sleep(1), { name: "fk team" }) },
+    mod: { default: (p: { data: { name: string }; children?: any }) => <section data-team={p.data.name}>{p.children}</section>, load: async () => (calls.team++, await Bun.sleep(1), { name: "fk team" }) },
   },
   { id: "inner", kind: "layout", dir: ["team", "inner"], seg: "", load: false, mod: { default: (p: { children?: any }) => <div class="inner">{p.children}</div> } },
   {
@@ -66,6 +66,19 @@ export const routes: RouteEntry[] = [
       },
     },
   },
+  // a page's load using its layout's (parent): the layout's load runs once
+  {
+    id: "stats",
+    kind: "page",
+    dir: ["team"],
+    seg: "stats",
+    load: true,
+    mod: page(async ({ parent }) => `${((await parent("/team/layout")) as { name: string }).name} stats`),
+  },
+  { id: "lost", kind: "page", dir: ["team"], seg: "lost", load: true, mod: page(async ({ parent }) => parent("/guarded/layout")) },
+  // a layout that redirects: a page waiting for it goes there too
+  { id: "gate", kind: "layout", dir: ["gate"], seg: "", load: true, mod: { default: (p: { children?: any }) => p.children, load: () => redirect("/login") } },
+  { id: "inside", kind: "page", dir: ["gate"], seg: "inside", load: true, mod: page(async ({ parent }) => (await parent("/gate/layout"), "never")) },
   {
     id: "stray",
     kind: "page",
@@ -76,4 +89,4 @@ export const routes: RouteEntry[] = [
   },
 ];
 
-export const App = (request: Request) => FileRouter({ routes, request });
+export const App = (request: Request) => FileRouter({ routes, request, load: serverLoad });

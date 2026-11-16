@@ -232,6 +232,26 @@ describe("redirect() and error(): Responses, returned or thrown", () => {
     expect(await denied.json()).toEqual({ code: "FORBIDDEN" });
     expect(await (await data("/fine", "fine"))!.json()).toEqual({ ok: true });
   });
+
+  test("a navigation's data with parent(): the layout's load runs on the server, once; its redirect is the page's", async () => {
+    let users = 0;
+    const tree: RouteEntry[] = [
+      { id: "account", kind: "layout", dir: ["account"], seg: "", load: true, mod: { load: async () => (users++, { user: "ada" }) } },
+      { id: "posts", kind: "page", dir: ["account"], seg: "posts", load: true, mod: { load: async ({ parent }) => {
+        const { user } = (await parent("/account/layout")) as { user: string };
+        const again = (await parent("/account/layout")) as { user: string };
+        return { posts: [`${user}'s`], same: again.user === user };
+      } } },
+      { id: "closed", kind: "layout", dir: ["closed"], seg: "", load: true, mod: { load: () => redirect("/login") } },
+      { id: "inside", kind: "page", dir: ["closed"], seg: "inside", load: true, mod: { load: async ({ parent }) => parent("/closed/layout") } },
+    ];
+    const data = (path: string, id: string) => dataResponse(tree, at(path, { headers: { "x-fk-data": id } }));
+    expect(await (await data("/account/posts", "posts"))!.json()).toEqual({ posts: ["ada's"], same: true });
+    expect(users).toBe(1);
+    const closed = (await data("/closed/inside", "inside"))!;
+    expect(closed.status).toBe(204);
+    expect(closed.headers.get("x-fk-redirect")).toBe("/login");
+  });
 });
 
 describe("route keys and types", () => {

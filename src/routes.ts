@@ -32,6 +32,13 @@ export interface LoadArgs<K extends RouteKey = never> {
   url: URL;
   /** the request (on the server; a data request when navigating) */
   request: Request;
+  /**
+   * The data of a layout above this route, by its file's key
+   * (`await parent("/posts/layout")`), typed by its load: that load runs once
+   * per request, shared with the layout itself. A Response it gives (a
+   * redirect) is thrown here too. Called late, the two loads run side by side.
+   */
+  parent<P extends RouteKey<"layout">>(key: P): Promise<DataOf<P>>;
 }
 
 /**
@@ -82,8 +89,8 @@ export function useLayoutData<K extends RouteKey<"layout">>(key: K): ReadonlySig
   throw new Error(`useLayoutData(${JSON.stringify(key)}): no such layout around this component (around it: ${around.length > 0 ? around.join(", ") : "none"})`);
 }
 
-/** What an endpoint's handler gets: the same as `load` (`HandlerArgs<"/api/posts/[slug]">`). */
-export type HandlerArgs<K extends RouteKey = never> = LoadArgs<K>;
+/** What an endpoint's handler gets: what `load` gets but parent (an endpoint has no layout) (`HandlerArgs<"/api/posts/[slug]">`). */
+export type HandlerArgs<K extends RouteKey = never> = Omit<LoadArgs<K>, "parent">;
 
 /** A Response whose JSON body is `T` and status `S`, for the caller's types (see error and fk/api). */
 export interface TypedResponse<T, S extends number> extends Response {
@@ -164,6 +171,59 @@ function dataKey(e: RouteEntry, path: string): string {
 /** Whether route `e` renders at `pathname` (a page: its pattern matches; a layout: the path is in its folder). */
 const covers = (e: RouteEntry, pathname: string) => matchPattern(patternOf(e), segments(pathname), e.kind === "layout") !== null;
 
+/** A load that threw at once, kept so every caller in the request throws it again. */
+class Thrown {
+  constructor(readonly error: unknown) {}
+}
+
+/** On the server, a request's loads by route id: each runs once, shared by the route and the routes below it (parent). */
+const loads = new WeakMap<Request, Map<string, unknown>>();
+
+/** A layout's key: "/posts/layout" for routes/posts/layout.tsx. */
+const layoutKey = (e: RouteEntry) => "/" + [...e.dir, "layout"].join("/");
+
+/** What runs a route's load on the server: serverLoad, which fk's server passes to FileRouter (`load`). */
+type Loader = typeof serverLoad;
+
+/**
+ * Runs route `e`'s load for `request` (on the server), once: a second call,
+ * from a page's parent() or another render pass, gets the same result. fk's
+ * generated server passes it to FileRouter (`load`), so the browser's bundle,
+ * which never imports it, carries none of it.
+ */
+export function serverLoad(routes: RouteEntry[], e: RouteEntry, params: Params, url: URL, request: Request): unknown {
+  let done = loads.get(request);
+  if (done === undefined) loads.set(request, (done = new Map()));
+  if (done.has(e.id)) {
+    const v = done.get(e.id);
+    if (v instanceof Thrown) throw v.error;
+    return v;
+  }
+  let out: unknown;
+  try {
+    out = (e.mod as RouteModule).load!({ params, url, request, parent: (key: string) => parentData(routes, e, key, params, url, request) } as LoadArgs);
+  } catch (err) {
+    done.set(e.id, new Thrown(err));
+    throw err;
+  }
+  done.set(e.id, out);
+  return out;
+}
+
+/** What parent(key) gives route `e`: the data of a layout above it, its load run once for the request. */
+async function parentData(routes: RouteEntry[], e: RouteEntry, key: string, params: Params, url: URL, request: Request): Promise<unknown> {
+  // the layouts above e: their folders hold its own (a layout is not above itself)
+  const above = routes.filter((r) => r.kind === "layout" && r !== e && r.dir.length <= e.dir.length && r.dir.every((d, i) => d === e.dir[i]));
+  const layout = above.find((r) => layoutKey(r) === key);
+  if (layout === undefined)
+    throw new Error(`parent(${JSON.stringify(key)}): no such layout above this route (above it: ${above.length > 0 ? above.map(layoutKey).join(", ") : "none"})`);
+  if (!layout.load) return undefined;
+  const data = await serverLoad(routes, layout, params, url, request);
+  // a redirect the layout returned: this route goes there too
+  if (data instanceof Response) throw data;
+  return data;
+}
+
 /** A load's result on the server: a Response it returned is thrown, so the page is not rendered with it as data. */
 const sent = (v: unknown) => {
   if (v instanceof Response) throw v;
@@ -239,7 +299,7 @@ const moduleOf = (e: RouteEntry) => (typeof e.mod === "function" ? mods.get(e.id
  * live) and `params`. In the browser it can be preloaded for a path (its
  * module and data), and the router waits for that before showing it.
  */
-function routeComponent(e: RouteEntry, request: Request | undefined): AnyComponent {
+function routeComponent(e: RouteEntry, request: Request | undefined, routes: RouteEntry[], load: Loader | undefined): AnyComponent {
   const C: MaybeLazy = (props: { children?: unknown }) => {
     const params = useParams();
     const loc = useLocation();
@@ -257,7 +317,10 @@ function routeComponent(e: RouteEntry, request: Request | undefined): AnyCompone
         },
         () => {
           if (request !== undefined) {
-            const out = m.load!({ params: params.value, url: new URL(request.url), request });
+            // fk's server passes serverLoad (once per request, with parent);
+            // without it, the load alone, as written
+            const url = new URL(request.url);
+            const out = load !== undefined ? load(routes, e, params.value, url, request) : m.load!({ params: params.value, url, request } as LoadArgs);
             // a Response returned (a redirect) is thrown, as one thrown is: it is
             // sent instead of the page (see fk/server)
             return out instanceof Promise ? out.then(sent) : sent(out);
@@ -367,11 +430,11 @@ function folders(routes: RouteEntry[]): Folder {
 }
 
 /** A folder as <Route>s: its layout (or a group) around its pages and its folders. */
-function routesOf(f: Folder, seg: string, request: Request | undefined): FkElement {
+function routesOf(f: Folder, seg: string, request: Request | undefined, routes: RouteEntry[], load: Loader | undefined): FkElement {
   const children: FkElement[] = [];
-  for (const p of f.pages) children.push(new FkElement(Route, { path: "/" + p.seg, component: routeComponent(p, request) }));
-  for (const [s, k] of f.kids) children.push(routesOf(k, s, request));
-  return new FkElement(Route, { path: "/" + seg, component: f.layout !== null ? routeComponent(f.layout, request) : undefined, children });
+  for (const p of f.pages) children.push(new FkElement(Route, { path: "/" + p.seg, component: routeComponent(p, request, routes, load) }));
+  for (const [s, k] of f.kids) children.push(routesOf(k, s, request, routes, load));
+  return new FkElement(Route, { path: "/" + seg, component: f.layout !== null ? routeComponent(f.layout, request, routes, load) : undefined, children });
 }
 
 /**
@@ -397,7 +460,7 @@ function listenPress() {
  * and layouts: the server's manifest leaves its endpoints out of it). On the
  * server, `request` is the one being answered.
  */
-export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
+export function FileRouter(props: { routes: RouteEntry[]; request?: Request; load?: Loader }) {
   const request = props.request;
   if (request === undefined) listenPress();
   return new FkElement(Router, {
@@ -409,7 +472,7 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request }) {
     onRedirect: (to: string) => {
       throw new Response(null, { status: 302, headers: { location: to } });
     },
-    children: routesOf(folders(props.routes), "", request),
+    children: routesOf(folders(props.routes), "", request, props.routes, props.load),
   });
 }
 
@@ -543,7 +606,7 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
   if (e === undefined || !e.load || found === null) return new Response("no such data", { status: 404 });
   let data: unknown;
   try {
-    data = await (e.mod as RouteModule).load!({ params: found.params, url, request });
+    data = await serverLoad(routes, e, found.params, url, request);
   } catch (err) {
     if (!(err instanceof Response)) throw err;
     data = err;

@@ -328,6 +328,14 @@ carry none of it. On the click, the route starts loading (its data first,
 then its module, each asked for once) before the history entry is written:
 `pushState` and the location's update run while the requests travel.
 
+A layout's data below it: in components, the layout puts its data's reader
+in a context around what it wraps (`useLayoutData` finds it by key); in a
+load, `parent(key)` runs the layout's load through `serverLoad`, which keeps
+each request's loads by route (a WeakMap on the Request): the layout's own
+data and every `parent()` share one run, across render passes and in a
+navigation's data request. fk's generated server passes `serverLoad` to
+`FileRouter`; the browser's bundle never imports it.
+
 `load` never reaches the browser: after the fk plugin compiles a route file
 for the client, Bun's transpiler drops the `load` export and the imports
 only it used (§ 32.1).

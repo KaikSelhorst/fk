@@ -16,6 +16,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `parent("/posts/layout")` in a load (`LoadArgs`): a layout's data in a
+  page's or a nested layout's load, typed by that layout's load, which runs
+  once per request (shared with the layout's own data, across render passes
+  and in a navigation's data request); a redirect it gives is followed by
+  the page too; a key that is no layout above the route throws, naming the
+  ones that are. Server only: the browser's bundle +33 B.
 - `useLayoutData("/posts/layout")` (fk/routes): a layout's data in any
   component of a page under it, by the layout file's key, as a signal of
   what its load returned (the same data, no second request). Typed by that

@@ -119,8 +119,8 @@ function generate(root: string): { server: string; client: string } {
   const client = join(dir, "client.ts");
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter } from "fk/routes";\n${manifest(routes, "server")}\nconst pages = routes.filter((r) => r.kind !== "endpoint");\n` +
-      `export default async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request }), { request });\n`,
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\nconst pages = routes.filter((r) => r.kind !== "endpoint");\n` +
+      `export default async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load: serverLoad }), { request });\n`,
   );
   writeIfChanged(
     client,
