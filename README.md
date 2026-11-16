@@ -415,6 +415,10 @@ render(
   keeping the page it leaves until both are there (one request per route
   and visit; a layout's load runs again only when its folder's part of the
   path changes)
+- a layout's data below it: `useLayoutData("/posts/layout")`, by the
+  layout file's key, in any component of a page under it: a signal of what
+  its load returned (no second request); typed by that load, and a key that
+  is no layout is a type error
 - `fk dev` and `fk build` in the folder that has `routes/` write the server
   and the client themselves (in `.fk/`, to leave out of git); `public/` is
   served

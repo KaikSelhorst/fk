@@ -3,10 +3,27 @@
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import { A, href, Navigate, navigate, useParams } from "fk/router";
-import type { LoadArgs } from "fk/routes";
+import { useLayoutData, type DataOf, type LoadArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
+
+// a layout's data, read by its key below it: typed by its load
+export function Categories() {
+  const posts = useLayoutData("/posts/layout");
+  is<Equal<typeof posts.value, { categories: string[]; since: Date }>>();
+  is<Equal<DataOf<"/posts/layout">, { categories: string[]; since: Date }>>();
+  // a page's key gives its load's data too
+  is<Equal<DataOf<"/posts/[slug]">["title"], string>>();
+  const first: string | undefined = posts.value.categories[0];
+  // @ts-expect-error a field its load does not return
+  posts.value.tags;
+  // @ts-expect-error a layout that does not exist
+  useLayoutData("/blog/layout");
+  // @ts-expect-error a page's key is no layout
+  useLayoutData("/posts/[slug]");
+  return <p>{first}</p>;
+}
 
 export async function usage(slug: string) {
   // links: a page's key and its parameters

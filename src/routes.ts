@@ -15,10 +15,10 @@
 // it with the page (a resource: hydration does not load it again); in the
 // browser, a navigation fetches the next route's data and code, and keeps
 // the page it leaves until both are there.
-import { FkElement, type Component } from "./dom";
-import { onCleanup, untrack } from "./reactive";
+import { FkElement, resolve, type Component } from "./dom";
+import { onCleanup, runWithContext, untrack, useContext, type Context, type ReadonlySignal } from "./reactive";
 import { resource, type Resource } from "./resource";
-import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type Segment, type To, type WithParams } from "./router";
+import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type RouteMap, type Segment, type To, type WithParams } from "./router";
 
 export { href, type ParamsOf, type RouteKey } from "./router";
 
@@ -43,6 +43,43 @@ export interface PageProps<L extends ((args: any) => unknown) | RouteKey = () =>
   data: L extends (args: any) => infer D ? Exclude<Awaited<D>, Response> : undefined;
   params: L extends string ? ParamsOf<L> : L extends (args: { params: infer P }) => unknown ? (unknown extends P ? Params : P) : Params;
   children?: any;
+}
+
+/**
+ * The data a route file's `load` gives, by its key (`DataOf<"/posts/layout">`);
+ * undefined without a load. A Response it returns (a redirect) is not data.
+ */
+export type DataOf<K extends RouteKey> = RouteMap[K & keyof RouteMap] extends { module: { load: (...args: never[]) => infer D } }
+  ? Exclude<Awaited<D>, Response>
+  : undefined;
+
+/** The layouts around a component, the nearest first: each one's folder and data (see useLayoutData; what the hook needs is made there, so apps without it carry little). */
+interface LayoutScope {
+  dir: string[];
+  read: () => unknown;
+  up: LayoutScope | null;
+}
+
+const LayoutContext: Context<LayoutScope | null> = { id: /* @__PURE__ */ Symbol("fk.layout"), defaultValue: null };
+
+/**
+ * The data of a layout around this component, by its file's key
+ * (`useLayoutData("/posts/layout")` in a page under routes/posts/), as a
+ * signal: typed by that layout's load, the same data its own props get (no
+ * second request). With fk's types, a key that is no layout is an error; at
+ * runtime, a layout that is not around the component throws.
+ */
+export function useLayoutData<K extends RouteKey<"layout">>(key: K): ReadonlySignal<DataOf<K>> {
+  const around: string[] = [];
+  for (let s = useContext(LayoutContext); s !== null; s = s.up) {
+    const at = "/" + [...s.dir, "layout"].join("/");
+    if (at === key) {
+      const read = s.read as () => DataOf<K>;
+      return { get value() { return read(); }, peek: () => untrack(read) };
+    }
+    around.push(at);
+  }
+  throw new Error(`useLayoutData(${JSON.stringify(key)}): no such layout around this component (around it: ${around.length > 0 ? around.join(", ") : "none"})`);
 }
 
 /** What an endpoint's handler gets: the same as `load` (`HandlerArgs<"/api/posts/[slug]">`). */
@@ -247,20 +284,27 @@ function routeComponent(e: RouteEntry, request: Request | undefined): Component<
         }
       }
     }
+    // its load failed: the page has no data to show (the server answers
+    // 500; in the browser, the nearest ErrorBoundary shows it)
+    const read = () => {
+      if (data !== null && data.error !== undefined) throw data.error;
+      return data?.value;
+    };
+    // a layout: what it wraps finds its data by its key (useLayoutData)
+    const scope: LayoutScope | null = e.kind === "layout" ? { dir: e.dir, read, up: useContext(LayoutContext) } : null;
     return untrack(
       () =>
         new FkElement(m.default!, {
           get data() {
-            // its load failed: the page has no data to show (the server answers
-            // 500; in the browser, the nearest ErrorBoundary shows it)
-            if (data !== null && data.error !== undefined) throw data.error;
-            return data?.value;
+            return read();
           },
           get params() {
             return params.value;
           },
           get children() {
-            return props.children;
+            // rendered where the layout puts them (inside its ErrorBoundary,
+            // its Show…), with its scope around
+            return scope !== null ? () => untrack(() => runWithContext(LayoutContext, scope, () => resolve(props.children))) : props.children;
           },
         }),
     );

@@ -2073,6 +2073,13 @@ for the control-flow operations).
   now at level 5, +55 ms), in parallel in the thread pool +32 ms
   (≈20 → 53 ms). The page's HTML is still sent as it is: compressing it
   would cost CPU on every request (a streamed page, chunk by chunk).
+- **useLayoutData:** a layout puts its folder and its data's reader in a
+  context around what it wraps (rendered where the layout puts it, so its
+  ErrorBoundary still catches the page); the hook builds the key and the
+  signal, so apps without it carry only the scope: file routing +64 B gzip
+  (the blog's client.js 4,354 → 4,418; +80 B with the key and the signal
+  made by each layout). Hydration unchanged (checked in the browser: no
+  mismatch, navigations as before).
 - **The build's time, with compression** (the blog, the whole command,
   median of 7): v0.32.2 35 ms; brotli 11 on every file, then the server
   77 ms. Measured: the biggest file's brotli 11 alone took 20 ms, at 10

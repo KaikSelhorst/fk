@@ -388,6 +388,21 @@ describe("a route's load that fails", () => {
   }
 });
 
+describe("a layout's data, read below it (useLayoutData)", () => {
+  for (const stream of [true, false]) {
+    test(`by its key, through a layout with no load; a layout not around throws (${stream ? "streamed" : "at once"})`, async () => {
+      const { app, server } = await serverBuild("file-routes");
+      const render = (path: string) => {
+        const request = new Request("http://localhost" + path);
+        return server.renderToResponse(() => app.App(request), { request, stream });
+      };
+      const member = strip(await (await render("/team/inner/member")).text());
+      expect(member).toContain('<section data-team="fk team"><div class="inner"><h1>member of fk team</h1></div></section>');
+      expect(render("/team/stray")).rejects.toThrow('useLayoutData("/elsewhere/layout"): no such layout around this component (around it: /team/layout)');
+    });
+  }
+});
+
 describe("a Response a route's load throws or returns", () => {
   for (const stream of [true, false]) {
     test(`is the answer, even under an ErrorBoundary; an Error is the boundary's (${stream ? "streamed" : "at once"})`, async () => {

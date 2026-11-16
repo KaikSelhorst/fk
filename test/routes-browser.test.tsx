@@ -4,7 +4,7 @@ import { container, fire, window } from "./dom-shim";
 import { afterEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render } from "fk";
 import { navigate } from "fk/router";
-import { FileRouter, type RouteEntry } from "fk/routes";
+import { FileRouter, useLayoutData, type RouteEntry } from "fk/routes";
 
 // fk/routes reads the page's location as a global, as in a browser
 (globalThis as any).location = window.location;
@@ -140,3 +140,32 @@ describe("a click on a link", () => {
   });
 });
 
+
+describe("a layout's data below it", () => {
+  test("a page reads it by the layout's key: the layout's request, not a second one", async () => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const id = new Headers(init?.headers).get("x-fk-data");
+      asked.push(`${id} ${String(input)}`);
+      return Response.json(id === "team" ? { name: "fk team" } : null);
+    }) as typeof fetch;
+    const team: RouteEntry[] = [
+      { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <a href="/team/member">member</a> } },
+      { id: "team", kind: "layout", dir: ["team"], seg: "", load: true, mod: { default: (p: { children?: any }) => <section>{p.children}</section> } },
+      {
+        id: "member",
+        kind: "page",
+        dir: ["team"],
+        seg: "member",
+        load: false,
+        mod: { default: () => <p>member of {(useLayoutData("/team/layout") as { value: { name: string } }).value.name}</p> },
+      },
+    ];
+    const root = container();
+    unmount = render(() => FileRouter({ routes: team }), root);
+    fire(root.firstChild as unknown as Element, "click", { button: 0 });
+    await tick();
+    expect(asked).toEqual(["team /team/member"]);
+    expect(html(root)).toBe("<section><p>member of fk team</p></section>");
+  });
+});

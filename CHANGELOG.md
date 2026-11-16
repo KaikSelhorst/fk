@@ -8,6 +8,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `useLayoutData("/posts/layout")` (fk/routes): a layout's data in any
+  component of a page under it, by the layout file's key, as a signal of
+  what its load returned (the same data, no second request). Typed by that
+  load (`DataOf<key>` gives it for any route file); a key that is no
+  layout is a type error, and a layout that is not around the component
+  throws, naming the ones that are.
+
 - With a server (`routes/` or a server entry), `fk dev` and `fk build` warn
   about a CSS file imported from code (`import "./page.css"`), once per
   file: the page links no CSS from the client's bundle, so it was not

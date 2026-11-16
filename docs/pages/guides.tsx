@@ -729,11 +729,13 @@ const TypedRoutes = () => (
     <Code title="anywhere">{`
       import { A, href, Navigate, navigate, useParams } from "fk/router";
       import { api } from "fk/api";
+      import { useLayoutData } from "fk/routes";
 
       <A href="/posts/[slug]" params={{ slug }}>read</A>;
       navigate("/posts/[slug]", { params: { slug } });
       <Navigate href="/login" />; // a redirect when rendered: on the server, a 302
       useParams<"/posts/[slug]">(); // in any component of the page: { slug: string }
+      useLayoutData("/posts/layout").value; // routes/posts/layout.tsx's load, below it: typed by it
       href("/posts/[slug]", { params: { slug } }); // "/posts/signals"
 
       const res = await api.get("/api/posts/[slug]", { params: { slug } });

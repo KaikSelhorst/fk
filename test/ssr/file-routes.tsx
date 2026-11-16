@@ -1,7 +1,7 @@
 // fk/routes for test/ssr.test.tsx: pages whose load fails, rendered on the server.
 import { ErrorBoundary, Show } from "fk";
 import { Navigate } from "fk/router";
-import { error, FileRouter, redirect, type RouteEntry, type RouteModule } from "fk/routes";
+import { error, FileRouter, redirect, useLayoutData, type RouteEntry, type RouteModule } from "fk/routes";
 
 export const calls = { now: 0, later: 0 };
 const page = (load: RouteModule["load"]): RouteModule => ({ default: (p: { data: unknown }) => <h1>data {String(p.data)}</h1>, load });
@@ -43,6 +43,37 @@ export const routes: RouteEntry[] = [
     mod: { default: () => <Show when={false} fallback={<Navigate href="/posts/[slug]" params={{ slug: "a b" }} />}>never</Show> },
   },
   { id: "broken", kind: "page", dir: ["guarded"], seg: "broken", load: true, mod: page(() => { throw new Error("db down"); }) },
+  // a layout's data read below it, through a layout with no load, by its key
+  {
+    id: "team",
+    kind: "layout",
+    dir: ["team"],
+    seg: "",
+    load: true,
+    mod: { default: (p: { data: { name: string }; children?: any }) => <section data-team={p.data.name}>{p.children}</section>, load: async () => (await Bun.sleep(1), { name: "fk team" }) },
+  },
+  { id: "inner", kind: "layout", dir: ["team", "inner"], seg: "", load: false, mod: { default: (p: { children?: any }) => <div class="inner">{p.children}</div> } },
+  {
+    id: "member",
+    kind: "page",
+    dir: ["team", "inner"],
+    seg: "member",
+    load: false,
+    mod: {
+      default: () => {
+        const team = useLayoutData("/team/layout") as { value: { name: string } };
+        return <h1>member of {team.value.name}</h1>;
+      },
+    },
+  },
+  {
+    id: "stray",
+    kind: "page",
+    dir: ["team"],
+    seg: "stray",
+    load: false,
+    mod: { default: () => <h1>{String(useLayoutData("/elsewhere/layout").value)}</h1> },
+  },
 ];
 
 export const App = (request: Request) => FileRouter({ routes, request });
