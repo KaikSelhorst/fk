@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-13
+
+A layout's data below it: `parent(key)` in a page's load and
+`useLayoutData(key)` in its components, typed by the layout's load, which
+runs once per request. CSS imported from code with a server is warned about
+instead of dropped silently. Every benchmark measured again
+(`bench/results/v0.33.0/`): fk comes first in 64 of 81 metrics; Solid's table
+measured faster than ever this run, while fk's is v0.32.0's code and times.
+
 ### Changed
 
 - fk's own code has no `any` left but its public props (`children`,
@@ -1367,7 +1376,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.32.3...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/KaikSelhorst/fk/compare/v0.32.3...v0.33.0
 [0.32.3]: https://github.com/KaikSelhorst/fk/compare/v0.32.2...v0.32.3
 [0.32.2]: https://github.com/KaikSelhorst/fk/compare/v0.32.1...v0.32.2
 [0.32.1]: https://github.com/KaikSelhorst/fk/compare/v0.32.0...v0.32.1

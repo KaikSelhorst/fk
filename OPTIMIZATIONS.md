@@ -58,6 +58,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.32.1 | a clicked link's route loads before `pushState`, data first, its module imported once (navigation to a post 11.1 → 10.2 ms, A/B; router +13 B gzip); one matcher for fk/router and fk/routes (file routing −91 B); shared control flow helpers and HTML names; fix: `fk dev` and an encoded `../` | — | 490 B (Solid: 866 B) |
 | v0.32.2 | fk build's files named by their content (the entry too) and immutable, public/ revalidated with an ETag (the blog's home, second visit: 37,393 → 1,478 B, 41.7 → 33.9 ms); the browser's bundle the same | — | 490 B (Solid: 866 B) |
 | v0.32.3 | fk build compresses its text files at build time, brotli 10 and gzip, sent by Accept-Encoding (the blog's home, first visit: 37,637 → 16,543 B; slow mobile network 684 → 583 ms); the build 35 → 51 ms; fix: `--outdir` emptied without looking | — | 490 B (Solid: 866 B) |
+| v0.33.0 | features: a layout's data below it, `parent()` in a load and `useLayoutData` (the browser +33 B gzip); no `any` inside fk (the same bundles); CSS imported with a server warned about; the table app v0.32.0's code (A/B the same), Solid's 4x table faster this run (fk first in 64 of 81) | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put
