@@ -144,6 +144,37 @@ describe("cli", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test("with a server, CSS imported from code is warned about (once per file), not applied silently", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fk-css-"));
+    const warn = console.warn;
+    const said: string[] = [];
+    console.warn = (m: string) => said.push(m);
+    try {
+      const file = join(dir, "page.tsx");
+      writeFileSync(file, 'import "./page.css";\nimport styles from "./a.module.css";\nimport { x } from "./not-css";\nexport default () => <p>x</p>;\n');
+      const loader = (options: Parameters<typeof fk>[0]) => {
+        let onLoad: ((args: { path: string }) => Promise<unknown>) | undefined;
+        fk(options).setup({ onLoad: (_: unknown, fn: typeof onLoad) => (onLoad = fn) } as any);
+        return onLoad!;
+      };
+      // a single-page app: Bun links what its code imports
+      await loader({})({ path: file });
+      expect(said).toEqual([]);
+      const load = loader({ warnCss: true });
+      await load({ path: file });
+      expect(said).toHaveLength(2);
+      expect(said[0]).toContain('imports "./page.css"');
+      expect(said[0]).toContain('<link rel="stylesheet" href="/page.css" />');
+      expect(said[1]).toContain('imports "./a.module.css"');
+      // loaded again (a save in fk dev): not said again
+      await load({ path: file });
+      expect(said).toHaveLength(2);
+    } finally {
+      console.warn = warn;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 /** The client's script in a page fk dev served (Bun's dev server's bundle). */

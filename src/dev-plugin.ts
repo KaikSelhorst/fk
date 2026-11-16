@@ -3,4 +3,5 @@
 // (FK_ROUTES) for file-based routing.
 import { fk } from "./plugin";
 
-export default fk({ hot: true, routes: process.env.FK_ROUTES || undefined });
+// with a server (FK_SSR_CHILD), a CSS file imported from code is not applied: warned about
+export default fk({ hot: true, routes: process.env.FK_ROUTES || undefined, warnCss: process.env.FK_SSR_CHILD === "1" });

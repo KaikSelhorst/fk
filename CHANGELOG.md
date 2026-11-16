@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- With a server (`routes/` or a server entry), `fk dev` and `fk build` warn
+  about a CSS file imported from code (`import "./page.css"`), once per
+  file: the page links no CSS from the client's bundle, so it was not
+  applied, silently. The warning names the file and says to put it in
+  `public/` and link it from a layout. A single-page app (`index.html`)
+  is unchanged: Bun links what its code imports.
+
 ## [0.32.3] - 2026-12-13
 
 A fix for `fk build`, which emptied its `--outdir` without looking

@@ -378,8 +378,10 @@ render(
   place yourself
 - `fk dev server.tsx` runs it all, with nothing to configure: the server
   entry's default export is the request handler (`renderToResponse`), the
-  client is `client.tsx` next to it (or `--client`), `public/` is served,
-  and a save updates the page in place (hot components, below).
+  client is `client.tsx` next to it (or `--client`), `public/` is served
+  (styles go there, linked from a layout: CSS imported from code is not
+  applied with a server, and the CLI warns about it), and a save updates
+  the page in place (hot components, below).
   `fk build server.tsx` makes `dist/server.js` (`bun dist/server.js`, `PORT`
   and `HOST` from the environment) and `dist/client/`. The built files are
   named by their content (`client-k0jt0544.js`) and sent as immutable (a

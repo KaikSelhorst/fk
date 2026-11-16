@@ -151,7 +151,8 @@ const clientBuild = (client: string, production: boolean, outdir?: string) =>
     // browser keeps them for good (see buildSSR)
     naming: { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined })],
+    // with a server (the only build of this): CSS imported from code is not linked
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, warnCss: true })],
   });
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */

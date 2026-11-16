@@ -8,6 +8,7 @@
 //
 // Set FK_COMPILE=0 to disable it (everything then goes through the JSX runtime).
 import type { BunPlugin } from "bun";
+import { basename, relative } from "node:path";
 import { compile } from "./compiler";
 
 export interface FkPluginOptions {
@@ -27,6 +28,12 @@ export interface FkPluginOptions {
    */
   routes?: string;
   /**
+   * Warn about a CSS file imported from code: with a server (`routes/` or a
+   * server entry) the page links no CSS from the client's bundle, so it
+   * would not apply. fk dev and fk build set it then.
+   */
+  warnCss?: boolean;
+  /**
    * Hot components (development: fk dev turns it on): each module registers
    * its components, and one that exports only components accepts its own
    * updates (see src/hot.ts).
@@ -42,6 +49,12 @@ const OTHER_EXPORT = /^export\s+(?:async\s+)?(?:const|let|var|function\*?|class)
 const DEFAULT_EXPR = /^export\s+default\s+(?!(?:async\s+)?function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])/m;
 
 /** A module's code with its components registered for hot updates (see the hot option). */
+/** `import "./a.css"`, `import styles from "./a.module.css"`: the files a module imports as CSS. */
+const CSS_IMPORT = /^\s*import\s+(?:[^'";]*?\s+from\s+)?["']([^"']+\.css)(?:\?[^"']*)?["']/gm;
+
+/** The CSS imports warned about, once each (a dev server loads a file again on each save). */
+const warned = new Set<string>();
+
 function hotModule(source: string, code: string, path: string, module: string, ssr: boolean): string {
   const names = new Set<string>();
   for (const m of source.matchAll(COMPONENT)) names.add(m[1]!);
@@ -104,6 +117,17 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => console.warn(`${path}: ${message}`);
+        if (options.warnCss)
+          for (const [, css = ""] of source.matchAll(CSS_IMPORT)) {
+            const key = path + "\0" + css;
+            if (warned.has(key)) continue;
+            warned.add(key);
+            const file = relative(process.cwd(), path);
+            console.warn(
+              `\x1b[33mfk\x1b[0m ${file} imports "${css}": with a server (routes/ or a server entry), CSS imported from code is not applied to the page. ` +
+                `Put it in public/ and link it from a layout: <link rel="stylesheet" href="/${basename(css)}" />`,
+            );
+          }
         let contents = skip ? source : compile(source, { module, warn, ssr });
         if (!ssr && options.routes !== undefined && path.startsWith(options.routes) && /\bload\b/.test(contents)) contents = dropLoad(contents);
         if (options.hot && !/[\\/]node_modules[\\/]/.test(path)) contents = hotModule(source, contents, path, module, ssr);
