@@ -645,6 +645,11 @@ const FileRouting = () => (
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
       </li>
       <li>
+        <b>A layout's data below it</b>, by the layout file's key: <code>useLayoutData("/posts/layout")</code> in any component of a page
+        under it (a signal of the same data, no second request), and <code>await parent("/posts/layout")</code> in a page's load (the
+        layout's load runs once for the request; a redirect it gives is the page's too). Both typed by the layout's load.
+      </li>
+      <li>
         <b>A Response thrown or returned</b> is the answer instead of the page: <code>throw redirect("/login")</code> sends a 302 when the page
         is opened, and in a navigation the router goes there; <code>error(body, status)</code> is sent with its status, and the browser's
         nearest <code>ErrorBoundary</code> gets it. An <code>Error</code> thrown goes to the nearest <code>ErrorBoundary</code>; with none, the
@@ -662,15 +667,15 @@ const ApiRoutes = () => (
     <h1>API routes</h1>
     <p>
       A file in <code>routes/</code> with no default export, exporting <code>GET</code>, <code>POST</code>, <code>PUT</code>,{" "}
-      <code>PATCH</code> or <code>DELETE</code>, answers its path. A handler gets what <code>load</code> gets and returns a{" "}
-      <code>Response</code>, or data sent as JSON. Nothing of it reaches the browser.
+      <code>PATCH</code> or <code>DELETE</code>, answers its path. A handler gets what <code>load</code> gets but <code>parent</code> (an
+      endpoint has no layout) and returns a <code>Response</code>, or data sent as JSON. Nothing of it reaches the browser.
     </p>
     <Code title="routes/api/posts/[slug].ts">{`
       import type { HandlerArgs } from "fk/routes";
 
-      export const GET = ({ params }: HandlerArgs) => db.post(params.slug); // JSON
+      export const GET = ({ params }: HandlerArgs<"/api/posts/[slug]">) => db.post(params.slug); // JSON
 
-      export const POST = async ({ params, request }: HandlerArgs) => {
+      export const POST = async ({ params, request }: HandlerArgs<"/api/posts/[slug]">) => {
         const user = await session(request);
         if (!user) return new Response(null, { status: 401 });
         return Response.json(await db.like(params.slug, user), { status: 201 });
@@ -989,7 +994,7 @@ const Cli = () => (
     </p>
     <p>
       <b>Compression:</b> scripts, styles and other text files are compressed when you build (brotli and gzip), never per request, and each
-      browser gets the one it accepts: the blog's home downloads 16.5 kB instead of 37.6 kB, and loads in 583 ms instead of 684 on a slow
+      browser gets the one it accepts: the blog's home downloads 16.5 kB instead of 37.6 kB (gzip; brotli, over HTTPS, less), and loads in 583 ms instead of 684 on a slow
       mobile network.
     </p>
     <p>

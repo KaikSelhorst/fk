@@ -427,7 +427,8 @@ render(
   served
 - API routes: a file with no default export that exports `GET`, `POST`,
   `PUT`, `PATCH` or `DELETE` answers its path. A handler gets what `load`
-  gets and returns a `Response`, or data sent as JSON (`undefined`: 204). A
+  gets but `parent` (`HandlerArgs<key>`: an endpoint has no layout) and
+  returns a `Response`, or data sent as JSON (`undefined`: 204). A
   method it does not export gets 405 with `Allow`; `HEAD` comes from `GET`.
   A write whose `Origin` is another site gets 403, unless the file lists it
   (`export const origins = [...]`, or `"*"`). Never in the browser's bundle
@@ -453,7 +454,7 @@ render(
 ```tsx
 // routes/posts/[slug].tsx
 import type { LoadArgs, PageProps } from "fk/routes";
-import { db } from "../lib/db";
+import { db } from "../../lib/db";
 
 export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug);
 
@@ -467,8 +468,10 @@ export default (p: PageProps<typeof load>) => (
 
 ```ts
 // routes/api/posts/[slug].ts: an endpoint
-export const GET = ({ params }) => db.post(params.slug);
-export const POST = async ({ params }) => Response.json(await db.like(params.slug), { status: 201 });
+import type { HandlerArgs } from "fk/routes";
+
+export const GET = ({ params }: HandlerArgs<"/api/posts/[slug]">) => db.post(params.slug);
+export const POST = async ({ params }: HandlerArgs<"/api/posts/[slug]">) => Response.json(await db.like(params.slug), { status: 201 });
 
 // routes/api/[...rest].ts: the rest of /api, to a Hono app
 export const fetch = app.fetch;
