@@ -492,9 +492,9 @@ const post = await res.json(); // what GET returns, as JSON
 - a saved component updates in place on the page: each of its instances
   renders the new code, the rest of the page stays (the same nodes, scroll,
   focus, form input), and signals and stores made outside it keep their
-  values. Its own signals start again, its cleanups run. No reload: 17 ms
-  from the save to the page updated in the browser, against SvelteKit 20,
-  Nuxt 23, SolidStart 68 and Next.js 119 (`bench/dev/hmr.ts`)
+  values. Its own signals start again, its cleanups run. No reload: 16 ms
+  from the save to the page updated in the browser, against SvelteKit 18,
+  Nuxt 23, SolidStart 66 and Next.js 115 (`bench/dev/hmr.ts`)
 - with a server (`server.tsx` or `routes/`) the server's modules load again
   in the same process (`bun --hot`, no restart); a route's `load` changed
   shows at once: the page loads its routes' data again and keeps its state.
@@ -577,8 +577,8 @@ data as new objects takes 26 ms with `For`, which recreates every row, and
 (15–16 ms vs 11 ms), since each row gets a signal for its item.
 
 Long lists (thousands of rows): `fk/virtual` renders the rows in view only.
-100,000 rows (CPU 4x, `bench/browser/virtual.ts`): mounted in 11.9 ms and
-scrolled at 281 µs per row step, against 22.3 ms and 948 µs for Solid with
+100,000 rows (CPU 4x, `bench/browser/virtual.ts`): mounted in 13.1 ms and
+scrolled at 290 µs per row step, against 23.7 ms and 1,064 µs for Solid with
 TanStack Virtual; 6.2 kB of JavaScript for the page (17.7 kB).
 
 ```tsx
@@ -620,35 +620,40 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.32.0/`): fk comes first in 71 of 81 metrics.
+latest (`bench/results/v0.33.0/`): fk comes first in 64 of 81 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
-| home, requests per second  | **9,458** | 589      | 4,935     | 1,721    | 4,115      |
-| API route, GET per second  | **35,496**| 2,095    | 10,543    | 22,326   | 22,246     |
-| home, latency p99          | **13 ms** | 141 ms   | 24 ms     | 75 ms    | 32 ms      |
-| server memory              | **55 MB** | 229 MB   | 85 MB     | 114 MB   | 78 MB      |
-| JavaScript for the home    | **14.0 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
-| script time while loading  | **0.9 ms**| 6.5 ms   | 1.5 ms    | 4.6 ms   | 2.2 ms     |
-| first contentful paint     | **40 ms** | 52 ms    | 68 ms     | 52 ms    | 48 ms      |
-| production build           | **76 ms** | 2.35 s   | 1.54 s    | 5.18 s   | 2.57 s     |
-| save → page updated (dev)  | **17 ms** | 119 ms   | 20 ms     | 23 ms    | 68 ms      |
+| home, requests per second  | **11,002**| 538      | 4,865     | 1,796    | 3,902      |
+| API route, GET per second  | **37,159**| 1,860    | 9,471     | 21,354   | 22,558     |
+| home, latency p99          | **12 ms** | 174 ms   | 25 ms     | 71 ms    | 35 ms      |
+| server memory              | **55 MB** | 206 MB   | 84 MB     | 114 MB   | 79 MB      |
+| JavaScript for the home    | **14.1 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
+| script time while loading  | **0.9 ms**| 6.3 ms   | 1.6 ms    | 4.3 ms   | 2.0 ms     |
+| first contentful paint     | **40 ms** | 52 ms    | 64 ms     | 48 ms    | 48 ms      |
+| production build           | **74 ms** | 2.32 s   | 1.98 s    | 6.10 s   | 2.89 s     |
+| save → page updated (dev)  | **16 ms** | 115 ms   | 18 ms     | 23 ms    | 66 ms      |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
 request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
-589/s on Bun, 471/s on Node); its default, a home rendered once at build
+538/s on Bun, 471/s on Node); its default, a home rendered once at build
 time and served as a file, gives 2,796/s, still a quarter of fk rendering
 each time.
 
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.1),
-memory per `Dynamic` slot (React 84 B, fk 601), the dashboard's garbage
-collection (Svelte 141 ms, fk 160), and a few within 10%: switching a
-`Dynamic` and mounting a `lazy` (Solid), the navigation to a post (SolidStart
-10.9 ms, fk 11.3), three signal benchmarks against alien-signals and Preact,
-and a save answered by the development server (SvelteKit 63.2 ms, fk 68.3).
+memory per `Dynamic` slot (React 97 B, fk 601), the dashboard's garbage
+collection (Svelte 146 ms, fk 163), and a few within 14%: switching a
+`Dynamic` and mounting a `lazy` (Solid), the script time of the table's
+first load (Solid 0.64 ms, fk 0.73), five signal benchmarks against
+alien-signals and Preact, and a save answered by the development server
+(SvelteKit 64.2 ms, fk 67.4). With the CPU 4× slower, Solid's table measured
+faster in this run than in any before (creating 10,000 rows in 175 ms, plain
+JS 211) and came first in five of its operations (replacing 1,000 rows 38.7
+ms, fk 48.4); fk's code there is v0.32.0's (the same bundle), and an A/B
+against v0.32.0 gives the same times.
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
