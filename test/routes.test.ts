@@ -252,6 +252,27 @@ describe("redirect() and error(): Responses, returned or thrown", () => {
     expect(closed.status).toBe(204);
     expect(closed.headers.get("x-fk-redirect")).toBe("/login");
   });
+
+  test("a navigation's data only for a file that renders the path: another route's load is not run", async () => {
+    let runs = 0;
+    const tree: RouteEntry[] = [
+      { id: "root", kind: "layout", dir: [], seg: "", load: true, mod: { load: () => "root" } },
+      { id: "home", kind: "page", dir: [], seg: "", load: true, mod: { load: () => "home" } },
+      { id: "admin", kind: "layout", dir: ["admin"], seg: "", load: true, mod: { load: () => redirect("/login") } },
+      { id: "secrets", kind: "page", dir: ["admin"], seg: "secrets", load: true, mod: { load: () => (runs++, { secret: 1 }) } },
+    ];
+    const data = (path: string, id: string) => dataResponse(tree, at(path, { headers: { "x-fk-data": id } }));
+    // the path's own files answer: its page and the layouts around it
+    expect(await (await data("/", "home"))!.json()).toBe("home");
+    expect(await (await data("/admin/secrets", "root"))!.json()).toBe("root");
+    // a page or layout of another path: 404, its load never run
+    for (const [path, id] of [["/", "secrets"], ["/", "admin"], ["/admin/secrets", "home"], ["/nowhere/at/all", "secrets"]]) {
+      const r = (await data(path!, id!))!;
+      expect(r.status).toBe(404);
+      expect(await r.text()).toBe("no such data");
+    }
+    expect(runs).toBe(0);
+  });
 });
 
 describe("route keys and types", () => {

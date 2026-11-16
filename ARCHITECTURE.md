@@ -336,6 +336,13 @@ data and every `parent()` share one run, across render passes and in a
 navigation's data request. fk's generated server passes `serverLoad` to
 `FileRouter`; the browser's bundle never imports it.
 
+A data request runs one route's load, not the layouts above it: a layout's
+load is no guard for the pages under it (Remix and SvelteKit behave the
+same; running the layouts' loads on every page's request would cost one
+more load per navigation). `dataResponse` answers only a file of the path's
+chain (`chainOf`), 404 otherwise, so no route's load runs with another
+path's parameters.
+
 `load` never reaches the browser: after the fk plugin compiles a route file
 for the client, Bun's transpiler drops the `load` export and the imports
 only it used (§ 32.1).

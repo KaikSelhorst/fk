@@ -422,6 +422,12 @@ render(
   `const { user } = await parent("/posts/layout")`, the same data, typed,
   the layout's load run once for the request (a redirect it gives is the
   page's too)
+- a layout's load does not guard the pages under it: a navigation asks for
+  each route's data on its own (as Remix and SvelteKit do), so a page's data
+  request does not run the layout's load. A page that needs a signed-in
+  user checks it in its own load, or calls `parent()`, which runs the
+  layout's check. A data request names only a file that renders its path;
+  any other gets 404
 - `fk dev` and `fk build` in the folder that has `routes/` write the server
   and the client themselves (in `.fk/`, to leave out of git); `public/` is
   served

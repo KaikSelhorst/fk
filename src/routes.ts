@@ -603,7 +603,10 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
   const url = new URL(request.url);
   const e = routes.find((r) => r.id === id);
   const found = findPage(routes, url.pathname);
-  if (e === undefined || !e.load || found === null) return new Response("no such data", { status: 404 });
+  // only a file that renders this path: another route's load is not run with
+  // this path's params (a page under a guarding layout, asked from elsewhere)
+  if (e === undefined || !e.load || found === null || !chainOf(routes, found.page).includes(e))
+    return new Response("no such data", { status: 404 });
   let data: unknown;
   try {
     data = await serverLoad(routes, e, found.params, url, request);

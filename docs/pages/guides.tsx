@@ -650,12 +650,23 @@ const FileRouting = () => (
         layout's load runs once for the request; a redirect it gives is the page's too). Both typed by the layout's load.
       </li>
       <li>
+        <b>A layout's load does not guard the pages under it.</b> A navigation asks for each route's data on its own, as Remix and
+        SvelteKit do: a page's data request runs the page's load only. A page that needs a signed-in user checks it in its own load, or
+        calls <code>parent()</code>, which runs the layout's check (below). A data request names only a file that renders its path.
+      </li>
+      <li>
         <b>A Response thrown or returned</b> is the answer instead of the page: <code>throw redirect("/login")</code> sends a 302 when the page
         is opened, and in a navigation the router goes there; <code>error(body, status)</code> is sent with its status, and the browser's
         nearest <code>ErrorBoundary</code> gets it. An <code>Error</code> thrown goes to the nearest <code>ErrorBoundary</code>; with none, the
         server answers 500, with the error in its log.
       </li>
     </ul>
+    <Code title="routes/admin/secrets.tsx">{`
+      export const load = async ({ parent }: LoadArgs<"/admin/secrets">) => {
+        await parent("/admin/layout"); // its redirect to /login is this page's too
+        return db.secrets();
+      };
+    `}</Code>
     <p>
       A file with no default export is an endpoint instead: see <a href="/docs/api-routes">API routes</a>.
     </p>

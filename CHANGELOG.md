@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- A navigation's data request (`x-fk-data`) ran the load of any route file
+  it named, whatever the path: the data of `/admin/secrets` could be asked
+  for from `/`, its load run with another path's parameters. It now answers
+  only a file that renders the path (its page or a layout around it), 404
+  otherwise. A layout's load still does not guard the pages under it (as in
+  Remix and SvelteKit): the docs now say so, and show `parent()` for a page
+  that needs the layout's check.
+
 ## [0.33.0] - 2026-12-13
 
 A layout's data below it: `parent(key)` in a page's load and
