@@ -6,13 +6,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-14
+
+A save in `fk dev` with a server loads again only the app's own modules, in
+place of `bun --hot`: the server answers with it in 56 ms (SvelteKit 63) and
+the browser shows a saved component in 7 ms (SvelteKit 20). Every benchmark
+measured again (`bench/results/v0.36.0/`): fk first in 73 of 81, the save
+answered by the development server and the mount of a `lazy` now fk's. The
+browser's bundles are v0.35.0's.
+
 ### Changed
 
 - `fk dev` with a server loads again only the app's modules on a save (its
   files, and those it imports from outside its folder), not its packages nor
   fk, in place of `bun --hot`, which evaluated every module again: a save
   answered by the server 67 → 56 ms (SvelteKit 63), the browser's hot
-  update 18 → 8 ms (SvelteKit 19), `bench/dev`. A module with an error
+  update 18 → 7 ms (SvelteKit 20), `bench/dev`. A module with an error
   leaves the last good code serving until it is fixed.
 
 ## [0.35.0] - 2026-12-14
@@ -1452,7 +1461,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/KaikSelhorst/fk/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/KaikSelhorst/fk/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/KaikSelhorst/fk/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/KaikSelhorst/fk/compare/v0.32.3...v0.33.0
