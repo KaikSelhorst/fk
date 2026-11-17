@@ -940,6 +940,69 @@ const Head = () => (
   </>
 );
 
+const Security = () => (
+  <>
+    <h1>Security</h1>
+    <p>What fk does with values an attacker may control, and what is left to the app.</p>
+    <h2>Escaped for you</h2>
+    <ul class="points">
+      <li>
+        <b>Text and attribute values</b> are always text: <code>{"<p title={x}>{x}</p>"}</code> never becomes markup, on the server or in the
+        browser. So are <code>&lt;title&gt;</code> and <code>&lt;meta&gt;</code> values.
+      </li>
+      <li>
+        <b>Data sent with the page</b> (loads, resources) cannot close its script: <code>&lt;</code> and line separators are escaped.
+      </li>
+      <li>
+        <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>): a key that is no attribute name is left out of the server's HTML,
+        and an event prop that is not a function (<code>onclick: "…"</code>) is ignored, never an inline handler. Both warn in development.
+      </li>
+      <li>
+        <b>
+          <code>innerHTML</code>
+        </b>{" "}
+        is the one way to insert markup, and it inserts it as it is: never pass it what a user wrote without a sanitizer.
+      </li>
+    </ul>
+    <h2>URLs are not checked</h2>
+    <p>
+      A link's <code>href</code> (or a <code>src</code>, a form's <code>action</code>) is escaped, not checked: a{" "}
+      <code>javascript:</code> URL from a user runs their code when the link is clicked. fk does what Solid, Svelte and Vue do and leaves it as
+      written (React 19 and Angular block it). Check URLs that come from users, best when they are saved:
+    </p>
+    <Code>{`
+      // allows http(s), mailto and paths; anything else becomes "#"
+      const safeUrl = (url: string) => {
+        try {
+          const { protocol } = new URL(url, "https://x.invalid");
+          return ["http:", "https:", "mailto:"].includes(protocol) ? url : "#";
+        } catch {
+          return "#";
+        }
+      };
+
+      <a href={safeUrl(user.website)}>{user.name}</a>;
+    `}</Code>
+    <h2>On the server</h2>
+    <ul class="points">
+      <li>
+        <b>A layout's load is no guard.</b> A navigation asks for each route's data on its own, so a page's data request does not run its
+        layout's load. A page that needs a signed-in user checks it in its own load, or calls <code>parent()</code>: see{" "}
+        <a href="/docs/file-routing">File routing</a>.
+      </li>
+      <li>
+        <b>Endpoints refuse writes from another site</b>: a <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or <code>DELETE</code>{" "}
+        whose <code>Origin</code> is another host gets 403, unless the file lists it (<code>export const origins</code>). Each endpoint still
+        checks who is calling: see <a href="/docs/api-routes">API routes</a>.
+      </li>
+      <li>
+        <b>A load's and an endpoint's input</b> (<code>params</code>, the query, the body) comes from the network: check it before it reaches a
+        database.
+      </li>
+    </ul>
+  </>
+);
+
 const Cli = () => (
   <>
     <h1>CLI</h1>
@@ -1061,6 +1124,7 @@ export const GUIDES: Guide[] = [
   { slug: "router", title: "Router", section: "App", Page: Routing },
   { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "head", title: "Head and status", section: "App", Page: Head },
+  { slug: "security", title: "Security", section: "App", Page: Security },
   { slug: "cli", title: "CLI", section: "Tools", Page: Cli },
   { slug: "hot-components", title: "Hot components", section: "Tools", Page: Hot },
   { slug: "compiler", title: "Compiler", section: "Tools", Page: Compiler },
