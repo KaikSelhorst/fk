@@ -59,6 +59,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.32.2 | fk build's files named by their content (the entry too) and immutable, public/ revalidated with an ETag (the blog's home, second visit: 37,393 → 1,478 B, 41.7 → 33.9 ms); the browser's bundle the same | — | 490 B (Solid: 866 B) |
 | v0.32.3 | fk build compresses its text files at build time, brotli 10 and gzip, sent by Accept-Encoding (the blog's home, first visit: 37,637 → 16,543 B; slow mobile network 684 → 583 ms); the build 35 → 51 ms; fix: `--outdir` emptied without looking | — | 490 B (Solid: 866 B) |
 | v0.33.0 | features: a layout's data below it, `parent()` in a load and `useLayoutData` (the browser +33 B gzip); no `any` inside fk (the same bundles); CSS imported with a server warned about; the table app v0.32.0's code (A/B the same), Solid's 4x table faster this run (fk first in 64 of 81) | — | 490 B (Solid: 866 B) |
+| v0.34.0 | feature: middleware per folder with typed locals (file routing +10 B gzip; requests per second the same, A/B against v0.33.0: home 9,827 and 10,396/s vs 9,561 and 10,452/s); security: a navigation's data only for its path's files, a spread's bad attribute names and string event props left out (the same bundles); the 4x table fk's again (fk first in 72 of 81) | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put

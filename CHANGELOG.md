@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-13
+
+Middleware per folder: `routes/**/middleware.ts` runs before the pages, the
+navigation's data and the endpoints under it, and passes typed `locals`
+down. Two security fixes: a navigation's data request answers only a file
+that renders its path, and an object spread from data writes no bad
+attribute name nor a string as an event handler. A Security guide says what
+fk escapes and what it leaves to the app (`javascript:` URLs among them).
+Every benchmark measured again (`bench/results/v0.34.0/`): fk comes first in
+72 of 81 metrics; the table with the CPU 4× slower is fk's again in every
+operation.
+
 ### Added
 
 - Middleware: `middleware.ts` in a folder of `routes/` (a reserved name,
@@ -1409,7 +1421,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/KaikSelhorst/fk/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/KaikSelhorst/fk/compare/v0.32.3...v0.33.0
 [0.32.3]: https://github.com/KaikSelhorst/fk/compare/v0.32.2...v0.32.3
 [0.32.2]: https://github.com/KaikSelhorst/fk/compare/v0.32.1...v0.32.2
