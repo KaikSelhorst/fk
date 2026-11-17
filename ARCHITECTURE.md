@@ -343,6 +343,20 @@ more load per navigation). `dataResponse` answers only a file of the path's
 chain (`chainOf`), 404 otherwise, so no route's load runs with another
 path's parameters.
 
+Middleware is the guard: `middleware.ts` is a route file of its own kind
+(the scan's, server only: the client's manifest leaves it out). For a
+request, the middleware files whose folders hold the answering file's run
+in order (`localsOf`), each kept on the request as loads are, so the page,
+its data request, a load and parent() share one run. fk's generated server
+runs them before a page renders (`middlewareResponse`), `dataResponse` before
+any load (for the page of the path, whichever file's data is asked), and
+`endpointResponse` after the Origin check and before the handler or a
+mounted router. A load reads the locals at once when they are there, and
+waits for them otherwise (a server of one's own that never called
+`middlewareResponse`), so no load runs ahead of its middleware. The empty
+locals are one frozen object, shared. The routes' types list, for each
+file, the middleware above it; `LocalsOf` merges what they return.
+
 `load` never reaches the browser: after the fk plugin compiles a route file
 for the client, Bun's transpiler drops the `load` export and the imports
 only it used (§ 32.1).

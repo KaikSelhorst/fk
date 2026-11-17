@@ -6,6 +6,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Middleware: `middleware.ts` in a folder of `routes/` (a reserved name,
+  server only) runs before every request under it: its pages, their
+  navigation's data and its endpoints (a mounted router too), the
+  outermost first, each once per request. A Response it throws or returns
+  is the answer (a redirect: a 302, or the router goes there); an object it
+  returns is the `locals` of every load, endpoint and middleware below,
+  typed from the files (`MiddlewareArgs<key>`, `LocalsOf<key>`). A file
+  beside a guarded folder and named as it (`routes/admin.tsx`), which the
+  folder's middleware does not cover, is reported. The browser's bundle of
+  a file-routing app +10 B gzip; the server's requests per second the same
+  (measured: home 10,841 → 11,307/s, API GET 39,541 → 39,515/s).
+
 ### Security
 
 - A navigation's data request (`x-fk-data`) ran the load of any route file

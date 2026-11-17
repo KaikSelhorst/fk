@@ -3,7 +3,7 @@
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import { A, href, Navigate, navigate, useParams } from "fk/router";
-import { useLayoutData, type DataOf, type HandlerArgs, type LoadArgs } from "fk/routes";
+import { useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -24,6 +24,25 @@ export const handler = (args: HandlerArgs<"/api/posts/[slug]">) => {
   args.parent;
   return args.params.slug;
 };
+
+// locals: what the middleware of the folders above a file return, merged (a Response is not locals)
+export const postLocals = ({ locals }: LoadArgs<"/posts/[slug]">) => {
+  is<Equal<typeof locals, { requestId: number; reader: string; since: number }>>();
+  return locals.reader;
+};
+export const endpointLocals = ({ locals }: HandlerArgs<"/api/posts/[slug]">) => {
+  is<Equal<typeof locals, { requestId: number }>>();
+  // @ts-expect-error the posts' middleware is not above /api
+  return locals.reader;
+};
+export const innerMiddleware = ({ locals }: MiddlewareArgs<"/posts/middleware">) => {
+  // the ones above it, not its own
+  is<Equal<typeof locals, { requestId: number }>>();
+};
+is<Equal<LocalsOf<"/login">, { requestId: number }>>();
+is<Equal<LocalsOf<"/middleware">, {}>>();
+// @ts-expect-error a page's key is no middleware
+export type NotMiddleware = MiddlewareArgs<"/login">;
 
 // a layout's data, read by its key below it: typed by its load
 export function Categories() {

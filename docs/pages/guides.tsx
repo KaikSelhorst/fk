@@ -651,8 +651,8 @@ const FileRouting = () => (
       </li>
       <li>
         <b>A layout's load does not guard the pages under it.</b> A navigation asks for each route's data on its own, as Remix and
-        SvelteKit do: a page's data request runs the page's load only. A page that needs a signed-in user checks it in its own load, or
-        calls <code>parent()</code>, which runs the layout's check (below). A data request names only a file that renders its path.
+        SvelteKit do: a page's data request runs the page's load only. Guard a folder with its middleware (below). A data request names
+        only a file that renders its path.
       </li>
       <li>
         <b>A Response thrown or returned</b> is the answer instead of the page: <code>throw redirect("/login")</code> sends a 302 when the page
@@ -661,12 +661,39 @@ const FileRouting = () => (
         server answers 500, with the error in its log.
       </li>
     </ul>
-    <Code title="routes/admin/secrets.tsx">{`
-      export const load = async ({ parent }: LoadArgs<"/admin/secrets">) => {
-        await parent("/admin/layout"); // its redirect to /login is this page's too
-        return db.secrets();
+    <h2>Middleware</h2>
+    <p>
+      <code>middleware.ts</code> in a folder runs before every request under it: its pages, their navigation's data, its endpoints. The
+      outermost folder's runs first, each once per request, on the server only.
+    </p>
+    <Code title="routes/admin/middleware.ts">{`
+      import { redirect, type MiddlewareArgs } from "fk/routes";
+
+      export default async ({ request }: MiddlewareArgs<"/admin/middleware">) => {
+        const user = await session(request);
+        if (!user) throw redirect("/login");
+        return { user }; // the locals of everything below
       };
     `}</Code>
+    <Code title="routes/admin/secrets.tsx">{`
+      // no check of its own: it is in the folder
+      export const load = ({ locals }: LoadArgs<"/admin/secrets">) => db.secrets(locals.user.id); // user: User
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>A Response it throws or returns</b> is the answer: a redirect is a 302 when the page is opened, and the router goes there in a
+        navigation; <code>error(body, 401)</code> is sent as it is. Nothing under it runs.
+      </li>
+      <li>
+        <b>An object it returns</b> is in <code>locals</code>: every load, endpoint and middleware below gets it, typed by what the
+        middleware above it return (the inner one wins a name both give).
+      </li>
+      <li>
+        <b>By folder, not by path:</b> <code>routes/admin.tsx</code> is not under <code>routes/admin/middleware.ts</code>, and fk warns about
+        it: move it to <code>routes/admin/index.tsx</code>. A router mounted under the folder (<code>export const fetch</code>) gets the
+        request once the middleware has let it through.
+      </li>
+    </ul>
     <p>
       A file with no default export is an endpoint instead: see <a href="/docs/api-routes">API routes</a>.
     </p>
@@ -986,9 +1013,9 @@ const Security = () => (
     <h2>On the server</h2>
     <ul class="points">
       <li>
-        <b>A layout's load is no guard.</b> A navigation asks for each route's data on its own, so a page's data request does not run its
-        layout's load. A page that needs a signed-in user checks it in its own load, or calls <code>parent()</code>: see{" "}
-        <a href="/docs/file-routing">File routing</a>.
+        <b>Guard a folder with its middleware, not with a layout's load.</b> A navigation asks for each route's data on its own, so a page's
+        data request does not run its layout's load; a folder's <code>middleware.ts</code> runs for the page, its data and its endpoints:
+        see <a href="/docs/file-routing">File routing</a>.
       </li>
       <li>
         <b>Endpoints refuse writes from another site</b>: a <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or <code>DELETE</code>{" "}

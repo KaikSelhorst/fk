@@ -3,6 +3,8 @@
 // client module.
 //
 //   layout.tsx       a layout (reserved name), not a page; a page at /layout is layout/index.tsx
+//   middleware.ts    runs first for every request under its folder (reserved
+//                    name, server only); a page at /middleware is middleware/index.tsx
 //   index.tsx        the folder's own page
 //   about.tsx        /about
 //   [slug].tsx       a parameter;   [...rest].tsx   the rest of the path
@@ -14,7 +16,7 @@ import { dirname, join, relative, sep } from "node:path";
 
 export interface ScannedRoute {
   id: string;
-  kind: "page" | "layout" | "endpoint";
+  kind: "page" | "layout" | "endpoint" | "middleware";
   dir: string[];
   seg: string;
   load: boolean;
@@ -44,27 +46,45 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       }
       if (!EXT.test(name) || name.endsWith(".d.ts") || /\.(test|spec)\./.test(name)) continue;
       const base = name.replace(EXT, "");
-      if (base !== "layout" && /^layouts?$/i.test(base))
-        warn(`${relative(root, path)}: a layout is \`layout\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
+      for (const reserved of ["layout", "middleware"])
+        if (base !== reserved && new RegExp(`^${reserved}s?$`, "i").test(base))
+          warn(`${relative(root, path)}: a ${reserved} is \`${reserved}\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
       const code = readFileSync(path, "utf8");
       const handlers = HANDLERS.test(code);
       const page = DEFAULT.test(code);
-      if (handlers && page)
+      if (base === "middleware" && !page)
+        warn(`${relative(root, path)}: a middleware's default export is the function that runs before the routes of its folder; this file has none`);
+      else if (handlers && page && base !== "middleware")
         warn(`${relative(root, path)}: a page's GET, POST… or fetch are not answered: an endpoint is a file of its own, with no default export`);
-      const kind = base === "layout" ? "layout" : handlers && !page ? "endpoint" : "page";
+      const kind = base === "layout" ? "layout" : base === "middleware" ? "middleware" : handlers && !page ? "endpoint" : "page";
       out.push({
         id: String(out.length),
         kind,
         dir: segs,
-        seg: kind === "layout" || base === "index" ? "" : base,
-        load: kind !== "endpoint" && LOAD.test(code),
+        seg: kind === "layout" || kind === "middleware" || base === "index" ? "" : base,
+        load: (kind === "page" || kind === "layout") && LOAD.test(code),
         file: path,
       });
     }
   };
   walk(root, []);
+  // a file beside a guarded folder, named as it (routes/admin.tsx beside
+  // routes/admin/middleware.ts), answers its path without the folder's middleware
+  for (const m of out)
+    if (m.kind === "middleware" && m.dir.length > 0)
+      for (const r of out)
+        if ((r.kind === "page" || r.kind === "endpoint") && r.seg === m.dir[m.dir.length - 1] && r.dir.length === m.dir.length - 1 && r.dir.every((d, i) => d === m.dir[i]))
+          warn(
+            `${relative(root, r.file)}: answers /${[...m.dir].join("/")} without ${relative(root, m.file)}, which runs only for its folder's files: move it to ${join(...m.dir, "index" + r.file.match(EXT)![0])}`,
+          );
   return out;
 }
+
+/** The middleware files above `r` (their folders hold its own), the outermost first. */
+const middlewareAbove = (routes: ScannedRoute[], r: ScannedRoute) =>
+  routes
+    .filter((m) => m.kind === "middleware" && m !== r && m.dir.length <= r.dir.length && m.dir.every((d, i) => d === r.dir[i]))
+    .sort((a, b) => a.dir.length - b.dir.length);
 
 /**
  * A route file's key, its path in routes/ without the extension, as the
@@ -85,7 +105,10 @@ export function routeTypes(root: string, routes: ScannedRoute[], out: string): s
   const entries = routes.map((r) => {
     let mod = relative(from, r.file).split(sep).join("/").replace(EXT, "");
     if (!mod.startsWith(".")) mod = "./" + mod;
-    return `      ${JSON.stringify(routeKey(root, r.file))}: { kind: ${JSON.stringify(r.kind)}; module: typeof import(${JSON.stringify(mod)}) };`;
+    // the middleware above it, whose returns are its locals
+    const mws = middlewareAbove(routes, r).map((m) => JSON.stringify(routeKey(root, m.file)));
+    const middleware = mws.length > 0 ? `; middleware: [${mws.join(", ")}]` : "";
+    return `      ${JSON.stringify(routeKey(root, r.file))}: { kind: ${JSON.stringify(r.kind)}; module: typeof import(${JSON.stringify(mod)})${middleware} };`;
   });
   return `// written by fk from routes/ (do not edit): fk-env.d.ts brings it in
 export {};
@@ -100,9 +123,9 @@ ${entries.join("\n")}
 `;
 }
 
-/** The manifest's code: the server imports every module, the browser each when it is needed (an endpoint, never). */
+/** The manifest's code: the server imports every module, the browser each when it is needed (an endpoint or a middleware, never). */
 export function manifest(routes: ScannedRoute[], side: "server" | "client"): string {
-  if (side === "client") routes = routes.filter((r) => r.kind !== "endpoint");
+  if (side === "client") routes = routes.filter((r) => r.kind === "page" || r.kind === "layout");
   const entries = routes.map((r) => {
     const mod = side === "server" ? `m${r.id}` : `() => import(${JSON.stringify(r.file)})`;
     return `  { id: ${JSON.stringify(r.id)}, kind: ${JSON.stringify(r.kind)}, dir: ${JSON.stringify(r.dir)}, seg: ${JSON.stringify(r.seg)}, load: ${r.load}, mod: ${mod} },`;

@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, dataResponse, endpointResponse, error, findPage, redirect, type RouteEntry, type RouteModule } from "../src/routes";
+import { chainOf, dataResponse, endpointResponse, error, findPage, middlewareResponse, redirect, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
@@ -327,3 +327,154 @@ describe("matching", () => {
     expect(chainOf(routes, routes[2]!).map((e) => e.id)).toEqual(["root", "about"]);
   });
 });
+
+describe("middleware", () => {
+  test("middleware.ts is a folder's middleware: never a page, never in the browser's manifest; its types list it above each file", () => {
+    const root = folder({
+      "middleware.ts": "export default () => ({ id: 1 });",
+      "index.tsx": page,
+      "admin/middleware.ts": "export default async () => {};",
+      "admin/index.tsx": "export const load = () => 1;\n" + page,
+      "admin/users/[id].tsx": page,
+      "admin/api.ts": "export const GET = () => 1;",
+      "middleware/index.tsx": page,
+    });
+    try {
+      const routes = scanRoutes(root, () => {});
+      expect(routes.map((r) => `${r.kind} /${[...r.dir, r.seg].join("/")}`)).toEqual([
+        "endpoint /admin/api",
+        "page /admin/",
+        "middleware /admin/",
+        "page /admin/users/[id]",
+        "page /",
+        "page /middleware/",
+        "middleware /",
+      ]);
+      expect(routes.find((r) => r.kind === "middleware")!.load).toBe(false);
+      const client = manifest(routes, "client");
+      expect(client).not.toContain("middleware.ts");
+      expect(client).toContain("middleware/index.tsx");
+      expect(manifest(routes, "server")).toContain(JSON.stringify(join(root, "admin/middleware.ts")));
+      const types = routeTypes(root, routes, join(root, "../.fk/routes.d.ts"));
+      expect(types).toContain('"/admin/users/[id]": { kind: "page"; module: typeof import(');
+      expect(types).toContain('[id]"); middleware: ["/middleware", "/admin/middleware"] };');
+      expect(types).toMatch(/"\/admin\/middleware": \{ kind: "middleware"; module: typeof import\("[^"]+"\); middleware: \["\/middleware"\] \};/);
+      expect(types).toMatch(/"\/middleware": \{ kind: "middleware"; module: typeof import\("[^"]+"\) \};/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("reported: a middleware with no default export, a near name, a file beside its folder that it does not run for", () => {
+    const root = folder({
+      "admin/middleware.ts": "export const run = () => {};",
+      "posts/Middleware.ts": "export default () => {};",
+      "vault.tsx": page,
+      "vault/middleware.ts": "export default () => {};",
+      "vault/index.tsx": page,
+    });
+    const warnings: string[] = [];
+    try {
+      scanRoutes(root, (m) => warnings.push(m));
+      expect(warnings).toEqual([
+        "admin/middleware.ts: a middleware's default export is the function that runs before the routes of its folder; this file has none",
+        "posts/Middleware.ts: a middleware is `middleware` + its extension, in lowercase (this one is a page at /posts/Middleware)",
+        "vault.tsx: answers /vault without vault/middleware.ts, which runs only for its folder's files: move it to vault/index.tsx",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  const at = (path: string, init?: RequestInit) => new Request("http://site.test" + path, init);
+  /** A site whose /admin needs `cookie: user=…`; each middleware's runs counted. */
+  const site = () => {
+    const runs: string[] = [];
+    const signed = ({ request }: MiddlewareArgs) => request.headers.get("cookie")?.match(/user=(\w+)/)?.[1];
+    const tree: RouteEntry[] = [
+      { id: "top", kind: "middleware", dir: [], seg: "", load: false, mod: { default: (() => (runs.push("top"), { site: "fk" })) as never } },
+      { id: "home", kind: "page", dir: [], seg: "", load: true, mod: { load: ({ locals }) => locals } },
+      { id: "admin", kind: "middleware", dir: ["admin"], seg: "", load: false, mod: { default: ((a: MiddlewareArgs) => {
+        runs.push(`admin(${JSON.stringify(a.locals)})`);
+        const user = signed(a);
+        if (!user) throw redirect("/login");
+        return user === "eve" ? new Response("no", { status: 403 }) : { user, site: "admin" };
+      }) as never } },
+      { id: "panel", kind: "layout", dir: ["admin"], seg: "", load: true, mod: { load: ({ locals }) => (runs.push("panel load"), locals) } },
+      { id: "secrets", kind: "page", dir: ["admin"], seg: "[id]", load: true, mod: { load: async ({ locals, params, parent }) => {
+        runs.push("secrets load");
+        return { ...locals, id: params.id, panel: await parent("/admin/layout") };
+      } } },
+      { id: "api", kind: "endpoint", dir: ["admin"], seg: "api", load: false, mod: { GET: ({ locals }) => (runs.push("api GET"), locals), POST: () => (runs.push("api POST"), null) } },
+      { id: "hono", kind: "endpoint", dir: ["admin", "hono"], seg: "[...rest]", load: false, mod: { fetch: (r) => (runs.push("hono"), new Response(new URL(r.url).pathname)) } },
+    ];
+    return { runs, tree };
+  };
+
+  test("a page: its folders' middleware run first, outermost first, each once; a Response one gives is the answer, the page never loads", async () => {
+    const { runs, tree } = site();
+    // stopped: no user, a 302; a user refused, its 403
+    const out = (await middlewareResponse(tree, at("/admin/7")))!;
+    expect(out.status).toBe(302);
+    expect(out.headers.get("location")).toBe("/login");
+    expect((await middlewareResponse(tree, at("/admin/7", { headers: { cookie: "user=eve" } })))!.status).toBe(403);
+    expect(runs).toEqual(["top", 'admin({"site":"fk"})', "top", 'admin({"site":"fk"})']);
+    runs.length = 0;
+    // let through: the loads get the locals, merged (the inner one wins), the
+    // middleware run once for the whole request (the page, the layout, parent())
+    const request = at("/admin/7", { headers: { cookie: "user=ada" } });
+    expect(await middlewareResponse(tree, request)).toBeNull();
+    const params = { id: "7" };
+    const url = new URL(request.url);
+    const page = await serverLoad(tree, tree[4]!, params, url, request);
+    expect(page).toEqual({ site: "admin", user: "ada", id: "7", panel: { site: "admin", user: "ada" } });
+    expect(runs).toEqual(["top", 'admin({"site":"fk"})', "secrets load", "panel load"]);
+    // a page outside the folder: only the root's
+    runs.length = 0;
+    expect(await middlewareResponse(tree, at("/"))).toBeNull();
+    expect(runs).toEqual(["top"]);
+  });
+
+  test("a load whose middleware has not run (a server of one's own) waits for it, and its Response is the load's", async () => {
+    const { runs, tree } = site();
+    const request = at("/admin/7");
+    const out = serverLoad(tree, tree[4]!, { id: "7" }, new URL(request.url), request) as Promise<unknown>;
+    expect(out).rejects.toBeInstanceOf(Response);
+    await out.catch(() => {});
+    expect(runs).toEqual(["top", 'admin({"site":"fk"})']);
+  });
+
+  test("a navigation's data: the page's middleware run first, their redirect is the navigation's; the load does not run", async () => {
+    const { runs, tree } = site();
+    const data = (path: string, id: string, cookie = "") => dataResponse(tree, at(path, { headers: { "x-fk-data": id, cookie } }));
+    for (const id of ["secrets", "panel"]) {
+      const r = (await data("/admin/7", id))!;
+      expect(r.status).toBe(204);
+      expect(r.headers.get("x-fk-redirect")).toBe("/login");
+    }
+    expect((await data("/admin/7", "secrets", "user=eve"))!.status).toBe(403);
+    expect(runs.filter((r) => r.endsWith("load"))).toEqual([]);
+    expect(await (await data("/admin/7", "panel", "user=ada"))!.json()).toEqual({ site: "admin", user: "ada" });
+  });
+
+  test("an endpoint: a write from another site refused before any middleware; then its middleware, whose locals the handler gets; a router mounted too", async () => {
+    const { runs, tree } = site();
+    expect((await endpointResponse(tree, at("/admin/api", { method: "POST", headers: { origin: "https://evil.example" } })))!.status).toBe(403);
+    expect(runs).toEqual([]);
+    expect((await endpointResponse(tree, at("/admin/api", { method: "POST" })))!.status).toBe(302);
+    expect(runs).toEqual(["top", 'admin({"site":"fk"})']);
+    expect(await (await endpointResponse(tree, at("/admin/api", { headers: { cookie: "user=ada" } })))!.json()).toEqual({ site: "admin", user: "ada" });
+    expect((await endpointResponse(tree, at("/admin/hono/x")))!.status).toBe(302);
+    expect(runs).not.toContain("hono");
+    expect(await (await endpointResponse(tree, at("/admin/hono/x", { headers: { cookie: "user=ada" } })))!.text()).toBe("/admin/hono/x");
+    expect(runs.filter((r) => r === "api POST")).toEqual([]);
+  });
+
+  test("an app with no middleware: nothing to run", async () => {
+    const tree: RouteEntry[] = [{ id: "home", kind: "page", dir: [], seg: "", load: true, mod: { load: ({ locals }) => locals } }];
+    expect(await middlewareResponse(tree, at("/"))).toBeNull();
+    const request = at("/");
+    expect(serverLoad(tree, tree[0]!, {}, new URL(request.url), request)).toEqual({});
+  });
+});
+

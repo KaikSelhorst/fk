@@ -8,6 +8,7 @@
 //   routes/[...rest].tsx     anything else
 //   routes/api/likes.ts      an endpoint: exports GET, POST… (no component)
 //   routes/api/[...rest].ts  exports fetch: a router (Hono…) gets every request under /api
+//   routes/admin/middleware.ts  runs first for every request under /admin (pages, their data, endpoints)
 //
 // A page or a layout may export `load`, which runs on the server only (the
 // browser's build drops it, and what only it imports): its result is the
@@ -32,6 +33,8 @@ export interface LoadArgs<K extends RouteKey = never> {
   url: URL;
   /** the request (on the server; a data request when navigating) */
   request: Request;
+  /** what the middleware of the folders above this file returned (see MiddlewareArgs), typed by them */
+  locals: LocalsOf<K>;
   /**
    * The data of a layout above this route, by its file's key
    * (`await parent("/posts/layout")`), typed by its load: that load runs once
@@ -89,6 +92,39 @@ export function useLayoutData<K extends RouteKey<"layout">>(key: K): ReadonlySig
   throw new Error(`useLayoutData(${JSON.stringify(key)}): no such layout around this component (around it: ${around.length > 0 ? around.join(", ") : "none"})`);
 }
 
+/** What middleware passes on: the fields each returned, merged (the inner one wins). */
+export type Locals = Record<string, unknown>;
+
+/**
+ * What a folder's `middleware.ts` gets (`MiddlewareArgs<"/admin/middleware">`):
+ * the request, its route's parameters, and what the middleware of the
+ * folders above returned (`locals`). It runs before every request under its
+ * folder; a Response it throws or returns is the answer (a redirect, a 401),
+ * and an object it returns is in the `locals` of everything under it.
+ */
+export interface MiddlewareArgs<K extends RouteKey<"middleware"> = never> {
+  params: ParamsOf<K>;
+  url: URL;
+  request: Request;
+  locals: LocalsOf<K>;
+}
+
+/** What a middleware file returns, as locals (nothing for a Response or no value). */
+type LocalsFrom<M> = RouteMap[M & keyof RouteMap] extends { module: { default: (...args: never[]) => infer R } }
+  ? Exclude<Awaited<R>, Response | void | undefined | null>
+  : never;
+type Merged<L> = L extends readonly [infer H, ...infer T] ? ([LocalsFrom<H>] extends [never] ? {} : LocalsFrom<H>) & Merged<T> : {};
+
+/**
+ * The locals of a route file, by its key (`LocalsOf<"/admin/users">`): what
+ * the middleware of the folders above it return, merged; `{}` with none.
+ */
+export type LocalsOf<K extends string> = [K] extends [never]
+  ? Locals
+  : string extends K
+    ? Locals
+    : RouteMap[K & keyof RouteMap] extends { middleware: infer L } ? { [P in keyof Merged<L>]: Merged<L>[P] } : {};
+
 /** What an endpoint's handler gets: what `load` gets but parent (an endpoint has no layout) (`HandlerArgs<"/api/posts/[slug]">`). */
 export type HandlerArgs<K extends RouteKey = never> = Omit<LoadArgs<K>, "parent">;
 
@@ -122,8 +158,9 @@ export function redirect<T extends string>(to: To<T>, ...options: WithParams<T>)
  */
 export type Handler = { bivariance(args: HandlerArgs): unknown }["bivariance"];
 
-/** A route module: a page's or a layout's component and, maybe, its `load`; an endpoint's handlers. */
+/** A route module: a page's or a layout's component and, maybe, its `load`; an endpoint's handlers; a middleware's function. */
 export interface RouteModule {
+  /** a page's or a layout's component; a middleware's function */
   default?: AnyComponent;
   // a method's parameter is bivariant: a load typed by its key's params fits
   load?(args: LoadArgs): unknown;
@@ -143,7 +180,7 @@ export interface RouteModule {
 /** A route file, as the CLI writes the manifest (see routes-scan.ts). */
 export interface RouteEntry {
   id: string;
-  kind: "page" | "layout" | "endpoint";
+  kind: "page" | "layout" | "endpoint" | "middleware";
   /** its folder's segments, as patterns ("posts", "[slug]") */
   dir: string[];
   /** a page's own segment ("" for index, "[slug]", "[...rest]") */
@@ -176,8 +213,88 @@ class Thrown {
   constructor(readonly error: unknown) {}
 }
 
-/** On the server, a request's loads by route id: each runs once, shared by the route and the routes below it (parent). */
+/** On the server, a request's loads by route id: each runs once, shared by the route and the routes below it (parent); its middleware's runs too. */
 const loads = new WeakMap<Request, Map<string, unknown>>();
+const runs = (request: Request) => {
+  let done = loads.get(request);
+  if (done === undefined) loads.set(request, (done = new Map()));
+  return done;
+};
+
+// frozen: shared by every request, a load cannot write into it
+const NONE: Locals = /* @__PURE__ */ Object.freeze({});
+
+/** The middleware files above route file `e` (their folders hold its own), the outermost first (once per file). */
+const above = new WeakMap<RouteEntry, RouteEntry[]>();
+function middlewareOf(routes: RouteEntry[], e: RouteEntry): RouteEntry[] {
+  let m = above.get(e);
+  if (m === undefined)
+    above.set(
+      e,
+      (m = routes
+        .filter((r) => r.kind === "middleware" && r !== e && r.dir.length <= e.dir.length && r.dir.every((d, i) => d === e.dir[i]))
+        .sort((a, b) => a.dir.length - b.dir.length)),
+    );
+  return m;
+}
+
+/**
+ * Runs middleware `mws` (the outermost first) for `request`, each once per
+ * request whoever asks (the page, its data, a load, parent()): each gets the
+ * locals of those before it. Resolves with the locals after the last; a
+ * Response one throws or returns rejects it.
+ */
+function localsOf(mws: RouteEntry[], params: Params, url: URL, request: Request): Promise<Locals> {
+  const done = runs(request);
+  let p: Promise<Locals> = Promise.resolve(NONE);
+  for (const m of mws) {
+    let q = done.get("m" + m.id) as Promise<Locals> | undefined;
+    if (q === undefined) {
+      q = p.then(async (locals) => {
+        const fn = (m.mod as RouteModule).default as unknown as (args: MiddlewareArgs) => unknown;
+        const out = await fn({ params, url, request, locals } as MiddlewareArgs);
+        if (out instanceof Response) throw out;
+        const next = out == null ? locals : { ...locals, ...(out as Locals) };
+        // for a load that reads them at once
+        done.set("=" + m.id, next);
+        return next;
+      });
+      done.set("m" + m.id, q);
+    }
+    p = q;
+  }
+  return p;
+}
+
+/** The middleware's answer for a request (a Response one gave: a redirect, a 401), or null to go on. */
+async function stopped(mws: RouteEntry[], params: Params, url: URL, request: Request): Promise<Response | null> {
+  if (mws.length === 0) return null;
+  try {
+    await localsOf(mws, params, url, request);
+    return null;
+  } catch (err) {
+    if (err instanceof Response) return err;
+    throw err;
+  }
+}
+
+/** Whether a manifest has middleware (once per manifest). */
+const guarded = new WeakMap<RouteEntry[], boolean>();
+
+/**
+ * On the server, before a page is rendered: runs the middleware of the
+ * folders above the page that answers the request. Gives the Response one
+ * gave (a redirect, a 401), or null: render the page (its loads get the
+ * locals). A navigation's data and endpoints run theirs themselves.
+ */
+export async function middlewareResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
+  let has = guarded.get(routes);
+  if (has === undefined) guarded.set(routes, (has = routes.some((e) => e.kind === "middleware")));
+  if (!has) return null;
+  const url = new URL(request.url);
+  const found = findPage(routes, url.pathname);
+  return found === null ? null : stopped(middlewareOf(routes, found.page), found.params, url, request);
+}
 
 /** A layout's key: "/posts/layout" for routes/posts/layout.tsx. */
 const layoutKey = (e: RouteEntry) => "/" + [...e.dir, "layout"].join("/");
@@ -192,16 +309,21 @@ type Loader = typeof serverLoad;
  * which never imports it, carries none of it.
  */
 export function serverLoad(routes: RouteEntry[], e: RouteEntry, params: Params, url: URL, request: Request): unknown {
-  let done = loads.get(request);
-  if (done === undefined) loads.set(request, (done = new Map()));
+  const done = runs(request);
   if (done.has(e.id)) {
     const v = done.get(e.id);
     if (v instanceof Thrown) throw v.error;
     return v;
   }
   let out: unknown;
+  const run = (locals: Locals) =>
+    (e.mod as RouteModule).load!({ params, url, request, locals, parent: (key: string) => parentData(routes, e, key, params, url, request) } as LoadArgs);
   try {
-    out = (e.mod as RouteModule).load!({ params, url, request, parent: (key: string) => parentData(routes, e, key, params, url, request) } as LoadArgs);
+    // its middleware's locals: already there (fk's server runs the middleware
+    // first), else the load waits for them; a Response one gives is thrown
+    const mws = middlewareOf(routes, e);
+    const now = mws.length === 0 ? NONE : (done.get("=" + mws[mws.length - 1]!.id) as Locals | undefined);
+    out = now !== undefined ? run(now) : localsOf(mws, params, url, request).then(run);
   } catch (err) {
     done.set(e.id, new Thrown(err));
     throw err;
@@ -488,7 +610,7 @@ function patternOf(e: RouteEntry): Segment[] {
 const ranked = new WeakMap<RouteEntry[], RouteEntry[]>();
 function rankedOf(routes: RouteEntry[]): RouteEntry[] {
   let r = ranked.get(routes);
-  if (r === undefined) ranked.set(routes, (r = routes.filter((e) => e.kind !== "layout").sort((a, b) => specific(patternOf(a), patternOf(b)))));
+  if (r === undefined) ranked.set(routes, (r = routes.filter((e) => e.kind === "page" || e.kind === "endpoint").sort((a, b) => specific(patternOf(a), patternOf(b)))));
   return r;
 }
 
@@ -555,18 +677,29 @@ export async function endpointResponse(routes: RouteEntry[], request: Request): 
   const found = find(routes, from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q));
   if (found === null || found.e.kind !== "endpoint") return null;
   const m = found.e.mod as RouteModule;
+  const mws = middlewareOf(routes, found.e);
   // a router mounted: the request as it came, every method and path under it
-  if (m.fetch !== undefined) return m.fetch(request);
+  // (after the middleware above it)
+  if (m.fetch !== undefined) return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request);
   const method = request.method.toUpperCase();
   const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
   if (write && foreign(request, m.origins)) return new Response("a write from another site", { status: 403 });
+  let url: URL | undefined;
+  let locals = NONE;
+  if (mws.length > 0)
+    try {
+      locals = await localsOf(mws, found.params, (url = new URL(href)), request);
+    } catch (err) {
+      // its answer instead of the handler's: a redirect, a 401
+      if (err instanceof Response) return err;
+      throw err;
+    }
   const handler = m[method as Method] ?? (method === "HEAD" ? m.GET : undefined);
   if (handler === undefined) {
     const methods: Method[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
     const allow = methods.filter((k) => m[k] !== undefined || (k === "HEAD" && m.GET !== undefined) || k === "OPTIONS").join(", ");
     return new Response(null, { status: method === "OPTIONS" ? 204 : 405, headers: { allow } });
   }
-  let url: URL | undefined;
   let out: unknown;
   try {
     out = await handler({
@@ -576,6 +709,7 @@ export async function endpointResponse(routes: RouteEntry[], request: Request): 
         return (url ??= new URL(href));
       },
       request,
+      locals,
     });
   } catch (e) {
     // a Response thrown (redirect(), error()) is the answer, as one returned
@@ -609,6 +743,9 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
     return new Response("no such data", { status: 404 });
   let data: unknown;
   try {
+    // the middleware above the page first, as when the page is opened: its
+    // redirect is the navigation's
+    await localsOf(middlewareOf(routes, found.page), found.params, url, request);
     data = await serverLoad(routes, e, found.params, url, request);
   } catch (err) {
     if (!(err instanceof Response)) throw err;

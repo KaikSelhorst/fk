@@ -119,8 +119,9 @@ function generate(root: string): { server: string; client: string } {
   const client = join(dir, "client.ts");
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\nconst pages = routes.filter((r) => r.kind !== "endpoint");\n` +
-      `export default async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load: serverLoad }), { request });\n`,
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, middlewareResponse, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\n` +
+      `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
+      `export default async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load }), { request });\n`,
   );
   writeIfChanged(
     client,
