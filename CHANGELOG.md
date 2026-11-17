@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-14
+
+Middleware after the route: `onResponse(fn)` sets a cookie or a header on
+the answer, times the request, or replaces an error with another response.
+The docs' guides in the order an app is learned (Core, Data, Routes, Without
+routes/, Tools, Going further), with a page of their own for middleware.
+The browser's bundles are v0.34.0's; the benchmarks are v0.34.0's
+(`bench/results/v0.34.0/`), the server's requests per second measured the
+same against it.
+
 ### Added
 
 - `onResponse(fn)` in a middleware: `fn` runs on the way out with the
@@ -1433,7 +1443,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.34.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/KaikSelhorst/fk/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/KaikSelhorst/fk/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/KaikSelhorst/fk/compare/v0.32.3...v0.33.0
 [0.32.3]: https://github.com/KaikSelhorst/fk/compare/v0.32.2...v0.32.3
