@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `fk dev` with a server loads again only the app's modules on a save (its
+  files, and those it imports from outside its folder), not its packages nor
+  fk, in place of `bun --hot`, which evaluated every module again: a save
+  answered by the server 67 → 56 ms (SvelteKit 63), the browser's hot
+  update 18 → 8 ms (SvelteKit 19), `bench/dev`. A module with an error
+  leaves the last good code serving until it is fixed.
+
 ## [0.35.0] - 2026-12-14
 
 Middleware after the route: `onResponse(fn)` sets a cookie or a header on

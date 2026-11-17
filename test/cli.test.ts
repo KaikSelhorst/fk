@@ -318,6 +318,50 @@ describe("file-based routing (a routes/ folder)", () => {
     }
   }, 30000);
 
+  test("fk dev: a save loads the app's modules again in place, one from outside its folder too; a broken one keeps the last good code", async () => {
+    // inside the repo, so `fk` resolves; shared/ out of the app's folder (a monorepo's)
+    const top = mkdtempSync(join(import.meta.dir, ".fk-dev-"));
+    const app = join(top, "app");
+    const files: Record<string, string> = {
+      "app/routes/index.tsx":
+        'import { word } from "../../shared/word";\nimport { count } from "../count";\nexport const load = () => count;\nexport default (p: { data: number }) => <h1>{word} {p.data}</h1>;\n',
+      "app/count.ts": "export const count = 1;\n",
+      "shared/word.ts": 'export const word = "one";\n',
+    };
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(join(top, f, ".."), { recursive: true });
+      writeFileSync(join(top, f), text);
+    }
+    const port = freePort();
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: app, stdout: "pipe", stderr: "pipe" });
+    const base = `http://localhost:${port}`;
+    const h1 = async () => (await (await fetch(`${base}/`)).text()).replace(/<!--[^>]*-->/g, "").match(/<h1>(.*?)<\/h1>/)?.[1];
+    const until = async (want: string) => {
+      for (let i = 0; i < 100 && (await h1()) !== want; i++) await Bun.sleep(50);
+      return h1();
+    };
+    try {
+      const deadline = Date.now() + 15000;
+      while (!(await reachable(`${base}/`)) && Date.now() < deadline) await Bun.sleep(100);
+      expect(await h1()).toBe("one 1");
+      // a module of the app (not a route), then one from outside its folder
+      writeFileSync(join(app, "count.ts"), "export const count = 2;\n");
+      expect(await until("one 2")).toBe("one 2");
+      writeFileSync(join(top, "shared/word.ts"), 'export const word = "two";\n');
+      expect(await until("two 2")).toBe("two 2");
+      // a syntax error: the last good code serves; fixed, the new one
+      writeFileSync(join(app, "count.ts"), "export const count = ;\n");
+      await Bun.sleep(300);
+      expect(await h1()).toBe("two 2");
+      writeFileSync(join(app, "count.ts"), "export const count = 3;\n");
+      expect(await until("two 3")).toBe("two 3");
+    } finally {
+      proc.kill();
+      await proc.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 30000);
+
   test("fk dev: each file a page with its load's data; a navigation's data; the status; load never in the browser", async () => {
     const port = freePort();
     const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: APP, stdout: "pipe", stderr: "pipe" });

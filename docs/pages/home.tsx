@@ -38,7 +38,7 @@ export const Home = () => (
       <Stat value="2×" label="requests per second" detail="in production: 9,938/s; SvelteKit 4,946, Next.js 596" />
       <Stat value="14.1 kB" label="JavaScript for a page" detail="the same blog; SolidStart 19.1, SvelteKit 34.2, Next.js 136" />
       <Stat value="2.5×" label="faster hydration" detail="than Solid; 3.2× Svelte, 4.6× Vue" />
-      <Stat value="18 ms" label="save to page updated" detail="hot components, no reload; SvelteKit 18, Next.js 117" />
+      <Stat value="8 ms" label="save to page updated" detail="hot components, no reload; SvelteKit 19, Next.js 117" />
     </section>
     <section class="split">
       <div>

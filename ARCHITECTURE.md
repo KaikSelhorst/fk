@@ -413,9 +413,16 @@ source maps): a `.br` and a `.gz` beside each, kept when 10% smaller. The
 server finds them beside their files when it starts and sends the one
 `Accept-Encoding` allows (`Vary`, each its own ETag). Nothing is compressed
 per request. With a server, the
-dev server runs in a child process under `bun --hot`, so its modules load
-again in place on a save; `--hot` does not watch what a plugin loads, so a
-save of a `.tsx` writes `.fk/hot.ts`, which it watches. The client is bundled
+dev server runs in a child process that loads the app's modules again in
+place on a save, and only them: it watches the app's folder (and the folders
+of modules it imports from outside it), takes the app's modules out of
+`require.cache` (not node_modules, not fk's own) and imports the server
+again. `bun --hot` did it before, and evaluated every module again, the
+packages and fk included, after a hop through a file it watched (it does not
+watch what a plugin loads): 67 → 56 ms from a save to the page served with
+it, the browser's hot update 18 → 8 ms. A module that failed to load is
+kept by Bun out of `require.cache`'s keys, and only its path takes it out:
+the paths seen and the files saved are kept for that. The client is bundled
 by Bun's dev server with the plugin from `src/dev-plugin.ts` (hot
 components, routes' `load` dropped), and its script tags go into each page.
 A small script in the page (an `EventSource` on `/__fk/live`) reloads a
