@@ -651,7 +651,7 @@ const FileRouting = () => (
       </li>
       <li>
         <b>A layout's load does not guard the pages under it.</b> A navigation asks for each route's data on its own, as Remix and
-        SvelteKit do: a page's data request runs the page's load only. Guard a folder with its middleware (below). A data request names
+        SvelteKit do: a page's data request runs the page's load only. Guard a folder with its <a href="/docs/middleware">middleware</a>. A data request names
         only a file that renders its path.
       </li>
       <li>
@@ -661,7 +661,19 @@ const FileRouting = () => (
         server answers 500, with the error in its log.
       </li>
     </ul>
-    <h2>Middleware</h2>
+    <p>
+      To check something once for a whole folder (a signed-in user, a header) before its pages, their data and its endpoints, see{" "}
+      <a href="/docs/middleware">Middleware</a>.
+    </p>
+    <p>
+      A file with no default export is an endpoint instead: see <a href="/docs/api-routes">API routes</a>.
+    </p>
+  </>
+);
+
+const Middleware = () => (
+  <>
+    <h1>Middleware</h1>
     <p>
       <code>middleware.ts</code> in a folder runs before every request under it: its pages, their navigation's data, its endpoints. The
       outermost folder's runs first, each once per request, on the server only.
@@ -716,7 +728,8 @@ const FileRouting = () => (
       </li>
     </ul>
     <p>
-      A file with no default export is an endpoint instead: see <a href="/docs/api-routes">API routes</a>.
+      Every load and endpoint under the folder gets the <code>locals</code>; their types come from the files, see{" "}
+      <a href="/docs/typed-routes">Typed routes</a>.
     </p>
   </>
 );
@@ -1036,7 +1049,7 @@ const Security = () => (
       <li>
         <b>Guard a folder with its middleware, not with a layout's load.</b> A navigation asks for each route's data on its own, so a page's
         data request does not run its layout's load; a folder's <code>middleware.ts</code> runs for the page, its data and its endpoints:
-        see <a href="/docs/file-routing">File routing</a>.
+        see <a href="/docs/middleware">Middleware</a>.
       </li>
       <li>
         <b>Endpoints refuse writes from another site</b>: a <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or <code>DELETE</code>{" "}
@@ -1164,16 +1177,17 @@ export const GUIDES: Guide[] = [
   { slug: "components", title: "Components", section: "Core", Page: Components },
   { slug: "control-flow", title: "Control flow", section: "Core", Page: ControlFlow },
   { slug: "lists", title: "Lists", section: "Core", Page: Lists },
+  { slug: "head", title: "Head and status", section: "Core", Page: Head },
   { slug: "stores", title: "Stores", section: "Data", Page: Store },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
-  { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
-  { slug: "api-routes", title: "API routes", section: "App", Page: ApiRoutes },
-  { slug: "typed-routes", title: "Typed routes", section: "App", Page: TypedRoutes },
-  { slug: "router", title: "Router", section: "App", Page: Routing },
-  { slug: "server", title: "Server rendering", section: "App", Page: Server },
-  { slug: "head", title: "Head and status", section: "App", Page: Head },
-  { slug: "security", title: "Security", section: "App", Page: Security },
+  { slug: "file-routing", title: "File routing", section: "Routes", Page: FileRouting },
+  { slug: "api-routes", title: "API routes", section: "Routes", Page: ApiRoutes },
+  { slug: "middleware", title: "Middleware", section: "Routes", Page: Middleware },
+  { slug: "typed-routes", title: "Typed routes", section: "Routes", Page: TypedRoutes },
+  { slug: "router", title: "Router", section: "Without routes/", Page: Routing },
+  { slug: "server", title: "Server rendering", section: "Without routes/", Page: Server },
   { slug: "cli", title: "CLI", section: "Tools", Page: Cli },
   { slug: "hot-components", title: "Hot components", section: "Tools", Page: Hot },
-  { slug: "compiler", title: "Compiler", section: "Tools", Page: Compiler },
+  { slug: "compiler", title: "Compiler", section: "Going further", Page: Compiler },
+  { slug: "security", title: "Security", section: "Going further", Page: Security },
 ];
