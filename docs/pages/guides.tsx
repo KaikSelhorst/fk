@@ -666,7 +666,9 @@ const FileRouting = () => (
       <a href="/docs/middleware">Middleware</a>.
     </p>
     <p>
-      A file with no default export is an endpoint instead: see <a href="/docs/api-routes">API routes</a>.
+      How a page reaches the browser: <a href="/docs/server">Server rendering</a>. Links between pages and the location:{" "}
+      <a href="/docs/navigation">Navigation</a>. A file with no default export is an endpoint instead: see{" "}
+      <a href="/docs/api-routes">API routes</a>.
     </p>
   </>
 );
@@ -845,36 +847,41 @@ const TypedRoutes = () => (
   </>
 );
 
-const Routing = () => (
+const Navigation = () => (
   <>
-    <h1>Router</h1>
+    <h1>Navigation</h1>
     <p>
-      <code>fk/router</code> is its own entry point: apps that do not import it carry none of it. The most specific route wins, nested routes
-      are layouts that stay mounted, and a route stays mounted while only its parameters change.
+      Links and the location, the same with <code>routes/</code> or with a <a href="/docs/router">router of your own</a>.{" "}
+      <code>fk/router</code> is its own entry point: apps that do not import it carry none of it.
     </p>
-    <Code>{`
-      import { A, Route, Router, useParams } from "fk/router";
+    <Code title="routes/posts/[slug].tsx">{`
+      import { A, navigate, useParams } from "fk/router";
 
-      const User = () => {
-        const params = useParams<"/users/[id]">(); // { id: string }
-        return <h1>User {params.value.id}</h1>;
+      export default () => {
+        const params = useParams<"/posts/[slug]">(); // { slug: string }
+        return (
+          <>
+            <h1>{params.value.slug}</h1>
+            <A href="/posts/[slug]" params={{ slug: "hello" }}>Next</A>
+            <button onClick={() => navigate("/")}>Home</button>
+          </>
+        );
       };
-
-      <Router>
-        <Route path="/" component={Home} />
-        <Route path="/users" component={UsersLayout}>
-          <Route path="/[id]" component={User} />
-        </Route>
-        <Route path="/[...rest]" component={NotFound} />
-      </Router>
     `}</Code>
-    <p>
-      Plain <code>&lt;a href&gt;</code> links navigate without a page load; <code>&lt;A&gt;</code> adds the active class, and with file
-      routing goes to a page by its key: <code>{"<A href=\"/posts/[slug]\" params={{ slug }}>"}</code>, checked by the{" "}
-      <a href="/docs/typed-routes">routes' types</a>. A lazy route keeps the
-      page it leaves until it has loaded, and starts loading when the pointer gets over a link to it. <code>useSearch()</code> and{" "}
-      <code>setSearch()</code> handle the query string.
-    </p>
+    <ul class="points">
+      <li>
+        <b>Links.</b> A plain <code>&lt;a href&gt;</code> navigates without a page load. <code>&lt;A&gt;</code> adds{" "}
+        <code>activeClass</code> (default <code>active</code>) and <code>aria-current="page"</code> while the location is at it or below it
+        (only at it with <code>end</code>), and goes to a page by its key: <code>{'<A href="/posts/[slug]" params={{ slug }}>'}</code>, checked
+        by the <a href="/docs/typed-routes">routes' types</a>.
+      </li>
+      <li>
+        <b>Ahead of the click.</b> The pointer over a link loads the route's code; a lazy route keeps the page it leaves until it has loaded.
+      </li>
+      <li>
+        <b>The scroll.</b> A navigation goes to the top, or to the <code>#hash</code> target; <code>scroll: false</code> keeps it.
+      </li>
+    </ul>
     <table>
       <thead>
         <tr>
@@ -904,7 +911,15 @@ const Routing = () => (
           <td>
             <code>useParams()</code>, <code>useLocation()</code>
           </td>
-          <td>the route's parameters and the location, as signals</td>
+          <td>the route's parameters and the location (with the history entry's <code>state</code>), as signals</td>
+        </tr>
+        <tr>
+          <td>
+            <code>useSearch()</code>, <code>{"setSearch({ q })"}</code>
+          </td>
+          <td>
+            the query string as a signal, and a change to some of its keys (<code>null</code> removes one)
+          </td>
         </tr>
         <tr>
           <td>
@@ -916,7 +931,56 @@ const Routing = () => (
           <td>
             <code>useNavigating()</code>
           </td>
-          <td>true while a lazy route loads: for a progress bar</td>
+          <td>true while the next route loads: for a progress bar</td>
+        </tr>
+      </tbody>
+    </table>
+  </>
+);
+
+const Routing = () => (
+  <>
+    <h1>Router</h1>
+    <p>
+      Without <code>routes/</code>, the routes are declared in the app. The most specific route wins, nested routes are layouts that stay
+      mounted, and a route stays mounted while only its parameters change. Links, <code>navigate</code> and the hooks are the same as with
+      files: see <a href="/docs/navigation">Navigation</a>.
+    </p>
+    <Code>{`
+      import { Route, Router, useParams } from "fk/router";
+
+      const User = () => {
+        const params = useParams<"/users/[id]">(); // { id: string }
+        return <h1>User {params.value.id}</h1>;
+      };
+
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/users" component={UsersLayout}>
+          <Route path="/[id]" component={User} />
+        </Route>
+        <Route path="/[...rest]" component={NotFound} />
+      </Router>
+    `}</Code>
+    <p>
+      A route's <code>component</code> may be a <code>lazy()</code> one: its code loads on the first visit, or when the pointer gets over a
+      link to it.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>API</th>
+          <th>What it is</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>{"<Route path component>"}</code>
+          </td>
+          <td>
+            a route; <code>[name]</code> is a parameter, <code>[...name]</code> the rest of the path; children are routes inside it
+          </td>
         </tr>
         <tr>
           <td>
@@ -928,7 +992,10 @@ const Routing = () => (
           <td>
             <code>{"<Router url={request.url} onRedirect>"}</code>
           </td>
-          <td>on the server: renders that URL with a state of its own; a <code>&lt;Navigate&gt;</code> calls <code>onRedirect(href)</code></td>
+          <td>
+            on the server: renders that URL with a state of its own; a <code>&lt;Navigate&gt;</code> calls <code>onRedirect(href)</code> (see{" "}
+            <a href="/docs/own-server">Your own server</a>)
+          </td>
         </tr>
       </tbody>
     </table>
@@ -939,34 +1006,62 @@ const Server = () => (
   <>
     <h1>Server rendering</h1>
     <p>
-      The same components render on the server: each template is compiled to a string builder (there is no DOM on the server). The browser
-      then <b>hydrates</b>: it takes over the server's nodes, creating none again.
+      With <code>routes/</code> (or a <a href="/docs/own-server">server of your own</a>) the same components render on the server: each
+      template is compiled to a string builder, there is no DOM on the server. The browser then <b>hydrates</b>: it takes over the server's
+      nodes, creating none again, and only then runs the app's code that needs the page.
     </p>
-    <Code title="server.tsx">{`
-      import { renderToResponse } from "fk/server";
-
-      export default (request: Request) => renderToResponse(() => <App url={request.url} />, { request });
-    `}</Code>
     <ul class="points">
       <li>
         <b>Streaming.</b> The page is sent as soon as what it loads outside any <code>Suspense</code> has loaded; each boundary's content follows
         when its data does, put in place by a small script.
       </li>
       <li>
-        <b>Data once.</b> Resources load on the server; their values go with the page, and the browser starts with them.
+        <b>Data once.</b> A page's <code>load</code> and the resources load on the server; their values go with the page, and the browser starts
+        with them instead of asking again.
       </li>
       <li>
-        <b>Search engines.</b> A crawler gets the whole page at once, with its complete head.
+        <b>Search engines.</b> A crawler gets the whole page at once, with its complete head (see <a href="/docs/head">Head and status</a>).
       </li>
       <li>
         <b>Mismatches.</b> In development, what the browser renders differently from the server is reported in the console.
       </li>
     </ul>
+    <Code>{`
+      const Clock = () => {
+        const now = signal(""); // the server sends it empty
+        onMount(() => {
+          // the browser only: window, timers, the DOM
+          const id = setInterval(() => (now.value = new Date().toLocaleTimeString()), 1000);
+          onCleanup(() => clearInterval(id));
+        });
+        return <time>{now}</time>;
+      };
+    `}</Code>
+    <p>
+      On the server <code>effect()</code> and <code>onMount()</code> do not run, and a <code>Portal</code> renders when hydrated: code that
+      needs the browser goes in them.
+    </p>
+  </>
+);
+
+const OwnServer = () => (
+  <>
+    <h1>Your own server</h1>
+    <p>
+      Without <code>routes/</code>, a page rendered on the server is a server entry, exporting a <code>fetch</code> handler, and a client
+      entry that hydrates. <code>fk dev server.tsx</code> and <code>fk build server.tsx</code> make both (see{" "}
+      <a href="/docs/quick-start">Quick start</a>); what it renders is described in <a href="/docs/server">Server rendering</a>.
+    </p>
+    <Code title="server.tsx">{`
+      import { renderToResponse } from "fk/server";
+      import { App } from "./App"; // its <Router url={props.url}> renders the request's path
+
+      export default (request: Request) => renderToResponse(() => <App url={request.url} />, { request });
+    `}</Code>
     <p>
       <code>renderToResponse</code> writes the whole document; <code>stream: false</code>, <code>head</code>, <code>lang</code>,{" "}
       <code>headers</code>, or <code>prefix</code>/<code>suffix</code> change it. <code>renderToString</code> and{" "}
-      <code>renderToStream</code> give the app's markup alone, to place yourself. On the server <code>effect()</code> and{" "}
-      <code>onMount()</code> do not run, and a <code>Portal</code> renders when hydrated.
+      <code>renderToStream</code> give the app's markup alone, to place yourself.
     </p>
     <p>
       Without the CLI, compile the server's modules with the plugin's <code>ssr</code> option: <code>preload = ["fk/ssr-plugin"]</code> in{" "}
@@ -1181,12 +1276,14 @@ export const GUIDES: Guide[] = [
   { slug: "head", title: "Head and status", section: "Core", Page: Head },
   { slug: "stores", title: "Stores", section: "Data", Page: Store },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
-  { slug: "file-routing", title: "File routing", section: "Routes", Page: FileRouting },
-  { slug: "api-routes", title: "API routes", section: "Routes", Page: ApiRoutes },
-  { slug: "middleware", title: "Middleware", section: "Routes", Page: Middleware },
-  { slug: "typed-routes", title: "Typed routes", section: "Routes", Page: TypedRoutes },
+  { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
+  { slug: "server", title: "Server rendering", section: "App", Page: Server },
+  { slug: "navigation", title: "Navigation", section: "App", Page: Navigation },
+  { slug: "api-routes", title: "API routes", section: "App", Page: ApiRoutes },
+  { slug: "middleware", title: "Middleware", section: "App", Page: Middleware },
+  { slug: "typed-routes", title: "Typed routes", section: "App", Page: TypedRoutes },
   { slug: "router", title: "Router", section: "Without routes/", Page: Routing },
-  { slug: "server", title: "Server rendering", section: "Without routes/", Page: Server },
+  { slug: "own-server", title: "Your own server", section: "Without routes/", Page: OwnServer },
   { slug: "cli", title: "CLI", section: "Tools", Page: Cli },
   { slug: "hot-components", title: "Hot components", section: "Tools", Page: Hot },
   { slug: "compiler", title: "Compiler", section: "Going further", Page: Compiler },
