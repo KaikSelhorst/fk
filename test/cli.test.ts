@@ -284,6 +284,211 @@ describe("server rendering (a server entry)", () => {
   }, 60000);
 });
 
+/**
+ * An app written into a folder of its own (inside the repo, so `fk`
+ * resolves), served by `fk dev`: its page's <h1>, and the messages the dev
+ * server sends the open pages (`/__fk/live`).
+ */
+async function devApp(files: Record<string, string>, app: string, args: string[] = []) {
+  const top = mkdtempSync(join(import.meta.dir, ".fk-dev-"));
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(join(top, f, ".."), { recursive: true });
+    writeFileSync(join(top, f), text);
+  }
+  const port = freePort();
+  const proc = Bun.spawn([process.execPath, CLI, "dev", ...args, "--port", String(port)], { cwd: join(top, app), stdout: "pipe", stderr: "pipe" });
+  const base = `http://localhost:${port}`;
+  const deadline = Date.now() + 15000;
+  while (!(await reachable(`${base}/`)) && Date.now() < deadline) await Bun.sleep(100);
+  // every answer while it reloads: none may fail
+  const statuses: number[] = [];
+  const h1 = async (path = "/") => {
+    const r = await fetch(base + path);
+    statuses.push(r.status);
+    return (await r.text()).replace(/<!--[^>]*-->/g, "").match(/<h1>(.*?)<\/h1>/)?.[1];
+  };
+  const until = async (want: string, path = "/") => {
+    for (let i = 0; i < 100 && (await h1(path)) !== want; i++) await Bun.sleep(50);
+    return h1(path);
+  };
+  // the live messages, as a page gets them
+  const messages: string[] = [];
+  const reader = (await fetch(`${base}/__fk/live`)).body!.getReader();
+  void (async () => {
+    const text = new TextDecoder();
+    let buf = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        buf += text.decode(value);
+        for (let i = buf.indexOf("\n\n"); i >= 0; i = buf.indexOf("\n\n")) {
+          const event = buf.slice(0, i);
+          buf = buf.slice(i + 2);
+          if (event.startsWith("data: ")) messages.push(event.slice(6));
+        }
+      }
+    } catch {}
+  })();
+  /** Whether `message` came after the first `from` messages (waits up to 5 s). */
+  const told = async (message: string, from: number) => {
+    for (let i = 0; i < 100 && !messages.slice(from).includes(message); i++) await Bun.sleep(50);
+    return messages.slice(from).includes(message);
+  };
+  return {
+    top,
+    h1,
+    until,
+    statuses,
+    messages,
+    told,
+    write: (f: string, text: string) => writeFileSync(join(top, f), text),
+    async stop() {
+      await reader.cancel().catch(() => {});
+      proc.kill();
+      await proc.exited;
+      rmSync(top, { recursive: true, force: true });
+    },
+  };
+}
+
+describe("fk dev: a save, with a server", () => {
+  // a package that counts its evaluations, fk's identity, a module from
+  // outside the app's folder (a monorepo's), one of the app's
+  const ROUTES_APP: Record<string, string> = {
+    "app/node_modules/counter-pkg/package.json": '{ "name": "counter-pkg", "type": "module", "main": "index.js" }\n',
+    "app/node_modules/counter-pkg/index.js": "globalThis.pkgEvals = (globalThis.pkgEvals ?? 0) + 1;\nexport const evals = () => globalThis.pkgEvals;\n",
+    "app/routes/index.tsx": [
+      'import { signal } from "fk";',
+      'import { evals } from "counter-pkg";',
+      'import { word } from "../../shared/word";',
+      'import { count } from "../count";',
+      "const g = globalThis as { fkSignal?: unknown };",
+      "g.fkSignal ??= signal;",
+      "export const load = () => count;",
+      "export default (p: { data: number }) => <h1>{word} {p.data} pkg:{evals()} fk:{String(g.fkSignal === signal)}</h1>;",
+      "",
+    ].join("\n"),
+    "app/routes/plain.tsx": "export default () => <h1>static</h1>;\n",
+    "app/count.ts": "export const count = 1;\n",
+    "app/public/style.css": "h1 { color: red }\n",
+    "app/public/note.txt": "a\n",
+    "shared/word.ts": 'export const word = "one";\n',
+  };
+  const page = (word: string, count: number) => `${word} ${count} pkg:1 fk:true`;
+
+  test("only the app's modules load again (a package and fk stay, evaluated once); one out of its folder too; the pages told", async () => {
+    const app = await devApp(ROUTES_APP, "app");
+    try {
+      expect(await app.h1()).toBe(page("one", 1));
+      let from = app.messages.length;
+      app.write("app/count.ts", "export const count = 2;\n");
+      expect(await app.until(page("one", 2))).toBe(page("one", 2));
+      // the open pages load their routes' data again
+      expect(await app.told("server", from)).toBe(true);
+      from = app.messages.length;
+      app.write("shared/word.ts", 'export const word = "two";\n');
+      expect(await app.until(page("two", 2))).toBe(page("two", 2));
+      expect(await app.told("server", from)).toBe(true);
+      expect(app.statuses.every((s) => s === 200)).toBe(true);
+    } finally {
+      await app.stop();
+    }
+  }, 30000);
+
+  test("saves in a row: one load again for those during it, the last one served, never an error between them", async () => {
+    const app = await devApp(ROUTES_APP, "app");
+    try {
+      const from = app.messages.length;
+      // a module slow to load (150 ms), saved every 20 ms: the four after the
+      // first land while it loads
+      for (let v = 10; v <= 14; v++) {
+        app.write("app/count.ts", `await Bun.sleep(150);\nexport const count = ${v};\n`);
+        await Bun.sleep(20);
+      }
+      expect(await app.until(page("one", 14))).toBe(page("one", 14));
+      for (let i = 0; i < 5; i++) expect(await app.h1()).toBe(page("one", 14));
+      expect(app.statuses.every((s) => s === 200)).toBe(true);
+      // five saves: the first, then one for the four made while it loaded
+      // (one each: five, each 150 ms)
+      await Bun.sleep(400);
+      const reloads = app.messages.slice(from).filter((m) => m === "server").length;
+      expect(reloads).toBeGreaterThanOrEqual(1);
+      expect(reloads).toBeLessThanOrEqual(2);
+    } finally {
+      await app.stop();
+    }
+  }, 30000);
+
+  test("a module with an error keeps the last good code serving; fixed, the new one, a new file broken from its first load too", async () => {
+    const app = await devApp(ROUTES_APP, "app");
+    try {
+      app.write("app/count.ts", "export const count = ;\n");
+      await Bun.sleep(400);
+      expect(await app.h1()).toBe(page("one", 1));
+      app.write("app/count.ts", "export const count = 3;\n");
+      expect(await app.until(page("one", 3))).toBe(page("one", 3));
+      // a file never loaded, broken when first imported
+      app.write("app/extra.ts", "export const extra = ;\n");
+      app.write("app/count.ts", 'import { extra } from "./extra";\nexport const count = extra;\n');
+      await Bun.sleep(400);
+      expect(await app.h1()).toBe(page("one", 3));
+      app.write("app/extra.ts", "export const extra = 7;\n");
+      expect(await app.until(page("one", 7))).toBe(page("one", 7));
+    } finally {
+      await app.stop();
+    }
+  }, 30000);
+
+  test("a load added to a page works at once (the routes written again); public/ and files that are not code", async () => {
+    const app = await devApp(ROUTES_APP, "app");
+    try {
+      expect(await app.h1("/plain")).toBe("static");
+      app.write("app/routes/plain.tsx", 'export const load = () => "loaded";\nexport default (p: { data: string }) => <h1>{p.data}</h1>;\n');
+      expect(await app.until("loaded", "/plain")).toBe("loaded");
+      // public/: a stylesheet in place, anything else reloads the page
+      let from = app.messages.length;
+      app.write("app/public/style.css", "h1 { color: blue }\n");
+      expect(await app.told("css", from)).toBe(true);
+      from = app.messages.length;
+      app.write("app/public/note.txt", "b\n");
+      expect(await app.told("reload", from)).toBe(true);
+      // not code: nothing loads again
+      await Bun.sleep(300);
+      from = app.messages.length;
+      app.write("app/notes.md", "# notes\n");
+      app.write("app/logo.svg", "<svg></svg>\n");
+      await Bun.sleep(400);
+      expect(app.messages.slice(from)).toEqual([]);
+      expect(await app.h1()).toBe(page("one", 1));
+    } finally {
+      await app.stop();
+    }
+  }, 30000);
+
+  test("fk dev server.tsx: a save loads the app's modules again, the pages told", async () => {
+    const app = await devApp(
+      {
+        "app/server.tsx": 'import { renderToResponse } from "fk/server";\nimport { App } from "./App";\nexport default (request: Request) => renderToResponse(() => <App />, { request });\n',
+        "app/client.tsx": 'import { hydrate } from "fk";\nimport { App } from "./App";\nhydrate(() => <App />);\n',
+        "app/App.tsx": 'import { msg } from "./msg";\nexport const App = () => <h1>{msg}</h1>;\n',
+        "app/msg.ts": 'export const msg = "hello";\n',
+      },
+      "app",
+      ["server.tsx"],
+    );
+    try {
+      expect(await app.h1()).toBe("hello");
+      const from = app.messages.length;
+      app.write("app/msg.ts", 'export const msg = "bye";\n');
+      expect(await app.until("bye")).toBe("bye");
+      expect(await app.told("server", from)).toBe(true);
+    } finally {
+      await app.stop();
+    }
+  }, 30000);
+});
+
 describe("file-based routing (a routes/ folder)", () => {
   const APP = resolve(import.meta.dir, "routes-app");
 
@@ -315,50 +520,6 @@ describe("file-based routing (a routes/ folder)", () => {
       await Bun.write(file, original);
       proc.kill();
       await proc.exited;
-    }
-  }, 30000);
-
-  test("fk dev: a save loads the app's modules again in place, one from outside its folder too; a broken one keeps the last good code", async () => {
-    // inside the repo, so `fk` resolves; shared/ out of the app's folder (a monorepo's)
-    const top = mkdtempSync(join(import.meta.dir, ".fk-dev-"));
-    const app = join(top, "app");
-    const files: Record<string, string> = {
-      "app/routes/index.tsx":
-        'import { word } from "../../shared/word";\nimport { count } from "../count";\nexport const load = () => count;\nexport default (p: { data: number }) => <h1>{word} {p.data}</h1>;\n',
-      "app/count.ts": "export const count = 1;\n",
-      "shared/word.ts": 'export const word = "one";\n',
-    };
-    for (const [f, text] of Object.entries(files)) {
-      mkdirSync(join(top, f, ".."), { recursive: true });
-      writeFileSync(join(top, f), text);
-    }
-    const port = freePort();
-    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: app, stdout: "pipe", stderr: "pipe" });
-    const base = `http://localhost:${port}`;
-    const h1 = async () => (await (await fetch(`${base}/`)).text()).replace(/<!--[^>]*-->/g, "").match(/<h1>(.*?)<\/h1>/)?.[1];
-    const until = async (want: string) => {
-      for (let i = 0; i < 100 && (await h1()) !== want; i++) await Bun.sleep(50);
-      return h1();
-    };
-    try {
-      const deadline = Date.now() + 15000;
-      while (!(await reachable(`${base}/`)) && Date.now() < deadline) await Bun.sleep(100);
-      expect(await h1()).toBe("one 1");
-      // a module of the app (not a route), then one from outside its folder
-      writeFileSync(join(app, "count.ts"), "export const count = 2;\n");
-      expect(await until("one 2")).toBe("one 2");
-      writeFileSync(join(top, "shared/word.ts"), 'export const word = "two";\n');
-      expect(await until("two 2")).toBe("two 2");
-      // a syntax error: the last good code serves; fixed, the new one
-      writeFileSync(join(app, "count.ts"), "export const count = ;\n");
-      await Bun.sleep(300);
-      expect(await h1()).toBe("two 2");
-      writeFileSync(join(app, "count.ts"), "export const count = 3;\n");
-      expect(await until("two 3")).toBe("two 3");
-    } finally {
-      proc.kill();
-      await proc.exited;
-      rmSync(top, { recursive: true, force: true });
     }
   }, 30000);
 
