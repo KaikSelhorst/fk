@@ -504,9 +504,9 @@ const post = await res.json(); // what GET returns, as JSON
 - a saved component updates in place on the page: each of its instances
   renders the new code, the rest of the page stays (the same nodes, scroll,
   focus, form input), and signals and stores made outside it keep their
-  values. Its own signals start again, its cleanups run. No reload: 8 ms
-  from the save to the page updated in the browser, against SvelteKit 19
-  (`bench/dev/hmr.ts`; Nuxt 22, SolidStart 70 and Next.js 117 in v0.34.0's
+  values. Its own signals start again, its cleanups run. No reload: 7 ms
+  from the save to the page updated in the browser, against SvelteKit 20
+  (`bench/dev/hmr.ts`; Nuxt 21, SolidStart 72 and Next.js 116 in v0.36.0's
   run)
 - with a server (`server.tsx` or `routes/`) the app's modules load again in
   the same process, no restart: only them (its files, and those it imports
@@ -637,22 +637,23 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.34.0/`): fk comes first in 72 of 81 metrics.
+latest (`bench/results/v0.36.0/`): fk comes first in 73 of 81 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
-| home, requests per second  | **9,938** | 596      | 4,946     | 1,775    | 4,230      |
-| API route, GET per second  | **40,406**| 1,941    | 9,454     | 21,438   | 27,172     |
-| home, latency p99          | **13 ms** | 147 ms   | 24 ms     | 71 ms    | 31 ms      |
-| server memory              | **54 MB** | 224 MB   | 85 MB     | 113 MB   | 77 MB      |
+| home, requests per second  | **10,260**| 625      | 5,030     | 1,835    | 4,312      |
+| API route, GET per second  | **44,491**| 2,079    | 10,231    | 24,094   | 26,930     |
+| home, latency p99          | **12 ms** | 126 ms   | 24 ms     | 69 ms    | 31 ms      |
+| server memory              | **54 MB** | 211 MB   | 89 MB     | 114 MB   | 78 MB      |
 | JavaScript for the home    | **14.1 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
-| script time while loading  | **0.9 ms**| 6.4 ms   | 1.6 ms    | 4.4 ms   | 1.9 ms     |
-| first contentful paint     | **40 ms** | 56 ms    | 68 ms     | 48 ms    | 48 ms      |
-| production build           | **83 ms** | 2.43 s   | 1.48 s    | 4.94 s   | 2.51 s     |
-| save → page updated (dev)  | **18 ms** | 117 ms   | **18 ms** | 22 ms    | 70 ms      |
+| script time while loading  | **0.9 ms**| 6.2 ms   | 1.4 ms    | 4.5 ms   | 1.9 ms     |
+| first contentful paint     | **40 ms** | 56 ms    | 64 ms     | 52 ms    | 48 ms      |
+| production build           | **80 ms** | 2.25 s   | 1.41 s    | 4.74 s   | 2.47 s     |
+| save → page updated (dev)  | **7 ms**  | 116 ms   | 20 ms     | 21 ms    | 72 ms      |
+| save → server answers (dev)| **56 ms** | 145 ms   | 63 ms     | 107 ms   | 93 ms      |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
 request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
@@ -661,12 +662,12 @@ time and served as a file, gives 2,796/s, still under a third of fk
 rendering each time.
 
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.1),
-memory per `Dynamic` slot (React 82 B, fk 601), the dashboard's garbage
-collection (Svelte 141 ms, fk 163), and a few within 14%: switching a
-`Dynamic` and mounting a `lazy` (Solid, within 5%), three signal benchmarks
-against alien-signals and Preact, and a save answered by the development
-server (SvelteKit 62.8 ms, fk 68.1). The table with the CPU 4× slower, where
-Solid led five operations in v0.33.0's run, is fk's again in all of them.
+memory per `Dynamic` slot (React 89 B, fk 601), the dashboard's garbage
+collection (Svelte 200 ms, fk 236), and a few within 13%: creating 1,000 rows
+with the CPU 4× slower and switching a `Dynamic` (Solid, within 1%), and three
+signal benchmarks against alien-signals and Preact. A save answered by the
+development server, SvelteKit's in v0.34.0's run, is fk's now (56 ms against
+63), and so is mounting a `lazy`.
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
