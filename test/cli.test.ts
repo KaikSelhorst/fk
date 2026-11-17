@@ -351,6 +351,7 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(await (await fetch(`${base}/api/users/7`, { method: "DELETE" })).json()).toEqual({ router: "DELETE /api/users/7" });
       // the vault's middleware: before its page, the page's data and its endpoint
       const shut = await fetch(`${base}/vault`, { redirect: "manual" });
+      expect(shut.headers.get("x-vault")).toBe("302");
       expect(shut.status).toBe(302);
       expect(shut.headers.get("location")).toBe("/about");
       const member = { cookie: "member=ada" };
@@ -360,6 +361,8 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(await (await fetch(`${base}/vault`, { headers: { "x-fk-data": "9", ...member } })).json()).toEqual({ member: "ada" });
       expect((await fetch(`${base}/vault/data`, { redirect: "manual" })).status).toBe(302);
       expect(await (await fetch(`${base}/vault/data`, { headers: member })).json()).toEqual({ member: "ada" });
+      expect((await fetch(`${base}/vault`, { headers: member })).headers.get("x-vault")).toBe("200");
+      expect((await fetch(`${base}/about`)).headers.get("x-vault")).toBeNull();
       // the browser's code has no load, nor what only load imports
       const client = await (await fetch(base + clientSrc(home))).text();
       expect(client).toContain("preloadRoutes");
@@ -420,7 +423,8 @@ describe("file-based routing (a routes/ folder)", () => {
         expect(await (await fetch(`${base}/`, { headers: { "x-fk-data": "4" } })).json()).toHaveLength(2);
         expect(await (await fetch(`${base}/api/posts/one`)).json()).toEqual({ slug: "one", title: "First post", body: "The first." });
         expect(await (await fetch(`${base}/api/x`, { method: "POST" })).json()).toEqual({ router: "POST /api/x" });
-        expect((await fetch(`${base}/vault`, { redirect: "manual" })).status).toBe(302);
+        const shut = await fetch(`${base}/vault`, { redirect: "manual" });
+        expect([shut.status, shut.headers.get("x-vault")]).toEqual([302, "302"]);
         expect((await (await fetch(`${base}/vault`, { headers: { cookie: "member=ada" } })).text()).replace(/<!--[^>]*-->/g, "")).toContain("<h1>Vault of ada</h1>");
       } finally {
         proc.kill();

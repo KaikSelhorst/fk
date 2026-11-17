@@ -735,7 +735,7 @@ const user = useContext(UserContext);`,
       "What it finds (the user, a locale) reaches the loads and endpoints under it, typed, without loading it again: as parent() does, once per request.",
       "Server only: nothing of it in the browser's bundle. A guard in the browser (Nuxt's route middleware) only redirects sooner; the server's check is the one that counts.",
       "Built (unreleased): `middleware.ts` per folder. It runs before the page (fk's generated server), the navigation's data (dataResponse, for the path's page whichever file is asked) and endpoints (after the Origin check, before the handler or a mounted router), each once per request, kept on the Request as loads are. `locals` are typed from the generated routes' types, which list the middleware above each file. A file beside a guarded folder and named as it is warned about. The browser's bundle +10 B gzip; requests per second the same (home 10,841 → 11,307/s, API GET 39,541 → 39,515/s).",
-      "Not done: running code after the route (a cookie or headers on the response, timing): studied in \"Middleware after the route\".",
+      "Code after the route (a cookie or headers on the answer, timing, an error replaced): `onResponse`, see \"Middleware after the route\".",
     ],
     frameworks: [
       {
@@ -884,7 +884,8 @@ app.all("*", (c) => fkHandler(c.req.raw));`,
     title: "Middleware after the route",
     question:
       "How does a middleware act on the answer too: set a cookie on every response (a session renewed), add headers (CSP, Cache-Control), time the request, or turn an error into another response?",
-    status: "studying",
+    status: "built",
+    chosen: "on-response",
     criteria: [
       { key: "covers", label: "Covers", hint: "headers, cookies, status, timing and errors, all of them" },
       { key: "typed", label: "Typed", hint: "`locals` stay inferred from what the middleware returns, with one way to pass them" },
@@ -896,6 +897,7 @@ app.all("*", (c) => fkHandler(c.req.raw));`,
       "A streamed page sends its status and headers before its body: what runs after sees the Response when it is ready to leave, not when the last Suspense boundary is done. A time measured there is the time to the first byte; an error inside a streamed boundary is the ErrorBoundary's, already in the page.",
       "A Response's headers can be immutable (`Response.redirect()`, one from `fetch`): fk hands over a copy it can change, so `headers.set` never throws.",
       "Server only, as the middleware: nothing in the browser's bundle.",
+      "Built (unreleased): `onResponse(fn)` in MiddlewareArgs keeps `fn` on the request; fk's generated server ends with `respond(request, answer)`, which gives the answer untouched when nothing was kept (one map lookup), and otherwise a copy to each callback, the innermost first, an error as a 500 with it (thrown again unless one returns a Response). The browser's bundle the same; requests per second the same (A/B: home 9,977 and 10,200/s before, 10,666 and 9,777/s after; API GET 39,778 and 42,739/s before, 40,623 and 40,378/s after).",
     ],
     frameworks: [
       {

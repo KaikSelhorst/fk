@@ -107,7 +107,18 @@ export interface MiddlewareArgs<K extends RouteKey<"middleware"> = never> {
   url: URL;
   request: Request;
   locals: LocalsOf<K>;
+  /**
+   * Runs `fn` on the way out, with the request's answer: set a cookie or a
+   * header on it, time it, or return another Response to replace it. Given
+   * the error too when the route threw (the response a 500 then; the error
+   * goes on unless `fn` returns a Response). The innermost middleware's
+   * first; a streamed page's before its body is sent.
+   */
+  onResponse(fn: OnResponse): void;
 }
+
+/** What `onResponse` runs: the answer (its headers can be changed), and the error the route threw, if any. */
+export type OnResponse = (response: Response, error?: unknown) => Response | void | Promise<Response | void>;
 
 /** What a middleware file returns, as locals (nothing for a Response or no value). */
 type LocalsFrom<M> = RouteMap[M & keyof RouteMap] extends { module: { default: (...args: never[]) => infer R } }
@@ -252,7 +263,7 @@ function localsOf(mws: RouteEntry[], params: Params, url: URL, request: Request)
     if (q === undefined) {
       q = p.then(async (locals) => {
         const fn = (m.mod as RouteModule).default as unknown as (args: MiddlewareArgs) => unknown;
-        const out = await fn({ params, url, request, locals } as MiddlewareArgs);
+        const out = await fn({ params, url, request, locals, onResponse: (f: OnResponse) => after(done).push(f) } as MiddlewareArgs);
         if (out instanceof Response) throw out;
         const next = out == null ? locals : { ...locals, ...(out as Locals) };
         // for a load that reads them at once
@@ -264,6 +275,54 @@ function localsOf(mws: RouteEntry[], params: Params, url: URL, request: Request)
     p = q;
   }
   return p;
+}
+
+/** A request's onResponse callbacks, in the order registered (the outermost middleware's first). */
+const after = (done: Map<string, unknown>) => {
+  let fns = done.get("after") as OnResponse[] | undefined;
+  if (fns === undefined) done.set("after", (fns = []));
+  return fns;
+};
+
+/**
+ * On the server, the answer to `request` once `out` settles: as it is when
+ * no middleware called onResponse; otherwise given to each callback, the
+ * innermost first, with headers that can be changed (a copy of the
+ * Response), and replaced by a Response one returns. An error thrown is
+ * given as a 500 with the error; it goes on unless a callback replaced it.
+ */
+export async function respond(request: Request, out: Promise<Response>): Promise<Response> {
+  let res: Response;
+  let error: unknown;
+  let failed = false;
+  try {
+    res = await out;
+  } catch (e) {
+    if (e instanceof Response) res = e;
+    else {
+      failed = true;
+      error = e;
+      res = new Response("Internal Server Error", { status: 500 });
+    }
+  }
+  const fns = loads.get(request)?.get("after") as OnResponse[] | undefined;
+  if (fns === undefined) {
+    if (failed) throw error;
+    return res;
+  }
+  // a redirect's or a fetch's headers are immutable
+  res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  for (let i = fns.length - 1; i >= 0; i--) {
+    const next = await fns[i]!(res, error);
+    if (next instanceof Response) {
+      res = next === res ? res : new Response(next.body, { status: next.status, statusText: next.statusText, headers: next.headers });
+      // handled: the callbacks outside see the new answer, no error
+      failed = false;
+      error = undefined;
+    }
+  }
+  if (failed) throw error;
+  return res;
 }
 
 /** The middleware's answer for a request (a Response one gave: a redirect, a 401), or null to go on. */

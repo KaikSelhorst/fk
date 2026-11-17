@@ -39,6 +39,17 @@ export const innerMiddleware = ({ locals }: MiddlewareArgs<"/posts/middleware">)
   // the ones above it, not its own
   is<Equal<typeof locals, { requestId: number }>>();
 };
+// onResponse: the answer and the error; a Response replaces it, nothing else
+export const after = ({ onResponse }: MiddlewareArgs<"/posts/middleware">) => {
+  onResponse((response, error) => {
+    is<Equal<typeof response, Response>>();
+    is<Equal<typeof error, unknown>>();
+    response.headers.set("x-reader", "1");
+  });
+  onResponse(async () => new Response("other"));
+  // @ts-expect-error a value that is no Response replaces nothing
+  onResponse(() => "other");
+};
 is<Equal<LocalsOf<"/login">, { requestId: number }>>();
 is<Equal<LocalsOf<"/middleware">, {}>>();
 // @ts-expect-error a page's key is no middleware

@@ -357,6 +357,15 @@ waits for them otherwise (a server of one's own that never called
 locals are one frozen object, shared. The routes' types list, for each
 file, the middleware above it; `LocalsOf` merges what they return.
 
+`onResponse(fn)` keeps `fn` on the request, with the loads. The generated
+server ends with `respond(request, answer)`: with no callback kept it gives
+the answer untouched (an error thrown as it was), so an app whose middleware
+never calls it pays one map lookup. Otherwise the answer is copied (a
+redirect's or a fetch's headers are immutable) and given to each callback,
+the innermost first; an error becomes a 500 given with it, and is thrown
+again unless one returns a Response. A streamed page is answered when its
+shell is ready, so the callbacks run before its body is sent.
+
 `load` never reaches the browser: after the fk plugin compiles a route file
 for the client, Bun's transpiler drops the `load` export and the imports
 only it used (§ 32.1).

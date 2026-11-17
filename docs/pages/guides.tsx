@@ -675,6 +675,19 @@ const FileRouting = () => (
         return { user }; // the locals of everything below
       };
     `}</Code>
+    <Code title="routes/middleware.ts">{`
+      // every answer: a session renewed, a header, the time it took
+      export default async ({ request, onResponse }: MiddlewareArgs<"/middleware">) => {
+        const user = await session(request);
+        const start = performance.now();
+        onResponse((response, error) => {
+          if (user) response.headers.append("set-cookie", renew(user));
+          response.headers.set("server-timing", \`app;dur=\${performance.now() - start}\`);
+          if (error) return new Response("Something went wrong", { status: 500 }); // the error handled
+        });
+        return { user };
+      };
+    `}</Code>
     <Code title="routes/admin/secrets.tsx">{`
       // no check of its own: it is in the folder
       export const load = ({ locals }: LoadArgs<"/admin/secrets">) => db.secrets(locals.user.id); // user: User
@@ -687,6 +700,14 @@ const FileRouting = () => (
       <li>
         <b>An object it returns</b> is in <code>locals</code>: every load, endpoint and middleware below gets it, typed by what the
         middleware above it return (the inner one wins a name both give).
+      </li>
+      <li>
+        <b>
+          <code>onResponse(fn)</code>
+        </b>{" "}
+        runs <code>fn</code> on the way out with the answer, the innermost middleware's first: set a cookie or a header on it (a redirect's
+        too), time the request, or return another Response to replace it. When the route threw, <code>fn</code> gets a 500 and the error; the
+        error goes on (to the log) unless it returns a Response. A streamed page's answer is given before its body is sent.
       </li>
       <li>
         <b>By folder, not by path:</b> <code>routes/admin.tsx</code> is not under <code>routes/admin/middleware.ts</code>, and fk warns about

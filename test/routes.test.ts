@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, dataResponse, endpointResponse, error, findPage, middlewareResponse, redirect, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { chainOf, dataResponse, endpointResponse, error, findPage, middlewareResponse, redirect, respond, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
@@ -468,6 +468,92 @@ describe("middleware", () => {
     expect(runs).not.toContain("hono");
     expect(await (await endpointResponse(tree, at("/admin/hono/x", { headers: { cookie: "user=ada" } })))!.text()).toBe("/admin/hono/x");
     expect(runs.filter((r) => r === "api POST")).toEqual([]);
+  });
+
+  describe("onResponse", () => {
+    /** /admin's middleware stamps the answer; the root's times it (outside) and turns an error into a 503. */
+    const tree = (log: string[]): RouteEntry[] => [
+      { id: "top", kind: "middleware", dir: [], seg: "", load: false, mod: { default: (({ onResponse }: MiddlewareArgs) => {
+        onResponse((response, error) => {
+          log.push(`top ${response.status} ${response.headers.get("x-admin")} ${error instanceof Error ? error.message : error}`);
+          response.headers.set("server-timing", "app");
+          if (error !== undefined) return new Response("down", { status: 503 });
+        });
+      }) as never } },
+      { id: "admin", kind: "middleware", dir: ["admin"], seg: "", load: false, mod: { default: (({ request, onResponse }: MiddlewareArgs) => {
+        onResponse((response) => {
+          log.push(`admin ${response.status}`);
+          response.headers.append("set-cookie", "session=renewed");
+          response.headers.set("x-admin", "1");
+        });
+        if (!request.headers.has("cookie")) throw redirect("/login");
+        return { user: "ada" };
+      }) as never } },
+      { id: "page", kind: "page", dir: ["admin"], seg: "", load: true, mod: { load: ({ locals }) => locals } },
+      { id: "api", kind: "endpoint", dir: ["admin"], seg: "api", load: false, mod: { GET: ({ locals }) => locals, POST: () => { throw new Error("db"); } } },
+      { id: "open", kind: "endpoint", dir: [], seg: "open", load: false, mod: { GET: () => "open", POST: () => { throw new Error("db"); } } },
+      { id: "bare", kind: "endpoint", dir: ["bare"], seg: "api", load: false, mod: { POST: () => { throw new Error("db"); } } },
+    ];
+    // fk's generated server, with a page rendered as its data
+    const serve = (routes: RouteEntry[], request: Request) =>
+      respond(
+        request,
+        (async () =>
+          (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??
+          (await endpointResponse(routes, request)) ??
+          (await middlewareResponse(routes, request)) ??
+          new Response("page"))(),
+      );
+
+    test("each runs on the way out, the innermost first, on the page, its data, an endpoint; a redirect's headers changed too", async () => {
+      const log: string[] = [];
+      const routes = tree(log);
+      const signed = { headers: { cookie: "a=1" } };
+      for (const r of [
+        await serve(routes, at("/admin", signed)),
+        await serve(routes, at("/admin", { headers: { cookie: "a=1", "x-fk-data": "page" } })),
+        await serve(routes, at("/admin/api", signed)),
+      ]) {
+        expect(r.status).toBe(200);
+        expect(r.headers.get("set-cookie")).toBe("session=renewed");
+        expect(r.headers.get("server-timing")).toBe("app");
+      }
+      expect(log).toEqual(["admin 200", "top 200 1 undefined", "admin 200", "top 200 1 undefined", "admin 200", "top 200 1 undefined"]);
+      // stopped by its own middleware: a 302 (immutable headers), a navigation's 204
+      log.length = 0;
+      const out = await serve(routes, at("/admin"));
+      expect(out.status).toBe(302);
+      expect(out.headers.get("location")).toBe("/login");
+      expect(out.headers.get("set-cookie")).toBe("session=renewed");
+      const nav = await serve(routes, at("/admin", { headers: { "x-fk-data": "page" } }));
+      expect([nav.status, nav.headers.get("x-fk-redirect"), nav.headers.get("x-admin")]).toEqual([204, "/login", "1"]);
+      expect(log).toEqual(["admin 302", "top 302 1 undefined", "admin 204", "top 204 1 undefined"]);
+    });
+
+    test("an error: given as a 500 with it; a Response returned answers instead, otherwise the error goes on", async () => {
+      const log: string[] = [];
+      const routes = tree(log);
+      const r = await serve(routes, at("/admin/api", { method: "POST", headers: { cookie: "a=1" } }));
+      expect([r.status, await r.text()]).toEqual([503, "down"]);
+      expect(log).toEqual(["admin 500", "top 500 1 db"]);
+      // only the root's, which replaces it
+      expect((await serve(routes, at("/open", { method: "POST" }))).status).toBe(503);
+      // no callback replaces it: thrown as before
+      const quiet: RouteEntry[] = [
+        { id: "m", kind: "middleware", dir: [], seg: "", load: false, mod: { default: (({ onResponse }: MiddlewareArgs) => onResponse(() => {})) as never } },
+        routes[5]!,
+      ];
+      await expect(serve(quiet, at("/bare/api", { method: "POST" }))).rejects.toThrow("db");
+    });
+
+    test("no middleware calls it: the answer as it is, the same Response, an error thrown as before", async () => {
+      const routes = tree([]).slice(4);
+      const res = new Response("x");
+      const request = at("/");
+      expect(await respond(request, Promise.resolve(res))).toBe(res);
+      await expect(respond(at("/"), Promise.reject(new Error("db")))).rejects.toThrow("db");
+      expect(await (await serve(routes, at("/open"))).json()).toBe("open");
+    });
   });
 
   test("an app with no middleware: nothing to run", async () => {

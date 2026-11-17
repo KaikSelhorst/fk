@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `onResponse(fn)` in a middleware: `fn` runs on the way out with the
+  request's answer, the innermost middleware's first, for its pages, their
+  navigation's data and its endpoints: set a cookie or a header on it (a
+  redirect's too; fk hands a copy whose headers can change), time the
+  request, or return a Response to replace it. When the route threw, `fn`
+  gets a 500 and the error, which goes on unless a Response is returned.
+  Server only: the browser's bundle the same; requests per second the same
+  (A/B: home 9,977 and 10,200/s before, 10,666 and 9,777/s after; API GET
+  39,778 and 42,739/s before, 40,623 and 40,378/s after).
+
 ## [0.34.0] - 2026-12-13
 
 Middleware per folder: `routes/**/middleware.ts` runs before the pages, the

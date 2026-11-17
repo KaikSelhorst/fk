@@ -428,7 +428,9 @@ render(
   Response it throws or returns is the answer (`throw redirect("/login")`:
   a 302, or the router goes there); an object it returns is in the
   `locals` of every load, endpoint and middleware below, typed
-  (`LoadArgs<key>["locals"]`). Guard a section with it, not with a layout's
+  (`LoadArgs<key>["locals"]`); `onResponse(fn)` runs `fn` on the way out
+  with the answer (a cookie or a header on it, the time it took, another
+  Response for an error). Guard a section with it, not with a layout's
   load: a navigation asks for each route's data on its own (as in Remix and
   SvelteKit), so a page's data request does not run its layout's load. A
   data request names only a file that renders its path; any other gets 404
