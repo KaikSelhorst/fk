@@ -630,40 +630,36 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.33.0/`): fk comes first in 64 of 81 metrics.
+latest (`bench/results/v0.34.0/`): fk comes first in 72 of 81 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
-| home, requests per second  | **11,002**| 538      | 4,865     | 1,796    | 3,902      |
-| API route, GET per second  | **37,159**| 1,860    | 9,471     | 21,354   | 22,558     |
-| home, latency p99          | **12 ms** | 174 ms   | 25 ms     | 71 ms    | 35 ms      |
-| server memory              | **55 MB** | 206 MB   | 84 MB     | 114 MB   | 79 MB      |
+| home, requests per second  | **9,938** | 596      | 4,946     | 1,775    | 4,230      |
+| API route, GET per second  | **40,406**| 1,941    | 9,454     | 21,438   | 27,172     |
+| home, latency p99          | **13 ms** | 147 ms   | 24 ms     | 71 ms    | 31 ms      |
+| server memory              | **54 MB** | 224 MB   | 85 MB     | 113 MB   | 77 MB      |
 | JavaScript for the home    | **14.1 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
-| script time while loading  | **0.9 ms**| 6.3 ms   | 1.6 ms    | 4.3 ms   | 2.0 ms     |
-| first contentful paint     | **40 ms** | 52 ms    | 64 ms     | 48 ms    | 48 ms      |
-| production build           | **74 ms** | 2.32 s   | 1.98 s    | 6.10 s   | 2.89 s     |
-| save → page updated (dev)  | **16 ms** | 115 ms   | 18 ms     | 23 ms    | 66 ms      |
+| script time while loading  | **0.9 ms**| 6.4 ms   | 1.6 ms    | 4.4 ms   | 1.9 ms     |
+| first contentful paint     | **40 ms** | 56 ms    | 68 ms     | 48 ms    | 48 ms      |
+| production build           | **83 ms** | 2.43 s   | 1.48 s    | 4.94 s   | 2.51 s     |
+| save → page updated (dev)  | **18 ms** | 117 ms   | **18 ms** | 22 ms    | 70 ms      |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
 request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
-538/s on Bun, 471/s on Node); its default, a home rendered once at build
-time and served as a file, gives 2,796/s, still a quarter of fk rendering
-each time.
+596/s on Bun, 471/s on Node); its default, a home rendered once at build
+time and served as a file, gives 2,796/s, still under a third of fk
+rendering each time.
 
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.1),
-memory per `Dynamic` slot (React 97 B, fk 601), the dashboard's garbage
-collection (Svelte 146 ms, fk 163), and a few within 14%: switching a
-`Dynamic` and mounting a `lazy` (Solid), the script time of the table's
-first load (Solid 0.64 ms, fk 0.73), five signal benchmarks against
-alien-signals and Preact, and a save answered by the development server
-(SvelteKit 64.2 ms, fk 67.4). With the CPU 4× slower, Solid's table measured
-faster in this run than in any before (creating 10,000 rows in 175 ms, plain
-JS 211) and came first in five of its operations (replacing 1,000 rows 38.7
-ms, fk 48.4); fk's code there is v0.32.0's (the same bundle), and an A/B
-against v0.32.0 gives the same times.
+memory per `Dynamic` slot (React 82 B, fk 601), the dashboard's garbage
+collection (Svelte 141 ms, fk 163), and a few within 14%: switching a
+`Dynamic` and mounting a `lazy` (Solid, within 5%), three signal benchmarks
+against alien-signals and Preact, and a save answered by the development
+server (SvelteKit 62.8 ms, fk 68.1). The table with the CPU 4× slower, where
+Solid led five operations in v0.33.0's run, is fk's again in all of them.
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
