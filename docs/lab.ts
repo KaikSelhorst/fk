@@ -1121,6 +1121,7 @@ export default {
       "Arguments and results are JSON, as `load` data is (`JSON.stringify`): the result's type is `Json<R>` (a Date arrives as a string), and an argument that JSON cannot carry (a function, a Map, a class instance) is a type error. `PageProps` is to say the same of `load` data, which it does not today.",
       "Types need nothing generated for the call: the browser imports the same module, and TypeScript reads the function as written. `locals<\"/admin\">()` is typed by the folder's middleware, as `LoadArgs<\"/admin\">` is, and the build checks that the key is the file's own folder.",
       "A file in `routes/` with no default export is an endpoint: server functions live in a page's file, or in a module outside `routes/`.",
+      "Measured before building (`bench/meta/fn.ts`: the same `like(slug)`, the request the browser sent replayed with 64 in flight; JavaScript is the page with the call less the same page without it). Calls per second: Nuxt 17,531 (an API route and $fetch: it has no server functions), SvelteKit 6,356 (a remote command), SolidStart 4,860 (\"use server\"), Next.js 1,246 (a server action; p99 104 ms). JavaScript for the call: Nuxt 0.03 kB and Next.js 0.21 kB (their runtimes already carry it, on every page), SvelteKit 1.56 kB, SolidStart 14.45 kB (its serializer). Click to the count shown, CPU 4×: SolidStart 8.8 ms, SvelteKit and Nuxt 10, Next.js 17. fk's aim: more calls per second than Nuxt (fk's API routes: ~30k POST/s), under 0.5 kB.",
     ],
     options: [
       {
@@ -1166,7 +1167,7 @@ import { like } from "../lib/posts";
           "Several per module, imported from anywhere; the build's table of ids answers no other",
         ],
         cons: ["A network call that reads as a function call (errors, latency)", "Less known than \"use server\""],
-        cost: "~0.6 kB gzip (the client's call), to be measured",
+        cost: "~0.4 kB gzip (the client's call), to be measured; SvelteKit's 1.56 kB, SolidStart's 14.45",
         scores: { dx: 5, performance: 4, size: 4, effort: 3, familiar: 3, security: 3, noJs: 1 },
       },
       {
