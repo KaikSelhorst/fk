@@ -742,7 +742,8 @@ const ApiRoutes = () => (
     <p>
       A file in <code>routes/</code> with no default export, exporting <code>GET</code>, <code>POST</code>, <code>PUT</code>,{" "}
       <code>PATCH</code> or <code>DELETE</code>, answers its path. A handler gets what <code>load</code> gets but <code>parent</code> (an
-      endpoint has no layout) and returns a <code>Response</code>, or data sent as JSON. Nothing of it reaches the browser.
+      endpoint has no layout) and returns a <code>Response</code>, or data sent as JSON. Nothing of it reaches the browser. For a function
+      only your pages call, a <a href="/docs/server-functions">server function</a> needs no path nor <code>fetch</code>.
     </p>
     <Code title="routes/api/posts/[slug].ts">{`
       import type { HandlerArgs } from "fk/routes";
@@ -789,6 +790,88 @@ const ApiRoutes = () => (
         file of its own.
       </li>
     </ul>
+  </>
+);
+
+const ServerFunctions = () => (
+  <>
+    <h1>Server functions</h1>
+    <p>
+      A function the browser calls that runs on the server: <code>server(fn)</code> from <code>fk/routes</code>, a <code>const</code> at a
+      module's top level. It is called as written, typed end to end; the browser's build keeps none of its code, nor what only it imports (a
+      database, a secret), and calls it over the network instead. No directive, nothing generated, nothing to wire.
+    </p>
+    <Code title="lib/posts.ts">{`
+      import { error, locals, server } from "fk/routes";
+      import { db } from "./db";
+
+      export const like = server(async (slug: string) => {
+        const { user } = locals(); // what the middleware returned for this call
+        if (!user) throw error({ code: "AUTH" }, 401);
+        return { slug, likes: await db.like(slug, user.id) };
+      });
+
+      export const unlike = server(async (slug: string) => {
+        await db.unlike(slug, locals().user.id);
+      });
+    `}</Code>
+    <Code title="routes/posts/[slug].tsx">{`
+      import { like } from "../../lib/posts";
+
+      export default (p: PageProps<typeof load>) => {
+        const likes = signal(p.data.likes);
+        return <button onClick={async () => (likes.value = (await like(p.data.slug)).likes)}>♥ {likes}</button>;
+      };
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Anywhere, several per module, imported from anywhere:</b> a page's file, a <code>_name.ts</code> beside the pages, or a module
+        outside <code>routes/</code>. Each is <code>const name = server(…)</code> at the top level: <code>fk dev</code> and{" "}
+        <code>fk build</code> refuse one inside a function or an expression, saying where (it would close over a component's variables, and
+        have no name to be called by).
+      </li>
+      <li>
+        <b>Its types are the function's:</b> its arguments as written, its result as JSON gives it back (a <code>Date</code> is a{" "}
+        <code>string</code>, nothing returned is <code>undefined</code>). An argument JSON cannot carry (a <code>Date</code>, a{" "}
+        <code>Map</code>, a function) is a type error.
+      </li>
+      <li>
+        <b>Nothing happens by itself after it:</b> nothing is cached, no page's data is loaded again. Use what it returns, or ask again.
+      </li>
+      <li>
+        <b>Errors are Responses,</b> as in an endpoint: <code>error(body, status)</code> thrown or returned rejects the call with that{" "}
+        <code>Response</code>; <code>redirect("/login")</code> sends the browser there (in the app, with the router). An{" "}
+        <code>Error</code> is a 500, logged by the server.
+      </li>
+      <li>
+        <b>On the server</b> it is the function itself: a <code>load</code> can call it. <code>locals()</code> is only in a call from the
+        browser.
+      </li>
+    </ul>
+    <h2>Each one is a public endpoint</h2>
+    <p>
+      Anyone can call it with any arguments, as an API route: check them (a schema, or plain code) and who is calling. What stands in front
+      of it:
+    </p>
+    <ul class="points">
+      <li>
+        <b>The middleware of its file's folder</b> runs first, with that of the folders above: a function in{" "}
+        <code>routes/admin/_actions.ts</code> or in a page under <code>routes/admin/</code> is guarded by{" "}
+        <code>routes/admin/middleware.ts</code>, and <code>locals&lt;"/admin"&gt;()</code> is typed by it (the build checks that the folder is the file's, or one above). A module
+        outside <code>routes/</code> gets the root's middleware only: <code>locals()</code>.
+      </li>
+      <li>
+        <b>A call from another site</b> (its <code>Origin</code>) gets 403, and the body must be JSON (no form can send it from elsewhere).
+      </li>
+      <li>
+        <b>Only the functions the browser's build saw</b> can be called, by their id (their file and their name): no other export of a
+        module, no other file.
+      </li>
+    </ul>
+    <p>
+      For an API that other clients call (a mobile app, a webhook), with its own paths and methods, see{" "}
+      <a href="/docs/api-routes">API routes</a>.
+    </p>
   </>
 );
 
@@ -1152,8 +1235,13 @@ const Security = () => (
         checks who is calling: see <a href="/docs/api-routes">API routes</a>.
       </li>
       <li>
-        <b>A load's and an endpoint's input</b> (<code>params</code>, the query, the body) comes from the network: check it before it reaches a
-        database.
+        <b>A server function is a public endpoint</b> too: the middleware of its file's folder guards it (a module outside{" "}
+        <code>routes/</code> gets the root's only), a call from another site gets 403, and only the functions the browser's build saw can be
+        called. See <a href="/docs/server-functions">Server functions</a>.
+      </li>
+      <li>
+        <b>A load's, an endpoint's and a server function's input</b> (<code>params</code>, the query, the body, the arguments) comes from the
+        network: check it before it reaches a database.
       </li>
     </ul>
   </>
@@ -1281,6 +1369,7 @@ export const GUIDES: Guide[] = [
   { slug: "navigation", title: "Navigation", section: "App", Page: Navigation },
   { slug: "api-routes", title: "API routes", section: "App", Page: ApiRoutes },
   { slug: "middleware", title: "Middleware", section: "App", Page: Middleware },
+  { slug: "server-functions", title: "Server functions", section: "App", Page: ServerFunctions },
   { slug: "typed-routes", title: "Typed routes", section: "App", Page: TypedRoutes },
   { slug: "router", title: "Router", section: "Without routes/", Page: Routing },
   { slug: "own-server", title: "Your own server", section: "Without routes/", Page: OwnServer },

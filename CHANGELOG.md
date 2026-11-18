@@ -6,6 +6,30 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Server functions: `const like = server(async (slug: string) => …)` from
+  `fk/routes`, at a module's top level (any module, several per module,
+  imported from anywhere). Called in the browser as written, typed end to
+  end; the browser's build keeps none of its code nor what only it imports,
+  and calls it over the network (`POST /__fk/fn/<id>`, the id its file and
+  name). The middleware of its file's folder runs first: `locals()` gives
+  what it returned (`locals<"/admin">()`, typed by it; the build checks the
+  folder). A call from another site gets 403, the arguments and the result
+  are JSON, a Response thrown or returned is the answer (a redirect followed
+  in the app), and nothing is cached nor run again after it. A `server(`
+  anywhere else is a build error with its file and line. 266 B gzip for the
+  page that calls one, 0 B for an app without; 24,428 calls/s against Nuxt's
+  17,918 (an API route), SvelteKit 7,017, SolidStart 5,220, Next.js 1,268
+  (`bench/meta/fn.ts`, new).
+
+### Changed
+
+- `PageProps` and `useLayoutData`/`DataOf` type a load's data as the browser
+  gets it, JSON: a `Date` is a `string` (it was typed a `Date`, and was a
+  string after a navigation). `parent()`, on the server, still gives the
+  load's own value.
+
 ## [0.36.0] - 2026-12-14
 
 A save in `fk dev` with a server loads again only the app's own modules, in

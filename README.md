@@ -449,6 +449,18 @@ render(
   every request under its path, unchanged; the most specific file still
   answers its own path. The router's code needs nothing of fk, so it can
   move to a project of its own
+- server functions: `export const like = server(async (slug: string) =>
+  …)` (fk/routes), at a module's top level, any module, several per
+  module, imported from anywhere: called as written, typed end to end (the
+  result as JSON gives it back, a `Date` a string), run on the server. The
+  browser's build keeps none of its code nor what only it imports, and
+  calls it over the network: 266 B gzip for the page that calls one, 0 B
+  for an app without (`bench/meta/fn.ts`: 24,428 calls/s, Nuxt's API route
+  17,918, SvelteKit 7,017, SolidStart 5,220, Next.js 1,268). The
+  middleware of its file's folder runs first (`locals()`, or
+  `locals<"/admin">()` typed by it); a call from another site gets 403;
+  nothing is cached nor loaded again after it. No directive: one inside a
+  function is a build error saying where
 - a `Response` a load or an endpoint throws or returns is the answer:
   `throw redirect("/login")` is a 302 (in a navigation, the router goes
   there); `return error({ code: "AUTH" }, 401)` is `Response.json` with a

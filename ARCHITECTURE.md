@@ -370,6 +370,43 @@ shell is ready, so the callbacks run before its body is sent.
 for the client, Bun's transpiler drops the `load` export and the imports
 only it used (§ 32.1).
 
+Server functions are found at build time, not at runtime
+(`src/server-fns.ts`): in a module that imports `server` from fk/routes, a
+`const name = server(…)` at the top level, its id the file's path from the
+app's folder and the name (`lib/posts.ts#like`). The scan works on a copy of
+the module with what is not code blanked (strings, comments, regexes,
+templates' text, JSX's markup: `mask`), so finding the call's end needs only
+brackets, and an `import` or a `server(` inside a string is none. Anywhere
+else `server(` is a build error with the file and the line: a function made
+inside a component would close over its variables (what Qwik and Next.js
+send to the server, or refuse at runtime) and would have no stable name.
+For the server the plugin inserts the id (`server("id", fn)`: an insertion,
+lines kept), and `server()` registers the function by it. For the browser it
+replaces the argument with the id and the callee with fk/fn's `remote`
+(blank lines in place of the code), and Bun's transpiler then drops the
+imports only the removed code used, as for `load`. The page imports fk/fn,
+not fk/routes: importing fk/routes from a page would move the routes' code
+out of the entry into a chunk shared with the page (the bundler's
+splitting), which every page then loads; through fk/fn an app without
+server functions carries nothing (14,427 B gzip against 14,429), and a page
+calling one 266 B. A redirect answered to a call is followed by clicking a
+link (the router takes the click when there is one), so fk/fn does not
+import the router either.
+
+`fnResponse` answers `POST /__fk/fn/<id>`: the Origin check, JSON only (a
+form from another site cannot post it), the middleware of the folders above
+the function's file (by its id: `routes/admin/…` gets /admin's and the
+root's, a module outside routes/ the root's only), then the function in an
+`AsyncLocalStorage` scope that `locals()` reads (imported when the first
+call comes: the browser's bundle never sees `node:async_hooks`). Only ids
+registered answer. The build's server imports the modules the client's build
+saw with server functions (re-exported from its entry: a package's
+`sideEffects` would otherwise let the bundler drop a module whose exports no
+one imports); in development the browser's bundler, in the same process,
+records them, and a call imports its module first (cached, or evaluated
+again after a save evicted it). The generated server tests the method before
+calling `fnResponse`, so a GET pays nothing.
+
 A file with no default export that exports HTTP methods or `fetch` is an
 endpoint: the scan marks it, the client's manifest leaves it out (the
 browser never imports it), and the server's leaves it out of the app.
