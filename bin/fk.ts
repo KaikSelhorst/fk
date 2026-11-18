@@ -10,6 +10,7 @@ const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
 import { fk, serverFiles } from "../src/plugin";
 import { manifest, routeTypes, scanRoutes } from "../src/routes-scan";
+import { fileId } from "../src/server-fns";
 
 // in development: the plugin with hot components (see src/hot.ts)
 const PLUGIN = resolve(import.meta.dir, "../src/dev-plugin.ts");
@@ -266,6 +267,14 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     regenerate?.();
     for (const key of Object.keys(require.cache)) if (ours(key)) known.add(key);
     for (const key of known) delete require.cache[key];
+    // their server functions too: those still there register again as the
+    // modules load (a module only the browser imports, when it is called);
+    // one deleted or renamed answers no more
+    const fns = (globalThis as any)[Symbol.for("fk.serverFns")] as Map<string, unknown> | undefined;
+    if (fns !== undefined) {
+      const files = new Set([...known].map((k) => fileId(root, k)));
+      for (const id of fns.keys()) if (files.has(id.slice(0, id.lastIndexOf("#")))) fns.delete(id);
+    }
     try {
       handler = await load();
       seen();

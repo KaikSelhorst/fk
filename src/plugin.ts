@@ -10,7 +10,7 @@
 import type { BunPlugin } from "bun";
 import { basename, dirname, relative } from "node:path";
 import { compile } from "./compiler";
-import { browserSide, checkLocals, fileId, mask, serverName, serverSide } from "./server-fns";
+import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverName, ServerFnError, serverSide } from "./server-fns";
 
 export interface FkPluginOptions {
   /** Files to compile (default: every .tsx/.jsx outside node_modules). */
@@ -122,17 +122,33 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
    */
   const serverFns = (code: string, path: string): { code: string; trim: boolean } => {
     if (/[\\/]node_modules[\\/]/.test(path) || !/\bserver\b/.test(code)) return { code, trim: false };
-    const masked = mask(code);
+    const jsx = /x$/.test(path);
+    const masked = mask(code, jsx);
+    const rel = fileId(root, path);
+    checkNamespace(code, masked, rel);
     const local = serverName(code, masked);
     if (local === null) return { code, trim: false };
-    const rel = fileId(root, path);
     if (ssr) {
       checkLocals(code, masked, rel);
       return { code: serverSide(code, masked, local, rel, rel), trim: false };
     }
     const out = browserSide(code, masked, local, rel, rel, module);
     if (out.count > 0) serverFiles().set(rel, path);
-    return { code: out.code, trim: out.count > 0 };
+    // trimmed even with none found: what checks that server is no longer used
+    return { code: out.code, trim: true };
+  };
+  /**
+   * The browser's module, trimmed: it must not use fk/routes' server any more
+   * (a use fk did not see would ship a server function's code). A real
+   * parser's verdict (Bun's transpiler kept the import), whatever the scan
+   * found.
+   */
+  const checked = (code: string, path: string, jsx: boolean) => {
+    if (leftover(code, jsx))
+      throw new ServerFnError(
+        `${fileId(root, path)}: server is used in a way fk does not see as \`const name = server(…)\` at the module's top level; its code would ship to the browser. Write each server function so.`,
+      );
+    return code;
   };
   return {
     name: "fk",
@@ -172,6 +188,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\bload\b/.test(contents);
         if (route || fns.trim) contents = dropLoad(contents, route);
+        if (fns.trim) contents = checked(contents, path, true);
         if (options.hot && !/[\\/]node_modules[\\/]/.test(path)) contents = hotModule(source, contents, path, module, ssr);
         // what stays JSX goes to fk's runtime: a plugin's output loaded at
         // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
@@ -184,7 +201,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const source = await Bun.file(path).text();
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
-        return { contents: fns.trim ? dropLoad(fns.code, false, loader) : fns.code, loader };
+        return { contents: fns.trim ? checked(dropLoad(fns.code, false, loader), path, false) : fns.code, loader };
       });
     },
   };

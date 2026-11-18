@@ -716,6 +716,19 @@ describe("server functions", () => {
     expect(await (await fnResponse([], call("routes/posts/[slug]/_fns.ts#which", [], { "x-fk-page": "/posts/a" })))!.json()).toEqual({});
   });
 
+  test("the first calls, together: each runs in its own scope (locals() works in all)", () => {
+    // a process of its own: the first calls of a server
+    const script = `
+      const { fnResponse, locals, server } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      server("lib/x.ts#who", async () => { await Bun.sleep(10); return locals(); });
+      const call = () => fnResponse([], new Request("http://s.test/__fk/fn/" + encodeURIComponent("lib/x.ts#who"), { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1" }, body: "[]" }));
+      const out = await Promise.all([call(), call(), call(), call()]);
+      console.log(JSON.stringify(out.map((r) => r.status)));
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(r.stdout.toString().trim()).toBe("[200,200,200,200]");
+  });
+
   test("locals() outside a call is an error that says so; server() without its id, too", () => {
     expect(() => locals()).toThrow("locals(): called outside a server function's call from the browser");
     expect(() => (server as any)(async () => 1)).toThrow("server(): fk's plugin did not give this server function its id");

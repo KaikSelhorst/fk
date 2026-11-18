@@ -805,8 +805,8 @@ export type FolderLocals<F extends string> = string extends F
     ? Locals
   : FolderMap[F & keyof FolderMap] extends { middleware: infer L } ? { [P in keyof Merged<L>]: Merged<L>[P] } : {};
 
-/** What a server function's argument can be: what JSON carries as it is (no Date, Map, function nor class instance), or a FormData (alone). */
-export type Wire<T> = T extends string | number | boolean | null | undefined | FormData
+/** What a server function's argument can be: what JSON carries as it is (no Date, Map, function nor class instance; a FormData only alone, see ServerFn). */
+export type Wire<T> = T extends string | number | boolean | null | undefined
   ? T
   : T extends (...args: never[]) => unknown
     ? never
@@ -822,7 +822,7 @@ export type Wire<T> = T extends string | number | boolean | null | undefined | F
  * A server function as the browser calls it: its arguments JSON can carry (or
  * a FormData), its result as JSON gives it back; `url`, a form's action.
  */
-export type ServerFn<A extends unknown[], R> = ((...args: { [I in keyof A]: Wire<A[I]> }) => Promise<Answer<Exclude<Awaited<R>, Response>>>) & {
+export type ServerFn<A extends unknown[], R> = ((...args: A extends [FormData] ? A : { [I in keyof A]: Wire<A[I]> }) => Promise<Answer<Exclude<Awaited<R>, Response>>>) & {
   /** where it is called: `<form method="post" action={like.url}>` posts the form to it, without JavaScript */
   readonly url: string;
 };
@@ -834,7 +834,10 @@ interface FnScope {
   locals: Locals;
   request: Request;
 }
-let scope: { getStore(): FnScope | undefined; run<T>(s: FnScope, fn: () => T): T } | undefined;
+type Scope = { getStore(): FnScope | undefined; run<T>(s: FnScope, fn: () => T): T };
+let scope: Scope | undefined;
+/** The scope, made once: the first calls may come together, and each must run in the one `locals()` reads. */
+let scoping: Promise<Scope> | undefined;
 
 /**
  * In a server function: what the middleware returned for this call
@@ -927,8 +930,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   let out: unknown;
   try {
     const locals = folder.mws.length > 0 ? await localsOf(folder.mws, params, new URL(href), request) : NONE;
-    scope ??= new (await import("node:async_hooks")).AsyncLocalStorage<FnScope>();
-    out = await scope.run({ locals, request }, () => fn(...(args as unknown[])));
+    const sc = (scope ??= await (scoping ??= import("node:async_hooks").then((m) => new m.AsyncLocalStorage<FnScope>())));
+    out = await sc.run({ locals, request }, () => fn(...(args as unknown[])));
   } catch (e) {
     // a Response thrown (error(), redirect(), the middleware's) is the answer
     if (!(e instanceof Response)) throw e;

@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk, serverFiles } from "../src/plugin";
-import { browserSide, checkLocals, fileId, findServerCalls, mask, serverName, serverSide } from "../src/server-fns";
+import { browserSide, checkLocals, fileId, findServerCalls, leftover, mask, serverName, serverSide } from "../src/server-fns";
 
 const MODULE = `import { error, server } from "fk/routes";
 import { db } from "./db";
@@ -133,6 +133,41 @@ describe("the plugin", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("server under another name, or through a namespace: an error, not its code in the browser; a .ts cast and a generic arrow are no markup", async () => {
+    const root = mkdtempSync(join(tmpdir(), "fk-fns-"));
+    try {
+      const write = (name: string, code: string) => {
+        writeFileSync(join(root, name), code);
+        return join(root, name);
+      };
+      const alias = write("alias.ts", 'import { server } from "fk/routes";\nimport { secret } from "./secret";\nconst make = server;\nexport const a = make(async () => secret);\n');
+      await expect(loaders({ root })(alias)).rejects.toThrow("alias.ts:3: server is used here other than called as `const name = server(…)`");
+      await expect(loaders({ ssr: true, root })(alias)).rejects.toThrow("alias.ts:3:");
+      const ns = write("ns.ts", 'import * as routes from "fk/routes";\nimport { secret } from "./secret";\nexport const b = routes.server(async () => secret);\n');
+      await expect(loaders({ root })(ns)).rejects.toThrow("ns.ts:3: server is used through `import * as routes`: import it by name");
+      // a type of it, its import: no use
+      const typed = write("typed.ts", 'import { server } from "fk/routes";\ntype S = typeof server;\nexport const c = server(async () => 1);\n');
+      expect((await loaders({ root })(typed)).contents).toContain('$fkServer("typed.ts#c")');
+      // <number>x in a .ts module is a cast: the call after it is found, its code gone
+      const cast = write("cast.ts", 'import { server } from "fk/routes";\nimport { secret } from "./secret";\nconst n = <number>(<unknown>1);\nexport const d = server(async () => secret + n);\n');
+      const castOut = (await loaders({ root })(cast)).contents;
+      expect(castOut).toContain('$fkServer("cast.ts#d")');
+      expect(castOut).not.toContain("secret");
+      // <T,>(x: T) => x in a .tsx module is a generic arrow
+      const generic = write("generic.tsx", 'import { server } from "fk/routes";\nimport { secret } from "./secret";\nconst id = <T,>(x: T) => x;\nexport const e = server(async () => id(secret));\n');
+      const genericOut = (await loaders({ root })(generic)).contents;
+      expect(genericOut).toContain('$fkServer("generic.tsx#e")');
+      expect(genericOut).not.toContain("secret");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("the last check, a parser's: a browser's module that still uses server is refused (whatever the scan missed)", () => {
+    expect(leftover('import { server } from "fk/routes";\nexport const a = server(1);\n', false)).toBe(true);
+    expect(leftover('import { redirect } from "fk/routes";\nimport { remote as $fkServer } from "fk/fn";\nexport const a = $fkServer("a.ts#a");\n', false)).toBe(false);
   });
 
   test("a misuse fails the module's build with the message", async () => {

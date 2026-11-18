@@ -51,6 +51,8 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
   // the page it is called from: the parameters of its folder's middleware
   // (a FormData goes as a form's body, the rest as JSON)
   const form = args[0] instanceof FormData;
+  // a form's body carries it alone (types say so too)
+  if (form && args.length > 1) throw TypeError("FormData: alone");
   const headers: Record<string, string> = { "x-fk-call": "1", "x-fk-page": window.location.pathname };
   if (!form) headers["content-type"] = "application/json";
   const r = await fetch(url, { method: "POST", headers, body: form ? (args[0] as FormData) : JSON.stringify(args) });

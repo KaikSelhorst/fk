@@ -23,14 +23,17 @@ const isIdentStart = (c: string) => /[A-Za-z_$\u0080-\uffff]/.test(c);
 const isIdentPart = (c: string) => /[\w$\u0080-\uffff]/.test(c);
 
 const lineOf = (code: string, at: number) => code.slice(0, at).split("\n").length;
+/** A generic arrow function's type parameters in a .tsx module (`<T,>(x: T) =>`, `<T extends X>(…`), not markup. */
+const GENERIC = /^<\s*[A-Za-z_$][\w$]*\s*(?:,|extends\b)/;
 
 /**
  * `code` with what is not code blanked (strings' and templates' text,
  * comments, regexes, JSX's markup and text): spaces of the same length, the
  * line breaks kept, so a position is the same in both. A string keeps its
- * quotes; a template's `${…}` and JSX's `{…}` stay code.
+ * quotes; a template's `${…}` and JSX's `{…}` stay code. `jsx`: false for a
+ * .ts or .js module, where `<T>x` is a cast, not markup.
  */
-export function mask(code: string): string {
+export function mask(code: string, jsx = true): string {
   const s = code;
   const out = s.split("");
   let i = 0;
@@ -79,7 +82,7 @@ export function mask(code: string): string {
     blank(from, i);
   };
   /** A JSX element or fragment at `<`: blanked but for its `{…}` expressions. */
-  const jsx = () => {
+  const markup = () => {
     let from = i++;
     while (i < s.length && /[\w$.:-]/.test(s[i]!)) i++;
     for (;;) {
@@ -118,7 +121,7 @@ export function mask(code: string): string {
         return blank(from, i);
       } else if (c === "<") {
         blank(from, i);
-        jsx();
+        markup();
         from = i;
       } else i++;
     }
@@ -151,8 +154,8 @@ export function mask(code: string): string {
       } else if (c === "/" && exprStart) {
         regex();
         exprStart = false;
-      } else if (c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next))) {
-        jsx();
+      } else if (jsx && c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next)) && !GENERIC.test(s.slice(i, i + 80))) {
+        markup();
         exprStart = false;
       } else if (c === "(" || c === "[" || c === "{") {
         i++;
@@ -199,6 +202,26 @@ export function serverName(code: string, masked: string): string | null {
   return null;
 }
 
+/**
+ * Throws when fk/routes is imported whole (`import * as routes`) and its
+ * `server` used through it: a server function fk cannot find (its code would
+ * ship to the browser).
+ */
+export function checkNamespace(code: string, masked: string, file: string): void {
+  for (const m of masked.matchAll(/\bimport\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s*from\s*(["'])/g)) {
+    if (literal(code, m.index! + m[0].length - 1) !== "fk/routes") continue;
+    const use = new RegExp(`(?<![\\w$.])${m[1]!.replace(/\$/g, "\\$")}\\s*\\.\\s*server\\b`).exec(masked);
+    if (use !== null)
+      throw new ServerFnError(
+        `${file}:${lineOf(masked, use.index)}: server is used through \`import * as ${m[1]}\`: import it by name (\`import { server } from "fk/routes"\`), ` +
+          `as fk finds server functions by \`const name = server(…)\`; one made otherwise would ship its code to the browser.`,
+      );
+  }
+}
+
+/** Whether a module for the browser still uses fk/routes' `server` (by name): a server function fk did not take out. */
+export const leftover = (code: string, jsx: boolean) => serverName(code, mask(code, jsx)) !== null;
+
 /** A server function found: its name, and where its call's arguments start and end in the code. */
 export interface ServerCall {
   name: string;
@@ -229,6 +252,9 @@ export function findServerCalls(masked: string, local: string, file: string): Se
     else if (c === ")" || c === "]" || c === "}") d--;
   }
   depthAt[s.length] = d;
+  // import { … } and export { … } lists, where the name is no use
+  const lists = [...s.matchAll(/\b(?:import|export)\s*(?:type\s+)?\{[^}]*\}/g)].map((m) => [m.index!, m.index! + m[0].length] as const);
+  const inBraces = (at: number) => lists.some(([a, b]) => at > a && at < b);
   for (const m of s.matchAll(word)) {
     const start = m.index!;
     let j = start + m[0].length;
@@ -243,7 +269,14 @@ export function findServerCalls(masked: string, local: string, file: string): Se
       j++;
       while (j < s.length && /\s/.test(s[j]!)) j++;
     }
-    if (s[j] !== "(") continue;
+    if (s[j] !== "(") {
+      // its import (or an export list), or a type (`typeof server`): not a use
+      if (inBraces(start) || /\btypeof\s*$/.test(s.slice(Math.max(0, start - 20), start))) continue;
+      throw new ServerFnError(
+        `${file}:${lineOf(s, start)}: server is used here other than called as \`const name = server(…)\`. ` +
+          `fk finds server functions by that call: one made through another name would ship its code to the browser.`,
+      );
+    }
     // `const name = server(` (or with `export`, a type annotation) at the top level
     const decl = depthAt[start] === 0 ? /(?:^|[\n;}])\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=\s*$/.exec(s.slice(Math.max(0, start - 600), start)) : null;
     if (decl === null)

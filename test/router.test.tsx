@@ -672,6 +672,8 @@ describe("a server function's call, in the browser", () => {
       await fn(data);
       expect(sent[1]![1].body).toBe(data);
       expect(sent[1]![1].headers).toEqual({ "x-fk-call": "1", "x-fk-page": "/" });
+      // alone: nothing else would reach the server with it
+      expect(() => fn(data, 1)).toThrow("FormData: alone");
       answer = () => new Response(null, { status: 204 });
       expect(await fn()).toBeUndefined();
       answer = () => Response.json({ code: "LONG" }, { status: 422 });

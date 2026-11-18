@@ -802,11 +802,12 @@ describe("server functions: an app built and in fk dev", () => {
       for (const [, src] of html.matchAll(/<script[^>]*src="([^"]+)"/g)) client += await (await fetch(dev.base + src)).text();
       expect(client).toContain("lib/posts.ts#like");
       expect(client).not.toContain("TOP-SECRET");
-      // a save: the next call runs the new code
+      // a save: the next call runs the new code; a function deleted answers no more
       const from = dev.messages.length;
-      dev.write("app/lib/posts.ts", FNS_APP["app/lib/posts.ts"]!.replace("likes += by", "likes += by * 100"));
+      dev.write("app/lib/posts.ts", FNS_APP["app/lib/posts.ts"]!.replace("likes += by", "likes += by * 100").replace("export const forget = server(async () => {});\n", ""));
       expect(await dev.told("server", from)).toBe(true);
       expect((await (await call(dev.base, "lib/posts.ts#like", ["signals", 1])).json()).likes).toBe(100);
+      expect((await call(dev.base, "lib/posts.ts#forget", [])).status).toBe(404);
       // imported by the browser only: callable once the browser's bundle has it (it has, above)
       expect(await (await call(dev.base, "lib/late.ts#late", [])).json()).toBe("late v1");
       dev.write("app/lib/late.ts", FNS_APP["app/lib/late.ts"]!.replace("late v1", "late v2"));

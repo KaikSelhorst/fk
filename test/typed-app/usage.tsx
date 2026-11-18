@@ -169,6 +169,8 @@ const refuse = server(async (slug: string) => {
 });
 const at = server(async (when: Date) => when);
 const subscribe = server(async (form: FormData) => String(form.get("email")));
+const withMore = server(async (form: FormData, more: string) => String(form.get("a")) + more);
+const nested = server(async (o: { form: FormData }) => String(o.form.get("a")));
 export async function calls() {
   is<Equal<Awaited<ReturnType<typeof like>>, { slug: string; times: number; at: string }>>();
   is<Equal<Awaited<ReturnType<typeof forget>>, undefined>>();
@@ -186,6 +188,10 @@ export async function calls() {
   is<Equal<Awaited<ReturnType<typeof subscribe>>, string>>();
   await subscribe(new FormData());
   is<Equal<typeof subscribe.url, string>>();
+  // @ts-expect-error a FormData goes alone, as a form's body
+  await withMore(new FormData(), "x");
+  // @ts-expect-error nor inside an object (JSON would make it {})
+  await nested({ form: new FormData() });
 }
 // locals: the root's by default; a folder's, typed by its middleware and those above it
 export const fnLocals = () => {
