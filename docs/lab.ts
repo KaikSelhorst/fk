@@ -1109,15 +1109,18 @@ export default {
     slug: "server-functions",
     title: "Server functions and actions",
     question: "How does the browser call code that must run on the server (a database, a secret)?",
-    status: "studying",
+    status: "decided",
+    chosen: "server-fn",
     criteria: [
       { key: "security", label: "Security", hint: "how hard it is to expose more than meant (each call is a public endpoint)" },
       { key: "noJs", label: "Without JS", hint: "works before hydration, or with JavaScript off" },
     ],
     notes: [
-      "After a write, the page's data is stale: the `load` of the routes on the page runs again (as Remix and SvelteKit do after an action), unless the call says otherwise.",
-      "Every server function is a public HTTP endpoint: its arguments come from the network and are checked there (a schema, or plain code), and a call from another site is refused (the `Origin` header).",
-      "Arguments and results go through one serializer, the one that already carries `load` data into the page (dates, maps, undefined).",
+      "Nothing runs again by itself after a call: no cache, no revalidation. The caller uses what the function returns, or asks again (the user chose this over running the page's `load` again, as Remix and SvelteKit do).",
+      "Every server function is a public HTTP endpoint: its arguments come from the network and are checked there (a schema, or plain code), and a call from another site is refused (the `Origin` header). The middleware of the folders above its file runs first; a module outside `routes/` gets the root's only.",
+      "Arguments and results are JSON, as `load` data is (`JSON.stringify`): the result's type is `Json<R>` (a Date arrives as a string), and an argument that JSON cannot carry (a function, a Map, a class instance) is a type error. `PageProps` is to say the same of `load` data, which it does not today.",
+      "Types need nothing generated for the call: the browser imports the same module, and TypeScript reads the function as written. `locals<\"/admin\">()` is typed by the folder's middleware, as `LoadArgs<\"/admin\">` is, and the build checks that the key is the file's own folder.",
+      "A file in `routes/` with no default export is an endpoint: server functions live in a page's file, or in a module outside `routes/`.",
     ],
     options: [
       {
@@ -1135,26 +1138,36 @@ export default {
         cons: [
           "Easy to forget it is a network call (errors, latency) and a public endpoint",
           "Variables it closes over must be sent or refused: the line between server and browser is inside a file",
+          "A string directive that changes what code means, the family of Next.js' \"use client\" and \"use cache\"",
         ],
         cost: "~0.6 kB gzip (the client's call and serializer)",
         scores: { dx: 5, performance: 4, size: 4, effort: 3, familiar: 5, security: 2, noJs: 2 },
       },
       {
         id: "server-fn",
-        name: "server$() wrapper",
-        summary: "`server$(fn)` marks a function as server-only without a directive: the compiler replaces the call's argument with a reference to the server's copy (Qwik).",
-        code: `import { server$ } from "fk/server-fn";
+        name: "server() functions",
+        summary: "`server(fn)`, an import and no directive, at a module's top level: the browser's build replaces each with a call to the server by its id (the file and the name), and drops what only their bodies import, as it drops `load`. Any module may hold several, imported from anywhere.",
+        code: `// lib/posts.ts, or a page's file
+import { error, locals, server } from "fk/routes";
 
-const like = server$(async (slug: string) => {
-  await db.like(slug);
-  return db.likes(slug);
+export const like = server(async (slug: string) => {
+  const { user } = locals(); // the middleware's; locals<"/admin">() in routes/admin/
+  if (!user) throw error("Sign in first", 401);
+  return db.like(slug, user.id);
 });
 
+// any component
+import { like } from "../lib/posts";
 <button onClick={async () => (count.value = await like(post.slug))}>Like</button>`,
-        pros: ["Typed end to end, an import instead of a string directive", "Visible in the code: a plain function call to grep for"],
-        cons: ["Same line between server and browser inside a file", "Less known than \"use server\""],
-        cost: "~0.6 kB gzip",
-        scores: { dx: 5, performance: 4, size: 4, effort: 3, familiar: 3, security: 2, noJs: 1 },
+        pros: [
+          "Typed end to end with nothing generated: TypeScript reads the function as written",
+          "An import instead of a string directive: plain code, visible, found by a search",
+          "Top level only: nothing of a component's scope is closed over, and each has a stable id",
+          "Several per module, imported from anywhere; the build's table of ids answers no other",
+        ],
+        cons: ["A network call that reads as a function call (errors, latency)", "Less known than \"use server\""],
+        cost: "~0.6 kB gzip (the client's call), to be measured",
+        scores: { dx: 5, performance: 4, size: 4, effort: 3, familiar: 3, security: 3, noJs: 1 },
       },
       {
         id: "action",
@@ -1230,7 +1243,6 @@ export default (p) => {
         cons: ["Tied to a route: code that several pages call lives in one of them, or in an API route", "Less of a plain function than \"use server\""],
         cost: "~0.5 kB gzip (the call, the signals, the form enhancement)",
         scores: { dx: 5, performance: 5, size: 4, effort: 3, familiar: 4, security: 4, noJs: 5 },
-        recommended: true,
       },
     ],
   },
