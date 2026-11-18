@@ -805,8 +805,8 @@ export type FolderLocals<F extends string> = string extends F
     ? Locals
   : FolderMap[F & keyof FolderMap] extends { middleware: infer L } ? { [P in keyof Merged<L>]: Merged<L>[P] } : {};
 
-/** What a server function's argument can be: what JSON carries as it is (no Date, Map, function nor class instance). */
-export type Wire<T> = T extends string | number | boolean | null | undefined
+/** What a server function's argument can be: what JSON carries as it is (no Date, Map, function nor class instance), or a FormData (alone). */
+export type Wire<T> = T extends string | number | boolean | null | undefined | FormData
   ? T
   : T extends (...args: never[]) => unknown
     ? never
@@ -818,8 +818,14 @@ export type Wire<T> = T extends string | number | boolean | null | undefined
           ? { [K in keyof T]: Wire<T[K]> }
           : never;
 
-/** A server function as the browser calls it: its arguments JSON can carry, its result as JSON gives it back. */
-export type ServerFn<A extends unknown[], R> = (...args: { [I in keyof A]: Wire<A[I]> }) => Promise<Answer<Exclude<Awaited<R>, Response>>>;
+/**
+ * A server function as the browser calls it: its arguments JSON can carry (or
+ * a FormData), its result as JSON gives it back; `url`, a form's action.
+ */
+export type ServerFn<A extends unknown[], R> = ((...args: { [I in keyof A]: Wire<A[I]> }) => Promise<Answer<Exclude<Awaited<R>, Response>>>) & {
+  /** where it is called: `<form method="post" action={like.url}>` posts the form to it, without JavaScript */
+  readonly url: string;
+};
 /** A server function's result in the browser: JSON's, and undefined when it returns nothing (an answer with no body). */
 type Answer<R> = unknown extends R ? R : Wired<Exclude<R, void | undefined>> | (undefined extends R ? undefined : void extends R ? undefined : never);
 
@@ -842,12 +848,17 @@ export function locals<F extends FolderKey = "/">(): FolderLocals<F> {
   return s.locals as FolderLocals<F>;
 }
 
-/** The middleware above a server function's file (by its id's path), the outermost first. */
-const fnMiddleware = new Map<string, RouteEntry[]>();
+/** A server function's folder in routes/ (by its id's file): its pattern and the middleware there and above; outside routes/, none and the root's. */
+const fnFolders = new WeakMap<RouteEntry[], Map<string, { pattern: Segment[] | null; mws: RouteEntry[] }>>();
 
 /**
  * On the server: answers a server function's call (`POST /__fk/fn/<id>`),
- * or null for any other request.
+ * or null for any other request. fk's server calls it, and renderToResponse
+ * (a server of one's own, with no routes: `fnResponse([], request)`).
+ *
+ * A call from fk's code (`x-fk-call`) gets the result; a form posted by the
+ * browser itself (no JavaScript, or before it) is shown its page again: a
+ * 303 to where it came from, or to the redirect the function gave.
  */
 export async function fnResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
   if (request.method !== "POST") return null;
@@ -868,26 +879,54 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   const fn = serverFns().get(id);
   if (fn === undefined) return new Response(`no server function ${id}`, { status: 404 });
   if (foreign(request, undefined)) return new Response("a call from another site", { status: 403 });
-  if (!request.headers.get("content-type")?.startsWith("application/json")) return new Response("a server function takes JSON", { status: 415 });
+  const h = request.headers;
+  const type = h.get("content-type") ?? "";
+  const byCode = h.has("x-fk-call");
   let args: unknown;
-  try {
-    args = await request.json();
-  } catch {
-    return new Response("a server function's arguments are a JSON array", { status: 400 });
-  }
+  if (type.startsWith("application/json"))
+    try {
+      args = await request.json();
+    } catch {
+      args = null;
+    }
+  else if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) args = [await request.formData()];
+  else return new Response("a server function takes JSON, or a form", { status: 415 });
   if (!Array.isArray(args)) return new Response("a server function's arguments are a JSON array", { status: 400 });
-  let mws = fnMiddleware.get(file);
-  if (mws === undefined) {
+  // the page it was called from: fk's call says, a form's browser gives its
+  // Referer (the site's own; the page it is shown again)
+  let back: string | null = null;
+  if (!byCode) {
+    const referer = h.get("referer");
+    const site = href.slice(0, from);
+    if (referer !== null && referer.startsWith(site + "/")) back = referer.slice(site.length);
+  }
+  // (per manifest: fk dev makes a new one on a save)
+  let folders = fnFolders.get(routes);
+  if (folders === undefined) fnFolders.set(routes, (folders = new Map()));
+  let folder = folders.get(file);
+  if (folder === undefined) {
     // its folder in routes/: the middleware there and above; outside it, the root's
     const dir = file.startsWith("routes/") ? file.split("/").slice(1, -1) : [];
-    fnMiddleware.set(
+    folders.set(
       file,
-      (mws = routes.filter((r) => r.kind === "middleware" && r.dir.length <= dir.length && r.dir.every((d, i) => d === dir[i])).sort((a, b) => a.dir.length - b.dir.length)),
+      (folder = {
+        pattern: dir.some((d) => d.startsWith("[")) ? parse("/" + dir.join("/")) : null,
+        mws: routes.filter((r) => r.kind === "middleware" && r.dir.length <= dir.length && r.dir.every((d, i) => d === dir[i])).sort((a, b) => a.dir.length - b.dir.length),
+      }),
     );
+  }
+  // a folder with parameters (routes/posts/[slug]/): its middleware gets them from the page
+  let params: Params = {};
+  if (folder.pattern !== null) {
+    const page = byCode ? h.get("x-fk-page") : back === null ? null : back.split(/[?#]/)[0]!;
+    const got = page === null ? null : matchPattern(folder.pattern, segments(page), true);
+    if (got === null)
+      return new Response(`server function ${id} is called from ${page ?? "no page"}, outside its folder: its middleware needs the folder's parameters`, { status: 400 });
+    params = got;
   }
   let out: unknown;
   try {
-    const locals = mws.length > 0 ? await localsOf(mws, {}, new URL(href), request) : NONE;
+    const locals = folder.mws.length > 0 ? await localsOf(folder.mws, params, new URL(href), request) : NONE;
     scope ??= new (await import("node:async_hooks")).AsyncLocalStorage<FnScope>();
     out = await scope.run({ locals, request }, () => fn(...(args as unknown[])));
   } catch (e) {
@@ -895,10 +934,14 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
     if (!(e instanceof Response)) throw e;
     out = e;
   }
-  if (out instanceof Response) {
-    const to = out.headers.get("location");
-    return to !== null && out.status >= 300 && out.status < 400 ? new Response(null, { status: 204, headers: { "x-fk-redirect": to, "cache-control": "no-store" } }) : out;
+  const to = out instanceof Response ? out.headers.get("location") : null;
+  const redirected = to !== null && (out as Response).status >= 300 && (out as Response).status < 400;
+  // a form the browser posted: a page to show (the redirect, or the one it came from)
+  if (!byCode) {
+    if (out instanceof Response && !redirected) return out;
+    return new Response(null, { status: 303, headers: { location: redirected ? to! : (back ?? "/"), "cache-control": "no-store" } });
   }
+  if (out instanceof Response) return redirected ? new Response(null, { status: 204, headers: { "x-fk-redirect": to!, "cache-control": "no-store" } }) : out;
   return out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } });
 }
 

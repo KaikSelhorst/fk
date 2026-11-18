@@ -13,9 +13,12 @@ import type { ServerFn } from "./routes";
  * what only it imports). Each is a public endpoint: its arguments come from
  * the network (check them), a call from another site is refused, and the
  * middleware of the folders above its file runs first (`locals()`).
- * Arguments and result go as JSON. A Response it throws or returns
- * (`error()`, `redirect()`) is the answer: the call rejects with it, or the
- * browser goes to the redirect. Nothing is kept nor run again after it.
+ * Arguments and result go as JSON, or a FormData as a form's body. A
+ * Response it throws or returns (`error()`, `redirect()`) is the answer: the
+ * call rejects with it, or the browser goes to the redirect. Nothing is kept
+ * nor run again after it. `fn.url` is where it is called: a form's action
+ * (`<form method="post" action={like.url}>`), which works without
+ * JavaScript, the page shown again after it.
  */
 export function server<A extends unknown[], R>(fn: (...args: A) => R): ServerFn<A, R>;
 export function server(id: unknown, fn?: (...args: unknown[]) => unknown): unknown {
@@ -25,6 +28,7 @@ export function server(id: unknown, fn?: (...args: unknown[]) => unknown): unkno
   if (fn === undefined) return remote(id);
   // on the server: the function, found by its id when the browser calls it
   serverFns().set(id, fn);
+  (fn as unknown as { url: string }).url = FN + encodeURIComponent(id);
   return fn;
 }
 
@@ -35,14 +39,21 @@ export const serverFns = (): Map<string, (...args: unknown[]) => unknown> => ((g
 export const FN = "/__fk/fn/";
 
 /** In the browser: server function `id`, as a call to the server (what fk's plugin puts in place of `server(fn)`). */
-export const remote =
-  (id: string) =>
-  (...args: unknown[]): Promise<unknown> =>
-    callServer(id, args);
+export const remote = (id: string) => {
+  const url = FN + encodeURIComponent(id);
+  const call = (...args: unknown[]) => callServer(url, args);
+  call.url = url;
+  return call;
+};
 
-/** In the browser: calls server function `id` with `args`. */
-async function callServer(id: string, args: unknown[]): Promise<unknown> {
-  const r = await fetch(FN + encodeURIComponent(id), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+/** In the browser: calls the server function at `url` with `args`. */
+async function callServer(url: string, args: unknown[]): Promise<unknown> {
+  // the page it is called from: the parameters of its folder's middleware
+  // (a FormData goes as a form's body, the rest as JSON)
+  const form = args[0] instanceof FormData;
+  const headers: Record<string, string> = { "x-fk-call": "1", "x-fk-page": window.location.pathname };
+  if (!form) headers["content-type"] = "application/json";
+  const r = await fetch(url, { method: "POST", headers, body: form ? (args[0] as FormData) : JSON.stringify(args) });
   // a redirect: the browser goes there, and the call does not return
   const to = r.headers.get("x-fk-redirect");
   if (to !== null) {

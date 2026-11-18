@@ -661,9 +661,17 @@ describe("a server function's call, in the browser", () => {
     }) as typeof fetch;
     try {
       const fn = remote("lib/posts.ts#like");
+      expect(fn.url).toBe("/__fk/fn/lib%2Fposts.ts%23like");
       expect(await fn("signals", 2)).toEqual({ likes: 1 });
       expect(sent[0]![0]).toBe("/__fk/fn/lib%2Fposts.ts%23like");
-      expect(sent[0]![1]).toMatchObject({ method: "POST", headers: { "content-type": "application/json" }, body: '["signals",2]' });
+      // fk's call (not a form the browser posts), from this page (its folder's parameters)
+      expect(sent[0]![1]).toMatchObject({ method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1", "x-fk-page": "/" }, body: '["signals",2]' });
+      // a FormData: the form's body, its content type the browser's
+      const data = new FormData();
+      data.set("email", "ada@site.test");
+      await fn(data);
+      expect(sent[1]![1].body).toBe(data);
+      expect(sent[1]![1].headers).toEqual({ "x-fk-call": "1", "x-fk-page": "/" });
       answer = () => new Response(null, { status: 204 });
       expect(await fn()).toBeUndefined();
       answer = () => Response.json({ code: "LONG" }, { status: 422 });

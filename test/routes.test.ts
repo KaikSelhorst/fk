@@ -569,7 +569,7 @@ describe("server functions", () => {
   const at = (path: string, init?: RequestInit) => new Request("http://site.test" + path, init);
   /** A call from the browser, as fk/fn sends it. */
   const call = (id: string, args: unknown, headers: Record<string, string> = {}) =>
-    at("/__fk/fn/" + encodeURIComponent(id), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(args) });
+    at("/__fk/fn/" + encodeURIComponent(id), { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1", "x-fk-page": "/", ...headers }, body: JSON.stringify(args) });
   /** The root's middleware names the user; /admin's sends who is not an admin to the login page. */
   const routes: RouteEntry[] = [
     { id: "top", kind: "middleware", dir: [], seg: "", load: false, mod: { default: (({ request }: MiddlewareArgs) => ({ user: request.headers.get("x-user") ?? "anon" })) as never } },
@@ -595,6 +595,7 @@ describe("server functions", () => {
     throw new Error("db down");
   });
   reg("routes/admin/_actions.ts#publish", async (id: string) => ({ id, ...locals<"/admin">() }));
+  const serverFnsGet = (id: string) => (globalThis as any)[Symbol.for("fk.serverFns")].get(id);
 
   test("a call runs the function with its arguments, after the root's middleware: its result as JSON, nothing kept", async () => {
     likes = 0;
@@ -646,6 +647,73 @@ describe("server functions", () => {
     expect((await fnResponse(routes, bad))!.status).toBe(400);
     expect(await fnResponse(routes, at("/__fk/fn/" + encodeURIComponent("lib/posts.ts#like")))).toBeNull();
     expect(await fnResponse(routes, at("/posts", { method: "POST" }))).toBeNull();
+  });
+
+  // a folder with parameters: its middleware gets them from the page the call comes from
+  const posts: RouteEntry[] = [
+    ...routes,
+    { id: "post", kind: "middleware", dir: ["posts", "[slug]"], seg: "", load: false, mod: { default: (({ params }: MiddlewareArgs) => ({ slug: params.slug })) as never } },
+  ];
+  reg("routes/posts/[slug]/_fns.ts#which", async () => locals());
+  reg("lib/forms.ts#subscribe", async (form: FormData) => {
+    const email = String(form.get("email") ?? "");
+    if (email === "") return error({ code: "EMAIL" }, 422);
+    if (email === "admin") throw redirect("/admin");
+    return { email };
+  });
+  /** A form the browser posts itself (no JavaScript): urlencoded, from a page of the site. */
+  const posted = (id: string, body: string, from: string | null) =>
+    at("/__fk/fn/" + encodeURIComponent(id), {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://site.test", ...(from === null ? {} : { referer: "http://site.test" + from }) },
+      body,
+    });
+
+  test("a folder with parameters: its middleware gets them from the page the call comes from; from a page outside it, a 400 that says so", async () => {
+    const ok = await fnResponse(posts, call("routes/posts/[slug]/_fns.ts#which", [], { "x-fk-page": "/posts/hello", "x-user": "ada" }));
+    expect(await ok!.json()).toEqual({ user: "ada", slug: "hello" });
+    // deeper in it too
+    expect(await (await fnResponse(posts, call("routes/posts/[slug]/_fns.ts#which", [], { "x-fk-page": "/posts/hi/comments" })))!.json()).toEqual({ user: "anon", slug: "hi" });
+    const outside = await fnResponse(posts, call("routes/posts/[slug]/_fns.ts#which", [], { "x-fk-page": "/about" }));
+    expect([outside!.status, await outside!.text()]).toEqual([400, "server function routes/posts/[slug]/_fns.ts#which is called from /about, outside its folder: its middleware needs the folder's parameters"]);
+    // a form posted by the browser: the page is its Referer
+    const form = await fnResponse(posts, posted("routes/posts/[slug]/_fns.ts#which", "", "/posts/from-form"));
+    expect([form!.status, form!.headers.get("location")]).toEqual([303, "/posts/from-form"]);
+  });
+
+  test("a form the browser posts: the function gets its FormData; the page shown again (303 back), or the redirect it gave; an error() as it is", async () => {
+    const back = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=ada%40site.test", "/news?tab=2"));
+    expect([back!.status, back!.headers.get("location")]).toEqual([303, "/news?tab=2"]);
+    const away = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=admin", "/news"));
+    expect([away!.status, away!.headers.get("location")]).toEqual([303, "/admin"]);
+    const bad = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=", "/news"));
+    expect([bad!.status, await bad!.json()]).toEqual([422, { code: "EMAIL" }]);
+    // no Referer, or another site's: the home
+    expect((await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=a", null)))!.headers.get("location")).toBe("/");
+    const elsewhere = at("/__fk/fn/" + encodeURIComponent("lib/forms.ts#subscribe"), {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", referer: "https://evil.test/x" },
+      body: "email=a",
+    });
+    expect((await fnResponse(routes, elsewhere))!.headers.get("location")).toBe("/");
+    // from another site (its Origin): refused, as any call
+    const foreign = at("/__fk/fn/" + encodeURIComponent("lib/forms.ts#subscribe"), {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://evil.test" },
+      body: "email=a",
+    });
+    expect((await fnResponse(routes, foreign))!.status).toBe(403);
+    // fk's call with a FormData (multipart): its result
+    const data = new FormData();
+    data.set("email", "ada@site.test");
+    const js = at("/__fk/fn/" + encodeURIComponent("lib/forms.ts#subscribe"), { method: "POST", headers: { "x-fk-call": "1", "x-fk-page": "/news" }, body: data });
+    expect(await (await fnResponse(routes, js))!.json()).toEqual({ email: "ada@site.test" });
+  });
+
+  test("its url, a form's action; with no routes (a server of one's own), no middleware", async () => {
+    const subscribe = serverFnsGet("lib/forms.ts#subscribe") as unknown as { url: string };
+    expect(subscribe.url).toBe("/__fk/fn/lib%2Fforms.ts%23subscribe");
+    expect(await (await fnResponse([], call("routes/posts/[slug]/_fns.ts#which", [], { "x-fk-page": "/posts/a" })))!.json()).toEqual({});
   });
 
   test("locals() outside a call is an error that says so; server() without its id, too", () => {

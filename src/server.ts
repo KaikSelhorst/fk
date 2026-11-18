@@ -13,6 +13,7 @@
 // `ssr: true` (fk/ssr-plugin as a preload, or in Bun.build). It writes each
 // template as a string and loads the server's DOM layer (src/server/dom.ts).
 import { createRoot } from "./reactive";
+import { fnResponse } from "./routes";
 import { shared } from "./resource";
 import { collected, escAttr, markup, streaming, type Later } from "./server/dom";
 
@@ -220,9 +221,16 @@ const CRAWLER =
  * (`request`), written at once with every Suspense's content, so the head
  * and the page it reads are complete. Streamed, the status and the head are
  * those of the page's first part, and each boundary's head tags reach the
- * head with its content.
+ * head with its content. A server function's call (`request`, a POST to
+ * /__fk/fn/…) is answered instead: a server of one's own needs nothing more
+ * for them (no middleware: there are no routes).
  */
 export async function renderToResponse(code: () => unknown, options: ResponseOptions = {}): Promise<Response> {
+  const request = options.request;
+  if (request !== undefined && request.method === "POST") {
+    const fn = await fnResponse([], request);
+    if (fn !== null) return fn;
+  }
   try {
     return await respond(code, options);
   } catch (e) {

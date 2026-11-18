@@ -168,6 +168,7 @@ const refuse = server(async (slug: string) => {
   return slug.length > 9 ? error({ code: "LONG" }, 400) : { slug };
 });
 const at = server(async (when: Date) => when);
+const subscribe = server(async (form: FormData) => String(form.get("email")));
 export async function calls() {
   is<Equal<Awaited<ReturnType<typeof like>>, { slug: string; times: number; at: string }>>();
   is<Equal<Awaited<ReturnType<typeof forget>>, undefined>>();
@@ -181,6 +182,10 @@ export async function calls() {
   await like("signals");
   // @ts-expect-error a Date does not cross as itself (JSON makes it a string)
   await at(new Date());
+  // a form: its FormData; its url, the form's action
+  is<Equal<Awaited<ReturnType<typeof subscribe>>, string>>();
+  await subscribe(new FormData());
+  is<Equal<typeof subscribe.url, string>>();
 }
 // locals: the root's by default; a folder's, typed by its middleware and those above it
 export const fnLocals = () => {

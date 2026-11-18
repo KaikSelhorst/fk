@@ -654,6 +654,12 @@ describe("server functions: an app built and in fk dev", () => {
       "  return { slug, likes: (likes += by), user: locals().user, key: secret.length };\n});\n" +
       "export const forget = server(async () => {});\n",
     "app/lib/late.ts": 'import { server } from "fk/routes";\nexport const late = server(async () => "late v1");\n',
+    "app/lib/forms.ts": 'import { server } from "fk/routes";\nexport const subscribe = server(async (form: FormData) => ({ email: String(form.get("email")) }));\n',
+    "app/routes/news.tsx":
+      'import { subscribe } from "../lib/forms";\nexport default () => (\n  <form method="post" action={subscribe.url}>\n    <input name="email" />\n    <button>Subscribe</button>\n  </form>\n);\n',
+    "app/routes/posts/[slug]/middleware.ts": "export default ({ params }: { params: { slug: string } }) => ({ slug: params.slug });\n",
+    "app/routes/posts/[slug]/index.tsx":
+      'import { locals, server } from "fk/routes";\nexport const which = server(async () => locals<"/posts/[slug]">());\nexport default () => <h1>Post</h1>;\n',
     "app/routes/middleware.ts": 'export default ({ request }: { request: Request }) => ({ user: request.headers.get("x-user") ?? "anon" });\n',
     "app/routes/admin/middleware.ts":
       'import { redirect } from "fk/routes";\nexport default ({ request }: { request: Request }) => {\n  if (!request.headers.has("x-admin")) throw redirect("/");\n  return { admin: true };\n};\n',
@@ -665,7 +671,7 @@ describe("server functions: an app built and in fk dev", () => {
       '    <button onClick={async () => (await import("../lib/late")).late()}>Late</button>\n  </>\n);\n',
   };
   const call = (base: string, id: string, args: unknown[], headers: Record<string, string> = {}) =>
-    fetch(`${base}/__fk/fn/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(args) });
+    fetch(`${base}/__fk/fn/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1", "x-fk-page": "/", ...headers }, body: JSON.stringify(args) });
 
   /** Checks the calls a built or a dev server answers. */
   const answers = async (base: string) => {
@@ -677,6 +683,18 @@ describe("server functions: an app built and in fk dev", () => {
     const out = await call(base, "routes/admin/index.tsx#publish", ["p"]);
     expect([out.status, out.headers.get("x-fk-redirect")]).toEqual([204, "/"]);
     expect(await (await call(base, "routes/admin/index.tsx#publish", ["p"], { "x-admin": "1" })).json()).toEqual({ id: "p", user: "anon", admin: true });
+    // a form, rendered with its action, posted by the browser itself: the page again
+    expect(await (await fetch(base + "/news")).text()).toContain('action="/__fk/fn/lib%2Fforms.ts%23subscribe"');
+    const form = await fetch(`${base}/__fk/fn/${encodeURIComponent("lib/forms.ts#subscribe")}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", referer: base + "/news" },
+      body: "email=ada%40site.test",
+    });
+    expect([form.status, form.headers.get("location")]).toEqual([303, "/news"]);
+    // a folder with parameters: from the page the call comes from
+    expect(await (await call(base, "routes/posts/[slug]/index.tsx#which", [], { "x-fk-page": "/posts/hello" })).json()).toEqual({ user: "anon", slug: "hello" });
+    expect((await call(base, "routes/posts/[slug]/index.tsx#which", [], { "x-fk-page": "/news" })).status).toBe(400);
     // nothing else is callable: a module's other exports, another site
     expect((await call(base, "lib/secret.ts#secret", [])).status).toBe(404);
     expect((await call(base, "lib/posts.ts#like", ["a", 1], { origin: "https://evil.test" })).status).toBe(403);
@@ -713,6 +731,51 @@ describe("server functions: an app built and in fk dev", () => {
       server?.kill();
       await server?.exited;
       rmSync(top, { recursive: true, force: true });
+    }
+  });
+
+  test("a server of its own (server.tsx, no routes/): renderToResponse answers the calls, built and in fk dev", async () => {
+    const OWN: Record<string, string> = {
+      "own/lib/fns.ts": 'import { server } from "fk/routes";\nimport { secret } from "./secret";\nexport const hello = server(async (name: string) => `hello ${name} ${secret.length}`);\n',
+      "own/lib/secret.ts": 'export const secret = "OWN-SECRET";\n',
+      "own/App.tsx": 'import { hello } from "./lib/fns";\nexport const App = () => <button onClick={() => hello("ada")}>Hello</button>;\n',
+      "own/server.tsx": 'import { renderToResponse } from "fk/server";\nimport { App } from "./App";\nexport default (request: Request) => renderToResponse(() => <App />, { request });\n',
+      "own/client.tsx": 'import { hydrate } from "fk";\nimport { App } from "./App";\nhydrate(() => <App />);\n',
+    };
+    const top = mkdtempSync(join(import.meta.dir, ".fk-dev-"));
+    let server: ReturnType<typeof Bun.spawn> | null = null;
+    try {
+      for (const [f, text] of Object.entries(OWN)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      // built from the folder above: the ids are from the app's folder all the same
+      const b = Bun.spawnSync([process.execPath, CLI, "build", "own/server.tsx", "--outdir", "own/dist"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      expect(b.exitCode).toBe(0);
+      const client = readdirSync(join(top, "own/dist/client")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(top, "own/dist/client", f), "utf8")).join("\n");
+      expect(client).toContain("lib/fns.ts#hello");
+      expect(client).not.toContain("OWN-SECRET");
+      const port = freePort();
+      server = Bun.spawn([process.execPath, "own/dist/server.js"], { cwd: top, env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "pipe" });
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+      expect(await (await call(base, "lib/fns.ts#hello", ["ada"])).json()).toBe("hello ada 10");
+    } finally {
+      server?.kill();
+      await server?.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+    // from the folder above too: the browser's bundle calls the id the server has
+    const dev = await devApp(OWN, ".", ["own/server.tsx"]);
+    try {
+      expect(await (await call(dev.base, "lib/fns.ts#hello", ["bob"])).json()).toBe("hello bob 10");
+      const html = await (await fetch(dev.base + "/")).text();
+      let client = "";
+      for (const [, src] of html.matchAll(/<script[^>]*src="([^"]+)"/g)) client += await (await fetch(dev.base + src)).text();
+      expect(client).toContain('"lib/fns.ts#hello"');
+      expect(client).not.toContain("OWN-SECRET");
+    } finally {
+      await dev.stop();
     }
   });
 

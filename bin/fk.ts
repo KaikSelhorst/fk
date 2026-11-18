@@ -141,7 +141,7 @@ const FK_ENV = `// written by fk: the routes' types, which fk dev and fk build w
 const appRoot = (server: string) => routesRoot ?? dirname(resolve(server));
 
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
-const clientBuild = (client: string, production: boolean, outdir?: string) =>
+const clientBuild = (client: string, production: boolean, outdir?: string, root?: string) =>
   Bun.build({
     entrypoints: [client],
     outdir,
@@ -154,7 +154,7 @@ const clientBuild = (client: string, production: boolean, outdir?: string) =>
     naming: { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
     // with a server (the only build of this): CSS imported from code is not linked
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, warnCss: true })],
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, warnCss: true, root })],
   });
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
@@ -386,7 +386,8 @@ async function devSSR(server: string, _client: string) {
   let child: ReturnType<typeof Bun.spawn> | null = null;
   const start = () => {
     child = Bun.spawn([process.execPath, `--config=${config}`, import.meta.path, ...Bun.argv.slice(2)], {
-      env: { ...process.env, FK_SSR_CHILD: "1", FK_ROUTES: routesRoot !== null ? join(routesRoot, "routes") : "" },
+      // the app's folder: server functions' ids, the same in the browser's bundle and on the server
+      env: { ...process.env, FK_SSR_CHILD: "1", FK_ROUTES: routesRoot !== null ? join(routesRoot, "routes") : "", FK_ROOT: appRoot(server) },
       stdio: ["inherit", "inherit", "inherit"],
     });
   };
@@ -460,7 +461,7 @@ async function buildSSR(server: string, client: string, outdir: string) {
   const t0 = performance.now();
   checkOutdir(outdir, appRoot(server));
   rmSync(outdir, { recursive: true, force: true });
-  const built = await clientBuild(client, true, join(outdir, "client"));
+  const built = await clientBuild(client, true, join(outdir, "client"), appRoot(server));
   if (!built.success) {
     for (const log of built.logs) console.error(log);
     process.exit(1);
