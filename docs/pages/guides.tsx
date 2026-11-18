@@ -848,6 +848,28 @@ const ServerFunctions = () => (
         browser.
       </li>
     </ul>
+    <h2>Forms, with or without JavaScript</h2>
+    <p>
+      A function that takes a <code>FormData</code> is a form's action: <code>like.url</code> is where it is called. The browser posts the
+      form itself, before the page is hydrated or with JavaScript off, and shows the page again after it (a <code>303</code> to the page it
+      came from, so its <code>load</code> runs again), or goes to the <code>redirect()</code> the function gave.
+    </p>
+    <Code title="routes/news.tsx">{`
+      const subscribe = server(async (form: FormData) => {
+        await db.subscribe(String(form.get("email")));
+      });
+
+      export default () => (
+        <form method="post" action={subscribe.url}>
+          <input name="email" type="email" required />
+          <button>Subscribe</button>
+        </form>
+      );
+    `}</Code>
+    <p>
+      To stay on the page instead, call it from the form's submit: <code>{"onSubmit={(e) => { e.preventDefault(); subscribe(new FormData(e.currentTarget)); }}"}</code>.
+      Without JavaScript the same form still posts.
+    </p>
     <h2>Each one is a public endpoint</h2>
     <p>
       Anyone can call it with any arguments, as an API route: check them (a schema, or plain code) and who is calling. What stands in front
@@ -861,7 +883,11 @@ const ServerFunctions = () => (
         outside <code>routes/</code> gets the root's middleware only: <code>locals()</code>.
       </li>
       <li>
-        <b>A call from another site</b> (its <code>Origin</code>) gets 403, and the body must be JSON (no form can send it from elsewhere).
+        <b>A folder with parameters</b> (<code>routes/posts/[slug]/</code>): its middleware gets them from the page the call comes from (a
+        form's, its <code>Referer</code>). From a page outside the folder, the call gets 400.
+      </li>
+      <li>
+        <b>A call from another site</b> (its <code>Origin</code>) gets 403, a form posted from it too.
       </li>
       <li>
         <b>Only the functions the browser's build saw</b> can be called, by their id (their file and their name): no other export of a
@@ -869,8 +895,10 @@ const ServerFunctions = () => (
       </li>
     </ul>
     <p>
-      For an API that other clients call (a mobile app, a webhook), with its own paths and methods, see{" "}
-      <a href="/docs/api-routes">API routes</a>.
+      With a <a href="/docs/own-server">server of your own</a> (no <code>routes/</code>), <code>renderToResponse</code> answers the calls:
+      nothing to add, and no middleware. With <code>renderToString</code> or <code>renderToStream</code>, answer them first:{" "}
+      <code>{"(await fnResponse([], request)) ?? …"}</code>. For an API that other clients call (a mobile app, a webhook), with its own
+      paths and methods, see <a href="/docs/api-routes">API routes</a>.
     </p>
   </>
 );
@@ -1144,7 +1172,8 @@ const OwnServer = () => (
     <p>
       <code>renderToResponse</code> writes the whole document; <code>stream: false</code>, <code>head</code>, <code>lang</code>,{" "}
       <code>headers</code>, or <code>prefix</code>/<code>suffix</code> change it. <code>renderToString</code> and{" "}
-      <code>renderToStream</code> give the app's markup alone, to place yourself.
+      <code>renderToStream</code> give the app's markup alone, to place yourself. <code>renderToResponse</code> also answers the calls
+      to <a href="/docs/server-functions">server functions</a>.
     </p>
     <p>
       Without the CLI, compile the server's modules with the plugin's <code>ssr</code> option: <code>preload = ["fk/ssr-plugin"]</code> in{" "}

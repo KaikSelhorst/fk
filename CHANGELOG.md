@@ -18,9 +18,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   folder). A call from another site gets 403, the arguments and the result
   are JSON, a Response thrown or returned is the answer (a redirect followed
   in the app), and nothing is cached nor run again after it. A `server(`
-  anywhere else is a build error with its file and line. 266 B gzip for the
-  page that calls one, 0 B for an app without; 24,428 calls/s against Nuxt's
-  17,918 (an API route), SvelteKit 7,017, SolidStart 5,220, Next.js 1,268
+  anywhere else is a build error with its file and line. A form's action
+  (`<form method="post" action={subscribe.url}>`, its FormData the
+  argument) works without JavaScript: the page shown again after it (a 303),
+  or the redirect it gave. A folder with parameters gives them to its
+  middleware from the page the call comes from. With a server of one's own,
+  `renderToResponse` answers the calls. 350 B gzip for the
+  page that calls one, 0 B for an app without; 22,523 calls/s against Nuxt's
+  19,394 (an API route), SvelteKit 6,669, SolidStart 5,449, Next.js 1,481
   (`bench/meta/fn.ts`, new).
 
 ### Changed

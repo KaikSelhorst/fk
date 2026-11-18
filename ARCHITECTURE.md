@@ -389,14 +389,17 @@ not fk/routes: importing fk/routes from a page would move the routes' code
 out of the entry into a chunk shared with the page (the bundler's
 splitting), which every page then loads; through fk/fn an app without
 server functions carries nothing (14,427 B gzip against 14,429), and a page
-calling one 266 B. A redirect answered to a call is followed by clicking a
+calling one 350 B (forms and the page the call comes from included). A redirect answered to a call is followed by clicking a
 link (the router takes the click when there is one), so fk/fn does not
 import the router either.
 
-`fnResponse` answers `POST /__fk/fn/<id>`: the Origin check, JSON only (a
-form from another site cannot post it), the middleware of the folders above
-the function's file (by its id: `routes/admin/…` gets /admin's and the
-root's, a module outside routes/ the root's only), then the function in an
+`fnResponse` answers `POST /__fk/fn/<id>`: the Origin check (a form posted
+from another site carries its Origin too), a JSON array of arguments or a
+form's body (one FormData), the middleware of the folders above the
+function's file (by its id: `routes/admin/…` gets /admin's and the root's, a
+module outside routes/ the root's only; a folder with parameters gets them
+from the page the call came from, which fk's call sends as `x-fk-page` and a
+form's browser as its Referer, 400 from a page outside it), then the function in an
 `AsyncLocalStorage` scope that `locals()` reads (imported when the first
 call comes: the browser's bundle never sees `node:async_hooks`). Only ids
 registered answer. The build's server imports the modules the client's build
@@ -405,7 +408,13 @@ saw with server functions (re-exported from its entry: a package's
 one imports); in development the browser's bundler, in the same process,
 records them, and a call imports its module first (cached, or evaluated
 again after a save evicted it). The generated server tests the method before
-calling `fnResponse`, so a GET pays nothing.
+calling `fnResponse`, so a GET pays nothing. fk's own call says so (`x-fk-call`) and gets
+the result; a form the browser posted itself (before hydration, or with no
+JavaScript) is shown a page: a 303 to its Referer (the site's), or to the
+redirect the function gave. `server()` puts its `url` on the function, so a
+form's `action={fn.url}` renders the same on both sides. With no routes,
+`renderToResponse` answers the calls itself (`fnResponse([], request)`): a
+server of one's own needs nothing added.
 
 A file with no default export that exports HTTP methods or `fetch` is an
 endpoint: the scan marks it, the client's manifest leaves it out (the
