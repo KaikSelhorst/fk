@@ -97,6 +97,25 @@ if (api) {
   });
 }
 
+// ---------------------------------------------------------------- server functions
+const fn = await read("fn.json");
+if (fn) {
+  const pick = (k: string) => each(fn.results as Record<string, Record<string, number>>, (x) => x[k]);
+  sections.push({
+    id: "meta-fn",
+    group: "Meta-frameworks",
+    title: "Server functions, in production",
+    source:
+      "bench/meta/fn.ts: the browser calls a function that runs on the server, each framework in its own way (fk server(), Next.js a server action, SvelteKit a remote command, SolidStart \"use server\", Nuxt an API route and $fetch: it has none). The JavaScript of the page with the call less the same page without it; a click to the result shown (CPU 4×, median of 10); the request the browser sent replayed, 64 in flight for 8 s",
+    rows: [
+      row("calls per second", "req/s", pick("rps"), false),
+      row("call latency p99", "ms", pick("p99")),
+      row("click → result shown", "ms", pick("call")),
+      row("JavaScript for the call (gzip)", "kB", each(fn.results as Record<string, Record<string, number>>, (x) => (x.js == null ? null : x.js / 1024))),
+    ],
+  });
+}
+
 // ---------------------------------------------------------------- development
 const dev = await read("dev.json");
 const hmr = await read("hmr.json");
