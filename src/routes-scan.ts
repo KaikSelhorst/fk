@@ -110,6 +110,20 @@ export function routeTypes(root: string, routes: ScannedRoute[], out: string): s
     const middleware = mws.length > 0 ? `; middleware: [${mws.join(", ")}]` : "";
     return `      ${JSON.stringify(routeKey(root, r.file))}: { kind: ${JSON.stringify(r.kind)}; module: typeof import(${JSON.stringify(mod)})${middleware} };`;
   });
+  // the folders with a middleware, and the root: what locals() names in a server function
+  const folders = new Map<string, string[]>([["/", []]]);
+  for (const m of routes)
+    if (m.kind === "middleware") {
+      const key = "/" + m.dir.join("/");
+      folders.set(
+        key,
+        routes
+          .filter((o) => o.kind === "middleware" && o.dir.length <= m.dir.length && o.dir.every((d, i) => d === m.dir[i]))
+          .sort((a, b) => a.dir.length - b.dir.length)
+          .map((o) => JSON.stringify(routeKey(root, o.file))),
+      );
+    }
+  const folderTypes = [...folders].map(([key, mws]) => `      ${JSON.stringify(key)}: { middleware: [${mws.join(", ")}] };`);
   return `// written by fk from routes/ (do not edit): fk-env.d.ts brings it in
 export {};
 
@@ -117,6 +131,9 @@ declare module "fk/router" {
   interface Register {
     routes: {
 ${entries.join("\n")}
+    };
+    folders: {
+${folderTypes.join("\n")}
     };
   }
 }

@@ -132,7 +132,7 @@ describe("hot components, server rendered", () => {
 /** The plugin's output for `source` (as fk dev's hot option compiles it). */
 async function transform(source: string, options: { ssr?: boolean } = {}): Promise<string> {
   let load: any;
-  fk({ hot: true, ...options }).setup({ onLoad: (o: any, f: any) => !String(o.filter).includes("dom") && (load = f) } as any);
+  fk({ hot: true, ...options }).setup({ onLoad: (o: any, f: any) => String(o.filter).includes("sx") && (load = f) } as any);
   const path = `/tmp/fk-hot-${Math.random().toString(36).slice(2)}.tsx`;
   await Bun.write(path, source);
   return (await load({ path })).contents;

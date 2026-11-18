@@ -1,0 +1,149 @@
+// Server functions at build time (src/server-fns.ts): what the plugin finds
+// in a module, what the server's and the browser's builds get of it, and the
+// misuses it refuses. Their runtime is in routes.test.ts, an app end to end in
+// cli.test.ts.
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fk, serverFiles } from "../src/plugin";
+import { browserSide, checkLocals, fileId, findServerCalls, mask, serverName, serverSide } from "../src/server-fns";
+
+const MODULE = `import { error, server } from "fk/routes";
+import { db } from "./db";
+// a comment: server( is not a call here
+const note = "server(", re = /\\)server\\(/;
+export const like = server(async (slug: string): Promise<{ n: number }> => {
+  const s = \`) } \${slug} \\\` (\`;
+  if (/[)]/.test(s)) throw error({ code: "PAREN" }, 400);
+  return { n: await db.like(slug) };
+});
+const quiet = server<[string], void>(async (id) => {
+  await db.forget(id);
+});
+export default function Like() {
+  return <button title="server(" onClick={() => like("a")}>don't {"server("}</button>;
+}
+`;
+
+const ids = (m: string) => findServerCalls(mask(m), "server", "a.tsx").map((c) => c.name);
+
+describe("finding server functions", () => {
+  test("`const name = server(…)` at the top level, exported or not, with type arguments; strings, comments, regexes and JSX are not code", () => {
+    expect(ids(MODULE)).toEqual(["like", "quiet"]);
+    const masked = mask(MODULE);
+    expect(masked.length).toBe(MODULE.length);
+    expect(masked.split("\n").length).toBe(MODULE.split("\n").length);
+    expect(masked).not.toContain("a comment");
+    expect(masked).not.toContain("don't");
+  });
+
+  test("the name server is imported under: fk/routes' only, not a type import, not one in a string", () => {
+    const name = (code: string) => serverName(code, mask(code));
+    expect(name(MODULE)).toBe("server");
+    expect(name(`import { redirect, server as remote } from "fk/routes";`)).toBe("remote");
+    expect(name(`import { server } from "./mine";`)).toBeNull();
+    expect(name(`import type { server } from "fk/routes";`)).toBeNull();
+    expect(name("const code = `\nimport { server } from \"fk/routes\";\n`;")).toBeNull();
+    expect(name(`import { redirect } from "fk/routes";`)).toBeNull();
+  });
+
+  test("anywhere else it is an error that says where and why", () => {
+    const inside = `import { server } from "fk/routes";\nexport function Post() {\n  const like = server(async () => 1);\n}\n`;
+    expect(() => ids(inside)).toThrow("a.tsx:3: server() is called here, not as `const name = server(…)` at the module's top level");
+    expect(() => ids(`import { server } from "fk/routes";\nexport default server(async () => 1);\n`)).toThrow("a.tsx:2:");
+    expect(() => ids(`import { server } from "fk/routes";\nexport const fns = { like: server(async () => 1) };\n`)).toThrow("a.tsx:2:");
+    expect(() => ids(`import { server } from "fk/routes";\nlet like = server(async () => 1);\n`)).toThrow("a.tsx:2:");
+    // a property or another name is not it
+    expect(ids(`import { server } from "fk/routes";\nconst a = api.server(1), b = myserver(2);\n`)).toEqual([]);
+  });
+});
+
+describe("what each build gets", () => {
+  test("the server: each function given its id, nothing else changed (its lines kept)", () => {
+    const out = serverSide(MODULE, mask(MODULE), "server", "lib/like.tsx", "lib/like.tsx");
+    expect(out).toContain('export const like = server("lib/like.tsx#like", async (slug: string)');
+    expect(out).toContain('const quiet = server<[string], void>("lib/like.tsx#quiet", async (id) =>');
+    expect(out).toContain("db.like(slug)");
+    expect(out.split("\n").length).toBe(MODULE.split("\n").length);
+  });
+
+  test("the browser: each a call by its id from fk/fn, its code gone (blank lines in its place)", () => {
+    const { code, count } = browserSide(MODULE, mask(MODULE), "server", "lib/like.tsx", "lib/like.tsx");
+    expect(count).toBe(2);
+    expect(code).toContain('export const like = $fkServer("lib/like.tsx#like"');
+    expect(code).toContain('const quiet = $fkServer<[string], void>("lib/like.tsx#quiet"');
+    expect(code).toContain('import { remote as $fkServer } from "fk/fn";');
+    expect(code).not.toContain("db.like");
+    expect(code).not.toContain("db.forget");
+    expect(code).not.toContain("PAREN");
+    // the rest as it was, on its lines
+    const lines = code.split("\n");
+    expect(lines.findIndex((l) => l.includes("export default function Like"))).toBe(MODULE.split("\n").findIndex((l) => l.includes("export default function Like")));
+  });
+
+  test("an id is the file's path from the app's folder, with forward slashes", () => {
+    expect(fileId("/app", "/app/lib/posts.ts")).toBe("lib/posts.ts");
+    expect(fileId("C:\\app", "C:\\app\\routes\\admin\\index.tsx")).toBe("routes/admin/index.tsx");
+  });
+
+  test("locals<key>(): the file's folder or one above it; outside routes/, the root's only", () => {
+    const uses = (key: string) => `import { locals } from "fk/routes";\nconst a = 1;\nconst l = locals<"${key}">();\n`;
+    const ok = (key: string, rel: string) => checkLocals(uses(key), mask(uses(key)), rel);
+    for (const [key, rel] of [["/admin", "routes/admin/index.tsx"], ["/admin", "routes/admin/users/_fns.ts"], ["/", "routes/admin/index.tsx"], ["/", "lib/posts.ts"]] as const)
+      expect(() => ok(key, rel)).not.toThrow();
+    expect(() => ok("/blog", "routes/admin/index.tsx")).toThrow('routes/admin/index.tsx:3: locals<"/blog">(): the middleware that runs for this file\'s server functions is that of /admin and the folders above it');
+    expect(() => ok("/admin", "routes/administration/index.tsx")).toThrow("that of /administration");
+    expect(() => ok("/admin", "lib/posts.ts")).toThrow("the root's only (it is outside routes/)");
+    // in a string it is not a call
+    const text = 'const doc = `locals<"/blog">()`;';
+    expect(() => checkLocals(text, mask(text), "lib/x.ts")).not.toThrow();
+  });
+});
+
+describe("the plugin", () => {
+  /** The plugin's loaders for `options`: the JSX one and the plain one. */
+  const loaders = (options: Parameters<typeof fk>[0]) => {
+    const found: { filter: RegExp; fn: (a: { path: string }) => Promise<{ contents: string; loader: string }> }[] = [];
+    fk(options).setup({ onLoad: (o: { filter: RegExp }, fn: any) => found.push({ filter: o.filter, fn }) } as any);
+    return (path: string) => found.find((l) => l.filter.test(path) && !String(l.filter).includes("dom"))!.fn({ path });
+  };
+
+  test("a .ts module: on the server its ids; in the browser its calls, what only the functions imported trimmed, the file kept for the server to load", async () => {
+    const root = mkdtempSync(join(tmpdir(), "fk-fns-"));
+    try {
+      const file = join(root, "posts.ts");
+      writeFileSync(
+        file,
+        `import { locals, server } from "fk/routes";\nimport { secret } from "./secret";\nimport { shared } from "./shared";\n\nexport const like = server(async (slug: string) => ({ slug, key: secret, user: locals().user }));\nexport const label = shared("x");\n`,
+      );
+      const onServer = await loaders({ ssr: true, root })(file);
+      expect(onServer.loader).toBe("ts");
+      expect(onServer.contents).toContain('server("posts.ts#like", async (slug: string)');
+      const inBrowser = await loaders({ root })(file);
+      expect(inBrowser.contents).toContain('$fkServer("posts.ts#like")');
+      expect(inBrowser.contents).not.toContain("secret");
+      expect(inBrowser.contents).not.toContain("locals");
+      expect(inBrowser.contents).toContain("shared");
+      expect(serverFiles().get("posts.ts")).toBe(file);
+      // a module without one is as it was
+      const plain = join(root, "plain.ts");
+      writeFileSync(plain, "export const server = (x: number) => x;\nexport const y = server(1);\n");
+      expect((await loaders({ root })(plain)).contents).toBe("export const server = (x: number) => x;\nexport const y = server(1);\n");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a misuse fails the module's build with the message", async () => {
+    const root = mkdtempSync(join(tmpdir(), "fk-fns-"));
+    try {
+      const file = join(root, "Post.tsx");
+      writeFileSync(file, `import { server } from "fk/routes";\nexport const Post = () => {\n  const like = server(async () => 1);\n  return <button onClick={() => like()} />;\n};\n`);
+      await expect(loaders({ root })(file)).rejects.toThrow("Post.tsx:3: server() is called here");
+      await expect(loaders({ ssr: true, root })(file)).rejects.toThrow("Post.tsx:3: server() is called here");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

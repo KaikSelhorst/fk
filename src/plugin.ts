@@ -8,8 +8,9 @@
 //
 // Set FK_COMPILE=0 to disable it (everything then goes through the JSX runtime).
 import type { BunPlugin } from "bun";
-import { basename, relative } from "node:path";
+import { basename, dirname, relative } from "node:path";
 import { compile } from "./compiler";
+import { browserSide, checkLocals, fileId, mask, serverName, serverSide } from "./server-fns";
 
 export interface FkPluginOptions {
   /** Files to compile (default: every .tsx/.jsx outside node_modules). */
@@ -39,7 +40,20 @@ export interface FkPluginOptions {
    * updates (see src/hot.ts).
    */
   hot?: boolean;
+  /**
+   * The app's folder: a server function's id is its file's path from it
+   * (default: the routes option's parent, else the working directory). The
+   * browser's build and the server's must have the same.
+   */
+  root?: string;
 }
+
+/**
+ * The modules with server functions the browser's build has seen, by their
+ * path from the app's folder (their absolute path): a build's server imports
+ * them, a dev server loads one when it is called (see fnResponse in fk/routes).
+ */
+export const serverFiles = (): Map<string, string> => ((globalThis as any)[Symbol.for("fk.serverFiles")] ??= new Map());
 
 /** A module's top-level components: capitalized functions, classes and constants. */
 const COMPONENT = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+|const\s+|let\s+|var\s+|class\s+)([A-Z][\w$]*)/gm;
@@ -78,11 +92,15 @@ function hotModule(source: string, code: string, path: string, module: string, s
   );
 }
 
-/** A route file for the browser: its `load` and the imports only `load` used removed (see the routes option). */
-const dropLoad = (code: string) =>
+/**
+ * A module for the browser: its `load` removed (a route file, see the routes
+ * option), and the imports only the removed code used (`load`'s, a server
+ * function's).
+ */
+const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx") =>
   new Bun.Transpiler({
-    loader: "tsx",
-    exports: { eliminate: ["load"] },
+    loader,
+    exports: { eliminate: load ? ["load"] : [] },
     trimUnusedImports: true,
     deadCodeElimination: true,
     tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } },
@@ -95,6 +113,27 @@ const PRAGMA = /@jsxImportSource\s+(\S+)/;
 export function fk(options: FkPluginOptions = {}): BunPlugin {
   const module = options.module ?? "fk";
   const ssr = options.ssr === true;
+  const root = options.root ?? (options.routes !== undefined ? dirname(options.routes) : process.cwd());
+  /**
+   * A module's server functions (see src/server-fns.ts): on the server, each
+   * given its id; in the browser, each a call to the server, its code and
+   * what only it imports removed. `trim`: the browser's code needs its
+   * imports trimmed.
+   */
+  const serverFns = (code: string, path: string): { code: string; trim: boolean } => {
+    if (/[\\/]node_modules[\\/]/.test(path) || !/\bserver\b/.test(code)) return { code, trim: false };
+    const masked = mask(code);
+    const local = serverName(code, masked);
+    if (local === null) return { code, trim: false };
+    const rel = fileId(root, path);
+    if (ssr) {
+      checkLocals(code, masked, rel);
+      return { code: serverSide(code, masked, local, rel, rel), trim: false };
+    }
+    const out = browserSide(code, masked, local, rel, rel, module);
+    if (out.count > 0) serverFiles().set(rel, path);
+    return { code: out.code, trim: out.count > 0 };
+  };
   return {
     name: "fk",
     setup(build) {
@@ -129,12 +168,23 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
             );
           }
         let contents = skip ? source : compile(source, { module, warn, ssr });
-        if (!ssr && options.routes !== undefined && path.startsWith(options.routes) && /\bload\b/.test(contents)) contents = dropLoad(contents);
+        const fns = serverFns(contents, path);
+        contents = fns.code;
+        const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\bload\b/.test(contents);
+        if (route || fns.trim) contents = dropLoad(contents, route);
         if (options.hot && !/[\\/]node_modules[\\/]/.test(path)) contents = hotModule(source, contents, path, module, ssr);
         // what stays JSX goes to fk's runtime: a plugin's output loaded at
         // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
         // (on the first line, so line numbers stay)
         return { contents: pragma === null && !/[\\/]node_modules[\\/]/.test(path) ? `/** @jsxImportSource ${module} */ ${contents}` : contents, loader };
+      });
+      // server functions in modules without JSX (lib/posts.ts); the others as they are
+      // (packages not: Bun loads them as it does)
+      build.onLoad({ filter: /^(?!.*[\\/]node_modules[\\/]).*\.m?[jt]s$/ }, async ({ path }) => {
+        const source = await Bun.file(path).text();
+        const loader = /\.m?ts$/.test(path) ? "ts" : "js";
+        const fns = serverFns(source, path);
+        return { contents: fns.trim ? dropLoad(fns.code, false, loader) : fns.code, loader };
       });
     },
   };

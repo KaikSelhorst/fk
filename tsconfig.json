@@ -24,6 +24,7 @@
       "fk": ["./src/index.ts"],
       "fk/router": ["./src/router.ts"],
       "fk/routes": ["./src/routes.ts"],
+      "fk/fn": ["./src/fn.ts"],
       "fk/api": ["./src/api.ts"],
       "fk/virtual": ["./src/virtual.ts"],
       "fk/hot": ["./src/hot.ts"],

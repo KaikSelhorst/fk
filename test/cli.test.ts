@@ -131,7 +131,7 @@ describe("cli", () => {
       const source = "export const v = <p class=\"a\">x</p>;\n";
       writeFileSync(file, source);
       let onLoad: ((args: { path: string }) => Promise<{ contents: string }>) | undefined;
-      fk().setup({ onLoad: (_: unknown, fn: typeof onLoad) => (onLoad = fn) } as any);
+      fk().setup({ onLoad: (o: { filter: RegExp }, fn: typeof onLoad) => String(o.filter).includes("sx") && (onLoad = fn) } as any);
       expect((await onLoad!({ path: file })).contents).toBe(source);
       // the same file outside node_modules is compiled (unless FK_COMPILE=0
       // turns the compiler off everywhere: then its JSX goes to fk's runtime)
@@ -155,7 +155,7 @@ describe("cli", () => {
       writeFileSync(file, 'import "./page.css";\nimport styles from "./a.module.css";\nimport { x } from "./not-css";\nexport default () => <p>x</p>;\n');
       const loader = (options: Parameters<typeof fk>[0]) => {
         let onLoad: ((args: { path: string }) => Promise<unknown>) | undefined;
-        fk(options).setup({ onLoad: (_: unknown, fn: typeof onLoad) => (onLoad = fn) } as any);
+        fk(options).setup({ onLoad: (o: { filter: RegExp }, fn: typeof onLoad) => String(o.filter).includes("sx") && (onLoad = fn) } as any);
         return onLoad!;
       };
       // a single-page app: Bun links what its code imports
@@ -337,6 +337,7 @@ async function devApp(files: Record<string, string>, app: string, args: string[]
   };
   return {
     top,
+    base,
     h1,
     until,
     statuses,
@@ -639,6 +640,121 @@ describe("file-based routing (a routes/ folder)", () => {
       rmSync(out, { recursive: true, force: true });
     }
   }, 60000);
+});
+
+describe("server functions: an app built and in fk dev", () => {
+  // a module of them outside routes/, one in a page, one only the browser
+  // imports (in a click), a secret only their code reads, and the middleware
+  const FNS_APP: Record<string, string> = {
+    "app/lib/secret.ts": 'export const secret = "TOP-SECRET-VALUE";\n',
+    "app/lib/posts.ts":
+      'import { error, locals, server } from "fk/routes";\nimport { secret } from "./secret";\n\nlet likes = 0;\n' +
+      "export const like = server(async (slug: string, by: number) => {\n" +
+      '  if (slug === "") throw error({ code: "EMPTY" }, 400);\n' +
+      "  return { slug, likes: (likes += by), user: locals().user, key: secret.length };\n});\n" +
+      "export const forget = server(async () => {});\n",
+    "app/lib/late.ts": 'import { server } from "fk/routes";\nexport const late = server(async () => "late v1");\n',
+    "app/routes/middleware.ts": 'export default ({ request }: { request: Request }) => ({ user: request.headers.get("x-user") ?? "anon" });\n',
+    "app/routes/admin/middleware.ts":
+      'import { redirect } from "fk/routes";\nexport default ({ request }: { request: Request }) => {\n  if (!request.headers.has("x-admin")) throw redirect("/");\n  return { admin: true };\n};\n',
+    "app/routes/admin/index.tsx":
+      'import { locals, server } from "fk/routes";\nconst publish = server(async (id: string) => ({ id, ...locals<"/admin">() }));\nexport default () => <h1>Admin</h1>;\nexport const _keep = () => publish("x");\n',
+    "app/routes/index.tsx":
+      'import { like } from "../lib/posts";\n' +
+      'export default () => (\n  <>\n    <h1>Likes</h1>\n    <button onClick={() => like("signals", 1)}>Like</button>\n' +
+      '    <button onClick={async () => (await import("../lib/late")).late()}>Late</button>\n  </>\n);\n',
+  };
+  const call = (base: string, id: string, args: unknown[], headers: Record<string, string> = {}) =>
+    fetch(`${base}/__fk/fn/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(args) });
+
+  /** Checks the calls a built or a dev server answers. */
+  const answers = async (base: string) => {
+    expect(await (await call(base, "lib/posts.ts#like", ["signals", 2], { "x-user": "ada" })).json()).toEqual({ slug: "signals", likes: 2, user: "ada", key: 16 });
+    const empty = await call(base, "lib/posts.ts#like", ["", 1]);
+    expect([empty.status, await empty.json()]).toEqual([400, { code: "EMPTY" }]);
+    expect((await call(base, "lib/posts.ts#forget", [])).status).toBe(204);
+    // its folder's middleware first
+    const out = await call(base, "routes/admin/index.tsx#publish", ["p"]);
+    expect([out.status, out.headers.get("x-fk-redirect")]).toEqual([204, "/"]);
+    expect(await (await call(base, "routes/admin/index.tsx#publish", ["p"], { "x-admin": "1" })).json()).toEqual({ id: "p", user: "anon", admin: true });
+    // nothing else is callable: a module's other exports, another site
+    expect((await call(base, "lib/secret.ts#secret", [])).status).toBe(404);
+    expect((await call(base, "lib/posts.ts#like", ["a", 1], { origin: "https://evil.test" })).status).toBe(403);
+  };
+
+  test("fk build: the browser's code calls them and has none of theirs; the server answers, the browser-only module's too", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-dev-"));
+    let server: ReturnType<typeof Bun.spawn> | null = null;
+    try {
+      for (const [f, text] of Object.entries(FNS_APP)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      const app = join(top, "app");
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
+      expect(b.exitCode).toBe(0);
+      const client = readdirSync(join(app, "dist/client"))
+        .filter((f) => f.endsWith(".js"))
+        .map((f) => readFileSync(join(app, "dist/client", f), "utf8"))
+        .join("\n");
+      expect(client).toContain("lib/posts.ts#like");
+      expect(client).toContain("lib/late.ts#late");
+      expect(client).not.toContain("TOP-SECRET");
+      expect(client).not.toContain("EMPTY");
+      expect(readFileSync(join(app, "dist/server.js"), "utf8")).toContain("TOP-SECRET-VALUE");
+      const port = freePort();
+      server = Bun.spawn([process.execPath, "dist/server.js"], { cwd: app, env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "pipe" });
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+      await answers(base);
+      // imported by the browser only (no page imports it on the server): the build's server has it
+      expect(await (await call(base, "lib/late.ts#late", [])).json()).toBe("late v1");
+    } finally {
+      server?.kill();
+      await server?.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  });
+
+  test("fk build fails on a server() that is not a module's const, saying where", () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-dev-"));
+    try {
+      mkdirSync(join(top, "routes"), { recursive: true });
+      writeFileSync(join(top, "routes/index.tsx"), 'import { server } from "fk/routes";\nexport default () => {\n  const like = server(async () => 1);\n  return <button onClick={() => like()}>Like</button>;\n};\n');
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr.toString() + b.stdout.toString()).toContain("routes/index.tsx:3: server() is called here, not as `const name = server(…)` at the module's top level");
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  });
+
+  test("fk dev: answered, the browser's bundle without their code; a save runs the new code; the browser-only module once the browser has it", async () => {
+    const dev = await devApp(FNS_APP, "app");
+    try {
+      await answers(dev.base);
+      // the browser's bundle: calls by id, none of their code
+      const html = await (await fetch(dev.base + "/")).text();
+      let client = "";
+      for (const [, src] of html.matchAll(/<script[^>]*src="([^"]+)"/g)) client += await (await fetch(dev.base + src)).text();
+      expect(client).toContain("lib/posts.ts#like");
+      expect(client).not.toContain("TOP-SECRET");
+      // a save: the next call runs the new code
+      const from = dev.messages.length;
+      dev.write("app/lib/posts.ts", FNS_APP["app/lib/posts.ts"]!.replace("likes += by", "likes += by * 100"));
+      expect(await dev.told("server", from)).toBe(true);
+      expect((await (await call(dev.base, "lib/posts.ts#like", ["signals", 1])).json()).likes).toBe(100);
+      // imported by the browser only: callable once the browser's bundle has it (it has, above)
+      expect(await (await call(dev.base, "lib/late.ts#late", [])).json()).toBe("late v1");
+      dev.write("app/lib/late.ts", FNS_APP["app/lib/late.ts"]!.replace("late v1", "late v2"));
+      await Bun.sleep(300);
+      let late = "";
+      for (let i = 0; i < 40 && late !== "late v2"; i++, await Bun.sleep(50)) late = await (await call(dev.base, "lib/late.ts#late", [])).json();
+      expect(late).toBe("late v2");
+    } finally {
+      await dev.stop();
+    }
+  });
 });
 
 describe("typed routes (fk-env.d.ts and .fk/routes.d.ts)", () => {

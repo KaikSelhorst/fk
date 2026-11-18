@@ -2,6 +2,7 @@ import { container, document, fire, history, window } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, lazy, onCleanup, render, Suspense } from "fk";
 import { A, href, Navigate, navigate, Route, Router, setSearch, useLocation, useMatch, useNavigating, useParams, useSearch } from "fk/router";
+import { remote } from "../src/fn";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const compiled = process.env.FK_COMPILE !== "0";
@@ -640,5 +641,46 @@ describe("on the server: <Router url>", () => {
     expect(redirects).toEqual(["/app/login"]);
     expect(window.location.pathname).toBe("/");
     expect(html(root)).toBe("");
+  });
+});
+
+describe("a server function's call, in the browser", () => {
+  test("a POST of its arguments as JSON; the result, undefined for a 204, a Response rejected, a redirect a navigation in the app", async () => {
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    const real = globalThis.fetch;
+    const sent: [string, RequestInit][] = [];
+    let answer = () => Response.json({ likes: 1 });
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      sent.push([url, init]);
+      return answer();
+    }) as typeof fetch;
+    try {
+      const fn = remote("lib/posts.ts#like");
+      expect(await fn("signals", 2)).toEqual({ likes: 1 });
+      expect(sent[0]![0]).toBe("/__fk/fn/lib%2Fposts.ts%23like");
+      expect(sent[0]![1]).toMatchObject({ method: "POST", headers: { "content-type": "application/json" }, body: '["signals",2]' });
+      answer = () => new Response(null, { status: 204 });
+      expect(await fn()).toBeUndefined();
+      answer = () => Response.json({ code: "LONG" }, { status: 422 });
+      const r = await fn().catch((e: unknown) => e);
+      expect(r).toBeInstanceOf(Response);
+      expect((r as Response).status).toBe(422);
+      // a redirect: the router goes there (no page load), the call never settles
+      answer = () => new Response(null, { status: 204, headers: { "x-fk-redirect": "/about" } });
+      let settled = false;
+      const assigned = window.assigned;
+      fn().then(() => (settled = true));
+      await Bun.sleep(5);
+      expect([window.location.pathname, html(root), settled, window.assigned]).toEqual(["/about", "<p>about</p>", false, assigned]);
+      // the link it clicked is not left in the page
+      expect(document.body.childNodes.some((n: any) => n.localName === "a")).toBe(false);
+    } finally {
+      globalThis.fetch = real;
+    }
   });
 });

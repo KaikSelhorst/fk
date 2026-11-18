@@ -19,7 +19,11 @@
 import { FkElement, resolve, type AnyComponent, type Component } from "./dom";
 import { onCleanup, runWithContext, untrack, useContext, type Context, type ReadonlySignal } from "./reactive";
 import { resource, type Resource } from "./resource";
-import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import type { Json } from "./api";
+import { FN, serverFns } from "./fn";
+
+export { server } from "./fn";
 
 export { href, type ParamsOf, type RouteKey } from "./router";
 
@@ -41,7 +45,7 @@ export interface LoadArgs<K extends RouteKey = never> {
    * per request, shared with the layout itself. A Response it gives (a
    * redirect) is thrown here too. Called late, the two loads run side by side.
    */
-  parent<P extends RouteKey<"layout">>(key: P): Promise<DataOf<P>>;
+  parent<P extends RouteKey<"layout">>(key: P): Promise<LoadedOf<P>>;
 }
 
 /**
@@ -50,18 +54,26 @@ export interface LoadArgs<K extends RouteKey = never> {
  * without a load. A Response the load returns (a redirect) is not data.
  */
 export interface PageProps<L extends ((args: never) => unknown) | RouteKey = () => undefined> {
-  data: L extends (args: never) => infer D ? Exclude<Awaited<D>, Response> : undefined;
+  /** as it reaches the browser: JSON (a Date a string, see Json) */
+  data: L extends (args: never) => infer D ? Wired<Exclude<Awaited<D>, Response>> : undefined;
   params: L extends string ? ParamsOf<L> : L extends (args: { params: infer P }) => unknown ? (unknown extends P ? Params : P) : Params;
   children?: any;
 }
 
 /**
- * The data a route file's `load` gives, by its key (`DataOf<"/posts/layout">`);
- * undefined without a load. A Response it returns (a redirect) is not data.
+ * The data a route file's `load` gives, by its key (`DataOf<"/posts/layout">`),
+ * as the browser gets it (JSON: a Date is a string); undefined without a
+ * load. A Response it returns (a redirect) is not data.
  */
-export type DataOf<K extends RouteKey> = RouteMap[K & keyof RouteMap] extends { module: { load: (...args: never[]) => infer D } }
+export type DataOf<K extends RouteKey> = Wired<LoadedOf<K>>;
+
+/** What a route file's `load` returns, on the server (not yet sent: a Date is a Date); what `parent()` gives. */
+type LoadedOf<K extends RouteKey> = RouteMap[K & keyof RouteMap] extends { module: { load: (...args: never[]) => infer D } }
   ? Exclude<Awaited<D>, Response>
   : undefined;
+
+/** A value as it crosses the network (JSON, see Json); `unknown` and `any` as they are. */
+type Wired<T> = unknown extends T ? T : Json<T>;
 
 /** The layouts around a component, the nearest first: each one's folder and data (see useLayoutData; what the hook needs is made there, so apps without it carry little). */
 interface LayoutScope {
@@ -778,6 +790,116 @@ export async function endpointResponse(routes: RouteEntry[], request: Request): 
   const res = out instanceof Response ? out : out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
   // HEAD from GET: its headers, no body
   return method === "HEAD" && m.HEAD === undefined ? new Response(null, { status: res.status, headers: res.headers }) : res;
+}
+
+// ---------------------------------------------------------------- server functions
+
+/** The folders with a middleware, by their path ("/", "/admin"): each one's middleware and those above it. */
+type FolderMap = Register extends { folders: infer F } ? F : {};
+/** A folder of routes/ whose locals `locals()` can name: "/" or one with a middleware (with fk's types). */
+export type FolderKey = [keyof FolderMap] extends [never] ? string : keyof FolderMap & string;
+/** The locals of the server functions in a folder: what its middleware and those above it return. */
+export type FolderLocals<F extends string> = string extends F
+  ? Locals
+  : [keyof FolderMap] extends [never]
+    ? Locals
+  : FolderMap[F & keyof FolderMap] extends { middleware: infer L } ? { [P in keyof Merged<L>]: Merged<L>[P] } : {};
+
+/** What a server function's argument can be: what JSON carries as it is (no Date, Map, function nor class instance). */
+export type Wire<T> = T extends string | number | boolean | null | undefined
+  ? T
+  : T extends (...args: never[]) => unknown
+    ? never
+    : T extends Date | RegExp | Map<unknown, unknown> | Set<unknown> | bigint | symbol | Promise<unknown>
+      ? never
+      : T extends readonly unknown[]
+        ? { [I in keyof T]: Wire<T[I]> }
+        : T extends object
+          ? { [K in keyof T]: Wire<T[K]> }
+          : never;
+
+/** A server function as the browser calls it: its arguments JSON can carry, its result as JSON gives it back. */
+export type ServerFn<A extends unknown[], R> = (...args: { [I in keyof A]: Wire<A[I]> }) => Promise<Answer<Exclude<Awaited<R>, Response>>>;
+/** A server function's result in the browser: JSON's, and undefined when it returns nothing (an answer with no body). */
+type Answer<R> = unknown extends R ? R : Wired<Exclude<R, void | undefined>> | (undefined extends R ? undefined : void extends R ? undefined : never);
+
+/** What a server function's call runs with: its middleware's locals and the request. */
+interface FnScope {
+  locals: Locals;
+  request: Request;
+}
+let scope: { getStore(): FnScope | undefined; run<T>(s: FnScope, fn: () => T): T } | undefined;
+
+/**
+ * In a server function: what the middleware returned for this call
+ * (`locals<"/admin">()`: typed by the middleware of routes/admin and the
+ * folders above; the build checks it is the file's folder or one above it).
+ * `locals()`: the root's.
+ */
+export function locals<F extends FolderKey = "/">(): FolderLocals<F> {
+  const s = scope?.getStore();
+  if (s === undefined) throw new Error("locals(): called outside a server function's call from the browser (it is what the middleware returned for that call)");
+  return s.locals as FolderLocals<F>;
+}
+
+/** The middleware above a server function's file (by its id's path), the outermost first. */
+const fnMiddleware = new Map<string, RouteEntry[]>();
+
+/**
+ * On the server: answers a server function's call (`POST /__fk/fn/<id>`),
+ * or null for any other request.
+ */
+export async function fnResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
+  if (request.method !== "POST") return null;
+  const href = request.url;
+  const from = href.indexOf("/", href.indexOf("//") + 2);
+  if (from === -1 || !href.startsWith(FN, from)) return null;
+  let id: string;
+  try {
+    id = decodeURIComponent(href.slice(from + FN.length).split("?")[0]!);
+  } catch {
+    return new Response("no such server function", { status: 404 });
+  }
+  const file = id.slice(0, id.lastIndexOf("#"));
+  // in development: its module as it is now (the browser's build saw it; a
+  // save evicted it), which registers its functions
+  const path = ((globalThis as any)[Symbol.for("fk.serverFiles")] as Map<string, string> | undefined)?.get(file);
+  if (path !== undefined) await import(path);
+  const fn = serverFns().get(id);
+  if (fn === undefined) return new Response(`no server function ${id}`, { status: 404 });
+  if (foreign(request, undefined)) return new Response("a call from another site", { status: 403 });
+  if (!request.headers.get("content-type")?.startsWith("application/json")) return new Response("a server function takes JSON", { status: 415 });
+  let args: unknown;
+  try {
+    args = await request.json();
+  } catch {
+    return new Response("a server function's arguments are a JSON array", { status: 400 });
+  }
+  if (!Array.isArray(args)) return new Response("a server function's arguments are a JSON array", { status: 400 });
+  let mws = fnMiddleware.get(file);
+  if (mws === undefined) {
+    // its folder in routes/: the middleware there and above; outside it, the root's
+    const dir = file.startsWith("routes/") ? file.split("/").slice(1, -1) : [];
+    fnMiddleware.set(
+      file,
+      (mws = routes.filter((r) => r.kind === "middleware" && r.dir.length <= dir.length && r.dir.every((d, i) => d === dir[i])).sort((a, b) => a.dir.length - b.dir.length)),
+    );
+  }
+  let out: unknown;
+  try {
+    const locals = mws.length > 0 ? await localsOf(mws, {}, new URL(href), request) : NONE;
+    scope ??= new (await import("node:async_hooks")).AsyncLocalStorage<FnScope>();
+    out = await scope.run({ locals, request }, () => fn(...(args as unknown[])));
+  } catch (e) {
+    // a Response thrown (error(), redirect(), the middleware's) is the answer
+    if (!(e instanceof Response)) throw e;
+    out = e;
+  }
+  if (out instanceof Response) {
+    const to = out.headers.get("location");
+    return to !== null && out.status >= 300 && out.status < 400 ? new Response(null, { status: 204, headers: { "x-fk-redirect": to, "cache-control": "no-store" } }) : out;
+  }
+  return out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } });
 }
 
 /** The route files that render `path`: its page and the layouts around it (outermost first). */

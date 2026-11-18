@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, dataResponse, endpointResponse, error, findPage, middlewareResponse, redirect, respond, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { chainOf, dataResponse, endpointResponse, error, findPage, fnResponse, locals, middlewareResponse, redirect, respond, server, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
@@ -564,3 +564,92 @@ describe("middleware", () => {
   });
 });
 
+
+describe("server functions", () => {
+  const at = (path: string, init?: RequestInit) => new Request("http://site.test" + path, init);
+  /** A call from the browser, as fk/fn sends it. */
+  const call = (id: string, args: unknown, headers: Record<string, string> = {}) =>
+    at("/__fk/fn/" + encodeURIComponent(id), { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(args) });
+  /** The root's middleware names the user; /admin's sends who is not an admin to the login page. */
+  const routes: RouteEntry[] = [
+    { id: "top", kind: "middleware", dir: [], seg: "", load: false, mod: { default: (({ request }: MiddlewareArgs) => ({ user: request.headers.get("x-user") ?? "anon" })) as never } },
+    { id: "admin", kind: "middleware", dir: ["admin"], seg: "", load: false, mod: { default: (({ request }: MiddlewareArgs) => {
+      if (!request.headers.has("x-admin")) throw redirect("/login");
+      return { admin: true };
+    }) as never } },
+  ];
+  // as fk's plugin writes them on the server: each with its id
+  let likes = 0;
+  const reg = server as unknown as (id: string, fn: (...args: any[]) => unknown) => (...args: any[]) => unknown;
+  const like = reg("lib/posts.ts#like", async (slug: string, by: number) => ({ slug, likes: (likes += by), user: locals<"/">().user }));
+  reg("lib/posts.ts#nothing", async () => {});
+  reg("lib/posts.ts#nil", async () => null);
+  reg("lib/posts.ts#refuse", async (code: string) => {
+    if (code === "throw") throw error({ code }, 409);
+    return error({ code }, 422);
+  });
+  reg("lib/posts.ts#away", async () => {
+    throw redirect("/elsewhere");
+  });
+  reg("lib/posts.ts#broken", async () => {
+    throw new Error("db down");
+  });
+  reg("routes/admin/_actions.ts#publish", async (id: string) => ({ id, ...locals<"/admin">() }));
+
+  test("a call runs the function with its arguments, after the root's middleware: its result as JSON, nothing kept", async () => {
+    likes = 0;
+    const r = await fnResponse(routes, call("lib/posts.ts#like", ["signals", 2], { "x-user": "ada" }));
+    expect(r!.status).toBe(200);
+    expect(r!.headers.get("cache-control")).toBe("no-store");
+    expect(await r!.json()).toEqual({ slug: "signals", likes: 2, user: "ada" });
+    expect(await (await fnResponse(routes, call("lib/posts.ts#like", ["signals", 3])))!.json()).toEqual({ slug: "signals", likes: 5, user: "anon" });
+    // on the server it is the function itself
+    expect(typeof like).toBe("function");
+  });
+
+  test("nothing returned is a 204, null is null", async () => {
+    const none = await fnResponse(routes, call("lib/posts.ts#nothing", []));
+    expect(none!.status).toBe(204);
+    expect(await (await fnResponse(routes, call("lib/posts.ts#nil", [])))!.json()).toBeNull();
+  });
+
+  test("a Response thrown or returned is the answer; a redirect, for the browser to follow; an Error goes on", async () => {
+    const thrown = await fnResponse(routes, call("lib/posts.ts#refuse", ["throw"]));
+    expect([thrown!.status, await thrown!.json()]).toEqual([409, { code: "throw" }]);
+    const returned = await fnResponse(routes, call("lib/posts.ts#refuse", ["no"]));
+    expect([returned!.status, await returned!.json()]).toEqual([422, { code: "no" }]);
+    const away = await fnResponse(routes, call("lib/posts.ts#away", []));
+    expect([away!.status, away!.headers.get("x-fk-redirect")]).toEqual([204, "/elsewhere"]);
+    // (fk's server answers it with a 500, and logs it, as any route's)
+    await expect(fnResponse(routes, call("lib/posts.ts#broken", []))).rejects.toThrow("db down");
+  });
+
+  test("the middleware of its file's folder runs first: its locals, its redirect", async () => {
+    const out = await fnResponse(routes, call("routes/admin/_actions.ts#publish", ["p1"]));
+    expect([out!.status, out!.headers.get("x-fk-redirect")]).toEqual([204, "/login"]);
+    const ok = await fnResponse(routes, call("routes/admin/_actions.ts#publish", ["p1"], { "x-admin": "1", "x-user": "ada" }));
+    expect(await ok!.json()).toEqual({ id: "p1", user: "ada", admin: true });
+  });
+
+  test("refused: an unknown id, another site, a body that is not JSON nor an array; other requests are not its", async () => {
+    const unknown = await fnResponse(routes, call("lib/secret.ts#key", []));
+    expect([unknown!.status, await unknown!.text()]).toEqual([404, "no server function lib/secret.ts#key"]);
+    expect((await fnResponse(routes, at("/__fk/fn/%E0%A4%A", { method: "POST" })))!.status).toBe(404);
+    const foreign = await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { origin: "https://evil.test" }));
+    expect(foreign!.status).toBe(403);
+    // the site's own pages call it
+    expect((await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { origin: "http://site.test" })))!.status).toBe(200);
+    const form = at("/__fk/fn/" + encodeURIComponent("lib/posts.ts#like"), { method: "POST", headers: { "content-type": "text/plain" }, body: "[]" });
+    expect((await fnResponse(routes, form))!.status).toBe(415);
+    expect((await fnResponse(routes, call("lib/posts.ts#like", { slug: "a" })))!.status).toBe(400);
+    const bad = at("/__fk/fn/" + encodeURIComponent("lib/posts.ts#like"), { method: "POST", headers: { "content-type": "application/json" }, body: "[" });
+    expect((await fnResponse(routes, bad))!.status).toBe(400);
+    expect(await fnResponse(routes, at("/__fk/fn/" + encodeURIComponent("lib/posts.ts#like")))).toBeNull();
+    expect(await fnResponse(routes, at("/posts", { method: "POST" }))).toBeNull();
+  });
+
+  test("locals() outside a call is an error that says so; server() without its id, too", () => {
+    expect(() => locals()).toThrow("locals(): called outside a server function's call from the browser");
+    expect(() => (server as any)(async () => 1)).toThrow("server(): fk's plugin did not give this server function its id");
+  });
+});

@@ -3,7 +3,7 @@
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import { A, href, Navigate, navigate, useParams } from "fk/router";
-import { useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
+import { error, locals, server, useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -58,8 +58,9 @@ export type NotMiddleware = MiddlewareArgs<"/login">;
 // a layout's data, read by its key below it: typed by its load
 export function Categories() {
   const posts = useLayoutData("/posts/layout");
-  is<Equal<typeof posts.value, { categories: string[]; since: Date }>>();
-  is<Equal<DataOf<"/posts/layout">, { categories: string[]; since: Date }>>();
+  // as the browser gets it: JSON, the Date a string (parent(), on the server, gives the Date)
+  is<Equal<typeof posts.value, { categories: string[]; since: string }>>();
+  is<Equal<DataOf<"/posts/layout">, { categories: string[]; since: string }>>();
   // a page's key gives its load's data too
   is<Equal<DataOf<"/posts/[slug]">["title"], string>>();
   const first: string | undefined = posts.value.categories[0];
@@ -157,3 +158,34 @@ export async function usage(slug: string) {
 export const load = ({ params }: LoadArgs<"/posts/[slug]">) => params.slug.toUpperCase();
 // @ts-expect-error a key that is no file
 export const wrong = ({ params }: LoadArgs<"/posts/[id]">) => params;
+
+// server functions: called as written, their result as JSON gives it back
+const like = server(async (slug: string, times: number) => ({ slug, times, at: new Date(0) }));
+const forget = server(async (_slug: string) => {});
+const maybe = server(async (slug: string) => (slug === "" ? undefined : { slug }));
+const refuse = server(async (slug: string) => {
+  if (slug === "") throw error({ code: "EMPTY" }, 400);
+  return slug.length > 9 ? error({ code: "LONG" }, 400) : { slug };
+});
+const at = server(async (when: Date) => when);
+export async function calls() {
+  is<Equal<Awaited<ReturnType<typeof like>>, { slug: string; times: number; at: string }>>();
+  is<Equal<Awaited<ReturnType<typeof forget>>, undefined>>();
+  is<Equal<Awaited<ReturnType<typeof maybe>>, { slug: string } | undefined>>();
+  // a Response it returns is the answer, not its result
+  is<Equal<Awaited<ReturnType<typeof refuse>>, { slug: string }>>();
+  await like("signals", 2);
+  // @ts-expect-error an argument of another type
+  await like("signals", "2");
+  // @ts-expect-error an argument missing
+  await like("signals");
+  // @ts-expect-error a Date does not cross as itself (JSON makes it a string)
+  await at(new Date());
+}
+// locals: the root's by default; a folder's, typed by its middleware and those above it
+export const fnLocals = () => {
+  is<Equal<ReturnType<typeof locals>, { requestId: number }>>();
+  is<Equal<ReturnType<typeof locals<"/posts">>, { requestId: number; reader: string; since: number }>>();
+  // @ts-expect-error a folder with no middleware of its own
+  locals<"/api">();
+};

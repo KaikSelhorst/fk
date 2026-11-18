@@ -8,7 +8,7 @@ import { brotliCompress, constants, gzip as gzipCb } from "node:zlib";
 
 const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
-import { fk } from "../src/plugin";
+import { fk, serverFiles } from "../src/plugin";
 import { manifest, routeTypes, scanRoutes } from "../src/routes-scan";
 
 // in development: the plugin with hot components (see src/hot.ts)
@@ -119,9 +119,9 @@ function generate(root: string): { server: string; client: string } {
   const client = join(dir, "client.ts");
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, middlewareResponse, respond, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, fnResponse, middlewareResponse, respond, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
-      `const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load }), { request });\n` +
+      `const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load }), { request });\n` +
       `export default (request: Request) => respond(request, answer(request));\n`,
   );
   writeIfChanged(
@@ -224,7 +224,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const dir = join(root, ".fk");
   mkdirSync(dir, { recursive: true });
   // the server's modules compiled for the server
-  Bun.plugin(fk({ ssr: true, hot: true }));
+  Bun.plugin(fk({ ssr: true, hot: true, root }));
   const load = async () => {
     const h = (await import(resolve(server))).default;
     if (typeof h !== "function") fail(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
@@ -479,7 +479,10 @@ async function buildSSR(server: string, client: string, outdir: string) {
   const main = join(temp, "server.ts");
   writeFileSync(
     main,
-    `import handler from ${JSON.stringify(resolve(server))};
+    // the modules with server functions the client calls: each registers them
+    // (exported: a bundle keeps them where a package says it has no side effects)
+    [...serverFiles().values()].map((f, i) => `export * as __fn${i} from ${JSON.stringify(f)};\n`).join("") +
+      `import handler from ${JSON.stringify(resolve(server))};
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 const dir = join(import.meta.dir, "client");
@@ -553,7 +556,7 @@ console.log("fk → " + server.url);
     sourcemap: "linked",
     naming: "server.[ext]",
     define: { "process.env.NODE_ENV": '"production"', "process.env.FK_CLIENT": JSON.stringify(entryURL) },
-    plugins: [fk({ ssr: true })],
+    plugins: [fk({ ssr: true, root: appRoot(server) })],
   });
   rmSync(temp, { recursive: true, force: true });
   if (!result.success) {

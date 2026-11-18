@@ -1,0 +1,325 @@
+// Server functions at build time (run by the fk plugin, src/plugin.ts): a
+// module's `const name = server(fn)` at its top level, `server` imported from
+// fk/routes. Each gets an id, its file (relative to the app's folder) and its
+// name: "lib/posts.ts#like".
+//
+//   the server   `server(fn)` becomes `server("lib/posts.ts#like", fn)`: it
+//                registers the function under its id (an insertion, the
+//                lines stay)
+//   the browser  `server(fn)` becomes `server("lib/posts.ts#like")`, its
+//                `server` fk/fn's: a call to the server; the function's code
+//                is gone, and with it what only it imports (the plugin trims
+//                the imports after, fk/routes' too when nothing else of it is used)
+//
+// A `server(` anywhere else (inside a function, passed as a value, unnamed)
+// is an error: a function made there could close over a component's
+// variables, and would have no stable id.
+//
+// Not a parser: it tracks what it must to find a call's end (strings,
+// comments, template literals, regexes, JSX, brackets).
+
+const EXPR_KEYWORDS = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "default", "extends"]);
+const isIdentStart = (c: string) => /[A-Za-z_$\u0080-\uffff]/.test(c);
+const isIdentPart = (c: string) => /[\w$\u0080-\uffff]/.test(c);
+
+const lineOf = (code: string, at: number) => code.slice(0, at).split("\n").length;
+
+/**
+ * `code` with what is not code blanked (strings' and templates' text,
+ * comments, regexes, JSX's markup and text): spaces of the same length, the
+ * line breaks kept, so a position is the same in both. A string keeps its
+ * quotes; a template's `${…}` and JSX's `{…}` stay code.
+ */
+export function mask(code: string): string {
+  const s = code;
+  const out = s.split("");
+  let i = 0;
+  const blank = (from: number, to: number) => {
+    for (let k = from; k < to && k < s.length; k++) if (out[k] !== "\n") out[k] = " ";
+  };
+
+  const string = (q: string) => {
+    const from = ++i;
+    while (i < s.length && s[i] !== q) {
+      if (s[i] === "\\") i++;
+      else if (s[i] === "\n") break;
+      i++;
+    }
+    blank(from, i);
+    i++;
+  };
+  const template = () => {
+    i++;
+    let from = i;
+    while (i < s.length && s[i] !== "`") {
+      if (s[i] === "\\") i += 2;
+      else if (s[i] === "$" && s[i + 1] === "{") {
+        blank(from, i);
+        i += 2;
+        scan("}");
+        from = i;
+      } else i++;
+    }
+    blank(from, i);
+    i++;
+  };
+  const regex = () => {
+    const from = i++;
+    let cls = false;
+    while (i < s.length) {
+      const c = s[i]!;
+      if (c === "\\") i++;
+      else if (c === "[") cls = true;
+      else if (c === "]") cls = false;
+      else if ((c === "/" && !cls) || c === "\n") break;
+      i++;
+    }
+    i++;
+    while (i < s.length && isIdentPart(s[i]!)) i++;
+    blank(from, i);
+  };
+  /** A JSX element or fragment at `<`: blanked but for its `{…}` expressions. */
+  const jsx = () => {
+    let from = i++;
+    while (i < s.length && /[\w$.:-]/.test(s[i]!)) i++;
+    for (;;) {
+      while (i < s.length && /\s/.test(s[i]!)) i++;
+      if (i >= s.length) return blank(from, i);
+      const c = s[i]!;
+      if (c === "/" && s[i + 1] === ">") {
+        i += 2;
+        return blank(from, i);
+      }
+      if (c === ">") {
+        i++;
+        break;
+      }
+      if (c === '"' || c === "'") {
+        i++;
+        while (i < s.length && s[i] !== c) i++;
+        i++;
+      } else if (c === "{") {
+        blank(from, i);
+        i++;
+        scan("}");
+        from = i;
+      } else i++;
+    }
+    while (i < s.length) {
+      const c = s[i]!;
+      if (c === "{") {
+        blank(from, i);
+        i++;
+        scan("}");
+        from = i;
+      } else if (c === "<" && s[i + 1] === "/") {
+        while (i < s.length && s[i] !== ">") i++;
+        i++;
+        return blank(from, i);
+      } else if (c === "<") {
+        blank(from, i);
+        jsx();
+        from = i;
+      } else i++;
+    }
+    blank(from, i);
+  };
+
+  /** Up to the bracket `close` (consumed), or the end. */
+  function scan(close: string | null): void {
+    let exprStart = true;
+    while (i < s.length) {
+      const c = s[i]!;
+      const next = s[i + 1];
+      if (c === " " || c === "\t" || c === "\n" || c === "\r") i++;
+      else if (c === "/" && next === "/") {
+        const end = s.indexOf("\n", i);
+        const stop = end < 0 ? s.length : end;
+        blank(i, stop);
+        i = stop;
+      } else if (c === "/" && next === "*") {
+        const end = s.indexOf("*/", i + 2);
+        const stop = end < 0 ? s.length : end + 2;
+        blank(i, stop);
+        i = stop;
+      } else if (c === '"' || c === "'") {
+        string(c);
+        exprStart = false;
+      } else if (c === "`") {
+        template();
+        exprStart = false;
+      } else if (c === "/" && exprStart) {
+        regex();
+        exprStart = false;
+      } else if (c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next))) {
+        jsx();
+        exprStart = false;
+      } else if (c === "(" || c === "[" || c === "{") {
+        i++;
+        scan(c === "(" ? ")" : c === "[" ? "]" : "}");
+        exprStart = c === "{";
+      } else if (c === ")" || c === "]" || c === "}") {
+        i++;
+        if (c === close) return;
+      } else if (isIdentStart(c)) {
+        const start = i;
+        while (i < s.length && isIdentPart(s[i]!)) i++;
+        exprStart = s[start - 1] !== "." && EXPR_KEYWORDS.has(s.slice(start, i));
+      } else if (c >= "0" && c <= "9") {
+        while (i < s.length && /[\w.]/.test(s[i]!)) i++;
+        exprStart = false;
+      } else {
+        i++;
+        exprStart = true;
+      }
+    }
+  }
+
+  scan(null);
+  return out.join("");
+}
+
+/** The string literal starting at `at` in `code` (its quote there), without its quotes. */
+const literal = (code: string, at: number) => {
+  const q = code[at]!;
+  const end = code.indexOf(q, at + 1);
+  return end < 0 ? "" : code.slice(at + 1, end);
+};
+
+/** The name `server` is imported under from fk/routes (`masked`: see mask), or null. */
+export function serverName(code: string, masked: string): string | null {
+  for (const m of masked.matchAll(/\bimport\s*(type\s+)?\{([^}]*)\}\s*from\s*(["'])/g)) {
+    if (m[1] !== undefined) continue;
+    if (literal(code, m.index! + m[0].length - 1) !== "fk/routes") continue;
+    for (const spec of m[2]!.split(",")) {
+      const as = /^server(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(spec.trim());
+      if (as) return as[1] ?? "server";
+    }
+  }
+  return null;
+}
+
+/** A server function found: its name, and where its call's arguments start and end in the code. */
+export interface ServerCall {
+  name: string;
+  /** just after the call's `(` */
+  open: number;
+  /** at the call's `)` */
+  close: number;
+}
+
+export class ServerFnError extends Error {}
+
+/**
+ * The server functions of a module (`masked`: see mask; `server` imported as
+ * `local`). Throws a ServerFnError for a `server(` that is not
+ * `const name = server(…)` at the module's top level.
+ */
+export function findServerCalls(masked: string, local: string, file: string): ServerCall[] {
+  const s = masked;
+  const calls: ServerCall[] = [];
+  const word = new RegExp(`(?<![\\w$.])${local.replace(/\$/g, "\\$")}(?![\\w$])`, "g");
+  // the bracket depth at each position, counted once
+  const depthAt = new Int32Array(s.length + 1);
+  let d = 0;
+  for (let k = 0; k < s.length; k++) {
+    depthAt[k] = d;
+    const c = s[k]!;
+    if (c === "(" || c === "[" || c === "{") d++;
+    else if (c === ")" || c === "]" || c === "}") d--;
+  }
+  depthAt[s.length] = d;
+  for (const m of s.matchAll(word)) {
+    const start = m.index!;
+    let j = start + m[0].length;
+    while (j < s.length && /\s/.test(s[j]!)) j++;
+    if (s[j] === "<") {
+      // type arguments: to the matching >
+      let t = 0;
+      for (; j < s.length; j++) {
+        if (s[j] === "<") t++;
+        else if (s[j] === ">" && --t === 0) break;
+      }
+      j++;
+      while (j < s.length && /\s/.test(s[j]!)) j++;
+    }
+    if (s[j] !== "(") continue;
+    // `const name = server(` (or with `export`, a type annotation) at the top level
+    const decl = depthAt[start] === 0 ? /(?:^|[\n;}])\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=\s*$/.exec(s.slice(Math.max(0, start - 600), start)) : null;
+    if (decl === null)
+      throw new ServerFnError(
+        `${file}:${lineOf(s, start)}: server() is called here, not as \`const name = server(…)\` at the module's top level. ` +
+          `A server function has a name (its id) and is made once: move it out of the function or expression it is in, to a const of the module.`,
+      );
+    // its closing parenthesis
+    const open = j + 1;
+    let k = open;
+    for (let t = 1; k < s.length; k++) {
+      if (s[k] === "(") t++;
+      else if (s[k] === ")" && --t === 0) break;
+    }
+    calls.push({ name: decl[1]!, open, close: k });
+  }
+  return calls;
+}
+
+/** The file's id prefix: its path from the app's folder, with forward slashes. */
+export const fileId = (root: string, path: string) => {
+  const r = path.startsWith(root) ? path.slice(root.length).replace(/^[\\/]+/, "") : path;
+  return r.split("\\").join("/");
+};
+
+/**
+ * The module for the server: each server function given its id
+ * (`server("lib/posts.ts#like", fn)`), lines kept.
+ */
+export function serverSide(code: string, masked: string, local: string, file: string, id: string): string {
+  const calls = findServerCalls(masked, local, file);
+  let out = code;
+  for (let k = calls.length - 1; k >= 0; k--) {
+    const c = calls[k]!;
+    out = out.slice(0, c.open) + `${JSON.stringify(id + "#" + c.name)}, ` + out.slice(c.open);
+  }
+  return out;
+}
+
+/**
+ * The module for the browser: each server function a call to the server
+ * (`server("lib/posts.ts#like")`), its code removed. The imports only that
+ * code used are left for the caller to trim.
+ */
+export function browserSide(code: string, masked: string, local: string, file: string, id: string, module = "fk"): { code: string; count: number } {
+  const calls = findServerCalls(masked, local, file);
+  let out = code;
+  for (let k = calls.length - 1; k >= 0; k--) {
+    const c = calls[k]!;
+    // the lines of the removed code kept as blank lines: what follows keeps its line numbers
+    const lines = out.slice(c.open, c.close).split("\n").length - 1;
+    // the call from fk/fn, not fk/routes: a page that only calls one does not carry the routes' code
+    // (`server` …( → `$fkServer` …(, fk/fn's remote, the type arguments kept)
+    const head = out.lastIndexOf(local, c.open);
+    out = out.slice(0, head) + "$fkServer" + out.slice(head + local.length, c.open) + JSON.stringify(id + "#" + c.name) + "\n".repeat(lines) + out.slice(c.close);
+  }
+  if (calls.length > 0) out += `\nimport { remote as $fkServer } from ${JSON.stringify(module + "/fn")};\n`;
+  return { code: out, count: calls.length };
+}
+
+/**
+ * `locals<"/admin">()` in a file: each folder key must be the file's own
+ * folder in routes/ or one above it (its middleware ran); outside routes/,
+ * only "/" (the root's). Throws a ServerFnError otherwise.
+ */
+export function checkLocals(code: string, masked: string, rel: string): void {
+  const folder = rel.startsWith("routes/") ? "/" + rel.split("/").slice(1, -1).join("/") : null;
+  for (const m of masked.matchAll(/(?<![\w$.])locals\s*<\s*(["'`])/g)) {
+    const key = literal(code, m.index! + m[0].length - 1);
+    const k = key === "/" ? "/" : key.replace(/\/+$/, "");
+    const ok = k === "/" || (folder !== null && (folder === k || folder.startsWith(k + "/")));
+    if (!ok)
+      throw new ServerFnError(
+        `${rel}:${lineOf(code, m.index!)}: locals<${JSON.stringify(key)}>(): the middleware that runs for this file's server functions is ${
+          folder === null ? 'the root\'s only (it is outside routes/): use locals() or locals<"/">()' : `that of ${folder} and the folders above it`
+        }, not ${JSON.stringify(key)}'s`,
+      );
+  }
+}

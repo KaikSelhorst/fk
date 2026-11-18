@@ -115,6 +115,10 @@ class MText extends MNode {
 }
 
 class MElement extends MNode {
+  /** a click by code (el.click()), as the browser sends it: up to the window */
+  click() {
+    fire(this, "click", { button: 0 });
+  }
   attributes = new Map<string, string>();
   listeners: Record<string, Function[]> = {};
   style: any;
