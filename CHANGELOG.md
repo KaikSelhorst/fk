@@ -75,8 +75,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   character: one built from a request added attributes of its own (a
   `Domain`, `SameSite=None`).
 - A page rendered with a form's result (what its user typed) is
-  `Cache-Control: no-store` unless the app set one: no shared cache keeps
-  it for another visitor.
+  `Cache-Control: no-store`, whatever the page or an `onResponse` set: no
+  shared cache keeps it for another visitor.
 
 ## [0.36.0] - 2026-12-14
 

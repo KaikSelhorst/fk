@@ -665,7 +665,9 @@ describe("server functions: an app built and in fk dev", () => {
     "app/routes/posts/[slug]/index.tsx":
       'import { locals, server } from "fk/routes";\nexport const which = server(async () => locals<"/posts/[slug]">());\nexport default () => <h1>Post</h1>;\n',
     "app/routes/middleware.ts":
-      'import { cookies } from "fk/routes";\nexport default ({ request }: { request: Request }) => ({ user: request.headers.get("x-user") ?? cookies().get("user") ?? "anon" });\n',
+      'import { cookies, type MiddlewareArgs } from "fk/routes";\nexport default ({ request, onResponse }: MiddlewareArgs) => {\n' +
+      '  // a site that caches its pages\n  if (request.headers.has("x-cached")) onResponse((res) => res.headers.set("cache-control", "public, max-age=60"));\n' +
+      '  return { user: request.headers.get("x-user") ?? cookies().get("user") ?? "anon" };\n};\n',
     "app/lib/auth.ts":
       'import { cookies, server } from "fk/routes";\nexport const login = server(async (form: FormData) => {\n  cookies().set("user", String(form.get("name")));\n});\n',
     "app/routes/login.tsx":
@@ -724,6 +726,10 @@ describe("server functions: an app built and in fk dev", () => {
     expect(shown.headers.getSetCookie()).toEqual(["fk-form=; Path=/news; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"]);
     // one user's page (what they typed): no cache keeps it for another
     expect(shown.headers.get("cache-control")).toBe("no-store");
+    // whatever the site's own caching says, and among other cookies (one whose name ends as its own)
+    const cached = await fetch(base + "/news", { headers: { cookie: `my-fk-form=1; ${flash}; theme=dark`, "x-cached": "1" } });
+    expect([cached.headers.get("cache-control"), (await cached.text()).includes("Invalid e-mail")]).toEqual(["no-store", true]);
+    expect((await fetch(base + "/news", { headers: { "x-cached": "1" } })).headers.get("cache-control")).toBe("public, max-age=60");
     // the page without it: nothing to show, nothing sent for it
     const plain = await (await fetch(base + "/news")).text();
     expect(plain).toContain('<p id="said"><!--$--></p>');

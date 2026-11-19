@@ -329,7 +329,7 @@ export async function respond(request: Request, out: Promise<Response>): Promise
   const fns = loads.get(request)?.get("after") as OnResponse[] | undefined;
   if (fns === undefined) {
     if (failed) throw error;
-    return res;
+    return own(request, res);
   }
   // a redirect's or a fetch's headers are immutable
   res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
@@ -343,6 +343,16 @@ export async function respond(request: Request, out: Promise<Response>): Promise
     }
   }
   if (failed) throw error;
+  return own(request, res);
+}
+
+/**
+ * A page rendered with a form's result is one user's (what they typed):
+ * `no-store`, whatever the page or a callback set, so no cache keeps it for
+ * another visitor.
+ */
+function own(request: Request, res: Response): Response {
+  if (loads.get(request)?.get(FLASH) != null) res.headers.set("cache-control", "no-store");
   return res;
 }
 
@@ -737,10 +747,11 @@ function foreign(request: Request, allowed: RouteModule["origins"]): boolean {
   } catch {
     return true;
   }
-  // behind a proxy, the host the browser asked for
-  const asked = request.headers.get("x-forwarded-host")?.split(",")[0]!.trim() ?? request.headers.get("host") ?? new URL(request.url).host;
-  return host !== asked;
+  return host !== askedHost(request);
 }
+
+/** The host the browser asked for: behind a proxy (which ends TLS, and asks another host and scheme), the one it passes on. */
+const askedHost = (request: Request) => request.headers.get("x-forwarded-host")?.split(",")[0]!.trim() ?? request.headers.get("host") ?? new URL(request.url).host;
 
 
 /**
@@ -1001,19 +1012,10 @@ function withCookies(request: Request, res: Response): Response {
   if (jar.sent) return res;
   jar.sent = true;
   if (jar.out.size === 0) return res;
-  // a page with a form's result is one user's (what they typed): no cache keeps it for another
-  const own = loads.get(request)!.get(FLASH) != null && !res.headers.has("cache-control");
-  const put = () => {
-    for (const c of jar.out.values()) res.headers.append("set-cookie", c);
-    if (own) res.headers.set("cache-control", "no-store");
-  };
-  try {
-    put();
-  } catch {
-    // a redirect's or a fetch's headers are immutable: a copy
-    res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
-    put();
-  }
+  // a copy: a redirect's or a fetch's headers are immutable, and a Response
+  // the app shares between requests (a constant 204) must not keep one user's cookies
+  res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  for (const c of jar.out.values()) res.headers.append("set-cookie", c);
   return res;
 }
 
@@ -1078,10 +1080,11 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   // Referer (the site's own; the page it is shown again)
   let back: string | null = null;
   if (!byCode) {
-    const referer = h.get("referer");
-    const site = href.slice(0, from);
-    // (one slash: "//evil.test" or "/\\evil.test" would be another site's URL in a Location)
-    if (referer !== null && referer.startsWith(site + "/")) back = "/" + referer.slice(site.length).replace(/^[/\\]+/, "");
+    // the site's own, by its host as the browser knows it (behind a proxy the
+    // request's URL has another host and scheme); its path with one slash:
+    // "//evil.test" or "/\\evil.test" would be another site's URL in a Location
+    const m = /^https?:\/\/([^/?#]+)(\/[^#]*)?/.exec(h.get("referer") ?? "");
+    if (m !== null && m[1] === askedHost(request)) back = "/" + (m[2] ?? "").replace(/^[/\\]+/, "");
   }
   // (per manifest: fk dev makes a new one on a save)
   let folders = fnFolders.get(routes);
@@ -1155,6 +1158,7 @@ interface Flash {
 }
 
 const FLASH = "fk-form";
+const FLASH_VALUE = /(?:^|;)\s*fk-form=([\w-]*)/;
 /** What a browser keeps of one cookie (its name and value): RFC 6265's least, where browsers stop. */
 const COOKIE_MAX = 4096;
 /** A path a cookie's Path can be (else "/": the page's path is in the cookie anyway). */
@@ -1187,18 +1191,18 @@ export function formFlash(request: Request, app: FkElement): unknown {
 function flashOf(request: Request): Flash | null {
   // most requests have none: nothing made for them
   const h = request.headers.get("cookie");
-  const at = h === null ? -1 : h.indexOf(FLASH + "=");
-  if (at === -1 || (at > 0 && h![at - 1] !== " " && h![at - 1] !== ";")) return null;
+  if (h === null || !h.includes(FLASH + "=")) return null;
   const done = runs(request);
   if (done.has(FLASH)) return done.get(FLASH) as Flash | null;
   let f: Flash | null = null;
-  // its value as it was set (base64url: nothing to decode), the page's path from the URL as it came
-  const end = h!.indexOf(";", at);
+  // its value as it was set (base64url: nothing to decode; by its whole
+  // name: "my-fk-form" is another's), the page's path from the URL as it came
+  const m = FLASH_VALUE.exec(h);
   const url = request.url;
   const from = url.indexOf("/", url.indexOf("//") + 2);
   const path = from === -1 ? "/" : url.slice(from).split(/[?#]/)[0]!;
   try {
-    const v = JSON.parse(Buffer.from(h!.slice(at + FLASH.length + 1, end === -1 ? undefined : end).trim(), "base64url").toString()) as Flash;
+    const v = JSON.parse(Buffer.from(m === null ? "" : m[1]!, "base64url").toString()) as Flash;
     if (typeof v === "object" && v !== null && typeof v.i === "string" && v.p === path) f = v;
   } catch {}
   // deleted on the page's answer, as cookies().delete writes it

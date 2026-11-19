@@ -437,7 +437,13 @@ reaches hydration as any other; undefined is not sent. In the browser,
 `callServer` dispatches `fk:fn` (`[url, response, data]`) as each call ends,
 and each live `formResult` of that url takes it. The browser's bundle never
 imports `formFlash`, so an app without forms carries none of the cookie's
-code.
+code. The page a form goes back to is its Referer's path when the Referer's
+host is the one the browser asked for (`x-forwarded-host`, else `Host`, as
+the Origin check reads it: behind a proxy that ends TLS the request's own
+URL has another host and scheme), kept with one leading slash. `respond`
+makes a page rendered with a result `no-store` last, after the onResponse
+callbacks. `withCookies` always answers with a copy: a Response the app
+shares between requests must not keep one user's cookies.
 
 `fnResponse` answers `POST /__fk/fn/<id>`: the Origin check (a form posted
 from another site carries its Origin too), a JSON array of arguments or a

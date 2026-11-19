@@ -707,6 +707,20 @@ describe("server functions", () => {
     // the page's path, never another site's URL: "//evil.test" and "/\\evil.test" in a Location would leave the site
     for (const from of ["//evil.test/x", "/\\evil.test/x", "///evil.test/x"])
       expect((await fnResponse(routes, posted("lib/posts.ts#nothing", "", from)))!.headers.get("location")).toBe("/evil.test/x");
+    // behind a proxy that ends TLS: the request's URL is the server's own, the page's host the one the proxy passes on
+    const proxied = (headers: Record<string, string>) =>
+      new Request("http://10.0.0.5:3000/__fk/fn/" + encodeURIComponent("lib/forms.ts#subscribe"), {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://shop.test", referer: "https://shop.test/news?tab=2", ...headers },
+        body: "email=",
+      });
+    for (const headers of [{ "x-forwarded-host": "shop.test" }, { host: "shop.test" }] as Record<string, string>[]) {
+      const r = await fnResponse(routes, proxied(headers));
+      expect([r!.status, r!.headers.get("location"), flashed(r!)?.p]).toEqual([303, "/news?tab=2", "/news"]);
+    }
+    // a host that only starts as the site's, or is its user name, is another site
+    for (const referer of ["https://shop.test.evil.test/news", "https://shop.test@evil.test/news"])
+      expect((await fnResponse(routes, proxied({ host: "shop.test", origin: "https://shop.test", referer })))!.status).toBe(422);
     // a path a cookie's Path cannot hold: "/" (the page's path is in it)
     expect((await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=", "/a;b")))!.headers.getSetCookie()[0]).toContain("; Path=/;");
     // more than a browser keeps of a cookie: an error that says so, not a result dropped without a word
@@ -851,6 +865,17 @@ describe("cookies()", () => {
     expect(r.headers.getSetCookie()).toEqual(["seen=1; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax"]);
     const nav = await serve(at("https://site.test/", { headers: { "x-fk-data": "home", cookie: "session=s-9" } }));
     expect(nav.headers.getSetCookie()).toEqual(["seen=1; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax"]);
+  });
+
+  test("a Response the app shares between requests never keeps one user's cookies", async () => {
+    const shared = new Response(null, { status: 204 });
+    const one = at("https://site.test/");
+    await serverLoad(routes, routes[1]!, {}, new URL(one.url), one);
+    const r = await respond(one, Promise.resolve(shared));
+    expect(r.headers.getSetCookie()).toHaveLength(1);
+    expect(shared.headers.getSetCookie()).toEqual([]);
+    // another request answered with it: none of the first's
+    expect((await respond(at("https://site.test/other"), Promise.resolve(shared))).headers.getSetCookie()).toEqual([]);
   });
 
   test("set once the answer has gone (a streamed page's part under Suspense): an error, not a cookie lost; outside a request, an error", async () => {
