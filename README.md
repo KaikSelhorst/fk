@@ -465,7 +465,9 @@ render(
   JavaScript and shows the page again (or the redirect it gave). With a
   server of your own, `renderToResponse` answers the calls. Called by a
   load or an endpoint, it gives what the browser would, with the request's
-  `locals()`. No directive:
+  `locals()`. `cookies()` reads the request's cookies and sets them on the
+  answer (a form's 303 too), HttpOnly, SameSite=Lax and Secure by default,
+  in a middleware, a load, an endpoint or a server function. No directive:
   one inside a function is a build error saying where
 - a `Response` a load or an endpoint throws or returns is the answer:
   `throw redirect("/login")` is a 302 (in a navigation, the router goes

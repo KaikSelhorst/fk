@@ -23,7 +23,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   reach the browser. A last check by Bun's parser refuses a browser's module
   that still uses it. Called on the server (a load, an endpoint), a server
   function gives what the browser would (its result through JSON, a
-  Response it returns thrown), and `locals()` there is the request's. A form's action
+  Response it returns thrown), and `locals()` there is the request's.
+- `cookies()` (fk/routes): in a middleware, a load, an endpoint or a server
+  function, `get` reads the request's cookies and `set`/`delete` put them on
+  its answer (a server function's, a form's 303, a page's), HttpOnly,
+  `SameSite=Lax`, `Path=/` and Secure (but on localhost) unless told
+  otherwise. A set once a streamed page's answer has gone is an error, not
+  a cookie lost. A form's action
   (`<form method="post" action={subscribe.url}>`, its FormData the
   argument) works without JavaScript: the page shown again after it (a 303),
   or the redirect it gave. A folder with parameters gives them to its

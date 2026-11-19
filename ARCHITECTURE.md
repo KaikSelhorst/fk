@@ -412,6 +412,16 @@ thrown, the answer of the load or endpoint that called it. On a save in developm
 evicted are dropped before they load again: one deleted or renamed answers
 no more.
 
+`cookies()` keeps a request's jar with its loads: the Cookie header parsed
+when first asked, and the Set-Cookie lines its answer gets, one per name,
+path and domain (the last set wins). The answer takes them once:
+`fnResponse` on its own answers (a server of one's own has no `respond`),
+`respond` on the rest, before the onResponse callbacks see it. A request
+answered with none is kept in a WeakSet, so a set after its answer (a load
+under Suspense, the page's shell gone) throws instead of losing the cookie;
+a request that sets none pays that one entry. The middleware runs in the
+request's scope too, so it reads them.
+
 `fnResponse` answers `POST /__fk/fn/<id>`: the Origin check (a form posted
 from another site carries its Origin too), a JSON array of arguments or a
 form's body (one FormData), the middleware of the folders above the

@@ -724,6 +724,15 @@ const Middleware = () => (
         error goes on (to the log) unless it returns a Response. A streamed page's answer is given before its body is sent.
       </li>
       <li>
+        <b>
+          <code>cookies()</code>
+        </b>{" "}
+        (fk/routes), here and in any load, endpoint or server function of the request: <code>cookies().get("session")</code>, and{" "}
+        <code>cookies().set("session", id)</code> on its answer, HttpOnly, <code>SameSite=Lax</code>, <code>Path=/</code> and Secure (but
+        on localhost) unless told otherwise; <code>cookies().delete(name)</code>. A set once a streamed page has gone (a load under{" "}
+        <code>Suspense</code>) is an error, not a cookie lost.
+      </li>
+      <li>
         <b>By folder, not by path:</b> <code>routes/admin.tsx</code> is not under <code>routes/admin/middleware.ts</code>, and fk warns about
         it: move it to <code>routes/admin/index.tsx</code>. A router mounted under the folder (<code>export const fetch</code>) gets the
         request once the middleware has let it through.
@@ -850,6 +859,24 @@ const ServerFunctions = () => (
         <code>locals()</code> are the request's.
       </li>
     </ul>
+    <h2>Cookies</h2>
+    <p>
+      <code>cookies()</code> reads the request's and sets them on the answer, the call's or the form's (its 303 too): a sign-in that works
+      without JavaScript. Safe by default: HttpOnly, <code>SameSite=Lax</code>, <code>Path=/</code>, Secure but on localhost. The
+      middleware reads them on the next request.
+    </p>
+    <Code title="lib/auth.ts">{`
+      import { cookies, error, server } from "fk/routes";
+
+      export const login = server(async (form: FormData) => {
+        const user = await db.check(String(form.get("email")), String(form.get("password")));
+        if (!user) return error({ code: "WRONG" }, 401);
+        cookies().set("session", await sessions.create(user.id), { maxAge: 60 * 60 * 24 * 30 });
+        return { name: user.name };
+      });
+
+      export const logout = server(async () => cookies().delete("session"));
+    `}</Code>
     <h2>Forms, with or without JavaScript</h2>
     <p>
       A function that takes a <code>FormData</code> is a form's action: <code>like.url</code> is where it is called. The browser posts the
