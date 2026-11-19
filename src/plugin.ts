@@ -196,8 +196,9 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         return { contents: pragma === null && !/[\\/]node_modules[\\/]/.test(path) ? `/** @jsxImportSource ${module} */ ${contents}` : contents, loader };
       });
       // server functions in modules without JSX (lib/posts.ts); the others as they are
-      // (packages not: Bun loads them as it does)
-      build.onLoad({ filter: /^(?!.*[\\/]node_modules[\\/]).*\.m?[jt]s$/ }, async ({ path }) => {
+      // (packages not, nor fk's own modules when it is not one: Bun loads
+      // them as it does, each a call into JavaScript less)
+      build.onLoad({ filter: new RegExp(`^(?!.*[\\\\/]node_modules[\\\\/])(?!${escape(import.meta.dir)}[\\\\/]).*\\.m?[jt]s$`) }, async ({ path }) => {
         const source = await Bun.file(path).text();
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
