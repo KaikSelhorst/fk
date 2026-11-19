@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, dataResponse, endpointResponse, error, findPage, fnResponse, locals, middlewareResponse, redirect, respond, server, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { chainOf, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, locals, middlewareResponse, redirect, respond, server, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
@@ -752,5 +752,79 @@ describe("server functions", () => {
   test("locals() outside a call is an error that says so; server() without its id, too", () => {
     expect(() => locals()).toThrow("locals(): called outside a request's server function, load or endpoint");
     expect(() => (server as any)(async () => 1)).toThrow("server(): fk's plugin did not give this server function its id");
+  });
+});
+
+describe("cookies()", () => {
+  const at = (url: string, init?: RequestInit) => new Request(url, init);
+  const reg = server as unknown as (id: string, fn: (...args: any[]) => unknown) => (...args: any[]) => unknown;
+  /** The root's middleware reads the session; a load and a server function set cookies. */
+  const routes: RouteEntry[] = [
+    { id: "top", kind: "middleware", dir: [], seg: "", load: false, mod: { default: (() => ({ session: cookies().get("session") ?? null })) as never } },
+    { id: "home", kind: "page", dir: [], seg: "", load: true, mod: { load: () => {
+      cookies().set("seen", "1", { maxAge: 60 });
+      return { session: locals().session, seen: cookies().get("seen") };
+    } } },
+  ];
+  reg("lib/auth.ts#login", async (form: FormData) => {
+    if (form.get("password") !== "ok") return error({ code: "WRONG" }, 401);
+    cookies().set("session", "s-1");
+    return { name: "ada", session: cookies().get("session") };
+  });
+  reg("lib/auth.ts#logout", async () => {
+    cookies().delete("session");
+  });
+  const form = (id: string, body: string, base = "https://site.test", headers: Record<string, string> = {}) =>
+    at(`${base}/__fk/fn/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", referer: base + "/login", ...headers }, body });
+  /** fk's generated server, its page as its data. */
+  const serve = (request: Request) =>
+    respond(request, (async () => (request.method === "POST" ? await fnResponse(routes, request) : null) ?? (await dataResponse(routes, request)) ?? new Response("page"))());
+
+  test("a server function sets one on its answer, with safe defaults; the form posted without JavaScript gets it with its 303", async () => {
+    const r = await serve(form("lib/auth.ts#login", "password=ok"));
+    expect([r.status, r.headers.get("location")]).toEqual([303, "/login"]);
+    expect(r.headers.getSetCookie()).toEqual(["session=s-1; Path=/; HttpOnly; Secure; SameSite=Lax"]);
+    // fk's call: the result, the cookie, and get() sees what was set
+    const js = await serve(form("lib/auth.ts#login", "password=ok", "https://site.test", { "x-fk-call": "1" }));
+    expect(await js.json()).toEqual({ name: "ada", session: "s-1" });
+    expect(js.headers.getSetCookie()).toHaveLength(1);
+    // refused: no cookie
+    const wrong = await serve(form("lib/auth.ts#login", "password=no", "https://site.test", { "x-fk-call": "1" }));
+    expect([wrong.status, wrong.headers.getSetCookie()]).toEqual([401, []]);
+  });
+
+  test("delete; on localhost not Secure; SameSite=None always Secure; a name that is no token is an error", async () => {
+    const out = await serve(form("lib/auth.ts#logout", "", "http://localhost:3000", { "x-fk-call": "1" }));
+    expect(out.headers.getSetCookie()).toEqual(["session=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"]);
+    reg("lib/auth.ts#odd", async (kind: string) => {
+      if (kind === "none") cookies().set("embed", "a b;c", { sameSite: "none", httpOnly: false, path: "/app", domain: "site.test" });
+      else cookies().set("bad name", "x");
+    });
+    const call = (kind: string) =>
+      at("http://localhost/__fk/fn/" + encodeURIComponent("lib/auth.ts#odd"), { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1" }, body: JSON.stringify([kind]) });
+    expect((await fnResponse(routes, call("none")))!.headers.getSetCookie()).toEqual(["embed=a%20b%3Bc; Path=/app; Domain=site.test; Secure; SameSite=None"]);
+    await expect(fnResponse(routes, call("bad"))).rejects.toThrow('cookies().set("bad name"): not a cookie name');
+  });
+
+  test("read in the middleware, set in a load: on the page's answer (its data request too)", async () => {
+    const page = at("https://site.test/", { headers: { cookie: "session=s-9; other=%C3%A9" } });
+    const r = await respond(page, (async () => {
+      const data = await serverLoad(routes, routes[1]!, {}, new URL(page.url), page);
+      return Response.json(data);
+    })());
+    expect(await r.json()).toEqual({ session: "s-9", seen: "1" });
+    expect(r.headers.getSetCookie()).toEqual(["seen=1; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax"]);
+    const nav = await serve(at("https://site.test/", { headers: { "x-fk-data": "home", cookie: "session=s-9" } }));
+    expect(nav.headers.getSetCookie()).toEqual(["seen=1; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax"]);
+  });
+
+  test("set once the answer has gone (a streamed page's part under Suspense): an error, not a cookie lost; outside a request, an error", async () => {
+    const request = at("https://site.test/");
+    const late = reg("lib/auth.ts#late", async () => cookies().set("late", "1"));
+    await respond(request, Promise.resolve(new Response("shell")));
+    // a load under Suspense, after: the request's scope, its answer gone
+    const after: RouteEntry = { id: "late", kind: "page", dir: [], seg: "late", load: true, mod: { load: () => late() } };
+    await expect(Promise.resolve(serverLoad([after], after, {}, new URL(request.url), request))).rejects.toThrow('cookies().set("late"): the answer\'s headers are sent');
+    expect(() => cookies()).toThrow("cookies(): called outside a request's middleware, server function, load or endpoint");
   });
 });

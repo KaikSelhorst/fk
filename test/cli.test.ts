@@ -660,7 +660,12 @@ describe("server functions: an app built and in fk dev", () => {
     "app/routes/posts/[slug]/middleware.ts": "export default ({ params }: { params: { slug: string } }) => ({ slug: params.slug });\n",
     "app/routes/posts/[slug]/index.tsx":
       'import { locals, server } from "fk/routes";\nexport const which = server(async () => locals<"/posts/[slug]">());\nexport default () => <h1>Post</h1>;\n',
-    "app/routes/middleware.ts": 'export default ({ request }: { request: Request }) => ({ user: request.headers.get("x-user") ?? "anon" });\n',
+    "app/routes/middleware.ts":
+      'import { cookies } from "fk/routes";\nexport default ({ request }: { request: Request }) => ({ user: request.headers.get("x-user") ?? cookies().get("user") ?? "anon" });\n',
+    "app/lib/auth.ts":
+      'import { cookies, server } from "fk/routes";\nexport const login = server(async (form: FormData) => {\n  cookies().set("user", String(form.get("name")));\n});\n',
+    "app/routes/login.tsx":
+      'import { login } from "../lib/auth";\nexport default () => (\n  <form method="post" action={login.url}>\n    <input name="name" />\n  </form>\n);\n',
     "app/routes/admin/middleware.ts":
       'import { redirect } from "fk/routes";\nexport default ({ request }: { request: Request }) => {\n  if (!request.headers.has("x-admin")) throw redirect("/");\n  return { admin: true };\n};\n',
     "app/routes/admin/index.tsx":
@@ -692,6 +697,15 @@ describe("server functions: an app built and in fk dev", () => {
       body: "email=ada%40site.test",
     });
     expect([form.status, form.headers.get("location")]).toEqual([303, "/news"]);
+    // a login without JavaScript: the cookie on its 303, read by the middleware after
+    const signed = await fetch(`${base}/__fk/fn/${encodeURIComponent("lib/auth.ts#login")}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", referer: base + "/login" },
+      body: "name=grace",
+    });
+    expect([signed.status, signed.headers.get("location"), signed.headers.getSetCookie()]).toEqual([303, "/login", ["user=grace; Path=/; HttpOnly; SameSite=Lax"]]);
+    expect((await (await call(base, "lib/posts.ts#like", ["signals", 0], { cookie: "user=grace" })).json()).user).toBe("grace");
     // a folder with parameters: from the page the call comes from
     expect(await (await call(base, "routes/posts/[slug]/index.tsx#which", [], { "x-fk-page": "/posts/hello" })).json()).toEqual({ user: "anon", slug: "hello" });
     expect((await call(base, "routes/posts/[slug]/index.tsx#which", [], { "x-fk-page": "/news" })).status).toBe(400);

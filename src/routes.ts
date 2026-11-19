@@ -275,7 +275,7 @@ function localsOf(mws: RouteEntry[], params: Params, url: URL, request: Request)
     if (q === undefined) {
       q = p.then(async (locals) => {
         const fn = (m.mod as RouteModule).default as unknown as (args: MiddlewareArgs) => unknown;
-        const out = await fn({ params, url, request, locals, onResponse: (f: OnResponse) => after(done).push(f) } as MiddlewareArgs);
+        const out = await inScope(locals, request, () => fn({ params, url, request, locals, onResponse: (f: OnResponse) => after(done).push(f) } as MiddlewareArgs));
         if (out instanceof Response) throw out;
         const next = out == null ? locals : { ...locals, ...(out as Locals) };
         // for a load that reads them at once
@@ -317,6 +317,8 @@ export async function respond(request: Request, out: Promise<Response>): Promise
       res = new Response("Internal Server Error", { status: 500 });
     }
   }
+  // the cookies its middleware, loads and handlers set (a failure's 500 too)
+  res = withCookies(request, res);
   const fns = loads.get(request)?.get("after") as OnResponse[] | undefined;
   if (fns === undefined) {
     if (failed) throw error;
@@ -847,11 +849,132 @@ let scope: Scope | undefined;
 const fnScope = (): Scope =>
   (scope ??= new (process.getBuiltinModule("node:async_hooks") as typeof import("node:async_hooks")).AsyncLocalStorage<FnScope>());
 /**
- * Runs `f` with the request's locals for `locals()`: a load's, an endpoint's
- * handler, a server function's call (and the server functions they call).
- * Only in an app with server functions: the others pay nothing.
+ * Runs `f` in the request's scope, with the locals `locals()` gives: a
+ * middleware, a load, an endpoint's handler, a server function's call (and
+ * the server functions they call). `cookies()` reads the request there.
  */
-const inScope = <T>(locals: Locals, request: Request, f: () => T): T => (serverFns().size === 0 ? f() : fnScope().run({ locals, request }, f));
+const inScope = <T>(locals: Locals, request: Request, f: () => T): T => fnScope().run({ locals, request }, f);
+
+/** A cookie's options: `path` "/", `httpOnly`, `sameSite` "lax" and `secure` (but on localhost) unless given. */
+export interface CookieOptions {
+  path?: string;
+  domain?: string;
+  /** seconds */
+  maxAge?: number;
+  expires?: Date;
+  httpOnly?: boolean;
+  secure?: boolean;
+  sameSite?: "lax" | "strict" | "none";
+}
+
+/** The request's cookies, and those its answer sets (see cookies()). */
+export interface Cookies {
+  /** a cookie the request sent, or one set since */
+  get(name: string): string | undefined;
+  getAll(): Record<string, string>;
+  /** set on the answer (`Set-Cookie`), with safe defaults (see CookieOptions) */
+  set(name: string, value: string, options?: CookieOptions): void;
+  /** removed from the browser (its path and domain as it was set with) */
+  delete(name: string, options?: Pick<CookieOptions, "path" | "domain">): void;
+}
+
+/** A request's cookies: what it sent, what its answer sets (by name, path and domain), and whether that answer has gone. */
+interface Jar {
+  read: Map<string, string>;
+  out: Map<string, string>;
+  sent: boolean;
+  api: Cookies;
+}
+
+/** A cookie's name: an HTTP token. */
+const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+
+function jarOf(request: Request): Jar {
+  const read = new Map<string, string>();
+  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 1) continue;
+    const name = part.slice(0, eq).trim();
+    let value = part.slice(eq + 1).trim();
+    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
+    try {
+      value = decodeURIComponent(value);
+    } catch {}
+    if (!read.has(name)) read.set(name, value);
+  }
+  const host = new URL(request.url).hostname;
+  const local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  const jar: Jar = {
+    read,
+    out: new Map(),
+    sent: false,
+    api: {
+      get: (name) => read.get(name),
+      getAll: () => Object.fromEntries(read),
+      set(name, value, o = {}) {
+        if (!TOKEN.test(name)) throw new Error(`cookies().set(${JSON.stringify(name)}): not a cookie name (letters, digits and !#$%&'*+-.^_\`|~)`);
+        if (jar.sent)
+          throw new Error(
+            `cookies().set(${JSON.stringify(name)}): the answer's headers are sent (a streamed page's part under Suspense): set it in the middleware, a server function, or a load outside Suspense`,
+          );
+        const sameSite = o.sameSite ?? "lax";
+        const path = o.path ?? "/";
+        let c = `${name}=${encodeURIComponent(value)}; Path=${path}`;
+        if (o.domain !== undefined) c += `; Domain=${o.domain}`;
+        if (o.maxAge !== undefined) c += `; Max-Age=${Math.floor(o.maxAge)}`;
+        if (o.expires !== undefined) c += `; Expires=${o.expires.toUTCString()}`;
+        if (o.httpOnly ?? true) c += "; HttpOnly";
+        // SameSite=None needs Secure
+        if ((o.secure ?? !local) || sameSite === "none") c += "; Secure";
+        c += `; SameSite=${sameSite[0]!.toUpperCase()}${sameSite.slice(1)}`;
+        jar.out.set(`${name};${path};${o.domain ?? ""}`, c);
+        if (o.maxAge === 0 || (o.expires !== undefined && o.expires.getTime() <= Date.now())) read.delete(name);
+        else read.set(name, value);
+      },
+      delete: (name, o = {}) => jar.api.set(name, "", { ...o, maxAge: 0, expires: new Date(0) }),
+    },
+  };
+  return jar;
+}
+
+/**
+ * On the server: the request's cookies (in a middleware, a server function,
+ * a load or an endpoint): `cookies().get("session")`, and
+ * `cookies().set("session", id)` on the answer, with safe defaults
+ * (HttpOnly, SameSite=Lax, Path=/, Secure but on localhost).
+ */
+export function cookies(): Cookies {
+  const s = scope?.getStore();
+  if (s === undefined) throw new Error("cookies(): called outside a request's middleware, server function, load or endpoint");
+  const done = runs(s.request);
+  let jar = done.get("cookies") as Jar | undefined;
+  if (jar === undefined) {
+    done.set("cookies", (jar = jarOf(s.request)));
+    // its answer gone already, with none set: a set now is an error
+    jar.sent = answered.has(s.request);
+  }
+  return jar.api;
+}
+
+/** The requests answered with no cookie set (see withCookies). */
+const answered = new WeakSet<Request>();
+
+/** `res` with the cookies the request's answer sets (once: after it, a set is an error). */
+function withCookies(request: Request, res: Response): Response {
+  const jar = loads.get(request)?.get("cookies") as Jar | undefined;
+  if (jar === undefined) {
+    // none set: a set after this is an error, not a cookie lost
+    answered.add(request);
+    return res;
+  }
+  if (jar.sent) return res;
+  jar.sent = true;
+  if (jar.out.size === 0) return res;
+  // a redirect's or a fetch's headers are immutable
+  res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  for (const c of jar.out.values()) res.headers.append("set-cookie", c);
+  return res;
+}
 
 /**
  * In a server function: what the middleware returned for this call
@@ -951,15 +1074,17 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
     if (!(e instanceof Response)) throw e;
     out = e;
   }
+  // its answer, with the cookies set (a server of one's own has no respond())
+  const answer = (res: Response) => withCookies(request, res);
   const to = out instanceof Response ? out.headers.get("location") : null;
   const redirected = to !== null && (out as Response).status >= 300 && (out as Response).status < 400;
   // a form the browser posted: a page to show (the redirect, or the one it came from)
   if (!byCode) {
-    if (out instanceof Response && !redirected) return out;
-    return new Response(null, { status: 303, headers: { location: redirected ? to! : (back ?? "/"), "cache-control": "no-store" } });
+    if (out instanceof Response && !redirected) return answer(out);
+    return answer(new Response(null, { status: 303, headers: { location: redirected ? to! : (back ?? "/"), "cache-control": "no-store" } }));
   }
-  if (out instanceof Response) return redirected ? new Response(null, { status: 204, headers: { "x-fk-redirect": to!, "cache-control": "no-store" } }) : out;
-  return out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } });
+  if (out instanceof Response) return answer(redirected ? new Response(null, { status: 204, headers: { "x-fk-redirect": to!, "cache-control": "no-store" } }) : out);
+  return answer(out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } }));
 }
 
 /** The route files that render `path`: its page and the layouts around it (outermost first). */
