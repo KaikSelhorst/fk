@@ -19,6 +19,7 @@
 // comments, template literals, regexes, JSX, brackets).
 import { realpathSync } from "node:fs";
 import { relative } from "node:path";
+import { FN } from "./fn";
 
 const EXPR_KEYWORDS = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "default", "extends"]);
 const isIdentStart = (c: string) => /[A-Za-z_$\u0080-\uffff]/.test(c);
@@ -348,7 +349,7 @@ export function browserSide(code: string, masked: string, local: string, file: s
     // the call from fk/fn, not fk/routes: a page that only calls one does not carry the routes' code
     // (`server` …( → `$fkServer` …(, fk/fn's remote, the type arguments kept)
     const head = out.lastIndexOf(local, c.open);
-    out = out.slice(0, head) + "$fkServer" + out.slice(head + local.length, c.open) + JSON.stringify(id + "#" + c.name) + "\n".repeat(lines) + out.slice(c.close);
+    out = out.slice(0, head) + "$fkServer" + out.slice(head + local.length, c.open) + JSON.stringify(FN + encodeURIComponent(id + "#" + c.name)) + "\n".repeat(lines) + out.slice(c.close);
   }
   if (calls.length > 0) out += `\nimport { remote as $fkServer } from ${JSON.stringify(module + "/fn")};\n`;
   return { code: out, count: calls.length };

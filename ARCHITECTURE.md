@@ -395,7 +395,7 @@ not fk/routes: importing fk/routes from a page would move the routes' code
 out of the entry into a chunk shared with the page (the bundler's
 splitting), which every page then loads; through fk/fn an app without
 server functions carries nothing (14,427 B gzip against 14,429), and a page
-calling one 380 B (forms and the page the call comes from included). A redirect answered to a call is followed by clicking a
+calling one 417 B (forms, the page the call comes from and `formResult`'s event included; the plugin writes the call's URL, encoded, so the browser does not). A redirect answered to a call is followed by clicking a
 link (the router takes the click when there is one), so fk/fn does not
 import the router either.
 

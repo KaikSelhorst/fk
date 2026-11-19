@@ -71,8 +71,8 @@ describe("what each build gets", () => {
   test("the browser: each a call by its id from fk/fn, its code gone (blank lines in its place)", () => {
     const { code, count } = browserSide(MODULE, mask(MODULE), "server", "lib/like.tsx", "lib/like.tsx");
     expect(count).toBe(2);
-    expect(code).toContain('export const like = $fkServer("lib/like.tsx#like"');
-    expect(code).toContain('const quiet = $fkServer<[string], void>("lib/like.tsx#quiet"');
+    expect(code).toContain('export const like = $fkServer("/__fk/fn/lib%2Flike.tsx%23like"');
+    expect(code).toContain('const quiet = $fkServer<[string], void>("/__fk/fn/lib%2Flike.tsx%23quiet"');
     expect(code).toContain('import { remote as $fkServer } from "fk/fn";');
     expect(code).not.toContain("db.like");
     expect(code).not.toContain("db.forget");
@@ -126,7 +126,7 @@ describe("the plugin", () => {
       expect(onServer.loader).toBe("ts");
       expect(onServer.contents).toContain('server("posts.ts#like", async (slug: string)');
       const inBrowser = await loaders({ root })(file);
-      expect(inBrowser.contents).toContain('$fkServer("posts.ts#like")');
+      expect(inBrowser.contents).toContain('$fkServer("/__fk/fn/posts.ts%23like")');
       expect(inBrowser.contents).not.toContain("secret");
       expect(inBrowser.contents).not.toContain("locals");
       expect(inBrowser.contents).toContain("shared");
@@ -154,16 +154,16 @@ describe("the plugin", () => {
       await expect(loaders({ root })(ns)).rejects.toThrow("ns.ts:3: server is used through `import * as routes`: import it by name");
       // a type of it, its import: no use
       const typed = write("typed.ts", 'import { server } from "fk/routes";\ntype S = typeof server;\nexport const c = server(async () => 1);\n');
-      expect((await loaders({ root })(typed)).contents).toContain('$fkServer("typed.ts#c")');
+      expect((await loaders({ root })(typed)).contents).toContain('$fkServer("/__fk/fn/typed.ts%23c")');
       // <number>x in a .ts module is a cast: the call after it is found, its code gone
       const cast = write("cast.ts", 'import { server } from "fk/routes";\nimport { secret } from "./secret";\nconst n = <number>(<unknown>1);\nexport const d = server(async () => secret + n);\n');
       const castOut = (await loaders({ root })(cast)).contents;
-      expect(castOut).toContain('$fkServer("cast.ts#d")');
+      expect(castOut).toContain('$fkServer("/__fk/fn/cast.ts%23d")');
       expect(castOut).not.toContain("secret");
       // <T,>(x: T) => x in a .tsx module is a generic arrow
       const generic = write("generic.tsx", 'import { server } from "fk/routes";\nimport { secret } from "./secret";\nconst id = <T,>(x: T) => x;\nexport const e = server(async () => id(secret));\n');
       const genericOut = (await loaders({ root })(generic)).contents;
-      expect(genericOut).toContain('$fkServer("generic.tsx#e")');
+      expect(genericOut).toContain('$fkServer("/__fk/fn/generic.tsx%23e")');
       expect(genericOut).not.toContain("secret");
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -172,7 +172,7 @@ describe("the plugin", () => {
 
   test("the last check, a parser's: a browser's module that still uses server is refused (whatever the scan missed)", () => {
     expect(leftover('import { server } from "fk/routes";\nexport const a = server(1);\n', false)).toBe(true);
-    expect(leftover('import { redirect } from "fk/routes";\nimport { remote as $fkServer } from "fk/fn";\nexport const a = $fkServer("a.ts#a");\n', false)).toBe(false);
+    expect(leftover('import { redirect } from "fk/routes";\nimport { remote as $fkServer } from "fk/fn";\nexport const a = $fkServer("/__fk/fn/a.ts%23a");\n', false)).toBe(false);
   });
 
   test("a misuse fails the module's build with the message", async () => {

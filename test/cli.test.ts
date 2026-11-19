@@ -775,8 +775,8 @@ describe("server functions: an app built and in fk dev", () => {
         .filter((f) => f.endsWith(".js") || f.endsWith(".js.map"))
         .map((f) => readFileSync(join(app, "dist/client", f), "utf8"))
         .join("\n");
-      expect(client).toContain("lib/posts.ts#like");
-      expect(client).toContain("lib/late.ts#late");
+      expect(client).toContain("/__fk/fn/lib%2Fposts.ts%23like");
+      expect(client).toContain("/__fk/fn/lib%2Flate.ts%23late");
       expect(client).not.toContain("TOP-SECRET");
       expect(client).not.toContain("EMPTY");
       expect(readFileSync(join(app, "dist/server.js"), "utf8")).toContain("TOP-SECRET-VALUE");
@@ -824,7 +824,7 @@ describe("server functions: an app built and in fk dev", () => {
       const b = Bun.spawnSync([process.execPath, CLI, "build", "own/server.tsx", "--outdir", "own/dist"], { cwd: top, stdout: "pipe", stderr: "pipe" });
       expect(b.exitCode).toBe(0);
       const client = readdirSync(join(top, "own/dist/client")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(top, "own/dist/client", f), "utf8")).join("\n");
-      expect(client).toContain("lib/fns.ts#hello");
+      expect(client).toContain("/__fk/fn/lib%2Ffns.ts%23hello");
       expect(client).not.toContain("OWN-SECRET");
       const port = freePort();
       server = Bun.spawn([process.execPath, "own/dist/server.js"], { cwd: top, env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "pipe" });
@@ -843,7 +843,7 @@ describe("server functions: an app built and in fk dev", () => {
       const html = await (await fetch(dev.base + "/")).text();
       let client = "";
       for (const [, src] of html.matchAll(/<script[^>]*src="([^"]+)"/g)) client += await (await fetch(dev.base + src)).text();
-      expect(client).toContain('"lib/fns.ts#hello"');
+      expect(client).toContain('"/__fk/fn/lib%2Ffns.ts%23hello"');
       expect(client).not.toContain("OWN-SECRET");
     } finally {
       await dev.stop();
@@ -871,7 +871,7 @@ describe("server functions: an app built and in fk dev", () => {
       const html = await (await fetch(dev.base + "/")).text();
       let client = "";
       for (const [, src] of html.matchAll(/<script[^>]*src="([^"]+)"/g)) client += await (await fetch(dev.base + src)).text();
-      expect(client).toContain("lib/posts.ts#like");
+      expect(client).toContain("/__fk/fn/lib%2Fposts.ts%23like");
       expect(client).not.toContain("TOP-SECRET");
       // a save: the next call runs the new code; a function deleted answers no more
       const from = dev.messages.length;

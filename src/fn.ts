@@ -25,7 +25,7 @@ export function server(id: unknown, fn?: (...args: unknown[]) => unknown): unkno
   if (typeof id !== "string")
     throw new Error("server(): fk's plugin did not give this server function its id. Write it as `const name = server(…)` at a module's top level, built by fk (fk dev, fk build, or the plugin)");
   // in the browser: a call to the server (fk's plugin calls remote() there)
-  if (fn === undefined) return remote(id);
+  if (fn === undefined) return remote(FN + encodeURIComponent(id));
   // on the server: the function, found by its id when the browser calls it
   serverFns().set(id, fn);
   // and called there (a load, an endpoint, another server function), what
@@ -46,9 +46,11 @@ export const serverFns = (): Map<string, (...args: unknown[]) => unknown> => ((g
 /** The path a server function is called at. */
 export const FN = "/__fk/fn/";
 
-/** In the browser: server function `id`, as a call to the server (what fk's plugin puts in place of `server(fn)`). */
-export const remote = (id: string) => {
-  const url = FN + encodeURIComponent(id);
+/**
+ * In the browser: the server function at `url` (`/__fk/fn/` and its id,
+ * encoded: written so by fk's plugin in place of `server(fn)`), as a call to the server.
+ */
+export const remote = (url: string) => {
   const call = (...args: unknown[]) => callServer(url, args);
   call.url = url;
   return call;
@@ -57,29 +59,27 @@ export const remote = (id: string) => {
 /** In the browser: calls the server function at `url` with `args`. */
 async function callServer(url: string, args: unknown[]): Promise<unknown> {
   // the page it is called from: the parameters of its folder's middleware
-  // (a FormData goes as a form's body, the rest as JSON)
+  // (a FormData goes as a form's body, alone as its type says, the rest as JSON)
   const form = args[0] instanceof FormData;
-  // a form's body carries it alone (types say so too)
-  if (form && args.length > 1) throw TypeError("FormData: alone");
   const headers: Record<string, string> = { "x-fk-call": "1", "x-fk-page": window.location.pathname };
   if (!form) headers["content-type"] = "application/json";
   const r = await fetch(url, { method: "POST", headers, body: form ? (args[0] as FormData) : JSON.stringify(args) });
   // a redirect: the browser goes there, and the call does not return
   const to = r.headers.get("x-fk-redirect");
   if (to !== null) {
-    // (a page only: a `javascript:` URL clicked would run as this page's code)
-    if (!/^https?:$/.test(new URL(to, window.location.href).protocol)) return new Promise(() => {});
     // a link clicked: the router takes it (a navigation in the app), or the
-    // browser loads the page (no router; nothing of it imported here)
-    const a = document.createElement("a");
-    a.setAttribute("href", to);
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    // browser loads the page (no router; nothing of it imported here). A
+    // page only: a `javascript:` URL clicked would run as this page's code
+    if (/^https?:$/.test(new URL(to, window.location.href).protocol)) {
+      const a = document.body.appendChild(document.createElement("a"));
+      a.setAttribute("href", to);
+      a.click();
+      a.remove();
+    }
     return new Promise(() => {});
   }
   // its end told to the page (formResult): [its url, the answer, its data]
-  const data = !r.ok || r.status === 204 ? undefined : await r.json();
+  const data = r.ok && r.status !== 204 ? await r.json() : undefined;
   dispatchEvent(new CustomEvent("fk:fn", { detail: [url, r, data] }));
   if (!r.ok) throw r;
   return data;

@@ -175,8 +175,8 @@ describe("formResult in the browser", () => {
   test("what a call from code on the page gave: its data, its error()'s body and status; another function's not; none once the page is gone", async () => {
     let reply = () => Response.json({ email: "ada@site.test" });
     globalThis.fetch = (async () => reply()) as unknown as typeof fetch;
-    const subscribe = remote("lib/forms.ts#subscribe") as unknown as ServerFn<[FormData], { email: string }>;
-    const other = remote("lib/forms.ts#other");
+    const subscribe = remote("/__fk/fn/lib%2Fforms.ts%23subscribe") as unknown as ServerFn<[FormData], { email: string }>;
+    const other = remote("/__fk/fn/lib%2Fforms.ts%23other");
     let r!: ReturnType<typeof formResult<typeof subscribe>>;
     const page = () => {
       r = formResult(subscribe);
