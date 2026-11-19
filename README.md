@@ -472,6 +472,14 @@ render(
   `{ error, status }`: a form posted without JavaScript gets it back with
   its 303 (a cookie read once), a call from code as it ends. No directive:
   one inside a function is a build error saying where
+- static pages: `export const paths = prerender()` in a page's file (with
+  the list of its parameters, `prerender<"/posts/[slug]">(() => …)`, typed
+  and checked) and `fk build` writes its HTML and its loads' data, rendered
+  once as a request would be; fk's server sends the file after the page's
+  middleware (its guards and onResponse hold), twice the requests per
+  second of rendering it. A path outside the list is rendered on each
+  request (`{ only: true }`: a 404); a page behind a guard is a build
+  error; nothing renews them before the next build
 - a `Response` a load or an endpoint throws or returns is the answer:
   `throw redirect("/login")` is a 302 (in a navigation, the router goes
   there); `return error({ code: "AUTH" }, 401)` is `Response.json` with a

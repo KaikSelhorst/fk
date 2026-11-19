@@ -1477,7 +1477,8 @@ export const Card = (p: { children?: any }) => <div class={s.card}>{p.children}<
     title: "Static pages",
     question:
       "How does an app write some of its pages to files at build time (a blog's posts, an about page), served as they are with no render per request, and still navigated in the app?",
-    status: "studying",
+    status: "built",
+    chosen: "function",
     criteria: [
       { key: "coverage", label: "Coverage", hint: "every page meant to be static is written, a page with no link to it included" },
       { key: "mix", label: "Mixed", hint: "static and server-rendered pages in one app, chosen page by page" },
@@ -1486,9 +1487,9 @@ export const Card = (p: { children?: any }) => <div class={s.card}>{p.children}<
       "Two questions every framework answers: where a page is said to be static (in its route, or in the app's config), and how a route with parameters gets its list (a function that returns it, or a crawler that follows the links from the home).",
       "A page's HTML is not enough: a navigation in the app asks the server for the page's load (`x-fk-data`). Each static page also writes its load's JSON next to its HTML, or every navigation to it still needs a server. Every framework does it (Next.js's RSC payload, SvelteKit's __data.json, Nuxt's _payload.json, React Router's .data).",
       "No incremental regeneration (Next.js's revalidate, Nuxt's isr/swr): it is a cache kept by the framework, with a time, which fk does not do by itself. A static page changes with the next build; a page whose data changes more often is rendered on each request.",
-      "A parameter outside the list: rendered by the server when there is one (as any page), a 404 in a build with no server.",
-      "Built on what exists: renderToResponse renders the page, the generated server serves dist/client's files first (public/ already is), so a static page is a file answered with its ETag.",
-      "The browser's bundle stays the same: the router fetches the load's JSON at a static path in place of asking the server.",
+      "A parameter outside the list is rendered on each request, as any page (a post published after the build is there before the next one; a slug that does not exist is its load's 404); `{ only: true }` makes the list all there is (a 404 for any other), for a closed set. fk dev renders every page and warns once of a path outside a list.",
+      "Built: the files go into dist/static/, not dist/client/ (served before any route): fk's server sends a static page after the middleware of its folders, so its guards and onResponse headers hold as for a rendered page (Next.js's model; SvelteKit and Astro run their hooks at build time only, and lose their headers on static pages). A page behind a guard is a build error: the build renders with no user, and a middleware that answers then would make the page public.",
+      "The browser's bundle stays the same: a navigation asks for the data as before, and the server answers from the file. A page of 300 items: 10,456 requests per second from its file, 5,084 rendered (p99 11.8 against 24.5 ms).",
     ],
     frameworks: [
       {

@@ -802,6 +802,69 @@ const ApiRoutes = () => (
   </>
 );
 
+const StaticPages = () => (
+  <>
+    <h1>Static pages</h1>
+    <p>
+      A page whose content changes with a deploy, not with each visitor (a post, an about page, the docs), can be written to files by{" "}
+      <code>fk build</code>: <code>export const paths = prerender()</code> in its route file, with the list of its parameters when it has
+      some. The build renders each path as a request would (its middleware, its loads, its resources) and writes its HTML and its loads'
+      data; the server then sends the file in place of rendering it, twice as many requests per second for a page of 300 items (10,456/s
+      against 5,084). Nothing changes them until the next build.
+    </p>
+    <Code title="routes/posts/[slug].tsx">{`
+      import { error, prerender, type LoadArgs, type PageProps } from "fk/routes";
+
+      export const paths = prerender<"/posts/[slug]">(async () => (await db.posts()).map((p) => ({ slug: p.slug })));
+
+      export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => {
+        const post = await db.post(params.slug);
+        if (!post) throw error({ message: "No such post" }, 404);
+        return post;
+      };
+
+      export default (p: PageProps<typeof load>) => <h1>{p.data.title}</h1>;
+    `}</Code>
+    <Code title="routes/about.tsx">{`
+      import { prerender } from "fk/routes";
+
+      export const paths = prerender(); // a page without parameters: its one path
+      export default () => <h1>About</h1>;
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Its list is typed</b> by the file's key (<code>{"prerender<\"/posts/[slug]\">"}</code>: each item <code>{"{ slug: string }"}</code>
+        ), and checked by the build: an item without the page's parameters is an error with its place in the list.
+      </li>
+      <li>
+        <b>A path outside the list</b> is rendered on each request, as any page: a post published after the build is there before the next
+        one, and a slug that does not exist is the load's 404. <code>{"prerender(list, { only: true })"}</code> makes the list all the
+        paths there are (languages, a closed set): any other is a 404. <code>fk dev</code> renders every page, and says once which path is
+        outside a list.
+      </li>
+      <li>
+        <b>Its middleware still runs</b>: fk's server sends a static page after the middleware of its folders, so its{" "}
+        <code>onResponse</code> headers and its guards hold as for a rendered one. A page behind a guard cannot be static: the build renders
+        with no user, and a middleware that answers then (a redirect to the login, a 401) is a build error, not a page anyone could get.
+      </li>
+      <li>
+        <b>Rendered once, at build time</b>: what <code>load</code> and <code>resource()</code> fetch is in the file;{" "}
+        <code>onMount</code> and <code>effect()</code> run in the browser, on each visit (a count of likes kept live). The build has no
+        request of a user: no cookies, no query string.
+      </li>
+      <li>
+        <b>Navigations read its data as it was written</b>, from the same request as before: the browser's bundle is the same. A form's
+        result (<code>formResult</code>) renders the page again for that visitor.
+      </li>
+      <li>
+        <b>No regeneration with a time</b>: nothing is kept nor renewed by fk once built. For data that changes more often, render the page
+        on each request, and let a CDN keep it with a <code>Cache-Control</code> your middleware sets (<code>s-maxage</code>,{" "}
+        <code>stale-while-revalidate</code>), or build again when it changes (a CMS's webhook).
+      </li>
+    </ul>
+  </>
+);
+
 const ServerFunctions = () => (
   <>
     <h1>Server functions</h1>
@@ -1541,6 +1604,7 @@ export const GUIDES: Guide[] = [
   { slug: "api-routes", title: "API routes", section: "App", Page: ApiRoutes },
   { slug: "middleware", title: "Middleware", section: "App", Page: Middleware },
   { slug: "server-functions", title: "Server functions", section: "App", Page: ServerFunctions },
+  { slug: "static-pages", title: "Static pages", section: "App", Page: StaticPages },
   { slug: "typed-routes", title: "Typed routes", section: "App", Page: TypedRoutes },
   { slug: "router", title: "Router", section: "Without routes/", Page: Routing },
   { slug: "own-server", title: "Your own server", section: "Without routes/", Page: OwnServer },

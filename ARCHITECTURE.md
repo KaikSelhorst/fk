@@ -494,6 +494,29 @@ patterns (`bench/types/run.ts`: 2.5 s for 2,000 routes, against 7.3 and
 18). At runtime, a key is filled by `href` (in fk/router: `<A href>` and
 `navigate` use it), and `fk/api` is a fetch with the key filled.
 
+Static pages (`prerender()`) are the same render, done once. The scan
+notes the files that export `paths`; `fk build` then bundles a small entry
+beside the generated server (`.fk/prerender.ts`: the manifest and the app's
+`answer`, the server's chain without `respond`) and runs it in a process of
+its own, so a database or a timer the app opens ends with it. For each path
+of each list (checked against the key's brackets, filled by `href`) it runs
+the page's middleware first (one that answers, a guard, stops the build:
+its file would be public), then `answer` as a request with no cookie, then
+the data request of each load in the page's chain, and writes them into
+`dist/static/` with a manifest (a path → its HTML, `"<id> <key>"` → a
+load's JSON; a layout's data once for its folder). Not in `dist/client/`:
+those files are served before any route, and a page's middleware must run
+before its file. The built server reads the manifest into a registry
+(`Symbol.for("fk.static")`); the generated chain asks `staticResponse` after
+`middlewareResponse`, which answers with the file (or, with `only`, a 404
+outside the list), and `dataResponse` answers a static page's data from its
+file after the middleware. `respond` then adds the cookies and runs
+`onResponse` as for any page. A form's result (the flash cookie) renders the
+page instead. In `fk dev` there is no registry: `staticResponse` runs the
+list once per module (a save makes a new one) to give `only`'s 404 and warn
+of a path outside it. The browser's build drops `paths` as it drops `load`,
+so the browser's bundles do not change.
+
 ## 7. Development: the CLI and hot components (`bin/fk.ts`, `src/hot.ts`)
 
 `fk dev` and `fk build` take a page (`index.html`: Bun's dev server and
