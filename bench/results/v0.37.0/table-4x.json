@@ -1,0 +1,212 @@
+{
+  "version": "Edg/157.0.4341.60",
+  "throttle": 4,
+  "runs": 10,
+  "results": {
+    "vanilla": {
+      "script": {
+        "create 1,000 rows": 21.90000009536743,
+        "replace 1,000 rows": 43.5,
+        "update every 10th row": 1.6500000953674316,
+        "select row": 0.7000002861022949,
+        "swap 2 rows": 0.7000002861022949,
+        "remove row": 0.6000001430511475,
+        "create 10,000 rows": 212.54999995231628,
+        "append 1,000 to 1,000": 21.90000009536743,
+        "clear 1,000 rows": 22.700000047683716
+      },
+      "total": {
+        "create 1,000 rows": 410.4500000476837,
+        "replace 1,000 rows": 262.5000002384186,
+        "update every 10th row": 37.049999952316284,
+        "select row": 5.799999713897705,
+        "swap 2 rows": 32.59999990463257,
+        "remove row": 46.65000033378601,
+        "create 10,000 rows": 3302.25,
+        "append 1,000 to 1,000": 276.10000014305115,
+        "clear 1,000 rows": 24.799999713897705
+      },
+      "memory": 0.838592529296875
+    },
+    "fk": {
+      "script": {
+        "create 1,000 rows": 23.65000009536743,
+        "replace 1,000 rows": 48.69999980926514,
+        "update every 10th row": 2,
+        "select row": 1.6000001430511475,
+        "swap 2 rows": 1.4499998092651367,
+        "remove row": 1.7999999523162842,
+        "create 10,000 rows": 223.05000019073486,
+        "append 1,000 to 1,000": 22.84999966621399,
+        "clear 1,000 rows": 24.200000047683716
+      },
+      "total": {
+        "create 1,000 rows": 380.69999980926514,
+        "replace 1,000 rows": 307.5499997138977,
+        "update every 10th row": 45.25000023841858,
+        "select row": 12.549999713897705,
+        "swap 2 rows": 43.299999952316284,
+        "remove row": 63.5,
+        "create 10,000 rows": 3724.850000143051,
+        "append 1,000 to 1,000": 260.9500002861023,
+        "clear 1,000 rows": 26.649999856948853
+      },
+      "memory": 1.4478759765625
+    },
+    "fk-store": {
+      "script": {
+        "create 1,000 rows": 29,
+        "replace 1,000 rows": 52.75,
+        "update every 10th row": 2.5500001907348633,
+        "select row": 1.250000238418579,
+        "swap 2 rows": 1.3999998569488525,
+        "remove row": 1.4000000953674316,
+        "create 10,000 rows": 287.09999990463257,
+        "append 1,000 to 1,000": 30.899999856948853,
+        "clear 1,000 rows": 25.049999952316284
+      },
+      "total": {
+        "create 1,000 rows": 350.5,
+        "replace 1,000 rows": 291.64999985694885,
+        "update every 10th row": 41.5,
+        "select row": 7.449999809265137,
+        "swap 2 rows": 40.90000009536743,
+        "remove row": 62.14999985694885,
+        "create 10,000 rows": 3636.5,
+        "append 1,000 to 1,000": 320.5,
+        "clear 1,000 rows": 27.699999809265137
+      },
+      "memory": 1.7802886962890625
+    },
+    "solid": {
+      "script": {
+        "create 1,000 rows": 23.149999856948853,
+        "replace 1,000 rows": 51.25,
+        "update every 10th row": 2.8499999046325684,
+        "select row": 2.1500000953674316,
+        "swap 2 rows": 2.75,
+        "remove row": 2.3500001430511475,
+        "create 10,000 rows": 243.75,
+        "append 1,000 to 1,000": 26.049999952316284,
+        "clear 1,000 rows": 24.15000009536743
+      },
+      "total": {
+        "create 1,000 rows": 361.5499999523163,
+        "replace 1,000 rows": 276.60000014305115,
+        "update every 10th row": 41.75,
+        "select row": 11.25,
+        "swap 2 rows": 41.80000019073486,
+        "remove row": 62.15000009536743,
+        "create 10,000 rows": 3502.7999999523163,
+        "append 1,000 to 1,000": 274.7000000476837,
+        "clear 1,000 rows": 26.699999809265137
+      },
+      "memory": 1.7206192016601562
+    },
+    "react": {
+      "script": {
+        "create 1,000 rows": 55.299999952316284,
+        "replace 1,000 rows": 101.25,
+        "update every 10th row": 12.449999809265137,
+        "select row": 5.599999904632568,
+        "swap 2 rows": 45.90000009536743,
+        "remove row": 7.25,
+        "create 10,000 rows": 1100.7000000476837,
+        "append 1,000 to 1,000": 60.84999990463257,
+        "clear 1,000 rows": 42.200000047683716
+      },
+      "total": {
+        "create 1,000 rows": 372.85000014305115,
+        "replace 1,000 rows": 313.90000009536743,
+        "update every 10th row": 53.049999952316284,
+        "select row": 11.850000143051147,
+        "swap 2 rows": 250.7999997138977,
+        "remove row": 67.50000023841858,
+        "create 10,000 rows": 4512.499999761581,
+        "append 1,000 to 1,000": 306.64999985694885,
+        "clear 1,000 rows": 44.700000047683716
+      },
+      "memory": 3.2196311950683594
+    },
+    "svelte": {
+      "script": {
+        "create 1,000 rows": 27.049999952316284,
+        "replace 1,000 rows": 59.65000009536743,
+        "update every 10th row": 2.8500001430511475,
+        "select row": 4.950000047683716,
+        "swap 2 rows": 3.5,
+        "remove row": 3.5999999046325684,
+        "create 10,000 rows": 280.7000000476837,
+        "append 1,000 to 1,000": 30.84999966621399,
+        "clear 1,000 rows": 25.25000023841858
+      },
+      "total": {
+        "create 1,000 rows": 355.7000000476837,
+        "replace 1,000 rows": 275.0499999523163,
+        "update every 10th row": 41.40000009536743,
+        "select row": 11.649999618530273,
+        "swap 2 rows": 41.75,
+        "remove row": 61.049999952316284,
+        "create 10,000 rows": 3632,
+        "append 1,000 to 1,000": 270.84999990463257,
+        "clear 1,000 rows": 27.850000143051147
+      },
+      "memory": 2.066974639892578
+    },
+    "vue": {
+      "script": {
+        "create 1,000 rows": 51.75,
+        "replace 1,000 rows": 84.25,
+        "update every 10th row": 8,
+        "select row": 4.099999904632568,
+        "swap 2 rows": 5.25,
+        "remove row": 14.449999809265137,
+        "create 10,000 rows": 502.40000009536743,
+        "append 1,000 to 1,000": 54.200000047683716,
+        "clear 1,000 rows": 30.49999976158142
+      },
+      "total": {
+        "create 1,000 rows": 373.34999990463257,
+        "replace 1,000 rows": 303.94999980926514,
+        "update every 10th row": 48.450000286102295,
+        "select row": 15.049999952316284,
+        "swap 2 rows": 46.200000047683716,
+        "remove row": 73.74999976158142,
+        "create 10,000 rows": 3713.8499999046326,
+        "append 1,000 to 1,000": 295.75,
+        "clear 1,000 rows": 38.09999990463257
+      },
+      "memory": 2.841205596923828
+    }
+  },
+  "sizes": {
+    "vanilla": {
+      "raw": 2357,
+      "gzip": 1225
+    },
+    "fk": {
+      "raw": 21421,
+      "gzip": 8291
+    },
+    "fk-store": {
+      "raw": 23896,
+      "gzip": 9069
+    },
+    "solid": {
+      "raw": 18327,
+      "gzip": 7279
+    },
+    "react": {
+      "raw": 214309,
+      "gzip": 67581
+    },
+    "svelte": {
+      "raw": 54821,
+      "gzip": 20819
+    },
+    "vue": {
+      "raw": 60446,
+      "gzip": 23782
+    }
+  }
+}

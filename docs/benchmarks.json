@@ -1,6 +1,6 @@
 {
   "env": {
-    "name": "v0.36.0",
+    "name": "v0.37.0",
     "bun": "1.4.4",
     "browser": "Edg/157.0.4341.60"
   },
@@ -16,33 +16,33 @@
           "unit": "req/s",
           "lower": false,
           "values": {
-            "fk": 10260,
-            "next": 625,
-            "sveltekit": 5030,
-            "nuxt": 1835,
-            "solidstart": 4312
+            "fk": 9645,
+            "next": 546,
+            "sveltekit": 4674,
+            "nuxt": 1594,
+            "solidstart": 3847
           }
         },
         {
           "label": "home: latency p50",
           "unit": "ms",
           "values": {
-            "fk": 5.66,
-            "next": 102,
-            "sveltekit": 12.7,
-            "nuxt": 32.7,
-            "solidstart": 12.9
+            "fk": 6.04,
+            "next": 117,
+            "sveltekit": 13.5,
+            "nuxt": 37.3,
+            "solidstart": 14.4
           }
         },
         {
           "label": "home: latency p99",
           "unit": "ms",
           "values": {
-            "fk": 12.4,
-            "next": 126,
-            "sveltekit": 24,
-            "nuxt": 69,
-            "solidstart": 30.9
+            "fk": 13.2,
+            "next": 146,
+            "sveltekit": 25.5,
+            "nuxt": 81.3,
+            "solidstart": 34.6
           }
         },
         {
@@ -50,44 +50,44 @@
           "unit": "req/s",
           "lower": false,
           "values": {
-            "fk": 9940,
-            "next": 562,
-            "sveltekit": 4837,
-            "nuxt": 1886,
-            "solidstart": 4889
+            "fk": 9282,
+            "next": 489,
+            "sveltekit": 4623,
+            "nuxt": 1781,
+            "solidstart": 4444
           }
         },
         {
           "label": "post: latency p99",
           "unit": "ms",
           "values": {
-            "fk": 12.9,
-            "next": 148,
-            "sveltekit": 25.1,
-            "nuxt": 68.4,
-            "solidstart": 27.3
+            "fk": 13.7,
+            "next": 182,
+            "sveltekit": 26,
+            "nuxt": 71,
+            "solidstart": 29.7
           }
         },
         {
           "label": "server memory",
           "unit": "MB",
           "values": {
-            "fk": 54.4,
-            "next": 211,
-            "sveltekit": 89.3,
-            "nuxt": 114,
-            "solidstart": 77.7
+            "fk": 55.5,
+            "next": 219,
+            "sveltekit": 89.6,
+            "nuxt": 115,
+            "solidstart": 77.8
           }
         },
         {
           "label": "server start",
           "unit": "ms",
           "values": {
-            "fk": 23.7,
-            "next": 328,
-            "sveltekit": 53.6,
-            "nuxt": 103,
-            "solidstart": 47.6
+            "fk": 35.3,
+            "next": 341,
+            "sveltekit": 53.4,
+            "nuxt": 106,
+            "solidstart": 45.8
           }
         }
       ]
@@ -102,33 +102,33 @@
           "label": "JavaScript for the home (gzip)",
           "unit": "kB",
           "values": {
-            "fk": 14.1,
-            "next": 136,
-            "sveltekit": 34.2,
-            "nuxt": 74.6,
-            "solidstart": 19.1
+            "fk": 14.4,
+            "next": 137,
+            "sveltekit": 35.4,
+            "nuxt": 75.4,
+            "solidstart": 19.7
           }
         },
         {
           "label": "HTML of the home (gzip)",
           "unit": "kB",
           "values": {
-            "fk": 0.447,
-            "next": 1.93,
-            "sveltekit": 0.855,
-            "nuxt": 0.948,
-            "solidstart": 1.02
+            "fk": 0.446,
+            "next": 1.94,
+            "sveltekit": 0.862,
+            "nuxt": 0.968,
+            "solidstart": 1.04
           }
         },
         {
           "label": "script time while loading (with hydration)",
           "unit": "ms",
           "values": {
-            "fk": 0.852,
-            "next": 6.19,
-            "sveltekit": 1.44,
-            "nuxt": 4.46,
-            "solidstart": 1.94
+            "fk": 0.953,
+            "next": 6.77,
+            "sveltekit": 1.65,
+            "nuxt": 4.32,
+            "solidstart": 2.12
           }
         },
         {
@@ -138,19 +138,19 @@
             "fk": 40,
             "next": 56,
             "sveltekit": 64,
-            "nuxt": 52,
-            "solidstart": 48
+            "nuxt": 56,
+            "solidstart": 52
           }
         },
         {
           "label": "navigation to a post (click → shown)",
           "unit": "ms",
           "values": {
-            "fk": 9.7,
-            "next": 22.2,
-            "sveltekit": 16,
-            "nuxt": 12.2,
-            "solidstart": 10.6
+            "fk": 11.5,
+            "next": 23.9,
+            "sveltekit": 18.6,
+            "nuxt": 13.2,
+            "solidstart": 11
           }
         }
       ]
@@ -166,26 +166,26 @@
           "unit": "req/s",
           "lower": false,
           "values": {
-            "bun": 59506,
-            "fk": 44491,
-            "fk-hono": 31279,
-            "next": 2079,
-            "sveltekit": 10231,
-            "nuxt": 24094,
-            "solidstart": 26930
+            "bun": 53383,
+            "fk": 33074,
+            "fk-hono": 26371,
+            "next": 1832,
+            "sveltekit": 9612,
+            "nuxt": 21987,
+            "solidstart": 24561
           }
         },
         {
           "label": "GET: latency p99",
           "unit": "ms",
           "values": {
-            "bun": 2.33,
-            "fk": 3.02,
-            "fk-hono": 4.42,
-            "next": 60.9,
-            "sveltekit": 12.8,
-            "nuxt": 6.51,
-            "solidstart": 4.89
+            "bun": 2.64,
+            "fk": 4.41,
+            "fk-hono": 5.38,
+            "next": 68.6,
+            "sveltekit": 13,
+            "nuxt": 7.02,
+            "solidstart": 5.46
           }
         },
         {
@@ -193,39 +193,92 @@
           "unit": "req/s",
           "lower": false,
           "values": {
-            "bun": 43175,
-            "fk": 29782,
-            "fk-hono": 28076,
-            "next": 1853,
-            "sveltekit": 8346,
-            "nuxt": 23202,
-            "solidstart": 18420
+            "bun": 37402,
+            "fk": 26140,
+            "fk-hono": 22416,
+            "next": 1899,
+            "sveltekit": 8734,
+            "nuxt": 20529,
+            "solidstart": 21915
           }
         },
         {
           "label": "POST: latency p99",
           "unit": "ms",
           "values": {
-            "bun": 3.06,
-            "fk": 4.66,
-            "fk-hono": 4.6,
-            "next": 68,
-            "sveltekit": 15.3,
-            "nuxt": 6.65,
-            "solidstart": 6.85
+            "bun": 3.67,
+            "fk": 5.28,
+            "fk-hono": 5.81,
+            "next": 66.7,
+            "sveltekit": 14.5,
+            "nuxt": 7.55,
+            "solidstart": 5.82
           }
         },
         {
           "label": "server memory",
           "unit": "MB",
           "values": {
-            "bun": 39,
-            "fk": 45.1,
-            "fk-hono": 47.4,
-            "next": 156,
-            "sveltekit": 78.6,
-            "nuxt": 76.6,
-            "solidstart": 52.2
+            "bun": 42.7,
+            "fk": 46.4,
+            "fk-hono": 47.8,
+            "next": 150,
+            "sveltekit": 79.1,
+            "nuxt": 77,
+            "solidstart": 51.6
+          }
+        }
+      ]
+    },
+    {
+      "id": "meta-fn",
+      "group": "Meta-frameworks",
+      "title": "Server functions, in production",
+      "source": "bench/meta/fn.ts: the browser calls a function that runs on the server, each framework in its own way (fk server(), Next.js a server action, SvelteKit a remote command, SolidStart \"use server\", Nuxt an API route and $fetch: it has none). The JavaScript of the page with the call less the same page without it; a click to the result shown (CPU 4×, median of 10); the request the browser sent replayed, 64 in flight for 8 s",
+      "rows": [
+        {
+          "label": "calls per second",
+          "unit": "req/s",
+          "lower": false,
+          "values": {
+            "fk": 25343,
+            "next": 1395,
+            "sveltekit": 7388,
+            "nuxt": 22562,
+            "solidstart": 5622
+          }
+        },
+        {
+          "label": "call latency p99",
+          "unit": "ms",
+          "values": {
+            "fk": 5.14,
+            "next": 92.6,
+            "sveltekit": 16.2,
+            "nuxt": 7,
+            "solidstart": 22.2
+          }
+        },
+        {
+          "label": "click → result shown",
+          "unit": "ms",
+          "values": {
+            "fk": 5.7,
+            "next": 13.6,
+            "sveltekit": 8,
+            "nuxt": 7,
+            "solidstart": 7.3
+          }
+        },
+        {
+          "label": "JavaScript for the call (gzip)",
+          "unit": "kB",
+          "values": {
+            "fk": 0.407,
+            "next": 0.214,
+            "sveltekit": 1.56,
+            "nuxt": 0.0283,
+            "solidstart": 14.5
           }
         }
       ]
@@ -240,55 +293,55 @@
           "label": "save → page updated in the browser",
           "unit": "ms",
           "values": {
-            "fk": 7,
-            "next": 116,
-            "sveltekit": 20,
-            "nuxt": 21,
-            "solidstart": 72
+            "fk": 9,
+            "next": 117,
+            "sveltekit": 22,
+            "nuxt": 24,
+            "solidstart": 69
           }
         },
         {
           "label": "dev server start, no cache",
           "unit": "ms",
           "values": {
-            "fk": 176,
-            "next": 1821,
-            "sveltekit": 1034,
-            "nuxt": 2539,
-            "solidstart": 2280
+            "fk": 144,
+            "next": 1944,
+            "sveltekit": 1209,
+            "nuxt": 2708,
+            "solidstart": 2398
           }
         },
         {
           "label": "dev server start, with its cache",
           "unit": "ms",
           "values": {
-            "fk": 128,
-            "next": 1788,
-            "sveltekit": 796,
-            "nuxt": 2351,
-            "solidstart": 2231
+            "fk": 143,
+            "next": 1791,
+            "sveltekit": 811,
+            "nuxt": 2438,
+            "solidstart": 2322
           }
         },
         {
           "label": "save → server answers with it",
           "unit": "ms",
           "values": {
-            "fk": 56.4,
-            "next": 145,
-            "sveltekit": 62.6,
-            "nuxt": 107,
-            "solidstart": 92.6
+            "fk": 60.4,
+            "next": 148,
+            "sveltekit": 63,
+            "nuxt": 111,
+            "solidstart": 97.6
           }
         },
         {
           "label": "production build",
           "unit": "ms",
           "values": {
-            "fk": 80,
-            "next": 2250,
-            "sveltekit": 1412,
-            "nuxt": 4737,
-            "solidstart": 2472
+            "fk": 97.1,
+            "next": 1266,
+            "sveltekit": 1345,
+            "nuxt": 3824,
+            "solidstart": 3389
           }
         }
       ]
@@ -303,21 +356,21 @@
           "label": "render to a string",
           "unit": "ms",
           "values": {
-            "fk": 0.255,
-            "solid": 0.277,
-            "react": 1.57,
-            "vue": 1.17,
-            "svelte": 0.382
+            "fk": 0.23,
+            "solid": 0.271,
+            "react": 1.92,
+            "vue": 1.26,
+            "svelte": 0.383
           }
         },
         {
           "label": "stream the whole page",
           "unit": "ms",
           "values": {
-            "fk": 0.357,
-            "solid": 1.58,
-            "react": 2.72,
-            "vue": 1.38,
+            "fk": 0.366,
+            "solid": 1.71,
+            "react": 2.96,
+            "vue": 1.5,
             "svelte": null
           }
         },
@@ -325,11 +378,11 @@
           "label": "hydrate in the browser (CPU 4×)",
           "unit": "ms",
           "values": {
-            "fk": 10.8,
-            "solid": 25.1,
-            "react": 39.7,
-            "vue": 48.2,
-            "svelte": 31
+            "fk": 10.7,
+            "solid": 25.9,
+            "react": 43.6,
+            "vue": 47.5,
+            "svelte": 30.8
           }
         }
       ]
@@ -344,127 +397,127 @@
           "label": "geometric mean, × the fastest",
           "unit": "×",
           "values": {
-            "vanilla": 1.01,
-            "fk": 1.23,
-            "solid": 1.54,
-            "react": 5.54,
-            "svelte": 2.02,
-            "vue": 3.56
+            "vanilla": 1,
+            "fk": 1.43,
+            "solid": 1.74,
+            "react": 5.81,
+            "svelte": 2.22,
+            "vue": 3.85
           }
         },
         {
           "label": "create 1,000 rows",
           "unit": "ms",
           "values": {
-            "vanilla": 22,
-            "fk": 22.2,
-            "solid": 22,
+            "vanilla": 21.9,
+            "fk": 23.7,
+            "solid": 23.1,
             "react": 55.3,
-            "svelte": 25.9,
-            "vue": 49.2
+            "svelte": 27,
+            "vue": 51.8
           }
         },
         {
           "label": "replace 1,000 rows",
           "unit": "ms",
           "values": {
-            "vanilla": 44.3,
-            "fk": 45.9,
-            "solid": 49.8,
-            "react": 97.4,
-            "svelte": 58.8,
-            "vue": 84.7
+            "vanilla": 43.5,
+            "fk": 48.7,
+            "solid": 51.3,
+            "react": 101,
+            "svelte": 59.7,
+            "vue": 84.3
           }
         },
         {
           "label": "update every 10th row",
           "unit": "ms",
           "values": {
-            "vanilla": 1.8,
-            "fk": 1.6,
-            "solid": 2.7,
-            "react": 15.8,
-            "svelte": 2.7,
-            "vue": 8.1
+            "vanilla": 1.65,
+            "fk": 2,
+            "solid": 2.85,
+            "react": 12.4,
+            "svelte": 2.85,
+            "vue": 8
           }
         },
         {
           "label": "select row",
           "unit": "ms",
           "values": {
-            "vanilla": 0.9,
-            "fk": 1.35,
-            "solid": 1.85,
-            "react": 5.7,
-            "svelte": 4.8,
-            "vue": 4
+            "vanilla": 0.7,
+            "fk": 1.6,
+            "solid": 2.15,
+            "react": 5.6,
+            "svelte": 4.95,
+            "vue": 4.1
           }
         },
         {
           "label": "swap 2 rows",
           "unit": "ms",
           "values": {
-            "vanilla": 0.85,
-            "fk": 1.3,
-            "solid": 2.65,
-            "react": 46.4,
-            "svelte": 3.7,
-            "vue": 5.05
+            "vanilla": 0.7,
+            "fk": 1.45,
+            "solid": 2.75,
+            "react": 45.9,
+            "svelte": 3.5,
+            "vue": 5.25
           }
         },
         {
           "label": "remove row",
           "unit": "ms",
           "values": {
-            "vanilla": 0.7,
-            "fk": 1.65,
-            "solid": 2.1,
-            "react": 7.15,
-            "svelte": 3.3,
-            "vue": 13.9
+            "vanilla": 0.6,
+            "fk": 1.8,
+            "solid": 2.35,
+            "react": 7.25,
+            "svelte": 3.6,
+            "vue": 14.4
           }
         },
         {
           "label": "create 10,000 rows",
           "unit": "ms",
           "values": {
-            "vanilla": 216,
-            "fk": 216,
-            "solid": 230,
-            "react": 1097,
-            "svelte": 274,
-            "vue": 484
+            "vanilla": 213,
+            "fk": 223,
+            "solid": 244,
+            "react": 1101,
+            "svelte": 281,
+            "vue": 502
           }
         },
         {
           "label": "append 1,000 to 1,000",
           "unit": "ms",
           "values": {
-            "vanilla": 22.3,
-            "fk": 23.3,
-            "solid": 25.1,
-            "react": 61.7,
-            "svelte": 29.8,
-            "vue": 56.5
+            "vanilla": 21.9,
+            "fk": 22.8,
+            "solid": 26,
+            "react": 60.8,
+            "svelte": 30.8,
+            "vue": 54.2
           }
         },
         {
           "label": "clear 1,000 rows",
           "unit": "ms",
           "values": {
-            "vanilla": 21.7,
-            "fk": 23.8,
+            "vanilla": 22.7,
+            "fk": 24.2,
             "solid": 24.2,
-            "react": 39.5,
-            "svelte": 24.9,
-            "vue": 30.6
+            "react": 42.2,
+            "svelte": 25.3,
+            "vue": 30.5
           }
         },
         {
           "label": "memory with 1,000 rows",
           "unit": "MB",
           "values": {
-            "vanilla": 0.838,
+            "vanilla": 0.839,
             "fk": 1.45,
             "solid": 1.72,
             "react": 3.22,
@@ -485,11 +538,11 @@
           "unit": "×",
           "values": {
             "vanilla": 1.04,
-            "fk": 1.11,
-            "solid": 1.6,
-            "react": 5.54,
-            "svelte": 2.27,
-            "vue": 3.8
+            "fk": 1.14,
+            "solid": 1.33,
+            "react": 5.01,
+            "svelte": 1.86,
+            "vue": 3.47
           }
         }
       ]
@@ -504,33 +557,33 @@
           "label": "page change",
           "unit": "ms",
           "values": {
-            "vanilla": 173,
-            "fk": 239,
-            "solid": 1064,
-            "vue": 1089,
-            "react": 1189
+            "vanilla": 174,
+            "fk": 242,
+            "solid": 1045,
+            "vue": 1132,
+            "react": 1278
           }
         },
         {
           "label": "parameter change",
           "unit": "ms",
           "values": {
-            "vanilla": 91.9,
-            "fk": 100,
-            "solid": 230,
-            "vue": 351,
-            "react": 394
+            "vanilla": 99.4,
+            "fk": 120,
+            "solid": 265,
+            "vue": 417,
+            "react": 468
           }
         },
         {
           "label": "link click",
           "unit": "ms",
           "values": {
-            "vanilla": 185,
-            "fk": 248,
-            "solid": 1074,
-            "vue": 1096,
-            "react": 1224
+            "vanilla": 187,
+            "fk": 260,
+            "solid": 1076,
+            "vue": 1131,
+            "react": 1303
           }
         }
       ]
@@ -545,10 +598,10 @@
           "label": "mount",
           "unit": "ms",
           "values": {
-            "vanilla": 12.3,
-            "fk": 29.1,
-            "solid": 52.1,
-            "vue": 170,
+            "vanilla": 15.7,
+            "fk": 38.9,
+            "solid": 65.5,
+            "vue": 165,
             "react": 466
           }
         },
@@ -556,22 +609,22 @@
           "label": "refetch",
           "unit": "ms",
           "values": {
-            "vanilla": 5.3,
-            "fk": 15,
-            "solid": 36.7,
-            "vue": 34.3,
-            "react": 399
+            "vanilla": 6.8,
+            "fk": 20.5,
+            "solid": 39.7,
+            "vue": 34.6,
+            "react": 414
           }
         },
         {
           "label": "unmount",
           "unit": "ms",
           "values": {
-            "vanilla": 7.5,
-            "fk": 10.4,
-            "solid": 13.3,
-            "vue": 15.7,
-            "react": 15.1
+            "vanilla": 9.2,
+            "fk": 14.2,
+            "solid": 15.4,
+            "vue": 15.5,
+            "react": 15.9
           }
         },
         {
@@ -597,48 +650,48 @@
           "label": "create",
           "unit": "ms",
           "values": {
-            "vanilla": 41.1,
-            "fk": 55.7,
-            "solid": 61.5,
-            "svelte": 146,
-            "vue": 56.5,
-            "react": 77.1
+            "vanilla": 39.3,
+            "fk": 54.5,
+            "solid": 70.1,
+            "svelte": 155,
+            "vue": 62.9,
+            "react": 76
           }
         },
         {
           "label": "tick, median",
           "unit": "ms",
           "values": {
-            "vanilla": 12.4,
-            "fk": 14,
-            "solid": 21.1,
-            "svelte": 20.8,
-            "vue": 31.6,
-            "react": 37.8
+            "vanilla": 10.7,
+            "fk": 12.3,
+            "solid": 19.5,
+            "svelte": 18.7,
+            "vue": 28.9,
+            "react": 36.4
           }
         },
         {
           "label": "tick, p95",
           "unit": "ms",
           "values": {
-            "vanilla": 14.4,
-            "fk": 16,
-            "solid": 23,
-            "svelte": 22.7,
-            "vue": 34.2,
-            "react": 41.4
+            "vanilla": 11.7,
+            "fk": 13.4,
+            "solid": 21.3,
+            "svelte": 20,
+            "vue": 31.8,
+            "react": 39.1
           }
         },
         {
           "label": "garbage collection",
           "unit": "ms",
           "values": {
-            "vanilla": 225,
-            "fk": 236,
-            "solid": 222,
-            "svelte": 200,
-            "vue": 252,
-            "react": 209
+            "vanilla": 154,
+            "fk": 163,
+            "solid": 157,
+            "svelte": 144,
+            "vue": 176,
+            "react": 178
           }
         },
         {
@@ -646,7 +699,7 @@
           "unit": "bytes",
           "values": {
             "vanilla": 37.7,
-            "fk": 124,
+            "fk": 116,
             "solid": 470,
             "svelte": 1003,
             "vue": 349,
@@ -665,16 +718,16 @@
           "label": "mount 100,000 rows",
           "unit": "ms",
           "values": {
-            "fk": 12.5,
-            "solid": 22.1
+            "fk": 12,
+            "solid": 22.5
           }
         },
         {
           "label": "scroll step",
           "unit": "µs",
           "values": {
-            "fk": 302,
-            "solid": 923
+            "fk": 267,
+            "solid": 954
           }
         },
         {
@@ -705,11 +758,11 @@
           "label": "Dynamic: mount",
           "unit": "ms",
           "values": {
-            "vanilla": 3.8,
-            "fk": 14.5,
-            "solid": 19.3,
+            "vanilla": 3.7,
+            "fk": 14.2,
+            "solid": 19.6,
             "svelte": 33.3,
-            "vue": 23.9,
+            "vue": 23.2,
             "react": 18.2
           }
         },
@@ -717,24 +770,24 @@
           "label": "Dynamic: switch",
           "unit": "ms",
           "values": {
-            "vanilla": 9.6,
-            "fk": 16.6,
-            "solid": 16.5,
-            "svelte": 52.4,
-            "vue": 71.4,
-            "react": 22
+            "vanilla": 9.5,
+            "fk": 16.9,
+            "solid": 16.1,
+            "svelte": 51.5,
+            "vue": 70.9,
+            "react": 21.7
           }
         },
         {
           "label": "Switch: change",
           "unit": "ms",
           "values": {
-            "vanilla": 10.4,
-            "fk": 16.4,
-            "solid": 25.7,
-            "svelte": 26.6,
-            "vue": 18.8,
-            "react": 17.9
+            "vanilla": 9.9,
+            "fk": 16.7,
+            "solid": 25.4,
+            "svelte": 27.8,
+            "vue": 19,
+            "react": 18.2
           }
         },
         {
@@ -742,23 +795,23 @@
           "unit": "ms",
           "values": {
             "vanilla": 4.2,
-            "fk": 11.6,
-            "solid": 24.9,
+            "fk": 11.8,
+            "solid": 25.1,
             "svelte": null,
-            "vue": 69,
-            "react": 19.2
+            "vue": 67.2,
+            "react": 19.4
           }
         },
         {
           "label": "lazy: mount",
           "unit": "ms",
           "values": {
-            "vanilla": 6,
+            "vanilla": 5.9,
             "fk": 16.3,
-            "solid": 16.4,
+            "solid": 15,
             "svelte": null,
-            "vue": 62.4,
-            "react": 334
+            "vue": 59.4,
+            "react": 335
           }
         },
         {
@@ -770,7 +823,7 @@
             "solid": 1194,
             "svelte": 1259,
             "vue": 1601,
-            "react": 88.6
+            "react": 84.7
           }
         }
       ]
@@ -797,8 +850,8 @@
           "label": "first paint",
           "unit": "ms",
           "values": {
-            "vanilla": 36,
-            "fk": 40,
+            "vanilla": 40,
+            "fk": 44,
             "solid": 48,
             "react": 64,
             "svelte": 56,
@@ -809,12 +862,12 @@
           "label": "script time while loading",
           "unit": "ms",
           "values": {
-            "vanilla": 0.438,
-            "fk": 0.705,
-            "solid": 0.824,
-            "react": 2.42,
+            "vanilla": 0.464,
+            "fk": 0.756,
+            "solid": 0.879,
+            "react": 2.66,
             "svelte": 1.08,
-            "vue": 1.27
+            "vue": 1.36
           }
         }
       ]
@@ -831,7 +884,7 @@
           "values": {
             "solid": 866,
             "fk": 490,
-            "react": 1469,
+            "react": 1452,
             "svelte": 884,
             "vue": 1672,
             "vanilla": 80.1
@@ -841,11 +894,11 @@
           "label": "DOM and layout per row",
           "unit": "bytes",
           "values": {
-            "solid": 11429,
+            "solid": 11428,
             "fk": 11333,
             "react": 12477,
             "svelte": 11382,
-            "vue": 12327,
+            "vue": 12328,
             "vanilla": 11497
           }
         },
@@ -853,19 +906,19 @@
           "label": "allocated: create 1,000 rows",
           "unit": "MB",
           "values": {
-            "vanilla": 0.294,
-            "fk": 0.674,
+            "vanilla": 0.296,
+            "fk": 0.68,
             "solid": 1.2,
-            "react": 1.67,
-            "svelte": 1.45,
-            "vue": 2.14
+            "react": 1.69,
+            "svelte": 1.44,
+            "vue": 2.17
           }
         },
         {
           "label": "garbage collection: create 1,000 rows",
           "unit": "ms",
           "values": {
-            "vanilla": 1.94,
+            "vanilla": 2.78,
             "fk": 0,
             "solid": 0,
             "react": 0,
@@ -885,165 +938,165 @@
           "label": "geometric mean, × the fastest",
           "unit": "×",
           "values": {
-            "fk": 1.02,
-            "solid": 2.97,
+            "fk": 1.04,
+            "solid": 3.05,
             "preact": 1.4,
-            "alien": 1.21,
-            "vue": 2.07
+            "alien": 1.2,
+            "vue": 2.18
           }
         },
         {
           "label": "create 100k signals + effects",
           "unit": "ms",
           "values": {
-            "fk": 16.5,
-            "solid": 26.4,
-            "preact": 34.3,
-            "alien": 27,
-            "vue": 38.4
+            "fk": 17.7,
+            "solid": 28.2,
+            "preact": 35.2,
+            "alien": 26.1,
+            "vue": 40.2
           }
         },
         {
           "label": "200k writes, chain of 10 memos",
           "unit": "ms",
           "values": {
-            "fk": 58.1,
-            "solid": 203,
-            "preact": 67,
-            "alien": 60.2,
-            "vue": 102
+            "fk": 63.2,
+            "solid": 244,
+            "preact": 73.9,
+            "alien": 78.2,
+            "vue": 117
           }
         },
         {
           "label": "fan-out: 1 → 10k effects, 100 writes",
           "unit": "ms",
           "values": {
-            "fk": 26.4,
-            "solid": 68,
-            "preact": 65,
-            "alien": 29.4,
-            "vue": 57.9
+            "fk": 26.9,
+            "solid": 74,
+            "preact": 79,
+            "alien": 30.5,
+            "vue": 61.7
           }
         },
         {
           "label": "selection in 10k rows (memo per row)",
           "unit": "ms",
           "values": {
-            "fk": 44.6,
-            "solid": 111,
-            "preact": 43,
-            "alien": 49.4,
-            "vue": 97.4
+            "fk": 50.5,
+            "solid": 120,
+            "preact": 45.5,
+            "alien": 52.4,
+            "vue": 113
           }
         },
         {
           "label": "wide diamond: 1k memos → 1 effect",
           "unit": "ms",
           "values": {
-            "fk": 18.8,
-            "solid": 63.4,
-            "preact": 24.5,
-            "alien": 17,
-            "vue": 43.1
+            "fk": 22.3,
+            "solid": 64.4,
+            "preact": 25.4,
+            "alien": 17.9,
+            "vue": 47.4
           }
         },
         {
           "label": "deep: 1k-memo chain, 1k writes",
           "unit": "ms",
           "values": {
-            "fk": 34.5,
-            "solid": 126,
-            "preact": 41.9,
-            "alien": 30.7,
-            "vue": 71.9
+            "fk": 35,
+            "solid": 140,
+            "preact": 43.4,
+            "alien": 32.4,
+            "vue": 75.8
           }
         },
         {
           "label": "kairo avoidable propagation",
           "unit": "ms",
           "values": {
-            "fk": 10,
-            "solid": 32.9,
-            "preact": 15.3,
-            "alien": 12.6,
-            "vue": 19.6
+            "fk": 11.4,
+            "solid": 36.6,
+            "preact": 16.1,
+            "alien": 15.3,
+            "vue": 20.8
           }
         },
         {
           "label": "kairo broad propagation",
           "unit": "ms",
           "values": {
-            "fk": 8.8,
-            "solid": 29.5,
-            "preact": 11.4,
-            "alien": 9.38,
-            "vue": 15.7
+            "fk": 9.33,
+            "solid": 35.7,
+            "preact": 12.2,
+            "alien": 9.04,
+            "vue": 16.9
           }
         },
         {
           "label": "kairo deep propagation",
           "unit": "ms",
           "values": {
-            "fk": 7.52,
-            "solid": 27.1,
-            "preact": 9.23,
-            "alien": 8.27,
-            "vue": 13.8
+            "fk": 7.84,
+            "solid": 30.5,
+            "preact": 9.16,
+            "alien": 8.68,
+            "vue": 15
           }
         },
         {
           "label": "kairo diamond",
           "unit": "ms",
           "values": {
-            "fk": 12.3,
-            "solid": 40,
-            "preact": 17.4,
-            "alien": 14.3,
-            "vue": 23
+            "fk": 14.4,
+            "solid": 43.5,
+            "preact": 18.5,
+            "alien": 14,
+            "vue": 26.8
           }
         },
         {
           "label": "kairo mux",
           "unit": "ms",
           "values": {
-            "fk": 7.11,
-            "solid": 17.3,
-            "preact": 7.38,
-            "alien": 8.51,
-            "vue": 11.7
+            "fk": 8.04,
+            "solid": 18.2,
+            "preact": 7.47,
+            "alien": 8.22,
+            "vue": 12.5
           }
         },
         {
           "label": "kairo repeated observers",
           "unit": "ms",
           "values": {
-            "fk": 4.1,
-            "solid": 11.4,
-            "preact": 6.16,
-            "alien": 8.56,
-            "vue": 12.2
+            "fk": 4.25,
+            "solid": 11.5,
+            "preact": 6.52,
+            "alien": 8.2,
+            "vue": 15.3
           }
         },
         {
           "label": "kairo triangle",
           "unit": "ms",
           "values": {
-            "fk": 9.03,
-            "solid": 34.9,
-            "preact": 11.3,
-            "alien": 10.6,
-            "vue": 15.4
+            "fk": 9.68,
+            "solid": 36.6,
+            "preact": 11.9,
+            "alien": 11,
+            "vue": 17.9
           }
         },
         {
           "label": "kairo unstable",
           "unit": "ms",
           "values": {
-            "fk": 9.01,
-            "solid": 19.4,
-            "preact": 13.2,
-            "alien": 12.1,
-            "vue": 19.3
+            "fk": 8.89,
+            "solid": 20.4,
+            "preact": 13.6,
+            "alien": 13.3,
+            "vue": 24.1
           }
         }
       ]

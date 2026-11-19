@@ -454,9 +454,9 @@ render(
   module, imported from anywhere: called as written, typed end to end (the
   result as JSON gives it back, a `Date` a string), run on the server. The
   browser's build keeps none of its code nor what only it imports, and
-  calls it over the network: 380 B gzip for the page that calls one, 0 B
-  for an app without (`bench/meta/fn.ts`: 22,523 calls/s, Nuxt's API route
-  19,394, SvelteKit 6,669, SolidStart 5,449, Next.js 1,481). The
+  calls it over the network: 417 B gzip for the page that calls one, 0 B
+  for an app without (`bench/meta/fn.ts`: 25,343 calls/s, Nuxt's API route
+  22,562, SvelteKit 7,388, SolidStart 5,622, Next.js 1,395). The
   middleware of its file's folder runs first (`locals()`, or
   `locals<"/admin">()` typed by it; a folder with parameters, from the page
   the call comes from); a call from another site gets 403; nothing is
@@ -527,14 +527,14 @@ const post = await res.json(); // what GET returns, as JSON
 - a saved component updates in place on the page: each of its instances
   renders the new code, the rest of the page stays (the same nodes, scroll,
   focus, form input), and signals and stores made outside it keep their
-  values. Its own signals start again, its cleanups run. No reload: 7 ms
-  from the save to the page updated in the browser, against SvelteKit 20
-  (`bench/dev/hmr.ts`; Nuxt 21, SolidStart 72 and Next.js 116 in v0.36.0's
+  values. Its own signals start again, its cleanups run. No reload: 9 ms
+  from the save to the page updated in the browser, against SvelteKit 22
+  (`bench/dev/hmr.ts`; Nuxt 24, SolidStart 69 and Next.js 117 in v0.37.0's
   run)
 - with a server (`server.tsx` or `routes/`) the app's modules load again in
   the same process, no restart: only them (its files, and those it imports
   from outside its folder), not its packages nor fk, so a save costs what
-  the app's own code costs (the page answers with it in 56 ms, SvelteKit
+  the app's own code costs (the page answers with it in 60 ms, SvelteKit
   63, `bench/dev/run.ts`). A route's `load` changed shows at once: the
   page loads its routes' data again and keeps its state; a module with an
   error leaves the last good code serving until it is fixed.
@@ -660,23 +660,23 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.36.0/`): fk comes first in 73 of 81 metrics.
+latest (`bench/results/v0.37.0/`): fk comes first in 71 of 85 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
-| home, requests per second  | **10,260**| 625      | 5,030     | 1,835    | 4,312      |
-| API route, GET per second  | **44,491**| 2,079    | 10,231    | 24,094   | 26,930     |
-| home, latency p99          | **12 ms** | 126 ms   | 24 ms     | 69 ms    | 31 ms      |
-| server memory              | **54 MB** | 211 MB   | 89 MB     | 114 MB   | 78 MB      |
-| JavaScript for the home    | **14.1 kB**| 136 kB  | 34.2 kB   | 74.6 kB  | 19.1 kB    |
-| script time while loading  | **0.9 ms**| 6.2 ms   | 1.4 ms    | 4.5 ms   | 1.9 ms     |
-| first contentful paint     | **40 ms** | 56 ms    | 64 ms     | 52 ms    | 48 ms      |
-| production build           | **80 ms** | 2.25 s   | 1.41 s    | 4.74 s   | 2.47 s     |
-| save → page updated (dev)  | **7 ms**  | 116 ms   | 20 ms     | 21 ms    | 72 ms      |
-| save → server answers (dev)| **56 ms** | 145 ms   | 63 ms     | 107 ms   | 93 ms      |
+| home, requests per second  | **9,645** | 546      | 4,674     | 1,594    | 3,847      |
+| API route, GET per second  | **33,074**| 1,832    | 9,612     | 21,987   | 24,561     |
+| home, latency p99          | **13 ms** | 146 ms   | 26 ms     | 81 ms    | 35 ms      |
+| server memory              | **56 MB** | 219 MB   | 90 MB     | 115 MB   | 78 MB      |
+| JavaScript for the home    | **14.4 kB**| 137 kB  | 35.4 kB   | 75.4 kB  | 19.7 kB    |
+| script time while loading  | **1.0 ms**| 6.8 ms   | 1.7 ms    | 4.3 ms   | 2.1 ms     |
+| first contentful paint     | **40 ms** | 56 ms    | 64 ms     | 56 ms    | 52 ms      |
+| production build           | **97 ms** | 1.27 s   | 1.35 s    | 3.82 s   | 3.39 s     |
+| save → page updated (dev)  | **9 ms**  | 117 ms   | 22 ms     | 24 ms    | 69 ms      |
+| save → server answers (dev)| **60 ms** | 148 ms   | 63 ms     | 111 ms   | 98 ms      |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
 request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
@@ -685,12 +685,15 @@ time and served as a file, gives 2,796/s, still under a third of fk
 rendering each time.
 
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.1),
-memory per `Dynamic` slot (React 89 B, fk 601), the dashboard's garbage
-collection (Svelte 200 ms, fk 236), and a few within 13%: creating 1,000 rows
-with the CPU 4× slower and switching a `Dynamic` (Solid, within 1%), and three
-signal benchmarks against alien-signals and Preact. A save answered by the
-development server, SvelteKit's in v0.34.0's run, is fk's now (56 ms against
-63), and so is mounting a `lazy`.
+memory per `Dynamic` slot (React 85 B, fk 601), the JavaScript a page loads
+to call a server function (Nuxt 29 B and Next.js 219 B, fk 417), the
+dashboard's garbage collection (Svelte 144 ms, fk 163), and a few within
+13%: the click on a link to a post shown (SolidStart 11.0 ms, fk 11.5),
+creating 1,000 rows with the CPU 4× slower, switching a `Dynamic` and
+mounting a `lazy` (Solid, within 9%), and six signal benchmarks against
+alien-signals and Preact. This run's machine was slower than v0.36.0's for
+every framework (v0.36.0 itself gives 37,000 to 39,000 API GETs per second
+on it, where it had given 44,491).
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
