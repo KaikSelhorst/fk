@@ -1371,7 +1371,42 @@ const Security = () => (
       </li>
       <li>
         <b>A load's, an endpoint's and a server function's input</b> (<code>params</code>, the query, the body, the arguments) comes from the
-        network: check it before it reaches a database.
+        network: check it before it reaches a database. A function typed <code>(slug: string)</code> gets whatever was posted: a number, an
+        object, a <code>FormData</code>.
+      </li>
+      <li>
+        <b>A redirect leaves the app only for a page</b>: <code>navigate()</code>, a load's or a server function's{" "}
+        <code>redirect()</code> followed in the browser go to <code>http(s)</code> URLs; a <code>javascript:</code> or{" "}
+        <code>data:</code> one (a <code>?next=</code> from a user) goes nowhere. Another site's URL is still followed: check a{" "}
+        <code>next</code> you did not write (keep it a path: it starts with one <code>/</code>, not two).
+      </li>
+      <li>
+        <b>A form's result is shown, not trusted</b>: <code>formResult()</code> reads a cookie the browser sends back, which a page on a
+        sibling subdomain can also set. fk escapes it as any text, and its page is <code>no-store</code>; do not grant anything on what it
+        says (a "paid", a role): read that from your own data.
+      </li>
+      <li>
+        <b>
+          <code>cookies().set</code>
+        </b>{" "}
+        refuses a <code>path</code> or a <code>domain</code> with a <code>;</code>: one taken from a request cannot add attributes. For a
+        session, a name that starts with <code>__Host-</code> keeps other subdomains from setting it.
+      </li>
+      <li>
+        <b>A build never shows an error's details</b>: <code>dist/server.js</code> answers a bare 500 whatever <code>NODE_ENV</code> is; the
+        stack is in the server's log. <code>fk dev</code> shows it, and listens on this machine only unless given <code>--host</code>.
+      </li>
+    </ul>
+    <h2>Left to the app</h2>
+    <ul class="points">
+      <li>
+        <b>Security headers</b> (<code>Content-Security-Policy</code>, <code>X-Content-Type-Options</code>,{" "}
+        <code>X-Frame-Options</code>, <code>Strict-Transport-Security</code>): fk sets none. The root's <code>middleware.ts</code> adds
+        them to every answer with <code>onResponse</code>.
+      </li>
+      <li>
+        <b>Limits</b>: how large a body is (Bun takes 128 MB by default) and how often one client may call are a proxy's or the app's to
+        set.
       </li>
     </ul>
   </>

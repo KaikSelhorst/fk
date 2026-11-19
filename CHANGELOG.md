@@ -56,6 +56,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
   string after a navigation). `parent()`, on the server, still gives the
   load's own value.
 
+### Security
+
+- A build's server showed Bun's development error page for a failure unless
+  `NODE_ENV=production` was set where it ran: the stack, the files' paths
+  and their code around the line, to anyone. `dist/server.js` now answers a
+  bare 500 whatever the environment says.
+- `navigate()` with a `javascript:` or `data:` URL (a `?next=` from a user,
+  a load's `redirect()` followed in a navigation, a server function's) ran
+  it as the page's code: on the server the same redirect is a `Location`
+  the browser refuses, in the browser it was `location.assign`. Only
+  `http(s)` leaves the app now; anything else goes nowhere.
+- A form posted without JavaScript from a page at `//evil.test/…` (a path
+  the site answers) was sent back with `Location: //evil.test/…`, another
+  site: an open redirect behind a link that starts with the site's own
+  host. The page's path is now kept with one slash.
+- `cookies().set` refuses a `path` or a `domain` with a `;` or a control
+  character: one built from a request added attributes of its own (a
+  `Domain`, `SameSite=None`).
+- A page rendered with a form's result (what its user typed) is
+  `Cache-Control: no-store` unless the app set one: no shared cache keeps
+  it for another visitor.
+
 ## [0.36.0] - 2026-12-14
 
 A save in `fk dev` with a server loads again only the app's own modules, in
