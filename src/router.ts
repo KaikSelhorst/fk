@@ -230,7 +230,9 @@ export function navigate<T extends string>(to: To<T>, ...options: WithParams<T, 
 
 function go(s: RouterState, url: URL, options: NavigateOptions) {
   if (url.origin !== s.url.origin) {
-    window.location.assign(url.href);
+    // another site's page; a `javascript:` or `data:` URL (from a user: a
+    // `?next=`) would run as this page's code, and goes nowhere
+    if (/^https?:$/.test(url.protocol)) window.location.assign(url.href);
     return;
   }
   // the same URL again adds no entry

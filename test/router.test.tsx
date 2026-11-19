@@ -237,6 +237,10 @@ describe("Router", () => {
     navigate("https://example.com/x");
     expect(window.assigned).toBe("https://example.com/x");
     expect(html(root)).toBe("<p>home</p>");
+    // a URL that is no page (from a user: a `?next=`) would run as this page's code: it goes nowhere
+    const at = window.location.pathname;
+    for (const to of ["javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)", "data:text/html,<script>alert(1)</script>", "vbscript:x"]) navigate(to);
+    expect([window.assigned, window.location.pathname]).toEqual(["https://example.com/x", at]);
   });
 
   test("<Navigate> redirects once rendered", async () => {
@@ -689,6 +693,24 @@ describe("a server function's call, in the browser", () => {
       expect([window.location.pathname, html(root), settled, window.assigned]).toEqual(["/about", "<p>about</p>", false, assigned]);
       // the link it clicked is not left in the page
       expect(document.body.childNodes.some((n: any) => n.localName === "a")).toBe(false);
+      // a redirect that is no page (a `javascript:` URL from a user's `?next=`): never clicked
+      let clicked = 0;
+      const made = document.createElement.bind(document);
+      (document as any).createElement = (tag: string) => {
+        const el = made(tag);
+        if (tag === "a") clicked++;
+        return el;
+      };
+      try {
+        for (const to of ["javascript:alert(1)", " JavaScript:alert(1)", "data:text/html,<script>alert(1)</script>"]) {
+          answer = () => new Response(null, { status: 204, headers: { "x-fk-redirect": to } });
+          fn();
+          await Bun.sleep(2);
+        }
+      } finally {
+        (document as any).createElement = made;
+      }
+      expect([clicked, window.location.pathname, window.assigned]).toEqual([0, "/about", assigned]);
     } finally {
       globalThis.fetch = real;
     }

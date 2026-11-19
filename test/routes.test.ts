@@ -704,6 +704,9 @@ describe("server functions", () => {
     expect([raw!.status, await raw!.text()]).toEqual([418, "teapot"]);
     const lost = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=", null));
     expect([lost!.status, await lost!.json()]).toEqual([422, { code: "EMAIL" }]);
+    // the page's path, never another site's URL: "//evil.test" and "/\\evil.test" in a Location would leave the site
+    for (const from of ["//evil.test/x", "/\\evil.test/x", "///evil.test/x"])
+      expect((await fnResponse(routes, posted("lib/posts.ts#nothing", "", from)))!.headers.get("location")).toBe("/evil.test/x");
     // a path a cookie's Path cannot hold: "/" (the page's path is in it)
     expect((await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=", "/a;b")))!.headers.getSetCookie()[0]).toContain("; Path=/;");
     // more than a browser keeps of a cookie: an error that says so, not a result dropped without a word
@@ -829,6 +832,13 @@ describe("cookies()", () => {
       at("http://localhost/__fk/fn/" + encodeURIComponent("lib/auth.ts#odd"), { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1" }, body: JSON.stringify([kind]) });
     expect((await fnResponse(routes, call("none")))!.headers.getSetCookie()).toEqual(["embed=a%20b%3Bc; Path=/app; Domain=site.test; Secure; SameSite=None"]);
     await expect(fnResponse(routes, call("bad"))).rejects.toThrow('cookies().set("bad name"): not a cookie name');
+    // a path or a domain from a request cannot add attributes of its own
+    reg("lib/auth.ts#at", async (path: string, domain?: string) => cookies().set("x", "1", { path, domain }));
+    const set = (...args: unknown[]) =>
+      at("http://localhost/__fk/fn/" + encodeURIComponent("lib/auth.ts#at"), { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1" }, body: JSON.stringify(args) });
+    await expect(fnResponse(routes, set("/; Domain=evil.test; SameSite=None"))).rejects.toThrow('cookies().set("x"): its path or domain has a ";" or a control character: "/; Domain=evil.test; SameSite=None"');
+    await expect(fnResponse(routes, set("/", "site.test; Path=/admin"))).rejects.toThrow('its path or domain has a ";"');
+    expect((await fnResponse(routes, set("/app", "site.test")))!.headers.getSetCookie()).toEqual(["x=1; Path=/app; Domain=site.test; HttpOnly; SameSite=Lax"]);
   });
 
   test("read in the middleware, set in a load: on the page's answer (its data request too)", async () => {

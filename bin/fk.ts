@@ -528,6 +528,9 @@ for (const path of names) {
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
   hostname: process.env.HOST ?? "0.0.0.0",
+  // a build is production whatever NODE_ENV says: an error is a bare 500,
+  // never Bun's development page (its stack, the files' paths and code)
+  development: false,
   fetch(request) {
     const url = request.url;
     const start = url.indexOf("/", url.indexOf("//") + 2);

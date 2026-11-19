@@ -67,6 +67,8 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
   // a redirect: the browser goes there, and the call does not return
   const to = r.headers.get("x-fk-redirect");
   if (to !== null) {
+    // (a page only: a `javascript:` URL clicked would run as this page's code)
+    if (!/^https?:$/.test(new URL(to, window.location.href).protocol)) return new Promise(() => {});
     // a link clicked: the router takes it (a navigation in the app), or the
     // browser loads the page (no router; nothing of it imported here)
     const a = document.createElement("a");

@@ -901,6 +901,9 @@ interface Jar {
 /** Whether a URL is this machine's (its cookies not Secure: no HTTPS there). */
 const isLocal = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/.test(url);
 
+/** What a cookie's path or domain cannot have. */
+const ATTR = /[;\x00-\x1f\x7f]/;
+
 /** A cookie's name: an HTTP token. */
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
@@ -939,6 +942,9 @@ function jarOf(request: Request): Jar {
           );
         const sameSite = o.sameSite ?? "lax";
         const path = o.path ?? "/";
+        // a ";" would start another attribute (a Domain, a SameSite=None of someone else's choosing)
+        if (ATTR.test(path) || (o.domain !== undefined && ATTR.test(o.domain)))
+          throw new Error(`cookies().set(${JSON.stringify(name)}): its path or domain has a ";" or a control character: ${JSON.stringify(ATTR.test(path) ? path : o.domain)}`);
         let c = `${name}=${encodeURIComponent(value)}; Path=${path}`;
         if (o.domain !== undefined) c += `; Domain=${o.domain}`;
         if (o.maxAge !== undefined) c += `; Max-Age=${Math.floor(o.maxAge)}`;
@@ -995,12 +1001,18 @@ function withCookies(request: Request, res: Response): Response {
   if (jar.sent) return res;
   jar.sent = true;
   if (jar.out.size === 0) return res;
-  try {
+  // a page with a form's result is one user's (what they typed): no cache keeps it for another
+  const own = loads.get(request)!.get(FLASH) != null && !res.headers.has("cache-control");
+  const put = () => {
     for (const c of jar.out.values()) res.headers.append("set-cookie", c);
+    if (own) res.headers.set("cache-control", "no-store");
+  };
+  try {
+    put();
   } catch {
     // a redirect's or a fetch's headers are immutable: a copy
     res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
-    for (const c of jar.out.values()) res.headers.append("set-cookie", c);
+    put();
   }
   return res;
 }
@@ -1068,7 +1080,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   if (!byCode) {
     const referer = h.get("referer");
     const site = href.slice(0, from);
-    if (referer !== null && referer.startsWith(site + "/")) back = referer.slice(site.length);
+    // (one slash: "//evil.test" or "/\\evil.test" would be another site's URL in a Location)
+    if (referer !== null && referer.startsWith(site + "/")) back = "/" + referer.slice(site.length).replace(/^[/\\]+/, "");
   }
   // (per manifest: fk dev makes a new one on a save)
   let folders = fnFolders.get(routes);

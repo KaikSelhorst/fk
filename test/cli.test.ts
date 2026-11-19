@@ -722,10 +722,13 @@ describe("server functions: an app built and in fk dev", () => {
     // sent with the page for its hydration, and deleted on its answer
     expect(html).toContain('"error":{"email":"nope","message":"Invalid e-mail"},"status":422');
     expect(shown.headers.getSetCookie()).toEqual(["fk-form=; Path=/news; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"]);
+    // one user's page (what they typed): no cache keeps it for another
+    expect(shown.headers.get("cache-control")).toBe("no-store");
     // the page without it: nothing to show, nothing sent for it
     const plain = await (await fetch(base + "/news")).text();
     expect(plain).toContain('<p id="said"><!--$--></p>');
     expect(plain).not.toContain("fk/data");
+    expect((await fetch(base + "/news")).headers.get("cache-control")).toBeNull();
     // a result, the same way
     const ok = (await post("email=ada%40site.test")).headers.getSetCookie()[0]!.split(";")[0]!;
     expect(await (await fetch(base + "/news", { headers: { cookie: ok } })).text()).toContain('<p id="said">Subscribed ada@site.test</p>');
@@ -775,6 +778,17 @@ describe("server functions: an app built and in fk dev", () => {
       const base = `http://localhost:${port}`;
       for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
       await answers(base);
+      // a failure is a bare 500 whatever NODE_ENV is (here not "production"): no stack, no file's path nor code
+      const failed = await fetch(`${base}/__fk/fn/${encodeURIComponent("lib/forms.ts#subscribe")}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-fk-call": "1" },
+        body: '["not a form"]',
+      });
+      const said = await failed.text();
+      expect(failed.status).toBe(500);
+      expect(said).not.toContain("forms.ts");
+      expect(said).not.toContain("form.get");
+      expect(said).not.toContain(app);
       // imported by the browser only (no page imports it on the server): the build's server has it
       expect(await (await call(base, "lib/late.ts#late", [])).json()).toBe("late v1");
     } finally {
