@@ -654,9 +654,13 @@ describe("server functions: an app built and in fk dev", () => {
       "  return { slug, likes: (likes += by), user: locals().user, key: secret.length };\n});\n" +
       "export const forget = server(async () => {});\n",
     "app/lib/late.ts": 'import { server } from "fk/routes";\nexport const late = server(async () => "late v1");\n',
-    "app/lib/forms.ts": 'import { server } from "fk/routes";\nexport const subscribe = server(async (form: FormData) => ({ email: String(form.get("email")) }));\n',
+    "app/lib/forms.ts":
+      'import { error, server } from "fk/routes";\nexport const subscribe = server(async (form: FormData) => {\n  const email = String(form.get("email"));\n' +
+      '  if (!email.includes("@")) return error({ email, message: "Invalid e-mail" }, 422);\n  return { email };\n});\n',
     "app/routes/news.tsx":
-      'import { subscribe } from "../lib/forms";\nexport default () => (\n  <form method="post" action={subscribe.url}>\n    <input name="email" />\n    <button>Subscribe</button>\n  </form>\n);\n',
+      'import { formResult } from "fk/routes";\nimport { subscribe } from "../lib/forms";\nexport default () => {\n  const r = formResult(subscribe);\n  return (\n' +
+      '    <form method="post" action={subscribe.url}>\n      <p id="said">{r.value?.error?.message ?? (r.value?.data ? "Subscribed " + r.value.data.email : "")}</p>\n' +
+      '      <input name="email" value={r.value?.error?.email ?? ""} />\n      <button>Subscribe</button>\n    </form>\n  );\n};\n',
     "app/routes/posts/[slug]/middleware.ts": "export default ({ params }: { params: { slug: string } }) => ({ slug: params.slug });\n",
     "app/routes/posts/[slug]/index.tsx":
       'import { locals, server } from "fk/routes";\nexport const which = server(async () => locals<"/posts/[slug]">());\nexport default () => <h1>Post</h1>;\n',
@@ -697,6 +701,38 @@ describe("server functions: an app built and in fk dev", () => {
       body: "email=ada%40site.test",
     });
     expect([form.status, form.headers.get("location")]).toEqual([303, "/news"]);
+    // what it gave goes back to the page in a cookie, read once there
+    const post = (body: string, from = "/news?tab=2") =>
+      fetch(`${base}/__fk/fn/${encodeURIComponent("lib/forms.ts#subscribe")}`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded", referer: base + from },
+        body,
+      });
+    const refused = await post("email=nope");
+    expect([refused.status, refused.headers.get("location")]).toEqual([303, "/news?tab=2"]);
+    const set = refused.headers.getSetCookie();
+    expect(set).toHaveLength(1);
+    expect(set[0]).toMatch(/^fk-form=[\w-]+; Path=\/news; Max-Age=60; HttpOnly; SameSite=Lax$/);
+    const flash = set[0]!.split(";")[0]!;
+    const shown = await fetch(base + "/news?tab=2", { headers: { cookie: flash } });
+    const html = await shown.text();
+    expect(html).toContain('<p id="said">Invalid e-mail</p>');
+    expect(html).toContain('value="nope"');
+    // sent with the page for its hydration, and deleted on its answer
+    expect(html).toContain('"error":{"email":"nope","message":"Invalid e-mail"},"status":422');
+    expect(shown.headers.getSetCookie()).toEqual(["fk-form=; Path=/news; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"]);
+    // the page without it: nothing to show, nothing sent for it
+    const plain = await (await fetch(base + "/news")).text();
+    expect(plain).toContain('<p id="said"><!--$--></p>');
+    expect(plain).not.toContain("fk/data");
+    // a result, the same way
+    const ok = (await post("email=ada%40site.test")).headers.getSetCookie()[0]!.split(";")[0]!;
+    expect(await (await fetch(base + "/news", { headers: { cookie: ok } })).text()).toContain('<p id="said">Subscribed ada@site.test</p>');
+    // another page leaves it alone
+    expect((await fetch(base + "/login", { headers: { cookie: flash } })).headers.getSetCookie()).toEqual([]);
+    // more than a browser keeps in a cookie: an error, not a result lost
+    expect((await post("email=" + "x".repeat(5000))).status).toBe(500);
     // a login without JavaScript: the cookie on its 303, read by the middleware after
     const signed = await fetch(`${base}/__fk/fn/${encodeURIComponent("lib/auth.ts#login")}`, {
       method: "POST",

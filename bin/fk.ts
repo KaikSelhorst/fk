@@ -120,9 +120,9 @@ function generate(root: string): { server: string; client: string } {
   const client = join(dir, "client.ts");
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, fnResponse, middlewareResponse, respond, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, fnResponse, formFlash, middlewareResponse, respond, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
-      `const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load }), { request });\n` +
+      `const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash }), { request });\n` +
       `export default (request: Request) => respond(request, answer(request));\n`,
   );
   writeIfChanged(

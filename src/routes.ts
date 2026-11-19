@@ -656,10 +656,10 @@ function listenPress() {
  * and layouts: the server's manifest leaves its endpoints out of it). On the
  * server, `request` is the one being answered.
  */
-export function FileRouter(props: { routes: RouteEntry[]; request?: Request; load?: Loader }) {
+export function FileRouter(props: { routes: RouteEntry[]; request?: Request; load?: Loader; form?: typeof formFlash }) {
   const request = props.request;
   if (request === undefined) listenPress();
-  return new FkElement(Router, {
+  const app = new FkElement(Router, {
     url: request?.url,
     // on the server, a <Navigate> rendered is a 302 instead of the page (a
     // Response thrown: see fk/server)
@@ -670,6 +670,10 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
     },
     children: routesOf(folders(props.routes), "", request, props.routes, props.load),
   });
+  // on the server, with what a form posted without JavaScript brought back
+  // for formResult (`form`: formFlash, which fk's server passes; the
+  // browser's bundle never imports it)
+  return request !== undefined && props.form !== undefined ? props.form(request, app) : app;
 }
 
 /** A route's pattern, parsed once: a page's or an endpoint's ("/posts/[slug]"), a layout's folder ("/posts"). */
@@ -830,6 +834,8 @@ export type Wire<T> = T extends string | number | boolean | null | undefined
 export type ServerFn<A extends unknown[], R> = ((...args: A extends [FormData] ? A : { [I in keyof A]: Wire<A[I]> }) => Promise<Answer<Exclude<Awaited<R>, Response>>>) & {
   /** where it is called: `<form method="post" action={like.url}>` posts the form to it, without JavaScript */
   readonly url: string;
+  /** (types only: the error()s it returns, for formResult) */
+  readonly [failures]?: Failure<R>;
 };
 /** A server function's result in the browser: JSON's, and undefined when it returns nothing (an answer with no body). */
 type Answer<R> = unknown extends R ? R : Wired<Exclude<R, void | undefined>> | (undefined extends R ? undefined : void extends R ? undefined : never);
@@ -946,14 +952,19 @@ function jarOf(request: Request): Jar {
 export function cookies(): Cookies {
   const s = scope?.getStore();
   if (s === undefined) throw new Error("cookies(): called outside a request's middleware, server function, load or endpoint");
-  const done = runs(s.request);
+  return jarFor(s.request).api;
+}
+
+/** A request's jar, made once. */
+function jarFor(request: Request): Jar {
+  const done = runs(request);
   let jar = done.get("cookies") as Jar | undefined;
   if (jar === undefined) {
-    done.set("cookies", (jar = jarOf(s.request)));
+    done.set("cookies", (jar = jarOf(request)));
     // its answer gone already, with none set: a set now is an error
-    jar.sent = answered.has(s.request);
+    jar.sent = answered.has(request);
   }
-  return jar.api;
+  return jar;
 }
 
 /** The requests answered with no cookie set (see withCookies). */
@@ -1078,14 +1089,124 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   const answer = (res: Response) => withCookies(request, res);
   const to = out instanceof Response ? out.headers.get("location") : null;
   const redirected = to !== null && (out as Response).status >= 300 && (out as Response).status < 400;
-  // a form the browser posted: a page to show (the redirect, or the one it came from)
+  // a form the browser posted: a page to show (the redirect, or the one it
+  // came from, with what the function gave in a cookie read once: see formResult)
   if (!byCode) {
-    if (out instanceof Response && !redirected) return answer(out);
+    if (!redirected && back !== null) {
+      if (out instanceof Response) {
+        // an error() (JSON); any other Response is the answer as it is
+        if (!(out.headers.get("content-type") ?? "").includes("json")) return answer(out);
+        flash(request, id, back, { e: await out.json(), s: out.status });
+      } else if (out !== undefined) flash(request, id, back, { d: out });
+    } else if (out instanceof Response && !redirected) return answer(out);
     return answer(new Response(null, { status: 303, headers: { location: redirected ? to! : (back ?? "/"), "cache-control": "no-store" } }));
   }
   if (out instanceof Response) return answer(redirected ? new Response(null, { status: 204, headers: { "x-fk-redirect": to!, "cache-control": "no-store" } }) : out);
   return answer(out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } }));
 }
+
+/**
+ * What a server function gave a form posted without JavaScript, on its way
+ * back to the page (a cookie read once: `FLASH`): the function's id, the
+ * page's path, and its data (`d`), or its error()'s body and status (`e`, `s`).
+ */
+interface Flash {
+  i: string;
+  p: string;
+  d?: unknown;
+  e?: unknown;
+  s?: number;
+}
+
+const FLASH = "fk-form";
+/** What a browser keeps of one cookie (its name and value): RFC 6265's least, where browsers stop. */
+const COOKIE_MAX = 4096;
+/** A path a cookie's Path can be (else "/": the page's path is in the cookie anyway). */
+const cookiePath = (p: string) => (/^\/[^;,\s]*$/.test(p) ? p : "/");
+
+/** Sets the cookie that takes `f` back to the page at `back`; one too large for a browser is an error, not a result lost. */
+function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | "p">) {
+  const p = back.split(/[?#]/)[0]!;
+  const value = Buffer.from(JSON.stringify({ i: id, p, ...f })).toString("base64url");
+  const size = FLASH.length + 1 + value.length;
+  if (size > COOKIE_MAX)
+    throw new Error(
+      `server function ${id}: what it gave a form posted without JavaScript goes back to the page in a cookie, and this is ${size} bytes: a browser keeps ${COOKIE_MAX} (and drops more without a word). Give back less (not a long text), or call it from JavaScript, where nothing limits it`,
+    );
+  jarFor(request).api.set(FLASH, value, { path: cookiePath(p), maxAge: 60 });
+}
+
+/**
+ * On the server: the app with what a form posted without
+ * JavaScript brought back to this page (see flash), for formResult: read,
+ * and deleted on the page's answer.
+ */
+export function formFlash(request: Request, app: FkElement): unknown {
+  const f = flashOf(request);
+  return f === null ? app : runWithContext(FlashContext, f, () => resolve(app));
+}
+
+/** What a form brought back to this request's page, once; null with none, or one for another page. */
+function flashOf(request: Request): Flash | null {
+  // most requests have none: nothing made for them
+  if (!(request.headers.get("cookie")?.includes(FLASH + "=") ?? false)) return null;
+  const done = runs(request);
+  if (done.has(FLASH)) return done.get(FLASH) as Flash | null;
+  let f: Flash | null = null;
+  const jar = jarFor(request);
+  try {
+    const v = JSON.parse(Buffer.from(jar.read.get(FLASH) ?? "", "base64url").toString()) as Flash;
+    if (typeof v === "object" && v !== null && typeof v.i === "string" && v.p === new URL(request.url).pathname) f = v;
+  } catch {}
+  if (f !== null) jar.api.delete(FLASH, { path: cookiePath(f.p) });
+  done.set(FLASH, f);
+  return f;
+}
+
+const FlashContext: Context<Flash | null> = { id: /* @__PURE__ */ Symbol("fk.form"), defaultValue: null };
+
+/**
+ * What a server function last gave this page, for a form (`formResult(subscribe)`),
+ * as a signal: `{ data }` (what it returned), `{ error, status }` (an
+ * error() it returned or threw, typed by those it returns), or undefined.
+ * Posted without JavaScript, it is what it gave the form, brought back to
+ * the page with its 303 (a cookie, read and deleted once: limited to a
+ * browser's 4 kB); called from code on this page (`onSubmit`), what that
+ * call gave. Nothing kept: another visit of the page starts with none.
+ */
+export function formResult<F extends ServerFn<any, any>>(fn: F): ReadonlySignal<FormResult<F> | undefined> {
+  const url = fn.url;
+  const f = useContext(FlashContext);
+  // a resource: the server's value reaches the page's hydration
+  const r = resource(() => (f === null || FN + encodeURIComponent(f.i) !== url ? undefined : f.s === undefined ? { data: f.d } : { error: f.e, status: f.s })) as Resource<unknown>;
+  if (typeof window !== "undefined") {
+    // a call from code (fk/fn tells each one's end)
+    const heard = (ev: Event) => {
+      const [at, res, data] = (ev as CustomEvent<[string, Response, unknown]>).detail;
+      if (at !== url) return;
+      if (res.ok) r.mutate(data === undefined ? undefined : { data });
+      else
+        res
+          .clone()
+          .json()
+          .catch(() => null)
+          .then((e) => r.mutate({ error: e, status: res.status }));
+    };
+    addEventListener("fk:fn", heard);
+    onCleanup(() => removeEventListener("fk:fn", heard));
+  }
+  return r as ReadonlySignal<FormResult<F> | undefined>;
+}
+
+declare const failures: unique symbol;
+/** The error()s a server function returns, as formResult gives them (`{ error: unknown }` with none typed). */
+type Failure<R> = [Typed<Awaited<R>>] extends [never] ? { error: unknown; status: number; data?: undefined } : Typed<Awaited<R>>;
+type Typed<R> = R extends TypedResponse<infer B, infer S> ? (number extends S ? never : { error: Wired<B>; status: S; data?: undefined }) : never;
+
+/** What formResult(fn) gives: `{ data }` or `{ error, status }`, the other fields undefined (`r.value?.error?.email`). */
+export type FormResult<F> = F extends ((...args: never) => Promise<infer D>) & { readonly [failures]?: infer E }
+  ? { data: Exclude<D, undefined>; error?: undefined; status?: undefined } | E
+  : never;
 
 /** The route files that render `path`: its page and the layouts around it (outermost first). */
 export function chainOf(routes: RouteEntry[], page: RouteEntry): RouteEntry[] {

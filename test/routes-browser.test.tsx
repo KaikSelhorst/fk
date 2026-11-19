@@ -4,7 +4,8 @@ import { container, fire, window } from "./dom-shim";
 import { afterEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render } from "fk";
 import { navigate } from "fk/router";
-import { FileRouter, useLayoutData, type RouteEntry } from "fk/routes";
+import { FileRouter, formResult, useLayoutData, type RouteEntry, type ServerFn } from "fk/routes";
+import { remote } from "../src/fn";
 
 // fk/routes reads the page's location as a global, as in a browser
 (globalThis as any).location = window.location;
@@ -167,5 +168,42 @@ describe("a layout's data below it", () => {
     await tick();
     expect(asked).toEqual(["team /team/member"]);
     expect(html(root)).toBe("<section><p>member of fk team</p></section>");
+  });
+});
+
+describe("formResult in the browser", () => {
+  test("what a call from code on the page gave: its data, its error()'s body and status; another function's not; none once the page is gone", async () => {
+    let reply = () => Response.json({ email: "ada@site.test" });
+    globalThis.fetch = (async () => reply()) as unknown as typeof fetch;
+    const subscribe = remote("lib/forms.ts#subscribe") as unknown as ServerFn<[FormData], { email: string }>;
+    const other = remote("lib/forms.ts#other");
+    let r!: ReturnType<typeof formResult<typeof subscribe>>;
+    const page = () => {
+      r = formResult(subscribe);
+      return <p>{() => JSON.stringify(r.value) ?? "none"}</p>;
+    };
+    const root = container();
+    unmount = render(page, root);
+    expect(html(root)).toBe("<p>none</p>");
+    await subscribe(new FormData());
+    expect(html(root)).toBe('<p>{"data":{"email":"ada@site.test"}}</p>');
+    reply = () => Response.json({ email: "x", message: "Invalid e-mail" }, { status: 422 });
+    await subscribe(new FormData()).catch(() => {});
+    await tick();
+    expect(r.value).toEqual({ error: { email: "x", message: "Invalid e-mail" }, status: 422 });
+    // another function's call is not this one's
+    reply = () => Response.json({ other: true });
+    await other();
+    expect(r.value?.status).toBe(422);
+    // nothing returned: nothing to show
+    reply = () => new Response(null, { status: 204 });
+    await subscribe(new FormData());
+    expect(html(root)).toBe("<p>none</p>");
+    // its page gone: nothing heard
+    unmount();
+    unmount = null;
+    reply = () => Response.json({ email: "late" });
+    await subscribe(new FormData());
+    expect(r.value).toBeUndefined();
   });
 });

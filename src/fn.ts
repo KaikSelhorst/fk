@@ -76,7 +76,9 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
     document.body.removeChild(a);
     return new Promise(() => {});
   }
+  // its end told to the page (formResult): [its url, the answer, its data]
+  const data = !r.ok || r.status === 204 ? undefined : await r.json();
+  dispatchEvent(new CustomEvent("fk:fn", { detail: [url, r, data] }));
   if (!r.ok) throw r;
-  return r.status === 204 ? undefined : r.json();
+  return data;
 }
-

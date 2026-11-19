@@ -262,8 +262,9 @@ function load(r: Node) {
     return;
   }
   if (p === null || typeof p !== "object" || typeof (p as PromiseLike<unknown>).then !== "function") {
-    // on the server, a value at once is sent to the browser too
-    if (r.k !== null && r.w !== null) shared.data![r.k] = p;
+    // on the server, a value at once is sent to the browser too (undefined
+    // is not: JSON drops it, and the page needs no script for it)
+    if (r.k !== null && r.w !== null && p !== undefined) shared.data![r.k] = p;
     batchCall(ok, r, p);
     return;
   }

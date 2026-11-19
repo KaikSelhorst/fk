@@ -680,13 +680,36 @@ describe("server functions", () => {
     expect([form!.status, form!.headers.get("location")]).toEqual([303, "/posts/from-form"]);
   });
 
-  test("a form the browser posts: the function gets its FormData; the page shown again (303 back), or the redirect it gave; an error() as it is", async () => {
+  /** What a form's 303 takes back to the page, in its cookie. */
+  const flashed = (r: Response) => {
+    const c = r.headers.getSetCookie().find((c) => c.startsWith("fk-form="));
+    return c === undefined ? undefined : JSON.parse(Buffer.from(c.slice(8, c.indexOf(";")), "base64url").toString());
+  };
+
+  test("a form the browser posts: the function gets its FormData; the page shown again (303 back) with what it gave, or the redirect it gave", async () => {
     const back = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=ada%40site.test", "/news?tab=2"));
     expect([back!.status, back!.headers.get("location")]).toEqual([303, "/news?tab=2"]);
+    expect(flashed(back!)).toEqual({ i: "lib/forms.ts#subscribe", p: "/news", d: { email: "ada@site.test" } });
+    expect(back!.headers.getSetCookie()[0]).toEndWith("; Path=/news; Max-Age=60; HttpOnly; Secure; SameSite=Lax");
     const away = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=admin", "/news"));
-    expect([away!.status, away!.headers.get("location")]).toEqual([303, "/admin"]);
+    expect([away!.status, away!.headers.get("location"), flashed(away!)]).toEqual([303, "/admin", undefined]);
+    // an error(), returned or thrown: its body and status
     const bad = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=", "/news"));
-    expect([bad!.status, await bad!.json()]).toEqual([422, { code: "EMAIL" }]);
+    expect([bad!.status, bad!.headers.get("location"), flashed(bad!)]).toEqual([303, "/news", { i: "lib/forms.ts#subscribe", p: "/news", e: { code: "EMAIL" }, s: 422 }]);
+    // nothing returned: nothing to take back
+    expect(flashed((await fnResponse(routes, posted("lib/posts.ts#nothing", "", "/news")))!)).toBeUndefined();
+    // a Response that is no error() (not JSON) is the answer as it is, as is any with no page to go back to
+    reg("lib/forms.ts#raw", async () => new Response("teapot", { status: 418 }));
+    const raw = await fnResponse(routes, posted("lib/forms.ts#raw", "", "/news"));
+    expect([raw!.status, await raw!.text()]).toEqual([418, "teapot"]);
+    const lost = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=", null));
+    expect([lost!.status, await lost!.json()]).toEqual([422, { code: "EMAIL" }]);
+    // a path a cookie's Path cannot hold: "/" (the page's path is in it)
+    expect((await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=", "/a;b")))!.headers.getSetCookie()[0]).toContain("; Path=/;");
+    // more than a browser keeps of a cookie: an error that says so, not a result dropped without a word
+    await expect(fnResponse(routes, posted("lib/forms.ts#subscribe", "email=" + "x".repeat(4000), "/news"))).rejects.toThrow(
+      "server function lib/forms.ts#subscribe: what it gave a form posted without JavaScript goes back to the page in a cookie, and this is",
+    );
     // no Referer, or another site's: the home
     expect((await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=a", null)))!.headers.get("location")).toBe("/");
     const elsewhere = at("/__fk/fn/" + encodeURIComponent("lib/forms.ts#subscribe"), {
@@ -783,7 +806,9 @@ describe("cookies()", () => {
   test("a server function sets one on its answer, with safe defaults; the form posted without JavaScript gets it with its 303", async () => {
     const r = await serve(form("lib/auth.ts#login", "password=ok"));
     expect([r.status, r.headers.get("location")]).toEqual([303, "/login"]);
-    expect(r.headers.getSetCookie()).toEqual(["session=s-1; Path=/; HttpOnly; Secure; SameSite=Lax"]);
+    // (and what it returned, for the page: see formResult)
+    expect(r.headers.getSetCookie()[0]).toBe("session=s-1; Path=/; HttpOnly; Secure; SameSite=Lax");
+    expect(r.headers.getSetCookie()[1]).toStartWith("fk-form=");
     // fk's call: the result, the cookie, and get() sees what was set
     const js = await serve(form("lib/auth.ts#login", "password=ok", "https://site.test", { "x-fk-call": "1" }));
     expect(await js.json()).toEqual({ name: "ada", session: "s-1" });

@@ -3,7 +3,7 @@
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import { A, href, Navigate, navigate, useParams } from "fk/router";
-import { error, locals, server, useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
+import { error, formResult, locals, server, useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -193,6 +193,18 @@ export async function calls() {
   // @ts-expect-error nor inside an object (JSON would make it {})
   await nested({ form: new FormData() });
 }
+// formResult: what the function gave, `{ data }` or the error()s it returns, typed
+export const results = () => {
+  const r = formResult(refuse).value;
+  is<Equal<typeof r, { data: { slug: string }; error?: undefined; status?: undefined } | { error: { code: "LONG" }; status: 400; data?: undefined } | undefined>>();
+  if (r?.error) is<Equal<typeof r.error.code, "LONG">>();
+  // none typed (only thrown): unknown
+  is<Equal<NonNullable<ReturnType<typeof formResult<typeof subscribe>>["value"]>["error"], unknown>>();
+  // its data JSON's, as a call's
+  is<Equal<NonNullable<ReturnType<typeof formResult<typeof like>>["value"]>["data"], { slug: string; times: number; at: string } | undefined>>();
+  // @ts-expect-error a function that is no server function
+  formResult(async () => 1);
+};
 // locals: the root's by default; a folder's, typed by its middleware and those above it
 export const fnLocals = () => {
   is<Equal<ReturnType<typeof locals>, { requestId: number }>>();
