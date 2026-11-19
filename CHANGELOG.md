@@ -38,6 +38,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   page that calls one, 0 B for an app without; 22,523 calls/s against Nuxt's
   19,394 (an API route), SvelteKit 6,669, SolidStart 5,449, Next.js 1,481
   (`bench/meta/fn.ts`, new).
+- `formResult(fn)` (fk/routes): what a server function last gave the page,
+  as a signal: `{ data }`, `{ error, status }` (an `error()`, typed by those
+  it returns), or undefined. A form posted without JavaScript gets it back
+  with its 303, in a cookie for that page alone (HttpOnly, a minute at
+  most) read and deleted when the page renders, and sent with the page for
+  its hydration: a refresh posts nothing again. More than a browser keeps
+  in a cookie (4 kB) is an error that says so, not a result dropped.
+  Called from code on the page, it is what that call gave. ~50 B gzip on a
+  page that calls a server function, ~20 B on the router; the rest only in
+  a page that uses it.
 
 ### Changed
 

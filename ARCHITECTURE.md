@@ -422,6 +422,23 @@ under Suspense, the page's shell gone) throws instead of losing the cookie;
 a request that sets none pays that one entry. The middleware runs in the
 request's scope too, so it reads them.
 
+`formResult` brings a form's result back across its 303. `fnResponse`, for
+a form the browser posted (no `x-fk-call`) with a page to go back to, puts
+what the function gave (`{ i, p, d }`, or an error()'s `{ i, p, e, s }`:
+its id, the page's path, its data or its body and status) in the `fk-form`
+cookie, base64url JSON, `Path` the page's and `Max-Age=60`; one over
+4096 bytes throws, since a browser drops it silently. On the next render
+the generated server passes `formFlash` to `FileRouter` (`form`): it parses
+the cookie when the Cookie header has one (else nothing is made), keeps it
+for the request only if its path is the page's, deletes it on the answer
+(the jar, before the shell's headers go), and renders the app in a context
+that `formResult` reads. `formResult` is a resource, so the server's value
+reaches hydration as any other; undefined is not sent. In the browser,
+`callServer` dispatches `fk:fn` (`[url, response, data]`) as each call ends,
+and each live `formResult` of that url takes it. The browser's bundle never
+imports `formFlash`, so an app without forms carries none of the cookie's
+code.
+
 `fnResponse` answers `POST /__fk/fn/<id>`: the Origin check (a form posted
 from another site carries its Origin too), a JSON array of arguments or a
 form's body (one FormData), the middleware of the folders above the

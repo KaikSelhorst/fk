@@ -1253,7 +1253,7 @@ export default (p) => {
     title: "A form's result, without JavaScript",
     question:
       "A form posted to a server function without JavaScript (before hydration, or with it off): how does the page show the function's error or result (an e-mail refused, \"subscribed!\"), with what was typed still in its fields?",
-    status: "decided",
+    status: "built",
     chosen: "flash",
     criteria: [
       { key: "noJs", label: "Without JS", hint: "the error and the result show on the page, the fields kept, with JavaScript off" },

@@ -900,6 +900,58 @@ const ServerFunctions = () => (
       To stay on the page instead, call it from the form's submit: <code>{"onSubmit={(e) => { e.preventDefault(); subscribe(new FormData(e.currentTarget)); }}"}</code>.
       Without JavaScript the same form still posts.
     </p>
+    <h2>Its result on the page</h2>
+    <p>
+      <code>formResult(fn)</code> is what the function last gave this page, as a signal: <code>{"{ data }"}</code>, what it returned;{" "}
+      <code>{"{ error, status }"}</code>, an <code>error()</code> it returned or threw, typed by those it returns; or{" "}
+      <code>undefined</code>. Send back what was typed with the error, and the fields show it again: the browser keeps nothing of a form it
+      posted.
+    </p>
+    <Code title="routes/signup.tsx">{`
+      import { error, formResult, redirect, server } from "fk/routes";
+
+      export const signUp = server(async (form: FormData) => {
+        const values = { name: String(form.get("name")), email: String(form.get("email")) };
+        const fields: { name?: string; email?: string } = {};
+        if (values.name.length < 2) fields.name = "Too short";
+        if (!values.email.includes("@")) fields.email = "Invalid e-mail";
+        if (fields.name || fields.email) return error({ fields, values }, 422);
+        await db.signUp(values);
+        throw redirect("/welcome");
+      });
+
+      export default function SignUp() {
+        const r = formResult(signUp);
+        const e = () => r.value?.error;
+        return (
+          <form method="post" action={signUp.url}>
+            <input name="name" value={e()?.values.name ?? ""} />
+            <Show when={e()?.fields.name}>{(m) => <small>{m}</small>}</Show>
+            <input name="email" value={e()?.values.email ?? ""} />
+            <Show when={e()?.fields.email}>{(m) => <small>{m}</small>}</Show>
+            <button>Sign up</button>
+          </form>
+        );
+      }
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Posted without JavaScript</b>, what it gave goes back with the <code>303</code>, in a cookie for that page alone (
+        <code>HttpOnly</code>, a minute at most), read and deleted when the page is rendered: a refresh or the back button shows the page,
+        posts nothing again. A function that returns nothing sets no cookie.
+      </li>
+      <li>
+        <b>A cookie holds 4 kB</b>, a browser's limit (it drops a larger one without a word): an error and a few fields fit, a long text
+        does not. One too large is an error that says so (the post gets 500), not a result lost. Called from JavaScript, nothing limits it.
+      </li>
+      <li>
+        <b>Called from code on the page</b> (<code>onSubmit</code>), it is what that call gave: the same signal, the same page for both
+        ways.
+      </li>
+      <li>
+        <b>Nothing kept</b>: another visit of the page starts with none.
+      </li>
+    </ul>
     <h2>Each one is a public endpoint</h2>
     <p>
       Anyone can call it with any arguments, as an API route: check them (a schema, or plain code) and who is calling. What stands in front

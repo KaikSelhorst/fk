@@ -467,7 +467,10 @@ render(
   load or an endpoint, it gives what the browser would, with the request's
   `locals()`. `cookies()` reads the request's cookies and sets them on the
   answer (a form's 303 too), HttpOnly, SameSite=Lax and Secure by default,
-  in a middleware, a load, an endpoint or a server function. No directive:
+  in a middleware, a load, an endpoint or a server function.
+  `formResult(fn)` is what the function gave the page, `{ data }` or
+  `{ error, status }`: a form posted without JavaScript gets it back with
+  its 303 (a cookie read once), a call from code as it ends. No directive:
   one inside a function is a build error saying where
 - a `Response` a load or an endpoint throws or returns is the answer:
   `throw redirect("/login")` is a 302 (in a navigation, the router goes
