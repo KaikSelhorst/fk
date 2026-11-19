@@ -595,7 +595,6 @@ describe("server functions", () => {
     throw new Error("db down");
   });
   reg("routes/admin/_actions.ts#publish", async (id: string) => ({ id, ...locals<"/admin">() }));
-  const serverFnsGet = (id: string) => (globalThis as any)[Symbol.for("fk.serverFns")].get(id);
 
   test("a call runs the function with its arguments, after the root's middleware: its result as JSON, nothing kept", async () => {
     likes = 0;
@@ -655,7 +654,7 @@ describe("server functions", () => {
     { id: "post", kind: "middleware", dir: ["posts", "[slug]"], seg: "", load: false, mod: { default: (({ params }: MiddlewareArgs) => ({ slug: params.slug })) as never } },
   ];
   reg("routes/posts/[slug]/_fns.ts#which", async () => locals());
-  reg("lib/forms.ts#subscribe", async (form: FormData) => {
+  const subscribeFn = reg("lib/forms.ts#subscribe", async (form: FormData) => {
     const email = String(form.get("email") ?? "");
     if (email === "") return error({ code: "EMAIL" }, 422);
     if (email === "admin") throw redirect("/admin");
@@ -711,9 +710,30 @@ describe("server functions", () => {
   });
 
   test("its url, a form's action; with no routes (a server of one's own), no middleware", async () => {
-    const subscribe = serverFnsGet("lib/forms.ts#subscribe") as unknown as { url: string };
-    expect(subscribe.url).toBe("/__fk/fn/lib%2Fforms.ts%23subscribe");
+    expect((subscribeFn as unknown as { url: string }).url).toBe("/__fk/fn/lib%2Fforms.ts%23subscribe");
     expect(await (await fnResponse([], call("routes/posts/[slug]/_fns.ts#which", [], { "x-fk-page": "/posts/a" })))!.json()).toEqual({});
+  });
+
+  test("called on the server: what the browser would get (JSON: a Date a string), a Response it returns thrown", async () => {
+    const at = reg("lib/posts.ts#at", async (late: boolean) => (late ? error({ code: "LATE" }, 409) : { when: new Date(0), none: undefined, n: 1 }));
+    expect(await at(false)).toEqual({ when: "1970-01-01T00:00:00.000Z", n: 1 });
+    const thrown = await (at(true) as Promise<unknown>).catch((e: unknown) => e);
+    expect(thrown).toBeInstanceOf(Response);
+    expect((thrown as Response).status).toBe(409);
+    // nothing returned: undefined
+    expect(await (reg("lib/posts.ts#quiet", async () => {}) as () => Promise<unknown>)()).toBeUndefined();
+  });
+
+  test("locals() in a load and in an endpoint (and the server functions they call): the request's, from their middleware", async () => {
+    const who = reg("lib/posts.ts#who", async () => locals<"/">().user);
+    const tree: RouteEntry[] = [
+      ...routes,
+      { id: "home", kind: "page", dir: [], seg: "", load: true, mod: { load: async () => ({ direct: locals().user, called: await who() }) } },
+      { id: "api", kind: "endpoint", dir: [], seg: "who", load: false, mod: { GET: async () => ({ called: await who() }) } },
+    ];
+    const signed = { headers: { "x-user": "ada" } };
+    expect(await serverLoad(tree, tree.find((r) => r.id === "home")!, {}, new URL("http://site.test/"), at("/", signed))).toEqual({ direct: "ada", called: "ada" });
+    expect(await (await endpointResponse(tree, at("/who", signed)))!.json()).toEqual({ called: "ada" });
   });
 
   test("the first calls, together: each runs in its own scope (locals() works in all)", () => {
@@ -730,7 +750,7 @@ describe("server functions", () => {
   });
 
   test("locals() outside a call is an error that says so; server() without its id, too", () => {
-    expect(() => locals()).toThrow("locals(): called outside a server function's call from the browser");
+    expect(() => locals()).toThrow("locals(): called outside a request's server function, load or endpoint");
     expect(() => (server as any)(async () => 1)).toThrow("server(): fk's plugin did not give this server function its id");
   });
 });

@@ -387,8 +387,9 @@ export function serverLoad(routes: RouteEntry[], e: RouteEntry, params: Params, 
     return v;
   }
   let out: unknown;
+  // (in the request's scope: a server function it calls reads its locals)
   const run = (locals: Locals) =>
-    (e.mod as RouteModule).load!({ params, url, request, locals, parent: (key: string) => parentData(routes, e, key, params, url, request) } as LoadArgs);
+    inScope(locals, request, () => (e.mod as RouteModule).load!({ params, url, request, locals, parent: (key: string) => parentData(routes, e, key, params, url, request) } as LoadArgs));
   try {
     // its middleware's locals: already there (fk's server runs the middleware
     // first), else the load waits for them; a Response one gives is thrown
@@ -773,15 +774,17 @@ export async function endpointResponse(routes: RouteEntry[], request: Request): 
   }
   let out: unknown;
   try {
-    out = await handler({
-      params: found.params,
-      // parsed when a handler reads it
-      get url() {
-        return (url ??= new URL(href));
-      },
-      request,
-      locals,
-    });
+    out = await inScope(locals, request, () =>
+      handler({
+        params: found.params,
+        // parsed when a handler reads it
+        get url() {
+          return (url ??= new URL(href));
+        },
+        request,
+        locals,
+      }),
+    );
   } catch (e) {
     // a Response thrown (redirect(), error()) is the answer, as one returned
     if (!(e instanceof Response)) throw e;
@@ -836,18 +839,30 @@ interface FnScope {
 }
 type Scope = { getStore(): FnScope | undefined; run<T>(s: FnScope, fn: () => T): T };
 let scope: Scope | undefined;
-/** The scope, made once: the first calls may come together, and each must run in the one `locals()` reads. */
-let scoping: Promise<Scope> | undefined;
+/**
+ * The scope `locals()` reads, made once and at once (the first calls of a
+ * server may come together: each must run in the same one). Server only:
+ * the browser's bundle never gets here.
+ */
+const fnScope = (): Scope =>
+  (scope ??= new (process.getBuiltinModule("node:async_hooks") as typeof import("node:async_hooks")).AsyncLocalStorage<FnScope>());
+/**
+ * Runs `f` with the request's locals for `locals()`: a load's, an endpoint's
+ * handler, a server function's call (and the server functions they call).
+ * Only in an app with server functions: the others pay nothing.
+ */
+const inScope = <T>(locals: Locals, request: Request, f: () => T): T => (serverFns().size === 0 ? f() : fnScope().run({ locals, request }, f));
 
 /**
  * In a server function: what the middleware returned for this call
  * (`locals<"/admin">()`: typed by the middleware of routes/admin and the
  * folders above; the build checks it is the file's folder or one above it).
- * `locals()`: the root's.
+ * `locals()`: the root's. Called by a load or an endpoint on the server, the
+ * request's (those of the load's or the endpoint's middleware).
  */
 export function locals<F extends FolderKey = "/">(): FolderLocals<F> {
   const s = scope?.getStore();
-  if (s === undefined) throw new Error("locals(): called outside a server function's call from the browser (it is what the middleware returned for that call)");
+  if (s === undefined) throw new Error("locals(): called outside a request's server function, load or endpoint (it is what the middleware returned for the request)");
   return s.locals as FolderLocals<F>;
 }
 
@@ -930,8 +945,7 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   let out: unknown;
   try {
     const locals = folder.mws.length > 0 ? await localsOf(folder.mws, params, new URL(href), request) : NONE;
-    const sc = (scope ??= await (scoping ??= import("node:async_hooks").then((m) => new m.AsyncLocalStorage<FnScope>())));
-    out = await sc.run({ locals, request }, () => fn(...(args as unknown[])));
+    out = await fnScope().run({ locals, request }, () => fn(...(args as unknown[])));
   } catch (e) {
     // a Response thrown (error(), redirect(), the middleware's) is the answer
     if (!(e instanceof Response)) throw e;

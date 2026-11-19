@@ -28,8 +28,16 @@ export function server(id: unknown, fn?: (...args: unknown[]) => unknown): unkno
   if (fn === undefined) return remote(id);
   // on the server: the function, found by its id when the browser calls it
   serverFns().set(id, fn);
-  (fn as unknown as { url: string }).url = FN + encodeURIComponent(id);
-  return fn;
+  // and called there (a load, an endpoint, another server function), what
+  // the browser would get: its result through JSON (a Date a string, as its
+  // type says), a Response it returns thrown (the answer of what called it)
+  const direct = async (...args: unknown[]) => {
+    const out = await fn(...args);
+    if (out instanceof Response) throw out;
+    return out === undefined ? undefined : JSON.parse(JSON.stringify(out));
+  };
+  direct.url = FN + encodeURIComponent(id);
+  return direct;
 }
 
 /** The server functions registered, by id ("lib/posts.ts#like"). */
