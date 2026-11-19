@@ -6,6 +6,20 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-15
+
+Server functions: `server(fn)` runs on the server and is called from the
+browser as written, typed end to end, a form's action without JavaScript;
+`cookies()` reads and sets them, `formResult(fn)` gives the page what the
+function answered (a form's errors, without JavaScript too). A security
+review of the whole library, eight fixes. Every benchmark measured again
+(`bench/results/v0.37.0/`, server functions' four metrics new): fk first in
+71 of 85; 25,343 calls per second against Nuxt's 22,562, and 417 B gzip for
+the page that calls one (Nuxt 29, Next.js 219). The machine was slower in
+this run for every framework (v0.36.0 measured on it gives 37,000 to 39,000
+API GETs per second, where it had given 44,491; a GET costs the same 3 µs
+in both).
+
 ### Added
 
 - Server functions: `const like = server(async (slug: string) => …)` from
@@ -34,9 +48,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   argument) works without JavaScript: the page shown again after it (a 303),
   or the redirect it gave. A folder with parameters gives them to its
   middleware from the page the call comes from. With a server of one's own,
-  `renderToResponse` answers the calls. 380 B gzip for the
-  page that calls one, 0 B for an app without; 22,523 calls/s against Nuxt's
-  19,394 (an API route), SvelteKit 6,669, SolidStart 5,449, Next.js 1,481
+  `renderToResponse` answers the calls. 417 B gzip for the
+  page that calls one, 0 B for an app without; 25,343 calls/s against Nuxt's
+  22,562 (an API route), SvelteKit 7,388, SolidStart 5,622, Next.js 1,395
   (`bench/meta/fn.ts`, new).
 - `formResult(fn)` (fk/routes): what a server function last gave the page,
   as a signal: `{ data }`, `{ error, status }` (an `error()`, typed by those
@@ -55,6 +69,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   gets it, JSON: a `Date` is a `string` (it was typed a `Date`, and was a
   string after a navigation). `parent()`, on the server, still gives the
   load's own value.
+- fk's plugin looks for server functions in the app's `.ts` modules, not in
+  fk's own when fk is not an installed package (a build of the benchmark's
+  blog 88 → 60 ms; v0.36.0's, without server functions, 55).
 
 ### Security
 
@@ -1543,7 +1560,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/KaikSelhorst/fk/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/KaikSelhorst/fk/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/KaikSelhorst/fk/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/KaikSelhorst/fk/compare/v0.33.0...v0.34.0
