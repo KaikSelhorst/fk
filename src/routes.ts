@@ -163,7 +163,14 @@ export interface TypedResponse<T, S extends number> extends Response {
  * `{ code: string }` when the status is 401. Returned, it is typed; thrown,
  * it is sent the same, but TypeScript does not type what is thrown.
  */
-export const error = <const T, const S extends number>(body: T, status: S): TypedResponse<T, S> => Response.json(body, { status }) as TypedResponse<T, S>;
+export const error = <const T, const S extends number>(body: T, status: S): TypedResponse<T, S> => {
+  const res = Response.json(body, { status }) as TypedResponse<T, S>;
+  errors.set(res, body);
+  return res;
+};
+
+/** The bodies of error()'s Responses: a form's result takes it without reading the Response again. */
+const errors = new WeakMap<Response, unknown>();
 
 /**
  * A redirect (302) to a page, by key and `params` like `href`, or to any
@@ -886,16 +893,19 @@ export interface Cookies {
 
 /** A request's cookies: what it sent, what its answer sets (by name, path and domain), and whether that answer has gone. */
 interface Jar {
-  read: Map<string, string>;
   out: Map<string, string>;
   sent: boolean;
   api: Cookies;
 }
 
+/** Whether a URL is this machine's (its cookies not Secure: no HTTPS there). */
+const isLocal = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/.test(url);
+
 /** A cookie's name: an HTTP token. */
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
-function jarOf(request: Request): Jar {
+/** The cookies a request sent, by name (the first of a name), their values decoded. */
+function sentCookies(request: Request): Map<string, string> {
   const read = new Map<string, string>();
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const eq = part.indexOf("=");
@@ -908,15 +918,19 @@ function jarOf(request: Request): Jar {
     } catch {}
     if (!read.has(name)) read.set(name, value);
   }
-  const host = new URL(request.url).hostname;
-  const local = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  return read;
+}
+
+function jarOf(request: Request): Jar {
+  // the Cookie header parsed when first read (a set reads it too: get() sees what was set)
+  let sent: Map<string, string> | null = null;
+  const read = () => (sent ??= sentCookies(request));
   const jar: Jar = {
-    read,
     out: new Map(),
     sent: false,
     api: {
-      get: (name) => read.get(name),
-      getAll: () => Object.fromEntries(read),
+      get: (name) => read().get(name),
+      getAll: () => Object.fromEntries(read()),
       set(name, value, o = {}) {
         if (!TOKEN.test(name)) throw new Error(`cookies().set(${JSON.stringify(name)}): not a cookie name (letters, digits and !#$%&'*+-.^_\`|~)`);
         if (jar.sent)
@@ -931,11 +945,11 @@ function jarOf(request: Request): Jar {
         if (o.expires !== undefined) c += `; Expires=${o.expires.toUTCString()}`;
         if (o.httpOnly ?? true) c += "; HttpOnly";
         // SameSite=None needs Secure
-        if ((o.secure ?? !local) || sameSite === "none") c += "; Secure";
+        if ((o.secure ?? !isLocal(request.url)) || sameSite === "none") c += "; Secure";
         c += `; SameSite=${sameSite[0]!.toUpperCase()}${sameSite.slice(1)}`;
         jar.out.set(`${name};${path};${o.domain ?? ""}`, c);
-        if (o.maxAge === 0 || (o.expires !== undefined && o.expires.getTime() <= Date.now())) read.delete(name);
-        else read.set(name, value);
+        if (o.maxAge === 0 || (o.expires !== undefined && o.expires.getTime() <= Date.now())) read().delete(name);
+        else read().set(name, value);
       },
       delete: (name, o = {}) => jar.api.set(name, "", { ...o, maxAge: 0, expires: new Date(0) }),
     },
@@ -981,9 +995,13 @@ function withCookies(request: Request, res: Response): Response {
   if (jar.sent) return res;
   jar.sent = true;
   if (jar.out.size === 0) return res;
-  // a redirect's or a fetch's headers are immutable
-  res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
-  for (const c of jar.out.values()) res.headers.append("set-cookie", c);
+  try {
+    for (const c of jar.out.values()) res.headers.append("set-cookie", c);
+  } catch {
+    // a redirect's or a fetch's headers are immutable: a copy
+    res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+    for (const c of jar.out.values()) res.headers.append("set-cookie", c);
+  }
   return res;
 }
 
@@ -1092,14 +1110,19 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   // a form the browser posted: a page to show (the redirect, or the one it
   // came from, with what the function gave in a cookie read once: see formResult)
   if (!byCode) {
+    let cookie: string | null = null;
     if (!redirected && back !== null) {
       if (out instanceof Response) {
-        // an error() (JSON); any other Response is the answer as it is
-        if (!(out.headers.get("content-type") ?? "").includes("json")) return answer(out);
-        flash(request, id, back, { e: await out.json(), s: out.status });
-      } else if (out !== undefined) flash(request, id, back, { d: out });
+        // an error() (its body kept: not read again); any other Response is the answer as it is
+        const body = errors.get(out);
+        if (body !== undefined) cookie = flash(request, id, back, { e: body, s: out.status });
+        else if ((out.headers.get("content-type") ?? "").includes("json")) cookie = flash(request, id, back, { e: await out.json(), s: out.status });
+        else return answer(out);
+      } else if (out !== undefined) cookie = flash(request, id, back, { d: out });
     } else if (out instanceof Response && !redirected) return answer(out);
-    return answer(new Response(null, { status: 303, headers: { location: redirected ? to! : (back ?? "/"), "cache-control": "no-store" } }));
+    const res = answer(new Response(null, { status: 303, headers: { location: redirected ? to! : (back ?? "/"), "cache-control": "no-store" } }));
+    if (cookie !== null) res.headers.append("set-cookie", cookie);
+    return res;
   }
   if (out instanceof Response) return answer(redirected ? new Response(null, { status: 204, headers: { "x-fk-redirect": to!, "cache-control": "no-store" } }) : out);
   return answer(out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } }));
@@ -1124,8 +1147,8 @@ const COOKIE_MAX = 4096;
 /** A path a cookie's Path can be (else "/": the page's path is in the cookie anyway). */
 const cookiePath = (p: string) => (/^\/[^;,\s]*$/.test(p) ? p : "/");
 
-/** Sets the cookie that takes `f` back to the page at `back`; one too large for a browser is an error, not a result lost. */
-function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | "p">) {
+/** The cookie (its Set-Cookie) that takes `f` back to the page at `back`; one too large for a browser is an error, not a result lost. */
+function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | "p">): string {
   const p = back.split(/[?#]/)[0]!;
   const value = Buffer.from(JSON.stringify({ i: id, p, ...f })).toString("base64url");
   const size = FLASH.length + 1 + value.length;
@@ -1133,7 +1156,8 @@ function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | 
     throw new Error(
       `server function ${id}: what it gave a form posted without JavaScript goes back to the page in a cookie, and this is ${size} bytes: a browser keeps ${COOKIE_MAX} (and drops more without a word). Give back less (not a long text), or call it from JavaScript, where nothing limits it`,
     );
-  jarFor(request).api.set(FLASH, value, { path: cookiePath(p), maxAge: 60 });
+  // as cookies().set writes it (base64url needs no escape), without a jar
+  return `${FLASH}=${value}; Path=${cookiePath(p)}; Max-Age=60; HttpOnly${isLocal(request.url) ? "" : "; Secure"}; SameSite=Lax`;
 }
 
 /**
@@ -1149,16 +1173,24 @@ export function formFlash(request: Request, app: FkElement): unknown {
 /** What a form brought back to this request's page, once; null with none, or one for another page. */
 function flashOf(request: Request): Flash | null {
   // most requests have none: nothing made for them
-  if (!(request.headers.get("cookie")?.includes(FLASH + "=") ?? false)) return null;
+  const h = request.headers.get("cookie");
+  const at = h === null ? -1 : h.indexOf(FLASH + "=");
+  if (at === -1 || (at > 0 && h![at - 1] !== " " && h![at - 1] !== ";")) return null;
   const done = runs(request);
   if (done.has(FLASH)) return done.get(FLASH) as Flash | null;
   let f: Flash | null = null;
-  const jar = jarFor(request);
+  // its value as it was set (base64url: nothing to decode), the page's path from the URL as it came
+  const end = h!.indexOf(";", at);
+  const url = request.url;
+  const from = url.indexOf("/", url.indexOf("//") + 2);
+  const path = from === -1 ? "/" : url.slice(from).split(/[?#]/)[0]!;
   try {
-    const v = JSON.parse(Buffer.from(jar.read.get(FLASH) ?? "", "base64url").toString()) as Flash;
-    if (typeof v === "object" && v !== null && typeof v.i === "string" && v.p === new URL(request.url).pathname) f = v;
+    const v = JSON.parse(Buffer.from(h!.slice(at + FLASH.length + 1, end === -1 ? undefined : end).trim(), "base64url").toString()) as Flash;
+    if (typeof v === "object" && v !== null && typeof v.i === "string" && v.p === path) f = v;
   } catch {}
-  if (f !== null) jar.api.delete(FLASH, { path: cookiePath(f.p) });
+  // deleted on the page's answer, as cookies().delete writes it
+  if (f !== null)
+    jarFor(request).out.set(`${FLASH};${cookiePath(path)};`, `${FLASH}=; Path=${cookiePath(path)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly${isLocal(url) ? "" : "; Secure"}; SameSite=Lax`);
   done.set(FLASH, f);
   return f;
 }
