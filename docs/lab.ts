@@ -1263,6 +1263,9 @@ export default (p) => {
       "No framework keeps what was typed by itself without JavaScript: the function sends the values back with its error, and the page puts them in the fields (`value=`).",
       "Whatever is chosen, the same reader serves the call from code: `formResult(fn)` gives the last result or error of `fn` on this page, whether the form was posted by the browser or called from onSubmit, so a page writes one code for both.",
       "Nothing is kept for later nor run again by itself (as for server functions): a result is shown once, on the page that posted.",
+      "Why nothing does better: for a refresh not to post again, the page in the history must come from a GET; without JavaScript only a redirect turns a POST into one, so a second request is unavoidable. The result then reaches that GET in the URL (public), in a store on the server (state, several instances) or in a cookie: the cookie is the least.",
+      "The limit is the browser's, not fk's: a cookie holds ~4 kB (RFC 6265's minimum, where browsers stop), and one larger is dropped without a word. Split in several it meets the proxies' header limits (8 to 16 kB). Kept: a result too large for the cookie is an error that says so, not a result gone; a long text (a textarea) is not sent back.",
+      "With JavaScript none of it: the call gets its answer as JSON, no cookie, no limit. The cookie is only the fallback, before hydration or with JavaScript off.",
     ],
     frameworks: [
       {
@@ -1362,8 +1365,16 @@ const r = formResult(subscribe); // { data } or { error, status }, once
           "A refresh or the back button posts nothing (the last request is a GET)",
           "The same flow as a success: always a 303, the URL the page's",
           "Built on cookies(): HttpOnly, SameSite=Lax, read and deleted on the next render",
+          "A cookie only when there is something to show: a success that returns nothing stays a bare 303",
+          "Its Path the page's and Max-Age=60: sent with no other request, gone by itself if never read",
+          "Read and deleted before the render starts: works for a streamed page too",
+          "Unsigned on purpose: another site cannot set it, and what it holds is shown only to the user who sent it, escaped",
         ],
-        cons: ["A cookie holds ~4 kB: an error and a few fields, not a list", "One round trip more (the 303's GET)", "Less known than rendering in the answer"],
+        cons: [
+          "A cookie holds ~4 kB (the browser's limit): an error and a few fields, not a list; larger is an error that says so",
+          "One round trip more (the 303's GET), on the same connection",
+          "Less known than rendering in the answer",
+        ],
         cost: "~0.1 kB gzip (formResult), a cookie on a form's 303",
         scores: { dx: 4, performance: 4, size: 4, effort: 4, familiar: 3, noJs: 5, refresh: 5 },
         recommended: true,
