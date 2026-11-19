@@ -74,6 +74,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `cookies().set` refuses a `path` or a `domain` with a `;` or a control
   character: one built from a request added attributes of its own (a
   `Domain`, `SameSite=None`).
+- Cookies are `Secure` by the host the browser asked for, not the request's
+  own URL: behind a proxy on the same machine (`http://localhost:3000`)
+  they were set without it. `X-Forwarded-Host`, `Host`, or
+  `X-Forwarded-Proto: https` says it is no local request.
+- `fk dev` asks itself for the client's script tags, not the host the
+  request names: with `--host`, a request with another `Host` made it fetch
+  that host and put its answer's scripts in the next page.
+- A server function's id is its file's path from the app, through a link
+  too, and never the machine's path for a file outside it; a folder whose
+  name only starts as the app's is not taken for it.
 - A page rendered with a form's result (what its user typed) is
   `Cache-Control: no-store`, whatever the page or an `onResponse` set: no
   shared cache keeps it for another visitor.

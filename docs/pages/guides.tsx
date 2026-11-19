@@ -1393,6 +1393,12 @@ const Security = () => (
         session, a name that starts with <code>__Host-</code> keeps other subdomains from setting it.
       </li>
       <li>
+        <b>Behind a proxy</b>, have it pass the site's host on (<code>Host</code> or <code>X-Forwarded-Host</code>) and{" "}
+        <code>X-Forwarded-Proto</code>: fk reads them to tell the site's own forms from another's, and to set cookies{" "}
+        <code>Secure</code>. A request that looks local (<code>localhost</code>, no such header) gets cookies without it, as in
+        development; <code>{"{ secure: true }"}</code> forces it.
+      </li>
+      <li>
         <b>A build never shows an error's details</b>: <code>dist/server.js</code> answers a bare 500 whatever <code>NODE_ENV</code> is; the
         stack is in the server's log. <code>fk dev</code> shows it, and listens on this machine only unless given <code>--host</code>.
       </li>

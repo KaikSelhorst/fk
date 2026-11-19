@@ -85,6 +85,11 @@ describe("what each build gets", () => {
   test("an id is the file's path from the app's folder, with forward slashes", () => {
     expect(fileId("/app", "/app/lib/posts.ts")).toBe("lib/posts.ts");
     expect(fileId("C:\\app", "C:\\app\\routes\\admin\\index.tsx")).toBe("routes/admin/index.tsx");
+    // a drive's letter in another case, a root written with its slash
+    expect(fileId("c:\\app\\", "C:\\app\\routes\\index.tsx")).toBe("routes/index.tsx");
+    // a folder whose name only starts as the app's is outside it: its path from the app, not the machine's
+    expect(fileId("/srv/app", "/srv/app2/lib/posts.ts")).toBe("../app2/lib/posts.ts");
+    expect(fileId("/srv/app", "/srv/shared/fns.ts")).toBe("../shared/fns.ts");
   });
 
   test("locals<key>(): the file's folder or one above it; outside routes/, the root's only", () => {

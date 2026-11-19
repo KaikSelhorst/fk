@@ -771,7 +771,8 @@ describe("server functions: an app built and in fk dev", () => {
       const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
       expect(b.exitCode).toBe(0);
       const client = readdirSync(join(app, "dist/client"))
-        .filter((f) => f.endsWith(".js"))
+        // (and their source maps, which the server sends too)
+        .filter((f) => f.endsWith(".js") || f.endsWith(".js.map"))
         .map((f) => readFileSync(join(app, "dist/client", f), "utf8"))
         .join("\n");
       expect(client).toContain("lib/posts.ts#like");

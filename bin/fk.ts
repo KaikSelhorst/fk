@@ -351,7 +351,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       // once the client's code changes, older tags make Bun's client reload
       // the page, again and again
       if (request.method === "GET" && !request.headers.has("x-fk-data")) {
-        const shell = await (await fetch(new URL("/__fk/shell", request.url))).text();
+        // (from this server itself: the request's URL has the host its sender wrote)
+        const shell = await (await fetch(`http://localhost:${s.port}/__fk/shell`)).text();
         process.env.FK_CLIENT_HTML = (shell.match(/<script[\s\S]*?<\/script>/g) ?? []).join("");
       }
       const res: Response = await handler(request);

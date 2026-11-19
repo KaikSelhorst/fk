@@ -17,6 +17,8 @@
 //
 // Not a parser: it tracks what it must to find a call's end (strings,
 // comments, template literals, regexes, JSX, brackets).
+import { realpathSync } from "node:fs";
+import { relative } from "node:path";
 
 const EXPR_KEYWORDS = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "default", "extends"]);
 const isIdentStart = (c: string) => /[A-Za-z_$\u0080-\uffff]/.test(c);
@@ -298,8 +300,23 @@ export function findServerCalls(masked: string, local: string, file: string): Se
 
 /** The file's id prefix: its path from the app's folder, with forward slashes. */
 export const fileId = (root: string, path: string) => {
-  const r = path.startsWith(root) ? path.slice(root.length).replace(/^[\\/]+/, "") : path;
-  return r.split("\\").join("/");
+  const norm = (p: string) => p.split("\\").join("/").replace(/\/+$/, "");
+  // (a Windows drive's letter in either case)
+  const under = (r: string, p: string) => (p.toLowerCase().startsWith(r.toLowerCase() + "/") ? p.slice(r.length + 1) : null);
+  const r = norm(root);
+  const p = norm(path);
+  let id = under(r, p);
+  if (id === null) {
+    // reached through a link (the app's folder, or one inside it): by their real paths
+    let real = [r, p];
+    try {
+      real = [norm(realpathSync(root)), norm(realpathSync(path))];
+    } catch {}
+    // outside the app (a package beside it): its path from the app, never
+    // the machine's (an id is in the browser's code); the root's middleware only
+    id = under(real[0]!, real[1]!) ?? norm(relative(real[0]!, real[1]!));
+  }
+  return id;
 };
 
 /**

@@ -867,6 +867,23 @@ describe("cookies()", () => {
     expect(nav.headers.getSetCookie()).toEqual(["seen=1; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax"]);
   });
 
+  test("Secure by the host the browser asked for: a proxy on this machine asks for http://localhost, the site's cookies still Secure", async () => {
+    const login = (url: string, headers: Record<string, string>) =>
+      fnResponse(routes, at(url + "/__fk/fn/" + encodeURIComponent("lib/auth.ts#login"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-fk-call": "1", ...headers }, body: "password=ok" }));
+    const secure = async (url: string, headers: Record<string, string>) => (await login(url, headers))!.headers.getSetCookie()[0]!.includes("; Secure");
+    // the proxy passes the site's host on, or says the browser came by HTTPS
+    expect(await secure("http://localhost:3000", { "x-forwarded-host": "shop.test" })).toBe(true);
+    expect(await secure("http://localhost:3000", { host: "shop.test" })).toBe(true);
+    expect(await secure("http://localhost:3000", { host: "localhost:3000", "x-forwarded-proto": "https" })).toBe(true);
+    expect(await secure("http://127.0.0.1:3000", { "x-forwarded-proto": "https, http" })).toBe(true);
+    // this machine itself, in development
+    expect(await secure("http://localhost:3000", {})).toBe(false);
+    expect(await secure("http://localhost:3000", { host: "localhost:3000" })).toBe(false);
+    expect(await secure("http://[::1]:3000", {})).toBe(false);
+    // a host that only starts as it
+    expect(await secure("http://localhost.evil.test", {})).toBe(true);
+  });
+
   test("a Response the app shares between requests never keeps one user's cookies", async () => {
     const shared = new Response(null, { status: 204 });
     const one = at("https://site.test/");

@@ -909,8 +909,14 @@ interface Jar {
   api: Cookies;
 }
 
-/** Whether a URL is this machine's (its cookies not Secure: no HTTPS there). */
-const isLocal = (url: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$)/.test(url);
+/**
+ * Whether a request is for this machine itself (its cookies not Secure: no
+ * HTTPS there): by the host the browser asked for, and not when a proxy
+ * says the browser came by HTTPS (one on this machine asks for
+ * http://localhost, the site's cookies still Secure).
+ */
+const isLocal = (request: Request) =>
+  /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(askedHost(request)) && request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() !== "https";
 
 /** What a cookie's path or domain cannot have. */
 const ATTR = /[;\x00-\x1f\x7f]/;
@@ -962,7 +968,7 @@ function jarOf(request: Request): Jar {
         if (o.expires !== undefined) c += `; Expires=${o.expires.toUTCString()}`;
         if (o.httpOnly ?? true) c += "; HttpOnly";
         // SameSite=None needs Secure
-        if ((o.secure ?? !isLocal(request.url)) || sameSite === "none") c += "; Secure";
+        if ((o.secure ?? !isLocal(request)) || sameSite === "none") c += "; Secure";
         c += `; SameSite=${sameSite[0]!.toUpperCase()}${sameSite.slice(1)}`;
         jar.out.set(`${name};${path};${o.domain ?? ""}`, c);
         if (o.maxAge === 0 || (o.expires !== undefined && o.expires.getTime() <= Date.now())) read().delete(name);
@@ -1174,7 +1180,7 @@ function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | 
       `server function ${id}: what it gave a form posted without JavaScript goes back to the page in a cookie, and this is ${size} bytes: a browser keeps ${COOKIE_MAX} (and drops more without a word). Give back less (not a long text), or call it from JavaScript, where nothing limits it`,
     );
   // as cookies().set writes it (base64url needs no escape), without a jar
-  return `${FLASH}=${value}; Path=${cookiePath(p)}; Max-Age=60; HttpOnly${isLocal(request.url) ? "" : "; Secure"}; SameSite=Lax`;
+  return `${FLASH}=${value}; Path=${cookiePath(p)}; Max-Age=60; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`;
 }
 
 /**
@@ -1207,7 +1213,7 @@ function flashOf(request: Request): Flash | null {
   } catch {}
   // deleted on the page's answer, as cookies().delete writes it
   if (f !== null)
-    jarFor(request).out.set(`${FLASH};${cookiePath(path)};`, `${FLASH}=; Path=${cookiePath(path)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly${isLocal(url) ? "" : "; Secure"}; SameSite=Lax`);
+    jarFor(request).out.set(`${FLASH};${cookiePath(path)};`, `${FLASH}=; Path=${cookiePath(path)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`);
   done.set(FLASH, f);
   return f;
 }
