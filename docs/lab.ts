@@ -1121,7 +1121,7 @@ export default {
       "Arguments and results are JSON, as `load` data is (`JSON.stringify`): the result's type is `Json<R>` (a Date arrives as a string), and an argument that JSON cannot carry (a function, a Map, a class instance) is a type error. `PageProps` is to say the same of `load` data, which it does not today.",
       "Types need nothing generated for the call: the browser imports the same module, and TypeScript reads the function as written. `locals<\"/admin\">()` is typed by the folder's middleware, as `LoadArgs<\"/admin\">` is, and the build checks that the key is the file's own folder.",
       "A file in `routes/` with no default export is an endpoint: server functions live in a page's file, or in a module outside `routes/`.",
-      "Measured (`bench/meta/fn.ts`: the same `like(slug)`, the request the browser sent replayed with 64 in flight; JavaScript is the page with the call less the same page without it). Calls per second: fk 22,523, Nuxt 19,394 (an API route and $fetch: it has no server functions), SvelteKit 6,669 (a remote command), SolidStart 5,449 (\"use server\"), Next.js 1,481 (a server action; p99 87 ms). Click to the count shown, CPU 4×: fk 6.2 ms, Nuxt 7.2, SolidStart 8.4, SvelteKit 9.0, Next.js 14. JavaScript for the call: fk 0.34 kB, and 0 B for an app without one; Nuxt 0.03 kB and Next.js 0.21 kB (their runtimes carry it, on every page), SvelteKit 1.56 kB, SolidStart 14.45 kB (its serializer).",
+      "Measured (`bench/meta/fn.ts`: the same `like(slug)`, the request the browser sent replayed with 64 in flight; JavaScript is the page with the call less the same page without it). Calls per second: fk 22,523, Nuxt 19,394 (an API route and $fetch: it has no server functions), SvelteKit 6,669 (a remote command), SolidStart 5,449 (\"use server\"), Next.js 1,481 (a server action; p99 87 ms). Click to the count shown, CPU 4×: fk 6.2 ms, Nuxt 7.2, SolidStart 8.4, SvelteKit 9.0, Next.js 14. JavaScript for the call: fk 0.38 kB, and 0 B for an app without one; Nuxt 0.03 kB and Next.js 0.21 kB (their runtimes carry it, on every page), SvelteKit 1.56 kB, SolidStart 14.45 kB (its serializer).",
     ],
     options: [
       {
@@ -1168,7 +1168,7 @@ import { like } from "../lib/posts";
           "A form's action without JavaScript (`<form method=\"post\" action={fn.url}>`): the page shown again after it",
         ],
         cons: ["A network call that reads as a function call (errors, latency)", "Less known than \"use server\""],
-        cost: "0.34 kB gzip for the page that calls one, 0 B for an app without (measured; SvelteKit 1.56 kB, SolidStart 14.45)",
+        cost: "0.38 kB gzip for the page that calls one, 0 B for an app without (measured; SvelteKit 1.56 kB, SolidStart 14.45)",
         scores: { dx: 5, performance: 5, size: 5, effort: 3, familiar: 3, security: 3, noJs: 4 },
       },
       {

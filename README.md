@@ -454,7 +454,7 @@ render(
   module, imported from anywhere: called as written, typed end to end (the
   result as JSON gives it back, a `Date` a string), run on the server. The
   browser's build keeps none of its code nor what only it imports, and
-  calls it over the network: 350 B gzip for the page that calls one, 0 B
+  calls it over the network: 380 B gzip for the page that calls one, 0 B
   for an app without (`bench/meta/fn.ts`: 22,523 calls/s, Nuxt's API route
   19,394, SvelteKit 6,669, SolidStart 5,449, Next.js 1,481). The
   middleware of its file's folder runs first (`locals()`, or

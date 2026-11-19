@@ -379,7 +379,13 @@ templates' text, JSX's markup: `mask`), so finding the call's end needs only
 brackets, and an `import` or a `server(` inside a string is none. Anywhere
 else `server(` is a build error with the file and the line: a function made
 inside a component would close over its variables (what Qwik and Next.js
-send to the server, or refuse at runtime) and would have no stable name.
+send to the server, or refuse at runtime) and would have no stable name. So is
+`server` used any other way (a variable holding it, `import * as`): a call
+made through it would not be found, and its code would ship. In a .ts
+module `<T>x` is a cast, so the scan reads no markup there; in a .tsx one,
+`<T,>(…) =>` is a generic arrow. Whatever the scan misses, the last check is
+a parser's: after the imports are trimmed, a browser's module that still
+imports `server` fails the build.
 For the server the plugin inserts the id (`server("id", fn)`: an insertion,
 lines kept), and `server()` registers the function by it. For the browser it
 replaces the argument with the id and the callee with fk/fn's `remote`
@@ -389,9 +395,15 @@ not fk/routes: importing fk/routes from a page would move the routes' code
 out of the entry into a chunk shared with the page (the bundler's
 splitting), which every page then loads; through fk/fn an app without
 server functions carries nothing (14,427 B gzip against 14,429), and a page
-calling one 350 B (forms and the page the call comes from included). A redirect answered to a call is followed by clicking a
+calling one 380 B (forms and the page the call comes from included). A redirect answered to a call is followed by clicking a
 link (the router takes the click when there is one), so fk/fn does not
 import the router either.
+
+The first calls of a server may come together: the `AsyncLocalStorage` is
+made once (its import's promise kept), so each runs in the scope `locals()`
+reads. On a save in development, the server functions of the modules
+evicted are dropped before they load again: one deleted or renamed answers
+no more.
 
 `fnResponse` answers `POST /__fk/fn/<id>`: the Origin check (a form posted
 from another site carries its Origin too), a JSON array of arguments or a

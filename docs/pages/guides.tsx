@@ -826,9 +826,10 @@ const ServerFunctions = () => (
     <ul class="points">
       <li>
         <b>Anywhere, several per module, imported from anywhere:</b> a page's file, a <code>_name.ts</code> beside the pages, or a module
-        outside <code>routes/</code>. Each is <code>const name = server(…)</code> at the top level: <code>fk dev</code> and{" "}
-        <code>fk build</code> refuse one inside a function or an expression, saying where (it would close over a component's variables, and
-        have no name to be called by).
+        outside <code>routes/</code>. Each is <code>const name = server(…)</code> at the top level, <code>server</code> imported by name:{" "}
+        <code>fk dev</code> and <code>fk build</code> refuse one inside a function or an expression, or <code>server</code> under another
+        name or through <code>import * as</code>, saying where (it would close over a component's variables, or its code would reach the
+        browser).
       </li>
       <li>
         <b>Its types are the function's:</b> its arguments as written, its result as JSON gives it back (a <code>Date</code> is a{" "}
@@ -844,15 +845,16 @@ const ServerFunctions = () => (
         <code>Error</code> is a 500, logged by the server.
       </li>
       <li>
-        <b>On the server</b> it is the function itself: a <code>load</code> can call it. <code>locals()</code> is only in a call from the
-        browser.
+        <b>On the server</b> it is the function itself: a <code>load</code> can call it, and gets its value as it is (a <code>Date</code>{" "}
+        stays one, though the type says what the browser gets). <code>locals()</code> is only in a call from the browser.
       </li>
     </ul>
     <h2>Forms, with or without JavaScript</h2>
     <p>
       A function that takes a <code>FormData</code> is a form's action: <code>like.url</code> is where it is called. The browser posts the
       form itself, before the page is hydrated or with JavaScript off, and shows the page again after it (a <code>303</code> to the page it
-      came from, so its <code>load</code> runs again), or goes to the <code>redirect()</code> the function gave.
+      came from, so its <code>load</code> runs again), or goes to the <code>redirect()</code> the function gave. A{" "}
+      <code>FormData</code> goes alone: a function that takes one takes nothing else.
     </p>
     <Code title="routes/news.tsx">{`
       const subscribe = server(async (form: FormData) => {
@@ -890,8 +892,8 @@ const ServerFunctions = () => (
         <b>A call from another site</b> (its <code>Origin</code>) gets 403, a form posted from it too.
       </li>
       <li>
-        <b>Only the functions the browser's build saw</b> can be called, by their id (their file and their name): no other export of a
-        module, no other file.
+        <b>Only <code>server()</code> functions</b> can be called, by their id (their file and their name): no other export of a module, no
+        other file. Every one of them, whether a page calls it or not: one only a <code>load</code> uses is public too.
       </li>
     </ul>
     <p>
@@ -1265,8 +1267,8 @@ const Security = () => (
       </li>
       <li>
         <b>A server function is a public endpoint</b> too: the middleware of its file's folder guards it (a module outside{" "}
-        <code>routes/</code> gets the root's only), a call from another site gets 403, and only the functions the browser's build saw can be
-        called. See <a href="/docs/server-functions">Server functions</a>.
+        <code>routes/</code> gets the root's only), a call from another site gets 403, and only <code>server()</code> functions can be called
+        (every one, whether a page calls it or not). See <a href="/docs/server-functions">Server functions</a>.
       </li>
       <li>
         <b>A load's, an endpoint's and a server function's input</b> (<code>params</code>, the query, the body, the arguments) comes from the
