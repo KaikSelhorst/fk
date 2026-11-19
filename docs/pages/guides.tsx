@@ -952,6 +952,25 @@ const ServerFunctions = () => (
         <b>Nothing kept</b>: another visit of the page starts with none.
       </li>
     </ul>
+    <p>
+      fk has no validation of its own: a schema library does it in the function, and its errors go in the <code>error()</code>. With Zod:
+    </p>
+    <Code title="routes/signup.tsx">{`
+      import { z } from "zod";
+
+      const SignUp = z.object({ name: z.string().min(2, "Too short"), email: z.email("Invalid e-mail") });
+
+      export const signUp = server(async (form: FormData) => {
+        const values = Object.fromEntries(form) as Record<string, string>;
+        const parsed = SignUp.safeParse(values);
+        if (!parsed.success) return error({ fields: z.flattenError(parsed.error).fieldErrors, values }, 422);
+        await db.signUp(parsed.data);
+        throw redirect("/welcome");
+      });
+
+      // in the page, as above: each field's first message
+      <Show when={e()?.fields.email?.[0]}>{(m) => <small>{m}</small>}</Show>
+    `}</Code>
     <h2>Each one is a public endpoint</h2>
     <p>
       Anyone can call it with any arguments, as an API route: check them (a schema, or plain code) and who is calling. What stands in front
