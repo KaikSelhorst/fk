@@ -21,7 +21,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   anywhere else is a build error with its file and line, and so is `server`
   used another way (a variable holding it, `import * as`): its code would
   reach the browser. A last check by Bun's parser refuses a browser's module
-  that still uses it. A form's action
+  that still uses it. Called on the server (a load, an endpoint), a server
+  function gives what the browser would (its result through JSON, a
+  Response it returns thrown), and `locals()` there is the request's. A form's action
   (`<form method="post" action={subscribe.url}>`, its FormData the
   argument) works without JavaScript: the page shown again after it (a 303),
   or the redirect it gave. A folder with parameters gives them to its

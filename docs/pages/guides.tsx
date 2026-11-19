@@ -845,8 +845,9 @@ const ServerFunctions = () => (
         <code>Error</code> is a 500, logged by the server.
       </li>
       <li>
-        <b>On the server</b> it is the function itself: a <code>load</code> can call it, and gets its value as it is (a <code>Date</code>{" "}
-        stays one, though the type says what the browser gets). <code>locals()</code> is only in a call from the browser.
+        <b>Called on the server too,</b> by a <code>load</code>, an endpoint or another server function, it gives what the browser gets
+        (its result through JSON, as its type says); a Response it returns is thrown, the answer of what called it. Its{" "}
+        <code>locals()</code> are the request's.
       </li>
     </ul>
     <h2>Forms, with or without JavaScript</h2>

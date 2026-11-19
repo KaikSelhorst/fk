@@ -399,9 +399,16 @@ calling one 380 B (forms and the page the call comes from included). A redirect 
 link (the router takes the click when there is one), so fk/fn does not
 import the router either.
 
-The first calls of a server may come together: the `AsyncLocalStorage` is
-made once (its import's promise kept), so each runs in the scope `locals()`
-reads. On a save in development, the server functions of the modules
+`locals()` reads an `AsyncLocalStorage`, made once and at once
+(`process.getBuiltinModule`, synchronous: the first calls of a server may
+come together, and an asynchronous import let two of them make one each,
+`locals()` then reading the other's). A server function's call runs in it,
+and so do a load and an endpoint's handler, with their middleware's locals,
+so a server function they call reads the request's; an app without server
+functions does not enter it (no cost, measured the same). Called on the
+server, a server function gives what the browser would: its result through
+JSON (the type's `Json<R>`, true on both sides) and a Response it returns
+thrown, the answer of the load or endpoint that called it. On a save in development, the server functions of the modules
 evicted are dropped before they load again: one deleted or renamed answers
 no more.
 
@@ -411,9 +418,8 @@ form's body (one FormData), the middleware of the folders above the
 function's file (by its id: `routes/admin/…` gets /admin's and the root's, a
 module outside routes/ the root's only; a folder with parameters gets them
 from the page the call came from, which fk's call sends as `x-fk-page` and a
-form's browser as its Referer, 400 from a page outside it), then the function in an
-`AsyncLocalStorage` scope that `locals()` reads (imported when the first
-call comes: the browser's bundle never sees `node:async_hooks`). Only ids
+form's browser as its Referer, 400 from a page outside it), then the function in the
+scope `locals()` reads (the browser's bundle never gets there). Only ids
 registered answer. The build's server imports the modules the client's build
 saw with server functions (re-exported from its entry: a package's
 `sideEffects` would otherwise let the bundler drop a module whose exports no
