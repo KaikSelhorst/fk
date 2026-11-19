@@ -939,3 +939,159 @@ describe("typed routes (fk-env.d.ts and .fk/routes.d.ts)", () => {
   }, 60000);
 });
 
+
+describe("static pages: prerender()", () => {
+  // a blog: a static about page, posts listed (one left out, written after the
+  // build), languages listed with only, a guarded page that is not static, a
+  // counter of renders (the load) to see what the build rendered
+  const BLOG: Record<string, string> = {
+    "lib/db.ts": `export const renders: string[] = [];
+export const posts: Record<string, string> = { hello: "Hello", world: "World", later: "Later" };
+`,
+    "routes/layout.tsx": `import type { PageProps } from "fk/routes";
+export const load = () => ({ site: "blog" });
+export default (p: PageProps<typeof load>) => <div><b>{p.data.site}</b>{p.children}</div>;
+`,
+    "routes/middleware.ts": `import type { MiddlewareArgs } from "fk/routes";
+export default ({ onResponse }: MiddlewareArgs) => {
+  onResponse((res) => res.headers.set("x-site", "blog"));
+  return {};
+};
+`,
+    "routes/about.tsx": `import { prerender } from "fk/routes";
+export const paths = prerender();
+export default () => <h1>About {String(Date.now()).length > 0 ? "us" : ""}</h1>;
+`,
+    "routes/posts/[slug].tsx": `import { error, prerender, type LoadArgs, type PageProps } from "fk/routes";
+import { posts } from "../../lib/db";
+export const paths = prerender<"/posts/[slug]">(() => [{ slug: "hello" }, { slug: "world" }]);
+export const load = ({ params }: LoadArgs<"/posts/[slug]">) => {
+  const title = posts[params.slug];
+  if (title === undefined) throw error({ message: "no post" }, 404);
+  return { title, at: process.env.FK_STAMP || "server" };
+};
+export default (p: PageProps<typeof load>) => <h1>{p.data.title} ({p.data.at})</h1>;
+`,
+    "routes/[lang]/index.tsx": `import { prerender, type PageProps } from "fk/routes";
+export const paths = prerender(() => [{ lang: "en" }, { lang: "pt" }], { only: true });
+export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
+`,
+    "routes/index.tsx": `export default () => <h1>Home</h1>;
+`,
+  };
+
+  const write = (top: string, files: Record<string, string>) => {
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(join(top, f, ".."), { recursive: true });
+      writeFileSync(join(top, f), text);
+    }
+  };
+
+  test("fk build writes each listed page and its data; the server sends them after their middleware; outside the list rendered, or 404 with only", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
+    let server: ReturnType<typeof Bun.spawn> | null = null;
+    try {
+      write(top, BLOG);
+      // the build's renders say "build"; the server's, "server"
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, env: { ...process.env, FK_STAMP: "build" }, stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      expect(b.stdout.toString()).toContain("5 static pages");
+      // never among the client's files (served before any middleware)
+      expect(existsSync(join(top, "dist/client/about/index.html"))).toBe(false);
+      const m = JSON.parse(readFileSync(join(top, "dist/static/manifest.json"), "utf8"));
+      expect(Object.keys(m.pages).sort()).toEqual(["/about", "/en", "/posts/hello", "/posts/world", "/pt"]);
+      // the browser's build has neither prerender() nor its list
+      const client = readdirSync(join(top, "dist/client")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(top, "dist/client", f), "utf8")).join("\n");
+      expect(client).not.toContain('slug: "hello"');
+      expect(client).not.toContain("fk.prerender");
+      const port = freePort();
+      server = Bun.spawn([process.execPath, "dist/server.js"], { cwd: top, env: { ...process.env, PORT: String(port), FK_STAMP: "" }, stdout: "pipe", stderr: "pipe" });
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+      const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
+      // the file, with the middleware's onResponse
+      const hello = await fetch(`${base}/posts/hello`);
+      expect([hello.status, hello.headers.get("x-site"), hello.headers.get("content-type")]).toEqual([200, "blog", "text/html; charset=utf-8"]);
+      expect(strip(await hello.text())).toContain("<h1>Hello (build)</h1>");
+      // its data for a navigation, as the build wrote it
+      const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
+      const id = (file: string) => [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith(file))![1]!;
+      expect(await (await fetch(`${base}/posts/hello`, { headers: { "x-fk-data": id("posts/[slug].tsx") } })).json()).toEqual({ title: "Hello", at: "build" });
+      expect(await (await fetch(`${base}/posts/hello`, { headers: { "x-fk-data": id("routes/layout.tsx") } })).json()).toEqual({ site: "blog" });
+      // outside the list: rendered on the request, its load's 404 its own
+      expect(strip(await (await fetch(`${base}/posts/later`)).text())).toContain("<h1>Later (server)</h1>");
+      expect(await (await fetch(`${base}/posts/later`, { headers: { "x-fk-data": id("posts/[slug].tsx") } })).json()).toEqual({ title: "Later", at: "server" });
+      expect((await fetch(`${base}/posts/nope`)).status).toBe(404);
+      // only: the list is all
+      expect(strip(await (await fetch(`${base}/pt`)).text())).toContain("<h1>lang pt</h1>");
+      const de = await fetch(`${base}/de`);
+      expect([de.status, de.headers.get("x-site")]).toEqual([404, "blog"]);
+      // a page with no prerender(): rendered as before
+      expect(strip(await (await fetch(`${base}/`)).text())).toContain("<h1>Home</h1>");
+    } finally {
+      server?.kill();
+      await server?.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  test("fk dev: every page rendered, a path outside the list warned about once, or a 404 with only", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
+    const port = freePort();
+    write(top, BLOG);
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: top, stdout: "pipe", stderr: "pipe" });
+    try {
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 200 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+      const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
+      expect(strip(await (await fetch(`${base}/posts/hello`)).text())).toContain("<h1>Hello (server)</h1>");
+      expect(strip(await (await fetch(`${base}/posts/later`)).text())).toContain("<h1>Later (server)</h1>");
+      await fetch(`${base}/posts/later`);
+      expect((await fetch(`${base}/de`)).status).toBe(404);
+      expect((await fetch(`${base}/en`)).status).toBe(200);
+      proc.kill();
+      const err = await new Response(proc.stderr).text();
+      expect(err.split("/posts/later is not in routes/posts/[slug]'s prerender() list").length - 1).toBe(1);
+    } finally {
+      proc.kill();
+      await proc.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  test("fk build refuses a static page behind a guard, a page that does not answer 200, a list that does not fit the route", async () => {
+    const cases: [Record<string, string>, string][] = [
+      [
+        {
+          "routes/admin/middleware.ts": `import { redirect } from "fk/routes";\nexport default ({ request }: { request: Request }) => { if (!request.headers.get("cookie")) throw redirect("/login"); return {}; };\n`,
+          "routes/admin/index.tsx": `import { prerender } from "fk/routes";\nexport const paths = prerender();\nexport default () => <h1>Admin</h1>;\n`,
+        },
+        "routes/admin: /admin: its middleware answered 302 (to /login) with no user, as a guard does: a page behind a guard cannot be a file",
+      ],
+      [
+        { "routes/posts/[slug].tsx": `import { error, prerender } from "fk/routes";\nexport const paths = prerender(() => [{ slug: "gone" }]);\nexport const load = () => { throw error({}, 404); };\nexport default () => <h1>x</h1>;\n` },
+        "routes/posts/[slug]: /posts/gone: the load of routes/posts/[slug] answered 404 when run for the build",
+      ],
+      [
+        { "routes/posts/[slug].tsx": `import { prerender } from "fk/routes";\nexport const paths = prerender(() => [{ slg: "x" }] as never);\nexport default () => <h1>x</h1>;\n` },
+        `routes/posts/[slug]: prerender()'s list gave {"slg":"x"} at 0: each item is the page's parameters, slug: a string`,
+      ],
+      [
+        { "routes/posts/[slug].tsx": `import { prerender } from "fk/routes";\nexport const paths = prerender();\nexport default () => <h1>x</h1>;\n` },
+        "routes/posts/[slug]: prerender() with no list, for a page with parameters (slug)",
+      ],
+    ];
+    for (const [files, said] of cases) {
+      const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
+      try {
+        write(top, files);
+        const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+        expect(b.stderr.toString()).toContain(said);
+        expect(b.exitCode).toBe(1);
+      } finally {
+        rmSync(top, { recursive: true, force: true });
+      }
+    }
+  }, 60000);
+});

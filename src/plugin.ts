@@ -58,7 +58,7 @@ export const serverFiles = (): Map<string, string> => ((globalThis as any)[Symbo
 /** A module's top-level components: capitalized functions, classes and constants. */
 const COMPONENT = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+|const\s+|let\s+|var\s+|class\s+)([A-Z][\w$]*)/gm;
 /** Exports that are not components (a store, a signal, a helper): the module cannot take its update alone. */
-const OTHER_EXPORT = /^export\s+(?:async\s+)?(?:const|let|var|function\*?|class)\s+(?!load\b)[a-z_$]|^export\s*(?:\{|\*)/m;
+const OTHER_EXPORT = /^export\s+(?:async\s+)?(?:const|let|var|function\*?|class)\s+(?!(?:load|paths)\b)[a-z_$]|^export\s*(?:\{|\*)/m;
 /** `export default` of an expression (an anonymous component), at the start of a line. */
 const DEFAULT_EXPR = /^export\s+default\s+(?!(?:async\s+)?function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])/m;
 
@@ -93,14 +93,14 @@ function hotModule(source: string, code: string, path: string, module: string, s
 }
 
 /**
- * A module for the browser: its `load` removed (a route file, see the routes
+ * A module for the browser: its `load` and `paths` removed (a route file, see the routes
  * option), and the imports only the removed code used (`load`'s, a server
  * function's).
  */
 const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx") =>
   new Bun.Transpiler({
     loader,
-    exports: { eliminate: load ? ["load"] : [] },
+    exports: { eliminate: load ? ["load", "paths"] : [] },
     trimUnusedImports: true,
     deadCodeElimination: true,
     tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } },
@@ -186,7 +186,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         let contents = skip ? source : compile(source, { module, warn, ssr });
         const fns = serverFns(contents, path);
         contents = fns.code;
-        const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\bload\b/.test(contents);
+        const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
         if (route || fns.trim) contents = dropLoad(contents, route);
         if (fns.trim) contents = checked(contents, path, true);
         if (options.hot && !/[\\/]node_modules[\\/]/.test(path)) contents = hotModule(source, contents, path, module, ssr);

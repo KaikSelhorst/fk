@@ -3,7 +3,7 @@
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import { A, href, Navigate, navigate, useParams } from "fk/router";
-import { error, formResult, locals, server, useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
+import { error, formResult, locals, prerender, server, useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -212,3 +212,12 @@ export const fnLocals = () => {
   // @ts-expect-error a folder with no middleware of its own
   locals<"/api">();
 };
+
+// prerender(): its list typed by the page's key
+export const staticPosts = prerender<"/posts/[slug]">(() => [{ slug: "hello" }]);
+// @ts-expect-error a parameter the page does not have
+export const wrongParam = prerender<"/posts/[slug]">(() => [{ id: "1" }]);
+// @ts-expect-error an endpoint's key is no page
+export const notPage = prerender<"/api/posts/[slug]">(() => []);
+export const listedAsync = prerender<"/posts/[slug]">(async () => [{ slug: "a" }], { only: true });
+export const noParams = prerender();

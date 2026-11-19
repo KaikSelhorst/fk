@@ -120,9 +120,9 @@ function generate(root: string): { server: string; client: string } {
   const client = join(dir, "client.ts");
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, fnResponse, formFlash, middlewareResponse, respond, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, fnResponse, formFlash, middlewareResponse, respond, serverLoad, staticResponse } from "fk/routes";\n${manifest(routes, "server")}\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
-      `const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash }), { request });\n` +
+      `export const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  (await staticResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash }), { request });\n` +
       `export default (request: Request) => respond(request, answer(request));\n`,
   );
   writeIfChanged(
@@ -442,7 +442,7 @@ const routeFiles = (root: string) =>
  * serving the client's files; PORT and HOST from the environment).
  */
 /** What `fk build` writes into its folder (with a server): it empties a folder holding only these. */
-const BUILT = new Set(["server.js", "server.js.map", "client"]);
+const BUILT = new Set(["server.js", "server.js.map", "client", "static"]);
 
 /**
  * The output folder, checked before it is emptied: a new or empty folder,
@@ -465,6 +465,74 @@ function checkOutdir(outdir: string, root: string) {
       `--outdir ${outdir} has files fk build did not write (${other.slice(0, 5).join(", ")}${other.length > 5 ? ", …" : ""}); ` +
         `fk build empties its folder first: give it a new or empty folder, or one it built (server.js, client/)`,
     );
+}
+
+/**
+ * The static pages (prerender() in a route file): the app built as for its
+ * server, run once, each page rendered as a request and written into `out`
+ * with its loads' data. Gives how many; a failure (a guard, a page that does
+ * not answer 200, a list that does not fit the route) stops the build.
+ */
+async function prerenderBuild(server: string, out: string, entryURL: string): Promise<number> {
+  if (!scanRoutes(join(routesRoot!, "routes"), () => {}).some((r) => r.paths)) return 0;
+  // beside the generated server: fk/routes found from the app, one module for both
+  const entry = join(dirname(server), "prerender.ts");
+  writeFileSync(
+    entry,
+    `// written by fk build (do not edit): the static pages, rendered once
+import { answer, routes } from "./server.ts";
+import { prerenderPages } from "fk/routes";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const out = process.env.FK_STATIC!;
+try {
+  const pages = await prerenderPages(routes, answer);
+  mkdirSync(out, { recursive: true });
+  const m: { pages: Record<string, string>; data: Record<string, string> } = { pages: {}, data: {} };
+  let n = 0;
+  for (const p of pages) {
+    writeFileSync(join(out, (m.pages[p.path] = n++ + ".html")), p.html);
+    // a layout's data is the same for the pages under its folder: once
+    for (const [key, json] of p.data) if (m.data[key] === undefined) writeFileSync(join(out, (m.data[key] = n++ + ".json")), json);
+  }
+  writeFileSync(join(out, "manifest.json"), JSON.stringify(m));
+  console.log(pages.length);
+  process.exit(0);
+} catch (e) {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+}
+`,
+  );
+  const temp = mkdtempSync(join(tmpdir(), "fk-prerender-"));
+  try {
+    const built = await Bun.build({
+      entrypoints: [entry],
+      outdir: temp,
+      target: "bun",
+      naming: "prerender.[ext]",
+      define: { "process.env.NODE_ENV": '"production"', "process.env.FK_CLIENT": JSON.stringify(entryURL) },
+      plugins: [fk({ ssr: true, root: appRoot(server) })],
+    });
+    if (!built.success) {
+      for (const log of built.logs) console.error(log);
+      process.exit(1);
+    }
+    // its own process: the app's modules (a database, timers) end with it
+    const run = Bun.spawnSync([process.execPath, join(temp, "prerender.js")], {
+      env: { ...process.env, NODE_ENV: "production", FK_STATIC: resolve(out) },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (run.exitCode !== 0) {
+      console.error(`\x1b[31mfk\x1b[0m a static page could not be written: ${run.stderr.toString().trim()}`);
+      process.exit(1);
+    }
+    return Number(run.stdout.toString().trim().split("\n").pop());
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+    rmSync(entry, { force: true });
+  }
 }
 
 async function buildSSR(server: string, client: string, outdir: string) {
@@ -494,9 +562,16 @@ async function buildSSR(server: string, client: string, outdir: string) {
     // (exported: a bundle keeps them where a package says it has no side effects)
     [...serverFiles().values()].map((f, i) => `export * as __fn${i} from ${JSON.stringify(f)};\n`).join("") +
       `import handler from ${JSON.stringify(resolve(server))};
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 const dir = join(import.meta.dir, "client");
+// the static pages the build wrote (prerender()): fk/routes sends them after
+// their middleware, never as files of client/ (a guard would be passed by)
+const statics = join(import.meta.dir, "static");
+if (existsSync(join(statics, "manifest.json"))) {
+  const m = JSON.parse(readFileSync(join(statics, "manifest.json"), "utf8"));
+  globalThis[Symbol.for("fk.static")] = { pages: new Map(Object.entries(m.pages)), data: new Map(Object.entries(m.data)), read: (f) => Bun.file(join(statics, f)) };
+}
 // the build's files: named by their content, a browser keeps them for good
 const hashed = new Set(${JSON.stringify(hashed)});
 const IMMUTABLE = "public, max-age=31536000, immutable";
@@ -577,12 +652,14 @@ console.log("fk → " + server.url);
     for (const log of result.logs) console.error(log);
     process.exit(1);
   }
+  const pages = routesRoot !== null ? await prerenderBuild(server, join(outdir, "static"), entryURL) : 0;
   const gzipped = await compressing;
   for (const out of [...built.outputs, ...result.outputs]) {
     if (out.kind === "sourcemap") continue;
     const gz = gzipped.get(resolve(out.path)) ?? Bun.gzipSync(await out.arrayBuffer()).length;
     console.log(`  ${relative(process.cwd(), out.path).padEnd(40)} ${(out.size / 1024).toFixed(2)} kB  (gzip ${(gz / 1024).toFixed(2)} kB)`);
   }
+  if (pages > 0) console.log(`  ${relative(process.cwd(), join(outdir, "static")).padEnd(40)} ${pages} static page${pages === 1 ? "" : "s"}`);
   console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${relative(process.cwd(), join(outdir, "server.js"))}`);
 }
 

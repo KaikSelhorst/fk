@@ -20,6 +20,8 @@ export interface ScannedRoute {
   dir: string[];
   seg: string;
   load: boolean;
+  /** whether it exports `paths` (prerender(): a static page) */
+  paths: boolean;
   /** its file, absolute */
   file: string;
 }
@@ -29,6 +31,7 @@ const EXT = /\.(tsx|ts|jsx|js)$/;
 const exports = (name: string) =>
   new RegExp(`export\\s+(?:const|let|var|async\\s+function|function)\\s+(?:${name})\\b|export\\s*\\{[^}]*\\b(?:${name})\\b[^}]*\\}`);
 const LOAD = exports("load");
+const PATHS = exports("paths");
 /** an endpoint's exports: the HTTP methods, or a router's `fetch` */
 const HANDLERS = exports("GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|fetch");
 const DEFAULT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b[^}]*\}/;
@@ -63,6 +66,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         dir: segs,
         seg: kind === "layout" || kind === "middleware" || base === "index" ? "" : base,
         load: (kind === "page" || kind === "layout") && LOAD.test(code),
+        paths: kind === "page" && PATHS.test(code),
         file: path,
       });
     }

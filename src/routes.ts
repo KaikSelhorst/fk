@@ -1288,6 +1288,10 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
     // the middleware above the page first, as when the page is opened: its
     // redirect is the navigation's
     await localsOf(middlewareOf(routes, found.page), found.params, url, request);
+    // a static page's: as the build wrote it
+    const s = staticFiles();
+    const file = s !== undefined && s.pages.has(url.pathname) ? s.data.get(e.id + " " + dataKey(e, url.pathname)) : undefined;
+    if (file !== undefined) return new Response(s!.read(file), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     data = await serverLoad(routes, e, found.params, url, request);
   } catch (err) {
     if (!(err instanceof Response)) throw err;
@@ -1313,4 +1317,166 @@ export async function preloadRoutes(routes: RouteEntry[]): Promise<void> {
       if (typeof e.mod === "function" && !mods.has(e.id)) mods.set(e.id, await e.mod());
     }),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Static pages: prerender()
+// ---------------------------------------------------------------------------
+
+const PRERENDER = /* @__PURE__ */ Symbol.for("fk.prerender");
+
+/** What `prerender()` gives: a page's static paths (see prerender). */
+export interface Prerender<P extends Params = Params> {
+  readonly [PRERENDER]: true;
+  /** its parameters' list; null: a page without parameters */
+  readonly list: (() => P[] | Promise<P[]>) | null;
+  /** a path outside the list is a 404 (else rendered on each request) */
+  readonly only: boolean;
+}
+
+/**
+ * A page written to files by `fk build`: `export const paths = prerender()`
+ * in its route file (a page without parameters), or with the list of its
+ * parameters (`prerender(async () => slugs.map((slug) => ({ slug })))`;
+ * `prerender<"/posts/[slug]">(…)` types them by the file's key). The build
+ * renders each path as a request would (its middleware, its loads, its
+ * resources), and writes its HTML and its loads' data; fk's server sends
+ * them after the page's middleware (its guards, its onResponse), and a
+ * navigation reads the data the same way. A path outside the list is
+ * rendered on each request, as any page (`{ only: true }`: a 404). Nothing
+ * changes them until the next build. The browser's build drops it, as it
+ * drops `load`.
+ */
+export function prerender<K extends RouteKey<"page"> = never>(
+  list?: () => ParamsOf<K>[] | Promise<ParamsOf<K>[]>,
+  options?: { only?: boolean },
+): Prerender<ParamsOf<K>> {
+  return { [PRERENDER]: true, list: (list as Prerender<ParamsOf<K>>["list"]) ?? null, only: options?.only === true };
+}
+
+/** A page's prerender(), if its module exports one as `paths`. */
+const prerenderOf = (e: RouteEntry): Prerender | null => {
+  const p = (e.mod as RouteModule & { paths?: Prerender }).paths;
+  return typeof p === "object" && p !== null && p[PRERENDER] === true ? p : null;
+};
+
+/** A route file's key, as written in messages ("/posts/[slug]"; an index, its folder's). */
+const keyOf = (e: RouteEntry) => "/" + [...e.dir, e.seg].filter(Boolean).join("/");
+
+/** The paths a page's prerender() lists, checked against its parameters (once per prerender(), the list run once). */
+const listed = new WeakMap<Prerender, Promise<string[]>>();
+export function pathsOf(e: RouteEntry, p: Prerender): Promise<string[]> {
+  let out = listed.get(p);
+  if (out === undefined) listed.set(p, (out = listPaths(e, p)));
+  return out;
+}
+
+async function listPaths(e: RouteEntry, p: Prerender): Promise<string[]> {
+  const key = keyOf(e);
+  const names = [...key.matchAll(/\[(?:\.{3})?([^\]]+)\]/g)].map((m) => m[1]!);
+  if (p.list === null) {
+    if (names.length > 0) throw new Error(`routes${key}: prerender() with no list, for a page with parameters (${names.join(", ")}): give it the list, prerender(() => [{ ${names.map((n) => `${n}: "…"`).join(", ")} }])`);
+    return [key];
+  }
+  const items = await p.list();
+  if (!Array.isArray(items)) throw new Error(`routes${key}: prerender()'s list gave ${typeof items}, not an array of parameters`);
+  const paths = new Set<string>();
+  items.forEach((item, i) => {
+    const got = typeof item === "object" && item !== null ? Object.keys(item) : [];
+    const ok =
+      got.length === names.length && names.every((n) => typeof (item as Params)[n] === "string" && (item as Params)[n] !== "");
+    if (!ok)
+      throw new Error(
+        `routes${key}: prerender()'s list gave ${JSON.stringify(item)} at ${i}: each item is the page's parameters, ${names.map((n) => `${n}: a string`).join(", ")}`,
+      );
+    paths.add((href as (to: string, o: { params: Params }) => string)(key, { params: item as Params }));
+  });
+  return [...paths];
+}
+
+/** The static pages a build wrote (dist/static), as the built server registers them. */
+interface StaticFiles {
+  /** a page's path → its HTML's file */
+  pages: Map<string, string>;
+  /** a route's data ("<id> <key>") → its JSON's file */
+  data: Map<string, string>;
+  read(file: string): BodyInit;
+}
+const staticFiles = (): StaticFiles | undefined => (globalThis as { [k: symbol]: StaticFiles | undefined })[Symbol.for("fk.static")];
+
+/** Whether a manifest has static pages (once per manifest). */
+const prerendering = new WeakMap<RouteEntry[], boolean>();
+/** The paths fk dev warned about, once each. */
+const outside = new Set<string>();
+
+/**
+ * On the server, after the page's middleware: a static page's file (the
+ * build wrote it), a 404 for a path outside a list with `only`, or null:
+ * render it. In fk dev (no files), a path outside the list is warned about.
+ */
+export async function staticResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
+  let has = prerendering.get(routes);
+  if (has === undefined) prerendering.set(routes, (has = routes.some((e) => e.kind === "page" && prerenderOf(e) !== null)));
+  if (!has || (request.method !== "GET" && request.method !== "HEAD")) return null;
+  const url = new URL(request.url);
+  const found = findPage(routes, url.pathname);
+  const p = found === null ? null : prerenderOf(found.page);
+  if (p === null) return null;
+  const s = staticFiles();
+  const file = s?.pages.get(url.pathname);
+  const isListed = s !== undefined ? file !== undefined : (await pathsOf(found!.page, p)).includes(url.pathname);
+  if (!isListed) {
+    if (p.only) return new Response("Not Found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (s === undefined && !outside.has(url.pathname)) {
+      outside.add(url.pathname);
+      console.warn(
+        `\x1b[33mfk\x1b[0m ${url.pathname} is not in routes${keyOf(found!.page)}'s prerender() list: fk build does not write it, fk's server renders it on each request ({ only: true } makes it a 404)`,
+      );
+    }
+    return null;
+  }
+  // a form's result for this page (formResult): rendered with it
+  if (file === undefined || flashOf(request) !== null) return null;
+  return new Response(s!.read(file), { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
+/**
+ * At build time: each static page rendered by `answer` (the app's, as a
+ * request), its HTML and its loads' data. A page whose middleware answers
+ * (a guard), or that answers anything but a 200, is an error: its file
+ * would be public, or wrong.
+ */
+export async function prerenderPages(
+  routes: RouteEntry[],
+  answer: (request: Request) => Promise<Response>,
+): Promise<{ path: string; html: string; data: [string, string][] }[]> {
+  const out: { path: string; html: string; data: [string, string][] }[] = [];
+  const ask = (path: string, headers: Record<string, string> = {}) => new Request("http://localhost" + path, { headers: { host: "localhost", ...headers } });
+  for (const e of routes) {
+    const p = e.kind === "page" ? prerenderOf(e) : null;
+    if (p === null) continue;
+    const key = keyOf(e);
+    for (const path of await pathsOf(e, p)) {
+      const request = ask(path, { accept: "text/html" });
+      const stop = await middlewareResponse(routes, request);
+      if (stop !== null) {
+        const to = stop.headers.get("location");
+        throw new Error(
+          `routes${key}: ${path}: its middleware answered ${stop.status}${to !== null ? ` (to ${to})` : ""} with no user, as a guard does: a page behind a guard cannot be a file (anyone would get it); remove prerender() from it`,
+        );
+      }
+      const res = await answer(request);
+      if (res.status !== 200) throw new Error(`routes${key}: ${path} answered ${res.status} when rendered for the build: a static page answers 200 (take it out of prerender()'s list)`);
+      const html = await res.text();
+      const data: [string, string][] = [];
+      for (const r of chainOf(routes, e)) {
+        if (!r.load) continue;
+        const d = await dataResponse(routes, ask(path, { "x-fk-data": r.id }));
+        if (d === null || d.status !== 200) throw new Error(`routes${key}: ${path}: the load of routes${keyOf(r)} answered ${d?.status} when run for the build: a static page's loads give its data (take it out of prerender()'s list)`);
+        data.push([r.id + " " + dataKey(r, path), await d.text()]);
+      }
+      out.push({ path, html, data });
+    }
+  }
+  return out;
 }
