@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative, sep } from "node:path";
 import { promisify } from "node:util";
-import { brotliCompress, constants, gzip as gzipCb } from "node:zlib";
+import { brotliCompress, brotliCompressSync, constants, gzip as gzipCb } from "node:zlib";
 
 const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
@@ -187,6 +187,25 @@ async function compress(dir: string): Promise<Map<string, number>> {
     }),
   );
   return sizes;
+}
+
+/**
+ * The static pages' copies, as compress() writes the client's: brotli 5 and
+ * gzip 6 (on a page, 30× faster than 10 and 9, and as small), one file after
+ * the other (thousands of jobs in the thread pool took twice as long), and
+ * none for a file under 1 kB (a load's data, mostly: a packet either way).
+ */
+function compressPages(dir: string) {
+  for (const name of readdirSync(dir)) {
+    if (!/\.(html|json)$/.test(name)) continue;
+    const file = join(dir, name);
+    const data = readFileSync(file);
+    if (data.length < 1024) continue;
+    const br = brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } });
+    const gz = Bun.gzipSync(data, { level: 6 });
+    if (br.length < data.length * 0.9) writeFileSync(file + ".br", br);
+    if (gz.length < data.length * 0.9) writeFileSync(file + ".gz", gz);
+  }
 }
 
 /** The client's script as the page refers to it (in development: Bun's dev server names it). */
@@ -528,6 +547,8 @@ try {
       console.error(`\x1b[31mfk\x1b[0m a static page could not be written: ${run.stderr.toString().trim()}`);
       process.exit(1);
     }
+    // compressed (a page of 19 kB: 0.8 kB in brotli)
+    compressPages(out);
     return Number(run.stdout.toString().trim().split("\n").pop());
   } finally {
     rmSync(temp, { recursive: true, force: true });
@@ -570,7 +591,35 @@ const dir = join(import.meta.dir, "client");
 const statics = join(import.meta.dir, "static");
 if (existsSync(join(statics, "manifest.json"))) {
   const m = JSON.parse(readFileSync(join(statics, "manifest.json"), "utf8"));
-  globalThis[Symbol.for("fk.static")] = { pages: new Map(Object.entries(m.pages)), data: new Map(Object.entries(m.data)), read: (f) => Bun.file(join(statics, f)) };
+  // each file's headers, made when first sent: a page's ETag (size and
+  // time: a new build, a new tag), the compressed copies the build wrote
+  const heads = new Map();
+  const head = (f) => {
+    let h = heads.get(f);
+    if (h === undefined) {
+      const s = statSync(join(statics, f));
+      const page = f.endsWith(".html");
+      h = { page, tag: \`W/"\${s.size.toString(36)}-\${Math.floor(s.mtimeMs).toString(36)}"\`, encodings: ["br", "gzip"].filter((enc) => existsSync(join(statics, f + EXT[enc]))) };
+      heads.set(f, h);
+    }
+    return h;
+  };
+  globalThis[Symbol.for("fk.static")] = {
+    pages: new Map(Object.entries(m.pages)),
+    data: new Map(Object.entries(m.data)),
+    send(f, request) {
+      const h = head(f);
+      // a page: kept by the browser, asked again (a 304 while the build is
+      // the same); a navigation's data: never kept, as a rendered page's
+      const headers = h.page ? { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", etag: h.tag } : { "content-type": "application/json", "cache-control": "no-store" };
+      if (h.encodings.length > 0) headers.vary = "accept-encoding";
+      if (h.page && request.headers.get("if-none-match") === h.tag) return new Response(null, { status: 304, headers });
+      const accept = request.headers.get("accept-encoding") ?? "";
+      const enc = h.encodings.includes("br") && accept.includes("br") ? "br" : h.encodings.includes("gzip") && accept.includes("gzip") ? "gzip" : null;
+      if (enc !== null) headers["content-encoding"] = enc;
+      return new Response(Bun.file(join(statics, enc === null ? f : f + EXT[enc])), { headers });
+    },
+  };
 }
 // the build's files: named by their content, a browser keeps them for good
 const hashed = new Set(${JSON.stringify(hashed)});

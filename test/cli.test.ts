@@ -970,7 +970,7 @@ export const load = ({ params }: LoadArgs<"/posts/[slug]">) => {
   if (title === undefined) throw error({ message: "no post" }, 404);
   return { title, at: process.env.FK_STAMP || "server" };
 };
-export default (p: PageProps<typeof load>) => <h1>{p.data.title} ({p.data.at})</h1>;
+export default (p: PageProps<typeof load>) => <article><h1>{p.data.title} ({p.data.at})</h1><p>{"words of a post ".repeat(200)}</p></article>;
 `,
     "routes/[lang]/index.tsx": `import { prerender, type PageProps } from "fk/routes";
 export const paths = prerender(() => [{ lang: "en" }, { lang: "pt" }], { only: true });
@@ -1014,6 +1014,14 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
       const hello = await fetch(`${base}/posts/hello`);
       expect([hello.status, hello.headers.get("x-site"), hello.headers.get("content-type")]).toEqual([200, "blog", "text/html; charset=utf-8"]);
       expect(strip(await hello.text())).toContain("<h1>Hello (build)</h1>");
+      // compressed as the browser takes it, with its ETag: a 304 when the browser has it
+      const br = await fetch(`${base}/posts/hello`, { headers: { "accept-encoding": "br" }, decompress: false } as RequestInit);
+      expect([br.headers.get("content-encoding"), br.headers.get("vary"), br.headers.get("cache-control")]).toEqual(["br", "accept-encoding", "no-cache"]);
+      const tag = br.headers.get("etag")!;
+      expect(tag).toMatch(/^W\/"/);
+      const again = await fetch(`${base}/posts/hello`, { headers: { "if-none-match": tag } });
+      expect([again.status, again.headers.get("x-site")]).toEqual([304, "blog"]);
+      expect(existsSync(join(top, "dist/static", m.pages["/posts/hello"] + ".gz"))).toBe(true);
       // its data for a navigation, as the build wrote it
       const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
       const id = (file: string) => [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith(file))![1]!;
@@ -1059,6 +1067,19 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
       rmSync(top, { recursive: true, force: true });
     }
   }, 60000);
+
+  test("a prerender() exported under another name is warned about: the build would write nothing", () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
+    try {
+      write(top, { "routes/about.tsx": `import { prerender } from "fk/routes";\nexport const path = prerender();\nexport default () => <h1>About</h1>;\n` });
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      expect(b.exitCode).toBe(0);
+      expect(b.stderr.toString()).toContain("about.tsx: prerender() is exported as `path`: a static page's is `paths`");
+      expect(existsSync(join(top, "dist/static"))).toBe(false);
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 30000);
 
   test("fk build refuses a static page behind a guard, a page that does not answer 200, a list that does not fit the route", async () => {
     const cases: [Record<string, string>, string][] = [

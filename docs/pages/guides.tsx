@@ -809,8 +809,9 @@ const StaticPages = () => (
       A page whose content changes with a deploy, not with each visitor (a post, an about page, the docs), can be written to files by{" "}
       <code>fk build</code>: <code>export const paths = prerender()</code> in its route file, with the list of its parameters when it has
       some. The build renders each path as a request would (its middleware, its loads, its resources) and writes its HTML and its loads'
-      data; the server then sends the file in place of rendering it, twice as many requests per second for a page of 300 items (10,456/s
-      against 5,084). Nothing changes them until the next build.
+      data, compressed; the server then sends the file in place of rendering it, twice as many requests per second for a page of 300 items
+      (10,456/s against 5,084), 0.9 kB on the wire in place of 19, and a 304 when the browser has it (its ETag). Nothing changes them until
+      the next build: 1,000 such pages build in 0.7 s.
     </p>
     <Code title="routes/posts/[slug].tsx">{`
       import { error, prerender, type LoadArgs, type PageProps } from "fk/routes";
@@ -834,7 +835,8 @@ const StaticPages = () => (
     <ul class="points">
       <li>
         <b>Its list is typed</b> by the file's key (<code>{"prerender<\"/posts/[slug]\">"}</code>: each item <code>{"{ slug: string }"}</code>
-        ), and checked by the build: an item without the page's parameters is an error with its place in the list.
+        ), and checked by the build: an item without the page's parameters is an error with its place in the list. It is exported as{" "}
+        <code>paths</code>: under another name the build would write nothing, and fk says so.
       </li>
       <li>
         <b>A path outside the list</b> is rendered on each request, as any page: a post published after the build is there before the next

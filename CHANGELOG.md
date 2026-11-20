@@ -13,15 +13,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`prerender<"/posts/[slug]">(() => …)`, typed by the file's key and
   checked by the build), and `fk build` renders each path as a request
   would (its middleware, its loads, its resources) and writes its HTML and
-  its loads' data into `dist/static/`. fk's server sends the file after the
+  its loads' data into `dist/static/`, compressed (brotli and gzip: a page
+  of 19 kB is 0.9 kB on the wire), about 0.6 ms a page (1,000 pages of 300
+  items in 0.68 s). fk's server sends the file after the
   page's middleware, so guards and `onResponse` headers hold as for a
-  rendered page, and a navigation reads the data as written: 10,456
+  rendered page, with an ETag (a 304 when the browser has it), and a
+  navigation reads the data as written: 10,456
   requests per second against 5,084 rendering a page of 300 items. A path
   outside the list is rendered on each request (`{ only: true }`: a 404);
   `fk dev` renders every page and says once which path is outside a list. A
   page behind a guard (a middleware that answers with no user), a page or a
   load that does not answer 200, or a list that does not fit the route is a
-  build error. The browser's bundle is the same; nothing renews a page
+  build error, and `prerender()` exported under another name than `paths` is
+  warned about. The browser's bundle is the same; nothing renews a page
   before the next build.
 
 ## [0.37.0] - 2026-12-15

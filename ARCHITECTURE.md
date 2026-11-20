@@ -504,10 +504,14 @@ the page's middleware first (one that answers, a guard, stops the build:
 its file would be public), then `answer` as a request with no cookie, then
 the data request of each load in the page's chain, and writes them into
 `dist/static/` with a manifest (a path → its HTML, `"<id> <key>"` → a
-load's JSON; a layout's data once for its folder). Not in `dist/client/`:
+load's JSON; a layout's data once for its folder), then compresses them
+(brotli 5 and gzip 6, one file after the other: on a page, brotli 10 was 30×
+slower and no smaller, and thousands of jobs in the thread pool took twice
+as long; none under 1 kB). Not in `dist/client/`:
 those files are served before any route, and a page's middleware must run
 before its file. The built server reads the manifest into a registry
-(`Symbol.for("fk.static")`); the generated chain asks `staticResponse` after
+(`Symbol.for("fk.static")`, with `send`: the copy the browser takes, a
+page's weak ETag from its size and time, a 304 for it); the generated chain asks `staticResponse` after
 `middlewareResponse`, which answers with the file (or, with `only`, a 404
 outside the list), and `dataResponse` answers a static page's data from its
 file after the middleware. `respond` then adds the cookies and runs

@@ -32,6 +32,8 @@ const exports = (name: string) =>
   new RegExp(`export\\s+(?:const|let|var|async\\s+function|function)\\s+(?:${name})\\b|export\\s*\\{[^}]*\\b(?:${name})\\b[^}]*\\}`);
 const LOAD = exports("load");
 const PATHS = exports("paths");
+/** `export const <name> = prerender(` or `prerender<…>(`: the name it is exported as */
+const PRERENDERED = /export\s+const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*prerender\s*[<(]/;
 /** an endpoint's exports: the HTTP methods, or a router's `fetch` */
 const HANDLERS = exports("GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|fetch");
 const DEFAULT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b[^}]*\}/;
@@ -55,6 +57,10 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       const code = readFileSync(path, "utf8");
       const handlers = HANDLERS.test(code);
       const page = DEFAULT.test(code);
+      // prerender() under another name: the build would write nothing, and say nothing
+      const named = PRERENDERED.exec(code);
+      if (named !== null && named[1] !== "paths")
+        warn(`${relative(root, path)}: prerender() is exported as \`${named[1]}\`: a static page's is \`paths\` (export const paths = prerender(…)); as it is, fk build does not write this page`);
       if (base === "middleware" && !page)
         warn(`${relative(root, path)}: a middleware's default export is the function that runs before the routes of its folder; this file has none`);
       else if (handlers && page && base !== "middleware")

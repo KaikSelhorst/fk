@@ -1291,7 +1291,7 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
     // a static page's: as the build wrote it
     const s = staticFiles();
     const file = s !== undefined && s.pages.has(url.pathname) ? s.data.get(e.id + " " + dataKey(e, url.pathname)) : undefined;
-    if (file !== undefined) return new Response(s!.read(file), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    if (file !== undefined) return s!.send(file, request);
     data = await serverLoad(routes, e, found.params, url, request);
   } catch (err) {
     if (!(err instanceof Response)) throw err;
@@ -1400,7 +1400,8 @@ interface StaticFiles {
   pages: Map<string, string>;
   /** a route's data ("<id> <key>") → its JSON's file */
   data: Map<string, string>;
-  read(file: string): BodyInit;
+  /** a file's answer to `request`: compressed as the browser takes it, a page's with its ETag (a 304 when the browser has it) */
+  send(file: string, request: Request): Response;
 }
 const staticFiles = (): StaticFiles | undefined => (globalThis as { [k: symbol]: StaticFiles | undefined })[Symbol.for("fk.static")];
 
@@ -1437,7 +1438,7 @@ export async function staticResponse(routes: RouteEntry[], request: Request): Pr
   }
   // a form's result for this page (formResult): rendered with it
   if (file === undefined || flashOf(request) !== null) return null;
-  return new Response(s!.read(file), { headers: { "content-type": "text/html; charset=utf-8" } });
+  return s!.send(file, request);
 }
 
 /**
