@@ -512,6 +512,9 @@ const moduleOf = (e: RouteEntry) => (typeof e.mod === "function" ? mods.get(e.id
  * live) and `params`. In the browser it can be preloaded for a path (its
  * module and data), and the router waits for that before showing it.
  */
+/** What a layout wraps, with its scope around (see useLayoutData). */
+const InLayout = (p: { scope: LayoutScope; children?: unknown }) => runWithContext(LayoutContext, p.scope, () => resolve(p.children));
+
 function routeComponent(e: RouteEntry, request: Request | undefined, routes: RouteEntry[], load: Loader | undefined): AnyComponent {
   const C: MaybeLazy = (props: { children?: unknown }) => {
     const params = useParams();
@@ -584,8 +587,11 @@ function routeComponent(e: RouteEntry, request: Request | undefined, routes: Rou
           },
           get children() {
             // rendered where the layout puts them (inside its ErrorBoundary,
-            // its Show…), with its scope around
-            return scope !== null ? () => untrack(() => runWithContext(LayoutContext, scope, () => resolve(props.children))) : props.children;
+            // its Show…), with its scope around: a component, so it renders
+            // when inserted there (hydrating, the server's nodes taken over in
+            // the layout's slot; a function resolving them at once took over
+            // those at the layout's start, and the page showed twice)
+            return scope !== null ? new FkElement(InLayout, { scope, get children() { return props.children; } }) : props.children;
           },
         }),
     );

@@ -1,0 +1,24 @@
+// fk/routes for test/ssr.test.tsx: pages inside layouts, rendered on the server and hydrated.
+import { FileRouter, type RouteEntry } from "fk/routes";
+
+const Root = (p: { children?: any }) => (
+  <div class="page">
+    <header>
+      <a href="/">blog</a>
+    </header>
+    <main>{p.children}</main>
+  </div>
+);
+const Posts = (p: { children?: any }) => <section class="posts">{p.children}</section>;
+
+export const routes: RouteEntry[] = [
+  { id: "root", kind: "layout", dir: [], seg: "", load: false, mod: { default: Root } },
+  // a page of several nodes (a fragment), its title going to the head
+  { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => (<><title>blog</title><h1>Posts</h1><ul><li>a</li><li>b</li></ul></>) } },
+  // two layouts deep, with data
+  { id: "posts", kind: "layout", dir: ["posts"], seg: "", load: false, mod: { default: Posts } },
+  { id: "post", kind: "page", dir: ["posts"], seg: "[slug]", load: true, mod: { default: (p: { data: string }) => <article><h1>{p.data}</h1></article>, load: () => "Signals" } },
+];
+
+export const App = (request?: Request) => FileRouter({ routes, request });
+

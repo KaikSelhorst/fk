@@ -1,4 +1,4 @@
-import { container, document } from "./dom-shim";
+import { container, document, window } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
 import { hydrate } from "fk";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
@@ -13,6 +13,7 @@ import * as stream from "./ssr/stream";
 import * as heads from "./ssr/heads";
 import * as mismatch from "./ssr/mismatch";
 import * as virtual from "./ssr/virtual";
+import * as layouts from "./ssr/layouts";
 
 const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
 const html = (root: Element) => strip(root.innerHTML);
@@ -457,3 +458,24 @@ describe("a Response a route's load throws or returns", () => {
   }
 });
 
+
+describe("pages inside layouts (fk/routes), hydrated", () => {
+  // fk/routes reads the page's location as a global, as in a browser
+  (globalThis as { location?: unknown }).location = window.location;
+  for (const path of ["/", "/posts/signals"]) {
+    test(`${path}: the server's nodes taken over where the layout put them, none created`, async () => {
+      const { app, server } = await serverBuild("layouts");
+      const request = new Request("http://localhost" + path);
+      const res = await server.renderToResponse(() => app.App(request), { request, stream: false, prefix: "", suffix: "" });
+      navigate(path, { replace: true });
+      const root = takeOver(await res.text(), () => layouts.App());
+      // the page in the layout's <main>, once
+      const out = html(root);
+      expect(out.match(/<h1>/g)).toHaveLength(1);
+      expect(out).toStartWith('<div class="page"><header><a href="/">blog</a></header><main>');
+      expect(out).toMatch(/<main>(<section class="posts">)?(<h1>Posts<\/h1>|<article><h1>Signals<\/h1>)/);
+      // the location as the next tests expect it
+      navigate("/", { replace: true });
+    });
+  }
+});
