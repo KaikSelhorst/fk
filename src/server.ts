@@ -201,6 +201,13 @@ export interface ResponseOptions extends RenderOptions {
    * server.tsx`, `fk build server.tsx`)
    */
   client?: string | string[];
+  /**
+   * the client's stylesheet(s), linked in the head (unless `prefix` is
+   * given); by default, the CSS the fk CLI bundled from the client's code
+   * (`import "./a.css"`, CSS modules): built, written in the head when
+   * small (up to 4 kB gzip), else linked
+   */
+  styles?: string | string[];
   /** more of the head, as HTML (stylesheets, fonts), unless `prefix` is given */
   head?: string;
   /** the document's language (`<html lang>`), unless `prefix` is given */
@@ -248,12 +255,25 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
     options.client === undefined && process.env.FK_CLIENT_HTML
       ? [process.env.FK_CLIENT_HTML]
       : ([] as string[]).concat(options.client ?? process.env.FK_CLIENT ?? []).map((src) => `<script type="module" src="${escAttr(src)}"></script>`);
+  // its CSS: given, or the fk CLI's (fk dev: Bun's dev server's link tags;
+  // built, a small stylesheet written in the page)
+  const styles =
+    options.styles === undefined && process.env.FK_CLIENT_HTML
+      ? (process.env.FK_CLIENT_HEAD ?? "")
+      : options.styles === undefined && process.env.FK_CLIENT_STYLE
+        ? `<style>${process.env.FK_CLIENT_STYLE}</style>`
+        : ([] as string[])
+          .concat(options.styles ?? (process.env.FK_CLIENT_CSS || []))
+          .map((href) => `<link rel="stylesheet" href="${escAttr(href)}">`)
+          .join("");
   const doc: RenderOptions = {
     passes: options.passes,
     prefix:
       options.prefix ??
-      `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${options.head ?? ""}</head><body><div id="app">`,
-    suffix: options.suffix ?? `</div>${scripts.join("")}</body></html>`,
+      `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${styles}${options.head ?? ""}</head><body><div id="app">`,
+    // the CLI's CSS for the whole app when the head has only the page's
+    // (routeHead): after the page, it holds back no paint; for the next pages
+    suffix: options.suffix ?? `</div>${scripts.join("")}${options.styles === undefined && process.env.FK_CLIENT_CSS_LATE ? `<link rel="stylesheet" href="${process.env.FK_CLIENT_CSS_LATE}">` : ""}</body></html>`,
   };
   const crawler = CRAWLER.test(options.request?.headers.get("user-agent") ?? "");
   if (options.stream === false || crawler) {

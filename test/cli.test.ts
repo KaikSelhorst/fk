@@ -145,33 +145,26 @@ describe("cli", () => {
     }
   });
 
-  test("with a server, CSS imported from code is warned about (once per file), not applied silently", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "fk-css-"));
-    const warn = console.warn;
-    const said: string[] = [];
-    console.warn = (m: string) => said.push(m);
+  test("a CSS module run as it is (fk dev's server, tests) has the names a bundle gives it", async () => {
+    // in the repo: the names come from the file's path, as in an app
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-css-"));
     try {
-      const file = join(dir, "page.tsx");
-      writeFileSync(file, 'import "./page.css";\nimport styles from "./a.module.css";\nimport { x } from "./not-css";\nexport default () => <p>x</p>;\n');
-      const loader = (options: Parameters<typeof fk>[0]) => {
-        let onLoad: ((args: { path: string }) => Promise<unknown>) | undefined;
-        fk(options).setup({ onLoad: (o: { filter: RegExp }, fn: typeof onLoad) => String(o.filter).includes("sx") && (onLoad = fn) } as any);
-        return onLoad!;
-      };
-      // a single-page app: Bun links what its code imports
-      await loader({})({ path: file });
-      expect(said).toEqual([]);
-      const load = loader({ warnCss: true });
-      await load({ path: file });
-      expect(said).toHaveLength(2);
-      expect(said[0]).toContain('imports "./page.css"');
-      expect(said[0]).toContain('<link rel="stylesheet" href="/page.css" />');
-      expect(said[1]).toContain('imports "./a.module.css"');
-      // loaded again (a save in fk dev): not said again
-      await load({ path: file });
-      expect(said).toHaveLength(2);
+      writeFileSync(join(dir, "base.module.css"), ".base { margin: 0 }\n");
+      writeFileSync(join(dir, "card.module.css"), '.card { padding: 1rem }\n.title { composes: base from "./base.module.css"; color: red }\n');
+      writeFileSync(join(dir, "entry.ts"), 'export { default } from "./card.module.css";\n');
+      // Bun.plugin(fk()) (test/preload.ts): Bun alone gives {}
+      const ran = (await import(join(dir, "card.module.css"))).default;
+      // the module as a bundle has it (its JavaScript run, not read)
+      const built = await Bun.build({ entrypoints: [join(dir, "entry.ts")], target: "bun", outdir: join(dir, "out") });
+      expect(built.success).toBe(true);
+      const bundled = (await import(join(dir, "out", "entry.js"))).default;
+      expect(ran.card).toMatch(/^card_[\w-]+$/);
+      expect(ran.title).toMatch(/^base_[\w-]+ title_[\w-]+$/);
+      expect(ran).toEqual(bundled);
+      // a file Bun cannot bundle: its error, with the file
+      writeFileSync(join(dir, "bad.module.css"), '.a { composes: b from "./missing.module.css" }\n');
+      await expect(import(join(dir, "bad.module.css"))).rejects.toThrow("bad.module.css");
     } finally {
-      console.warn = warn;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -1117,3 +1110,170 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
     }
   }, 60000);
 });
+
+describe("CSS imported from code: CSS modules and global CSS", () => {
+  // a component's CSS module (composing another's), a layout's global CSS,
+  // a page of its own with its module, a static page
+  const APP: Record<string, string> = {
+    "app/components/base.module.css": ".base { margin: 0 }\n",
+    "app/components/card.module.css": '.card { padding: 1rem }\n.title { composes: base from "./base.module.css"; color: red }\n',
+    "app/components/card.tsx": `import s from "./card.module.css";
+export const Card = (p: { title: string }) => <div class={s.card}><h1 class={s.title}>{p.title}</h1></div>;
+`,
+    "app/routes/global.css": "body { font-family: sans-serif }\n",
+    "app/routes/layout.tsx": `import "./global.css";
+export default (p: { children?: unknown }) => <main>{p.children}</main>;
+`,
+    "app/routes/index.tsx": `import { Card } from "../components/card";
+export default () => <Card title="home" />;
+`,
+    "app/routes/posts/post.module.css": ".post { color: blue }\n",
+    "app/routes/posts/index.tsx": `import { prerender } from "fk/routes";
+import s from "./post.module.css";
+export const paths = prerender();
+export default () => <h1 class={s.post}>posts</h1>;
+`,
+  };
+  const classes = (page: string) => [...page.matchAll(/class="([^"]*)"/g)].map((m) => m[1]);
+  const links = (page: string) => [...page.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g)].map((m) => m[1]!);
+
+  /** The app built with `files` over APP (without `drop`), and its server started: its pages, its client's files. */
+  async function built(
+    files: Record<string, string>,
+    check: (app: { dir: string; page: (path: string) => Promise<string>; base: string }) => Promise<void>,
+    entry: string[] = [],
+    drop = "",
+  ) {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-css-"));
+    let server: ReturnType<typeof Bun.spawn> | null = null;
+    try {
+      for (const [f, text] of Object.entries({ ...APP, ...files })) {
+        if (drop !== "" && f.startsWith(drop)) continue;
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      const app = join(top, "app");
+      const b = Bun.spawnSync([process.execPath, CLI, "build", ...entry], { cwd: app, stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      // no CSS of the server's
+      expect(readdirSync(join(app, "dist")).filter((f) => f.endsWith(".css"))).toEqual([]);
+      const port = freePort();
+      server = Bun.spawn([process.execPath, join(app, "dist/server.js")], { env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      const base = `http://localhost:${port}`;
+      const deadline = Date.now() + 10000;
+      while (!(await reachable(base + "/")) && Date.now() < deadline) await Bun.sleep(50);
+      await check({ dir: join(app, "dist/client"), base, page: async (path) => (await fetch(base + path)).text() });
+    } finally {
+      server?.kill();
+      await server?.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }
+  /** The <style> in a page's head (none: ""). */
+  const headStyle = (page: string) => /<head>[^]*?<style>([^]*?)<\/style>[^]*?<\/head>/.exec(page)?.[1] ?? "";
+
+  test("fk build with routes/: each page's head has its own CSS and its layouts'; the app's file after the page, for the next ones; one name for a class everywhere", async () => {
+    await built({ "app/routes/global.css": 'body { font-family: sans-serif }\n.quote::after { content: "</style><script>x()</script>" }\n' }, async ({ dir, page, base }) => {
+      // one CSS file, the app's: none per route
+      const css = readdirSync(dir).filter((f) => f.endsWith(".css"));
+      expect(css).toHaveLength(1);
+      const sheet = readFileSync(join(dir, css[0]!), "utf8");
+      const home = await page("/");
+      const [card, title] = classes(home) as [string, string];
+      expect(card).toMatch(/^card_[\w-]+$/);
+      expect(title).toMatch(/^base_[\w-]+ title_[\w-]+$/);
+      // the home's head: the layout's global CSS and the card's module, not the posts' module
+      const style = headStyle(home);
+      for (const name of [card, ...title.split(" ")]) expect(style).toContain(`.${name}{`);
+      expect(style).toContain("body{font-family:sans-serif}");
+      expect(style).not.toContain("post_");
+      // a </style> in the CSS cannot end the element (escaped: CSS reads it the same)
+      expect(style).toContain('content:"<\\/style><script>x()</script>"');
+      expect(home.match(/<\/style>/g)).toHaveLength(1);
+      // after the page and its script: the app's file, with every page's CSS
+      expect(home).toMatch(new RegExp(`</script><link rel="stylesheet" href="/${css[0]!.replace(".", "\\.")}"></body></html>$`));
+      for (const name of [card, ...title.split(" ")]) expect(sheet).toContain(`.${name}{`);
+      expect(sheet).toMatch(/\.post_[\w-]+\{/);
+      // the browser's code names them as the server did (hydration)
+      const scripts = readdirSync(dir).filter((f) => f.endsWith(".js"));
+      expect(scripts.some((f) => readFileSync(join(dir, f), "utf8").includes(`"${card}"`))).toBe(true);
+      const res = await fetch(`${base}/${css[0]}`, { headers: { "accept-encoding": "br" } });
+      expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(res.headers.get("content-type")).toStartWith("text/css");
+      expect(res.headers.get("content-encoding")).toBe("br");
+      // a static page: its own module and the layout's, not the card's
+      const posts = await page("/posts");
+      const postStyle = headStyle(posts);
+      expect(postStyle).toContain(`.${classes(posts)[0]}{`);
+      expect(postStyle).toContain("body{font-family:sans-serif}");
+      expect(postStyle).not.toContain(card);
+      expect(links(posts)).toEqual([`/${css[0]}`]);
+      // no page there: the root layout's
+      const missing = headStyle(await page("/nothing"));
+      expect(missing).toContain("body{font-family:sans-serif}");
+      expect(missing).not.toContain(card);
+    });
+  }, 60000);
+
+  // a server of its own (no routes/): the client's CSS as one stylesheet
+  const OWN: Record<string, string> = {
+    "app/server.tsx": `import { renderToResponse } from "fk/server";
+import { App } from "./App";
+export default (request: Request) => renderToResponse(() => <App />, { request });
+`,
+    "app/client.tsx": `import { hydrate } from "fk";
+import { App } from "./App";
+hydrate(() => <App />);
+`,
+    "app/App.tsx": `import "./routes/global.css";
+import { Card } from "./components/card";
+export const App = () => <Card title="home" />;
+`,
+  };
+
+  test("fk build server.tsx: a small stylesheet (4 kB gzip at most) is written in each page's head, a larger one is a file each page links", async () => {
+    await built(OWN, async ({ dir, page }) => {
+      expect(readdirSync(dir).filter((f) => f.endsWith(".css"))).toEqual([]);
+      const home = await page("/");
+      expect(links(home)).toEqual([]);
+      const [card] = classes(home) as [string];
+      expect(headStyle(home)).toContain(`.${card}{`);
+      expect(headStyle(home)).toContain("body{font-family:sans-serif}");
+    }, ["server.tsx"], "app/routes/layout");
+    // ~6 kB gzip of rules, every one its own
+    let big = "";
+    for (let i = 0, x = 7; i < 400; i++) big += `.r${i} { color: #${(x = (x * 48271) % 2147483647).toString(16).slice(-6).padStart(6, "0")}; margin: ${x % 97}px ${x % 89}px }\n`;
+    await built({ ...OWN, "app/routes/global.css": big }, async ({ dir, page }) => {
+      const css = readdirSync(dir).filter((f) => f.endsWith(".css"));
+      expect(css).toHaveLength(1);
+      expect(Bun.gzipSync(readFileSync(join(dir, css[0]!))).length).toBeGreaterThan(4096);
+      const home = await page("/");
+      expect(home).toContain(`<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/${css[0]}"></head>`);
+      expect(home).not.toContain("<style>");
+    }, ["server.tsx"], "app/routes/layout");
+  }, 60000);
+
+  test("fk dev: the head links Bun's dev server's CSS, the server has the names; a class added to a module is there on the next page", async () => {
+    const d = await devApp(APP, "app");
+    try {
+      const page = await (await fetch(d.base + "/")).text();
+      const sheets = links(page);
+      expect(sheets.length).toBeGreaterThan(0);
+      expect(page).toMatch(/<head>.*<link rel="stylesheet" href="\/_bun\/asset\/[^"]+\.css">.*<\/head>/);
+      const css = (await Promise.all(sheets.map(async (h) => (await fetch(d.base + h)).text()))).join("\n");
+      const [card, title] = classes(page) as [string, string];
+      for (const name of [card, ...title.split(" ")]) expect(css).toContain(`.${name} {`);
+      // the class used before it exists (undefined), then written into the module alone
+      d.write("app/components/card.tsx", APP["app/components/card.tsx"]!.replace("class={s.card}", "class={`${s.card} ${s.wide}`}"));
+      for (let i = 0; i < 100 && !classes(await (await fetch(d.base + "/")).text())[0]!.includes("undefined"); i++) await Bun.sleep(50);
+      d.write("app/components/card.module.css", APP["app/components/card.module.css"] + ".wide { width: 100% }\n");
+      let now = "";
+      for (let i = 0; i < 100 && !/ wide_[\w-]+$/.test((now = classes(await (await fetch(d.base + "/")).text())[0]!)); i++) await Bun.sleep(50);
+      expect(now).toBe(`${card} ${card.replace("card_", "wide_")}`);
+    } finally {
+      await d.stop();
+    }
+  }, 60000);
+});
+

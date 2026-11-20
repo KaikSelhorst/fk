@@ -1321,6 +1321,35 @@ export function chainOf(routes: RouteEntry[], page: RouteEntry): RouteEntry[] {
   return [...layouts.sort((a, b) => a.dir.length - b.dir.length), page];
 }
 
+/** Each page's head, by its id (see routeHead). */
+const pageHeads = new Map<string, string>();
+let routeCss: Record<string, string> | undefined;
+
+/**
+ * On the server, built by the fk CLI: the CSS of the page a request renders
+ * and of its layouts, as a `<style>` for its head (each route file's own CSS,
+ * from the build: `process.env.FK_ROUTE_CSS`). The rest of the app's CSS
+ * comes after the page (renderToResponse). "" without it (fk dev links all of it).
+ */
+export function routeHead(routes: RouteEntry[], request: Request): string {
+  routeCss ??= JSON.parse(process.env.FK_ROUTE_CSS || "{}") as Record<string, string>;
+  if (Object.keys(routeCss).length === 0) return "";
+  const url = request.url;
+  const start = url.indexOf("/", url.indexOf("//") + 2);
+  const end = url.indexOf("?", start);
+  const found = findPage(routes, end === -1 ? url.slice(start) : url.slice(start, end));
+  // no page (a 404): the root layout's
+  const key = found?.page.id ?? "";
+  let head = pageHeads.get(key);
+  if (head === undefined) {
+    const chain = found !== null ? chainOf(routes, found.page) : routes.filter((e) => e.kind === "layout" && e.dir.length === 0);
+    const css = chain.map((e) => routeCss![e.id] ?? "").join("");
+    head = css === "" ? "" : `<style>${css}</style>`;
+    pageHeads.set(key, head);
+  }
+  return head;
+}
+
 /**
  * On the server: answers a navigation's data request (the header
  * `x-fk-data` names the route file), or null for any other request.

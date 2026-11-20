@@ -8,7 +8,7 @@
 //
 // Set FK_COMPILE=0 to disable it (everything then goes through the JSX runtime).
 import type { BunPlugin } from "bun";
-import { basename, dirname, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { compile } from "./compiler";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverName, ServerFnError, serverSide } from "./server-fns";
 
@@ -28,12 +28,6 @@ export interface FkPluginOptions {
    * imports (it runs on the server).
    */
   routes?: string;
-  /**
-   * Warn about a CSS file imported from code: with a server (`routes/` or a
-   * server entry) the page links no CSS from the client's bundle, so it
-   * would not apply. fk dev and fk build set it then.
-   */
-  warnCss?: boolean;
   /**
    * Hot components (development: fk dev turns it on): each module registers
    * its components, and one that exports only components accepts its own
@@ -63,12 +57,6 @@ const OTHER_EXPORT = /^export\s+(?:async\s+)?(?:const|let|var|function\*?|class)
 const DEFAULT_EXPR = /^export\s+default\s+(?!(?:async\s+)?function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])/m;
 
 /** A module's code with its components registered for hot updates (see the hot option). */
-/** `import "./a.css"`, `import styles from "./a.module.css"`: the files a module imports as CSS. */
-const CSS_IMPORT = /^\s*import\s+(?:[^'";]*?\s+from\s+)?["']([^"']+\.css)(?:\?[^"']*)?["']/gm;
-
-/** The CSS imports warned about, once each (a dev server loads a file again on each save). */
-const warned = new Set<string>();
-
 function hotModule(source: string, code: string, path: string, module: string, ssr: boolean): string {
   const names = new Set<string>();
   for (const m of source.matchAll(COMPONENT)) names.add(m[1]!);
@@ -107,6 +95,19 @@ const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx"
   }).transformSync(code);
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A CSS module's class names as a module (`export default { card: "card_x" }`),
+ * from Bun's bundler: a module of one line that imports it, bundled in
+ * memory (~2 ms). Its CSS is the browser's: here only the names.
+ */
+async function cssModule(path: string): Promise<string> {
+  const entry = join(dirname(path), "__fk_css_module.js");
+  const out = await Bun.build({ entrypoints: [entry], files: { [entry]: `export { default } from ${JSON.stringify(path)};` }, target: "bun", throw: false });
+  const js = out.outputs.find((o) => o.kind === "entry-point");
+  if (!out.success || js === undefined) throw new Error(`${relative(process.cwd(), path)}: ${out.logs.map(String).join("\n") || "not a CSS module Bun can bundle"}`);
+  return js.text();
+}
 
 const PRAGMA = /@jsxImportSource\s+(\S+)/;
 
@@ -172,17 +173,6 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => console.warn(`${path}: ${message}`);
-        if (options.warnCss)
-          for (const [, css = ""] of source.matchAll(CSS_IMPORT)) {
-            const key = path + "\0" + css;
-            if (warned.has(key)) continue;
-            warned.add(key);
-            const file = relative(process.cwd(), path);
-            console.warn(
-              `\x1b[33mfk\x1b[0m ${file} imports "${css}": with a server (routes/ or a server entry), CSS imported from code is not applied to the page. ` +
-                `Put it in public/ and link it from a layout: <link rel="stylesheet" href="/${basename(css)}" />`,
-            );
-          }
         let contents = skip ? source : compile(source, { module, warn, ssr });
         const fns = serverFns(contents, path);
         contents = fns.code;
@@ -195,6 +185,13 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // (on the first line, so line numbers stay)
         return { contents: pragma === null && !/[\\/]node_modules[\\/]/.test(path) ? `/** @jsxImportSource ${module} */ ${contents}` : contents, loader };
       });
+      // CSS modules where code runs as it is (fk dev's server, tests,
+      // fk/ssr-plugin), not bundled: Bun gives them no names there ({}), a
+      // bundle (the browser's, a built server) does. Their names, as a bundle
+      // would give them (from the file's path: the same in every build of
+      // this folder, and in Bun's dev server)
+      if ((build as { config?: unknown }).config === undefined)
+        build.onLoad({ filter: /\.module\.css$/ }, async ({ path }) => ({ contents: await cssModule(path), loader: "js" }));
       // server functions in modules without JSX (lib/posts.ts); the others as they are
       // (packages not, nor fk's own modules when it is not one: Bun loads
       // them as it does, each a call into JavaScript less)

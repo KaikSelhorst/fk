@@ -3,6 +3,8 @@
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import { A, href, Navigate, navigate, useParams } from "fk/router";
+import "./lib/global.css";
+import card from "./lib/card.module.css";
 import { error, formResult, locals, prerender, server, useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -221,3 +223,10 @@ export const wrongParam = prerender<"/posts/[slug]">(() => [{ id: "1" }]);
 export const notPage = prerender<"/api/posts/[slug]">(() => []);
 export const listedAsync = prerender<"/posts/[slug]">(async () => [{ slug: "a" }], { only: true });
 export const noParams = prerender();
+
+// CSS imported from code (fk-env.d.ts): a CSS module's classes as strings, read-only
+export const cardClass: string | undefined = card.card;
+// @ts-expect-error its names are the file's, not to be set
+card.card = "x";
+// @ts-expect-error a class is a string
+export const notNumber: number | undefined = card.card;

@@ -120,9 +120,9 @@ function generate(root: string): { server: string; client: string } {
   const client = join(dir, "client.ts");
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, fnResponse, formFlash, middlewareResponse, respond, serverLoad, staticResponse } from "fk/routes";\n${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, fnResponse, formFlash, middlewareResponse, respond, routeHead, serverLoad, staticResponse } from "fk/routes";\n${manifest(routes, "server")}\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
-      `export const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  (await staticResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash }), { request });\n` +
+      `export const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  (await staticResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash }), { request, head: routeHead(routes, request) });\n` +
       `export default (request: Request) => respond(request, answer(request));\n`,
   );
   writeIfChanged(
@@ -136,6 +136,14 @@ function generate(root: string): { server: string; client: string } {
 /** fk-env.d.ts, in the app's folder: brings the routes' types in (commit it; fk dev and fk build write what it points to). */
 const FK_ENV = `// written by fk: the routes' types, which fk dev and fk build write into .fk/ (commit this file)
 /// <reference path="./.fk/routes.d.ts" />
+
+// CSS imported from code: a CSS module's classes, by their names in the file
+// (each the name it has on the page, unique to the file), and global CSS
+declare module "*.module.css" {
+  const classes: { readonly [name: string]: string };
+  export default classes;
+}
+declare module "*.css" {}
 `;
 
 /** The app's folder: public/ is there (the routes' folder, or the server entry's). */
@@ -154,9 +162,49 @@ const clientBuild = (client: string, production: boolean, outdir?: string, root?
     // browser keeps them for good (see buildSSR)
     naming: { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
-    // with a server (the only build of this): CSS imported from code is not linked
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, warnCss: true, root })],
+    // which CSS file is the entry's (see entryCSS)
+    metafile: true,
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root })],
   });
+
+/**
+ * The client's CSS, as the page links it: the entry's CSS file, which Bun
+ * fills with the CSS of every module the client reaches, those it loads
+ * later (a route's) too (one file for the app, as for a page Bun bundles
+ * from its HTML). Null without CSS.
+ */
+function entryCSS(built: Awaited<ReturnType<typeof clientBuild>>, dir: string): string | null {
+  const entry = built.outputs.find((o) => o.kind === "entry-point" && o.path.endsWith(".js"));
+  if (entry === undefined) return null;
+  // (the metafile names its outputs from the build's folder: "./client-1a2b.js")
+  const css = built.metafile?.outputs["./" + relative(dir, entry.path).replaceAll("\\", "/")]?.cssBundle;
+  return css === undefined ? null : "/" + relative(dir, resolve(dir, css)).replaceAll("\\", "/");
+}
+
+/**
+ * The largest stylesheet (gzip) written into each page instead of linked:
+ * with the HTML, it arrives in the first round trip (a slow 4G network: the
+ * first paint 70 ms sooner), and costs little on each page (Astro inlines
+ * under 4 kB too).
+ */
+const INLINE_CSS = 4096;
+
+/**
+ * Each route file's own CSS (a layout's, a page's), by its id: its chunk's
+ * CSS file, which Bun fills with the CSS of every module the file reaches
+ * (escaped for a <style>). Empty without file-based routing or CSS.
+ */
+function routeCSS(built: Awaited<ReturnType<typeof clientBuild>>, dir: string): Record<string, string> {
+  if (routesRoot === null) return {};
+  const routes = scanRoutes(join(routesRoot, "routes"), () => {});
+  const out: Record<string, string> = {};
+  for (const o of Object.values(built.metafile?.outputs ?? {})) {
+    if (o.entryPoint === undefined || o.cssBundle === undefined) continue;
+    const r = routes.find((x) => (x.kind === "page" || x.kind === "layout") && x.file === resolve(o.entryPoint!));
+    if (r !== undefined) out[r.id] = readFileSync(resolve(dir, o.cssBundle), "utf8").replace(/<\/style/gi, "<\\/style");
+  }
+  return out;
+}
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
 const COMPRESSIBLE = /\.(js|mjs|css|html|json|svg|txt|xml|wasm|ico)$/;
@@ -267,7 +315,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       if (outside.has(d)) continue;
       outside.add(d);
       watch(d, (_, file) => {
-        if (file !== null && /\.([mc]?[jt]sx?|json)$/.test(file)) changed(join(d, file));
+        if (file !== null && /\.([mc]?[jt]sx?|json)$|\.module\.css$/.test(file)) changed(join(d, file));
       });
     }
   };
@@ -311,7 +359,9 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     if (/(^|[\\/])(node_modules|\.fk|dist)[\\/]/.test(file)) return;
     // public/: a stylesheet loaded again in place, anything else reloads the page
     if (/^public[\\/]/.test(file)) return tell(file.endsWith(".css") ? "css" : "reload");
-    if (!/\.([mc]?[jt]sx?|json)$/.test(file)) return;
+    // a CSS module: its names again (a class added); its CSS reaches the
+    // page through Bun's hot module replacement, as global CSS does
+    if (!/\.([mc]?[jt]sx?|json)$|\.module\.css$/.test(file)) return;
     known.add(resolve(root, file));
     if (running !== null) {
       again = true;
@@ -373,6 +423,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         // (from this server itself: the request's URL has the host its sender wrote)
         const shell = await (await fetch(`http://localhost:${s.port}/__fk/shell`)).text();
         process.env.FK_CLIENT_HTML = (shell.match(/<script[\s\S]*?<\/script>/g) ?? []).join("");
+        // and its CSS (the CSS the client's modules import), for the head
+        process.env.FK_CLIENT_HEAD = (shell.match(/<link rel="stylesheet"[^>]*>/g) ?? []).join("");
       }
       const res: Response = await handler(request);
       // a page: the reload's script at its end
@@ -492,7 +544,7 @@ function checkOutdir(outdir: string, root: string) {
  * with its loads' data. Gives how many; a failure (a guard, a page that does
  * not answer 200, a list that does not fit the route) stops the build.
  */
-async function prerenderBuild(server: string, out: string, entryURL: string): Promise<Record<string, string[]>> {
+async function prerenderBuild(server: string, out: string, names: Record<string, string>): Promise<Record<string, string[]>> {
   if (!scanRoutes(join(routesRoot!, "routes"), () => {}).some((r) => r.paths)) return {};
   // beside the generated server: fk/routes found from the app, one module for both
   const entry = join(dirname(server), "prerender.ts");
@@ -533,7 +585,7 @@ try {
       outdir: temp,
       target: "bun",
       naming: "prerender.[ext]",
-      define: { "process.env.NODE_ENV": '"production"', "process.env.FK_CLIENT": JSON.stringify(entryURL) },
+      define: { "process.env.NODE_ENV": '"production"', ...names },
       plugins: [fk({ ssr: true, root: appRoot(server) })],
     });
     if (!built.success) {
@@ -569,11 +621,37 @@ async function buildSSR(server: string, client: string, outdir: string) {
     process.exit(1);
   }
   const clientDir = join(outdir, "client");
+  // the CSS the pages get. With routes/: each page's head has its own and
+  // its layouts' (each route file's chunk has its CSS: written in the page,
+  // see routeHead), and the entry's file, with all of it, comes after the
+  // page, for the next ones. Without: the entry's, small (INLINE_CSS)
+  // written in each page's head, larger linked. Every other CSS file is
+  // used by none
+  const entry = entryCSS(built, clientDir);
+  const byRoute = entry !== null ? routeCSS(built, clientDir) : {};
+  const late = Object.keys(byRoute).length > 0;
+  const text = entry === null || late ? null : readFileSync(join(clientDir, entry), "utf8");
+  const inline = text !== null && Bun.gzipSync(text).length <= INLINE_CSS ? text : null;
+  const css = inline === null ? entry : null;
+  const outputs = built.outputs.filter((o) => {
+    if (o.kind !== "asset" || !o.path.endsWith(".css") || "/" + relative(clientDir, o.path).replaceAll("\\", "/") === css) return true;
+    rmSync(o.path, { force: true });
+    return false;
+  });
   // the built files, each named by its content (the entry too): the server
   // sends them as immutable; public/'s, named by you, are revalidated
-  const hashed = built.outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/"));
+  const hashed = outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/"));
   // the entry's script (a CSS file imported by the client is an entry too)
-  const entryURL = hashed[built.outputs.findIndex((o) => o.kind === "entry-point" && o.path.endsWith(".js"))]!;
+  const entryURL = hashed[outputs.findIndex((o) => o.kind === "entry-point" && o.path.endsWith(".js"))]!;
+  // what the server's pages name: the client's script, and its CSS (none: the page links none)
+  const names = {
+    "process.env.FK_CLIENT": JSON.stringify(entryURL),
+    "process.env.FK_CLIENT_CSS": JSON.stringify(late ? "" : (css ?? "")),
+    "process.env.FK_CLIENT_CSS_LATE": JSON.stringify(late ? css : ""),
+    "process.env.FK_ROUTE_CSS": JSON.stringify(JSON.stringify(byRoute)),
+    // (a "</style" in it would end the element: escaped, as CSS reads it the same)
+    "process.env.FK_CLIENT_STYLE": JSON.stringify(inline?.replace(/<\/style/gi, "<\\/style") ?? ""),
+  };
   const pub = join(appRoot(server), "public");
   if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true });
   // compressed while the server builds (it finds the copies when it starts)
@@ -696,7 +774,7 @@ console.log("fk → " + server.url);
     minify: true,
     sourcemap: "linked",
     naming: "server.[ext]",
-    define: { "process.env.NODE_ENV": '"production"', "process.env.FK_CLIENT": JSON.stringify(entryURL) },
+    define: { "process.env.NODE_ENV": '"production"', ...names },
     plugins: [fk({ ssr: true, root: appRoot(server) })],
   });
   rmSync(temp, { recursive: true, force: true });
@@ -704,9 +782,15 @@ console.log("fk → " + server.url);
     for (const log of result.logs) console.error(log);
     process.exit(1);
   }
-  const statics = routesRoot !== null ? await prerenderBuild(server, join(outdir, "static"), entryURL) : {};
+  // the server's copy of the CSS its modules import: the pages link the client's
+  const serverOut = result.outputs.filter((o) => {
+    if (o.kind !== "asset" || !o.path.endsWith(".css")) return true;
+    rmSync(o.path, { force: true });
+    return false;
+  });
+  const statics = routesRoot !== null ? await prerenderBuild(server, join(outdir, "static"), names) : {};
   const gzipped = await compressing;
-  for (const out of [...built.outputs, ...result.outputs]) {
+  for (const out of [...outputs, ...serverOut]) {
     if (out.kind === "sourcemap") continue;
     const gz = gzipped.get(resolve(out.path)) ?? Bun.gzipSync(await out.arrayBuffer()).length;
     console.log(`  ${relative(process.cwd(), out.path).padEnd(40)} ${(out.size / 1024).toFixed(2)} kB  (gzip ${(gz / 1024).toFixed(2)} kB)`);
