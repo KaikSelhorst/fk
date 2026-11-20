@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-17
+
+Styles: CSS modules and global CSS imported from code, applied with a
+server. Each page's head has its own CSS and its layouts', the whole app's
+stylesheet follows the page; on a slow 4G network the styled blog paints
+first in 208 ms (Nuxt 236, Next.js 380). Pages rendered per request are
+gzipped past a packet, their shared start compressed once per route, and
+name in their head the scripts they run, fetched side by side. Fixed: a
+page inside a layout showed twice once hydrated, in every routes/ app with
+a layout. Every benchmark measured again (`bench/results/v0.39.0/`): fk
+first in 76 of 89.
+
 ### Added
 
 - CSS imported from code is applied with a server (`routes/` or a server
@@ -19,8 +31,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   pages too. A server of its own: the client's CSS written in the page
   when small (4 kB gzip at most), else linked. In `fk dev`, Bun's dev
   server's link tags, updated in place on a save (8 ms, no reload).
-  The blog of `bench/meta/css.ts` on a slow 4G network: first paint 200
-  ms (Nuxt 240, Next.js 364, SvelteKit 572, SolidStart 664). A CSS module
+  The blog of `bench/meta/css.ts` on a slow 4G network: first paint 208
+  ms (Nuxt 236, Next.js 380, SvelteKit 580, SolidStart 672). A CSS module
   run unbundled (fk dev's server, tests, `fk/ssr-plugin`) gets the names a
   bundle gives it, so the server's markup and the browser's match.
   `renderToResponse` takes `styles` (the stylesheets to link; default, the
@@ -1661,7 +1673,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/KaikSelhorst/fk/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/KaikSelhorst/fk/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/KaikSelhorst/fk/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/KaikSelhorst/fk/compare/v0.35.0...v0.36.0
