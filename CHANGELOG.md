@@ -6,6 +6,56 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- CSS imported from code is applied with a server (`routes/` or a server
+  entry): CSS modules (`import s from "./card.module.css"`, `s.card` a
+  class unique to the file, `composes` and `:global` as Bun bundles them)
+  and global CSS (`import "./global.css"` in a layout). With `routes/`,
+  built, each page's head has its own CSS and its layouts' (`<style>`:
+  no round trip before the first paint), and the whole app's CSS follows
+  the page as one file, immutable and compressed (a navigation never
+  waits for CSS; the cascade the same whatever page came first); static
+  pages too. A server of its own: the client's CSS written in the page
+  when small (4 kB gzip at most), else linked. In `fk dev`, Bun's dev
+  server's link tags, updated in place on a save (8 ms, no reload).
+  The blog of `bench/meta/css.ts` on a slow 4G network: first paint 200
+  ms (Nuxt 240, Next.js 364, SvelteKit 572, SolidStart 664). A CSS module
+  run unbundled (fk dev's server, tests, `fk/ssr-plugin`) gets the names a
+  bundle gives it, so the server's markup and the browser's match.
+  `renderToResponse` takes `styles` (the stylesheets to link; default, the
+  CLI's). `fk-env.d.ts` declares `*.module.css` and `*.css`. 0 B in the
+  browser's bundle.
+- Pages rendered per request are gzipped by `fk build`'s server (level 1,
+  past a packet: 1,400 bytes; a smaller page is one packet either way): a
+  page rendered whole in one call, its start shared by every request (the
+  head, its CSS) compressed once per route and the rest per request (a
+  page of 13 kB: 2.5 kB, ~14 µs); a streamed one part by part (its shell
+  not held back). A page whose render waits for nothing is now sent whole
+  rather than streamed.
+- Each page built by `fk build` names in its head the scripts it runs
+  (`<link rel="preload" as="script">`: the client's and the chunks it
+  imports, and with `routes/` its layouts' and its own): fetched side by
+  side, not each after the one importing it, and before a streamed page
+  ends. The blog on a slow 4G network: its last script at 444 ms instead
+  of 803. Not a `modulepreload`: it compiles each script as it arrives,
+  on a fast network before the first paint (8 ms later at CPU 4×).
+
+### Removed
+
+- The warning about CSS imported from code with a server (it is applied
+  now), and the plugin's `warnCss` option.
+
+### Fixed
+
+- A page inside a layout (fk/routes) showed twice once hydrated: the
+  layout's slot took over the server's nodes at the layout's start, not
+  where the layout puts its children, and the page was created again there.
+  Every routes/ app with a layout had it since layouts were added; the
+  server's nodes are now taken over in place.
+- A test of `pending()` read the signal once without the compiler
+  (`disabled={busy.value}`): it failed with `FK_COMPILE=0`.
+
 ## [0.38.0] - 2026-12-16
 
 Static pages: `export const paths = prerender(…)` in a page's file, and

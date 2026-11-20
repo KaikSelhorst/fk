@@ -378,10 +378,9 @@ render(
   place yourself
 - `fk dev server.tsx` runs it all, with nothing to configure: the server
   entry's default export is the request handler (`renderToResponse`), the
-  client is `client.tsx` next to it (or `--client`), `public/` is served
-  (styles go there, linked from a layout: CSS imported from code is not
-  applied with a server, and the CLI warns about it), and a save updates
-  the page in place (hot components, below).
+  client is `client.tsx` next to it (or `--client`), `public/` is served,
+  CSS imported from code (CSS modules, global CSS) is linked in each page's
+  head, and a save updates the page in place (hot components, below).
   `fk build server.tsx` makes `dist/server.js` (`bun dist/server.js`, `PORT`
   and `HOST` from the environment) and `dist/client/`. The built files are
   named by their content (`client-k0jt0544.js`) and sent as immutable (a
@@ -390,7 +389,14 @@ render(
   and data are never cached. Text files (scripts, styles, svg, json…) are
   compressed at build time, brotli and gzip, and sent as the browser takes
   them: the blog's home is 16.5 kB instead of 37.6 kB (gzip; brotli, over
-  HTTPS, smaller still). A complete app:
+  HTTPS, smaller still). Pages rendered per request are gzipped as they are
+  sent (level 1, past a packet: 1,400 bytes; their shared start, the head
+  and its CSS, compressed once per route; a streamed page part by part).
+  With `routes/`,
+  each page's head has its own CSS and its layouts', and the app's CSS file
+  follows the page. The head names the scripts the page runs
+  (a `preload`: the client's, its layouts' and its own), fetched side
+  by side. A complete app:
   `example-ssr/` (a blog: router, data streamed in, head per page, a 404)
 - without the CLI, the server's modules are compiled with the plugin's `ssr`
   option: in Bun, `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a

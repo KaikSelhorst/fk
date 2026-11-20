@@ -1370,8 +1370,9 @@ const OwnServer = () => (
       export default (request: Request) => renderToResponse(() => <App url={request.url} />, { request });
     `}</Code>
     <p>
-      <code>renderToResponse</code> writes the whole document; <code>stream: false</code>, <code>head</code>, <code>lang</code>,{" "}
-      <code>headers</code>, or <code>prefix</code>/<code>suffix</code> change it. <code>renderToString</code> and{" "}
+      <code>renderToResponse</code> writes the whole document, the client's script and <a href="/docs/styles">stylesheet</a> in it;{" "}
+      <code>stream: false</code>, <code>head</code>, <code>lang</code>, <code>headers</code>, <code>client</code>, <code>styles</code>, or{" "}
+      <code>prefix</code>/<code>suffix</code> change it. <code>renderToString</code> and{" "}
       <code>renderToStream</code> give the app's markup alone, to place yourself. <code>renderToResponse</code> also answers the calls
       to <a href="/docs/server-functions">server functions</a>.
     </p>
@@ -1404,6 +1405,90 @@ const Head = () => (
           <Status code={404} />
         </>
       );
+    `}</Code>
+  </>
+);
+
+const Styles = () => (
+  <>
+    <h1>Styles</h1>
+    <p class="lead">
+      A component imports its CSS. A file named <code>*.module.css</code> is a CSS module: its classes get names unique to the file, so two
+      components can both have a <code>.title</code>.
+    </p>
+    <Code>{`
+      /* components/card.module.css */
+      .card { padding: 1rem; border-radius: 8px }
+      .title { composes: heading from "./type.module.css"; color: var(--accent) }
+      :global(.dark) .card { background: #222 }
+    `}</Code>
+    <Code>{`
+      // components/card.tsx
+      import s from "./card.module.css";
+
+      export const Card = (p: { title: string; children?: unknown }) => (
+        <div class={s.card}>
+          <h2 class={s.title}>{p.title}</h2>
+          {p.children}
+        </div>
+      );
+      // <div class="card_x7Kq2a"><h2 class="heading_Pq81Lm title_x7Kq2a">…
+    `}</Code>
+    <p>
+      Bun bundles them: there is nothing to install or configure. <code>composes</code> takes the classes of another one (from the same file
+      or another), and <code>:global(…)</code> names a class as it is. A class's name comes from its file's path: the same on the server and in
+      the browser, in <code>fk dev</code> and in the build.
+    </p>
+    <h2>Global CSS</h2>
+    <p>
+      Any other <code>.css</code> file is global, as written: import it once, from the root layout (<code>routes/layout.tsx</code>) or the
+      client's entry.
+    </p>
+    <Code>{`
+      // routes/layout.tsx
+      import "./global.css";
+
+      export default (p: { children?: unknown }) => <main>{p.children}</main>;
+    `}</Code>
+    <h2>How it reaches the page</h2>
+    <ul class="points">
+      <li>
+        <b>With <code>routes/</code>, built:</b> each page's head has its own CSS and its layouts' (<code>&lt;style&gt;</code>), and nothing
+        else: it arrives with the HTML, so the page paints with no round trip for CSS (the blog of the benchmarks, on a slow 4G network: 200 ms,
+        Nuxt 240, Next.js 364). The CSS of the whole app follows the page, as one file named by its content, kept by the browser: a navigation
+        never waits for CSS, and the cascade is the same whichever page came first. Static pages have it as the others.
+      </li>
+      <li>
+        <b>A server of your own</b> (a server entry): the client's CSS as one stylesheet, written into each page when small (4 kB gzip at most),
+        else a file each page links.
+      </li>
+      <li>
+        A Content-Security-Policy with <code>style-src</code> must allow the CSS written in the page (<code>'unsafe-inline'</code>, or its hash).
+      </li>
+      <li>
+        <b>In <code>fk dev</code></b>, a save updates the styles on the page without a reload, and a class added to a module has its name on
+        the server at once.
+      </li>
+      <li>
+        <b>Without a server</b> (<code>index.html</code>), Bun links it from the HTML.
+      </li>
+    </ul>
+    <p>
+      A file in <code>public/</code> is still served as it is, for a stylesheet you link yourself (
+      <code>{'<link rel="stylesheet" href="/style.css" />'}</code>).
+    </p>
+    <h2>Types</h2>
+    <p>
+      With <code>routes/</code>, the <code>fk-env.d.ts</code> that <code>fk dev</code> and <code>fk build</code> write declares CSS imports. A
+      module's classes are strings, read-only (as in Vite and Next.js, each name may be <code>undefined</code> with{" "}
+      <code>noUncheckedIndexedAccess</code>). Other apps add the same to a <code>.d.ts</code> of their own, the module's declaration first:
+    </p>
+    <Code>{`
+      declare module "*.module.css" {
+        const classes: { readonly [name: string]: string };
+        export default classes;
+      }
+      declare module "*.css" {}
     `}</Code>
   </>
 );
@@ -1571,9 +1656,8 @@ const Cli = () => (
     </table>
     <p>
       <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, <code>--client</code> (the client entry,
-      default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are; with a server, styles go
-      there, linked from a layout (<code>{'<link rel="stylesheet" href="/style.css" />'}</code>): CSS imported from code is not applied,
-      and <code>fk dev</code> and <code>fk build</code> say so. <code>fk build</code>{" "}
+      default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are. CSS imported from code
+      (<a href="/docs/styles">styles</a>) becomes one stylesheet, which each page links. <code>fk build</code>{" "}
       empties its folder first, so it takes only a new or empty one, or one it built: never the app's, <code>routes/</code> or{" "}
       <code>public/</code>.
     </p>
@@ -1584,9 +1668,19 @@ const Cli = () => (
       static pages (<code>prerender()</code>), whose tag changes with each build. Pages rendered per request and data are never cached.
     </p>
     <p>
-      <b>Compression:</b> scripts, styles and other text files are compressed when you build (brotli and gzip), never per request, and each
-      browser gets the one it accepts: the blog's home downloads 16.5 kB instead of 37.6 kB (gzip; brotli, over HTTPS, less), and loads in 583 ms instead of 684 on a slow
-      mobile network. Static pages too: a page of 19 kB is 0.9 kB in brotli.
+      <b>Compression:</b> scripts, styles and other text files are compressed when you build (brotli and gzip), and each browser gets the one
+      it accepts: the blog's home downloads 16.5 kB instead of 37.6 kB (gzip; brotli, over HTTPS, less), and loads in 583 ms instead of 684 on a slow
+      mobile network. Static pages too: a page of 19 kB is 0.9 kB in brotli. A page rendered per request is gzipped as it is sent (level 1:
+      on a slow network as quick to paint as brotli, for half the CPU) when it is more than a packet (1,400 bytes): a page that streams,
+      each part as it is rendered. Its start, the same on every request (the head with its CSS), is compressed once per route and the rest
+      per request: a page of 13 kB is 2.5 kB, for ~14 µs of the server's time.
+    </p>
+    <p>
+      <b>Scripts:</b> each page names in its head the scripts it will run (<code>&lt;link rel="preload" as="script"&gt;</code>): the
+      client's, and with <code>routes/</code> its layouts' and its own. The browser fetches them side by side, not each once the one
+      importing it has arrived, and a streamed page's before its end: on a slow 4G network, the blog's last script arrives at 444 ms instead
+      of 803. A preload, not a <code>modulepreload</code>: that one compiles each script as it arrives, and on a fast network before the
+      first paint (8 ms later at CPU 4× slower); fetched alone, the first paint is as soon as without.
     </p>
     <p>
       With <code>routes/</code>, both write the routes' types into <code>.fk/routes.d.ts</code> and <code>fk-env.d.ts</code>, which brings them
@@ -1635,6 +1729,7 @@ export const GUIDES: Guide[] = [
   { slug: "control-flow", title: "Control flow", section: "Core", Page: ControlFlow },
   { slug: "lists", title: "Lists", section: "Core", Page: Lists },
   { slug: "head", title: "Head and status", section: "Core", Page: Head },
+  { slug: "styles", title: "Styles", section: "Core", Page: Styles },
   { slug: "stores", title: "Stores", section: "Data", Page: Store },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
