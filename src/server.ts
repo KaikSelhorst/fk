@@ -124,7 +124,7 @@ async function renderPage(code: () => unknown, options: RenderOptions): Promise<
  * runs once the page is parsed). The prefix is written at once, unless it
  * has a `</head>` for the page's head tags: then with the app's first part.
  */
-export function renderToStream(code: () => unknown, options: RenderOptions = {}, onShell?: (page: Page) => void): ReadableStream<Uint8Array> {
+export function renderToStream(code: () => unknown, options: RenderOptions = {}, onShell?: (page: Page, later: number) => void): ReadableStream<Uint8Array> {
   const passes = options.passes ?? 10;
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
@@ -160,7 +160,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           if (wait.length === 0 || n >= passes) break;
           await Promise.all(wait);
         }
-        onShell?.(page);
+        onShell?.(page, later.length);
         write((late ? defaults(prefixOf(options, page), page) : "") + html + (later.length > 0 ? SWAP : ""));
         // each boundary when its loads end, then the boundaries inside it
         const send = async (b: Later): Promise<void> => {
@@ -266,11 +266,14 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
           .concat(options.styles ?? (process.env.FK_CLIENT_CSS || []))
           .map((href) => `<link rel="stylesheet" href="${escAttr(href)}">`)
           .join("");
+  // the page's start the same on every request (the head before the page's
+  // own tags): a server compressing the page compresses it once (see whole)
+  const lead = options.prefix === undefined ? `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${styles}` : null;
+  const start = (page: Page): Start | undefined =>
+    lead === null || page.head.has("meta:charset") || page.head.has("meta:viewport") ? undefined : { lead, head: options.head ?? "" };
   const doc: RenderOptions = {
     passes: options.passes,
-    prefix:
-      options.prefix ??
-      `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${styles}${options.head ?? ""}</head><body><div id="app">`,
+    prefix: options.prefix ?? `${lead}${options.head ?? ""}</head><body><div id="app">`,
     // the CLI's CSS for the whole app when the head has only the page's
     // (routeHead): after the page, it holds back no paint; for the next pages
     suffix: options.suffix ?? `</div>${scripts.join("")}${options.styles === undefined && process.env.FK_CLIENT_CSS_LATE ? `<link rel="stylesheet" href="${process.env.FK_CLIENT_CSS_LATE}">` : ""}</body></html>`,
@@ -278,19 +281,30 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   const crawler = CRAWLER.test(options.request?.headers.get("user-agent") ?? "");
   if (options.stream === false || crawler) {
     const { html, page } = await renderPage(code, doc);
-    return new Response(defaults(prefixOf(doc, page), page) + html + doc.suffix, { status: page.status, headers });
+    return whole(defaults(prefixOf(doc, page), page) + html + doc.suffix, page.status, headers, start(page));
   }
   let status = 200;
+  // the boundaries still loading once the shell is written (-1: no shell yet)
+  let pending = -1;
+  let shellPage: Page | undefined;
   let shell!: () => void;
   const first = new Promise<void>((r) => (shell = r));
-  const body = renderToStream(code, doc, (page) => {
+  const body = renderToStream(code, doc, (page, later) => {
     status = page.status;
+    pending = later;
+    shellPage = page;
     shell();
   });
   // the status is known once the page's first part has rendered (or the render failed)
   const reader = body.getReader();
   const head = reader.read();
   await Promise.race([first, head]);
+  // nothing left to wait for: the page whole, at once
+  if (pending === 0) {
+    const parts: Uint8Array[] = [];
+    for (let r = await head; !r.done; r = await reader.read()) parts.push(r.value);
+    return whole(parts.length === 1 ? parts[0]! : Buffer.concat(parts), status, headers, start(shellPage!));
+  }
   const rest = new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
@@ -303,6 +317,32 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   });
   return new Response(rest, { status, headers });
 }
+
+/**
+ * The start of a page that every request to it shares: `lead` (the
+ * document's start, the same for the app) then `head` (the `head` option:
+ * the same string for every request to a route, from routeHead).
+ */
+interface Start {
+  lead: string;
+  head: string;
+}
+
+/**
+ * A page rendered whole (no Suspense still loading): the Response, its body
+ * also under `Symbol.for("fk.page")`, and its shared start under
+ * `Symbol.for("fk.start")`, for a server that compresses it (fk build's)
+ * with no stream to read, the start compressed once.
+ */
+function whole(body: string | Uint8Array, status: number, headers: Headers, start: Start | undefined): Response {
+  const res = new Response(body as BodyInit, { status, headers });
+  const r = res as unknown as Record<symbol, unknown>;
+  r[PAGE] = body;
+  if (start !== undefined) r[START] = start;
+  return res;
+}
+const PAGE = Symbol.for("fk.page");
+const START = Symbol.for("fk.start");
 
 const CHARSET = '<meta charset="utf-8">';
 const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';

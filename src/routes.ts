@@ -332,7 +332,7 @@ export async function respond(request: Request, out: Promise<Response>): Promise
     return own(request, res);
   }
   // a redirect's or a fetch's headers are immutable
-  res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  res = copy(res);
   for (let i = fns.length - 1; i >= 0; i--) {
     const next = await fns[i]!(res, error);
     if (next instanceof Response) {
@@ -344,6 +344,20 @@ export async function respond(request: Request, out: Promise<Response>): Promise
   }
   if (failed) throw error;
   return own(request, res);
+}
+
+/** A page rendered whole: its body and its shared start, for a server that compresses it (see renderToResponse). */
+const PAGE = Symbol.for("fk.page");
+const START = Symbol.for("fk.start");
+
+/** A Response with headers of its own (they can change), the same body: a page rendered whole stays one. */
+function copy(res: Response): Response {
+  const out = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  const from = res as unknown as Record<symbol, unknown>;
+  const to = out as unknown as Record<symbol, unknown>;
+  if (from[PAGE] !== undefined) to[PAGE] = from[PAGE];
+  if (from[START] !== undefined) to[START] = from[START];
+  return out;
 }
 
 /**
@@ -1030,7 +1044,7 @@ function withCookies(request: Request, res: Response): Response {
   if (jar.out.size === 0) return res;
   // a copy: a redirect's or a fetch's headers are immutable, and a Response
   // the app shares between requests (a constant 204) must not keep one user's cookies
-  res = new Response(res.body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  res = copy(res);
   for (const c of jar.out.values()) res.headers.append("set-cookie", c);
   return res;
 }

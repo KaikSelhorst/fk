@@ -731,6 +731,114 @@ for (const path of names) {
     variants[enc] = { ...headers, "content-type": type, "content-encoding": enc, ...(headers.etag ? { etag: \`W/"\${tag}-\${enc}"\` } : {}) };
   files.set(path, { headers, variants });
 }
+// pages rendered per request, gzipped for a browser that takes it (the
+// rest is compressed at build time). gzip at level 1: on a slow network a
+// page of 30 kB paints as soon as at brotli 4, for half the CPU. A page
+// rendered at once (no Suspense waiting) is compressed in one call; one that
+// streams, each part as it is rendered (its shell is not held back for what
+// follows). A page under a packet (1,400 bytes) is sent as it is.
+import { crc32, createGzip, deflateRawSync, constants as Z } from "node:zlib";
+// a page that fits in one packet (~1,460 bytes, the HTTP headers aside) is
+// one packet compressed or not: compressing it costs ~10 µs for nothing
+const SMALL = 1400;
+const LATER = Symbol();
+const later = () => new Promise((r) => setImmediate(() => r(LATER)));
+const PAGE = Symbol.for("fk.page");
+const START = Symbol.for("fk.start");
+// a page's start every request shares (its head before the page's own tags,
+// its CSS there), compressed once per route: a gzip stream can be cut where
+// a part ends (a sync flush), and each page is that part, then its rest
+// compressed alone, its checksum carried on from the start's
+const starts = new Map();
+const GZIP = new Uint8Array([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 0xff]);
+const encoder = new TextEncoder();
+function gzipped(page, start) {
+  const bytes = typeof page === "string" ? encoder.encode(page) : page;
+  if (start === undefined) return Bun.gzipSync(bytes, { level: 1 });
+  let s = starts.get(start.head);
+  if (s === undefined || s.lead !== start.lead) {
+    const head = encoder.encode(start.lead + start.head);
+    s = { lead: start.lead, size: head.length, deflated: deflateRawSync(head, { level: 9, finishFlush: Z.Z_SYNC_FLUSH }), crc: crc32(head) };
+    // (a head that changes on every request, from a server of one's own: not kept past a bound)
+    if (starts.size < 1000) starts.set(start.head, s);
+  }
+  const rest = bytes.subarray(s.size);
+  // (Bun's deflate: a whole stream, its last part as the gzip ends; ~8 µs
+  // less than node:zlib's per page in a server)
+  const tail = Bun.deflateSync(rest, { level: 1 });
+  const out = new Uint8Array(GZIP.length + s.deflated.length + tail.length + 8);
+  out.set(GZIP, 0);
+  out.set(s.deflated, GZIP.length);
+  out.set(tail, GZIP.length + s.deflated.length);
+  const end = new DataView(out.buffer, out.length - 8);
+  end.setUint32(0, crc32(rest, s.crc), true);
+  end.setUint32(4, bytes.length >>> 0, true);
+  return out;
+}
+async function compressed(request, res) {
+  const body = res.body;
+  if (body === null || res.headers.has("content-encoding") || !(res.headers.get("content-type") ?? "").startsWith("text/html")) return res;
+  if (!(request.headers.get("accept-encoding") ?? "").includes("gzip")) return res;
+  // a page renderToResponse rendered whole: its body at hand
+  const page = res[PAGE];
+  if (page !== undefined) {
+    if (page.length < SMALL) return res;
+    const h = new Headers(res.headers);
+    h.append("vary", "accept-encoding");
+    h.set("content-encoding", "gzip");
+    return new Response(gzipped(page, res[START]), { status: res.status, statusText: res.statusText, headers: h });
+  }
+  const headers = new Headers(res.headers);
+  headers.append("vary", "accept-encoding");
+  const reader = body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const next = reader.read();
+    const r = await Promise.race([next, later()]);
+    // a part still on its way (a Suspense): streamed
+    if (r === LATER) return streamed(parts, next, reader, res, headers);
+    if (r.done) break;
+    parts.push(r.value);
+    size += r.value.length;
+  }
+  const all = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+  if (size < SMALL) return new Response(all, { status: res.status, statusText: res.statusText, headers });
+  headers.set("content-encoding", "gzip");
+  return new Response(Bun.gzipSync(all, { level: 1 }), { status: res.status, statusText: res.statusText, headers });
+}
+function streamed(parts, pending, reader, res, headers) {
+  const z = createGzip({ level: 1 });
+  headers.set("content-encoding", "gzip");
+  headers.delete("content-length");
+  // each part flushed as it comes: the browser shows it at once
+  const flush = () => new Promise((ok) => z.flush(Z.Z_SYNC_FLUSH, ok));
+  const out = new ReadableStream({
+    start(c) {
+      z.on("data", (d) => c.enqueue(new Uint8Array(d.buffer, d.byteOffset, d.byteLength)));
+      z.on("end", () => c.close());
+      z.on("error", (e) => c.error(e));
+      (async () => {
+        try {
+          for (const p of parts) z.write(p);
+          if (parts.length > 0) await flush();
+          for (let r = await pending; !r.done; r = await reader.read()) {
+            z.write(r.value);
+            await flush();
+          }
+          z.end();
+        } catch (e) {
+          z.destroy(e);
+        }
+      })();
+    },
+    cancel() {
+      reader.cancel();
+      z.destroy();
+    },
+  });
+  return new Response(out, { status: res.status, statusText: res.statusText, headers });
+}
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
   hostname: process.env.HOST ?? "0.0.0.0",
@@ -761,7 +869,8 @@ const server = Bun.serve({
         ? new Response(null, { status: 304, headers })
         : new Response(Bun.file(dir + file), { headers });
     }
-    return handler(request);
+    const res = handler(request);
+    return res instanceof Promise ? res.then((r) => compressed(request, r)) : compressed(request, res);
   },
 });
 console.log("fk → " + server.url);

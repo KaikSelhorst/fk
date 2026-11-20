@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
-import { brotliDecompressSync } from "node:zlib";
+import { brotliDecompressSync, constants as zlibConstants, gunzipSync } from "node:zlib";
 import { join, resolve } from "node:path";
 import { fk } from "../src/plugin";
 
@@ -1277,3 +1277,90 @@ export const App = () => <Card title="home" />;
   }, 60000);
 });
 
+describe("fk build: pages compressed per request", () => {
+  const APP: Record<string, string> = {
+    "routes/index.tsx": `export default () => <main><h1>Home</h1><p>${"words of a page ".repeat(200)}</p></main>;\n`,
+    "routes/small.tsx": "export default () => <h1>Small</h1>;\n",
+    // CSS in every page's start, with characters of more than a byte
+    "routes/style.css": '.arrow::after { content: "→ ünïcødé ✓" }\n',
+    "routes/layout.tsx": 'import "./style.css";\nexport default (p: { children?: unknown }) => <div>{p.children}</div>;\n',
+    "routes/other.tsx": `export default () => <main><h1>Other</h1><p>${"other words ".repeat(200)}</p></main>;\n`,
+    // the shell at once, the boundary 400 ms later
+    "routes/slow.tsx": `import { resource, Suspense } from "fk";
+const Late = () => {
+  const r = resource(() => new Promise<string>((ok) => setTimeout(() => ok("late part"), 400)));
+  return <p>{r.value}</p>;
+};
+export default () => (
+  <main>
+    <h1>Shell</h1>
+    <p>${"words of the shell ".repeat(100)}</p>
+    <Suspense fallback={<p>waiting</p>}><Late /></Suspense>
+  </main>
+);
+`,
+  };
+
+  test("a page of 1,400 bytes or more (more than a packet) is gzipped for a browser that takes it, a smaller one sent as it is; a streamed page's shell arrives before its boundary", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-gzip-"));
+    let server: ReturnType<typeof Bun.spawn> | null = null;
+    try {
+      for (const [f, text] of Object.entries(APP)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      const port = freePort();
+      server = Bun.spawn([process.execPath, join(top, "dist/server.js")], { env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      const base = `http://localhost:${port}`;
+      const deadline = Date.now() + 10000;
+      while (!(await reachable(base + "/")) && Date.now() < deadline) await Bun.sleep(50);
+      const raw = (path: string, encoding = "gzip, deflate, br") => fetch(base + path, { headers: { "accept-encoding": encoding }, decompress: false } as RequestInit);
+
+      // the page: gzipped, the same markup as sent to a client that takes none
+      const plain = await (await raw("/", "identity")).text();
+      expect(plain.length).toBeGreaterThan(1400);
+      const home = await raw("/");
+      expect(home.headers.get("content-encoding")).toBe("gzip");
+      expect(home.headers.get("vary")).toContain("accept-encoding");
+      const zipped = new Uint8Array(await home.arrayBuffer());
+      expect(zipped.length).toBeLessThan(plain.length / 4);
+      expect(new TextDecoder().decode(gunzipSync(zipped))).toBe(plain);
+      // its start (the head and its CSS) compressed once, the rest per request: the same page again, another page
+      expect(plain).toContain("→ ünïcødé ✓");
+      for (const path of ["/", "/other", "/", "/other"]) {
+        const want = await (await raw(path, "identity")).text();
+        const got = await raw(path);
+        expect(got.headers.get("content-encoding")).toBe("gzip");
+        expect(new TextDecoder().decode(gunzipSync(new Uint8Array(await got.arrayBuffer())))).toBe(want);
+      }
+      // a small page: as it is
+      const small = await raw("/small");
+      expect(small.headers.get("content-encoding")).toBeNull();
+      expect(await small.text()).toContain("<h1>Small</h1>");
+
+      // streamed: the shell readable before the boundary has loaded
+      const t0 = performance.now();
+      const slow = await raw("/slow");
+      expect(slow.headers.get("content-encoding")).toBe("gzip");
+      const reader = slow.body!.getReader();
+      const parts: Uint8Array[] = [];
+      let early = "";
+      for (let r = await reader.read(); !r.done; r = await reader.read()) {
+        parts.push(r.value);
+        if (performance.now() - t0 < 300) early = new TextDecoder().decode(gunzipSync(Buffer.concat(parts), { finishFlush: zlibConstants.Z_SYNC_FLUSH }));
+      }
+      expect(early).toContain("<h1>Shell</h1>");
+      expect(early).toContain("waiting");
+      expect(early).not.toContain("late part");
+      expect(new TextDecoder().decode(gunzipSync(Buffer.concat(parts)))).toContain("late part");
+      expect(performance.now() - t0).toBeGreaterThan(380);
+    } finally {
+      server?.kill();
+      await server?.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+});
