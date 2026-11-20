@@ -266,9 +266,12 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
           .concat(options.styles ?? (process.env.FK_CLIENT_CSS || []))
           .map((href) => `<link rel="stylesheet" href="${escAttr(href)}">`)
           .join("");
+  // the CLI's client, built: its scripts fetched at once (they import each
+  // other: found only one after the other), before the page has streamed
+  const preload = options.client === undefined && !process.env.FK_CLIENT_HTML ? (process.env.FK_CLIENT_PRELOAD ?? "") : "";
   // the page's start the same on every request (the head before the page's
   // own tags): a server compressing the page compresses it once (see whole)
-  const lead = options.prefix === undefined ? `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${styles}` : null;
+  const lead = options.prefix === undefined ? `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${styles}${preload}` : null;
   const start = (page: Page): Start | undefined =>
     lead === null || page.head.has("meta:charset") || page.head.has("meta:viewport") ? undefined : { lead, head: options.head ?? "" };
   const doc: RenderOptions = {

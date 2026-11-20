@@ -1213,6 +1213,22 @@ export default () => <h1 class={s.post}>posts</h1>;
       const missing = headStyle(await page("/nothing"));
       expect(missing).toContain("body{font-family:sans-serif}");
       expect(missing).not.toContain(card);
+      // the scripts each page needs, named in its head: fetched side by side, not each once the one before has loaded
+      const preloads = (html: string) => [...html.matchAll(/<link rel="preload" as="script" crossorigin href="([^"]+)">/g)].map((m) => m[1]!);
+      const homeJs = preloads(home);
+      const postsJs = preloads(posts);
+      const entry = /<script type="module" src="([^"]+)">/.exec(home)![1]!;
+      expect(homeJs[0]).toBe(entry);
+      expect(postsJs[0]).toBe(entry);
+      for (const u of [...homeJs, ...postsJs]) expect(existsSync(join(dir, u))).toBe(true);
+      // the same entry and layout, each its own page's chunk; every one once
+      expect(new Set(homeJs).size).toBe(homeJs.length);
+      const own = (a: string[], b: string[]) => a.filter((u) => !b.includes(u));
+      expect(own(homeJs, postsJs)).toHaveLength(1);
+      expect(own(postsJs, homeJs)).toHaveLength(1);
+      expect(readFileSync(join(dir, own(homeJs, postsJs)[0]!), "utf8")).toContain(card);
+      // in the head, before the page
+      expect(home.indexOf('rel="preload"')).toBeLessThan(home.indexOf("</head>"));
     });
   }, 60000);
 
@@ -1240,6 +1256,9 @@ export const App = () => <Card title="home" />;
       const [card] = classes(home) as [string];
       expect(headStyle(home)).toContain(`.${card}{`);
       expect(headStyle(home)).toContain("body{font-family:sans-serif}");
+      // the client's script named in the head too
+      const entry = /<script type="module" src="([^"]+)">/.exec(home)![1]!;
+      expect(home).toContain(`<link rel="preload" as="script" crossorigin href="${entry}"></head>`);
     }, ["server.tsx"], "app/routes/layout");
     // ~6 kB gzip of rules, every one its own
     let big = "";
@@ -1249,7 +1268,7 @@ export const App = () => <Card title="home" />;
       expect(css).toHaveLength(1);
       expect(Bun.gzipSync(readFileSync(join(dir, css[0]!))).length).toBeGreaterThan(4096);
       const home = await page("/");
-      expect(home).toContain(`<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/${css[0]}"></head>`);
+      expect(home).toMatch(new RegExp(`<meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/${css[0]!.replace(".", "\\.")}"><link rel="preload" as="script" crossorigin href="[^"]+"></head>`));
       expect(home).not.toContain("<style>");
     }, ["server.tsx"], "app/routes/layout");
   }, 60000);

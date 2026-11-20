@@ -1338,16 +1338,20 @@ export function chainOf(routes: RouteEntry[], page: RouteEntry): RouteEntry[] {
 /** Each page's head, by its id (see routeHead). */
 const pageHeads = new Map<string, string>();
 let routeCss: Record<string, string> | undefined;
+let routeJs: Record<string, string[]> | undefined;
 
 /**
- * On the server, built by the fk CLI: the CSS of the page a request renders
- * and of its layouts, as a `<style>` for its head (each route file's own CSS,
- * from the build: `process.env.FK_ROUTE_CSS`). The rest of the app's CSS
- * comes after the page (renderToResponse). "" without it (fk dev links all of it).
+ * On the server, built by the fk CLI: what the head of the page a request
+ * renders needs from the build, for the page and its layouts: their CSS, as
+ * a `<style>` (each route file's own, `process.env.FK_ROUTE_CSS`; the rest
+ * of the app's CSS comes after the page, see renderToResponse), and their
+ * scripts to fetch at once (`<link rel="preload" as="script">`,
+ * `process.env.FK_ROUTE_JS`), not once the entry asks for them. "" in fk dev.
  */
 export function routeHead(routes: RouteEntry[], request: Request): string {
   routeCss ??= JSON.parse(process.env.FK_ROUTE_CSS || "{}") as Record<string, string>;
-  if (Object.keys(routeCss).length === 0) return "";
+  routeJs ??= JSON.parse(process.env.FK_ROUTE_JS || "{}") as Record<string, string[]>;
+  if (Object.keys(routeJs).length === 0 && Object.keys(routeCss).length === 0) return "";
   const url = request.url;
   const start = url.indexOf("/", url.indexOf("//") + 2);
   const end = url.indexOf("?", start);
@@ -1358,7 +1362,8 @@ export function routeHead(routes: RouteEntry[], request: Request): string {
   if (head === undefined) {
     const chain = found !== null ? chainOf(routes, found.page) : routes.filter((e) => e.kind === "layout" && e.dir.length === 0);
     const css = chain.map((e) => routeCss![e.id] ?? "").join("");
-    head = css === "" ? "" : `<style>${css}</style>`;
+    const js = new Set(chain.flatMap((e) => routeJs![e.id] ?? []));
+    head = (css === "" ? "" : `<style>${css}</style>`) + [...js].map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("");
     pageHeads.set(key, head);
   }
   return head;

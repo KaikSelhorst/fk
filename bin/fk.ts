@@ -190,20 +190,39 @@ function entryCSS(built: Awaited<ReturnType<typeof clientBuild>>, dir: string): 
 const INLINE_CSS = 4096;
 
 /**
- * Each route file's own CSS (a layout's, a page's), by its id: its chunk's
- * CSS file, which Bun fills with the CSS of every module the file reaches
- * (escaped for a <style>). Empty without file-based routing or CSS.
+ * What the client's build gives the pages: the scripts the entry imports as
+ * it loads (itself first), and with routes/, each route file's (a layout's,
+ * a page's) own CSS (its chunk's CSS file, with the CSS of every module the
+ * file reaches; escaped for a <style>) and scripts (its chunk and what it
+ * imports as it loads, the entry's left out), by its id. The page names
+ * them in its head: the browser fetches them side by side, not each after
+ * the one importing it.
  */
-function routeCSS(built: Awaited<ReturnType<typeof clientBuild>>, dir: string): Record<string, string> {
-  if (routesRoot === null) return {};
-  const routes = scanRoutes(join(routesRoot, "routes"), () => {});
-  const out: Record<string, string> = {};
-  for (const o of Object.values(built.metafile?.outputs ?? {})) {
-    if (o.entryPoint === undefined || o.cssBundle === undefined) continue;
-    const r = routes.find((x) => (x.kind === "page" || x.kind === "layout") && x.file === resolve(o.entryPoint!));
-    if (r !== undefined) out[r.id] = readFileSync(resolve(dir, o.cssBundle), "utf8").replace(/<\/style/gi, "<\\/style");
+function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: string) {
+  const outputs = built.metafile?.outputs ?? {};
+  const url = (file: string) => "/" + relative(dir, resolve(dir, file)).replaceAll("\\", "/");
+  /** A chunk and every chunk it imports as it loads (not those it loads later, import()). */
+  const loaded = (file: string, into = new Set<string>()) => {
+    if (into.has(file)) return into;
+    into.add(file);
+    for (const i of outputs[file]?.imports ?? []) if (i.kind === "import-statement") loaded(i.path, into);
+    return into;
+  };
+  const main = built.outputs.find((o) => o.kind === "entry-point" && o.path.endsWith(".js"));
+  const entry = main === undefined ? new Set<string>() : loaded("./" + relative(dir, main.path).replaceAll("\\", "/"));
+  const css: Record<string, string> = {};
+  const js: Record<string, string[]> = {};
+  if (routesRoot !== null) {
+    const routes = scanRoutes(join(routesRoot, "routes"), () => {});
+    for (const [file, o] of Object.entries(outputs)) {
+      if (o.entryPoint === undefined || !file.endsWith(".js")) continue;
+      const r = routes.find((x) => (x.kind === "page" || x.kind === "layout") && x.file === resolve(o.entryPoint!));
+      if (r === undefined) continue;
+      js[r.id] = [...loaded(file)].filter((f) => !entry.has(f)).map(url);
+      if (o.cssBundle !== undefined) css[r.id] = readFileSync(resolve(dir, o.cssBundle), "utf8").replace(/<\/style/gi, "<\\/style");
+    }
   }
-  return out;
+  return { entry: [...entry].map(url), css, js };
 }
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
@@ -628,7 +647,8 @@ async function buildSSR(server: string, client: string, outdir: string) {
   // written in each page's head, larger linked. Every other CSS file is
   // used by none
   const entry = entryCSS(built, clientDir);
-  const byRoute = entry !== null ? routeCSS(built, clientDir) : {};
+  const assets = clientAssets(built, clientDir);
+  const byRoute = entry !== null ? assets.css : {};
   const late = Object.keys(byRoute).length > 0;
   const text = entry === null || late ? null : readFileSync(join(clientDir, entry), "utf8");
   const inline = text !== null && Bun.gzipSync(text).length <= INLINE_CSS ? text : null;
@@ -649,6 +669,9 @@ async function buildSSR(server: string, client: string, outdir: string) {
     "process.env.FK_CLIENT_CSS": JSON.stringify(late ? "" : (css ?? "")),
     "process.env.FK_CLIENT_CSS_LATE": JSON.stringify(late ? css : ""),
     "process.env.FK_ROUTE_CSS": JSON.stringify(JSON.stringify(byRoute)),
+    // the scripts each page fetches side by side: the entry's, and its routes' (routeHead)
+    "process.env.FK_CLIENT_PRELOAD": JSON.stringify(assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("")),
+    "process.env.FK_ROUTE_JS": JSON.stringify(JSON.stringify(assets.js)),
     // (a "</style" in it would end the element: escaped, as CSS reads it the same)
     "process.env.FK_CLIENT_STYLE": JSON.stringify(inline?.replace(/<\/style/gi, "<\\/style") ?? ""),
   };
