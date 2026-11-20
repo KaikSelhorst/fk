@@ -798,7 +798,9 @@ function gzipped(page, start) {
   end.setUint32(4, bytes.length >>> 0, true);
   return out;
 }
-async function compressed(request, res) {
+// sync up to a body that must be read: a response passed as it is (an API
+// route's JSON, a small page) stays off a promise, Bun's faster path
+function compressed(request, res) {
   const body = res.body;
   if (body === null || res.headers.has("content-encoding") || !(res.headers.get("content-type") ?? "").startsWith("text/html")) return res;
   if (!(request.headers.get("accept-encoding") ?? "").includes("gzip")) return res;
@@ -811,6 +813,9 @@ async function compressed(request, res) {
     h.set("content-encoding", "gzip");
     return new Response(gzipped(page, res[START]), { status: res.status, statusText: res.statusText, headers: h });
   }
+  return read(body, res);
+}
+async function read(body, res) {
   const headers = new Headers(res.headers);
   headers.append("vary", "accept-encoding");
   const reader = body.getReader();
