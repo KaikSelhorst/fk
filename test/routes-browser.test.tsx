@@ -218,7 +218,7 @@ describe("pending in the browser", () => {
     const root = container();
     unmount = render(() => {
       busy = pending(like);
-      return <button disabled={busy.value}>{() => (busy.value ? "sending" : "like")}</button>;
+      return <button disabled={() => busy.value}>{() => (busy.value ? "sending" : "like")}</button>;
     }, root);
     expect(html(root)).toBe("<button>like</button>");
     const a = like();
