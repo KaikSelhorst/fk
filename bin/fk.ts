@@ -492,8 +492,8 @@ function checkOutdir(outdir: string, root: string) {
  * with its loads' data. Gives how many; a failure (a guard, a page that does
  * not answer 200, a list that does not fit the route) stops the build.
  */
-async function prerenderBuild(server: string, out: string, entryURL: string): Promise<number> {
-  if (!scanRoutes(join(routesRoot!, "routes"), () => {}).some((r) => r.paths)) return 0;
+async function prerenderBuild(server: string, out: string, entryURL: string): Promise<Record<string, string[]>> {
+  if (!scanRoutes(join(routesRoot!, "routes"), () => {}).some((r) => r.paths)) return {};
   // beside the generated server: fk/routes found from the app, one module for both
   const entry = join(dirname(server), "prerender.ts");
   writeFileSync(
@@ -508,14 +508,17 @@ try {
   const pages = await prerenderPages(routes, answer);
   mkdirSync(out, { recursive: true });
   const m: { pages: Record<string, string>; data: Record<string, string> } = { pages: {}, data: {} };
+  // each route's pages, for the build's summary
+  const byRoute: Record<string, string[]> = {};
   let n = 0;
   for (const p of pages) {
     writeFileSync(join(out, (m.pages[p.path] = n++ + ".html")), p.html);
+    (byRoute[p.route] ??= []).push(m.pages[p.path]!);
     // a layout's data is the same for the pages under its folder: once
     for (const [key, json] of p.data) if (m.data[key] === undefined) writeFileSync(join(out, (m.data[key] = n++ + ".json")), json);
   }
   writeFileSync(join(out, "manifest.json"), JSON.stringify(m));
-  console.log(pages.length);
+  console.log(JSON.stringify(byRoute));
   process.exit(0);
 } catch (e) {
   console.error(e instanceof Error ? e.message : e);
@@ -549,7 +552,7 @@ try {
     }
     // compressed (a page of 19 kB: 0.8 kB in brotli)
     compressPages(out);
-    return Number(run.stdout.toString().trim().split("\n").pop());
+    return JSON.parse(run.stdout.toString().trim().split("\n").pop()!);
   } finally {
     rmSync(temp, { recursive: true, force: true });
     rmSync(entry, { force: true });
@@ -701,14 +704,21 @@ console.log("fk → " + server.url);
     for (const log of result.logs) console.error(log);
     process.exit(1);
   }
-  const pages = routesRoot !== null ? await prerenderBuild(server, join(outdir, "static"), entryURL) : 0;
+  const statics = routesRoot !== null ? await prerenderBuild(server, join(outdir, "static"), entryURL) : {};
   const gzipped = await compressing;
   for (const out of [...built.outputs, ...result.outputs]) {
     if (out.kind === "sourcemap") continue;
     const gz = gzipped.get(resolve(out.path)) ?? Bun.gzipSync(await out.arrayBuffer()).length;
     console.log(`  ${relative(process.cwd(), out.path).padEnd(40)} ${(out.size / 1024).toFixed(2)} kB  (gzip ${(gz / 1024).toFixed(2)} kB)`);
   }
-  if (pages > 0) console.log(`  ${relative(process.cwd(), join(outdir, "static")).padEnd(40)} ${pages} static page${pages === 1 ? "" : "s"}`);
+  // each route's static pages: how many, and their size (each, on average) as written and in brotli
+  for (const [key, files] of Object.entries(statics)) {
+    const at = (f: string) => join(outdir, "static", f);
+    const raw = files.reduce((sum, f) => sum + statSync(at(f)).size, 0) / files.length;
+    const br = files.reduce((sum, f) => sum + statSync(existsSync(at(f) + ".br") ? at(f) + ".br" : at(f)).size, 0) / files.length;
+    const label = `${relative(process.cwd(), join(outdir, "static"))} routes${key === "/" ? "/index" : key}`;
+    console.log(`  ${label.padEnd(40)} ${(raw / 1024).toFixed(2)} kB  (br ${(br / 1024).toFixed(2)} kB)  ${files.length} page${files.length === 1 ? "" : "s"}${files.length > 1 ? ", each" : ""}`);
+  }
   console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${relative(process.cwd(), join(outdir, "server.js"))}`);
 }
 

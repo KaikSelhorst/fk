@@ -15,7 +15,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   would (its middleware, its loads, its resources) and writes its HTML and
   its loads' data into `dist/static/`, compressed (brotli and gzip: a page
   of 19 kB is 0.9 kB on the wire), about 0.6 ms a page (1,000 pages of 300
-  items in 0.68 s). fk's server sends the file after the
+  items in 0.68 s); the build's summary lists each route's pages and their
+  size, as written and in brotli. fk's server sends the file after the
   page's middleware, so guards and `onResponse` headers hold as for a
   rendered page, with an ETag (a 304 when the browser has it), and a
   navigation reads the data as written: 10,456

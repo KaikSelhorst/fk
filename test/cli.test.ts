@@ -996,7 +996,8 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
       const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, env: { ...process.env, FK_STAMP: "build" }, stdout: "pipe", stderr: "pipe" });
       expect(b.stderr.toString()).toBe("");
       expect(b.exitCode).toBe(0);
-      expect(b.stdout.toString()).toContain("5 static pages");
+      expect(b.stdout.toString()).toMatch(/dist\/static routes\/posts\/\[slug\] +[\d.]+ kB  \(br [\d.]+ kB\)  2 pages, each/);
+      expect(b.stdout.toString()).toMatch(/dist\/static routes\/about +[\d.]+ kB  \(br [\d.]+ kB\)  1 page\n/);
       // never among the client's files (served before any middleware)
       expect(existsSync(join(top, "dist/client/about/index.html"))).toBe(false);
       const m = JSON.parse(readFileSync(join(top, "dist/static/manifest.json"), "utf8"));

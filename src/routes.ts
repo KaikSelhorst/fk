@@ -1443,15 +1443,15 @@ export async function staticResponse(routes: RouteEntry[], request: Request): Pr
 
 /**
  * At build time: each static page rendered by `answer` (the app's, as a
- * request), its HTML and its loads' data. A page whose middleware answers
+ * request), its route file's key, its HTML and its loads' data. A page whose middleware answers
  * (a guard), or that answers anything but a 200, is an error: its file
  * would be public, or wrong.
  */
 export async function prerenderPages(
   routes: RouteEntry[],
   answer: (request: Request) => Promise<Response>,
-): Promise<{ path: string; html: string; data: [string, string][] }[]> {
-  const out: { path: string; html: string; data: [string, string][] }[] = [];
+): Promise<{ route: string; path: string; html: string; data: [string, string][] }[]> {
+  const out: { route: string; path: string; html: string; data: [string, string][] }[] = [];
   const ask = (path: string, headers: Record<string, string> = {}) => new Request("http://localhost" + path, { headers: { host: "localhost", ...headers } });
   for (const e of routes) {
     const p = e.kind === "page" ? prerenderOf(e) : null;
@@ -1476,7 +1476,7 @@ export async function prerenderPages(
         if (d === null || d.status !== 200) throw new Error(`routes${key}: ${path}: the load of routes${keyOf(r)} answered ${d?.status} when run for the build: a static page's loads give its data (take it out of prerender()'s list)`);
         data.push([r.id + " " + dataKey(r, path), await d.text()]);
       }
-      out.push({ path, html, data });
+      out.push({ route: key, path, html, data });
     }
   }
   return out;
