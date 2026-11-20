@@ -1,0 +1,78 @@
+{
+  "bun": "1.4.4",
+  "throttle": 4,
+  "network": "slow 4G",
+  "runs": 10,
+  "results": {
+    "fk": {
+      "html": 2411,
+      "inline": 1795,
+      "cssFiles": 1,
+      "css": 5041,
+      "fcp": 208,
+      "lcp": 208,
+      "navigate": 187.5,
+      "flashes": 0,
+      "navCss": 0,
+      "wrong": 0,
+      "save": 13.290851999998267,
+      "reloads": 0
+    },
+    "next": {
+      "html": 2190,
+      "inline": 0,
+      "cssFiles": 2,
+      "css": 1829,
+      "fcp": 380,
+      "lcp": 380,
+      "navigate": 367.19999980926514,
+      "flashes": 0,
+      "navCss": 1,
+      "wrong": 0,
+      "save": 25.848530999996,
+      "reloads": 0
+    },
+    "sveltekit": {
+      "html": 982,
+      "inline": 0,
+      "cssFiles": 2,
+      "css": 2125,
+      "fcp": 580,
+      "lcp": 580,
+      "navigate": 202.59999990463257,
+      "flashes": 0,
+      "navCss": 1,
+      "wrong": 0,
+      "save": 19.99644299999636,
+      "reloads": 0
+    },
+    "nuxt": {
+      "html": 3050,
+      "inline": 2175,
+      "cssFiles": 2,
+      "css": 4674,
+      "fcp": 236,
+      "lcp": 236,
+      "navigate": 27.700000286102295,
+      "flashes": 0,
+      "navCss": 0,
+      "wrong": 0,
+      "save": 160.08652799998526,
+      "reloads": 5
+    },
+    "solidstart": {
+      "html": 1156,
+      "inline": 0,
+      "cssFiles": 2,
+      "css": 2125,
+      "fcp": 672,
+      "lcp": 672,
+      "navigate": 237.5,
+      "flashes": 0,
+      "navCss": 1,
+      "wrong": 0,
+      "save": 25.038362999999663,
+      "reloads": 0
+    }
+  }
+}
