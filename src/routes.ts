@@ -1465,26 +1465,28 @@ export async function staticResponse(routes: RouteEntry[], request: Request): Pr
   let has = prerendering.get(routes);
   if (has === undefined) prerendering.set(routes, (has = routes.some((e) => e.kind === "page" && prerenderOf(e) !== null)));
   if (!has || (request.method !== "GET" && request.method !== "HEAD")) return null;
-  const url = new URL(request.url);
-  const found = findPage(routes, url.pathname);
-  const p = found === null ? null : prerenderOf(found.page);
-  if (p === null) return null;
+  // the path, without parsing the whole URL (as endpointResponse)
+  const href = request.url;
+  const from = href.indexOf("/", href.indexOf("//") + 2);
+  const q = href.indexOf("?", from);
+  const path = from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q);
+  // a file the build wrote: sent at once, no route to find (its middleware
+  // ran before); a form's result for this page (formResult) renders it
   const s = staticFiles();
-  const file = s?.pages.get(url.pathname);
-  const isListed = s !== undefined ? file !== undefined : (await pathsOf(found!.page, p)).includes(url.pathname);
-  if (!isListed) {
-    if (p.only) return new Response("Not Found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
-    if (s === undefined && !outside.has(url.pathname)) {
-      outside.add(url.pathname);
-      console.warn(
-        `\x1b[33mfk\x1b[0m ${url.pathname} is not in routes${keyOf(found!.page)}'s prerender() list: fk build does not write it, fk's server renders it on each request ({ only: true } makes it a 404)`,
-      );
-    }
-    return null;
+  const file = s?.pages.get(path);
+  if (file !== undefined) return flashOf(request) !== null ? null : s!.send(file, request);
+  // none: a page with a list, outside it (built), or fk dev's (no files)
+  const found = findPage(routes, path);
+  const p = found === null ? null : prerenderOf(found.page);
+  if (p === null || (s === undefined && (await pathsOf(found!.page, p)).includes(path))) return null;
+  if (p.only) return new Response("Not Found", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+  if (s === undefined && !outside.has(path)) {
+    outside.add(path);
+    console.warn(
+      `\x1b[33mfk\x1b[0m ${path} is not in routes${keyOf(found!.page)}'s prerender() list: fk build does not write it, fk's server renders it on each request ({ only: true } makes it a 404)`,
+    );
   }
-  // a form's result for this page (formResult): rendered with it
-  if (file === undefined || flashOf(request) !== null) return null;
-  return s!.send(file, request);
+  return null;
 }
 
 /**
@@ -1497,33 +1499,51 @@ export async function prerenderPages(
   routes: RouteEntry[],
   answer: (request: Request) => Promise<Response>,
 ): Promise<{ route: string; path: string; html: string; data: [string, string][] }[]> {
-  const out: { route: string; path: string; html: string; data: [string, string][] }[] = [];
   const ask = (path: string, headers: Record<string, string> = {}) => new Request("http://localhost" + path, { headers: { host: "localhost", ...headers } });
+  // every page of every list, then rendered several at once: a load that
+  // waits on a database overlaps the others' (16: a pool of connections,
+  // not a thousand at once); written in the lists' order
+  const jobs: [RouteEntry, string][] = [];
   for (const e of routes) {
     const p = e.kind === "page" ? prerenderOf(e) : null;
-    if (p === null) continue;
+    if (p !== null) for (const path of await pathsOf(e, p)) jobs.push([e, path]);
+  }
+  const out: { route: string; path: string; html: string; data: [string, string][] }[] = new Array(jobs.length);
+  const render = async (e: RouteEntry, path: string) => {
     const key = keyOf(e);
-    for (const path of await pathsOf(e, p)) {
-      const request = ask(path, { accept: "text/html" });
-      const stop = await middlewareResponse(routes, request);
-      if (stop !== null) {
-        const to = stop.headers.get("location");
-        throw new Error(
-          `routes${key}: ${path}: its middleware answered ${stop.status}${to !== null ? ` (to ${to})` : ""} with no user, as a guard does: a page behind a guard cannot be a file (anyone would get it); remove prerender() from it`,
-        );
-      }
-      const res = await answer(request);
-      if (res.status !== 200) throw new Error(`routes${key}: ${path} answered ${res.status} when rendered for the build: a static page answers 200 (take it out of prerender()'s list)`);
-      const html = await res.text();
-      const data: [string, string][] = [];
-      for (const r of chainOf(routes, e)) {
-        if (!r.load) continue;
+    const request = ask(path, { accept: "text/html" });
+    const stop = await middlewareResponse(routes, request);
+    if (stop !== null) {
+      const to = stop.headers.get("location");
+      throw new Error(
+        `routes${key}: ${path}: its middleware answered ${stop.status}${to !== null ? ` (to ${to})` : ""} with no user, as a guard does: a page behind a guard cannot be a file (anyone would get it); remove prerender() from it`,
+      );
+    }
+    const res = await answer(request);
+    if (res.status !== 200) throw new Error(`routes${key}: ${path} answered ${res.status} when rendered for the build: a static page answers 200 (take it out of prerender()'s list)`);
+    const html = await res.text();
+    // its loads' data: what the render's loads gave (each ran once for the
+    // request), as a navigation's data request answers it; else asked for
+    const done = runs(request);
+    const data: [string, string][] = [];
+    for (const r of chainOf(routes, e)) {
+      if (!r.load) continue;
+      let json: string;
+      if (done.has(r.id) && !(done.get(r.id) instanceof Thrown)) json = JSON.stringify((await done.get(r.id)) ?? null);
+      else {
         const d = await dataResponse(routes, ask(path, { "x-fk-data": r.id }));
         if (d === null || d.status !== 200) throw new Error(`routes${key}: ${path}: the load of routes${keyOf(r)} answered ${d?.status} when run for the build: a static page's loads give its data (take it out of prerender()'s list)`);
-        data.push([r.id + " " + dataKey(r, path), await d.text()]);
+        json = await d.text();
       }
-      out.push({ route: key, path, html, data });
+      data.push([r.id + " " + dataKey(r, path), json]);
     }
-  }
+    return { route: key, path, html, data };
+  };
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(16, jobs.length) }, async () => {
+      for (let i = next++; i < jobs.length; i = next++) out[i] = await render(...jobs[i]!);
+    }),
+  );
   return out;
 }

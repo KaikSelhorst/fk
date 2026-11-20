@@ -499,10 +499,13 @@ notes the files that export `paths`; `fk build` then bundles a small entry
 beside the generated server (`.fk/prerender.ts`: the manifest and the app's
 `answer`, the server's chain without `respond`) and runs it in a process of
 its own, so a database or a timer the app opens ends with it. For each path
-of each list (checked against the key's brackets, filled by `href`) it runs
+of each list (checked against the key's brackets, filled by `href`), 16 at
+a time (a load waiting on a database overlaps the others': 1,000 pages
+whose load waits 5 ms, 10.7 → 0.55 s), it runs
 the page's middleware first (one that answers, a guard, stops the build:
-its file would be public), then `answer` as a request with no cookie, then
-the data request of each load in the page's chain, and writes them into
+its file would be public), then `answer` as a request with no cookie, and
+takes each load's data from that render (each ran once for the request: a
+second run, as a data request, doubled the build), and writes them into
 `dist/static/` with a manifest (a path → its HTML, `"<id> <key>"` → a
 load's JSON; a layout's data once for its folder), then compresses them
 (brotli 5 and gzip 6, one file after the other: on a page, brotli 10 was 30×
@@ -512,7 +515,8 @@ those files are served before any route, and a page's middleware must run
 before its file. The built server reads the manifest into a registry
 (`Symbol.for("fk.static")`, with `send`: the copy the browser takes, a
 page's weak ETag from its size and time, a 304 for it); the generated chain asks `staticResponse` after
-`middlewareResponse`, which answers with the file (or, with `only`, a 404
+`middlewareResponse`, which answers with the file found by its path in the
+manifest (no URL parsed, no route found: 4.1 → 3.4 µs in process) (or, with `only`, a 404
 outside the list), and `dataResponse` answers a static page's data from its
 file after the middleware. `respond` then adds the cookies and runs
 `onResponse` as for any page. A form's result (the flash cookie) renders the
