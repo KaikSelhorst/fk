@@ -440,6 +440,13 @@ describe("a Response a route's load throws or returns", () => {
       const navigates = await render("/guarded/navigates");
       expect(navigates.status).toBe(302);
       expect(navigates.headers.get("location")).toBe("/posts/a%20b");
+      // a page that does not read its data: its load's Response or Error all the same
+      for (const path of ["/unread/now", "/unread/later"]) {
+        const r = await render(path);
+        expect(r.status).toBe(404);
+        expect(await r.json()).toEqual({ missing: true });
+      }
+      expect(render("/unread/error")).rejects.toThrow("db down, unread");
       const denied = await render("/guarded/denied");
       expect(denied.status).toBe(403);
       expect(await denied.json()).toEqual({ code: "FORBIDDEN" });

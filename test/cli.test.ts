@@ -1093,7 +1093,7 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
       ],
       [
         { "routes/posts/[slug].tsx": `import { error, prerender } from "fk/routes";\nexport const paths = prerender(() => [{ slug: "gone" }]);\nexport const load = () => { throw error({}, 404); };\nexport default () => <h1>x</h1>;\n` },
-        "routes/posts/[slug]: /posts/gone: the load of routes/posts/[slug] answered 404 when run for the build",
+        "routes/posts/[slug]: /posts/gone answered 404 when rendered for the build",
       ],
       [
         { "routes/posts/[slug].tsx": `import { prerender } from "fk/routes";\nexport const paths = prerender(() => [{ slg: "x" }] as never);\nexport default () => <h1>x</h1>;\n` },

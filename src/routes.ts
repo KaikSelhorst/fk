@@ -546,6 +546,10 @@ function routeComponent(e: RouteEntry, request: Request | undefined, routes: Rou
           return c.data;
         },
       );
+      // on the server, a load that failed fails the page even when it does
+      // not read its data: its Response (a 404, a redirect) is the answer,
+      // an error the nearest ErrorBoundary's (a load's 404 was a 200 page)
+      if (request !== undefined && data.error !== undefined) throw data.error;
       if (request === undefined) {
         // in the browser, what the server sent counts as fetched for its key
         if (!cache.has(e.id)) {

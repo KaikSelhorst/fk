@@ -29,6 +29,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   warned about. The browser's bundle is the same; nothing renews a page
   before the next build.
 
+### Fixed
+
+- A page whose load failed answered 200 when its component did not read its
+  data: a load's `error({…}, 404)` or `redirect()` was lost, and an `Error`
+  rendered the page. On the server the load's failure is now the page's,
+  read or not: its Response is the answer, an Error the nearest
+  ErrorBoundary's.
+
 ## [0.37.0] - 2026-12-15
 
 Server functions: `server(fn)` runs on the server and is called from the

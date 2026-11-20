@@ -33,6 +33,10 @@ export const routes: RouteEntry[] = [
   { id: "throws", kind: "page", dir: ["guarded"], seg: "throws", load: true, mod: page(async () => { await Bun.sleep(1); throw redirect("/login"); }) },
   { id: "returns", kind: "page", dir: ["guarded"], seg: "returns", load: true, mod: page(() => redirect("/login")) },
   { id: "denied", kind: "page", dir: ["guarded"], seg: "denied", load: true, mod: page(() => { throw error({ code: "FORBIDDEN" }, 403); }) },
+  // a page that never reads its data: its load's 404 is the answer all the same (it was a 200)
+  { id: "unread-now", kind: "page", dir: ["unread"], seg: "now", load: true, mod: { default: () => <h1>no data read</h1>, load: () => { throw error({ missing: true }, 404); } } },
+  { id: "unread-later", kind: "page", dir: ["unread"], seg: "later", load: true, mod: { default: () => <h1>no data read</h1>, load: async () => { await Bun.sleep(1); throw error({ missing: true }, 404); } } },
+  { id: "unread-error", kind: "page", dir: ["unread"], seg: "error", load: true, mod: { default: () => <h1>no data read</h1>, load: async () => { await Bun.sleep(1); throw new Error("db down, unread"); } } },
   // a <Navigate> rendered: a redirect decided in the page, not in its load
   {
     id: "navigates",
