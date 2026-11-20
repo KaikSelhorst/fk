@@ -658,9 +658,13 @@ const FileRouting = () => (
         <b>A Response thrown or returned</b> is the answer instead of the page: <code>throw redirect("/login")</code> sends a 302 when the page
         is opened, and in a navigation the router goes there; <code>error(body, status)</code> is sent with its status, and the browser's
         nearest <code>ErrorBoundary</code> gets it. An <code>Error</code> thrown goes to the nearest <code>ErrorBoundary</code>; with none, the
-        server answers 500, with the error in its log.
+        server answers 500, with the error in its log. The same when the page never reads <code>data</code>: a load that failed fails its page.
       </li>
     </ul>
+    <p>
+      A page whose content changes with a deploy, not with each visitor, can be written to files by the build:{" "}
+      <code>export const paths = prerender(…)</code> beside its <code>load</code>, see <a href="/docs/static-pages">Static pages</a>.
+    </p>
     <p>
       To check something once for a whole folder (a signed-in user, a header) before its pages, their data and its endpoints, see{" "}
       <a href="/docs/middleware">Middleware</a>.
@@ -1534,7 +1538,10 @@ const Cli = () => (
           <td>
             <code>fk build</code>
           </td>
-          <td>the same app: dist/server.js (run it with Bun) and dist/client/</td>
+          <td>
+            the same app: dist/server.js (run it with Bun), dist/client/, and dist/static/ for the pages with{" "}
+            <a href="/docs/static-pages">prerender()</a> (listed by route, with their size)
+          </td>
         </tr>
         <tr>
           <td>
@@ -1573,13 +1580,13 @@ const Cli = () => (
     <p>
       <b>Caching, in production:</b> the files <code>fk build</code> makes are named by their content (<code>client-k0jt0544.js</code>) and sent
       as immutable, so a second visit downloads no JavaScript (the blog's home: 37 kB → 1.5 kB, the HTML alone). Files in{" "}
-      <code>public/</code> keep their names: the browser asks again with an <code>ETag</code> and gets a 304 when nothing changed. Pages and
-      data are never cached.
+      <code>public/</code> keep their names: the browser asks again with an <code>ETag</code> and gets a 304 when nothing changed, and so do
+      static pages (<code>prerender()</code>), whose tag changes with each build. Pages rendered per request and data are never cached.
     </p>
     <p>
       <b>Compression:</b> scripts, styles and other text files are compressed when you build (brotli and gzip), never per request, and each
       browser gets the one it accepts: the blog's home downloads 16.5 kB instead of 37.6 kB (gzip; brotli, over HTTPS, less), and loads in 583 ms instead of 684 on a slow
-      mobile network.
+      mobile network. Static pages too: a page of 19 kB is 0.9 kB in brotli.
     </p>
     <p>
       With <code>routes/</code>, both write the routes' types into <code>.fk/routes.d.ts</code> and <code>fk-env.d.ts</code>, which brings them
