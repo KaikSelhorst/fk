@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-16
+
+Static pages: `export const paths = prerender(…)` in a page's file, and
+`fk build` writes it with its loads' data, compressed; fk's server sends it
+after the page's middleware (its guards and headers hold), with an ETag,
+twice the requests per second of rendering it. `pending(fn)` tells whether
+a server function's call is on its way, from code or a form the browser
+posts. A load that failed now fails its page even when the page does not
+read its data. Every benchmark measured again (`bench/results/v0.38.0/`):
+fk first in 74 of 85, the API route back to 41,685 GETs per second.
+
 ### Added
 
 - `pending(fn)` (fk/routes): whether a call to a server function is on its
@@ -1600,7 +1611,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/KaikSelhorst/fk/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/KaikSelhorst/fk/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/KaikSelhorst/fk/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/KaikSelhorst/fk/compare/v0.34.0...v0.35.0
