@@ -4,7 +4,7 @@ import { container, fire, window } from "./dom-shim";
 import { afterEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render } from "fk";
 import { navigate } from "fk/router";
-import { FileRouter, formResult, useLayoutData, type RouteEntry, type ServerFn } from "fk/routes";
+import { FileRouter, formResult, pending, useLayoutData, type RouteEntry, type ServerFn } from "fk/routes";
 import { remote } from "../src/fn";
 
 // fk/routes reads the page's location as a global, as in a browser
@@ -207,3 +207,70 @@ describe("formResult in the browser", () => {
     expect(r.value).toBeUndefined();
   });
 });
+
+describe("pending in the browser", () => {
+  test("true while a call is on its way (two at once: until both end), not for another function's, false again when the network fails", async () => {
+    const answers: ((r: Response) => void)[] = [];
+    globalThis.fetch = (() => new Promise<Response>((ok) => answers.push(ok))) as unknown as typeof fetch;
+    const like = remote("/__fk/fn/lib%2Fposts.ts%23like") as unknown as ServerFn<[], { likes: number }>;
+    const other = remote("/__fk/fn/lib%2Fposts.ts%23other") as unknown as ServerFn<[], null>;
+    let busy!: ReturnType<typeof pending>;
+    const root = container();
+    unmount = render(() => {
+      busy = pending(like);
+      return <button disabled={busy.value}>{() => (busy.value ? "sending" : "like")}</button>;
+    }, root);
+    expect(html(root)).toBe("<button>like</button>");
+    const a = like();
+    const b = like();
+    expect(html(root)).toBe("<button disabled>sending</button>");
+    answers.shift()!(Response.json({ likes: 1 }));
+    await a;
+    expect(busy.value).toBe(true);
+    answers.shift()!(Response.json({ likes: 2 }));
+    await b;
+    expect(html(root)).toBe("<button>like</button>");
+    // another function's call
+    const c = other();
+    expect(busy.value).toBe(false);
+    answers.shift()!(Response.json(null));
+    await c;
+    // the network fails: the call rejects, and it is no longer on its way
+    globalThis.fetch = (async () => {
+      throw new TypeError("network down");
+    }) as unknown as typeof fetch;
+    expect(like()).rejects.toThrow("network down");
+    await tick();
+    expect(busy.value).toBe(false);
+  });
+
+  test("true from the submit of a form whose action is the function's (the browser posts it), not one the page sends itself; false when the page comes back", () => {
+    const subscribe = remote("/__fk/fn/lib%2Fforms.ts%23subscribe") as unknown as ServerFn<[FormData], null>;
+    let busy!: ReturnType<typeof pending>;
+    unmount = render(() => ((busy = pending(subscribe)), null), container());
+    // a submit event at the window, from a form (as a browser's bubbles there)
+    const submit = (action: string | null, prevented = false, formaction?: string) => {
+      const ev = new Event("submit", { cancelable: true });
+      const form = { getAttribute: (k: string) => (k === "action" ? action : null) };
+      const submitter = formaction === undefined ? null : { getAttribute: (k: string) => (k === "formaction" ? formaction : null) };
+      Object.defineProperty(ev, "target", { value: form });
+      Object.defineProperty(ev, "submitter", { value: submitter });
+      if (prevented) ev.preventDefault();
+      dispatchEvent(ev);
+    };
+    submit("/somewhere/else");
+    submit(subscribe.url, true);
+    expect(busy.value).toBe(false);
+    submit(subscribe.url);
+    expect(busy.value).toBe(true);
+    // the back button brings the page back from the cache: nothing on its way
+    const shown = new Event("pageshow");
+    Object.defineProperty(shown, "persisted", { value: true });
+    dispatchEvent(shown);
+    expect(busy.value).toBe(false);
+    // a button's own formaction
+    submit("/somewhere/else", false, subscribe.url);
+    expect(busy.value).toBe(true);
+  });
+});
+

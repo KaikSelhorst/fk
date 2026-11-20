@@ -17,7 +17,7 @@
 // browser, a navigation fetches the next route's data and code, and keeps
 // the page it leaves until both are there.
 import { FkElement, resolve, type AnyComponent, type Component } from "./dom";
-import { onCleanup, runWithContext, untrack, useContext, type Context, type ReadonlySignal } from "./reactive";
+import { memo, onCleanup, runWithContext, signal, untrack, useContext, type Context, type ReadonlySignal } from "./reactive";
 import { resource, type Resource } from "./resource";
 import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
@@ -460,7 +460,7 @@ if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
   });
 
 /** Data requests on their way, by route and key: one request each, however many ask. */
-const pending = new Map<string, Promise<unknown>>();
+const fetching = new Map<string, Promise<unknown>>();
 
 /**
  * Requests sent when a link is pressed, ahead of its click (by route and
@@ -475,7 +475,7 @@ const ask = (e: RouteEntry, path: string) => fetch(path, { headers: { "x-fk-data
 function fetchData(e: RouteEntry, path: string): Promise<unknown> {
   const key = dataKey(e, path);
   const k = e.id + " " + key;
-  let p = pending.get(k);
+  let p = fetching.get(k);
   if (p === undefined) {
     const sent = ahead.get(k);
     ahead.delete(k);
@@ -499,8 +499,8 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
           return d;
         });
       })
-      .finally(() => pending.delete(k));
-    pending.set(k, p);
+      .finally(() => fetching.delete(k));
+    fetching.set(k, p);
   }
   return p;
 }
@@ -612,7 +612,7 @@ function routeComponent(e: RouteEntry, request: Request | undefined, routes: Rou
     // a link pressed: its data is asked for now, for the click that follows
     C.press = (path: string) => {
       const k = e.id + " " + dataKey(e, path);
-      if (e.load && !cached(e, path) && !pending.has(k) && !ahead.has(k)) {
+      if (e.load && !cached(e, path) && !fetching.has(k) && !ahead.has(k)) {
         const r = ask(e, path);
         r.catch(() => {});
         ahead.set(k, r);
@@ -1241,8 +1241,10 @@ export function formResult<F extends ServerFn<any, any>>(fn: F): ReadonlySignal<
   if (typeof window !== "undefined") {
     // a call from code (fk/fn tells each one's end)
     const heard = (ev: Event) => {
-      const [at, res, data] = (ev as CustomEvent<[string, Response, unknown]>).detail;
-      if (at !== url) return;
+      const [at, res, data] = (ev as CustomEvent<[string, Response?, unknown?]>).detail;
+      // (a call's start, its url alone: its first letter is no url; no
+      // answer: the network failed, nothing to show)
+      if (at !== url || res === undefined) return;
       if (res.ok) r.mutate(data === undefined ? undefined : { data });
       else
         res
@@ -1255,6 +1257,46 @@ export function formResult<F extends ServerFn<any, any>>(fn: F): ReadonlySignal<
     onCleanup(() => removeEventListener("fk:fn", heard));
   }
   return r as ReadonlySignal<FormResult<F> | undefined>;
+}
+
+/**
+ * Whether a call to server function `fn` from this page is on its way, as
+ * a signal (`pending(subscribe)`): true from the call, or from the submit of
+ * a form whose action is `fn.url`, to its answer. A form the browser posts
+ * leaves the page: true until the next page shows (and false again if the
+ * back button brings this one back). False on the server.
+ */
+export function pending(fn: ServerFn<any, any>): ReadonlySignal<boolean> {
+  const calls = signal(0);
+  if (typeof window !== "undefined") {
+    const url = fn.url;
+    // a call's start (its url) or its end ([its url, …]; see fk/fn)
+    const told = (ev: Event) => {
+      const d = (ev as CustomEvent<string | [string]>).detail;
+      if (d === url) calls.value++;
+      else if (d[0] === url && calls.value > 0) calls.value--;
+    };
+    // on the window: after the page's own handlers, so a form sent by code
+    // (preventDefault, then a call) is counted once, by its call
+    const submit = (ev: Event) => {
+      if (ev.defaultPrevented) return;
+      const form = ev.target as HTMLFormElement;
+      const action = (ev as SubmitEvent).submitter?.getAttribute("formaction") ?? form.getAttribute?.("action");
+      if (action != null && new URL(action, window.location.href).pathname === url) calls.value++;
+    };
+    const shown = (ev: Event) => {
+      if ((ev as PageTransitionEvent).persisted) calls.value = 0;
+    };
+    addEventListener("fk:fn", told);
+    addEventListener("submit", submit);
+    addEventListener("pageshow", shown);
+    onCleanup(() => {
+      removeEventListener("fk:fn", told);
+      removeEventListener("submit", submit);
+      removeEventListener("pageshow", shown);
+    });
+  }
+  return memo(() => calls.value > 0);
 }
 
 declare const failures: unique symbol;

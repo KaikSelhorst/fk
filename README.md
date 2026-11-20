@@ -470,7 +470,9 @@ render(
   in a middleware, a load, an endpoint or a server function.
   `formResult(fn)` is what the function gave the page, `{ data }` or
   `{ error, status }`: a form posted without JavaScript gets it back with
-  its 303 (a cookie read once), a call from code as it ends. No directive:
+  its 303 (a cookie read once), a call from code as it ends.
+  `pending(fn)` is true while a call is on its way (from code, or a form
+  whose action is the function's, posted by the browser). No directive:
   one inside a function is a build error saying where
 - static pages: `export const paths = prerender()` in a page's file (with
   the list of its parameters, `prerender<"/posts/[slug]">(() => …)`, typed

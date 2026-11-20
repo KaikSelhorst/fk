@@ -1018,6 +1018,36 @@ const ServerFunctions = () => (
       </li>
     </ul>
     <p>
+      <code>pending(fn)</code> says whether a call is on its way, as a signal: true from the call, or from the submit of a form whose action
+      is the function's (the browser posts it, and the page stays until the next one shows), to its answer.
+    </p>
+    <Code title="routes/news.tsx">{`
+      import { pending, server } from "fk/routes";
+
+      export const subscribe = server(async (form: FormData) => db.subscribe(String(form.get("email"))));
+
+      export default function News() {
+        const busy = pending(subscribe);
+        return (
+          <form method="post" action={subscribe.url}>
+            <input name="email" />
+            <button disabled={busy.value}>{busy.value ? "Subscribing…" : "Subscribe"}</button>
+          </form>
+        );
+      }
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Several calls at once</b>: true until the last one ends; another function's calls do not count. A failed network ends it too
+        (the call rejects).
+      </li>
+      <li>
+        <b>A form sent by code</b> (<code>preventDefault</code>, then the call) is counted once, by its call. The back button bringing the
+        page back from the browser's cache finds it false. On the server it is false. 26 B gzip more on a page that calls a server
+        function, for its call's start.
+      </li>
+    </ul>
+    <p>
       fk has no validation of its own: a schema library does it in the function, and its errors go in the <code>error()</code>. With Zod:
     </p>
     <Code title="routes/signup.tsx">{`

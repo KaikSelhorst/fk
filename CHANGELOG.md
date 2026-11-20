@@ -8,6 +8,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `pending(fn)` (fk/routes): whether a call to a server function is on its
+  way, as a signal (`<button disabled={busy.value}>`): true from the call,
+  or from the submit of a form whose action is the function's (the browser
+  posts it), to its answer; several calls at once until the last ends,
+  another function's not counted, a failed network ending it, false again
+  when the back button brings the page back. +26 B gzip on a page that
+  calls a server function (its call's start told to the page).
 - `prerender()` (fk/routes): static pages. `export const paths =
   prerender()` in a page's route file, or with the list of its parameters
   (`prerender<"/posts/[slug]">(() => …)`, typed by the file's key and

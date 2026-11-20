@@ -56,6 +56,9 @@ export const remote = (url: string) => {
   return call;
 };
 
+/** Tells the page a call's start or end (see callServer). */
+const tell = (detail: unknown) => dispatchEvent(new CustomEvent("fk:fn", { detail }));
+
 /** In the browser: calls the server function at `url` with `args`. */
 async function callServer(url: string, args: unknown[]): Promise<unknown> {
   // the page it is called from: the parameters of its folder's middleware
@@ -63,7 +66,13 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
   const form = args[0] instanceof FormData;
   const headers: Record<string, string> = { "x-fk-call": "1", "x-fk-page": window.location.pathname };
   if (!form) headers["content-type"] = "application/json";
-  const r = await fetch(url, { method: "POST", headers, body: form ? (args[0] as FormData) : JSON.stringify(args) });
+  // its start told to the page (pending: its url), and its end ([its url,
+  // the answer, its data]; [its url] alone when the network fails)
+  tell(url);
+  const r = await fetch(url, { method: "POST", headers, body: form ? (args[0] as FormData) : JSON.stringify(args) }).catch((e) => {
+    tell([url]);
+    throw e;
+  });
   // a redirect: the browser goes there, and the call does not return
   const to = r.headers.get("x-fk-redirect");
   if (to !== null) {
@@ -78,9 +87,8 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
     }
     return new Promise(() => {});
   }
-  // its end told to the page (formResult): [its url, the answer, its data]
   const data = r.ok && r.status !== 204 ? await r.json() : undefined;
-  dispatchEvent(new CustomEvent("fk:fn", { detail: [url, r, data] }));
+  tell([url, r, data]);
   if (!r.ok) throw r;
   return data;
 }
