@@ -9,7 +9,7 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { AMBIGUOUS_TAGS, canNest, cleanText, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
+import { AMBIGUOUS_TAGS, canNest, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
 const jsxText = (raw: string): string | null => {
@@ -90,6 +90,8 @@ function thunkComponents(src: string, module: string): Set<string> {
 export class Codegen {
   /** module-level code: templates, wire functions, delegated events */
   private hoisted: string[] = [];
+  /** the templates (`_tmpl$<n> = _$template(…)`), declared on the module's first line: see finish */
+  private templates: string[] = [];
   /**
    * The code of expressions that contain `await` or `yield` (as tokens: not in
    * strings nor as `.yield`): they cannot move into a template's getter.
@@ -128,12 +130,13 @@ export class Codegen {
   }
 
   /** A point to roll back to (see reset), when the JSX being compiled turns out not to be compilable. */
-  mark(): { hoisted: number; id: number } {
-    return { hoisted: this.hoisted.length, id: this.id };
+  mark(): { hoisted: number; templates: number; id: number } {
+    return { hoisted: this.hoisted.length, templates: this.templates.length, id: this.id };
   }
 
-  reset(m: { hoisted: number; id: number }) {
+  reset(m: { hoisted: number; templates: number; id: number }) {
     this.hoisted.length = m.hoisted;
+    this.templates.length = m.templates;
     this.id = m.id;
   }
 
@@ -146,11 +149,15 @@ export class Codegen {
     if (this.id === 0 && !this.compiled) return null;
     if (this.ssr) return `${code}\n;import { ${SSR_HELPERS.map((h) => `${h} as _${h}`).join(", ")} } from ${JSON.stringify(module + "/server-dom")};\n${this.hoisted.join("\n")}\n`;
     const imports = HELPERS.map((h) => `${h} as _${h}`).join(", ");
-    // delegation first, before the module's own code runs: an event fired
-    // while it runs (`render(…); el.focus()`) must reach the handlers
-    if (this.delegated.size > 0) {
+    // before the module's own code, on its first line (line numbers stay):
+    // the templates, ready for code that renders as the module runs; then
+    // delegation, as an event fired while it runs (`render(…); el.focus()`)
+    // must reach the handlers
+    let before = this.templates.length > 0 ? `var ${this.templates.join(", ")}; ` : "";
+    if (this.delegated.size > 0) before += `_$delegate(${[...this.delegated].map((e) => JSON.stringify(e)).join(", ")}); `;
+    if (before !== "") {
       const at = codeStart(code);
-      code = `${code.slice(0, at)}_$delegate(${[...this.delegated].map((e) => JSON.stringify(e)).join(", ")}); ${code.slice(at)}`;
+      code = `${code.slice(0, at)}${before}${code.slice(at)}`;
     }
     return `${code}\n;import { ${imports} } from ${JSON.stringify(module)};\n${this.hoisted.join("\n")}\n`;
   }
@@ -376,7 +383,7 @@ export class Codegen {
           continue;
         }
         const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
-        html += a.kind === "bool" ? ` ${attr}=""` : ` ${attr}="${escapeAttr(a.value)}"`;
+        html += a.kind === "bool" || a.value === "" ? ` ${attr}` : ` ${attr}=${attrValue(a.value)}`;
       }
       html += ">";
       if (VOID.has(el.name) && !svg) return html;
@@ -442,8 +449,11 @@ export class Codegen {
       return `${html}</${el.name}>`;
     };
 
-    const html = walk(root, [], rootSvg, []);
-    this.hoisted.push(`var _c$${n}; function _tmpl$${n}() { return (_c$${n} || (_c$${n} = _$template(${JSON.stringify(html)}, ${svgMode}, ${elements})))(); }`);
+    let html = walk(root, [], rootSvg, []);
+    // the parser closes what is open at the end of the template (not in SVG,
+    // whose content is parsed inside an <svg> wrapper: see $template)
+    if (!rootSvg && svgMode === 0 && !html.includes("<svg")) html = html.replace(/(<\/[\w-]+>)+$/, "");
+    this.templates.push(`_tmpl$${n} = /* @__PURE__ */ _$template(${JSON.stringify(html)}, ${svgMode}, ${elements})`);
     let wire = "null";
     if (ops.length > 0) {
       // all node references are taken before any op mutates the tree

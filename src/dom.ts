@@ -302,7 +302,7 @@ function takeText(s: string): Text {
     if (d !== s) {
       if (d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
       else {
-        mismatch(`the text "${s.slice(0, 40)}"`, n, "set in the browser");
+        if (process.env.NODE_ENV !== "production") mismatch(`the text "${s.slice(0, 40)}"`, n, "set in the browser");
         (n as Text).data = s;
       }
     }
@@ -310,7 +310,7 @@ function takeText(s: string): Text {
     return n as Text;
   }
   // not what the server wrote: created
-  mismatch(s === "" ? "an empty text (<!--$-->)" : `the text "${s.slice(0, 40)}"`, n);
+  if (process.env.NODE_ENV !== "production") mismatch(s === "" ? "an empty text (<!--$-->)" : `the text "${s.slice(0, 40)}"`, n);
   return hp.insertBefore(text(s), hc);
 }
 
@@ -318,7 +318,7 @@ function takeText(s: string): Text {
 function placeMark(node: Node): Node {
   if (isComment(hc, "$")) hp.replaceChild(node, hc);
   else {
-    mismatch("<!--$-->", hc);
+    if (process.env.NODE_ENV !== "production") mismatch("<!--$-->", hc);
     hp.insertBefore(node, hc);
   }
   hc = node.nextSibling;
@@ -329,7 +329,7 @@ function placeMark(node: Node): Node {
 function takeElement(tag?: string): Element | null {
   const n = hc;
   if (n === null || n.nodeType !== 1 || (tag !== undefined && (n as Element).localName !== tag)) {
-    mismatch(tag !== undefined ? `<${tag}>` : "an element", n);
+    if (process.env.NODE_ENV !== "production") mismatch(tag !== undefined ? `<${tag}>` : "an element", n);
     return null;
   }
   hc = n.nextSibling;
@@ -388,7 +388,7 @@ function adopt(value: unknown): First | null {
   }
   if (reactive(value)) {
     if (!isComment(hc, "[")) {
-      mismatch("a region (<!--[-->)", hc);
+      if (process.env.NODE_ENV !== "production") mismatch("a region (<!--[-->)", hc);
       return (tail = fresh(() => region(hp, value, hc)));
     }
     const end = holeEnd(hc!);
@@ -455,7 +455,7 @@ export function hydrate(code: unknown, container: Element = document.getElementB
     el: takeElement,
     m: (n) => {
       if (isComment(n, "[")) return holeEnd(n);
-      mismatch("a hole (<!--[-->)", n);
+      if (process.env.NODE_ENV !== "production") mismatch("a hole (<!--[-->)", n);
       return n;
     },
     within,
@@ -465,7 +465,7 @@ export function hydrate(code: unknown, container: Element = document.getElementB
     // in development only (see its callers): reading every element's text back costs
     only: (el, s) => {
       if (el.textContent === s) return;
-      mismatch(`the text "${s.slice(0, 40)}"`, el.firstChild, "set in the browser", el);
+      if (process.env.NODE_ENV !== "production") mismatch(`the text "${s.slice(0, 40)}"`, el.firstChild, "set in the browser", el);
       el.textContent = s;
     },
   };
@@ -662,7 +662,7 @@ function adoptRegion(r: Head, fn: BindingSource) {
     }
     // what the server wrote here and the browser does not render: removed
     if (hc !== end) {
-      mismatch("the region's end", hc, "removed, the browser does not render it");
+      if (process.env.NODE_ENV !== "production") mismatch("the region's end", hc, "removed, the browser does not render it");
       while (hc !== end) {
         const n = hc!;
         hc = n.nextSibling;
@@ -1069,8 +1069,8 @@ export function $template(html: string, svg: number, elements: number): () => No
       t.innerHTML = asSvg ? `<svg>${html}</svg>` : html;
       let node = t.content.firstChild!;
       if (asSvg) node = node.firstChild!;
-      // the compiler already avoids invalid nesting; this catches anything it missed
-      if (countElements(node) !== elements)
+      // the compiler already avoids invalid nesting; this catches anything it missed (in development: a template is the same in both)
+      if (process.env.NODE_ENV !== "production" && countElements(node) !== elements)
         throw new Error(`fk: the HTML parser restructured a compiled template (invalid nesting?): ${html}`);
       proto = protos[asSvg] = node;
       if (svg === 0 && node.firstChild === null && (node as Element).attributes.length === 0) tag = (node as Element).localName;

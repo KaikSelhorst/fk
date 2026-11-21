@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Smaller bundles (−2.2% gzip over the benchmarks' apps): compiled
+  templates are declared once on the module's first line and their HTML is
+  shorter (unquoted values, no closing tags at the end); the check for a
+  restructured template and the hydration mismatch messages are left out
+  of production builds.
+
 ## [0.40.0] - 2026-12-18
 
 Error pages: `error.tsx` in a `routes/` folder shows what fails below it,

@@ -121,3 +121,5 @@ export const escapeText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, 
 
 /** An attribute value for template HTML (in double quotes). */
 export const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+/** An attribute's value in a template: unquoted when the parser reads it whole (`class=row`), quoted otherwise. */
+export const attrValue = (s: string) => (/^[^\s"'=<>`&]+$/.test(s) ? s : `"${escapeAttr(s)}"`);

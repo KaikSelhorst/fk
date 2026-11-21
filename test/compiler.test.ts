@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { compile } from "../src/compiler";
 
-const body = (out: string) => out.slice(0, out.indexOf("\n;import"));
+/** the templates' declaration on the first line (see Codegen.finish) */
+const PRELUDE = /^var _tmpl\$1 = .*?\); (?=(?:_\$delegate|const|let|async|function|export|import|\(|[a-z]))/;
+const body = (out: string) => out.slice(0, out.indexOf("\n;import")).replace(PRELUDE, "");
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
@@ -15,20 +17,21 @@ describe("compiler", () => {
   });
 
   test("event delegation is set up where the module's code starts, after a hashbang and directives", () => {
-    expect(compile('const a = <b onClick={f}>x</b>;').startsWith('_$delegate("click"); const a')).toBe(true);
+    const T = 'var _tmpl$1 = /* @__PURE__ */ _$template("<b>x", 0, 1); ';
+    expect(compile('const a = <b onClick={f}>x</b>;').startsWith(T + '_$delegate("click"); const a')).toBe(true);
     const out = compile('#!/usr/bin/env bun\n"use client";\nconst a = <b onClick={f}>x</b>;');
-    expect(out.startsWith('#!/usr/bin/env bun\n"use client";\n_$delegate("click"); const a')).toBe(true);
+    expect(out.startsWith('#!/usr/bin/env bun\n"use client";\n' + T + '_$delegate("click"); const a')).toBe(true);
     // no line moves: the JSX stays on its line
-    expect(out.split("\n")[2]!.startsWith('_$delegate("click"); const a = _$tpl(')).toBe(true);
+    expect(out.split("\n")[2]!.startsWith(T + '_$delegate("click"); const a = _$tpl(')).toBe(true);
   });
 
   test("template HTML holds JSX text and attributes as JSX reads them: & escaped, references decoded", () => {
     // HTML would decode `&copy 2024` and `&notify` (no `;`), JSX does not
     expect(templates(compile('const a = <p title="&copy 2024 &amp; x">?a=1&notify=1 &copy 2024 &rarr; a &lt b</p>;'))).toEqual([
-      '<p title="&amp;copy 2024 &amp; x">?a=1&amp;notify=1 &amp;copy 2024 → a &amp;lt b</p>',
+      '<p title="&amp;copy 2024 &amp; x">?a=1&amp;notify=1 &amp;copy 2024 → a &amp;lt b',
     ]);
     // a quote or a < in a value or text stays one
-    expect(templates(compile("const a = <p title='say \"hi\" &lt;'>a &lt; b</p>;"))).toEqual(['<p title="say &quot;hi&quot; <">a &lt; b</p>']);
+    expect(templates(compile("const a = <p title='say \"hi\" &lt;'>a &lt; b</p>;"))).toEqual(['<p title="say &quot;hi&quot; <">a &lt; b']);
   });
 
   test("JSX strings in code (component props and children) are decoded", () => {
@@ -57,13 +60,13 @@ describe("compiler", () => {
 
   test("compiles static markup into one template", () => {
     const out = compile(`const el = <div class="box" id="a"><b>hi</b> there</div>;`);
-    expect(templates(out)).toEqual(['<div class="box" id="a"><b>hi</b> there</div>']);
+    expect(templates(out)).toEqual(['<div class=box id=a><b>hi</b> there']);
     expect(body(out)).toBe("const el = _$tpl(_tmpl$1, null, null);");
   });
 
   test("values come from one getter; live expressions are passed by index", () => {
     const out = compile(`const el = <p title={t()} onClick={go}>{a} and {b}</p>;`);
-    expect(templates(out)).toEqual(["<p><!> and <!></p>"]);
+    expect(templates(out)).toEqual(["<p><!> and <!>"]);
     expect(body(out)).toBe('_$delegate("click"); const el = _$tpl(_tmpl$1, _wire$1, (_$i) => _$i === 0 ? (t()) : _$i === 1 ? (go) : _$i === 2 ? (a) : (b));');
     // `t()` may read a signal: the runtime gets the getter and its index; the
     // others cannot, and are passed as values
@@ -75,7 +78,7 @@ describe("compiler", () => {
   test("await and yield: evaluated before the template, which stays compiled", () => {
     const out = compile(`async function f() { return <div>{await load()}<section><p>{y.value}</p></section></div>; }`);
     expect(out).toContain("((_$a1_0) => _$tpl(_tmpl$1, _wire$1, (_$i) => _$i === 0 ? (_$a1_0) : (y)))(await load())");
-    expect(out.split("\n")[0]).not.toContain("<section>"); // no raw JSX left in the code
+    expect(body(out)).not.toContain("<section>"); // no raw JSX left in the code
     // in a component's props: only the expression moves out
     const g = compile(`async function* g() { return <p><C x={yield 1} y={z.value} /></p>; }`);
     expect(g).toContain("get x() { return (_$a1_0); }, get y() { return (z.value); }");
@@ -116,7 +119,7 @@ describe("compiler", () => {
 
   test("spread props: the template holds the tag and children, props are applied in order", () => {
     const out = compile(`const el = <div {...props} class="a" title={t.value}>x</div>;`);
-    expect(templates(out)).toEqual(["<div>x</div>"]);
+    expect(templates(out)).toEqual(["<div>x"]);
     expect(out).toContain("_$spread(r, v(0), false, true)");
     expect(out).toContain('_$merge((props), { class: "a", get title() { return (t.value); } })');
     const one = compile(`const el = <input {...props} />;`);
@@ -131,39 +134,39 @@ describe("compiler", () => {
     const title = compile(`const el = <title>App - {page.value}</title>;`);
     expect(templates(title)).toEqual([]);
     expect(title).toContain("_$c(_$Title, { get children() {");
-    expect(templates(compile(`const el = <svg><title>circle</title></svg>;`))).toEqual(["<title>circle</title>", "<svg></svg>"]);
+    expect(templates(compile(`const el = <svg><title>circle</title></svg>;`))).toEqual(["<title>circle", "<svg></svg>"]);
     expect(compile(`const el = <div><meta name="a" content={x} /><p>b</p></div>;`)).toContain('_$c(_$Meta, { name: "a", content: (x) })');
-    expect(templates(compile(`const el = <textarea value={t.value} rows={3} />;`))).toEqual(["<textarea></textarea>"]);
-    expect(templates(compile(`const el = <style>{css}</style>;`))).toEqual(["<style></style>"]);
+    expect(templates(compile(`const el = <textarea value={t.value} rows={3} />;`))).toEqual(["<textarea>"]);
+    expect(templates(compile(`const el = <style>{css}</style>;`))).toEqual(["<style>"]);
     expect(compile(`const el = <style>a > b {"{"}x{"}"}</style>;`)).toContain('["a > b ", ("{"), "x", ("}")].join("")');
-    expect(templates(compile(`const el = <iframe src={u} />;`))).toEqual(["<iframe></iframe>"]);
+    expect(templates(compile(`const el = <iframe src={u} />;`))).toEqual(["<iframe>"]);
     const script = `const el = <script src={u} />;`;
     expect(compile(script)).toBe(script);
     // inside another element: a template of its own, inserted at runtime
-    expect(templates(compile(`const el = <div><textarea>hi</textarea></div>;`))).toEqual(["<textarea>hi</textarea>", "<div></div>"]);
+    expect(templates(compile(`const el = <div><textarea>hi</textarea></div>;`))).toEqual(["<textarea>hi", "<div>"]);
   });
 
   test("nesting the HTML parser would restructure is inserted at runtime", () => {
     const out = compile(`const el = <table><tr><td>a</td></tr></table>;`);
-    expect(templates(out)).toEqual(["<tr><td>a</td></tr>", "<table></table>"]);
+    expect(templates(out)).toEqual(["<tr><td>a", "<table>"]);
     const p = compile(`const el = <p>text<div>block</div></p>;`);
-    expect(templates(p)).toEqual(["<div>block</div>", "<p>text<!></p>"]);
+    expect(templates(p)).toEqual(["<div>block", "<p>text<!>"]);
     const a = compile(`const el = <a href="#"><span><a href="#2">inner</a></span></a>;`);
-    expect(templates(a)).toEqual(['<a href="#2">inner</a>', '<a href="#"><span></span></a>']);
+    expect(templates(a)).toEqual(['<a href=#2>inner</a>', '<a href=#><span></span></a>']);
   });
 
   test("JSX text whitespace follows the JSX rules", () => {
     const out = compile("const el = <p>\n  hello\n  world   \n  <b>!</b>\n</p>;");
-    expect(templates(out)).toEqual(["<p>hello world<b>!</b></p>"]);
+    expect(templates(out)).toEqual(["<p>hello world<b>!"]);
     const merged = compile("const el = <p>a{/* note */}b</p>;");
-    expect(templates(merged)).toEqual(["<p>ab</p>"]);
+    expect(templates(merged)).toEqual(["<p>ab"]);
     // whitespace on one line between expressions is kept as it is
-    expect(templates(compile("const el = <p>{a} {b}</p>;"))).toEqual(["<p><!> <!></p>"]);
+    expect(templates(compile("const el = <p>{a} {b}</p>;"))).toEqual(["<p><!> <!>"]);
   });
 
   test("static attributes: boolean, className/htmlFor and quoting", () => {
     const out = compile(`const el = <label className="x" htmlFor="i"><input disabled title='say "hi"' /></label>;`);
-    expect(templates(out)).toEqual(['<label class="x" for="i"><input disabled="" title="say &quot;hi&quot;"></label>']);
+    expect(templates(out)).toEqual(['<label class=x for=i><input disabled title="say &quot;hi&quot;">']);
   });
 
   test("DOM properties are always set at runtime", () => {
@@ -275,7 +278,7 @@ describe("compiler", () => {
   });
 
   test("svg: roots, svg-only fragments and ambiguous tags", () => {
-    expect(compile(`const a = <svg><circle r="1" /></svg>;`)).toContain(`_$template("<svg><circle r=\\"1\\"></circle></svg>", 0, 2)`);
+    expect(compile(`const a = <svg><circle r="1" /></svg>;`)).toContain(`_$template("<svg><circle r=1></circle></svg>", 0, 2)`);
     expect(compile(`const b = <g><rect /></g>;`)).toContain(`_$template("<g><rect></rect></g>", 1, 2)`);
     expect(compile(`const c = <a href="#">x</a>;`)).toContain(`, 2, 1)`);
   });

@@ -2134,6 +2134,21 @@ for the control-flow operations).
   alternated; within the noise). An error page renders twice (the page,
   then its error page; the loads that ran are not run again): only the
   failed requests pay it.
+- **After v0.40.0, the bundle's size** (every fk bench's client bundle,
+  gzip; Solid's in parentheses): table 8,291 → 8,140 (7,279), hydrate
+  9,110 → 8,810 (7,153), async 8,115 → 7,981 (7,483), control 9,696 →
+  9,503, router 8,018 → 7,793, dashboard 6,588 → 6,445; the seven 58,887 →
+  57,603 (−2.2%). A template is a `var` on the module's first line (line
+  numbers stay) instead of a lazy function per template (~45 B raw each,
+  as Solid); its HTML is short: values unquoted when the parser reads them
+  whole, `disabled` for `disabled=""`, the closing tags at its end dropped
+  (not in SVG); the check for a template the parser restructured and the
+  hydration mismatch messages (their arguments were built in production)
+  only in development. Measured and left: internal property names
+  shortened, −60 B (0.7%) for unreadable code. What keeps the table app
+  ~0.9 kB above Solid, kept on purpose: live values ~340 B, text sinks
+  ~180, the LIS ~160, `For`'s fallback ~100, `direct()` ~100, `clearAll`
+  ~80.
 
 ### Priority 4: lists (`For`)
 
