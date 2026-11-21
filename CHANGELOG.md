@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A link's data (fk/routes) is asked for when the mouse stays over it (65
+  ms; one passing over asks for nothing), not only when it is pressed:
+  pressed alone, the data left ~100 ms before the click, under a round trip
+  on a slow network. The styled blog on slow 4G, with the mouse, click to
+  the post's title styled: 77 → 16 ms (SolidStart 6, Nuxt 41, SvelteKit
+  215). An answer is taken by a click within 3 s of being asked for, else
+  asked again; dropped when the pointer is released. A touch asks at the
+  press, as before; the focus loads the code alone. +89 B gzip.
+
 ## [0.39.0] - 2026-12-17
 
 Styles: CSS modules and global CSS imported from code, applied with a

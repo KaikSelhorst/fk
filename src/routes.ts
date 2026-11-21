@@ -477,11 +477,13 @@ if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
 const fetching = new Map<string, Promise<unknown>>();
 
 /**
- * Requests sent when a link is pressed, ahead of its click (by route and
- * key): the navigation the click starts takes the answer; with no click,
- * they are dropped when the pointer is released. Never kept for later.
+ * Requests sent ahead of a link's click (by route and key), when the mouse
+ * stays over it or it is pressed: the navigation the click starts takes the
+ * answer if it was asked for less than 3 s before (else asks again);
+ * with no click, dropped when the pointer is released. Never kept for later.
  */
-const ahead = new Map<string, Promise<Response>>();
+const ahead = new Map<string, { res: Promise<Response>; at: number }>();
+const fresh = (a: { at: number } | undefined) => a !== undefined && performance.now() - a.at < 3e3;
 
 const ask = (e: RouteEntry, path: string) => fetch(path, { headers: { "x-fk-data": e.id } });
 
@@ -493,7 +495,7 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
   if (p === undefined) {
     const sent = ahead.get(k);
     ahead.delete(k);
-    p = (sent ?? ask(e, path))
+    p = (fresh(sent) ? sent!.res : ask(e, path))
       .then((r) => {
         // the load redirected: go there instead (the route it leaves never shows)
         const to = r.headers.get("x-fk-redirect");
@@ -629,13 +631,14 @@ function routeComponent(e: RouteEntry, request: Request | undefined, routes: Rou
               },
             )),
       ]);
-    // a link pressed: its data is asked for now, for the click that follows
+    // a link pointed at or pressed: its data is asked for now, for the
+    // click that follows (an answer asked for long before, asked again)
     C.press = (path: string) => {
       const k = e.id + " " + dataKey(e, path);
-      if (e.load && !cached(e, path) && !fetching.has(k) && !ahead.has(k)) {
-        const r = ask(e, path);
-        r.catch(() => {});
-        ahead.set(k, r);
+      if (e.load && !cached(e, path) && !fetching.has(k) && !fresh(ahead.get(k))) {
+        const res = ask(e, path);
+        res.catch(() => {});
+        ahead.set(k, { res, at: performance.now() });
       }
     };
 
@@ -675,18 +678,27 @@ function routesOf(f: Folder, seg: string, request: Request | undefined, routes: 
 }
 
 /**
- * In the browser, once: a link pressed asks for its route files' data, about
- * 100 ms ahead of the click, whose navigation takes it (see ahead); the
- * pointer released, once the click's handler has run, drops what was not.
+ * In the browser, once: a link the mouse stays over (65 ms: one it passes
+ * over asks for nothing) or that is pressed asks for its route files' data
+ * ahead of the click, whose navigation takes it (see ahead). On a slow 4G
+ * network a round trip is ~150 ms: pressed alone (~100 ms ahead), the click
+ * still waited for it. The pointer released, once the click's handler has
+ * run, drops what was not taken. A touch presses at once; the focus asks for
+ * the code alone (the router's): a key moving through links would ask for
+ * each one's data.
  */
 let pressing = false;
 function listenPress() {
   if (pressing) return;
   pressing = true;
-  window.addEventListener("pointerdown", (e) => {
-    const r = e.button === 0 ? linkRoute(e) : null;
+  const press = (r: ReturnType<typeof linkRoute>) => {
     if (r !== null) for (const c of r[0]) (c as { press?: (path: string) => void } | undefined)?.press?.(r[1]);
-  });
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener("pointerdown", (e) => e.button === 0 && press(linkRoute(e)));
+  // the wait starts again on a child of the link (out of one, over the other)
+  window.addEventListener("pointerover", (e) => e.pointerType !== "touch" && (timer = setTimeout(press, 65, linkRoute(e))));
+  window.addEventListener("pointerout", () => clearTimeout(timer));
   const drop = () => setTimeout(() => ahead.clear());
   window.addEventListener("pointerup", drop);
   window.addEventListener("pointercancel", drop);

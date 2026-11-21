@@ -2103,6 +2103,20 @@ for the control-flow operations).
   (+16). Not done: the client and the server built side by side (the
   server reading the entry's name at start): the compression waits for the
   client anyway, ~5 ms at most.
+- **After v0.39.0, a link's data on hover:** measured with the mouse (the
+  styled blog of `bench/meta/css.ts`, CPU 4×, slow 4G: over the link 300 ms,
+  pressed 100 ms, released), from the click to the post's title styled: fk
+  77 ms, SolidStart 14, Nuxt 50, SvelteKit 223, Next.js 368. Pressed alone,
+  the data left ~100 ms before the click, a round trip is 150 ms. Now the
+  mouse staying over a link 65 ms asks for it (one passing over, nothing; a
+  touch presses at once; the focus, the code alone): 16 ms (SolidStart 6,
+  Nuxt 41); over it 100 ms only, 76 → 38. The v0.31.0 problem (data kept
+  from a hover, shown stale minutes later) avoided by its age: an answer is
+  taken only within 3 s of being asked for, else asked again; dropped when
+  the pointer is released. Tried first: the link the mouse is over tracked,
+  its answer dropped on leaving it, +180 B gzip; by age, +89 B (fk/routes
+  14,970 → 15,059). The click from code (no pointer) is the same, 188 ms
+  (Nuxt 28: its post page reads its data in the browser).
 
 ### Priority 4: lists (`For`)
 

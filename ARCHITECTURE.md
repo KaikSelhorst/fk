@@ -320,11 +320,14 @@ browser its fetcher asks the server for that route's data (`x-fk-data`
 header, answered by `dataResponse`). The router keeps the page being left
 until the next route's module and data are there; one request per route and
 visit. The pointer over a link loads its route's module only. fk/routes
-listens for a link pressed (the router tells which route it goes to) and
-sends the data request ahead, which the click's navigation takes; releasing
-the pointer drops any it did not take, after the click's handler: data
-fetched ahead is never kept for a later visit, and apps of fk/router alone
-carry none of it. On the click, the route starts loading (its data first,
+listens for the mouse staying over a link (65 ms; a touch presses at once)
+or a link pressed (the router tells which route it goes to) and sends the
+data request ahead, which the click's navigation takes if it was sent less
+than 3 s before (else it asks again); releasing the pointer drops any it did
+not take, after the click's handler: data fetched ahead is never kept for a
+later visit, and apps of fk/router alone carry none of it. The focus asks
+for the code alone: a key moving through links would ask for each one's
+data. On the click, the route starts loading (its data first,
 then its module, each asked for once) before the history entry is written:
 `pushState` and the location's update run while the requests travel.
 

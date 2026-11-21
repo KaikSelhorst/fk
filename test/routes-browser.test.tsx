@@ -88,11 +88,63 @@ describe("data ahead of a click: never kept for later", () => {
     return { root, asked, link: root.firstChild as unknown as Element };
   };
 
-  test("the pointer over a link loads no data", async () => {
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  test("the mouse passing over a link loads no data", async () => {
     const { asked, link } = app();
-    fire(link, "pointerover");
+    fire(link, "pointerover", { pointerType: "mouse" });
     await tick();
+    fire(link, "pointerout", { pointerType: "mouse", relatedTarget: null });
+    await wait(100);
     expect(asked).toEqual([]);
+  });
+
+  test("the mouse staying over a link: its data comes ahead of the click; the click uses it", async () => {
+    const { root, asked, link } = app();
+    fire(link, "pointerover", { pointerType: "mouse" });
+    // onto the link's text: still over it, the wait goes on
+    fire(link, "pointerout", { pointerType: "mouse", relatedTarget: link.firstChild });
+    fire(link.firstChild, "pointerover", { pointerType: "mouse" });
+    await wait(100);
+    expect(asked).toEqual(["/dashboard"]);
+    fire(link, "pointerdown", { button: 0 });
+    fire(link, "pointerup", { button: 0 });
+    fire(link, "click", { button: 0 });
+    await tick();
+    expect(asked).toEqual(["/dashboard"]);
+    expect(html(root)).toBe("<p>dashboard 1</p>");
+  });
+
+  // an answer asked for over 3 s before: the press asks again, a click with
+  // no press (Enter on the focused link) too; the click takes the new one
+  for (const pressed of [true, false])
+    test(`asked for over 3 s before the click${pressed ? ", pressed" : ""}: asked again`, async () => {
+      const { root, asked, link } = app();
+      const now = performance.now;
+      try {
+        fire(link, "pointerover", { pointerType: "mouse" });
+        await wait(100);
+        const t = now.call(performance) + 3500;
+        performance.now = () => t;
+        if (pressed) fire(link, "pointerdown", { button: 0 });
+        fire(link, "click", { button: 0 });
+        await tick();
+      } finally {
+        performance.now = now;
+      }
+      fire(link, "pointerup", { button: 0 });
+      await tick();
+      expect(asked).toEqual(["/dashboard", "/dashboard"]);
+      expect(html(root)).toBe("<p>dashboard 2</p>");
+    });
+
+  test("a touch over a link asks for nothing until it presses", async () => {
+    const { asked, link } = app();
+    fire(link, "pointerover", { pointerType: "touch" });
+    await wait(100);
+    expect(asked).toEqual([]);
+    fire(link, "pointerout", { pointerType: "touch", relatedTarget: null });
+    await tick();
   });
 
   test("pressed, its data comes ahead of the click; the click uses it", async () => {
