@@ -410,10 +410,11 @@ render(
 **File-based routing** (`fk/routes`: a `routes/` folder, nothing to configure)
 - each file is a page (or an endpoint, below): `routes/index.tsx` is `/`,
   `routes/about.tsx` is `/about`, `routes/posts/[slug].tsx` is
-  `/posts/[slug]`, `routes/[...rest].tsx` the rest of the path (a 404). `layout.tsx` is a
+  `/posts/[slug]`, `routes/docs/[...path].tsx` the rest of the path. `layout.tsx` is a
   reserved name: its folder's layout (it shows the page as `children`); a
-  page at `/layout` is `layout/index.tsx`. Files starting with `_` or `.`,
-  tests and declarations are not routes
+  page at `/layout` is `layout/index.tsx`; `error.tsx` too, its error page
+  (below). Files starting with `_` or `.`, tests and declarations are not
+  routes
 - `export const load = ({ params, url, request }) => …` runs on the server
   only: the browser's build drops it, and what only it imports (a database,
   a secret). Its result is the component's `data`
@@ -422,6 +423,13 @@ render(
   keeping the page it leaves until both are there (one request per route
   and visit; a layout's load runs again only when its folder's part of the
   path changes)
+- where a page's data goes: what it needs to show itself, in its `load`
+  (asked for when the mouse rests on a link, before the click; the page it
+  leaves stays until it is there); what it fetches after it shows (a
+  search, more items), a `resource` calling a server function (on a
+  navigation, after the click, with its loading state). `fk dev` says once
+  which server function a page called while rendering on the server, not
+  from a load
 - a layout's data below it: `useLayoutData("/posts/layout")`, by the
   layout file's key, in any component of a page under it: a signal of what
   its load returned (no second request); typed by that load, and a key that
@@ -489,10 +497,21 @@ render(
   second of rendering it. A path outside the list is rendered on each
   request (`{ only: true }`: a 404); a page behind a guard is a build
   error; nothing renews them before the next build
-- a `Response` a load or an endpoint throws or returns is the answer:
-  `throw redirect("/login")` is a 302 (in a navigation, the router goes
-  there); `return error({ code: "AUTH" }, 401)` is `Response.json` with a
-  status. An `Error` thrown goes to the nearest `ErrorBoundary`, else 500
+- a redirect a load throws or returns is the answer: `throw
+  redirect("/login")` is a 302 (in a navigation, the router goes there).
+  An endpoint's `Response` is its answer as it is: `return error({ code:
+  "AUTH" }, 401)` is `Response.json` with a status
+- error pages: `error.tsx` in a folder shows what fails below it, in the
+  place of what failed, inside the layouts around it, with the status: a
+  load's `throw error({ message: "No such post" }, 404)`, an `Error` (a
+  500, its message in the server's log), a path no page takes (a 404); on
+  the first visit and in a navigation alike. Its props: `status`, and
+  `body`, what `error()` was given (`ErrorProps<{ message: string }>`).
+  The nearest shows it; one whose layouts failed, or are behind the
+  middleware that refused the request, does not (the next one up does).
+  No error page: a plain page with the status. A page's status comes from
+  its load only (`<Status>` there is a 500 that says so). An app without
+  `error.tsx` carries none of its code (with one, ~0.6 kB gzip)
 - typed routes: each file's key is its path without the extension
   (`"/posts/[slug]"`). `fk dev` and `fk build` write the files' types into
   `.fk/routes.d.ts`, which `fk-env.d.ts` brings in (commit it; in CI,
@@ -578,8 +597,9 @@ export const Counter = () => <button onClick={() => count.value++}>clicked {coun
   one before back when it is disposed (a page's title over its layout's).
   Live: `<title>{post.value.title}</title>` follows the signal. A hidden
   branch's do nothing. Inside an `<svg>`, `<title>` is the svg's own
-- `<Status code={404} />` sets the response's status on the server; nothing
-  in the browser
+- `<Status code={404} />` sets the response's status on the server, in a
+  server of your own (with `routes/`, the status comes from the load:
+  `error.tsx` above); nothing in the browser
 
 ```tsx
 // App.tsx

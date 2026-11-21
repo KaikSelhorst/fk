@@ -309,7 +309,7 @@ development only; a production build trusts the server's markup.
 ## 6. File-based routing (`src/routes.ts`, `src/routes-scan.ts`)
 
 The CLI scans `routes/` (`routes-scan.ts`: files and folders are segments,
-`layout.tsx` is reserved, `_` and `.` files are helpers, a regex tells which
+`layout.tsx`, `middleware.ts` and `error.tsx` are reserved, `_` and `.` files are helpers, a regex tells which
 export `load`) and writes `.fk/server.ts` and `.fk/client.ts` from it (on
 the client, each route a dynamic import). At runtime the files become
 fk/router's `<Route>`s (folders nest, layouts wrap); the server finds a
@@ -478,14 +478,34 @@ specific route for its path (pages and endpoints ranked together): a
 method's handler, or the request unchanged to `fetch` (a router mounted).
 Writes from another `Origin` are refused there, before the handler (§ 32.2).
 
-A `Response` a load or a handler throws or returns is the answer: the
-endpoint sends it; a page's load fails its resource with it, the server's
-`ErrorBoundary` lets it through and `renderToResponse` sends it instead of
-the page. A navigation's data request cannot follow a redirect itself
+A `Response` a handler throws or returns is the endpoint's answer. A
+page's load fails its resource with it; a redirect goes through the
+server's `ErrorBoundary` and `renderToResponse` sends it instead of the
+page. A navigation's data request cannot follow a redirect itself
 (fetch would, and not tell where), so `dataResponse` answers a redirect
 with `x-fk-redirect` and the router goes there. On the server, a resource
 whose load failed starts failed on the render's next pass (its error kept
 per page beside the data, never sent), so a load runs once per request.
+
+Error pages. A page's request goes through `pageResponse`: its middleware
+(a refusal is a failure of its folder), its static file, then the render.
+A failure (a load's `error()` or `Error`, noted with its route as the
+route component throws it; a middleware's; a path no page takes) makes it
+render again with the failure: the nearest `error.tsx` whose layouts ran
+(none in the failed layout's folder, nor behind the middleware that
+refused) shows it in place of its folder's routes, with the status, and
+the failure goes with the page's data (`"!"`) so hydration starts with it.
+Its boundary has the same shape on both sides (a region with the server's
+`ErrorBoundary`, which rethrows, or the error page) so the nodes are taken
+over. Rendering twice costs only the failed requests; the loads that ran
+are kept per request. In the browser, the boundary (an `ErrorBoundary`
+inside the folder's layout) catches what its routes throw: a navigation's
+data failure (its body read before it shows), the 404 route each folder
+with an error page adds; a later navigation renders the routes again once
+the route there is ready. The generated client passes the boundary to
+`FileRouter` only when the app has an error page: without one, a failure
+loads the page from the server (a plain page with the status), and the
+app carries none of it.
 
 Typed routes are types only. The scan writes `.fk/routes.d.ts`, which
 augments fk/router's `Register` with each file's key (its path in routes/),

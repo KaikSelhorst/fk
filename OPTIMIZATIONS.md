@@ -2117,6 +2117,22 @@ for the control-flow operations).
   its answer dropped on leaving it, +180 B gzip; by age, +89 B (fk/routes
   14,970 → 15,059). The click from code (no pointer) is the same, 188 ms
   (Nuxt 28: its post page reads its data in the browser).
+- **After v0.39.0, error pages:** the browser's part of fk/routes
+  (FileRouter, preloadRoutes, hydrate) 9,580 → 10,649 B gzip with an
+  error page, ~340 of it `ErrorBoundary`. First everything in fk/routes:
+  +1,060 B for every app, with or without `error.tsx`. Now the generated
+  client passes the boundary (`errorPages`) and the failure sent with the
+  page (`sentFailure`) only when the app has an error page: without one
+  +436 B (the 404 and reload routes, a failure's body, and two fixes: a
+  route waits for its code when its data fails, a layout's children made
+  again after a reset); the failures noted on the server by the route
+  that threw, not by a wrapper the browser carried too. The server: every
+  page through `pageResponse` (its page found once per request, shared
+  with `routeHead`; the URL parsed only for a middleware or an error):
+  the blog's home 115 → 118 µs of CPU per request (medians of 9,
+  alternated; within the noise). An error page renders twice (the page,
+  then its error page; the loads that ran are not run again): only the
+  failed requests pay it.
 
 ### Priority 4: lists (`For`)
 

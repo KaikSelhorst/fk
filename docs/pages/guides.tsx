@@ -590,15 +590,26 @@ const FileRouting = () => (
         </tr>
         <tr>
           <td>
-            <code>routes/[...rest].tsx</code>
+            <code>routes/docs/[...path].tsx</code>
           </td>
-          <td>anything else (a 404)</td>
+          <td>
+            <code>/docs/a</code>, <code>/docs/a/b</code>…: the rest of the path, a page of its own
+          </td>
         </tr>
         <tr>
           <td>
             <code>routes/layout.tsx</code>
           </td>
           <td>a layout (a reserved name): wraps its folder's pages</td>
+        </tr>
+        <tr>
+          <td>
+            <code>routes/error.tsx</code>
+          </td>
+          <td>
+            the error page (a reserved name): what shows when a route below fails, or no page takes the path. See{" "}
+            <a href="/docs/error-pages">Error pages</a>
+          </td>
         </tr>
         <tr>
           <td>
@@ -655,12 +666,63 @@ const FileRouting = () => (
         only a file that renders its path.
       </li>
       <li>
-        <b>A Response thrown or returned</b> is the answer instead of the page: <code>throw redirect("/login")</code> sends a 302 when the page
-        is opened, and in a navigation the router goes there; <code>error(body, status)</code> is sent with its status, and the browser's
-        nearest <code>ErrorBoundary</code> gets it. An <code>Error</code> thrown goes to the nearest <code>ErrorBoundary</code>; with none, the
-        server answers 500, with the error in its log. The same when the page never reads <code>data</code>: a load that failed fails its page.
+        <b>A redirect thrown or returned</b> is the answer instead of the page: <code>throw redirect("/login")</code> sends a 302 when the page
+        is opened, and in a navigation the router goes there.
+      </li>
+      <li>
+        <b>A failure shows the nearest error page</b>: <code>throw error({"{ message: \"No such post\" }"}, 404)</code> answers with that
+        status and the folder's <code>error.tsx</code> in the layouts around it, when the page is opened and in a navigation alike; an{" "}
+        <code>Error</code> thrown is a 500, its message in the server's log. The same when the page never reads <code>data</code>: a load
+        that failed fails its page. See <a href="/docs/error-pages">Error pages</a>.
       </li>
     </ul>
+    <h2>Where a page's data goes</h2>
+    <p>
+      The data a page needs to show itself goes in its <code>load</code>. What it fetches after it shows (a search as you type, more items,
+      a refresh) is a <code>resource</code> calling a <a href="/docs/server-functions">server function</a>. Both render on the server on the
+      first visit; a navigation tells them apart:
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th></th>
+          <th>
+            <code>load</code>
+          </th>
+          <th>
+            <code>resource(() =&gt; serverFn())</code> in the page
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>asked for</td>
+          <td>when the mouse rests on the link, before the click</td>
+          <td>once the page shows, after the click</td>
+        </tr>
+        <tr>
+          <td>the page while it comes</td>
+          <td>the page it leaves stays until it is there</td>
+          <td>the new page, with its loading state</td>
+        </tr>
+        <tr>
+          <td>its failure</td>
+          <td>the error page, with its status</td>
+          <td>
+            the resource's <code>error</code>
+          </td>
+        </tr>
+        <tr>
+          <td>in a static page</td>
+          <td>written into the file</td>
+          <td>fetched by the browser</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      In <code>fk dev</code>, a server function called while a page renders on the server, not from a load, is said once in the terminal:
+      if it is the page's own data, move the call into the <code>load</code>.
+    </p>
     <p>
       A page whose content changes with a deploy, not with each visitor, can be written to files by the build:{" "}
       <code>export const paths = prerender(…)</code> beside its <code>load</code>, see <a href="/docs/static-pages">Static pages</a>.
@@ -673,6 +735,69 @@ const FileRouting = () => (
       How a page reaches the browser: <a href="/docs/server">Server rendering</a>. Links between pages and the location:{" "}
       <a href="/docs/navigation">Navigation</a>. A file with no default export is an endpoint instead: see{" "}
       <a href="/docs/api-routes">API routes</a>.
+    </p>
+  </>
+);
+
+const ErrorPages = () => (
+  <>
+    <h1>Error pages</h1>
+    <p>
+      <code>error.tsx</code> in a folder is what it shows when a route below fails: a load's <code>error(body, status)</code>, an{" "}
+      <code>Error</code> thrown (a 500), or a path no page takes (a 404). It renders in the place of what failed, inside the layouts around
+      it, with the response's status: when the page is opened and in a navigation alike.
+    </p>
+    <Code title="routes/posts/[slug].tsx">{`
+      import { error, type LoadArgs, type PageProps } from "fk/routes";
+
+      export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => {
+        const post = await db.post(params.slug);
+        if (!post) throw error({ message: "No such post" }, 404);
+        return post;
+      };
+
+      export default (p: PageProps<typeof load>) => <h1>{p.data.title}</h1>;
+    `}</Code>
+    <Code title="routes/error.tsx">{`
+      import type { ErrorProps } from "fk/routes";
+
+      export default ({ status, body }: ErrorProps<{ message: string }>) => (
+        <>
+          <title>{status === 404 ? "Not found" : "Error"}</title>
+          <h1>{status === 404 ? (body?.message ?? "Page not found") : "Something went wrong"}</h1>
+        </>
+      );
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>The nearest one shows it.</b> <code>routes/admin/error.tsx</code> shows what fails under <code>/admin</code>, inside its
+        layout; the rest of the site, <code>routes/error.tsx</code>.
+      </li>
+      <li>
+        <b>Inside the layouts that ran.</b> A layout whose load failed is not rendered, nor any below it: the error page above it shows
+        the failure. A middleware that refuses the request (a 401) guards its folder's layout too: the error page above the folder shows it,
+        so the layout's data never reaches the page.
+      </li>
+      <li>
+        <b>Its props:</b> <code>status</code>, and <code>body</code>, what <code>error()</code> was given (<code>undefined</code> for a 404
+        of a path, or an <code>Error</code>, whose message stays in the server's log). It has no load of its own; it can read its layouts'
+        data (<code>useLayoutData</code>).
+      </li>
+      <li>
+        <b>A navigation away</b> renders the page there, once its data and code are in: the error page goes as any page does.
+      </li>
+      <li>
+        <b>No error page</b> above what failed: the server answers a plain page with the status, and a navigation loads it. Never the
+        load's JSON.
+      </li>
+      <li>
+        <b>One way to set a page's status:</b> from its load. A <code>&lt;Status&gt;</code> in <code>routes/</code> answers 500 with a
+        message that says where the status goes (it is for <a href="/docs/own-server">your own server</a>).
+      </li>
+    </ul>
+    <p>
+      An app without <code>error.tsx</code> carries none of its code. An <code>ErrorBoundary</code> inside a page still catches what
+      fails in a part of it (a chart, a widget), as in any component: see <a href="/docs/control-flow">Control flow</a>.
     </p>
   </>
 );
@@ -713,7 +838,8 @@ const Middleware = () => (
     <ul class="points">
       <li>
         <b>A Response it throws or returns</b> is the answer: a redirect is a 302 when the page is opened, and the router goes there in a
-        navigation; <code>error(body, 401)</code> is sent as it is. Nothing under it runs.
+        navigation; <code>error(body, 401)</code> is its endpoints' answer as it is, and for a page the{" "}
+        <a href="/docs/error-pages">error page</a> above its folder (its layout is behind it). Nothing under it runs.
       </li>
       <li>
         <b>An object it returns</b> is in <code>locals</code>: every load, endpoint and middleware below gets it, typed by what the
@@ -1399,6 +1525,7 @@ const Head = () => (
         </article>
       );
 
+      // a server of your own: the status of the response
       const NotFound = () => (
         <>
           <title>Not found</title>
@@ -1406,6 +1533,11 @@ const Head = () => (
         </>
       );
     `}</Code>
+    <p>
+      <code>&lt;Status code&gt;</code> sets the response's status in <a href="/docs/own-server">your own server</a>. With{" "}
+      <code>routes/</code> the status comes from the load, <code>throw error(body, 404)</code>, and the folder's{" "}
+      <a href="/docs/error-pages">error page</a> shows it: a <code>&lt;Status&gt;</code> there is an error that says so.
+    </p>
   </>
 );
 
@@ -1733,6 +1865,7 @@ export const GUIDES: Guide[] = [
   { slug: "stores", title: "Stores", section: "Data", Page: Store },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
+  { slug: "error-pages", title: "Error pages", section: "App", Page: ErrorPages },
   { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "navigation", title: "Navigation", section: "App", Page: Navigation },
   { slug: "api-routes", title: "API routes", section: "App", Page: ApiRoutes },

@@ -6,8 +6,34 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Error pages: `error.tsx` in a `routes/` folder shows what fails below it,
+  in the place of what failed, inside the layouts around it, with the
+  response's status: a load's `throw error(body, 404)`, an `Error` (a 500,
+  its message in the server's log only), a path no page takes (a 404). The
+  same on the first visit (rendered by the server, hydrated with it) and in
+  a navigation; the next navigation renders the page there. The nearest
+  shows it; a layout whose load failed, or behind the middleware that
+  refused the request, is not rendered (the error page above shows it, the
+  layout's data never reaches the page). Its props: `status`, and `body`,
+  what `error()` was given (`ErrorProps<{ message: string }>`). An app
+  without one carries none of its code; with one, ~0.6 kB gzip.
+- `fk dev` says once which server function a page called while rendering
+  on the server, not from its load: the page's own data belongs in the
+  load (fetched before the click, no loading state on a navigation).
+
 ### Changed
 
+- One way to fail a page: a load's `error()` (or a middleware's, for a
+  page) is no longer sent as its JSON when the page is opened; the nearest
+  error page shows it, else a plain page with the status. In a navigation
+  it no longer goes to an `ErrorBoundary` around the app. A `<Status>` in
+  `routes/` answers 500 with a message that says to give the status from
+  the load (`<Status>` is for a server of one's own). A path outside a
+  `prerender(…, { only: true })` list is the error page's 404.
+- `routes/[...rest].tsx` is a page like any other (a 200): a path no page
+  takes is the error page's 404.
 - A link's data (fk/routes) is asked for when the mouse stays over it (65
   ms; one passing over asks for nothing), not only when it is pressed:
   pressed alone, the data left ~100 ms before the click, under a round trip
@@ -16,6 +42,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   215). An answer is taken by a click within 3 s of being asked for, else
   asked again; dropped when the pointer is released. A touch asks at the
   press, as before; the focus loads the code alone. +89 B gzip.
+
+### Fixed
+
+- A navigation whose data failed showed its route before the route's code
+  had loaded (the page threw reading it): the route now waits for both. The
+  router's own load of a clicked link left the failure unhandled (an
+  "Uncaught (in promise)" in the console).
+- A layout's `children` stopped following the route after an
+  `ErrorBoundary` around them was reset (what first showed them went with
+  the fallback): they are made again.
+- A page's server-rendered `<title>` came back when its page went (the
+  title it found on hydrating was its own): none is.
 
 ## [0.39.0] - 2026-12-17
 
