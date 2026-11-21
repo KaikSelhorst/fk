@@ -1,8 +1,8 @@
-import { useLocation } from "fk/router";
+import { url } from "fk/router";
 import type { ErrorProps } from "fk/routes";
 
 export default (p: ErrorProps<{ message: string }>) => {
-  const loc = useLocation();
+  const loc = url();
   return (
     <main>
       <title>{p.status === 404 ? "Not found" : "Error"}</title>

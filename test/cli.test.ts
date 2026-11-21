@@ -175,10 +175,12 @@ const clientSrc = (page: string) => /<script type="module" crossorigin src="([^"
 
 describe("server rendering (a server entry)", () => {
   const SSR = resolve(import.meta.dir, "../example-ssr");
+  // an app: fk dev and fk build compile it (FK_COMPILE=0, for this suite's own files, is not the app's)
+  const appEnv = { ...process.env, FK_COMPILE: undefined };
 
   test("fk dev server.tsx renders on the server, serves the client and public/, and reloads the page", async () => {
     const port = freePort();
-    const proc = Bun.spawn([process.execPath, CLI, "dev", "server.tsx", "--port", String(port)], { cwd: SSR, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "server.tsx", "--port", String(port)], { cwd: SSR, env: appEnv, stdout: "pipe", stderr: "pipe" });
     try {
       const base = `http://localhost:${port}`;
       const deadline = Date.now() + 15000;
@@ -210,7 +212,7 @@ describe("server rendering (a server entry)", () => {
   test("fk build server.tsx: dist/server.js serves the page and dist/client/ the client; built files immutable, public/ revalidated", async () => {
     const out = mkdtempSync(join(tmpdir(), "fk-ssr-build-"));
     try {
-      const build = Bun.spawnSync([process.execPath, CLI, "build", "server.tsx", "--outdir", out], { cwd: SSR, stdout: "pipe", stderr: "pipe" });
+      const build = Bun.spawnSync([process.execPath, CLI, "build", "server.tsx", "--outdir", out], { cwd: SSR, env: appEnv, stdout: "pipe", stderr: "pipe" });
       expect(build.exitCode).toBe(0);
       expect(existsSync(join(out, "server.js"))).toBe(true);
       // the entry named by its content, as the chunks are

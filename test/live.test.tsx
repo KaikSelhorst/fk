@@ -2,7 +2,8 @@
 // plain JavaScript and `{x.value}` is read once).
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { For, memo, onCleanup, render, resolve, resource, selector, Show, signal, Suspense } from "fk";
+import { ErrorBoundary, For, Index, Match, memo, onCleanup, render, resolve, resource, selector, Show, signal, Suspense, Switch, type Children } from "fk";
+import { VirtualList } from "fk/virtual";
 
 const compiled = process.env.FK_COMPILE !== "0";
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
@@ -33,15 +34,43 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(((root.firstChild as any).lastChild as HTMLInputElement).value).toBe("s2");
   });
 
-  test("style and classList objects stay live per key", () => {
+  test("style and class objects stay live per key", () => {
     const root = container();
     const on = signal(false);
-    render(<p style={{ color: on.value ? "red" : "blue" }} classList={{ active: on.value }}>x</p>, root);
+    render(<p style={{ color: on.value ? "red" : "blue" }} class={{ card: true, active: on.value }}>x</p>, root);
     const p = root.firstChild as HTMLElement;
     expect(p.style.color).toBe("blue");
+    expect(p.className).toBe("card");
     on.value = true;
     expect(p.style.color).toBe("red");
-    expect(p.className).toBe("active");
+    expect(p.className).toBe("card active");
+    on.value = false;
+    expect(p.className).toBe("card");
+  });
+
+  test("class: a string or nothing computed, an object written in place; on SVG too", () => {
+    const root = container();
+    const text = signal<string | null>("a b");
+    const on = signal(true);
+    render(
+      <div>
+        <p class={text.value} />
+        <b class={{ c: on.value, d: !on.value }} />
+        <svg>
+          <circle class={{ dot: on.value }} />
+        </svg>
+      </div>,
+      root,
+    );
+    const [p, b, svg] = [...root.firstChild!.childNodes] as Element[];
+    expect(p!.className).toBe("a b");
+    expect(b!.className).toBe("c");
+    expect((svg!.firstChild as Element).getAttribute("class")).toBe("dot");
+    text.value = null;
+    on.value = false;
+    expect(p!.className).toBe("");
+    expect(b!.className).toBe("d");
+    expect((svg!.firstChild as Element).getAttribute("class")).toBe("");
   });
 
   test("an expression that reads nothing is not kept as a binding", () => {
@@ -316,5 +345,188 @@ describe.skipIf(!compiled)("live expressions", () => {
     done({ name: "Ada" });
     await new Promise((r) => setTimeout(r, 0));
     expect(html(root)).toBe("<h1>Ada</h1><p>ready</p>");
+  });
+});
+
+// `{a ? <X /> : <Y />}` and `{a && <X />}` compile to $if: like Show, the
+// branch is made again only when the condition turns truthy or falsy
+describe.skipIf(!compiled)("conditional children", () => {
+  const counted = () => {
+    const made: Record<string, number> = {};
+    const C = (p: { k: string; children?: Children }) => {
+      made[p.k] = (made[p.k] ?? 0) + 1;
+      return <p>{p.children}</p>;
+    };
+    return { made, C };
+  };
+
+  test("a ternary keeps its branch while the condition stays truthy or falsy", () => {
+    const { made, C } = counted();
+    const user = signal<{ name: string } | null>({ name: "Ada" });
+    const root = container();
+    render(<div>{user.value ? <C k="in">{user.value.name}</C> : <C k="out">sign in</C>}</div>, root);
+    user.value = { name: "Grace" };
+    expect(html(root)).toBe("<div><p>Grace</p></div>");
+    expect(made).toEqual({ in: 1 });
+    user.value = null;
+    expect(html(root)).toBe("<div><p>sign in</p></div>");
+    user.value = { name: "Ada" };
+    expect(html(root)).toBe("<div><p>Ada</p></div>");
+    expect(made).toEqual({ in: 2, out: 1 });
+  });
+
+  test("&& keeps its branch, and shows a falsy value as JavaScript gives it", () => {
+    const { made, C } = counted();
+    const n = signal(1);
+    const root = container();
+    render(<div>{n.value && <C k="n">{n.value}</C>}</div>, root);
+    n.value = 2;
+    n.value = 3;
+    expect(html(root)).toBe("<div><p>3</p></div>");
+    expect(made).toEqual({ n: 1 });
+    n.value = 0;
+    expect(html(root)).toBe("<div>0</div>");
+    n.value = 4;
+    expect(made).toEqual({ n: 2 });
+  });
+
+  test("a chain of ternaries, among siblings and as a component's children", () => {
+    const { made, C } = counted();
+    const tab = signal("a");
+    const v = signal(1);
+    const Box = (p: { children?: Children }) => <section>{p.children}</section>;
+    const root = container();
+    render(
+      <div>
+        <b>tab</b>
+        {tab.value === "a" ? <C k="a">{v.value}</C> : tab.value === "b" ? <C k="b">{v.value}</C> : <C k="c">c</C>}
+        <Box>{v.value > 0 && <C k="box">{v.value}</C>}</Box>
+      </div>,
+      root,
+    );
+    v.value = 2;
+    expect(made).toEqual({ a: 1, box: 1 });
+    tab.value = "b";
+    v.value = 3;
+    tab.value = "c";
+    expect(html(root)).toBe("<div><b>tab</b><p>c</p><section><p>3</p></section></div>");
+    expect(made).toEqual({ a: 1, b: 1, c: 1, box: 1 });
+  });
+
+  test("the branch's own state survives what the condition reads", () => {
+    const items = signal([1]);
+    let mounted = 0;
+    const List = () => {
+      mounted++;
+      return <ul>{items.value.map((i) => <li>{i}</li>)}</ul>;
+    };
+    const root = container();
+    render(<div>{items.value.length > 0 ? <List /> : <p>empty</p>}</div>, root);
+    items.value = [1, 2];
+    expect(html(root)).toBe("<div><ul><li>1</li><li>2</li></ul></div>");
+    expect(mounted).toBe(1);
+    items.value = [];
+    expect(html(root)).toBe("<div><p>empty</p></div>");
+  });
+
+  test("returned by an arrow function: map, For, Index, a keyed Show, Switch, an ErrorBoundary's fallback, a VirtualList", () => {
+    const { made, C } = counted();
+    const users = [signal<string | null>("a"), signal<string | null>("b")];
+    const on = signal(1);
+    const who = signal<string | null>("x");
+    const fail = signal(false);
+    const Boom = () => {
+      if (fail.value) throw new Error("no");
+      return <span>ok</span>;
+    };
+    const root = container();
+    render(
+      <div>
+        <ul>{users.map((u) => (u.value ? <C k="map">{u.value}</C> : <i>-</i>))}</ul>
+        <For each={users}>{(u) => u.value && <C k="for">{u.value}</C>}</For>
+        <Index each={users}>{(u) => (u.value.value ? <C k="index">{u.value.value}</C> : null)}</Index>
+        <Show when={who.value}>{(w) => (on.value > 0 ? <C k="show">{w}{on.value}</C> : <i>off</i>)}</Show>
+        <Switch>
+          <Match when={who.value}>{(w) => on.value > 0 && <C k="match">{w}</C>}</Match>
+        </Switch>
+        <ErrorBoundary fallback={(e: Error) => (on.value > 0 ? <C k="fallback">{e.message}</C> : null)}>{() => (fail.value ? <Boom /> : <Boom />)}</ErrorBoundary>
+        <VirtualList each={users} rowHeight={10} height={100}>{(u) => (on.value > 0 ? <C k="virtual">{u.value.value}</C> : null)}</VirtualList>
+      </div>,
+      root,
+    );
+    users[0]!.value = "c";
+    on.value = 2;
+    on.value = 3;
+    expect(made).toEqual({ map: 2, for: 2, index: 2, show: 1, match: 1, virtual: 2 });
+    expect(html(root)).toContain("<ul><p>c</p><p>b</p></ul><p>c</p><p>b</p><p>c</p><p>b</p><p>x3</p><p>x</p><span>ok</span>");
+    users[1]!.value = null;
+    expect(html(root)).toContain("<ul><p>c</p><i>-</i></ul><p>c</p><p>c</p><p>x3</p>");
+    fail.value = true;
+    on.value = 4;
+    expect(html(root)).toContain("<p>no</p>");
+    expect(made.fallback).toBe(1);
+  });
+
+  test("an arrow's ternary without JSX, with await, or outside JSX stays as written", () => {
+    const pick = (u: boolean) => (u ? <b>yes</b> : <i>no</i>);
+    expect(typeof pick(true)).toBe("object");
+    const root = container();
+    const on = signal(true);
+    render(<div>{[1, 2].map((n) => (on.value ? n : -n)).join(",")}</div>, root);
+    on.value = false;
+    expect(html(root)).toBe("<div>-1,-2</div>");
+  });
+
+  test("a .map over a live list is a For: rows kept and moved, with their state", () => {
+    type Todo = { text: string };
+    const a: Todo = { text: "a" }, b: Todo = { text: "b" }, c: Todo = { text: "c" };
+    const todos = signal<Todo[]>([a, b]);
+    let made = 0;
+    const Row = (p: { todo: Todo }) => (made++, <li>{p.todo.text}</li>);
+    const List = ({ items }: { items: Todo[] }) => <ol>{items.map((t) => <Row todo={t} />)}</ol>;
+    const root = container();
+    render(
+      <div>
+        <ul>{todos.value.map((t) => <Row todo={t} />)}</ul>
+        <List items={todos.value} />
+      </div>,
+      root,
+    );
+    expect(made).toBe(4);
+    todos.value = [c, ...todos.value];
+    todos.value = [todos.value[2]!, todos.value[0]!, todos.value[1]!];
+    expect(html(root)).toBe("<div><ul><li>b</li><li>c</li><li>a</li></ul><ol><li>b</li><li>c</li><li>a</li></ol></div>");
+    expect(made).toBe(6);
+  });
+
+  test("a .map over a fixed array, with an index, or with more after it stays a map", () => {
+    const LINKS = ["x", "y"];
+    const items = signal(["p", "q"]);
+    const root = container();
+    render(
+      <div>
+        {LINKS.map((l) => <a>{l}</a>)}
+        <i>{items.value.map((t, i) => `${i}:${t}`).join(",")}</i>
+        {items.value.map((t, i) => <b>{i}{t}</b>)}
+      </div>,
+      root,
+    );
+    items.value = ["r"];
+    expect(html(root)).toBe("<div><a>x</a><a>y</a><i>0:r</i><b>0r</b></div>");
+  });
+
+  test("conditions without JSX, `||`, `??` and other shapes stay as written", () => {
+    const on = signal(true);
+    const name = signal<string | null>(null);
+    const root = container();
+    render(
+      <div>
+        {on.value ? "on" : "off"}|{name.value ?? <i>anon</i>}|{on.value || <i>off</i>}|{(on.value, <b>x</b>)}
+      </div>,
+      root,
+    );
+    on.value = false;
+    name.value = "Ada";
+    expect(html(root)).toBe("<div>off|Ada|<i>off</i>|<b>x</b></div>");
   });
 });

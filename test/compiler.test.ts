@@ -164,9 +164,24 @@ describe("compiler", () => {
     expect(templates(compile("const el = <p>{a} {b}</p>;"))).toEqual(["<p><!> <!>"]);
   });
 
-  test("static attributes: boolean, className/htmlFor and quoting", () => {
-    const out = compile(`const el = <label className="x" htmlFor="i"><input disabled title='say "hi"' /></label>;`);
+  test("static attributes: boolean, class/for and quoting", () => {
+    const out = compile(`const el = <label class="x" for="i"><input disabled title='say "hi"' /></label>;`);
     expect(templates(out)).toEqual(['<label class=x for=i><input disabled title="say &quot;hi&quot;">']);
+  });
+
+  test("on: with a DOM event's name is a build error naming its prop; an app's own event stays", () => {
+    expect(() => compile(`const el = <input on:focus={f} />;`)).toThrow("fk: <input on:focus>: use onFocus instead of on:focus (line 1)");
+    expect(() => compile(`const el = <a on:keydown={f} />;`)).toThrow("use onKeyDown instead of on:keydown");
+    const out = compile(`const el = <div on:cart-add={f} on:custom={g} />;`);
+    expect(out).toContain('_$listen(r, "cart-add", v(0))');
+    expect(out).toContain('_$listen(r, "custom", v(1))');
+  });
+
+  test("className, classList and htmlFor on an element are build errors naming HTML's name; a component's prop is its own", () => {
+    expect(() => compile(`const el = <label\n  className="x" />;`)).toThrow("fk: <label className>: use class instead of className (line 2)");
+    expect(() => compile(`const el = <p classList={{ a: b }} />;`)).toThrow("use class (it takes an object: class={{ active: on.value }}) instead of classList");
+    expect(() => compile(`const el = <label htmlFor="i" />;`)).toThrow("use for instead of htmlFor");
+    expect(() => compile(`const el = <Button className="x" />;`)).not.toThrow();
   });
 
   test("DOM properties are always set at runtime", () => {

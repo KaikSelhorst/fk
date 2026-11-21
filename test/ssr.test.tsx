@@ -14,6 +14,7 @@ import * as heads from "./ssr/heads";
 import * as mismatch from "./ssr/mismatch";
 import * as virtual from "./ssr/virtual";
 import * as layouts from "./ssr/layouts";
+import * as branches from "./ssr/branches";
 
 const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
 const html = (root: Element) => strip(root.innerHTML);
@@ -76,6 +77,29 @@ describe("server rendering and hydration", () => {
 });
 
 const compiled = process.env.FK_COMPILE !== "0";
+
+describe.skipIf(!compiled)("conditional children", () => {
+  test("a ternary and && rendered on the server: taken over, then their branches kept", async () => {
+    const markup = await serverRender("branches", (app) => app.Branches());
+    const root = takeOver(markup, () => branches.Branches());
+    expect(markup).toContain('<p class="count">');
+    expect(html(root)).toBe('<div><b>Ada</b><p class="count">0</p><ul><li>a</li><li>b</li></ul></div>');
+    expect(branches.made).toBe(1);
+    branches.user.value = { name: "Grace" };
+    branches.n.value = 2;
+    branches.n.value = 3;
+    expect(html(root)).toBe('<div><b>Grace</b><p class="count some"><em>3</em></p><ul><li>a</li><li>b</li></ul></div>');
+    expect(branches.made).toBe(1);
+    // the server's <li> for "a", kept and moved by the For the .map became
+    const ul = root.firstChild!.lastChild!;
+    const items = () => [...ul.childNodes].filter((n) => n.nodeName === "LI");
+    const a = items()[0];
+    branches.tags.value = ["c", ...branches.tags.value];
+    expect(items()[1]).toBe(a!);
+    branches.user.value = null;
+    expect(html(root)).toBe('<div><i>sign in</i><p class="count some"><em>3</em></p><ul><li>c</li><li>a</li><li>b</li></ul></div>');
+  });
+});
 
 describe("control flow", () => {
   test("Switch, keyed Show, For with fallback, Index, Dynamic, a Provider, an ErrorBoundary, texts, a Portal", async () => {
@@ -395,7 +419,7 @@ describe("a route's load that fails", () => {
   }
 });
 
-describe("a layout's data, read below it (useLayoutData)", () => {
+describe("a layout's data, read below it (layoutData)", () => {
   for (const stream of [true, false]) {
     test(`by its key, through a layout with no load; a layout not around throws (${stream ? "streamed" : "at once"})`, async () => {
       const { app, server } = await serverBuild("file-routes");
@@ -405,7 +429,7 @@ describe("a layout's data, read below it (useLayoutData)", () => {
       };
       const member = strip(await (await render("/team/inner/member")).text());
       expect(member).toContain('<section data-team="fk team"><div class="inner"><h1>member of fk team</h1></div></section>');
-      expect(render("/team/stray")).rejects.toThrow('useLayoutData("/elsewhere/layout"): no such layout around this component (around it: /team/layout)');
+      expect(render("/team/stray")).rejects.toThrow('layoutData("/elsewhere/layout"): no such layout around this component (around it: /team/layout)');
     });
   }
 });

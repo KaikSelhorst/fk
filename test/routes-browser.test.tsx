@@ -4,7 +4,7 @@ import { container, fire, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render } from "fk";
 import { navigate } from "fk/router";
-import { errorPages, FileRouter, formResult, pending, useLayoutData, type RouteEntry, type ServerFn } from "fk/routes";
+import { errorPages, FileRouter, formResult, pending, layoutData, type RouteEntry, type ServerFn } from "fk/routes";
 import { remote } from "../src/fn";
 
 // fk/routes reads the page's location as a global, as in a browser
@@ -236,7 +236,7 @@ describe("a layout's data below it", () => {
         dir: ["team"],
         seg: "member",
         load: false,
-        mod: { default: () => <p>member of {(useLayoutData("/team/layout") as { value: { name: string } }).value.name}</p> },
+        mod: { default: () => <p>member of {(layoutData("/team/layout") as { value: { name: string } }).value.name}</p> },
       },
     ];
     const root = container();

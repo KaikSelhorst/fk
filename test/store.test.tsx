@@ -2,7 +2,7 @@
 // with or without the compiler.
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { batch, createRoot, effect, For, Index, memo, render, store, unwrap } from "fk";
+import { batch, root, effect, For, Index, memo, render, store, unwrap } from "fk";
 
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
 
@@ -11,7 +11,7 @@ describe("store", () => {
     const s = store({ a: 1, b: 2 });
     let runsA = 0;
     let runsB = 0;
-    createRoot(() => {
+    root(() => {
       effect(() => void (runsA++, s.a));
       effect(() => void (runsB++, s.b));
     });
@@ -32,7 +32,7 @@ describe("store", () => {
     const s = store({ user: { name: "a" }, rows: [{ label: "x" }] });
     expect(s.user).toBe(s.user);
     let seen = "";
-    createRoot(() => effect(() => void (seen = s.rows[0]!.label)));
+    root(() => effect(() => void (seen = s.rows[0]!.label)));
     s.rows[0]!.label = "y";
     expect(seen).toBe("y");
     // assigning a store keeps the plain object inside
@@ -44,14 +44,14 @@ describe("store", () => {
   test("array mutators notify once", () => {
     const s = store({ list: [1, 2] });
     const lengths: number[] = [];
-    createRoot(() => effect(() => void lengths.push(s.list.length)));
+    root(() => effect(() => void lengths.push(s.list.length)));
     s.list.push(3, 4, 5);
     expect(lengths).toEqual([2, 5]);
   });
 
   test("derived values follow array changes", () => {
     const s = store({ list: [1, 2, 3] });
-    const sum = createRoot(() => memo(() => s.list.reduce((a, b) => a + b, 0)));
+    const sum = root(() => memo(() => s.list.reduce((a, b) => a + b, 0)));
     expect(sum.value).toBe(6);
     s.list.push(4);
     expect(sum.value).toBe(10);
@@ -69,7 +69,7 @@ describe("store", () => {
     expect(s.list.indexOf(item)).toBe(1);
     expect(s.list.includes(b)).toBe(true);
     let index = -1;
-    createRoot(() => effect(() => void (index = s.list.indexOf(item))));
+    root(() => effect(() => void (index = s.list.indexOf(item))));
     s.list.unshift({ id: 0 });
     expect(index).toBe(2);
   });
@@ -77,7 +77,7 @@ describe("store", () => {
   test("keys added and removed notify key iteration", () => {
     const s = store<Record<string, number>>({ a: 1 });
     let keys: string[] = [];
-    createRoot(() => effect(() => void (keys = Object.keys(s))));
+    root(() => effect(() => void (keys = Object.keys(s))));
     s.b = 2;
     expect(keys).toEqual(["a", "b"]);
     delete s.a;
@@ -88,7 +88,7 @@ describe("store", () => {
     const s = store<Record<string, number>>({});
     let has = false;
     let value: number | undefined;
-    createRoot(() => {
+    root(() => {
       effect(() => void (has = "x" in s));
       effect(() => void (value = s.x));
     });

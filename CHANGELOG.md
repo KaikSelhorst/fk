@@ -6,7 +6,53 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+One way to write each thing, by the rules in GUIDELINES.md: HTML's names,
+plain JavaScript for branches and lists, and one naming scheme.
+
+### Breaking
+
+- `class` takes a string or an object of classes written in place
+  (`class={{ active: on.value }}`); `className`, `classList` and `htmlFor`
+  on an element are build errors naming `class` or `for`.
+- DOM events are `onX` only (`onClick`, `onFocus`): fk delegates the ones
+  that bubble and attaches the others. `on:name` is for an app's own
+  events; `on:click` and the like are build errors naming `onClick`.
+- Contexts are one object: `const Theme = context("light")`,
+  `<Theme value="dark">`, `Theme.value` (were `createContext`,
+  `<Ctx.Provider>`, `useContext`).
+- Renamed, without `create`/`use`: `createRoot` → `root`, `getOwner` →
+  `owner`, `runWithOwner` → `withOwner`, `useParams` → `params`,
+  `useLocation` → `url`, `useSearch` → `search`, `useNavigating` →
+  `navigating`, `useMatch` → `match`, `useLayoutData` → `layoutData`.
+- JSX is typed per tag: each element's attributes from the DOM, under
+  HTML's names (`maxlength`, `readonly`, `tabindex`); a misspelled or
+  another tag's attribute is a type error. `JSX.Element` is `FkTemplate |
+  FkElement`, not `any`. An unknown `onX` is a type error (an app's own
+  events are `on:name`).
+
+### Added
+
+- `{todos.value.map((t) => <Todo todo={t} />)}` over something live (a
+  `.value`, or props) is compiled to a `For`: rows are kept and moved, not
+  made again on each change (appending one row to 1,000: 0.48 → 0.03 ms).
+  A `.map` over a fixed array stays as written.
+- `Children` (what JSX can show), `CustomEvents` (typing `on:name` events)
+  and `JSX` are exported from `fk`.
+
 ### Changed
+
+- A ternary or `&&` with JSX in a branch (`{user.value ? <Profile /> :
+  <SignIn />}`, `{n.value && <Badge />}`) keeps its branch while the
+  condition stays truthy or falsy, like `Show`: before, the branch was made
+  again each time something the condition read changed, and components in
+  it lost their state. The compiler writes it as `$if` (0 B for apps
+  without one); on the server it renders as before.
+- The same for one returned by an arrow function inside JSX
+  (`users.map((u) => (u.online.value ? <Online /> : <Offline />))`, a
+  `For`, `Index`, keyed `Show` or `Match` row, an `ErrorBoundary`'s
+  fallback, a `VirtualList` row). In a `map`, a change to one item made
+  every row again; in a row callback, the condition was read once and the
+  branch never switched.
 
 - Smaller bundles (−2.2% gzip over the benchmarks' apps): compiled
   templates are declared once on the module's first line and their HTML is

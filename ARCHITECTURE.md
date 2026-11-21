@@ -168,9 +168,12 @@ by every binding of their kind and use the binding's fields:
   binding's `val` field, to avoid allocating a closure.
 - `setClassName` skips writes of an unchanged class (§ 7.3).
 
-**Events** are delegated: one listener per event type on `document`; the
-handler is stored on the element (`el.$$click`) and found by walking up from
-the target. `on:event` adds a listener to the element itself.
+**Events** that bubble are delegated: one listener per event type on
+`document`; the handler is stored on the element (`el.$$click`) and found by
+walking up from the target. The compiler picks this per name (`DELEGATED` in
+events.ts); any other `onX` is a listener on the element itself. `on:name`
+is only for a custom event `onX` cannot spell (uppercase letters, a dash):
+the scanner makes `on:click` a build error naming `onClick`.
 
 **Lists.** `For` matches rows by item (or by key with `by`) and reconciles
 with the fewest DOM moves: fast paths for appending, removing and clearing,
@@ -190,6 +193,29 @@ than 8 nodes are cleared with one `Range` (§ 27.3).
 **`Show`** keeps its condition in a memo and only switches branches when the
 condition's truthiness changes; it reads its children only when shown, so
 `<Show when={user.value}>{user.value.name}</Show>` never reads a missing user.
+A JSX child `{a ? <X /> : <Y />}` or `{a && <X />}` gets the same: the
+scanner records the child's top-level `?`, `:`, `&&` (and what makes a
+split unsafe: `,`, `=`, `=>`, `||`/`??` for `&&`, a line comment), and if a
+branch holds JSX writes it as `$if(() => a, () => X, () => Y)`, a memo
+compared by truthiness. Inside a JSX expression, an arrow function's
+concise body (and the parentheses around it) is scanned the same way, as a
+frame that ends at its level's `,`/`;` or closing bracket and is rewritten
+in place (a `:` with no `?` of its own, or an `await` in it, leaves it). The slot's probe reads nothing while `$if` is made,
+so the slot becomes a region over the returned function, created once. The
+server build leaves the expression as written (one render).
+
+**A `.map` is a `For`** when it is a JSX child's whole expression over
+something live: `{todos.value.map((t) => …)}` (it reads `.value`) or over
+props (`_$p.items`, a destructured prop), with one callback of one
+parameter. The scanner records the child's top-level `.map(`, its argument
+and anything around it, and writes `_$c(_For, { children: fn, $$: { each:
+() => list } })`, what a written `For` compiles to, in the browser and on
+the server alike (hydration expects `For`'s markers). A fixed array, an
+index parameter, or code after the call (`.join(", ")`) leaves it a map.
+
+**Class objects** written in place (`class={{ active: on.value }}`) compile
+to `$classes`, which toggles each key; every other `class` is a string
+(`$class`), so apps without class objects carry none of it.
 
 **`Switch`, `Dynamic`, `Portal`, `lazy`.** `Match` renders nothing: the
 `Switch` reads its cases' props and one memo returns the winner (its index,
@@ -332,7 +358,7 @@ then its module, each asked for once) before the history entry is written:
 `pushState` and the location's update run while the requests travel.
 
 A layout's data below it: in components, the layout puts its data's reader
-in a context around what it wraps (`useLayoutData` finds it by key); in a
+in a context around what it wraps (`layoutData` finds it by key); in a
 load, `parent(key)` runs the layout's load through `serverLoad`, which keeps
 each request's loads by route (a WeakMap on the Request): the layout's own
 data and every `parent()` share one run, across render passes and in a

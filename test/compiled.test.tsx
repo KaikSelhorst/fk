@@ -17,7 +17,7 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     const root = container();
     render(
       <section class="a" data-x="1">
-        <label htmlFor="i" className="l">Name &amp; age</label>
+        <label for="i" class="l">Name &amp; age</label>
         <input id="i" disabled />
       </section>,
       root,

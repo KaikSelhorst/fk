@@ -1,5 +1,5 @@
 // What fk/router adds to an app (minified, gzip): the same small app without
-// it (a Show for the page), with Router + Route + useParams, and with <A> too.
+// it (a Show for the page), with Router + Route + params, and with <A> too.
 // Each app also has a live attribute and text, as real apps do: what <A>
 // shares with them is not counted as its own.
 // Usage: bun experiments/router-size/size.ts

@@ -19,9 +19,9 @@ const jsxText = (raw: string): string | null => {
 import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
 import { classify, type Expr } from "./live";
 
-const HELPERS = ["$c", "$tpl", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$classes", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
+const SSR_HELPERS = ["$c", "$tpl", "For", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
 const HEAD_TAGS = new Set(["title", "meta", "link"]);
@@ -162,6 +162,11 @@ export class Codegen {
     return `${code}\n;import { ${imports} } from ${JSON.stringify(module)};\n${this.hoisted.join("\n")}\n`;
   }
 
+  /** A helper is called from code the scanner wrote (see Scanner.branches): the module imports them. */
+  uses() {
+    this.compiled = true;
+  }
+
   /** Code for a JSX node in expression position. */
   emit(node: JSXNode): string {
     return this.nodeCode(node).code;
@@ -284,11 +289,13 @@ export class Codegen {
    * attribute) is resolved here instead of on every element at runtime; the
    * event helpers ignore values that are not functions (`onClick={undefined}`).
    */
-  private binding(el: string, name: string, v: string, svg: boolean, dynamicNs: boolean, d: string): string {
+  private binding(el: string, name: string, v: string, svg: boolean, dynamicNs: boolean, d: string, literal = false): string {
     const key = JSON.stringify(name);
+    // an object of classes, written in place: toggled per key, on HTML and SVG alike
+    if (name === "class" && literal) return `_$classes(${el}, ${v}${d});`;
     // only `class` depends on the namespace (className vs the class attribute)
-    const isClass = name === "class" || name === "className";
-    if ((dynamicNs && isClass) || name === "style" || name === "classList")
+    const isClass = name === "class";
+    if ((dynamicNs && isClass) || name === "style")
       return `_$prop(${el}, ${key}, ${v}, ${dynamicNs ? "_s" : svg}${d});`;
     if (name.startsWith("on:")) return `_$listen(${el}, ${JSON.stringify(name.slice(3))}, ${v});`;
     if (name.startsWith("on") && name.length > 2) {
@@ -301,8 +308,7 @@ export class Codegen {
     }
     if (PROPERTIES.has(name)) return `_$property(${el}, ${key}, ${v}${d});`;
     if (isClass && !svg) return `_$class(${el}, ${v}${d});`;
-    const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
-    return `_$attr(${el}, ${JSON.stringify(attr)}, ${v}${d});`;
+    return `_$attr(${el}, ${key}, ${v}${d});`;
   }
 
   /** Replaces the waiting expressions in a value by parameters (`_$a<template>_<k>`), adding them to `args`. */
@@ -379,11 +385,10 @@ export class Codegen {
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
           const x = a.kind === "expr" && !name.startsWith("on") ? classify(code) : { code, live: false, deref: false };
           const { v, extra } = arg(x);
-          ops.push(this.binding(ref(path), name, v, svg, svgMode === 2, extra));
+          ops.push(this.binding(ref(path), name, v, svg, svgMode === 2, extra, a.kind === "expr" && /^\s*\{/.test(a.code)));
           continue;
         }
-        const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
-        html += a.kind === "bool" || a.value === "" ? ` ${attr}` : ` ${attr}=${attrValue(a.value)}`;
+        html += a.kind === "bool" || a.value === "" ? ` ${name}` : ` ${name}=${attrValue(a.value)}`;
       }
       html += ">";
       if (VOID.has(el.name) && !svg) return html;
@@ -519,7 +524,6 @@ export class Codegen {
         if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p})`;
       }
       let cls: string | null = null;
-      let list: string | null = null;
       for (const a of el.attrs) {
         if (spread || a.kind === "spread") break;
         const name = a.name;
@@ -528,25 +532,18 @@ export class Codegen {
           if (a.kind === "expr" && name.startsWith("on")) continue;
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
           const v = val(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
-          if (name === "class" || name === "className") cls = v;
-          else if (name === "classList") list = v;
+          if (name === "class") cls = v;
           else if (name === "innerHTML") fill = `_$sraw(${v})`;
           else if (name === "textContent" || name === "innerText" || (name === "value" && el.name === "textarea")) fill = `_$st(${v})`;
           else if (name === "value" || name === "defaultValue") dyn(`_$sa("value", ${v})`);
           else if (name === "checked" || name === "defaultChecked") dyn(`_$sa("checked", ${v})`);
           else if (name === "selected" || name === "muted") dyn(`_$sa(${JSON.stringify(name)}, ${v})`);
-          else if (!PROPERTIES.has(name)) dyn(`_$sa(${JSON.stringify(name === "htmlFor" ? "for" : name)}, ${v})`);
+          else if (!PROPERTIES.has(name)) dyn(`_$sa(${JSON.stringify(name)}, ${v})`);
           continue;
         }
-        const attr = name === "className" ? "class" : name === "htmlFor" ? "for" : name;
-        // a static class with a dynamic classList: one attribute
-        if (attr === "class" && el.attrs.some((b) => b.kind === "expr" && b.name === "classList")) {
-          cls = JSON.stringify(a.kind === "bool" ? "" : a.value);
-          continue;
-        }
-        stat += a.kind === "bool" ? ` ${attr}=""` : ` ${attr}="${escapeAttr(a.value)}"`;
+        stat += a.kind === "bool" ? ` ${name}=""` : ` ${name}="${escapeAttr(a.value)}"`;
       }
-      if (cls !== null || list !== null) dyn(`_$scls(${cls ?? "null"}, ${list ?? "null"})`);
+      if (cls !== null) dyn(`_$scls(${cls})`);
       stat += ">";
       if (VOID.has(el.name) && !svg) return;
       if (fill !== null) {

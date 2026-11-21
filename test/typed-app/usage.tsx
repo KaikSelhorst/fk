@@ -2,10 +2,10 @@
 // as an expected error must be one (tsc fails if it is not), and nothing
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
-import { A, href, Navigate, navigate, useParams } from "fk/router";
+import { A, href, Navigate, navigate, params } from "fk/router";
 import "./lib/global.css";
 import card from "./lib/card.module.css";
-import { error, formResult, locals, prerender, server, useLayoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
+import { error, formResult, locals, prerender, server, layoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -59,7 +59,7 @@ export type NotMiddleware = MiddlewareArgs<"/login">;
 
 // a layout's data, read by its key below it: typed by its load
 export function Categories() {
-  const posts = useLayoutData("/posts/layout");
+  const posts = layoutData("/posts/layout");
   // as the browser gets it: JSON, the Date a string (parent(), on the server, gives the Date)
   is<Equal<typeof posts.value, { categories: string[]; since: string }>>();
   is<Equal<DataOf<"/posts/layout">, { categories: string[]; since: string }>>();
@@ -69,9 +69,9 @@ export function Categories() {
   // @ts-expect-error a field its load does not return
   posts.value.tags;
   // @ts-expect-error a layout that does not exist
-  useLayoutData("/blog/layout");
+  layoutData("/blog/layout");
   // @ts-expect-error a page's key is no layout
-  useLayoutData("/posts/[slug]");
+  layoutData("/posts/[slug]");
   return <p>{first}</p>;
 }
 
@@ -129,10 +129,10 @@ export async function usage(slug: string) {
   <Navigate href="/settings" />;
 
   // a component's parameters, by its route file's key
-  const params = useParams<"/posts/[slug]">();
-  is<Equal<typeof params.value, { slug: string }>>();
+  const p = params<"/posts/[slug]">();
+  is<Equal<typeof p.value, { slug: string }>>();
   // @ts-expect-error a key no file has
-  useParams<"/posts/[id]">().value.id;
+  params<"/posts/[id]">().value.id;
 
   // calls: the return of the endpoint's method, as JSON
   const res = await api.get("/api/posts/[slug]", { params: { slug } });

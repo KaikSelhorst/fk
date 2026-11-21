@@ -17,8 +17,8 @@ import {
   Source,
   start,
   untrackWith,
-  useContext,
-  type Context,
+  readContext,
+  type ContextKey,
   type ReadonlySignal,
   type Signal,
 } from "./reactive";
@@ -74,7 +74,7 @@ export function boundary(parent: Boundary | null): Boundary {
 }
 
 /** The nearest Suspense boundary; `Suspense` (dom.ts) provides it. */
-export const SuspenseContext: Context<Boundary | null> = { id: Symbol("fk.suspense"), defaultValue: null };
+export const SuspenseContext: ContextKey<Boundary | null> = { id: Symbol("fk.suspense"), defaultValue: null };
 
 const same = (a: unknown, b: unknown) => a === b;
 
@@ -209,7 +209,7 @@ type Node = ResourceNode;
 const write = Object.getOwnPropertyDescriptor(Source.prototype, "value")!.set!;
 
 function suspend(r: Node) {
-  const b = useContext(SuspenseContext);
+  const b = readContext(SuspenseContext);
   if (b === null) return;
   const list = r.boundaries;
   if (list === null) r.boundaries = [b];
@@ -352,7 +352,7 @@ export function resource(a: unknown, b?: unknown, c?: ResourceOptions<unknown>):
   let sent = false;
   let w: Promise<unknown>[] | null = null;
   if (data !== null) {
-    const bd = useContext(SuspenseContext);
+    const bd = readContext(SuspenseContext);
     k = bd !== null ? bd.id + ":" + bd.n++ : ":" + shared.i++;
     if ((sent = k in data)) initial = data[k];
     w = bd?.wait ?? shared.wait;

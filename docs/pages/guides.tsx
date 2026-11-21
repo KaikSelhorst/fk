@@ -1,6 +1,7 @@
 // The guides: each a page of the docs, listed in order (the sidebar and the
 // routes come from GUIDES).
 import { Code } from "../code";
+import { GUIDELINES } from "./guidelines";
 import { A } from "fk/router";
 
 const Intro = () => (
@@ -227,7 +228,7 @@ const Reactivity = () => (
         </tr>
         <tr>
           <td>
-            <code>createRoot(fn)</code>
+            <code>root(fn)</code>
           </td>
           <td>an owner of its own for what <code>fn</code> creates, disposed by the function it is given</td>
         </tr>
@@ -239,7 +240,7 @@ const Reactivity = () => (
         </tr>
         <tr>
           <td>
-            <code>getOwner()</code>, <code>runWithOwner(owner, fn)</code>
+            <code>owner()</code>, <code>withOwner(owner, fn)</code>
           </td>
           <td>keep the current owner and run code under it later (after an <code>await</code>): what it creates is disposed with it and sees its context</td>
         </tr>
@@ -262,13 +263,27 @@ const Components = () => (
       <Greeting name={name.value} />; // updates when name changes; Greeting does not run again
     `}</Code>
     <p>
-      Context passes values down without props: <code>createContext</code>, its <code>Provider</code>, and <code>useContext</code>.
+      A context passes a value down without props. <code>context(defaultValue)</code> makes one: as a component it gives its{" "}
+      <code>value</code> to what is inside, and its <code>.value</code> reads the nearest one around (the default outside any).
     </p>
+    <Code>{`
+      import { context } from "fk";
+
+      const Theme = context("light");
+
+      const Button = () => <button class={Theme.value}>Save</button>;
+
+      <Theme value="dark">
+        <Button />
+      </Theme>;
+    `}</Code>
     <h2>Elements</h2>
     <p>
-      <code>onClick</code> and the other common events are delegated (one listener per type on the document); <code>on:focus</code> adds a
-      listener to the element itself. A handler's event is typed by its name, with the element as <code>currentTarget</code>:{" "}
-      <code>{"onInput={(e) => e.currentTarget.value}"}</code>. <code>classList</code> and <code>style</code> take objects, live per key. <code>ref</code> gets the
+      Events are <code>onClick</code>, <code>onInput</code>, <code>onFocus</code>…: fk delegates the ones that bubble (one listener per type
+      on the document) and adds the others to the element. <code>on:</code> is only for a custom event <code>onX</code> cannot spell (
+      <code>on:my-event</code>); a listener that must run before the document's goes through <code>ref</code> and{" "}
+      <code>addEventListener</code>. A handler's event is typed by its name, with the element as <code>currentTarget</code>:{" "}
+      <code>{"onInput={(e) => e.currentTarget.value}"}</code>. <code>class</code> takes a string or an object of classes (<code>{"{ active: on.value }"}</code>), and <code>style</code> a string or an object of properties, both live per key. HTML's names are the only ones: <code>class</code> and <code>for</code>, not <code>className</code> or <code>htmlFor</code>. <code>ref</code> gets the
       element, <code>onMount</code> runs once the component is in the page (not on the server).
     </p>
     <Code>{`
@@ -280,13 +295,38 @@ const Components = () => (
         return (
           <input
             ref={(el) => (input = el)}
-            classList={{ empty: query.value === "" }}
+            class={{ search: true, empty: query.value === "" }}
             style={{ color: color.value }}
             onInput={(e) => (query.value = e.currentTarget.value)}
-            on:focus={() => (focused.value = true)}
+            onFocus={() => (focused.value = true)}
           />
         );
       };
+    `}</Code>
+    <h2>Types</h2>
+    <p>
+      Each tag takes its own attributes, typed from the DOM, under HTML's names: <code>{"<input maxlength={3} readonly />"}</code> type-checks,
+      a misspelled attribute or another tag's does not. <code>data-*</code> and <code>aria-*</code> go on any element; SVG and custom elements
+      (<code>my-widget</code>) take any attribute. A tag gives a <code>JSX.Element</code>; a component types what it shows with{" "}
+      <code>Children</code>, and the events an app fires itself with <code>CustomEvents</code>:
+    </p>
+    <Code>{`
+      import type { Children } from "fk";
+
+      const Card = (p: { title: string; children?: Children }) => (
+        <section>
+          <h2>{p.title}</h2>
+          {p.children}
+        </section>
+      );
+
+      declare module "fk" {
+        interface CustomEvents {
+          "cart-add": CustomEvent<{ id: string }>;
+        }
+      }
+
+      <div on:cart-add={(e) => console.log(e.detail.id)} />;
     `}</Code>
     <p>
       Outside JSX, <code>insert(parent, value, before?)</code> puts anything JSX can show (nodes, text, signals, arrays, components) into a
@@ -299,12 +339,15 @@ const ControlFlow = () => (
   <>
     <h1>Control flow</h1>
     <p>
-      Branches are components: they create only the branch that shows and dispose the one that leaves. A ternary works too.
+      A ternary or <code>&&</code> shows a branch. Only the branch that shows is created, and it is kept while the condition stays truthy
+      (or falsy): a new <code>user.value</code> updates the name in place, it does not make the paragraph again. Without the compiler, write
+      it as a function, <code>{"{() => user.value ? … : …}"}</code>, or use <code>Show</code>. The same holds for one an arrow function
+      returns: a row of <code>For</code> or <code>.map()</code>, a fallback.
     </p>
     <Code>{`
-      <Show when={user.value} fallback={<SignIn />}>
-        {(u) => <p>Signed in as {u.name}</p>}
-      </Show>
+      {user.value ? <p>Signed in as {user.value.name}</p> : <SignIn />}
+      {cart.value.length > 0 && <Checkout />}
+      <For each={users.value}>{(u) => (u.online.value ? <Online user={u} /> : <Offline />)}</For>
 
       <Switch fallback={<NotFound />}>
         <Match when={tab.value === "posts"}><Posts /></Match>
@@ -355,8 +398,19 @@ const Lists = () => (
   <>
     <h1>Lists</h1>
     <p>
-      <code>For</code> keeps one row per item and moves rows instead of re-creating them (a keyed diff with the fewest moves).{" "}
-      <code>Index</code> keeps one row per position, for primitives.
+      A list is a <code>.map()</code>. Over something live (a signal's <code>.value</code>, or props), the compiler makes it a{" "}
+      <code>For</code>: one row per item, moved instead of made again when the list changes (a keyed diff with the fewest moves), so rows
+      keep their state. Over a fixed array it stays a plain <code>.map()</code>, and costs nothing.
+    </p>
+    <Code>{`
+      <ul>{todos.value.map((todo) => <Todo todo={todo} />)}</ul>
+
+      // a fixed array: a plain map
+      <nav>{LINKS.map((l) => <a href={l.href}>{l.label}</a>)}</nav>
+    `}</Code>
+    <p>
+      Write <code>For</code> when the list needs what a <code>.map()</code> has no place for: a <code>fallback</code> while it is empty, the
+      row's position as a signal, or <code>by</code> to match rows by id. <code>Index</code> keeps one row per position, for primitives.
     </p>
     <Code>{`
       <For each={todos.value} fallback={<p>Nothing to do</p>}>
@@ -376,9 +430,15 @@ const Lists = () => (
       <tbody>
         <tr>
           <td>
+            <code>.map()</code>
+          </td>
+          <td>a list: kept by item when it is live, plain when it is fixed</td>
+        </tr>
+        <tr>
+          <td>
             <code>For</code>
           </td>
-          <td>you keep the same objects and change the list</td>
+          <td>the same, with a fallback or the row's index as a signal</td>
         </tr>
         <tr>
           <td>
@@ -450,7 +510,9 @@ const Store = () => (
     <p>
       <code>{"<For each={state.todos}>"}</code> follows <code>push</code>, <code>splice</code>, index writes and the other array methods,
       each notifying once; do a change of several steps (a swap) inside <code>batch()</code>, as event handlers already are. Class
-      instances, dates, maps and frozen objects are kept as they are, and <code>unwrap(state)</code> gives the plain object back. Signals
+      instances, dates, maps and frozen objects are kept as they are. A store is a Proxy, which <code>structuredClone</code>,{" "}
+      <code>postMessage</code> and IndexedDB cannot clone: <code>unwrap(state)</code> gives the plain object inside (not a copy, and its reads
+      are not tracked). Signals
       stay the fastest way to write fk; a store is the simplest for nested data.
     </p>
   </>
@@ -656,7 +718,7 @@ const FileRouting = () => (
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
       </li>
       <li>
-        <b>A layout's data below it</b>, by the layout file's key: <code>useLayoutData("/posts/layout")</code> in any component of a page
+        <b>A layout's data below it</b>, by the layout file's key: <code>layoutData("/posts/layout")</code> in any component of a page
         under it (a signal of the same data, no second request), and <code>await parent("/posts/layout")</code> in a page's load (the
         layout's load runs once for the request; a redirect it gives is the page's too). Both typed by the layout's load.
       </li>
@@ -781,7 +843,7 @@ const ErrorPages = () => (
       <li>
         <b>Its props:</b> <code>status</code>, and <code>body</code>, what <code>error()</code> was given (<code>undefined</code> for a 404
         of a path, or an <code>Error</code>, whose message stays in the server's log). It has no load of its own; it can read its layouts'
-        data (<code>useLayoutData</code>).
+        data (<code>layoutData</code>).
       </li>
       <li>
         <b>A navigation away</b> renders the page there, once its data and code are in: the error page goes as any page does.
@@ -1024,7 +1086,7 @@ const ServerFunctions = () => (
 
       export default (p: PageProps<typeof load>) => {
         const likes = signal(p.data.likes);
-        return <button onClick={async () => (likes.value = (await like(p.data.slug)).likes)}>♥ {likes}</button>;
+        return <button onClick={async () => (likes.value = (await like(p.data.slug)).likes)}>♥ {likes.value}</button>;
       };
     `}</Code>
     <ul class="points">
@@ -1121,9 +1183,9 @@ const ServerFunctions = () => (
         return (
           <form method="post" action={signUp.url}>
             <input name="name" value={e()?.values.name ?? ""} />
-            <Show when={e()?.fields.name}>{(m) => <small>{m}</small>}</Show>
+            {e()?.fields.name && <small>{e()!.fields.name}</small>}
             <input name="email" value={e()?.values.email ?? ""} />
-            <Show when={e()?.fields.email}>{(m) => <small>{m}</small>}</Show>
+            {e()?.fields.email && <small>{e()!.fields.email}</small>}
             <button>Sign up</button>
           </form>
         );
@@ -1194,7 +1256,7 @@ const ServerFunctions = () => (
       });
 
       // in the page, as above: each field's first message
-      <Show when={e()?.fields.email?.[0]}>{(m) => <small>{m}</small>}</Show>
+      {e()?.fields.email?.[0] && <small>{e()!.fields.email![0]}</small>}
     `}</Code>
     <h2>Each one is a public endpoint</h2>
     <p>
@@ -1243,15 +1305,15 @@ const TypedRoutes = () => (
       export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug); // slug: string
     `}</Code>
     <Code title="anywhere">{`
-      import { A, href, Navigate, navigate, useParams } from "fk/router";
+      import { A, href, Navigate, navigate, params } from "fk/router";
       import { api } from "fk/api";
-      import { useLayoutData } from "fk/routes";
+      import { layoutData } from "fk/routes";
 
       <A href="/posts/[slug]" params={{ slug }}>read</A>;
       navigate("/posts/[slug]", { params: { slug } });
       <Navigate href="/login" />; // a redirect when rendered: on the server, a 302
-      useParams<"/posts/[slug]">(); // in any component of the page: { slug: string }
-      useLayoutData("/posts/layout").value; // routes/posts/layout.tsx's load, below it: typed by it
+      params<"/posts/[slug]">(); // in any component of the page: { slug: string }
+      layoutData("/posts/layout").value; // routes/posts/layout.tsx's load, below it: typed by it
       // in a page's load: await parent("/posts/layout"), the layout's load run once for the request
       href("/posts/[slug]", { params: { slug } }); // "/posts/signals"
 
@@ -1292,13 +1354,13 @@ const Navigation = () => (
       <code>fk/router</code> is its own entry point: apps that do not import it carry none of it.
     </p>
     <Code title="routes/posts/[slug].tsx">{`
-      import { A, navigate, useParams } from "fk/router";
+      import { A, navigate, params } from "fk/router";
 
       export default () => {
-        const params = useParams<"/posts/[slug]">(); // { slug: string }
+        const p = params<"/posts/[slug]">(); // { slug: string }
         return (
           <>
-            <h1>{params.value.slug}</h1>
+            <h1>{p.value.slug}</h1>
             <A href="/posts/[slug]" params={{ slug: "hello" }}>Next</A>
             <button onClick={() => navigate("/")}>Home</button>
           </>
@@ -1346,13 +1408,13 @@ const Navigation = () => (
         </tr>
         <tr>
           <td>
-            <code>useParams()</code>, <code>useLocation()</code>
+            <code>params()</code>, <code>url()</code>
           </td>
           <td>the route's parameters and the location (with the history entry's <code>state</code>), as signals</td>
         </tr>
         <tr>
           <td>
-            <code>useSearch()</code>, <code>{"setSearch({ q })"}</code>
+            <code>search()</code>, <code>{"setSearch({ q })"}</code>
           </td>
           <td>
             the query string as a signal, and a change to some of its keys (<code>null</code> removes one)
@@ -1360,13 +1422,13 @@ const Navigation = () => (
         </tr>
         <tr>
           <td>
-            <code>useMatch(path, end?)</code>
+            <code>match(path, end?)</code>
           </td>
           <td>the parameters when the location matches <code>path</code>, else <code>null</code></td>
         </tr>
         <tr>
           <td>
-            <code>useNavigating()</code>
+            <code>navigating()</code>
           </td>
           <td>true while the next route loads: for a progress bar</td>
         </tr>
@@ -1384,11 +1446,11 @@ const Routing = () => (
       files: see <a href="/docs/navigation">Navigation</a>.
     </p>
     <Code>{`
-      import { Route, Router, useParams } from "fk/router";
+      import { Route, Router, params } from "fk/router";
 
       const User = () => {
-        const params = useParams<"/users/[id]">(); // { id: string }
-        return <h1>User {params.value.id}</h1>;
+        const p = params<"/users/[id]">(); // { id: string }
+        return <h1>User {p.value.id}</h1>;
       };
 
       <Router>
@@ -1471,7 +1533,7 @@ const Server = () => (
           const id = setInterval(() => (now.value = new Date().toLocaleTimeString()), 1000);
           onCleanup(() => clearInterval(id));
         });
-        return <time>{now}</time>;
+        return <time>{now.value}</time>;
       };
     `}</Code>
     <p>
@@ -1879,4 +1941,5 @@ export const GUIDES: Guide[] = [
   { slug: "hot-components", title: "Hot components", section: "Tools", Page: Hot },
   { slug: "compiler", title: "Compiler", section: "Going further", Page: Compiler },
   { slug: "security", title: "Security", section: "Going further", Page: Security },
+  ...GUIDELINES,
 ];

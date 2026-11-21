@@ -1,5 +1,5 @@
 // Control flow for test/ssr.test.tsx (live reads as functions: see basic.tsx).
-import { createContext, Dynamic, ErrorBoundary, For, Index, Match, memo, Portal, Show, signal, Switch, useContext } from "fk";
+import { context, Dynamic, ErrorBoundary, For, Index, Match, memo, Portal, Show, signal, Switch } from "fk";
 
 export const mode = signal("a");
 export const user = signal<{ name: string } | null>({ name: "ana" });
@@ -9,8 +9,8 @@ export const tag = signal<"b" | "i">("b");
 export const fail = signal(false);
 export const target = { el: null as Element | null };
 
-const Theme = createContext("light");
-const Themed = () => <span>{useContext(Theme)}</span>;
+const Theme = context("light");
+const Themed = () => <span>{Theme.value}</span>;
 const A = (p: { n: number }) => <em>A{p.n}</em>;
 const B = (p: { n: number }) => <strong>B{p.n}</strong>;
 const view = memo(() => (mode.value === "a" ? A : B));
@@ -43,9 +43,9 @@ export const Control = () => (
     <Index each={nums}>{(n: { value: number }) => <b>{() => n.value}</b>}</Index>
     <Dynamic component={view} n={1} />
     <Dynamic component={tag}>tag</Dynamic>
-    <Theme.Provider value="dark">
+    <Theme value="dark">
       <Themed />
-    </Theme.Provider>
+    </Theme>
     <ErrorBoundary fallback={(e: Error) => <p>error: {e.message}</p>}>
       <Bad />
     </ErrorBoundary>

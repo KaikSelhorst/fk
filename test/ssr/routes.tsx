@@ -1,11 +1,11 @@
 // fk/router for test/ssr.test.tsx: rendered for a URL on the server, hydrated at it.
 import { For } from "fk";
-import { A, Route, Router, useParams } from "fk/router";
+import { A, Route, Router, params } from "fk/router";
 
 const Home = () => <p>home</p>;
 const User = () => {
-  const params = useParams();
-  return <p>user {() => params.value.id}</p>;
+  const p = params();
+  return <p>user {() => p.value.id}</p>;
 };
 // the links inside the Router: on the server, they need its URL
 const Layout = (p: { children?: any }) => (

@@ -1,0 +1,221 @@
+# fk guidelines
+
+fk's ideas come from many places: signals from Solid, `.value` from Vue and
+Preact, `load` from SvelteKit and Remix, file routes from Next and Nuxt.
+Taking a good idea is fine. Taking it along with the API it came in is how a
+framework turns into a patchwork: two ways to do one thing, names in three
+styles, and rules that hold in one corner and not in the next.
+
+This file is how fk decides instead. Every API, new or existing, is judged
+by these rules, not by what another framework does. If no framework does it
+fk's way, that is not a reason to do it theirs.
+
+## The three goals
+
+1. **Good DX.** Code reads like the platform: JavaScript, HTML, HTTP. There
+   is one way to do each thing, and mistakes are caught early, with messages
+   that say how to fix them.
+2. **Strong performance.** Faster than every other framework, measured on
+   the same app, then faster than fk's previous version.
+3. **Small bundles.** An app pays only for what it uses, and what it uses is
+   the smallest design that was measured.
+
+### When they conflict
+
+1. **No surprises, ever.** Behavior that is wrong, hidden or different from
+   what the code says is never the price of speed or bytes.
+2. **Look for the design where the conflict goes away.** It almost always
+   exists: the compiler does the work at build time (zero runtime cost), or
+   the feature tree-shakes (zero bytes for apps without it). Examples: a
+   ternary keeps its branch through `$if`, 0 B for apps without one; a
+   `server()` function's body never reaches the browser.
+3. **If a conflict remains, two limits are hard:** the common case must not
+   get slower, and apps that do not use a feature must not get bigger
+   (measured, about 0 B). Among the designs within those limits, the best DX
+   wins. A cost that only the apps using a feature pay is acceptable when it
+   is the smallest measured design (`For`'s keyed diff: 1.68 kB gzip, paid
+   by apps with a changing list).
+
+## The rules
+
+### 1. One way to do each thing
+
+Each task has exactly one way to write it. When two exist, either one goes,
+or the compiler makes them the same code so that choosing does not matter.
+
+*Test:* can a reader ask "which one should I use here"? If so, the rule is
+broken.
+
+*Not a duality:* two tools for two different jobs. Endpoints (an HTTP API
+other clients call) and `server()` (your own UI calling the server) are both
+kept, and the docs say which job each one does.
+
+### 2. The platform first
+
+When JavaScript, HTML, HTTP or a Web API already has a way, fk uses it,
+with its name:
+
+- control flow is JavaScript: `a ? <X /> : <Y />`, `a && <X />`,
+  `list.map(…)`;
+- attributes have HTML's names: `class`, `for`;
+- data is `Request`, `Response`, `FormData`, `URL`, cookies;
+- errors and redirects are `Response`s (`error()`, `redirect()`), not an fk
+  format;
+- forms are `<form method="post">` and work without JavaScript.
+
+fk adds a component or an API only where the platform has nothing
+(`Suspense`, `ErrorBoundary`, `Portal`), and it is designed so it could not be
+mistaken for a platform feature.
+
+### 3. The obvious code is the fast code
+
+The way a newcomer writes something is the way that runs fastest. The
+compiler carries the work. The docs never say "use X instead, it is
+faster". If they would have to, that is a bug to fix in fk.
+
+- A ternary in JSX keeps its branch like a `Show` would (done).
+- `{todos.value.map((t) => <Todo todo={t} />)}` should get `For`'s keyed
+  rows (proposed).
+
+### 4. Pay for what you use
+
+- Every feature tree-shakes. Its cost for apps that do not use it is
+  measured and is about 0 B.
+- Compile-time beats runtime: what the compiler can decide is not shipped.
+- Code for development only (checks, hints, mismatch reports) is left out of
+  production builds.
+- Each feature's cost for the apps that use it is measured and written down
+  (OPTIMIZATIONS.md, the CHANGELOG).
+
+### 5. Explicit, never magic
+
+What happens can be seen in the code: an import, a function call, a file in
+`routes/`.
+
+- No string directives (`"use client"`, `"use server"`, `"use cache"`) and
+  no meaning hidden in names (`$` suffixes). A feature is a function you
+  import.
+- No implicit cache. Every page and endpoint runs on each request. Caching
+  is a header the app sets, or an opt-in API.
+- No auto-detection of other frameworks' layouts (`pages/`, …). The CLI
+  says what it looked for and what it found.
+- No hidden network: nothing is fetched unless the code asks for it, or a
+  documented action does (a link's prefetch on hover).
+
+### 6. One naming scheme
+
+- **Components** are PascalCase: `For`, `Suspense`, `VirtualList`.
+- **Everything else** is a plain camelCase noun or verb that says what it
+  gives or does: `signal`, `memo`, `effect`, `render`, `navigate`.
+- **No `create` or `use` prefixes.** They only say "this is a function",
+  which every function is. React's `use` also means hook rules that fk does
+  not have.
+- **What comes from the current request, route or component** is a function
+  named for what it returns: `cookies()`, `locals()`, so also `params()`,
+  `url()`, `search()`. A name never hides a global the platform has
+  (`location`).
+- **No `$`** in public names. Compiler helpers (`$tpl`, `$if`, …) are
+  internal and never documented as API.
+
+### 7. Mistakes caught early, explained
+
+- **Prefer types over runtime checks**, and build errors over runtime
+  errors: typed routes, typed links, typed events, a `server()` the build
+  cannot trim is a build error.
+- **Every error says three things:** what fk expected, what it found, and
+  how to fix it. A raw stack trace or "Cannot find module" from fk is a bug.
+- **Development warnings name the code,** not fk's internals.
+
+### 8. The same code everywhere
+
+A component is written once and runs on the server, during hydration and in
+the browser. It behaves differently only where the platform forces it (no
+DOM on the server), and then the difference is documented next to the API.
+
+### 9. Measured against everyone
+
+- No claim without a benchmark. Each feature is measured against every
+  framework that has an equivalent (Solid, Svelte, Vue, React, Preact, Next,
+  Nuxt, SvelteKit, SolidStart), on the same app, before it is compared with
+  fk's previous version.
+- A/B on the same machine and the same day: this machine's absolute numbers
+  move between days.
+- Results go to the benchmarks page and OPTIMIZATIONS.md.
+
+### 10. No compatibility before launch
+
+fk has no users yet. An API that breaks these rules is changed to the one
+form, with no alias and no deprecation period. The CHANGELOG still records
+every breaking change.
+
+## Deciding an API
+
+Any API, new or one being reviewed, goes through these steps:
+
+1. **The job.** One sentence on what it lets the developer do. If it does
+   the same job as an existing API, they are reviewed together (rule 1).
+2. **The platform.** Does JavaScript, HTML, HTTP or a Web API already do
+   it? If so, that is the API, and fk's work is making it fast and live
+   (rules 2 and 3).
+3. **The options.** At least two designs, each scored on DX, performance
+   and size, with measurements, not guesses. What other frameworks do is
+   input here, not the answer. A design no one has built is welcome.
+4. **The cost.** Bytes for apps without it (about 0), bytes for apps with
+   it, hot-path cost (allocations, work per read and update), and complexity
+   in big-O terms.
+5. **The decision.** Recorded as a Lab study (`docs/lab.ts`): the options,
+   their numbers, the one chosen and why.
+6. **Done means:** tests in both compiler modes, the docs, the CHANGELOG,
+   and the benchmark updated.
+
+## Where fk stands
+
+Today's API judged by these rules. **Done**: already follows them.
+**Proposed**: a change these rules call for, not built yet. **To decide**:
+needs a decision before it can be built.
+
+### Rendering
+
+| Today | Rule | Verdict |
+|---|---|---|
+| `{x.value}`, `{x}` and `{() => x.value}` all show a live value | 1 | **Done:** `{x.value}` is the one way taught, the same read as everywhere else. `{x}` keeps working because a signal is a value. `{() => …}` remains only for the no-compiler mode (see below). |
+| `class`, `className` and `classList`; `for` and `htmlFor` | 1, 2 | **Done:** `class` takes a string or an object written in place (`class={{ active: on.value }}`), and `for` only. `className`, `classList` and `htmlFor` on an element are build errors and type errors naming the HTML name. 0 B for apps without class objects. |
+| `onClick` (delegated) and `on:click` (on the element) | 1, 3 | **Done:** DOM events are `onX` only; fk delegates the ones that bubble and attaches the others. `on:name` is for an app's own events, typed by `CustomEvents`; `on:click` is a build error naming `onClick`. A listener that must run before the document's goes through `ref` and `addEventListener`. |
+| `Show` and a ternary or `&&` | 1, 2, 3 | **Done:** the ternary and `&&` keep their branch like `Show` (also inside arrow functions: `map`, `For` rows, fallbacks), 205 B smaller and 20–26% faster. **To decide:** remove `Show`, or keep it only for the no-compiler mode. |
+| `Switch` / `Match` | 2 | Keep: JSX has no plain JavaScript form for several cases. |
+| `.map()` and `For` | 1, 3 | **Done:** the compiler turns a `.map` over something live (a `.value`, or props) into `For` (appending one row: 0.48 → 0.03 ms on 1,000 rows, rows keep their state). A `.map` over a fixed array stays as written and costs nothing. `For` stays for a fallback, `by`, or the row's index. |
+| `For`, `For by`, `Index`, `VirtualList`: four ways to show a list | 1, 3 | **To decide:** measure whether `For` can cover `Index`'s case (primitives by position) at the same speed. If it can, `Index` leaves the public API. `by` stays (only the app knows an item's id). `VirtualList` is a different job (rows that are not in the DOM). |
+| `Dynamic`, `Portal`, `Suspense`, `ErrorBoundary`, `lazy` | 2 | Keep: the platform has nothing for these. |
+| `<title>`, `<meta>`, `<link>` written anywhere go to the head | 2 | Done: plain tags, no `Head` component. |
+| Without the compiler (`FK_COMPILE=0`), the same JSX means something else (`{x.value}` is read once) | 1, 8 | **To decide:** two meanings for one piece of code. Options: keep it as a separate low-level mode documented apart, or drop it once the compiler runs everywhere (the Vite plugin from "fk outside Bun"). |
+
+### Reactivity
+
+| Today | Rule | Verdict |
+|---|---|---|
+| `signal`, `memo`, `effect`, `batch`, `untrack`, `selector`, `store` | 6 | Done: plain names. |
+| `createRoot`, `createContext`, `useContext` | 6 | **Done:** `root()`, and a context is one object: `const Theme = context("light")`, `<Theme value="dark">`, `Theme.value`. |
+| `getOwner`, `runWithOwner` | 6 | **Done:** `owner()`, `withOwner(owner, fn)`. Advanced API, documented apart. |
+| `unwrap` | 1, 6 | **Done:** kept. It has a job no other API does: a store is a Proxy, which `structuredClone`, `postMessage` and IndexedDB cannot clone, and `unwrap(state)` gives the object inside. Its name says what it does (it takes the wrapper off). fk's internal function of the same name (reading through getters and signals) is now `readThrough`, so one name has one meaning. |
+| `access`, `isSignal` | 1 | **To decide:** internal. With the compiler every prop is live, so an app never has a "value, signal or getter" to read or tell apart; only code written without the compiler does. Moves with the no-compiler mode's decision. |
+
+### Routes and data
+
+| Today | Rule | Verdict |
+|---|---|---|
+| `useParams`, `useLocation`, `useSearch`, `useNavigating`, `useMatch`, `useLayoutData` (browser side) next to `cookies()`, `locals()` (server side) | 6 | **Done:** one scheme for both sides: `params()`, `url()` (not `location()`, which would shadow the browser's global), `search()`, `navigating()`, `match()`, `layoutData()`. |
+| `<a href>` (intercepted by the router) and `<A href>` (typed, active class) | 1, 2 | **To decide:** `<a>` is the platform. Either `<a href>` gets the types and the active state, or `A` keeps a job `<a>` cannot do (route keys with `params`) and the docs say so. |
+| `load` (page data), `server()` (calls from the UI), endpoints + `api()` (HTTP for any client), `resource()` (async data in a component) | 1 | Keep, one job each. The docs open the Data section with a table: which one, when. |
+| `error()`, `redirect()` as `Response`s | 2 | Done. |
+| Middleware per folder, `onResponse` | 5 | Done: a file and a function, nothing implicit. |
+| `prerender()` with no time-based revalidation | 5 | Done: static only when asked for, no implicit cache. |
+| `formResult()`, `pending()` | 2 | Done: on top of `<form method="post">`, which works without JavaScript. |
+| `fk/router` (routes in code) and `fk/routes` (a `routes/` folder) | 1 | Keep: two jobs, an app with its own server and an app fk serves. The docs already split them. |
+
+### Tooling
+
+| Today | Rule | Verdict |
+|---|---|---|
+| CLI errors | 7 | Done for the routes layout. Every new failure gets the same "expected, found, fix" message. |
+| fk runs only on Bun | 8 | **To decide:** the Vite plugin (Lab: "fk outside Bun"). It would also settle the no-compiler question above. |
+| JSX types: attributes are `any`, `JSX.Element` is `any` | 7 | **Done:** attributes per tag from the DOM under HTML's names, `data-*`/`aria-*` everywhere, SVG and custom elements open; `JSX.Element` is `FkTemplate \| FkElement`; `Children` and `CustomEvents` exported. Types only, 0 B. |

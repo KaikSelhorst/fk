@@ -2,7 +2,7 @@
 import { container, document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import {
-  createContext,
+  context,
   Dynamic,
   ErrorBoundary,
   For,
@@ -15,7 +15,6 @@ import {
   Show,
   signal,
   Suspense,
-  useContext,
   type Component,
 } from "fk";
 
@@ -176,16 +175,16 @@ describe("Portal", () => {
     const root = container();
     const target = container();
     target.appendChild(document.createElement("span") as any);
-    const Theme = createContext("light");
+    const Theme = context("light");
     const n = signal(1);
-    const Child = () => <b>{useContext(Theme)}</b>;
+    const Child = () => <b>{Theme.value}</b>;
     const dispose = render(
-      <Theme.Provider value="dark">
+      <Theme value="dark">
         <Portal mount={target}>
           <Child />
           {n}
         </Portal>
-      </Theme.Provider>,
+      </Theme>,
       root,
     );
     expect(html(target)).toBe("<span></span><b>dark</b>1");

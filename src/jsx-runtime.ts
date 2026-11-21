@@ -1,8 +1,10 @@
 // Automatic JSX runtime used by Bun's native transpiler
 // (tsconfig: "jsx": "react-jsx", "jsxImportSource": "fk").
 
-import { $Link, $Meta, $Title, FkElement, Fragment, useElements, type AnyComponent, type Component } from "./dom";
-import type { Reactive } from "./reactive";
+import { $Link, $Meta, $Title, FkElement, Fragment, useElements, type AnyComponent, type FkTemplate } from "./dom";
+import type { CAMEL } from "./events";
+import type { CustomEvents } from "./index";
+import type { ReadonlySignal, Reactive } from "./reactive";
 
 let ready = false;
 
@@ -29,52 +31,101 @@ type EventMap = Omit<GlobalEventHandlersEventMap, "input"> & { input: InputEvent
 type EventOf<K extends string> = K extends keyof EventMap ? EventMap[K] : Event;
 
 /** The camel-case names of events (`onKeyDown`): the event is the lowercase name's. */
-type Camel =
-  | "Click" | "DblClick" | "ContextMenu" | "AuxClick"
-  | "Input" | "BeforeInput" | "Change" | "Submit" | "Reset" | "Invalid" | "Select"
-  | "KeyDown" | "KeyUp" | "KeyPress"
-  | "Focus" | "Blur" | "FocusIn" | "FocusOut"
-  | "MouseDown" | "MouseUp" | "MouseMove" | "MouseEnter" | "MouseLeave" | "MouseOver" | "MouseOut"
-  | "PointerDown" | "PointerUp" | "PointerMove" | "PointerEnter" | "PointerLeave" | "PointerOver" | "PointerOut" | "PointerCancel"
-  | "GotPointerCapture" | "LostPointerCapture"
-  | "TouchStart" | "TouchEnd" | "TouchMove" | "TouchCancel"
-  | "Wheel" | "Scroll" | "ScrollEnd"
-  | "Drag" | "DragStart" | "DragEnd" | "DragEnter" | "DragLeave" | "DragOver" | "Drop"
-  | "Copy" | "Cut" | "Paste"
-  | "CompositionStart" | "CompositionUpdate" | "CompositionEnd"
-  | "AnimationStart" | "AnimationEnd" | "AnimationIteration" | "AnimationCancel"
-  | "TransitionStart" | "TransitionEnd" | "TransitionRun" | "TransitionCancel"
-  | "Load" | "Error" | "Toggle" | "BeforeToggle" | "Close" | "Cancel"
-  | "Play" | "Pause" | "Ended" | "TimeUpdate" | "VolumeChange" | "LoadedData" | "LoadedMetadata" | "CanPlay" | "Playing" | "Waiting" | "Seeked" | "Seeking";
+type Camel = (typeof CAMEL)[number];
+
+/** The camel-case spelling of event `K` (`keydown` → `KeyDown`), or `K` capitalized. */
+type CamelOf<K extends string> = { [N in Camel]: Lowercase<N> extends K ? N : never }[Camel] extends infer N extends string
+  ? [N] extends [never]
+    ? Capitalize<K>
+    : N
+  : never;
+
+
+/** The events with no camel-case name (`onKeyDown` is one, `onkeydown` none): `on` + the name capitalized. */
+type OtherEvents = Exclude<keyof EventMap, Lowercase<Camel>>;
 
 /**
- * Event props: `onClick` and the other camel-case names (delegated when
- * fk delegates the event), `onkeydown`-like names (`on` + the event,
- * capitalized), and `on:name` (a listener on the element itself). Any
- * other `on…` (a custom event) is not typed.
+ * Event props: `onClick` and the other camel-case names (fk delegates the
+ * events that bubble and attaches the others itself), `on` + any other
+ * event capitalized, and `on:name` only for a custom event `onX` cannot
+ * spell (`on:cart-add`), typed by CustomEvents: `on:click` is a build error
+ * naming `onClick`.
  */
 type EventProps<E> = { [N in Camel as `on${N}`]?: Handler<E, EventOf<Lowercase<N>>> } & {
-  [K in keyof EventMap as `on${Capitalize<K>}`]?: Handler<E, EventMap[K]>;
-} & { [K in keyof EventMap as `on:${K}`]?: Handler<E, EventMap[K]> } & { [name: `on${string}`]: Handler<E, any> | undefined };
+  [K in OtherEvents as `on${Capitalize<K>}`]?: Handler<E, EventMap[K]>;
+} & { [K in keyof EventMap as `on:${K}`]?: `use on${CamelOf<K>}` } & {
+  [K in keyof CustomEvents & string as `on:${K}`]?: Handler<E, CustomEvents[K]>;
+} & { [name: `on:${string}`]: Handler<E, any> | `use on${string}` | undefined };
 
-interface DOMAttributes<E> extends EventProps<E> {
-  children?: JSX.Element;
+/** Props fk always sets as DOM properties, under their DOM names (see PROPERTIES in elements.ts). */
+type Kept = "value" | "checked" | "selected" | "muted" | "indeterminate" | "defaultValue" | "defaultChecked" | "innerHTML" | "textContent" | "innerText" | "srcObject";
+/** DOM properties that are no attribute (a node's, scrolling, ARIA's camel-case reflections: written `aria-*`). */
+type NotAttribute = keyof Node | "scrollTop" | "scrollLeft" | "outerHTML" | "outerText" | "className" | "htmlFor" | `aria${string}`;
+/** Whether property K of O can be written (not `readonly`). */
+type Writable<O, K extends keyof O> =
+  (<T>() => T extends { [P in K]: O[K] } ? 1 : 2) extends <T>() => T extends { -readonly [P in K]: O[K] } ? 1 : 2 ? true : false;
+/** What an attribute takes: a string, a number or a boolean (`download`, `disabled`); null, undefined or false leaves it out. */
+type AttrValue = Reactive<string | number | boolean | null | undefined>;
+
+/**
+ * An element's attributes, from its DOM interface: each writable string,
+ * number or boolean property, under its HTML name (the property's name in
+ * lowercase: `tabindex`, `maxlength`, `readonly`).
+ */
+type Attributes<E> = {
+  [K in keyof E as K extends string
+    ? string extends K
+      ? never // an index signature (a form's controls by name)
+      : K extends Kept | NotAttribute
+      ? never
+      : NonNullable<E[K]> extends string | number | boolean
+        ? Writable<E, K> extends true
+          ? Lowercase<K>
+          : never
+        : never
+    : never]?: AttrValue;
+} & {
+  /** the props fk sets as DOM properties, under their DOM names, with their types (`value`, `checked`, `innerHTML`) */
+  [K in keyof E & Kept]?: Reactive<E[K] | null | undefined>;
+};
+
+/** What JSX can show: an element, text, a number, a node, a signal, a function of one of these, a list of them; nothing for null, undefined or a boolean. */
+export type Children = JSX.Element | Node | string | number | bigint | boolean | null | undefined | ReadonlySignal<unknown> | (() => unknown) | readonly Children[];
+
+/** What every element takes. */
+type Common<E> = EventProps<E> & {
+  children?: Children;
   ref?: (el: E) => void;
-  class?: Reactive<string | undefined>;
-  className?: Reactive<string | undefined>;
-  classList?: Record<string, Reactive<boolean | undefined>>;
-  style?: Reactive<string | Record<string, Reactive<string | number | undefined>> | undefined>;
-  [attr: string]: any;
-}
+  /** a string, or an object whose keys are classes, each on while its value is truthy: `class={{ active: on.value }}` */
+  class?: Reactive<string | Record<string, Reactive<unknown>> | null | undefined | false>;
+  /** a string, or an object of CSS properties, each live: `style={{ color: c.value }}` */
+  style?: Reactive<string | Record<string, Reactive<string | number | null | undefined>> | null | undefined>;
+  for?: AttrValue;
+  role?: AttrValue;
+  /** fk uses HTML's names: `class` (a build error names it) */
+  className?: "use class";
+  /** fk uses HTML's names: `class`, which takes an object (a build error names it) */
+  classList?: "use class, which takes an object";
+  /** fk uses HTML's names: `for` (a build error names it) */
+  htmlFor?: "use for";
+} & { [attr: `data-${string}` | `aria-${string}`]: AttrValue };
+
+/** An HTML element's props: its attributes, typed. */
+type HTMLProps<E> = Common<E> & Attributes<E>;
+/** An SVG element's or a custom element's props: its attributes are not typed (SVG's DOM properties are no plain values). */
+type OpenProps<E> = Common<E> & { [attr: string]: unknown };
 
 export namespace JSX {
-  export type Element = any;
+  /** What a JSX tag gives: a compiled template, or an element descriptor (without the compiler, or a component). */
+  export type Element = FkTemplate | FkElement;
+  /** What can be a tag: an element's name, or a component returning what JSX can show. */
+  export type ElementType = keyof IntrinsicElements | ((props: any) => Children | Promise<Children>);
   export interface ElementChildrenAttribute {
     children: {};
   }
   export type IntrinsicElements = {
-    [K in keyof HTMLElementTagNameMap]: DOMAttributes<HTMLElementTagNameMap[K]>;
+    [K in keyof HTMLElementTagNameMap]: HTMLProps<HTMLElementTagNameMap[K]>;
   } & {
-    [K in keyof SVGElementTagNameMap]: DOMAttributes<SVGElementTagNameMap[K]>;
-  } & { [tag: string]: DOMAttributes<Element> };
+    [K in Exclude<keyof SVGElementTagNameMap, keyof HTMLElementTagNameMap>]: OpenProps<SVGElementTagNameMap[K]>;
+  } & { [tag: `${string}-${string}`]: OpenProps<HTMLElement> };
 }

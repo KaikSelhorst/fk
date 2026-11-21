@@ -3,7 +3,7 @@
 import { isSignal } from "./reactive";
 
 /** A value through its getters and signals, to what they hold. */
-export function unwrap(v: unknown): unknown {
+export function readThrough(v: unknown): unknown {
   for (;;) {
     if (typeof v === "function") v = v();
     else if (isSignal(v)) v = v.value;

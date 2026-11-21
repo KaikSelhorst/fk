@@ -20,14 +20,15 @@ import {
   runWithOwner,
   signal,
   untrack,
-  useContext,
+  readContext,
+  type ContextKey,
   type Context,
   type Owner,
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
 import { VOID } from "../elements";
-import { plainChildren, prop, unwrap } from "../flow";
+import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
 import { serverMode } from "../reactive";
@@ -113,7 +114,7 @@ export function markup(value: unknown): string {
     return typeof t === "string" ? element(t, value.props, false) : markup(untrack(() => t(value.props as never)));
   }
   // a live value: a region on the client
-  if (reactive(value)) return "<!--[-->" + markup(unwrap(value)) + "<!---->";
+  if (reactive(value)) return "<!--[-->" + markup(readThrough(value)) + "<!---->";
   if (Array.isArray(value)) {
     let s = "";
     for (let i = 0; i < value.length; i++) s += markup(value[i]);
@@ -124,7 +125,7 @@ export function markup(value: unknown): string {
 }
 
 /** An element's content, as an element's only child is rendered (no region of its own). */
-const content = (v: unknown) => markup(reactive(v) ? unwrap(v) : v);
+const content = (v: unknown) => markup(reactive(v) ? readThrough(v) : v);
 
 /** An element from a descriptor (the JSX runtime, h(), Dynamic) or a spread. */
 function element(tag: string, props: Record<string, unknown>, compiledChildren: boolean): string {
@@ -137,10 +138,10 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
 
 /** What fills an element from its props: `innerHTML`, `textContent`, `value` of a textarea, or `children`. */
 function childrenOf(tag: string, props: Record<string, unknown>): string {
-  if (props.innerHTML != null) return String(unwrap(props.innerHTML));
+  if (props.innerHTML != null) return String(readThrough(props.innerHTML));
   const t = props.textContent ?? props.innerText;
-  if (t != null) return escText(String(unwrap(t)));
-  if (tag === "textarea" && props.value != null) return escText(String(unwrap(props.value)));
+  if (t != null) return escText(String(readThrough(t)));
+  if (tag === "textarea" && props.value != null) return escText(String(readThrough(props.value)));
   return "children" in props ? content(props.children) : "";
 }
 
@@ -162,14 +163,9 @@ const named = (k: string) => {
 function attrs(props: Record<string, unknown> | null | undefined): string {
   if (props == null) return "";
   let s = "";
-  // class and classList make one attribute, where the first of them is
-  const list = "classList" in props;
   for (const k of Object.keys(props)) {
     if (SKIP.has(k) || (k.charCodeAt(0) === 111 && k.charCodeAt(1) === 110) /* on… */ || !named(k)) continue;
-    if (k === "class" || k === "className") {
-      if (!list) s += $sa("class", props[k]);
-    } else if (k === "classList") s += $scls(props.class ?? props.className, props.classList);
-    else s += $sa(k === "htmlFor" ? "for" : k, props[k]);
+    s += k === "class" ? $scls(props[k]) : $sa(k, props[k]);
   }
   return s;
 }
@@ -178,7 +174,7 @@ function attrs(props: Record<string, unknown> | null | undefined): string {
 function css(v: Record<string, unknown>): string {
   let s = "";
   for (const k of Object.keys(v)) {
-    const x = unwrap(v[k]);
+    const x = readThrough(v[k]);
     if (x == null || x === false || x === "") continue;
     s += (s === "" ? "" : ";") + k + ":" + String(x);
   }
@@ -193,23 +189,33 @@ export function $tpl(clone: (values: Values | null) => string, _wire: null, valu
   return new FkTemplate(clone, null, values);
 }
 
+/** A compiled `{a ? <X /> : <Y />}` (see $if in ../dom.ts): rendered once, so just the branch. */
+export function $if(test: () => unknown, yes: () => unknown, no?: () => unknown): () => unknown {
+  return () => {
+    const v = test();
+    return v ? yes() : no === undefined ? v : no();
+  };
+}
+
 export function $c(type: AnyComponent, props: Record<string, unknown>): FkElement {
   return new FkElement(type, props);
 }
 
 /** An attribute: ` name="value"`, ` name` for true, nothing for null, undefined or false. */
 export function $sa(name: string, value: unknown): string {
-  let v = unwrap(value);
+  let v = readThrough(value);
   if (name === "style" && v !== null && typeof v === "object") v = css(v as Record<string, unknown>);
   if (v == null || v === false) return "";
   return v === true ? " " + name + '=""' : " " + name + '="' + escAttr(String(v)) + '"';
 }
 
-/** `class` with `classList` (both may be given): one attribute. */
-export function $scls(cls: unknown, list: unknown): string {
-  let s = String(unwrap(cls) ?? "");
-  const l = unwrap(list) as Record<string, unknown> | null | undefined;
-  if (l != null) for (const k of Object.keys(l)) if (unwrap(l[k])) s += (s === "" ? "" : " ") + k;
+/** `class`: a string, or an object whose keys with a truthy value are the classes (`{ active: on.value }`). */
+export function $scls(cls: unknown): string {
+  const c = readThrough(cls);
+  let s = "";
+  if (c !== null && typeof c === "object") {
+    for (const k of Object.keys(c)) if (readThrough((c as Record<string, unknown>)[k])) s += (s === "" ? "" : " ") + k;
+  } else if (c != null && c !== false) s = String(c);
   return s === "" ? "" : ' class="' + escAttr(s) + '"';
 }
 
@@ -223,13 +229,13 @@ export const $sc = content;
 
 /** A text-only tag's content (`<title>`, `<style>`, `<textarea>`). */
 export function $st(value: unknown): string {
-  const v = unwrap(value);
+  const v = readThrough(value);
   return v == null || v === false ? "" : escText(String(v));
 }
 
 /** A raw property that fills the element (`innerHTML`). */
 export function $sraw(value: unknown): string {
-  const v = unwrap(value);
+  const v = readThrough(value);
   return v == null ? "" : String(v);
 }
 
@@ -251,6 +257,7 @@ export const $template = clientOnly("$template");
 export const $prop = clientOnly("$prop");
 export const $insert = clientOnly("$insert");
 export const $class = clientOnly("$class");
+export const $classes = clientOnly("$classes");
 
 /** An element made by code that makes its own (fk/router's `<A>`, see $el): its props, written by markup(). */
 class ServerElement {
@@ -331,12 +338,17 @@ export function insert(): never {
   throw new Error("fk: insert() runs in the browser; on the server, use renderToString from fk/server");
 }
 
-export function createContext<T>(defaultValue: T): Context<T> & { Provider: Component<{ value: T; children?: any }> } {
-  const ctx: Context<T> = { id: Symbol("fk.context"), defaultValue };
-  return {
-    ...ctx,
-    Provider: (props) => runWithContext(ctx, props.value, () => resolve(props.children)),
-  };
+/**
+ * A value passed down without props: `const Theme = context("light")`;
+ * `<Theme value="dark">…</Theme>` gives it to what is inside, and
+ * `Theme.value` reads the nearest one around (else the default).
+ */
+export function context<T>(defaultValue: T): Context<T> {
+  const c = ((props: { value: T; children?: any }) => runWithContext(c, props.value, () => resolve(props.children))) as Context<T>;
+  (c as { id: symbol }).id = Symbol("fk.context");
+  (c as { defaultValue: T }).defaultValue = defaultValue;
+  Object.defineProperty(c, "value", { get: () => readContext(c) });
+  return c;
 }
 
 // ---------------------------------------------------------------------------
@@ -437,7 +449,7 @@ export interface Later {
  * (renderToStream), put in the fallback's place before the page hydrates.
  */
 export function Suspense(props: { fallback?: any; children?: any }) {
-  const parent = useContext(SuspenseContext);
+  const parent = readContext(SuspenseContext);
   const at = boundary(parent);
   const later = streaming.later;
   const render = () => {
@@ -526,7 +538,7 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
   const Lazy = (props: Record<string, unknown>) => {
     // a region in the browser (it may hydrate before its module is there)
     // the page (or its boundary, streaming) waits for it
-    if (comp === undefined) (useContext(SuspenseContext)?.wait ?? shared.wait)?.push(preload().catch(() => {}));
+    if (comp === undefined) (readContext(SuspenseContext)?.wait ?? shared.wait)?.push(preload().catch(() => {}));
     return () => (comp === undefined ? null : new FkElement(comp, props));
   };
   (Lazy as typeof Lazy & { preload?: typeof preload }).preload = preload;

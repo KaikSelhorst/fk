@@ -5,11 +5,10 @@ export {
   effect,
   batch,
   untrack,
-  createRoot,
+  createRoot as root,
   onCleanup,
-  getOwner,
-  runWithOwner,
-  useContext,
+  getOwner as owner,
+  runWithOwner as withOwner,
   selector,
   access,
   type Signal,
@@ -24,7 +23,7 @@ export {
   insert,
   resolve,
   onMount,
-  createContext,
+  context,
   h,
   Fragment,
   FkElement,
@@ -32,6 +31,7 @@ export {
   $c,
   $template,
   $tpl,
+  $if,
   $prop,
   $child,
   $insert,
@@ -40,6 +40,7 @@ export {
   $merge,
   $rest,
   $class,
+  $classes,
   $attr,
   $property,
   $on,
@@ -65,3 +66,11 @@ export {
 export { store, unwrap } from "./store";
 
 export { resource, type Resource, type ResourceOptions, type Fetcher, type FetchInfo } from "./resource";
+export type { Children, JSX } from "./jsx-runtime";
+
+/**
+ * Events an app fires itself, typed for `on:name` by adding to this
+ * interface: `declare module "fk" { interface CustomEvents { "cart-add":
+ * CustomEvent<{ id: string }> } }`; any other `on:name` takes an Event.
+ */
+export interface CustomEvents {}

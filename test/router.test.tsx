@@ -1,7 +1,7 @@
 import { container, document, fire, history, window } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, lazy, onCleanup, render, Suspense } from "fk";
-import { A, href, Navigate, navigate, Route, Router, setSearch, useLocation, useMatch, useNavigating, useParams, useSearch } from "fk/router";
+import { A, href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
 import { remote } from "../src/fn";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
@@ -56,11 +56,11 @@ describe("Router", () => {
   test("the most specific route wins, whatever the order", () => {
     const New = () => <p>new</p>;
     const User = () => {
-      const p = useParams();
+      const p = params();
       return <p>user {() => p.value.id}</p>;
     };
     const Files = () => {
-      const p = useParams();
+      const p = params();
       return <p>files {() => p.value.rest}</p>;
     };
     const root = mount(
@@ -83,7 +83,7 @@ describe("Router", () => {
 
   test("parameters are decoded; a splat may be empty; trailing slashes do not count", () => {
     const Show = () => {
-      const p = useParams();
+      const p = params();
       return <p>{() => JSON.stringify(p.value)}</p>;
     };
     const root = mount(
@@ -106,7 +106,7 @@ describe("Router", () => {
     const User = () => {
       mounts++;
       onCleanup(() => cleanups++);
-      const p = useParams();
+      const p = params();
       return <p>user {() => p.value.id}</p>;
     };
     const root = mount(
@@ -127,11 +127,11 @@ describe("Router", () => {
 
   test.if(compiled)("as written in an app (compiled): parameters and the location read in JSX stay live", () => {
     const User = () => {
-      const params = useParams();
-      const loc = useLocation();
+      const p = params();
+      const loc = url();
       return (
         <p>
-          {params.value.id} {loc.value.search}
+          {p.value.id} {loc.value.search}
         </p>
       );
     };
@@ -154,7 +154,7 @@ describe("Router", () => {
     };
     const List = () => <p>list</p>;
     const User = () => {
-      const p = useParams();
+      const p = params();
       return <p>user {() => p.value.id}</p>;
     };
     const root = mount(
@@ -219,11 +219,11 @@ describe("Router", () => {
     expect(history.length).toBe(n + 1);
     navigate("/b", { replace: true, state: { from: "a" } });
     expect(history.length).toBe(n + 1);
-    expect(useLocation().value.state).toEqual({ from: "a" });
+    expect(url().value.state).toEqual({ from: "a" });
     navigate("/dir/page");
     navigate("other?x=1");
     expect(window.location.pathname).toBe("/dir/other");
-    expect(useLocation().value.search).toBe("?x=1");
+    expect(url().value.search).toBe("?x=1");
     expect(window.scrolledTo).toEqual([0, 0]);
     const target = document.createElement("h2");
     target.setAttribute("id", "part 2");
@@ -282,7 +282,7 @@ describe("Router", () => {
     const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
     let busy!: { value: boolean };
     const App = (p: { children?: any }) => {
-      busy = useNavigating();
+      busy = navigating();
       return p.children;
     };
     const root = mount(
@@ -300,7 +300,7 @@ describe("Router", () => {
     navigate("/page");
     expect(html(root)).toBe("<p>home</p>");
     expect(busy.value).toBe(true);
-    expect(useLocation().value.pathname).toBe("/page");
+    expect(url().value.pathname).toBe("/page");
     resolve({ default: () => <p>page</p> });
     await new Promise((r) => setTimeout(r, 0));
     expect(html(root)).toBe("<p>page</p>");
@@ -347,10 +347,10 @@ describe("Router", () => {
 });
 
 describe("search", () => {
-  test("useSearch() follows the query string; setSearch() changes some keys and keeps the others", () => {
+  test("search() follows the query string; setSearch() changes some keys and keeps the others", () => {
     let q!: { value: Partial<Record<"tab" | "q", string>> };
     const Page = () => {
-      q = useSearch<"tab" | "q">();
+      q = search<"tab" | "q">();
       return <p>{() => q.value.tab ?? "-"}</p>;
     };
     navigate("/?tab=1&q=x&q=y");
@@ -501,14 +501,14 @@ describe("links", () => {
     expect(html(root)).toContain('<a href="/users?tab=2" class="on" aria-current="page">tab</a>');
   });
 
-  test("useMatch", () => {
+  test("match", () => {
     mount(
       <Router>
         <Route path="/[...rest]" component={() => null} />
       </Router>,
     );
-    const exact = useMatch("/users/[id]");
-    const below = useMatch("/users", false);
+    const exact = match("/users/[id]");
+    const below = match("/users", false);
     navigate("/users/5");
     expect(exact.value).toEqual({ id: "5" });
     expect(below.value).toEqual({});
@@ -527,7 +527,7 @@ describe("route keys: href and params", () => {
   });
 
   test("<A href params> links to the key filled, and is active there; navigate takes a key and its params", () => {
-    const User = () => <p>user {() => useParams().value.id}</p>;
+    const User = () => <p>user {() => params().value.id}</p>;
     const root = mount(
       <Router>
         <Route path="/" component={() => <A href="/users/[id]" params={{ id: "7" }}>seven</A>} />
@@ -577,7 +577,7 @@ describe("base", () => {
       </div>,
     );
     expect(html(root)).toBe('<div><a href="/app">home</a><a href="/elsewhere">x</a><p>about</p></div>');
-    expect(useLocation().value.pathname).toBe("/about");
+    expect(url().value.pathname).toBe("/about");
     navigate("/");
     expect(window.location.pathname).toBe("/app");
     expect(html(root)).toContain("<p>home</p>");
@@ -592,11 +592,11 @@ describe("on the server: <Router url>", () => {
     navigate("/about");
     const n = history.length;
     const User = () => {
-      const params = useParams();
-      const loc = useLocation();
+      const p = params();
+      const loc = url();
       return (
         <p>
-          {() => params.value.id} {() => loc.value.search}
+          {() => p.value.id} {() => loc.value.search}
         </p>
       );
     };
@@ -612,10 +612,10 @@ describe("on the server: <Router url>", () => {
 
   test("two requests at once: each Router follows its own URL", () => {
     const Page = () => {
-      const params = useParams();
+      const p = params();
       return (
         <p>
-          <A href={`/p/${params.value.id}`}>{() => params.value.id}</A>
+          <A href={`/p/${p.value.id}`}>{() => p.value.id}</A>
         </p>
       );
     };

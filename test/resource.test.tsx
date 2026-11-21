@@ -1,6 +1,6 @@
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { createRoot, effect, render, resource, Show, signal, Suspense } from "fk";
+import { root, effect, render, resource, Show, signal, Suspense } from "fk";
 
 /** A promise resolved by hand. */
 function deferred<T>() {
@@ -15,7 +15,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 describe("resource", () => {
   test("loads once, with loading and value", async () => {
     const d = deferred<string>();
-    const r = createRoot(() => resource(() => d.promise));
+    const r = root(() => resource(() => d.promise));
     expect(r.loading).toBe(true);
     expect(r.value).toBeUndefined();
     d.resolve("ok");
@@ -25,7 +25,7 @@ describe("resource", () => {
   });
 
   test("a sync fetcher sets the value right away", () => {
-    const r = createRoot(() => resource(() => 42));
+    const r = root(() => resource(() => 42));
     expect(r.loading).toBe(false);
     expect(r.value).toBe(42);
   });
@@ -34,7 +34,7 @@ describe("resource", () => {
     const id = signal(1);
     const loads: Record<number, ReturnType<typeof deferred<string>>> = {};
     const aborted: number[] = [];
-    const r = createRoot(() =>
+    const r = root(() =>
       resource(id, (i, { signal }) => {
         signal.addEventListener("abort", () => aborted.push(i));
         return (loads[i] = deferred<string>()).promise;
@@ -51,7 +51,7 @@ describe("resource", () => {
   test("a null or false source loads nothing", () => {
     const id = signal<number | null>(null);
     let calls = 0;
-    const r = createRoot(() => resource(id, (i) => (calls++, i * 2)));
+    const r = root(() => resource(id, (i) => (calls++, i * 2)));
     expect(calls).toBe(0);
     expect(r.loading).toBe(false);
     id.value = 3;
@@ -60,7 +60,7 @@ describe("resource", () => {
 
   test("errors are kept until the next success", async () => {
     let fail = true;
-    const r = createRoot(() => resource(() => (fail ? Promise.reject(new Error("no")) : Promise.resolve("yes"))));
+    const r = root(() => resource(() => (fail ? Promise.reject(new Error("no")) : Promise.resolve("yes"))));
     await tick();
     expect((r.error as Error).message).toBe("no");
     expect(r.loading).toBe(false);
@@ -74,15 +74,15 @@ describe("resource", () => {
 
   test("a new error replaces the previous one; any value can be a result", async () => {
     let n = 0;
-    const r = createRoot(() => resource(() => Promise.reject(new Error(`e${++n}`))));
+    const r = root(() => resource(() => Promise.reject(new Error(`e${++n}`))));
     const seen: unknown[] = [];
-    createRoot(() => effect(() => void seen.push((r.error as Error | undefined)?.message)));
+    root(() => effect(() => void seen.push((r.error as Error | undefined)?.message)));
     await tick();
     r.refetch();
     await tick();
     expect(seen).toEqual([undefined, "e1", "e1", "e2"]); // kept while reloading
     for (const v of [0, 1, 2, null, false]) {
-      const x = createRoot(() => resource(() => Promise.resolve(v)));
+      const x = root(() => resource(() => Promise.resolve(v)));
       await tick();
       expect(x.value).toBe(v);
       expect(x.error).toBeUndefined();
@@ -90,12 +90,12 @@ describe("resource", () => {
   });
 
   test("the AbortController is only created for fetchers that read signal", () => {
-    const r = createRoot(() => resource(signal(1), (v) => new Promise<number>(() => {})));
+    const r = root(() => resource(signal(1), (v) => new Promise<number>(() => {})));
     expect((r as any).info.ctrl).toBeNull();
   });
 
   test("a throwing fetcher sets the error", () => {
-    const r = createRoot(() =>
+    const r = root(() =>
       resource(() => {
         throw new Error("sync");
       }),
@@ -105,33 +105,33 @@ describe("resource", () => {
 
   test("initial, mutate and the previous value in the fetcher", async () => {
     const seen: unknown[] = [];
-    const r = createRoot(() => resource(() => Promise.resolve(2), { initial: 1 }));
+    const r = root(() => resource(() => Promise.resolve(2), { initial: 1 }));
     expect(r.value).toBe(1);
     await tick();
     expect(r.value).toBe(2);
     r.mutate(5);
     expect(r.value).toBe(5);
-    const s = createRoot(() => resource(signal("a"), (_, { value }) => (seen.push(value), "b")));
+    const s = root(() => resource(signal("a"), (_, { value }) => (seen.push(value), "b")));
     s.refetch();
     expect(seen).toEqual([undefined, "b"]);
   });
 
   test("is a signal: effects and JSX follow it", async () => {
     const d = deferred<string>();
-    const root = container();
-    const r = createRoot(() => resource(() => d.promise));
+    const el = container();
+    const r = root(() => resource(() => d.promise));
     const seen: unknown[] = [];
-    createRoot(() => effect(() => void seen.push(r.value)));
-    render(<p>{r}</p>, root);
+    root(() => effect(() => void seen.push(r.value)));
+    render(<p>{r}</p>, el);
     d.resolve("hi");
     await tick();
     expect(seen).toEqual([undefined, "hi"]);
-    expect(root.innerHTML).toBe("<p>hi</p>");
+    expect(el.innerHTML).toBe("<p>hi</p>");
   });
 
   test("disposing the owner aborts the load", () => {
     let signal!: AbortSignal;
-    createRoot((dispose) => {
+    root((dispose) => {
       resource((_, info) => ((signal = info.signal), new Promise(() => {})));
       dispose();
     });

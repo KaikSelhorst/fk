@@ -32,7 +32,8 @@ import {
   untrack,
   untrackWith,
   batchCall,
-  useContext,
+  readContext,
+  type ContextKey,
   type Context,
   type Owner,
   type ReadonlySignal,
@@ -41,7 +42,7 @@ import {
 } from "./reactive";
 import { PROPERTIES } from "./elements";
 import { DELEGATED } from "./events";
-import { plainChildren, prop, unwrap } from "./flow";
+import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
 
 // the head's tags (<title>, <meta>, <link> anywhere) and Status: the browser's side
@@ -618,7 +619,7 @@ function region(parent: Node, fn: BindingSource, before: Node | null, node?: Nod
     if (hy !== null && r.text === undefined) hy.region(r, fn);
     // a lazy component that arrived after hydrating: its nodes, taken over (see later)
     else if (later === null || !later(r, fn)) {
-      r.v = unwrap(get(fn));
+      r.v = readThrough(get(fn));
       untrackWith(updateRegion, r);
     }
   });
@@ -634,7 +635,7 @@ function adoptRegion(r: Head, fn: BindingSource) {
   const end = r.last as Node;
   const open = r.first as Node;
   const start = open.nextSibling!;
-  const v: unknown = unwrap(get(fn));
+  const v: unknown = readThrough(get(fn));
   r.text = null;
   untrack(() => {
     // a lazy component not loaded yet: the server's nodes stay, taken over when it arrives
@@ -752,7 +753,7 @@ function children(el: Element, c: unknown, svg: boolean) {
 // change) stays as cheap as before.
 function updateChild(this: Binding<Element>, prev: unknown) {
   // in a direct run the source is a signal already known to hold a primitive
-  const v = directRun ? (this.src as { peek(): unknown }).peek() : unwrap(getAt(this));
+  const v = directRun ? (this.src as { peek(): unknown }).peek() : readThrough(getAt(this));
   const el = this.el;
   if (isText(v)) {
     const s = String(v);
@@ -788,7 +789,7 @@ function updateChild(this: Binding<Element>, prev: unknown) {
 function updateInsert(this: Binding<Text | null>, prev: unknown) {
   const t = this.el;
   if (t === null) return undefined; // replaced by a region
-  const s = textOf(directRun ? (this.src as { peek(): unknown }).peek() : unwrap(getAt(this)));
+  const s = textOf(directRun ? (this.src as { peek(): unknown }).peek() : readThrough(getAt(this)));
   if (s !== null) {
     if (s !== prev) t.data = s;
     return s;
@@ -960,7 +961,8 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
     }
     return;
   }
-  if (key === "classList" && value !== null && typeof value === "object") {
+  // an object of classes, each live on its own (`class={{ active: () => on.value }}`)
+  if (key === "class" && value !== null && typeof value === "object" && !isSignal(value)) {
     const list = el.classList;
     for (const k in value) {
       const v = (value as Bag)[k];
@@ -981,9 +983,10 @@ function setStyle(style: CSSStyleDeclaration, key: string, value: unknown) {
 }
 
 function assign(el: Element, key: string, value: unknown, svg: boolean) {
-  if (key === "class" || key === "className") {
-    // (any value: the DOM makes it a string)
-    if (svg) el.setAttribute("class", (value ?? "") as string);
+  if (key === "class") {
+    // an object toggles its keys; any other value: the DOM makes it a string
+    if (value !== null && typeof value === "object") toggleClasses(el, value as Bag);
+    else if (svg) el.setAttribute("class", (value ?? "") as string);
     else setClassName(el as HTMLElement, value);
     return;
   }
@@ -993,16 +996,11 @@ function assign(el: Element, key: string, value: unknown, svg: boolean) {
     else for (const k in value as Bag) setStyle((el as HTMLElement).style, k, (value as Bag)[k]);
     return;
   }
-  if (key === "classList") {
-    // a whole object (a live `classList={{ active: on.value }}`): toggle each key
-    for (const k in value as Bag) el.classList.toggle(k, !!(value as Bag)[k]);
-    return;
-  }
   if (PROPERTIES.has(key)) {
     setProperty(el as unknown as Record<string, unknown>, key, value);
     return;
   }
-  setAttribute(el, key === "htmlFor" ? "for" : key, value);
+  setAttribute(el, key, value);
 }
 
 // ---------------------------------------------------------------------------
@@ -1086,6 +1084,23 @@ export function $c(type: AnyComponent, props: Record<string, unknown>): FkElemen
 
 export function $tpl(clone: () => Node, wire: ((root: Node, values: Values) => void) | null, values: Values | null) {
   return new FkTemplate(clone, wire, values);
+}
+
+/** while truthy, a condition's value is the same for its branch: only turning falsy (or another falsy value) is a change */
+const sameBranch = (a: unknown, b: unknown) => a === b || (!!a && !!b);
+
+/**
+ * A compiled JSX child `{a ? <X /> : <Y />}` or `{a && <X />}`: like Show, its
+ * branch is made again only when `a` turns truthy or falsy, not each time
+ * what `a` reads changes. Falsy with no `no` (`&&`), it shows `a` itself, as
+ * JavaScript gives it (`0`).
+ */
+export function $if(test: () => unknown, yes: () => unknown, no?: () => unknown): () => unknown {
+  const c = memo(test, { equals: sameBranch });
+  return () => {
+    const v = c.value;
+    return v ? yes() : no === undefined ? v : no();
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1220,6 +1235,11 @@ export function $class(el: HTMLElement, value: unknown, deref?: number, index?: 
   setOrBind(updateClassName, setClass, el, undefined, value, deref, index);
 }
 
+/** `class={{ active: on.value }}`, an object written in place (the compiler sends only that here), on any element. */
+export function $classes(el: Element, value: unknown, deref?: number, index?: number) {
+  setOrBind(updateClasses, setClasses, el, undefined, value, deref, index);
+}
+
 /** Plain attribute (resolved by the compiler). */
 export function $attr(el: Element, name: string, value: unknown, deref?: number, index?: number) {
   setOrBind(updateAttribute, setAttribute, el, name, value, deref, index);
@@ -1282,8 +1302,22 @@ function updateClassName(this: Binding<HTMLElement>) {
 
 const setClass = (el: HTMLElement, _: undefined, value: unknown) => setClassName(el, value);
 
+/** `class={{ active: on.value }}`: each key on or off (a live object, evaluated again as a whole). */
+function toggleClasses(el: Element, value: Bag) {
+  for (const k in value) el.classList.toggle(k, !!value[k]);
+}
+
+function updateClasses(this: Binding<Element>) {
+  toggleClasses(this.el, getAt(this) as Bag);
+}
+
+const setClasses = (el: Element, _: undefined, value: unknown) => toggleClasses(el, value as Bag);
+
 /** Writing className invalidates styles even when unchanged: skip equal values. */
 function setClassName(el: HTMLElement, value: unknown) {
+  // an object is written in place, `class={{ … }}` (the compiler sees it); computed, a class is a string
+  if (process.env.NODE_ENV !== "production" && value !== null && typeof value === "object")
+    console.warn("fk: class got an object from an expression: write the object in place, class={{ active: on.value }}, or give a string");
   const v = (value ?? "") as string;
   if (el.className !== v) el.className = v;
 }
@@ -1412,12 +1446,17 @@ export function onMount(fn: () => void): void {
   });
 }
 
-export function createContext<T>(defaultValue: T): Context<T> & { Provider: Component<{ value: T; children?: any }> } {
-  const ctx: Context<T> = { id: Symbol("fk.context"), defaultValue };
-  return {
-    ...ctx,
-    Provider: (props) => runWithContext(ctx, props.value, () => resolve(props.children)),
-  };
+/**
+ * A value passed down without props: `const Theme = context("light")`;
+ * `<Theme value="dark">…</Theme>` gives it to what is inside, and
+ * `Theme.value` reads the nearest one around (else the default).
+ */
+export function context<T>(defaultValue: T): Context<T> {
+  const c = ((props: { value: T; children?: any }) => runWithContext(c, props.value, () => resolve(props.children))) as Context<T>;
+  (c as { id: symbol }).id = Symbol("fk.context");
+  (c as { defaultValue: T }).defaultValue = defaultValue;
+  Object.defineProperty(c, "value", { get: () => readContext(c) });
+  return c;
 }
 
 // ---------------------------------------------------------------------------
@@ -1513,7 +1552,7 @@ function collectCases(c: unknown, out: Record<string, unknown>[]) {
  * event handlers and timers are not caught (they are not part of rendering),
  * nor errors of the fallback itself, which go to the boundary around this one.
  */
-const ErrorContext: Context<(e: unknown) => void> = { id: /* @__PURE__ */ Symbol("fk.error"), defaultValue: () => {} };
+const ErrorContext: ContextKey<(e: unknown) => void> = { id: /* @__PURE__ */ Symbol("fk.error"), defaultValue: () => {} };
 
 /** The nearest boundary around `node` takes its error (see catchErrors). */
 function toBoundary(node: Owner, e: unknown): boolean {
@@ -1574,7 +1613,7 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
  */
 export function Suspense(props: { fallback?: any; children?: any }) {
   // placed as on the server (see boundary): resources are known by it while hydrating
-  const b: Boundary = boundary(useContext(SuspenseContext));
+  const b: Boundary = boundary(readContext(SuspenseContext));
   // a fixed first node: whatever contains the boundary (a region, a list row)
   // keeps a reference to its first node, which must not be the fallback or
   // the content, since they come and go
@@ -1714,7 +1753,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
         n = next!;
       }
   };
-  const b = useContext(SuspenseContext);
+  const b = readContext(SuspenseContext);
   if (b === null && d?.get === undefined && !isSignal(m0)) place(first);
   else
     renderEffect(() => {
@@ -1773,7 +1812,7 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
       });
     }
     const a = cur;
-    const b = useContext(SuspenseContext);
+    const b = readContext(SuspenseContext);
     const owner = getOwner();
     // hydrating, its content is on the page until it arrives: nothing to wait for
     const keep = hy !== null;

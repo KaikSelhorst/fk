@@ -18,9 +18,9 @@
 // browser, a navigation fetches the next route's data and code, and keeps
 // the page it leaves until both are there.
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent, type Component } from "./dom";
-import { effect, memo, onCleanup, runWithContext, signal, untrack, useContext, type Context, type ReadonlySignal } from "./reactive";
+import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Resource } from "./resource";
-import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, useLocation, useParams, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, url, params, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
 import { FN, loading, serverFns } from "./fn";
 
@@ -76,25 +76,25 @@ type LoadedOf<K extends RouteKey> = RouteMap[K & keyof RouteMap] extends { modul
 /** A value as it crosses the network (JSON, see Json); `unknown` and `any` as they are. */
 type Wired<T> = unknown extends T ? T : Json<T>;
 
-/** The layouts around a component, the nearest first: each one's folder and data (see useLayoutData; what the hook needs is made there, so apps without it carry little). */
+/** The layouts around a component, the nearest first: each one's folder and data (see layoutData; what the hook needs is made there, so apps without it carry little). */
 interface LayoutScope {
   dir: string[];
   read: () => unknown;
   up: LayoutScope | null;
 }
 
-const LayoutContext: Context<LayoutScope | null> = { id: /* @__PURE__ */ Symbol("fk.layout"), defaultValue: null };
+const LayoutContext: ContextKey<LayoutScope | null> = { id: /* @__PURE__ */ Symbol("fk.layout"), defaultValue: null };
 
 /**
  * The data of a layout around this component, by its file's key
- * (`useLayoutData("/posts/layout")` in a page under routes/posts/), as a
+ * (`layoutData("/posts/layout")` in a page under routes/posts/), as a
  * signal: typed by that layout's load, the same data its own props get (no
  * second request). With fk's types, a key that is no layout is an error; at
  * runtime, a layout that is not around the component throws.
  */
-export function useLayoutData<K extends RouteKey<"layout">>(key: K): ReadonlySignal<DataOf<K>> {
+export function layoutData<K extends RouteKey<"layout">>(key: K): ReadonlySignal<DataOf<K>> {
   const around: string[] = [];
-  for (let s = useContext(LayoutContext); s !== null; s = s.up) {
+  for (let s = readContext(LayoutContext); s !== null; s = s.up) {
     const at = "/" + [...s.dir, "layout"].join("/");
     if (at === key) {
       const read = s.read as () => DataOf<K>;
@@ -102,7 +102,7 @@ export function useLayoutData<K extends RouteKey<"layout">>(key: K): ReadonlySig
     }
     around.push(at);
   }
-  throw new Error(`useLayoutData(${JSON.stringify(key)}): no such layout around this component (around it: ${around.length > 0 ? around.join(", ") : "none"})`);
+  throw new Error(`layoutData(${JSON.stringify(key)}): no such layout around this component (around it: ${around.length > 0 ? around.join(", ") : "none"})`);
 }
 
 /** What middleware passes on: the fields each returned, merged (the inner one wins). */
@@ -728,14 +728,14 @@ const moduleOf = (e: RouteEntry) => (typeof e.mod === "function" ? mods.get(e.id
  * live) and `params`. In the browser it can be preloaded for a path (its
  * module and data), and the router waits for that before showing it.
  */
-/** What a layout wraps, with its scope around (see useLayoutData). */
+/** What a layout wraps, with its scope around (see layoutData). */
 const InLayout = (p: { scope: LayoutScope; children?: unknown }) => runWithContext(LayoutContext, p.scope, () => resolve(p.children));
 
 function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null): AnyComponent {
   const { request, routes, load } = ctx;
   const C: MaybeLazy = (props: { children?: unknown }) => {
-    const params = useParams();
-    const loc = useLocation();
+    const ps = params();
+    const loc = url();
     const m = moduleOf(e)!;
     let data: Resource<unknown> | null = null;
     if (e.load) {
@@ -753,7 +753,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
             // fk's server passes serverLoad (once per request, with parent);
             // without it, the load alone, as written
             const url = new URL(request.url);
-            const out = load !== undefined ? load(routes, e, params.value, url, request) : m.load!({ params: params.value, url, request } as LoadArgs);
+            const out = load !== undefined ? load(routes, e, ps.value, url, request) : m.load!({ params: ps.value, url, request } as LoadArgs);
             // a Response returned (a redirect) is thrown, as one thrown is: it is
             // sent instead of the page (see fk/server)
             return out instanceof Promise ? out.then(sent) : sent(out);
@@ -794,8 +794,8 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
       if (data !== null && data.error !== undefined) throw data.error;
       return data?.value;
     };
-    // a layout: what it wraps finds its data by its key (useLayoutData)
-    const scope: LayoutScope | null = e.kind === "layout" ? { dir: e.dir, read, up: useContext(LayoutContext) } : null;
+    // a layout: what it wraps finds its data by its key (layoutData)
+    const scope: LayoutScope | null = e.kind === "layout" ? { dir: e.dir, read, up: readContext(LayoutContext) } : null;
     return untrack(
       () =>
         new FkElement(m.default!, {
@@ -803,7 +803,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
             return read();
           },
           get params() {
-            return params.value;
+            return ps.value;
           },
           get children() {
             // rendered where the layout puts them (inside its ErrorBoundary,
@@ -979,7 +979,7 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
   }
   const sent = shared.data?.["!"] as RouteFailure | undefined;
   const failed = signal<ErrorProps | null>(sent !== undefined && sent.at === err.id ? sent : null);
-  const loc = useLocation();
+  const loc = url();
   const shown = (f: ErrorProps, reset: () => void) => {
     // a navigation from it: the routes render again once the route there is ready (as the router waits)
     let from = loc.peek();
@@ -1610,7 +1610,7 @@ function flashOf(request: Request): Flash | null {
   return f;
 }
 
-const FlashContext: Context<Flash | null> = { id: /* @__PURE__ */ Symbol("fk.form"), defaultValue: null };
+const FlashContext: ContextKey<Flash | null> = { id: /* @__PURE__ */ Symbol("fk.form"), defaultValue: null };
 
 /**
  * What a server function last gave this page, for a form (`formResult(subscribe)`),
@@ -1623,7 +1623,7 @@ const FlashContext: Context<Flash | null> = { id: /* @__PURE__ */ Symbol("fk.for
  */
 export function formResult<F extends ServerFn<any, any>>(fn: F): ReadonlySignal<FormResult<F> | undefined> {
   const url = fn.url;
-  const f = useContext(FlashContext);
+  const f = readContext(FlashContext);
   // a resource: the server's value reaches the page's hydration
   const r = resource(() => (f === null || FN + encodeURIComponent(f.i) !== url ? undefined : f.s === undefined ? { data: f.d } : { error: f.e, status: f.s })) as Resource<unknown>;
   if (typeof window !== "undefined") {

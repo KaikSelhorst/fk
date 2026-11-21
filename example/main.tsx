@@ -1,6 +1,6 @@
-import { signal, memo, render, For, Show, createContext, useContext, type Signal } from "fk";
+import { signal, memo, render, For, context, type Signal } from "fk";
 
-const Theme = createContext("light");
+const Theme = context("light");
 
 function Counter() {
   const count = signal(0);
@@ -15,9 +15,7 @@ function Counter() {
       </p>
       <button onClick={() => count.value++}>+1</button>
       <button onClick={() => (count.value = 0)}>reset</button>
-      <Show when={count.value >= 5} fallback={<small>get to 5…</small>}>
-        <small class="ok">🎉 reached 5!</small>
-      </Show>
+      {count.value >= 5 ? <small class="ok">🎉 reached 5!</small> : <small>get to 5…</small>}
     </section>
   );
 }
@@ -36,7 +34,7 @@ function makeTodo(text: string): Todo {
 }
 
 function Todos() {
-  const theme = useContext(Theme);
+  const theme = Theme.value;
   const todos = signal<Todo[]>([makeTodo("Learn signals"), makeTodo("Build with Bun")]);
   const draft = signal("");
   const remaining = memo(() => todos.value.filter((t) => !t.done.value).length);
@@ -63,7 +61,7 @@ function Todos() {
       <ul>
         <For each={todos} fallback={<li class="muted">nothing here</li>}>
           {(todo, i) => (
-            <li classList={{ done: todo.done.value }}>
+            <li class={{ done: todo.done.value }}>
               <span class="muted">{i.value + 1}.</span>
               <label>
                 <input type="checkbox" checked={todo.done.value} onChange={todo.toggle} /> {todo.text}
@@ -84,9 +82,9 @@ function App() {
     <main>
       <h1>fk</h1>
       <Counter />
-      <Theme.Provider value="dark">
+      <Theme value="dark">
         <Todos />
-      </Theme.Provider>
+      </Theme>
     </main>
   );
 }

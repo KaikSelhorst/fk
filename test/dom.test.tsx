@@ -1,6 +1,6 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { batch, createContext, effect, For, Index, render, Show, signal, useContext, onCleanup } from "fk";
+import { batch, context, effect, For, Index, render, Show, signal, onCleanup } from "fk";
 
 describe("dom", () => {
   test("static elements and attributes", () => {
@@ -141,16 +141,16 @@ describe("dom", () => {
 
   test("Context respects parent → child order", () => {
     const root = container();
-    const Ctx = createContext("default");
-    const Read = () => <span>{useContext(Ctx)}</span>;
+    const Ctx = context("default");
+    const Read = () => <span>{Ctx.value}</span>;
     render(
       <div>
         <Read />
-        <Ctx.Provider value="injected">
+        <Ctx value="injected">
           <p>
             <Read />
           </p>
-        </Ctx.Provider>
+        </Ctx>
       </div>,
       root,
     );
@@ -169,10 +169,10 @@ describe("dom", () => {
     expect(circle.namespaceURI).toBe("http://www.w3.org/2000/svg");
   });
 
-  test("reactive style and classList", () => {
+  test("reactive style and class objects", () => {
     const root = container();
     const on = signal(false);
-    render(<div classList={{ a: on }} style={{ color: () => (on.value ? "red" : undefined) }} />, root);
+    render(<div class={{ a: on }} style={{ color: () => (on.value ? "red" : undefined) }} />, root);
     on.value = true;
     expect(root.innerHTML).toBe('<div class="a" style="color: red;"></div>');
   });

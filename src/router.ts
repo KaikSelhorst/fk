@@ -14,12 +14,12 @@
 // - The most specific route wins, not the first one written: per segment, a
 //   static one beats a `[param]`, which beats a `[...rest]`.
 // - A route stays mounted while it matches: going from /users/1 to /users/2
-//   only updates `useParams()`; a layout stays while its children change.
+//   only updates `params()`; a layout stays while its children change.
 // - Clicks on plain `<a href>` links to the same origin navigate without a
 //   page load (not with a modifier key, a `target`, `download` or
 //   `rel="external"`). `<A>` adds the base and marks the active link.
 // - A lazy route keeps the page it leaves on screen until it has loaded
-//   (`useNavigating()` is true meanwhile); a link to one starts loading its
+//   (`navigating()` is true meanwhile); a link to one starts loading its
 //   code when the pointer gets over it or it gets the focus, and a route
 //   file's data when it is pressed (used by the click, dropped without one).
 // - In the browser, the location is the page's: one router per page. On the
@@ -28,7 +28,7 @@
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
 import { $attr, $child, $el, FkElement, Fragment, resolve, type AnyComponent, type Component } from "./dom";
-import { memo, runWithContext, runWithOwner, signal, untrack, useContext, type Context, type Owner, type ReadonlySignal, type Signal } from "./reactive";
+import { memo, runWithContext, runWithOwner, signal, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
 
 /** The parameters of the current route: `{ id: "42" }` for `/users/[id]`. */
 export type Params = Record<string, string>;
@@ -128,7 +128,7 @@ export interface NavigateOptions {
   params?: Params;
   /** replaces the current history entry instead of adding one */
   replace?: boolean;
-  /** kept with the history entry (`useLocation().value.state`) */
+  /** kept with the history entry (`url().value.state`) */
   state?: unknown;
   /** scrolls to the top, or to the `#hash` target (default: true) */
   scroll?: boolean;
@@ -157,7 +157,7 @@ interface RouterState {
   redirect: ((href: string) => void) | null;
 }
 
-const RouterContext: Context<RouterState | null> = { id: /* @__PURE__ */ Symbol("fk.router"), defaultValue: null };
+const RouterContext: ContextKey<RouterState | null> = { id: /* @__PURE__ */ Symbol("fk.router"), defaultValue: null };
 
 /** The page's state, created on first use in the browser (with the browser's listeners). */
 let page: RouterState | undefined;
@@ -189,7 +189,7 @@ const fresh = (loc: Signal<RouterLocation>, url: URL, base: string, redirect: Ro
 });
 
 /** The state of the Router around, else the page's (a link outside the Router, in the browser). */
-const state = () => useContext(RouterContext) ?? browser();
+const state = () => readContext(RouterContext) ?? browser();
 
 /** The location of `url` (a path, or a full URL), without `base`. */
 function at(url: URL, base: string, state: unknown, hash: string): RouterLocation {
@@ -309,15 +309,15 @@ export function linkRoute(e: Event): [(MaybeLazy | undefined)[], string] | null 
 const path = (s: RouterState) => (s.segs ??= runWithOwner(null, () => memo(() => segments(s.loc.value.pathname))));
 
 /** The current location (without the base), as a signal. */
-export function useLocation(): ReadonlySignal<RouterLocation> {
+export function url(): ReadonlySignal<RouterLocation> {
   return state().loc;
 }
 
 /**
  * The query string's values, as a signal: `{ tab: "2" }` for `?tab=2` (the
- * first value of a repeated key). `useSearch<"tab" | "q">()` types the keys.
+ * first value of a repeated key). `search<"tab" | "q">()` types the keys.
  */
-export function useSearch<K extends string = string>(): ReadonlySignal<Partial<Record<K, string>>> {
+export function search<K extends string = string>(): ReadonlySignal<Partial<Record<K, string>>> {
   const s = state();
   return memo(() => {
     const out: Params = {};
@@ -605,10 +605,10 @@ export function Navigate(props: { href: string; params?: Params; replace?: boole
 
 /**
  * The current route's parameters (with its parents'), as a signal.
- * `useParams<"/posts/[slug]">()` types them from the route's pattern (with
+ * `params<"/posts/[slug]">()` types them from the route's pattern (with
  * file routing, its file's key, checked against the app's routes).
  */
-export function useParams<P extends string = string>(): ReadonlySignal<ParamsAt<P>> {
+export function params<P extends string = string>(): ReadonlySignal<ParamsAt<P>> {
   const s = state();
   return memo(() => s.match?.value?.params ?? noParams, { equals: sameParams }) as ReadonlySignal<ParamsAt<P>>;
 }
@@ -617,7 +617,7 @@ export function useParams<P extends string = string>(): ReadonlySignal<ParamsAt<
 type ParamsAt<P extends string> = P extends `${string}[${string}]${string}` ? (P extends RouteKey<"page" | "layout"> ? ParamsOf<P> : never) : ParamsOf<P>;
 
 /** Whether a navigation waits for a lazy route to load (the page it leaves is still on screen), as a signal. */
-export function useNavigating(): ReadonlySignal<boolean> {
+export function navigating(): ReadonlySignal<boolean> {
   const s = state();
   return memo(() => s.want !== null && !sameMatch(s.want.value, s.match!.value));
 }
@@ -627,7 +627,7 @@ export function useNavigating(): ReadonlySignal<boolean> {
  * signal of its parameters, or null. `end: false` also matches what is
  * below it: "/users" then matches "/users/42".
  */
-export function useMatch<P extends string>(pattern: P | (() => P), end = true): ReadonlySignal<ParamsOf<P> | null> {
+export function match<P extends string>(pattern: P | (() => P), end = true): ReadonlySignal<ParamsOf<P> | null> {
   const segs = path(state());
   // parsed once (again only when a live pattern changes)
   const p = typeof pattern === "function" ? memo(() => parse(pattern())) : { value: parse(pattern) };
@@ -638,7 +638,7 @@ export function useMatch<P extends string>(pattern: P | (() => P), end = true): 
 
 /** Where an `<A>` or a `<Navigate>` goes: `href`, a path or a page's key (checked, see To), with the key's `params`. */
 type LinkTarget<T extends string> = { href: To<T> } & ParamsFor<T>;
-type LinkProps = { activeClass?: string; end?: boolean; class?: string; children?: any; [key: string]: any };
+type LinkProps = { activeClass?: string; end?: boolean; class?: string | Record<string, unknown>; children?: any; [key: string]: any };
 
 /**
  * A link in the app: an `<a>` going to `href`, a path or a page's key with
@@ -656,13 +656,15 @@ export function A(props: LinkProps & { href: string; params?: Params }): Element
   const s = state();
   // where it goes: a key filled with its parameters, or the path as given
   const to = () => fill(props.href, props.params);
-  const active = useMatch(() => to().split(/[?#]/)[0]!, props.end ?? false);
+  const active = match(() => to().split(/[?#]/)[0]!, props.end ?? false);
   // read with the location (a Router created after this link sets the base,
   // then the location), in a memo: the attribute is written only when it changes
   const href = memo(() => (s.loc.value, withBase(s.base, to())));
   $attr(a, "href", href);
   $attr(a, "class", () => {
-    const c = props.class ?? "";
+    // a string, or an object of classes (`{ big: on.value }`), as on any element
+    const v = props.class;
+    const c = v !== null && typeof v === "object" ? Object.keys(v).filter((k) => v[k]).join(" ") : (v ?? "");
     return (active.value !== null ? (c !== "" ? c + " " : "") + (props.activeClass ?? "active") : c) || null;
   });
   $attr(a, "aria-current", () => (active.value !== null ? "page" : null));

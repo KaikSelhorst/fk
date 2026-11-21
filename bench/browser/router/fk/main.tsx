@@ -1,6 +1,6 @@
 // Idiomatic fk: fk/router.
 import { render } from "fk";
-import { A, navigate, Route, Router, useParams } from "fk/router";
+import { A, navigate, Route, Router, params } from "fk/router";
 import { items, type RouterApp } from "../shared";
 
 const Home = () => (
@@ -20,8 +20,8 @@ const About = () => (
 const Users = (props: { children?: any }) => <section class="users">{props.children}</section>;
 const UserList = () => <p class="list">users</p>;
 const User = () => {
-  const params = useParams();
-  return <p class="user">{params.value.id}</p>;
+  const p = params();
+  return <p class="user">{p.value.id}</p>;
 };
 
 render(

@@ -96,8 +96,8 @@ export default (p: { data: Post }) => (
         summary: "A file per route; data stays a `resource` in the component, streamed by its Suspense as today.",
         code: `// routes/posts/[slug].tsx
 export default () => {
-  const params = useParams<"/posts/[slug]">();
-  const post = resource(() => params.value.slug, getPost);
+  const p = params<"/posts/[slug]">();
+  const post = resource(() => p.value.slug, getPost);
   return <Suspense fallback={<Spinner />}><Post post={post.value} /></Suspense>;
 };`,
         pros: ["Nothing new to learn: today's resource", "Streams each part as its data arrives", "Smallest"],
@@ -594,7 +594,7 @@ const post = await api.get<Post>(\`/api/posts/\${slug}\`);`,
       { key: "clear", label: "Explicit", hint: "where the data comes from is written, no names colliding" },
     ],
     notes: [
-      "Built (unreleased): `useLayoutData(\"/posts/layout\")` in fk/routes, by the layout file's key, in any component below it: a signal of what its load returned (the layout's own data, no second request), typed by that load. A key that is no layout is a type error; a layout not around the component throws, naming the ones that are. +64 B gzip for every app with file routing.",
+      "Built (unreleased): `layoutData(\"/posts/layout\")` in fk/routes, by the layout file's key, in any component below it: a signal of what its load returned (the layout's own data, no second request), typed by that load. A key that is no layout is a type error; a layout not around the component throws, naming the ones that are. +64 B gzip for every app with file routing.",
       "Built (unreleased): `await parent(\"/posts/layout\")` in a page's or a nested layout's load, typed by that layout's load. A request's loads are kept by route (on the Request): the layout's own data and every parent() share one run, across render passes and in a navigation's data request (measured: the layout's load called once). A redirect the layout gives is the page's too. Server only: `serverLoad` is passed to FileRouter by fk's generated server, the browser never imports it (+33 B gzip; +334 B when it lived in FileRouter).",
       "In a navigation where both the layout and the page load, the layout's load runs for its own data request and again for the page's parent(): two requests, each loading it once.",
       "The type cannot tell whether the layout is around the page that calls it: a component does not know which page renders it. Whatever is chosen, that stays a runtime error.",
@@ -647,7 +647,7 @@ const user = await getUser();`,
       {
         id: "hook-and-parent",
         name: "The hook, and parent() in load",
-        summary: "Components read a layout's data with `useLayoutData(key)` (built); a page's or a nested layout's load reads it with `await parent(key)`, typed by that layout's load, which runs once per request and navigation.",
+        summary: "Components read a layout's data with `layoutData(key)` (built); a page's or a nested layout's load reads it with `await parent(key)`, typed by that layout's load, which runs once per request and navigation.",
         code: `// routes/posts/layout.tsx
 export const load = async ({ request }: LoadArgs<"/posts/layout">) => ({ user: await session(request) });
 
@@ -657,7 +657,7 @@ export const load = async ({ params, parent }: LoadArgs<"/posts/[slug]">) => {
   return db.post(params.slug, user.id);
 };
 
-const Sidebar = () => <p>{useLayoutData("/posts/layout").value.user.name}</p>;`,
+const Sidebar = () => <p>{layoutData("/posts/layout").value.user.name}</p>;`,
         pros: [
           "Covers both places: components and loads",
           "Explicit and typed by the file's key, as the rest of typed routes",
@@ -674,8 +674,8 @@ const Sidebar = () => <p>{useLayoutData("/posts/layout").value.user.name}</p>;`,
       {
         id: "hook",
         name: "The hook alone (what is built)",
-        summary: "`useLayoutData(key)` in components; a load that needs the layout's data loads it again.",
-        code: `const user = useLayoutData("/posts/layout").value.user;`,
+        summary: "`layoutData(key)` in components; a load that needs the layout's data loads it again.",
+        code: `const user = layoutData("/posts/layout").value.user;`,
         pros: ["Built and tested", "Nothing more to learn"],
         cons: ["A page's load cannot use it: the signed-in user loaded twice"],
         cost: "+64 B gzip (measured)",
@@ -698,10 +698,10 @@ const Sidebar = () => <p>{useLayoutData("/posts/layout").value.user.name}</p>;`,
       {
         id: "context",
         name: "The layout passes it down itself",
-        summary: "No API: the layout puts its data in a `createContext` provider, the page reads it with `useContext`.",
-        code: `export const UserContext = createContext<User | null>(null);
-// layout: <UserContext.Provider value={p.data.user}>{p.children}</UserContext.Provider>
-const user = useContext(UserContext);`,
+        summary: "No API: the layout gives its data through a `context()`, the page reads its `.value`.",
+        code: `export const User = context<User | null>(null);
+// layout: <User value={p.data.user}>{p.children}</User>
+const user = User.value;`,
         pros: ["Nothing new in fk: plain context", "The layout decides what it shares"],
         cons: ["A context per layout, written by hand", "Not in a load", "Typed by hand, not by the load"],
         cost: "nothing in fk",
@@ -776,7 +776,7 @@ export const middleware = [async ({ request, context }, next) => {
 export const loader = ({ context }) => db.secrets(context.get(userContext).id);`,
         complaints: [
           "For years there was none: its FAQ said every loader must check on its own (`requireUser` in each)",
-          "The context needs a `createContext()` per value, and a flag to turn on",
+          "The context needs a `context()` per value, and a flag to turn on",
         ],
       },
       {

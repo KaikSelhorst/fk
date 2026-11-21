@@ -27,7 +27,7 @@ signal changes, only that node is updated. There is no re-render, no diffing
 and no VDOM.
 
 ```tsx
-import { signal, memo, render, Show, For } from "fk";
+import { signal, memo, render, For } from "fk";
 
 function Counter() {
   const count = signal(0);
@@ -36,9 +36,7 @@ function Counter() {
     <div>
       <p>{count.value} × 2 = {double.value}</p>
       <button onClick={() => count.value++}>+1</button>
-      <Show when={count.value > 5}>
-        <b>over 5!</b>
-      </Show>
+      {count.value > 5 && <b>over 5!</b>}
     </div>
   );
 }
@@ -56,7 +54,7 @@ once, on purpose, use `peek()`:
 | `{count.value}` | live: this text updates when `count` changes |
 | `{count.value * 2}`, `{format(user.value)}` | live: re-evaluated when what it reads changes |
 | `class={on.value ? "a" : "b"}`, `style={{ color: c.value }}` | live attribute, live style |
-| `<Show when={n.value > 5}>` | live condition |
+| `{n.value > 5 ? <b>big</b> : <i>small</i>}`, `{n.value > 5 && <b>big</b>}` | live branch: made again only when the condition turns true or false |
 | `<User name={user.value.name} />` | live prop: read where `User` uses it |
 | `function User({ name })` | still live: destructured props are rewritten as `props.name` |
 | `{row.id}`, `{"text"}` | static (it reads no signal): costs nothing |
@@ -68,8 +66,9 @@ reads it runs again. Expressions that turn out to read nothing are not kept as
 bindings, so writing JSX this way costs nothing extra (measured against the
 explicit `() =>` style of fk 0.11, `bench/browser/`).
 
-Passing the signal itself (`{count}`) or a function (`{() => count.value}`)
-still works, as before.
+`{count.value}` is the way to show a value: the same read as anywhere else.
+(Without the compiler, JSX is plain JavaScript and reads it once: see
+below.)
 
 **Destructured props.** In a component (a capitalized function whose first
 parameter is an object pattern), `function User({ name, size = 2 })` reads
@@ -149,8 +148,8 @@ from `fk/compiler` returns the module's code with its JSX compiled.
 - `batch(fn)` groups writes; event handlers already run inside a batch
 - `selector(source)` returns `isSelected(key)`, which only re-runs the readers of the
   previous and the next key (O(1) selection in large lists)
-- `untrack(fn)`, `onCleanup(fn)`, `createRoot(fn)`, `access(v)`
-- `getOwner()` and `runWithOwner(owner, fn)`: keep the current owner and run
+- `untrack(fn)`, `onCleanup(fn)`, `root(fn)`, `access(v)`
+- `owner()` and `withOwner(owner, fn)`: keep the current owner and run
   code under it later (after an `await`, in a callback), so that what it
   creates is disposed with it and sees its context
 
@@ -166,7 +165,8 @@ from `fk/compiler` returns the module's code with its JSX compiled.
 - `{todo.title}` shows a store property as a text node the store writes
   itself, as a signal does: no binding
 - class instances, dates, maps and frozen objects are kept as they are;
-  `unwrap(state)` gives the plain object back
+  `unwrap(state)` gives the plain object inside, for what cannot clone a
+  Proxy (`structuredClone`, `postMessage`, IndexedDB)
 - slower than a signal per field (a proxy per object, a node per property
   read), still faster than Solid's signals in the benchmark; signals stay the
   fastest way to write fk
@@ -205,12 +205,14 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `insert(parent, value, before?)` inserts anything JSX can show (nodes, text,
   signals, arrays, components) into `parent`, live; `resolve(value)` turns it
   into DOM nodes right away, as a `DocumentFragment` (refs, Providers)
-- `<Show when fallback>` renders conditionally and disposes the inactive branch
+- `{a ? <X /> : <Y />}` and `{a && <X />}` render conditionally: only the
+  branch shown is created, kept while `a` stays truthy (or falsy), and
+  disposed when it leaves
 - `<Suspense fallback>` shows `fallback` while a resource read inside waits for
   its first value. Its children render right away (that is how their
   resources start) and are kept while the fallback shows; later loads keep
   the content, with `loading` set. Reading a value that is not there yet still
-  needs a guard: `user.value?.name`, or `<Show when={user.value}>`
+  needs a guard: `user.value?.name`, or `{user.value && <p>{user.value.name}</p>}`
 - `<ErrorBoundary fallback>` shows `fallback` instead of its children when
   they throw, while being created or later in an update (a memo, a binding,
   an effect); the children are disposed. `fallback` may be a function:
@@ -221,7 +223,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `<Switch fallback>` with `<Match when>` cases renders the first case whose
   `when` is truthy, or `fallback`. Conditions are read in order up to the
   winner (a change in a later one runs nothing); while the same case wins,
-  its content is kept. A case may take the value, as `Show` does:
+  its content is kept. A case may take the value:
   `<Match when={user.value}>{(u) => …}</Match>`. Cases are direct children
   of the `Switch` (or inside a fragment)
 - `<Dynamic component={view} {...props}>` renders `view` with the other
@@ -251,14 +253,17 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `<For each by={(item) => item.id}>{(item, index) => ...}</For>` matches rows by key;
   `item` is then a signal (`item.value`), updated when a row gets a new object with the same key
 - `<Index each>{(item, i) => ...}</Index>` is a list by position; `item` is a signal
-- `createContext(defaultValue)`, `<Ctx.Provider value>`, `useContext(Ctx)`
+- `const Theme = context(defaultValue)`: `<Theme value>` gives it to what is
+  inside, `Theme.value` reads the nearest one around
 - `onMount(fn)` and `ref={(el) => ...}`
-- Special props: `onClick` (delegated), `on:event` (direct listener), each
-  handler's event typed by its name with the element as `currentTarget`
+- Special props: `onClick`, `onFocus`… (fk delegates the events that bubble
+  and attaches the others), `on:my-event` only for a custom event `onX`
+  cannot spell, each handler's event typed by its name with the element as
+  `currentTarget`
   (`onInput={(e) => e.currentTarget.value}`),
-  `classList={{ active: on.value }}`, `style={{ color: c.value }}`
-- `<Show when={user.value}>` reads its children only when shown, so
-  `{user.value.name}` inside it never runs while `user` is empty
+  `class="card"` or `class={{ active: on.value }}`, `style={{ color: c.value }}`
+- A branch is read only when shown, so `{user.value.name}` inside
+  `{user.value ? … : …}` never runs while `user` is empty
 
 **Virtual list** (`fk/virtual`, its own entry point)
 - `<VirtualList each={items} rowHeight={32} height={600}>{(item, index) => …}</VirtualList>`
@@ -281,7 +286,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   them (`<Route path="/" …>` inside it is its index); without a component, it
   only groups them
 - a route stays mounted while it matches: from `/users/1` to `/users/2`,
-  only `useParams()` changes
+  only `params()` changes
 - clicks on plain `<a href>` links to this app navigate without a page load
   (not with a modifier key or another button, a `target`, `download` or
   `rel="external"`, nor when a handler called `preventDefault()`)
@@ -291,13 +296,13 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   top or to the `#hash` target; `<Navigate href params?>` does
   it when rendered (a redirect, replacing the entry; on the server, with file
   routing, a 302)
-- `useParams()`, `useLocation()` (`pathname`, `search`, `hash`, `state`) and
-  `useMatch(path, end?)` are signals: `{params.value.id}` stays live.
-  `useParams<"/users/[id]">()` types the parameters from the pattern
+- `params()`, `url()` (`pathname`, `search`, `hash`, `state`) and
+  `match(path, end?)` are signals: `{params.value.id}` stays live.
+  `params<"/users/[id]">()` types the parameters from the pattern
   (`{ id: string }`; with file routing, the pattern is a file's key, checked
-  against the files), and `useMatch("/posts/[slug]")` infers them
-- `useSearch()` is the query string as a signal (`{ tab: "2" }`;
-  `useSearch<"tab" | "q">()` types the keys); `setSearch({ tab: 2, q: null })`
+  against the files), and `match("/posts/[slug]")` infers them
+- `search()` is the query string as a signal (`{ tab: "2" }`;
+  `search<"tab" | "q">()` types the keys); `setSearch({ tab: 2, q: null })`
   changes some keys and keeps the others (`null`, `undefined` or `false`
   removes one) without scrolling, with the options of `navigate()`
 - `<A href params? activeClass? end?>` is an `<a>` with the base added to its `href` (a path, or a page's key filled with its `params`),
@@ -307,7 +312,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
 - `base` (`"/app"`) is the path the app is served under: routes, `navigate()`
   and `<A>` leave it out; plain links outside it load the page
 - route components can be `lazy()`. Going to one that has not loaded keeps
-  the page it leaves on screen until it has (`useNavigating()` is true
+  the page it leaves on screen until it has (`navigating()` is true
   meanwhile: show a progress bar with it); the first page of the app shows
   the fallback of a `Suspense` around. A link to a lazy route starts loading
   its code when the pointer gets over it or it gets the focus, so it is often
@@ -325,11 +330,11 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   that are not files
 
 ```tsx
-import { A, Route, Router, useParams } from "fk/router";
+import { A, Route, Router, params } from "fk/router";
 
 const User = () => {
-  const params = useParams();
-  return <h1>User {params.value.id}</h1>;
+  const p = params();
+  return <h1>User {p.value.id}</h1>;
 };
 const Users = (props: { children?: any }) => <section>{props.children}</section>;
 
@@ -430,7 +435,7 @@ render(
   navigation, after the click, with its loading state). `fk dev` says once
   which server function a page called while rendering on the server, not
   from a load
-- a layout's data below it: `useLayoutData("/posts/layout")`, by the
+- a layout's data below it: `layoutData("/posts/layout")`, by the
   layout file's key, in any component of a page under it: a signal of what
   its load returned (no second request); typed by that load, and a key that
   is no layout is a type error. In a page's (or a nested layout's) load:
@@ -742,8 +747,9 @@ alien-signals and Preact. The click on a link to a post shown is first again
 (24,319, Nuxt 21,985).
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
-React, Svelte and Vue, `ARCHITECTURE.md` for how fk works inside (and why), and
-`OPTIMIZATIONS.md` for every optimization measured, kept or dropped.
+React, Svelte and Vue, `GUIDELINES.md` for the rules every API is judged by,
+`ARCHITECTURE.md` for how fk works inside (and why), and `OPTIMIZATIONS.md`
+for every optimization measured, kept or dropped.
 
 ## Layout
 
@@ -754,7 +760,7 @@ src/events.ts        event delegation
 src/head.ts          <title>, <meta> and <link> in the document's head
 src/resource.ts      resource: async data as a signal
 src/store.ts         store: plain objects and arrays, reactive per property
-src/router.ts        fk/router: Router, Route, A, navigate, useParams, useSearch...
+src/router.ts        fk/router: Router, Route, A, navigate, params, search...
 src/routes.ts        fk/routes: file-based routing at runtime (FileRouter, load's data)
 src/routes-scan.ts   reads a routes/ folder into routes and their types (used by the CLI)
 src/api.ts           fk/api: calls to the app's endpoints, typed from their files

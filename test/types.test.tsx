@@ -1,8 +1,8 @@
 // Type-level checks of the public API: `bun run typecheck` fails if they
 // break. The runtime part only makes sure the file is valid.
 import { expect, test } from "bun:test";
-import { A, navigate, Route, Router, setSearch, useLocation, useMatch, useNavigating, useParams, useSearch } from "fk/router";
-import { Dynamic, For, hydrate, Index, lazy, Match, memo, Portal, Show, Switch, signal, type Component, type Reactive, type ReadonlySignal } from "fk";
+import { A, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
+import { Dynamic, For, hydrate, Index, lazy, Match, memo, Portal, Show, Switch, signal, type Children, type Component, type JSX, type Reactive, type ReadonlySignal } from "fk";
 // the type only: loading fk/server would load the server layer into this process
 declare const renderToString: typeof import("fk/server").renderToString;
 
@@ -58,7 +58,7 @@ test("public types", () => {
   </Portal>;
 
   // attributes take values, signals and getters
-  <p class={() => "a"} classList={{ on: signal(true) }} style={{ color: signal("red") }} />;
+  <p class={{ on: signal(true) }} style={{ color: signal("red") }} />;
 
   const r: Reactive<number> = n;
   expect(r).toBe(n);
@@ -81,19 +81,19 @@ test("router types", () => {
     // @ts-expect-error an unknown option
     navigate("/x", { push: true });
     navigate("/x", { replace: true, state: { a: 1 }, scroll: false });
-    const id: string | undefined = useParams().value.id;
-    const search: string = useLocation().value.search;
-    const m: Record<string, string> | null = useMatch("/users/[id]").value;
-    const typed: { id: string; rest: string } = useParams<"/users/[id]/[...rest]">().value;
+    const id: string | undefined = params().value.id;
+    const qs: string = url().value.search;
+    const m: Record<string, string> | null = match("/users/[id]").value;
+    const typed: { id: string; rest: string } = params<"/users/[id]/[...rest]">().value;
     // @ts-expect-error not a parameter of the pattern
-    useParams<"/users/[id]">().value.name;
-    const all: string = useParams<"/files/[...path]">().value.path;
-    const t: { slug: string } | null = useMatch("/posts/[slug]").value;
-    const tab: string | undefined = useSearch<"tab">().value.tab;
+    params<"/users/[id]">().value.name;
+    const all: string = params<"/files/[...path]">().value.path;
+    const t: { slug: string } | null = match("/posts/[slug]").value;
+    const tab: string | undefined = search<"tab">().value.tab;
     // @ts-expect-error not one of the keys
-    useSearch<"tab">().value.q;
+    search<"tab">().value.q;
     setSearch({ tab: 2, q: null, open: true }, { replace: true });
-    const busy: boolean = useNavigating().value;
+    const busy: boolean = navigating().value;
     return [id, search, m, typed, all, t, tab, busy];
   };
   expect(typesOnly).toBeDefined();
@@ -119,16 +119,68 @@ test("event props: the event and its element", () => {
     <button onClick={(e) => { const el: HTMLButtonElement = e.currentTarget; return [el.disabled, e.clientX]; }} />;
     <div onKeyDown={(e) => e.key} onPointerMove={(e) => e.pointerId} onDblClick={(e) => e.detail} />;
     <form onSubmit={(e) => (e.preventDefault(), e.submitter)} />;
-    // lowercase names and on: listeners
-    <div onkeydown={(e) => e.key} on:focus={(e) => { const el: HTMLDivElement = e.currentTarget; return [el.dataset, e.relatedTarget]; }} />;
+    // events with no camel-case name, and a custom event's on:
+    <div onFocus={(e) => { const el: HTMLDivElement = e.currentTarget; return [el.dataset, e.relatedTarget]; }} on:my-event={(e: Event) => e.type} />;
+    // on: for an event onX spells is a build error (so not written as JSX here) and a type error: use onFocus
+    // @ts-expect-error the type names it: "use onFocus"
+    const _focus: JSX.IntrinsicElements["div"] = { "on:focus": () => {} };
+    const _named: JSX.IntrinsicElements["div"]["on:focus"] = "use onFocus";
     // a handler written with the event's type keeps working
     <input onInput={(e: InputEvent) => e.data} onChange={(e: Event) => e.type} />;
     // a custom event: not typed, and not an error
-    <div onFkSomething={(e) => e} />;
+    <div on:fk-something={(e) => e} />;
+    // @ts-expect-error a DOM event's name misspelled
+    <div onClik={() => {}} />;
     // @ts-expect-error a click is no keyboard event
     <button onClick={(e) => e.key} />;
     // @ts-expect-error a handler is a function
     <button onClick="alert(1)" />;
+  };
+  expect(typesOnly).toBeDefined();
+});
+
+// an app's own events, typed by adding to CustomEvents
+declare module "fk" {
+  interface CustomEvents {
+    "cart-add": CustomEvent<{ id: string }>;
+  }
+}
+
+test("attributes per tag, under HTML's names; JSX.Element; children; custom events", () => {
+  const typesOnly = () => {
+    const n = signal(1);
+    // each tag's own attributes, HTML's lowercase names, live or not
+    <input type="text" maxlength={n.value} readonly placeholder="name" value="x" autocomplete="off" />;
+    <a href="/x" download target="_blank" rel="noopener">x</a>;
+    <td colspan={2} tabindex="0" data-row={n.value} aria-label="cell" role="cell" />;
+    <img src="/a.png" alt="" loading="lazy" width={10} />;
+    <div innerHTML="<b>x</b>" hidden={false} title={() => (n.value > 0 ? "on" : null)} />;
+    // @ts-expect-error a misspelled attribute
+    <input placholder="name" />;
+    // @ts-expect-error another tag's attribute: href is not an input's
+    <input href="/x" />;
+    // @ts-expect-error the DOM's camel-case name: HTML writes maxlength
+    <input maxLength={3} />;
+    // @ts-expect-error a value no attribute takes
+    <input placeholder={{ a: 1 }} />;
+    // SVG and custom elements keep any attribute
+    <svg viewBox="0 0 10 10"><path d="M0 0" stroke-width={2} /></svg>;
+    <my-widget some-prop="x" />;
+
+    // a tag gives an element, not any
+    const el = <p>x</p>;
+    is<Equal<typeof el, JSX.Element>>();
+    // @ts-expect-error JSX is no DOM node
+    const node: HTMLElement = <p>x</p>;
+    // children: what JSX can show
+    const Box = (p: { children?: Children }) => <section>{p.children}</section>;
+    <Box>text {1} {n} {() => n.value} {[<b />, "x"]} {null}</Box>;
+    // @ts-expect-error an object is nothing JSX shows
+    <section>{{ a: 1 }}</section>;
+
+    // custom events: typed by CustomEvents, any other name an Event
+    <div on:cart-add={(e) => { const id: string = e.detail.id; return id; }} on:other={(e) => e.type} />;
+    return [node];
   };
   expect(typesOnly).toBeDefined();
 });

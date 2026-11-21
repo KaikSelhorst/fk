@@ -1,7 +1,7 @@
 // fk/routes for test/ssr.test.tsx: pages whose load fails, rendered on the server.
 import { ErrorBoundary, Show } from "fk";
 import { Navigate } from "fk/router";
-import { error, FileRouter, redirect, serverLoad, useLayoutData, type RouteEntry, type RouteModule } from "fk/routes";
+import { error, FileRouter, redirect, serverLoad, layoutData, type RouteEntry, type RouteModule } from "fk/routes";
 
 export const calls = { now: 0, later: 0, team: 0 };
 const page = (load: RouteModule["load"]): RouteModule => ({ default: (p: { data: unknown }) => <h1>data {String(p.data)}</h1>, load });
@@ -65,7 +65,7 @@ export const routes: RouteEntry[] = [
     load: false,
     mod: {
       default: () => {
-        const team = useLayoutData("/team/layout") as { value: { name: string } };
+        const team = layoutData("/team/layout") as { value: { name: string } };
         return <h1>member of {team.value.name}</h1>;
       },
     },
@@ -89,7 +89,7 @@ export const routes: RouteEntry[] = [
     dir: ["team"],
     seg: "stray",
     load: false,
-    mod: { default: () => <h1>{String(useLayoutData("/elsewhere/layout").value)}</h1> },
+    mod: { default: () => <h1>{String(layoutData("/elsewhere/layout").value)}</h1> },
   },
 ];
 

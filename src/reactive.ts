@@ -1052,12 +1052,22 @@ export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
 // Context
 // ---------------------------------------------------------------------------
 
-export interface Context<T> {
+export interface ContextKey<T> {
   id: symbol;
   defaultValue: T;
 }
 
-export function runWithContext<T, R>(ctx: Context<T>, value: T, fn: () => R): R {
+/**
+ * A value passed down without props (see context in dom.ts): a component
+ * that gives `value` to what is inside it, and `.value`, the nearest one
+ * around where it is read (else the default).
+ */
+export interface Context<T> extends ContextKey<T> {
+  (props: { value: T; children?: any }): any;
+  readonly value: T;
+}
+
+export function runWithContext<T, R>(ctx: ContextKey<T>, value: T, fn: () => R): R {
   const o: Owner = { owner: null, owned: null, cleanups: null, context: { [ctx.id]: value }, disposed: false };
   adopt(o);
   return runWithOwner(o, fn);
@@ -1073,7 +1083,7 @@ export function catchErrors(fn: (node: Owner, e: unknown) => boolean): void {
   handled = fn;
 }
 
-export function useContext<T>(ctx: Context<T>): T {
+export function readContext<T>(ctx: ContextKey<T>): T {
   for (let o = currentOwner; o !== null; o = o.owner) {
     const c = o.context;
     if (c != null && ctx.id in c) return c[ctx.id] as T;

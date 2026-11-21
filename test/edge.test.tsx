@@ -4,9 +4,10 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import {
+  type Children,
   batch,
-  createContext,
-  createRoot,
+  context,
+  root,
   Dynamic,
   effect,
   ErrorBoundary,
@@ -27,8 +28,7 @@ import {
   Switch,
   unwrap,
   untrack,
-  useContext,
-} from "fk";
+  } from "fk";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const tick = () => new Promise<void>((r) => queueMicrotask(r));
@@ -37,7 +37,7 @@ describe("reactive edges", () => {
   test("an effect that writes what it reads settles", () => {
     const n = signal(15);
     let runs = 0;
-    createRoot(() =>
+    root(() =>
       effect(() => {
         runs++;
         if (n.value > 10) n.value = 10;
@@ -52,7 +52,7 @@ describe("reactive edges", () => {
   test("nested batches flush once, at the outermost end", () => {
     const a = signal(0);
     const seen: number[] = [];
-    createRoot(() => effect(() => void seen.push(a.value)));
+    root(() => effect(() => void seen.push(a.value)));
     batch(() => {
       a.value = 1;
       batch(() => (a.value = 2));
@@ -68,7 +68,7 @@ describe("reactive edges", () => {
 
   test("a memo that throws rethrows on read and recovers when its source changes", () => {
     const n = signal(0);
-    const m = createRoot(() =>
+    const m = root(() =>
       memo(() => {
         if (n.value === 1) throw new Error("bad");
         return n.value * 2;
@@ -83,9 +83,9 @@ describe("reactive edges", () => {
 
   test("a memo with custom equality stops propagation", () => {
     const n = signal({ id: 1, v: "a" });
-    const m = createRoot(() => memo(() => n.value, { equals: (a, b) => a.id === b.id }));
+    const m = root(() => memo(() => n.value, { equals: (a, b) => a.id === b.id }));
     let runs = 0;
-    createRoot(() => effect(() => void (runs++, m.value)));
+    root(() => effect(() => void (runs++, m.value)));
     n.value = { id: 1, v: "b" };
     expect(runs).toBe(1);
     n.value = { id: 2, v: "c" };
@@ -95,7 +95,7 @@ describe("reactive edges", () => {
   test("an effect receives its previous return value", () => {
     const n = signal(1);
     const prevs: (number | undefined)[] = [];
-    createRoot(() =>
+    root(() =>
       effect<number>((prev) => {
         prevs.push(prev);
         return n.value;
@@ -116,7 +116,7 @@ describe("reactive edges", () => {
     const n = signal(0);
     let runs = 0;
     let dispose!: () => void;
-    createRoot((d) => {
+    root((d) => {
       dispose = d;
       const stop = effect(() => {
         runs++;
@@ -134,7 +134,7 @@ describe("reactive edges", () => {
     const n = signal(0);
     let cleanups = 0;
     let dispose!: () => void;
-    createRoot((d) => {
+    root((d) => {
       dispose = d;
       effect(() => {
         n.value;
@@ -154,7 +154,7 @@ describe("reactive edges", () => {
     const a = signal(0);
     const b = signal(0);
     let runs = 0;
-    createRoot(() => effect(() => void (runs++, flag.value ? a.value : b.value)));
+    root(() => effect(() => void (runs++, flag.value ? a.value : b.value)));
     flag.value = false;
     const before = runs;
     a.value = 1; // no longer read
@@ -166,7 +166,7 @@ describe("reactive edges", () => {
   test("untrack inside a memo creates no dependency", () => {
     const a = signal(1);
     const b = signal(10);
-    const m = createRoot(() => memo(() => a.value + untrack(() => b.value)));
+    const m = root(() => memo(() => a.value + untrack(() => b.value)));
     expect(m.value).toBe(11);
     b.value = 20;
     expect(m.value).toBe(11);
@@ -178,7 +178,7 @@ describe("reactive edges", () => {
     const a = signal(0);
     const b = signal(0);
     const seen: number[] = [];
-    createRoot(() => {
+    root(() => {
       effect(() => void (b.value = a.value * 10));
       effect(() => void seen.push(b.value));
     });
@@ -189,9 +189,9 @@ describe("reactive edges", () => {
 
   test("a selector does nothing when the key is set to the same value", () => {
     const sel = signal(1);
-    const is = createRoot(() => selector(sel));
+    const is = root(() => selector(sel));
     let runs = 0;
-    createRoot(() => effect(() => void (runs++, is(1))));
+    root(() => effect(() => void (runs++, is(1))));
     sel.value = 1;
     expect(runs).toBe(1);
     sel.value = 2;
@@ -290,18 +290,18 @@ describe("dom edges", () => {
   });
 
   test("context reaches rows of lists and branches of Show", () => {
-    const Ctx = createContext("default");
+    const Ctx = context("default");
     const items = signal([1, 2]);
     const on = signal(false);
     const root = container();
-    const Read = () => <i>{useContext(Ctx)}</i>;
+    const Read = () => <i>{Ctx.value}</i>;
     render(
-      <Ctx.Provider value="v">
+      <Ctx value="v">
         <For each={items}>{() => <Read />}</For>
         <Show when={on}>
           <Read />
         </Show>
-      </Ctx.Provider>,
+      </Ctx>,
       root,
     );
     items.value = [1, 2, 3];
@@ -507,7 +507,7 @@ describe("store edges", () => {
     const state = store({ list: [1, 2] });
     const old = state.list;
     let runs = 0;
-    createRoot(() => effect(() => void (runs++, state.list.length)));
+    root(() => effect(() => void (runs++, state.list.length)));
     state.list = [5];
     expect(runs).toBe(2);
     old.push(3);
@@ -518,7 +518,7 @@ describe("store edges", () => {
 
   test("plain-object views: JSON, keys and spread carry no store internals", () => {
     const state = store({ a: 1, nested: { b: [1, 2] } });
-    createRoot(() => effect(() => void (state.a, state.nested.b.length)));
+    root(() => effect(() => void (state.a, state.nested.b.length)));
     expect(JSON.stringify(state)).toBe('{"a":1,"nested":{"b":[1,2]}}');
     expect(Object.keys(state)).toEqual(["a", "nested"]);
     const copy = { ...state.nested };
@@ -532,7 +532,7 @@ describe("store edges", () => {
     expect(unwrap(state).self).toBe(unwrap(state));
     expect(state.self.self.n).toBe(1);
     let seen = 0;
-    createRoot(() => effect(() => void (seen = state.self.n)));
+    root(() => effect(() => void (seen = state.self.n)));
     state.n = 2;
     expect(seen).toBe(2);
   });
@@ -547,7 +547,7 @@ describe("store edges", () => {
 
   test("a memo over nested fields follows deep changes", () => {
     const state = store({ todos: [{ done: false }, { done: true }] });
-    const left = createRoot(() => memo(() => state.todos.filter((t) => !t.done).length));
+    const left = root(() => memo(() => state.todos.filter((t) => !t.done).length));
     expect(left.value).toBe(1);
     state.todos[1]!.done = false;
     expect(left.value).toBe(2);
@@ -560,7 +560,7 @@ describe("store edges", () => {
   test("writing a sparse index", () => {
     const state = store({ list: [1] as number[] });
     let len = 0;
-    createRoot(() => effect(() => void (len = state.list.length)));
+    root(() => effect(() => void (len = state.list.length)));
     state.list[3] = 4;
     expect(len).toBe(4);
     expect(unwrap(state.list)).toEqual([1, undefined, undefined, 4] as number[]);
@@ -681,11 +681,11 @@ describe("randomized", () => {
         return v;
       };
       const nodes: { value: number }[] = [...inputs];
-      createRoot(() => {
+      root(() => {
         for (const n of spec) nodes.push(memo(() => evalNode((j) => nodes[j]!.value, n)));
       });
       const seen: number[] = [];
-      createRoot(() => effect(() => void (seen[0] = nodes[total - 1]!.value)));
+      root(() => effect(() => void (seen[0] = nodes[total - 1]!.value)));
       for (let step = 0; step < 40; step++) {
         if (rand(3) === 0)
           batch(() => {
@@ -754,25 +754,25 @@ describe("stores across features", () => {
 
   test("a selector over a store field marks one row", () => {
     const state = store({ rows: [{ id: 1 }, { id: 2 }, { id: 3 }], selected: 0 });
-    const is = createRoot(() => selector(() => state.selected));
-    const root = container();
+    const is = root(() => selector(() => state.selected));
+    const el = container();
     render(
       <ul>
         <For each={() => state.rows}>{(r: { id: number }) => <li class={() => (is(r.id) ? "on" : "")} />}</For>
       </ul>,
-      root,
+      el,
     );
     state.selected = 2;
-    expect(html(root)).toBe('<ul><li></li><li class="on"></li><li></li></ul>');
+    expect(html(el)).toBe('<ul><li></li><li class="on"></li><li></li></ul>');
     state.rows.splice(1, 1);
     state.selected = 3;
-    expect(html(root)).toBe('<ul><li></li><li class="on"></li></ul>');
+    expect(html(el)).toBe('<ul><li></li><li class="on"></li></ul>');
   });
 
   test("writes from an effect, batched, reach the DOM once settled", () => {
     const state = store({ a: 1, b: 0 });
-    const root = container();
-    createRoot(() =>
+    const el = container();
+    root(() =>
       effect(() => {
         const a = state.a;
         batch(() => {
@@ -780,9 +780,9 @@ describe("stores across features", () => {
         });
       }),
     );
-    render(<p>{() => `${state.a}/${state.b}`}</p>, root);
+    render(<p>{() => `${state.a}/${state.b}`}</p>, el);
     state.a = 5;
-    expect(html(root)).toBe("<p>5/10</p>");
+    expect(html(el)).toBe("<p>5/10</p>");
   });
 });
 
@@ -915,7 +915,7 @@ describe("review findings", () => {
       },
     });
     let seen = "";
-    createRoot(() => effect(() => void (seen = s.upper)));
+    root(() => effect(() => void (seen = s.upper)));
     s.first = "b";
     expect(seen).toBe("B");
     s.upper = "C";
@@ -936,7 +936,7 @@ describe("review findings", () => {
       configurable: true,
     });
     let seen = "";
-    createRoot(() => effect(() => void (seen = s.first)));
+    root(() => effect(() => void (seen = s.first)));
     s.upper = "C";
     expect(seen).toBe("c");
     expect(s.upper).toBe("C");
@@ -944,7 +944,7 @@ describe("review findings", () => {
 
   test("a selector read right after its source is written sees the new value", () => {
     const sel = signal(1);
-    const is = createRoot(() => selector(sel));
+    const is = root(() => selector(sel));
     batch(() => {
       sel.value = 2;
       expect(is(2)).toBe(true);
@@ -957,7 +957,7 @@ describe("review findings", () => {
     const s = store<Record<string, unknown>>({ gone: undefined });
     let has = false;
     let hasGone = true;
-    createRoot(() => {
+    root(() => {
       effect(() => void (has = "k" in s));
       effect(() => void (hasGone = "gone" in s));
     });
@@ -970,7 +970,7 @@ describe("review findings", () => {
   test("a memo that threw runs again on its next read", () => {
     let fail = true;
     let runs = 0;
-    const m = createRoot(() =>
+    const m = root(() =>
       memo(() => {
         runs++;
         if (fail) throw new Error("no");
@@ -986,14 +986,14 @@ describe("review findings", () => {
 
   test("an effect over a memo that threw runs again when the memo's source changes", () => {
     const n = signal(1);
-    const m = createRoot(() =>
+    const m = root(() =>
       memo(() => {
         if (n.value === 2) throw new Error("two");
         return n.value;
       }),
     );
     const seen: number[] = [];
-    createRoot(() => effect(() => void seen.push(m.value)));
+    root(() => effect(() => void seen.push(m.value)));
     expect(() => (n.value = 2)).toThrow("two");
     n.value = 3;
     expect(seen).toEqual([1, 3]);
@@ -1001,15 +1001,15 @@ describe("review findings", () => {
 
   test("through a chain of memos, an error does not leave the chain stuck", () => {
     const n = signal(1);
-    const m1 = createRoot(() =>
+    const m1 = root(() =>
       memo(() => {
         if (n.value === 2) throw new Error("two");
         return n.value;
       }),
     );
-    const m2 = createRoot(() => memo(() => m1.value + 100));
+    const m2 = root(() => memo(() => m1.value + 100));
     const seen: number[] = [];
-    createRoot(() => effect(() => void seen.push(m2.value)));
+    root(() => effect(() => void seen.push(m2.value)));
     expect(() => (n.value = 2)).toThrow("two");
     expect(() => m2.value).toThrow("two");
     n.value = 3;
@@ -1029,7 +1029,7 @@ describe("review findings", () => {
   test("refetch after the owner is disposed loads nothing", () => {
     let calls = 0;
     let r!: { refetch(): void; value: unknown };
-    createRoot((dispose) => {
+    root((dispose) => {
       r = resource(() => (calls++, 1));
       dispose();
     });
@@ -1041,7 +1041,7 @@ describe("review findings", () => {
 // The compiler writes JSX text and attribute strings into template HTML and
 // JS strings; they must read as Bun's JSX reads them (both modes run these).
 describe("JSX text and character references", () => {
-  const T = (p: { title: string; children?: unknown }) => <i title={p.title}>{p.children}</i>;
+  const T = (p: { title: string; children?: Children }) => <i title={p.title}>{p.children}</i>;
   const text = (jsx: unknown) => {
     const root = container();
     render(jsx, root);
@@ -1099,7 +1099,7 @@ describe("update loops", () => {
   test("an effect that writes what it reads stops with an error instead of hanging", () => {
     const s = signal(0);
     let runs = 0;
-    createRoot(() => effect(() => void (runs++, (s.value = s.value + 1))));
+    root(() => effect(() => void (runs++, (s.value = s.value + 1))));
     expect(() => (s.value = 100)).toThrow(/writes a signal it reads/);
     expect(runs).toBeLessThan(2_000_000);
   });
@@ -1107,7 +1107,7 @@ describe("update loops", () => {
   test("two effects that update each other stop too", () => {
     const a = signal(0);
     const b = signal(0);
-    createRoot(() => {
+    root(() => {
       effect(() => void (b.value = a.value + 1));
       effect(() => void (a.value = b.value + 1));
     });
@@ -1119,7 +1119,7 @@ describe("update loops", () => {
     const other = signal("x");
     let seen = "";
     let looping = true;
-    createRoot(() => {
+    root(() => {
       effect(() => void (looping && (s.value = s.value + 1)));
       effect(() => void (seen = other.value));
     });
@@ -1133,7 +1133,7 @@ describe("update loops", () => {
   test("a large update in one flush is not a loop", () => {
     const s = signal(0);
     let runs = 0;
-    createRoot(() => {
+    root(() => {
       for (let i = 0; i < 200_000; i++) effect(() => void (s.value, runs++));
     });
     runs = 0;
@@ -1469,7 +1469,7 @@ describe("heads: content that begins with a region or a list", () => {
   test("an ErrorBoundary, a Provider and a Suspense at the start of a Show", () => {
     const show = signal(true);
     const inner = signal(false);
-    const Ctx = createContext(0);
+    const Ctx = context(0);
     const root = container();
     render(
       <div>
@@ -1479,11 +1479,11 @@ describe("heads: content that begins with a region or a list", () => {
               <i>e</i>
             </Show>
           </ErrorBoundary>
-          <Ctx.Provider value={1}>
+          <Ctx value={1}>
             <Show when={inner}>
               <b>p</b>
             </Show>
-          </Ctx.Provider>
+          </Ctx>
           <Suspense>
             <Show when={inner}>
               <u>s</u>
