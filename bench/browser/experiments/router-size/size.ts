@@ -1,11 +1,12 @@
 // What fk/router adds to an app (minified, gzip): the same small app without
-// it (a Show for the page), with Router + Route + params, and with <A> too.
-// Each app also has a live attribute and text, as real apps do: what <A>
-// shares with them is not counted as its own.
+// it (a ternary for the page) and with Router + Route + params. Both have
+// plain <a href> links; with the router they are marked aria-current. Each app
+// also has a live attribute and text, as real apps do: what the router shares
+// with them is not counted as its own.
 // Usage: bun experiments/router-size/size.ts
 import { fk } from "../../../../src/plugin";
 
-for (const f of ["without", "noa", "with"]) {
+for (const f of ["without", "with"]) {
   const r = await Bun.build({
     entrypoints: [`${import.meta.dir}/${f}.tsx`],
     minify: true,

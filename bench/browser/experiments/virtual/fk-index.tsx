@@ -1,7 +1,10 @@
-// A virtual list in fk, rows recycled by position (Index): scrolling keeps the
+// A virtual list in fk, rows recycled by position (For by="index"): scrolling keeps the
 // rows and changes the item each one shows, so every row rewrites its text
 // when a row boundary is crossed. Kept for comparison with fk.tsx.
-import { access, Index, memo, render, signal, type Reactive, type ReadonlySignal } from "fk";
+import { For, memo, render, signal, type Reactive, type ReadonlySignal } from "fk";
+
+// a value or something live, read the same way
+const read = <T,>(v: Reactive<T>): T => (typeof v === "function" ? (v as () => T)() : v !== null && typeof v === "object" && "value" in v ? (v as { value: T }).value : v);
 
 function VirtualList<T>(props: {
   each: Reactive<readonly T[]>;
@@ -12,11 +15,11 @@ function VirtualList<T>(props: {
 }) {
   const top = signal(0);
   const overscan = props.overscan ?? 5;
-  const total = memo(() => access(props.each).length);
+  const total = memo(() => read(props.each).length);
   // the first visible row changes only when a row boundary is crossed
   const shown = memo(() => Math.floor(top.value / props.rowHeight));
   const first = memo(() => Math.max(0, shown.value - overscan));
-  const visible = memo(() => access(props.each).slice(first.value, shown.value + Math.ceil(props.height / props.rowHeight) + overscan));
+  const visible = memo(() => read(props.each).slice(first.value, shown.value + Math.ceil(props.height / props.rowHeight) + overscan));
   return (
     <div
       id="scroller"
@@ -25,7 +28,7 @@ function VirtualList<T>(props: {
     >
       <div style={`position:relative;height:${total.value * props.rowHeight}px`}>
         <div style={`transform:translateY(${first.value * props.rowHeight}px)`}>
-          <Index each={visible}>{(item, i) => props.children(item, () => first.value + i)}</Index>
+          <For each={visible} by="index">{(item, i) => props.children(item, () => first.value + i)}</For>
         </div>
       </div>
     </div>

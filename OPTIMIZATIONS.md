@@ -2149,6 +2149,34 @@ for the control-flow operations).
   ~0.9 kB above Solid, kept on purpose: live values ~340 B, text sinks
   ~180, the LIS ~160, `For`'s fallback ~100, `direct()` ~100, `clearAll`
   ~80.
+- **v0.41.0, one way per thing (GUIDELINES.md):** what was removed or
+  folded, measured so that no app pays for it (gzip, after the entry
+  above): router 7,793 → 7,568 (`<A>` gone: a link is `<a href>`, marked
+  `aria-current` by the router through a `$link(el)` hook the compiler
+  writes, one pass per navigation, a `MutationObserver` for an `href` that
+  changes), async 7,981 → 7,919 and control 9,503 → 9,485 (`Show` gone:
+  ternaries are compiled to `$if`), table 8,140 → 8,144, hydrate 8,810 →
+  8,807. An app with links and no router: 0 B (`fk build` compiles the
+  hook only when the app has `routes/` or imports `fk/router`/`fk/routes`;
+  always in `fk dev`); first a runtime check, +22 B. `class` as an object
+  first in the runtime, +47 B for every app; now `$classes` only where an
+  object literal is written. `Index` folded into `<For by="index">`: first
+  a check in `For`, ~15 B; now the compiler writes `_$Index` and the JSX
+  runtime swaps it (`byIndex`), so `For` is byte-identical; the same speed
+  (lists, CPU 4×, 5 alternated rounds: within this machine's noise, which
+  is bimodal on mount and ±15% on reversed, so never one run). The full
+  run for v0.41.0 (`bench/results/v0.41.0`): fk's own numbers as in
+  v0.40.0. The table at 4× CPU was run again: in the full run the machine
+  turned faster after fk's turn (create 1,000: vanilla JS 15.8 ms, Solid
+  17.2, fk 21.7), run again all three alike (21.7, 21.5, 22.0); the second
+  run is the one kept. `lazy` mount, alternated A/B with v0.40.0 (3 rounds,
+  fk and Solid): 17.1 vs 17.2 ms, Solid 14.4: the same gap as before,
+  v0.40.0's 16.5 was a lucky run. `Dynamic` mount 13.9 → 14.7 ms in all
+  three rounds (Solid 18.4 → 18.5), 14.4 at 43c6087 (the templates on the
+  module's first line): still first, the cause not found yet. The blog's home
+  9,308 → 8,448 req/s in the full run; alternated A/B with v0.40.0, fk
+  only: 8,515 / 9,287 vs 8,813 / 8,080, noise (the post page 9,529 →
+  9,547; SSR alone +5% for every framework, Solid and React too).
 
 ### Priority 4: lists (`For`)
 

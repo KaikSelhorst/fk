@@ -1,7 +1,10 @@
 // A virtual list in fk with a fixed pool of rows: row k shows the item i in
 // the window with i % P === k. When the window moves by one row, one row
 // changes its item and position; nothing is created or disposed.
-import { access, memo, render, signal, type Reactive } from "fk";
+import { memo, render, signal, type Reactive } from "fk";
+
+// a value or something live, read the same way
+const read = <T,>(v: Reactive<T>): T => (typeof v === "function" ? (v as () => T)() : v !== null && typeof v === "object" && "value" in v ? (v as { value: T }).value : v);
 
 function VirtualList<T>(props: {
   each: Reactive<readonly T[]>;
@@ -14,7 +17,7 @@ function VirtualList<T>(props: {
   const overscan = props.overscan ?? 5;
   const h = props.rowHeight;
   const P = Math.ceil(props.height / h) + 2 * overscan;
-  const total = memo(() => access(props.each).length);
+  const total = memo(() => read(props.each).length);
   // the first index of the window, kept inside the list
   const start = memo(() => Math.max(0, Math.min(Math.floor(top.value / h) - overscan, total.value - P)));
   const rows = [];
@@ -29,7 +32,7 @@ function VirtualList<T>(props: {
         {props.children(
           {
             get value() {
-              return access(props.each)[i.value]!;
+              return read(props.each)[i.value]!;
             },
           },
           () => i.value,

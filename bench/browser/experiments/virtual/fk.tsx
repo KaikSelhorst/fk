@@ -2,7 +2,10 @@
 // are in the DOM. Rows are keyed by item index and each one is placed on its
 // own: crossing a row boundary creates the row that enters and disposes the
 // one that leaves; the others are not touched.
-import { access, For, memo, render, signal, type Reactive } from "fk";
+import { For, memo, render, signal, type Reactive } from "fk";
+
+// a value or something live, read the same way
+const read = <T,>(v: Reactive<T>): T => (typeof v === "function" ? (v as () => T)() : v !== null && typeof v === "object" && "value" in v ? (v as { value: T }).value : v);
 
 function VirtualList<T>(props: {
   each: Reactive<readonly T[]>;
@@ -13,7 +16,7 @@ function VirtualList<T>(props: {
 }) {
   const top = signal(0);
   const overscan = props.overscan ?? 5;
-  const total = memo(() => access(props.each).length);
+  const total = memo(() => read(props.each).length);
   // the indexes to render; a new array only when a row boundary is crossed
   const first = memo(() => Math.floor(top.value / props.rowHeight));
   const indexes = memo(() => {
@@ -37,7 +40,7 @@ function VirtualList<T>(props: {
               {props.children(
                 {
                   get value() {
-                    return access(props.each)[i]!;
+                    return read(props.each)[i]!;
                   },
                 },
                 i,
