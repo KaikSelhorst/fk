@@ -124,11 +124,12 @@ if (css) {
     id: "meta-css",
     group: "Meta-frameworks",
     title: "CSS modules, in production",
-    source: `bench/meta/css.ts: the same blog styled the same way in each framework (a global stylesheet from the layout, a CSS module for the layout, the home, the post page and a page not opened, ~4 kB each), built for production and served by Bun. Edge, CPU 4× slower, a slow 4G network (150 ms, 1.6 Mbps), no cache, median of ${css.runs} loads; CSS as the home gets it (files and inline, each gzipped). The navigation: a click on a post's link until its title shows with its style. Development: the home's module saved with another color, until the page shows it`,
+    source: `bench/meta/css.ts: the same blog styled the same way in each framework (a global stylesheet from the layout, a CSS module for the layout, the home, the post page and a page not opened, ~4 kB each), built for production and served by Bun. Edge, CPU 4× slower, a slow 4G network (150 ms, 1.6 Mbps), no cache, median of ${css.runs} loads; CSS as the home gets it (files and inline, each gzipped). The navigation: a click on a post's link until its title shows with its style; clicked from code (no pointer, as Enter on the link), and with the mouse (over the link 300 ms, pressed 100 ms, then released: from the click). Development: the home's module saved with another color, until the page shows it`,
     rows: [
       row("first contentful paint", "ms", pick("fcp")),
       row("home: CSS (gzip, files + inline)", "kB", each(css.results as Record<string, Record<string, number | null>>, (x) => (x.css == null ? null : x.css / 1024))),
       row("navigation: title shown styled", "ms", pick("navigate")),
+      row("navigation with the mouse: click → title styled", "ms", pick("pointer")),
       row("dev: module saved → page updated", "ms", pick("save")),
     ],
   });

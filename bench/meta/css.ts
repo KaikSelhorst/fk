@@ -12,7 +12,10 @@
 //                 paint, largest contentful paint
 //   navigation    a click on a post's link: until the post's title shows
 //                 with its style (its color), and how many of the loads
-//                 showed it before (unstyled), and the CSS files it fetched
+//                 showed it before (unstyled), and the CSS files it fetched.
+//                 Clicked from code (no pointer: as Enter on the link), and
+//                 with the mouse: over the link 300 ms, pressed 100 ms,
+//                 released (the click) until the title shows styled
 //   dev save      fk dev and the others' dev servers: the home's module saved
 //                 with another color for its heading, until the page in the
 //                 browser shows it; whether it reloaded (median of 5)
@@ -141,6 +144,42 @@ for (const name of ONLY) {
           if (nav.flash) flashes++;
         }
       }
+      // the same navigation with the mouse, as a person clicks
+      const pointer: number[] = [];
+      for (let i = 0; i < RUNS; i++) {
+        await cdp.navigate("about:blank");
+        await cdp.navigate(url);
+        await cdp.eval("new Promise((r) => setTimeout(r, 1500))");
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+        const at = await cdp.eval<{ x: number; y: number }>(`(() => {
+          window.__same = 1;
+          addEventListener("click", () => (window.__click = performance.now()), true);
+          const check = () => {
+            const h = [...document.querySelectorAll("h1")].find((h) => h.textContent === ${JSON.stringify(POST_TITLE)});
+            return h !== undefined && getComputedStyle(h).color === ${JSON.stringify(TITLE_COLOR)};
+          };
+          new MutationObserver(() => { if (!window.__shown && check()) window.__shown = performance.now(); }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+          const frame = () => (check() ? (window.__shown ??= performance.now()) : requestAnimationFrame(frame));
+          requestAnimationFrame(frame);
+          const r = document.querySelector('a[href="${POST}"]').getBoundingClientRect();
+          return { x: r.x + 5, y: r.y + r.height / 2 };
+        })()`);
+        const mouse = (type: string) => cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+        await mouse("mouseMoved");
+        await Bun.sleep(300);
+        await mouse("mousePressed");
+        await Bun.sleep(100);
+        await mouse("mouseReleased");
+        const t0 = performance.now();
+        while (performance.now() - t0 < 10000) {
+          const ms = await cdp.eval<number | null>("window.__same === 1 && window.__shown ? window.__shown - window.__click : null").catch(() => null);
+          if (ms !== null) {
+            pointer.push(ms);
+            break;
+          }
+          await Bun.sleep(10);
+        }
+      }
       await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
       await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
       let bytes = 0;
@@ -151,6 +190,7 @@ for (const name of ONLY) {
         fcp: median(fcp),
         lcp: median(lcp),
         navigate: median(styled),
+        pointer: median(pointer),
         flashes,
         navCss: navCss.size,
         wrong,
@@ -220,6 +260,7 @@ const ROWS: [string, string, (v: number | null | undefined) => string][] = [
   ["fcp", "first contentful paint", ms],
   ["lcp", "largest contentful paint", ms],
   ["navigate", "navigation, title styled", ms],
+  ["pointer", "  with the mouse: click →", ms],
   ["navCss", "navigation: CSS files", n],
   ["flashes", `title unstyled (of ${RUNS})`, n],
   ["wrong", `home unstyled (of ${RUNS})`, n],
