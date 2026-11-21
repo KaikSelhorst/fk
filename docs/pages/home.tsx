@@ -1,5 +1,4 @@
 // The front page.
-import { A } from "fk/router";
 import { Code } from "../code";
 
 const Stat = (p: { value: string; label: string; detail: string }) => (
@@ -26,12 +25,12 @@ export const Home = () => (
         smallest bundles, the fastest updates, and one CLI with nothing to configure.
       </p>
       <div class="actions">
-        <A href="/docs/quick-start" class="button primary">
+        <a href="/docs/quick-start" class="button primary">
           Get started
-        </A>
-        <A href="/lab" class="button">
+        </a>
+        <a href="/lab" class="button">
           Open the Lab
-        </A>
+        </a>
       </div>
     </section>
     <section class="stats">

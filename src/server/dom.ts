@@ -75,6 +75,9 @@ export class Markup {
 
 export const Fragment = (props: { children?: any }) => props.children;
 
+/** See byIndex in ../dom.ts: here For renders `by="index"` itself. */
+export const byIndex = (type: unknown, _props: Record<string, unknown>): unknown => type;
+
 export function h(type: string | AnyComponent, props?: Record<string, unknown> | null, ...children: unknown[]): FkElement {
   const p = props ? { ...props } : {};
   if (children.length) p.children = children.length === 1 ? children[0] : children;
@@ -127,9 +130,25 @@ export function markup(value: unknown): string {
 /** An element's content, as an element's only child is rendered (no region of its own). */
 const content = (v: unknown) => markup(reactive(v) ? readThrough(v) : v);
 
+/**
+ * Whether a link goes to the page being rendered: installed by fk/router (its
+ * Router knows the request's URL), so `aria-current="page"` is in the HTML.
+ */
+let currentHook: ((href: string) => boolean) | null = null;
+export function useLinks(_fn: (a: Element) => void, current?: (href: string) => boolean): void {
+  if (current !== undefined) currentHook = current;
+}
+export function $link() {}
+
+/** ` aria-current="page"` on an `<a>` to the page being rendered (compiled: see useLinks). */
+export function $scur(href: unknown): string {
+  const h = readThrough(href);
+  return currentHook !== null && typeof h === "string" && currentHook(h) ? ' aria-current="page"' : "";
+}
+
 /** An element from a descriptor (the JSX runtime, h(), Dynamic) or a spread. */
 function element(tag: string, props: Record<string, unknown>, compiledChildren: boolean): string {
-  let html = "<" + tag + attrs(props);
+  let html = "<" + tag + attrs(props) + (tag === "a" && "href" in props ? $scur(props.href) : "");
   html += ">";
   if (VOID.has(tag)) return html;
   if (!compiledChildren) html += childrenOf(tag, props);
@@ -259,7 +278,7 @@ export const $insert = clientOnly("$insert");
 export const $class = clientOnly("$class");
 export const $classes = clientOnly("$classes");
 
-/** An element made by code that makes its own (fk/router's `<A>`, see $el): its props, written by markup(). */
+/** An element made by code that makes its own (fk/virtual's rows, see $el): its props, written by markup(). */
 class ServerElement {
   declare readonly tag: string;
   declare readonly props: Record<string, unknown>;
@@ -355,17 +374,8 @@ export function context<T>(defaultValue: T): Context<T> {
 // Control flow: the markup the browser's components make, read once
 // ---------------------------------------------------------------------------
 
-// Show, Switch, Dynamic and ErrorBoundary are regions in the browser: they
-// return a function, which markup() writes between region markers.
-
-export function Show<T>(props: { when: Reactive<T>; fallback?: any; children?: any }) {
-  return () => {
-    const v = access(prop(props, "when"));
-    if (!v) return prop(props, "fallback") ?? null;
-    const c = plainChildren(props);
-    return typeof c === "function" && c.length > 0 ? untrack(() => (c as (v: unknown) => unknown)(v)) : prop(props, "children");
-  };
-}
+// Switch, Dynamic and ErrorBoundary are regions in the browser: they return
+// a function, which markup() writes between region markers.
 
 export function Match<T>(_props: { when: Reactive<T>; children?: any }): null {
   return null;
@@ -509,14 +519,20 @@ function rows<T>(items: readonly T[] | null | undefined, fallback: unknown, each
   return new Markup(html + EMPTY);
 }
 
-export function For<T>(props: { each: Reactive<readonly T[] | null | undefined>; fallback?: any; by?: (item: T) => unknown; children: (item: any, index: ReadonlySignal<number>) => any }): Markup {
-  const row = prop(props, "children");
+export function For<T>(props: { each: Reactive<readonly T[] | null | undefined>; fallback?: any; by?: ((item: T) => unknown) | "index"; children: (item: any, index: any) => any }): Markup {
   const by = prop(props, "by");
+  if (by === "index") return Index(props);
+  const row = prop(props, "children");
   const items = access(prop(props, "each"));
   return rows(items, prop(props, "fallback"), (item, i) => untrack(() => row(by !== undefined ? signal(item) : item, signal(i))));
 }
 
 export function Index<T>(props: { each: Reactive<readonly T[] | null | undefined>; fallback?: any; children: (item: ReadonlySignal<T>, index: number) => any }): Markup {
+  return indexRows(props);
+}
+/** The index list (`<For by="index">`, compiled to it): `$Index`. */
+export { Index as $Index };
+function indexRows<T>(props: { each: Reactive<readonly T[] | null | undefined>; fallback?: any; children: (item: ReadonlySignal<T>, index: number) => any }): Markup {
   const row = prop(props, "children");
   const items = access(prop(props, "each"));
   return rows(items, prop(props, "fallback"), (item, i) => untrack(() => row(signal(item), i)));

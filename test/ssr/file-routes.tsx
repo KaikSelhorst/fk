@@ -1,5 +1,5 @@
 // fk/routes for test/ssr.test.tsx: pages whose load fails, rendered on the server.
-import { ErrorBoundary, Show } from "fk";
+import { ErrorBoundary } from "fk";
 import { Navigate } from "fk/router";
 import { error, FileRouter, redirect, serverLoad, layoutData, type RouteEntry, type RouteModule } from "fk/routes";
 
@@ -44,7 +44,7 @@ export const routes: RouteEntry[] = [
     dir: ["guarded"],
     seg: "navigates",
     load: false,
-    mod: { default: () => <Show when={false} fallback={<Navigate href="/posts/[slug]" params={{ slug: "a b" }} />}>never</Show> },
+    mod: { default: () => <>{() => (false ? <>never</> : <Navigate href="/posts/[slug]" params={{ slug: "a b" }} />)}</> },
   },
   { id: "broken", kind: "page", dir: ["guarded"], seg: "broken", load: true, mod: page(() => { throw new Error("db down"); }) },
   // a layout's data read below it, through a layout with no load, by its key

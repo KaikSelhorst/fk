@@ -26,6 +26,12 @@ export interface CompileOptions {
   warn?: (message: string) => void;
   /** Compiles for the server: templates become string builders (see src/server/dom.ts). */
   ssr?: boolean;
+  /**
+   * Marks each `<a href>` for fk/router (the link to the current page gets
+   * `aria-current`; default: true). Off for an app without the router: its
+   * links then carry nothing for it.
+   */
+  links?: boolean;
 }
 
 export function compile(source: string, options: CompileOptions = {}): string {
@@ -34,7 +40,7 @@ export function compile(source: string, options: CompileOptions = {}): string {
   const skip = new Set<number>();
   for (;;) {
     try {
-      const scanner = new Scanner(source, options.module ?? "fk", skip, options.ssr);
+      const scanner = new Scanner(source, options.module ?? "fk", skip, options.ssr, options.links ?? true);
       const out = scanner.run();
       for (const w of scanner.props.warnings) options.warn?.(w);
       return out;

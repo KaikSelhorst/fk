@@ -12,10 +12,15 @@ const Name = (p: { name: string }) => {
   return <b>{p.name}</b>;
 };
 
+// a component that returns a branch: a region on both sides
+const Badge = () => (n.value > 2 ? <strong>many</strong> : <small>few</small>);
+
 export const Branches = () => (
   <div>
     {user.value ? <Name name={user.value.name} /> : <i>sign in</i>}
     <p class={{ count: true, some: n.value > 0 }}>{n.value && <em>{n.value}</em>}</p>
     <ul>{tags.value.map((t) => <li>{t}</li>)}</ul>
+    <ol>{[1, 2].map((i) => (n.value > i ? <b>{i}</b> : <i>{i}</i>))}</ol>
+    <Badge />
   </div>
 );

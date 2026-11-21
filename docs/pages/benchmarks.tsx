@@ -1,6 +1,6 @@
 // The measurements: every benchmark of bench/ (bench/all.sh, gathered by
 // bench/collect.ts into ../benchmarks.json), each framework as a bar.
-import { For, Show, signal } from "fk";
+import { For, signal } from "fk";
 import data from "../benchmarks.json";
 
 interface Row {
@@ -151,12 +151,12 @@ export const Benchmarks = () => {
       </nav>
       <For each={GROUPS}>
         {(g: string) => (
-          <Show when={() => group.value === "all" || group.value === g}>
+          <>{(group.value === "all" || group.value === g) ? <>
             <div class="bench-group">
               <h4 class="eyebrow">{g}</h4>
               <For each={SECTIONS.filter((s) => s.group === g)}>{(s: Section) => <SectionView s={s} />}</For>
             </div>
-          </Show>
+          </> : null}</>
         )}
       </For>
     </>

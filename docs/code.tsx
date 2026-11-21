@@ -37,15 +37,19 @@ function tokens(code: string, lang: string): any[] {
 
 /** `<Code>{`…`}</Code>`: the text's common indentation and blank ends removed. */
 export function Code(p: { children: string; lang?: "tsx" | "sh"; title?: string }) {
-  const lines = p.children.replace(/^\n+|\s+$/g, "").split("\n");
-  const indent = Math.min(...lines.filter((l) => l.trim() !== "").map((l) => l.match(/^ */)![0].length));
-  const code = lines.map((l) => l.slice(indent)).join("\n");
   return (
     <figure class="code">
       {p.title ? <figcaption>{p.title}</figcaption> : null}
       <pre>
-        <code>{tokens(code, p.lang ?? "tsx")}</code>
+        <code>{tokens(dedent(p.children), p.lang ?? "tsx")}</code>
       </pre>
     </figure>
   );
+}
+
+/** The text without its common indentation and blank ends. */
+function dedent(text: string): string {
+  const lines = text.replace(/^\n+|\s+$/g, "").split("\n");
+  const indent = Math.min(...lines.filter((l) => l.trim() !== "").map((l) => l.match(/^ */)![0].length));
+  return lines.map((l) => l.slice(indent)).join("\n");
 }

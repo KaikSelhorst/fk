@@ -20,6 +20,28 @@ plain JavaScript for branches and lists, and one naming scheme.
 - Contexts are one object: `const Theme = context("light")`,
   `<Theme value="dark">`, `Theme.value` (were `createContext`,
   `<Ctx.Provider>`, `useContext`).
+- `Show` is removed: a ternary or `&&` in JSX keeps its branch the same
+  way (`{user.value ? <Profile /> : <SignIn />}`), and an fk app is always
+  compiled. `access` and `isSignal` are no longer exported: with the
+  compiler every prop is the live value, so an app has nothing to read
+  through or tell apart. The JSX runtime stays for what the compiler leaves
+  as written (`<html>`, `<script>`, JSX in `node_modules`); `FK_COMPILE=0`
+  is a switch for fk's own tests, not an app mode.
+- `Index` is removed from the public API: `<For by="index">` is the list by
+  position (a row's item is a signal, its position a number; a row keeps
+  its elements while the value there changes). The compiler writes it as
+  the same code `<Index>` was (same output, same bundle, measured at the
+  same speed), so `For` keeps one question, how rows match items: by the
+  item (the default), a key (`by={(r) => r.id}`) or the position
+  (`by="index"`).
+- `<A>` is removed: a link is an `<a href>`. A page's key with its
+  parameters goes through `href("/posts/[slug]", { params: { slug } })`,
+  which now adds the router's base (once: `navigate(href(…))` keeps one).
+  The router gives the link to the current page `aria-current="page"`, on
+  each navigation and in the HTML rendered on the server; a section reads
+  `match("/posts", false)` in its `class` (was `<A end>` / `activeClass`).
+  A link outside the Router is its real URL, with the base written out.
+  Router apps are 316 B gzip smaller.
 - Renamed, without `create`/`use`: `createRoot` → `root`, `getOwner` →
   `owner`, `runWithOwner` → `withOwner`, `useParams` → `params`,
   `useLocation` → `url`, `useSearch` → `search`, `useNavigating` →
@@ -32,12 +54,36 @@ plain JavaScript for branches and lists, and one naming scheme.
 
 ### Added
 
+- A component that returns a ternary or `&&` is live:
+  `const Gate = () => (session.value ? <App /> : <Login />)`, a `return
+  cond ? <A /> : <B />` in a component (or a route's page), and a `return`
+  in a block-bodied arrow inside JSX keep their branch like any JSX child.
+  Before, the condition was read once.
+- `p.items.map(…)` in a component whose props are `p` is compiled to a
+  `For` too, as `props.items` and destructured props already were.
+- In development, JSX that skipped the compiler (a test without the
+  preload) says so once: its live reads would be read once.
+- A link whose `href` changes on the same page is marked again at once
+  (`aria-current`).
+- An app without the router gets no link code: `fk build` sees it has no
+  `routes/` folder and no import of fk/router or fk/routes (the plugin's
+  `links` option; development always marks links).
+- The docs say plainly that fk runs on Bun only (its dev server, builds and
+  production server are Bun's): the Lab's "fk outside Bun" study is decided
+  that way.
+
 - `{todos.value.map((t) => <Todo todo={t} />)}` over something live (a
   `.value`, or props) is compiled to a `For`: rows are kept and moved, not
   made again on each change (appending one row to 1,000: 0.48 → 0.03 ms).
   A `.map` over a fixed array stays as written.
 - `Children` (what JSX can show), `CustomEvents` (typing `on:name` events)
   and `JSX` are exported from `fk`.
+
+### Fixed
+
+- A ternary in a `.map` row (or any branch inside a list) no longer makes
+  hydration re-create the row: the server build rewrites branches as the
+  browser's does, so both find a region there.
 
 ### Changed
 

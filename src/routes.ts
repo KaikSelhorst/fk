@@ -807,7 +807,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
           },
           get children() {
             // rendered where the layout puts them (inside its ErrorBoundary,
-            // its Show…), with its scope around: a component, so it renders
+            // a branch…), with its scope around: a component, so it renders
             // when inserted there (hydrating, the server's nodes taken over in
             // the layout's slot; a function resolving them at once took over
             // those at the layout's start, and the page showed twice)

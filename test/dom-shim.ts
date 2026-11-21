@@ -181,7 +181,9 @@ class MElement extends MNode {
     };
   }
   setAttribute(k: string, v: string) {
+    const changed = this.attributes.get(k) !== String(v);
     this.attributes.set(k, String(v));
+    if (changed) observed(this, k);
   }
   getAttribute(k: string) {
     return this.attributes.get(k) ?? null;
@@ -331,6 +333,40 @@ class MDocument extends MNode {
     (this.listeners[type] ??= []).push(fn);
   }
 }
+
+/**
+ * MutationObserver for attributes (what fk/router uses: a link's href):
+ * records are delivered in a microtask, as browsers do.
+ */
+type Watch = { cb: (records: { target: unknown; attributeName: string }[]) => void; filter?: string[]; pending: { target: unknown; attributeName: string }[] };
+const watched = new Map<object, Watch[]>();
+function observed(el: object, name: string) {
+  for (const w of watched.get(el) ?? []) {
+    if (w.filter !== undefined && !w.filter.includes(name)) continue;
+    if (w.pending.push({ target: el, attributeName: name }) === 1)
+      queueMicrotask(() => {
+        const r = w.pending;
+        w.pending = [];
+        w.cb(r);
+      });
+  }
+}
+class MMutationObserver {
+  private w: Watch;
+  constructor(cb: Watch["cb"]) {
+    this.w = { cb, pending: [] };
+  }
+  observe(el: object, options: { attributeFilter?: string[] }) {
+    this.w.filter = options.attributeFilter;
+    const list = watched.get(el) ?? [];
+    if (!list.includes(this.w)) list.push(this.w);
+    watched.set(el, list);
+  }
+  disconnect() {
+    for (const [el, list] of watched) watched.set(el, list.filter((x) => x !== this.w));
+  }
+}
+(globalThis as any).MutationObserver = MMutationObserver;
 
 export const document = new MDocument();
 (globalThis as any).document = document;

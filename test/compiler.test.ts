@@ -103,9 +103,9 @@ describe("compiler", () => {
   });
 
   test("component props: live ones become getters, children too", () => {
-    const out = compile(`const el = <Show when={user.value} fallback={<p>no</p>}><div>yes</div></Show>;`);
+    const out = compile(`const el = <Panel when={user.value} fallback={<p>no</p>}><div>yes</div></Panel>;`);
     expect(body(out)).toBe(
-      "const el = _$c(Show, { get when() { return (user.value); }, get fallback() { return (_$tpl(_tmpl$1, null, null)); }, children: (_$tpl(_tmpl$2, null, null)) });",
+      "const el = _$c(Panel, { get when() { return (user.value); }, get fallback() { return (_$tpl(_tmpl$1, null, null)); }, children: (_$tpl(_tmpl$2, null, null)) });",
     );
     // (a JSX prop is a getter too: the fallback is only created when shown)
     const kids = compile(`const el = <Title text="a" big>{n.value} items</Title>;`);
@@ -223,16 +223,25 @@ describe("compiler", () => {
   });
 
   test("fk's control flow components get live props as thunks, not getters", () => {
-    const out = compile(`import { Show, For as Each } from "fk";\nconst a = <Show when={x.value} fallback={<b />}>{y.value}</Show>;\nconst b = <Each each={list.value} by={k.f}>{(r) => r}</Each>;`);
-    expect(out).toContain("$$: { children: () => (y.value), when: () => (x.value), fallback: () => (");
+    const out = compile(`import { Match, For as Each } from "fk";\nconst a = <Match when={x.value}>{y.value}</Match>;\nconst b = <Each each={list.value} by={k.f}>{(r) => r}</Each>;`);
+    expect(out).toContain("$$: { children: () => (y.value), when: () => (x.value) }");
     expect(out).toContain("$$: { each: () => (list.value), by: () => (k.f) }");
     expect(out).not.toContain("get when()");
     // the same names from elsewhere, or with a spread (its `when` must win), keep getters
-    expect(compile(`import { Show } from "./ui";\nconst a = <Show when={x.value} />;`)).toContain("get when()");
-    expect(compile(`const Show = (p) => p.when;\nconst a = <Show when={x.value} />;`)).toContain("get when()");
-    expect(compile(`import { Show } from "fk";\nconst a = <Show {...p} when={x.value} />;`)).toContain("get when()");
+    expect(compile(`import { Match } from "./ui";\nconst a = <Match when={x.value} />;`)).toContain("get when()");
+    expect(compile(`const Match = (p) => p.when;\nconst a = <Match when={x.value} />;`)).toContain("get when()");
+    expect(compile(`import { Match } from "fk";\nconst a = <Match {...p} when={x.value} />;`)).toContain("get when()");
     // static props stay plain
-    expect(compile(`import { Show } from "fk";\nconst a = <Show when={true}>x</Show>;`)).not.toContain("$$");
+    expect(compile(`import { Match } from "fk";\nconst a = <Match when={true}>x</Match>;`)).not.toContain("$$");
+  });
+
+  test("<For by=\"index\"> is the index list, compiled; a key function or another For stays For", () => {
+    const out = compile(`import { For } from "fk";\nconst a = <For each={names.value} by="index">{(n) => <li>{n.value}</li>}</For>;`);
+    expect(out).toContain("_$c(_$Index, {");
+    expect(out).not.toContain('by: "index"');
+    expect(compile(`import { For } from "fk";\nconst a = <For each={names.value} by="index">{(n) => n}</For>;`, { ssr: true })).toContain("_$c(_$Index, {");
+    expect(compile(`import { For } from "fk";\nconst a = <For each={rows.value} by={(r) => r.id}>{(r) => r}</For>;`)).toContain("_$c(For, {");
+    expect(compile(`import { For } from "./ui";\nconst a = <For each={x} by="index">{(n) => n}</For>;`)).toContain("_$c(For, {");
   });
 
   test("...rest: a second parameter with the other props, getters kept", () => {

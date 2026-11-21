@@ -1,6 +1,6 @@
 // Idiomatic fk: fk/router.
 import { render } from "fk";
-import { A, navigate, Route, Router, params } from "fk/router";
+import { navigate, Route, Router, params } from "fk/router";
 import { items, type RouterApp } from "../shared";
 
 const Home = () => (
@@ -27,12 +27,13 @@ const User = () => {
 render(
   <>
     <nav>
-      <A href="/" id="l-home" end>
+      {/* outside the Router, a link is its real URL: the base written out */}
+      <a href="/fk" id="l-home">
         home
-      </A>
-      <A href="/about" id="l-about">
+      </a>
+      <a href="/fk/about" id="l-about">
         about
-      </A>
+      </a>
     </nav>
     <Router base="/fk">
       <Route path="/" component={Home} />

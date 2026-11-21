@@ -1,28 +1,26 @@
 // fk/router for test/ssr.test.tsx: rendered for a URL on the server, hydrated at it.
 import { For } from "fk";
-import { A, Route, Router, params } from "fk/router";
+import { Route, Router, params } from "fk/router";
 
 const Home = () => <p>home</p>;
 const User = () => {
   const p = params();
   return <p>user {() => p.value.id}</p>;
 };
-// the links inside the Router: on the server, they need its URL
+// the links inside the Router: on the server, its URL says which one is the page's
 const Layout = (p: { children?: any }) => (
   <div>
     <nav>
-      <A href="/" end>
-        home
-      </A>
-      <A href="/users/1">one</A>
+      <a href="/">home</a>
+      <a href="/users/1">one</a>
     </nav>
     <ul>
       <For each={["a", "b"]}>
         {(x: string) => (
-          <A href={`/items/${x}`} class="card">
+          <a href={`/items/${x}`} class="card">
             <b>{x}</b>
             <i>item</i>
-          </A>
+          </a>
         )}
       </For>
     </ul>

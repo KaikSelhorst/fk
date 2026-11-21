@@ -1,23 +1,28 @@
 // The site's frame, around every page.
-import { A } from "fk/router";
+import { match } from "fk/router";
 
-export default (p: { children?: any }) => (
-  <div class="site">
-    <link rel="stylesheet" href="/style.css" />
-    <header class="top">
-      <A href="/" end class="logo">
-        fk
-      </A>
-      <nav>
-        <A href="/docs/introduction">Docs</A>
-        <A href="/architecture">Architecture</A>
-        <A href="/benchmarks">Benchmarks</A>
-        <A href="/lab">Lab</A>
-        <a href="https://github.com/KaikSelhorst/fk" rel="external">
-          GitHub
+export default (p: { children?: any }) => {
+  // the sections: active on every page under them (a single page gets aria-current from the router)
+  const docs = match("/docs", false);
+  const lab = match("/lab", false);
+  return (
+    <div class="site">
+      <link rel="stylesheet" href="/style.css" />
+      <header class="top">
+        <a href="/" class="logo">
+          fk
         </a>
-      </nav>
-    </header>
-    {p.children}
-  </div>
-);
+        <nav>
+          <a href="/docs/introduction" class={{ active: docs.value }}>Docs</a>
+          <a href="/architecture">Architecture</a>
+          <a href="/benchmarks">Benchmarks</a>
+          <a href="/lab" class={{ active: lab.value }}>Lab</a>
+          <a href="https://github.com/KaikSelhorst/fk" rel="external">
+            GitHub
+          </a>
+        </nav>
+      </header>
+      {p.children}
+    </div>
+  );
+};

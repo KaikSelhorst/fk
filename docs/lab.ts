@@ -1624,7 +1624,8 @@ export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => db.post(par
     slug: "outside-bun",
     title: "fk outside Bun",
     question: "How does an app use fk without Bun: built with another tool (Vite), run on Node, Deno or an edge platform?",
-    status: "studying",
+    status: "built",
+    chosen: "bun-only",
     criteria: [
       { key: "reach", label: "Reach", hint: "who can use it: Node, Deno, an edge platform, another bundler" },
       { key: "bun", label: "Bun's speed", hint: "what Bun gives fk today stays (a build in ~50 ms, a dev start in ~130 ms, a save in 56 ms)" },
@@ -1632,7 +1633,7 @@ export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => db.post(par
     notes: [
       "Where fk needs Bun today (every `Bun.` in the code): the runtime (signals, the DOM, store, resource, router, fk/virtual), fk/server (renderToString, renderToResponse, streaming: Request, Response and ReadableStream) and fk/routes (loads, middleware, onResponse, endpoints) use web standards only; the JSX compiler (src/compiler/) is plain TypeScript that rewrites text. Bun only: the plugin (src/plugin.ts, ssr-plugin.ts: Bun's plugin API, Bun.Transpiler to drop `load` from the client), the CLI (Bun.serve, Bun.build, Bun.spawn, Bun's dev server and its hot module replacement, plugins named in bunfig.toml) and the dist/server.js it builds.",
       "The package itself: its exports are `.ts`/`.tsx` files. Node does not load TypeScript from node_modules, and its type stripping does not do JSX: before any option below, fk would have to be published as JavaScript (with its .d.ts).",
-      "fk works without its compiler (the JSX runtime, `jsxImportSource: \"fk\"`): every test runs in both modes. Any bundler can build an fk app that way today, slower to update than compiled templates.",
+      "An fk app is compiled (GUIDELINES.md): the JSX runtime only shows what the compiler leaves as written. Another bundler would have to run fk's compiler, not skip it.",
       "The CLI's dev server reloads only the app's modules on a save (an idea of Vite's, its module graph): in Bun by taking them out of require.cache; Node's ES modules cannot be taken out, so it would import them again under a new URL, or let Vite's module runner do it.",
       "What stays whichever is chosen: the runtime, fk/server and fk/routes on web standards only (a test that fails when one of them uses `Bun.` would keep it so).",
     ],

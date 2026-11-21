@@ -1,7 +1,7 @@
 import { container, document, fire, history, window } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { ErrorBoundary, lazy, onCleanup, render, Suspense } from "fk";
-import { A, href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
+import { ErrorBoundary, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
+import { href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
 import { remote } from "../src/fn";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
@@ -473,32 +473,66 @@ describe("links", () => {
     expect(html(root)).toContain("<p>home</p>");
   });
 
-  test("<A>: active class and aria-current, below its path unless `end`; other props on the <a>", () => {
+  test("a link to the current page gets aria-current, on each navigation; a section is a match()", () => {
+    const users = match("/users", false);
     const root = mount(
       <nav>
-        <A href="/" end>
-          home
-        </A>
-        <A href="/users" class="nav" title="Users">
+        <a href="/">home</a>
+        <a href="/users" class={{ nav: true, on: users.value }} title="Users">
           users
-        </A>
-        <A href="/users?tab=2" activeClass="on" end>
-          tab
-        </A>
+        </a>
+        <a href="/users?tab=2">tab</a>
+        <a href="https://example.com/">away</a>
         <Router>
           <Route path="/[...rest]" component={() => null} />
         </Router>
       </nav>,
     );
-    expect(html(root)).toBe(
-      '<nav><a href="/" class="active" aria-current="page">home</a><a href="/users" class="nav" title="Users">users</a><a href="/users?tab=2">tab</a></nav>',
-    );
+    const links = [...root.firstChild!.childNodes].filter((n) => n.nodeName === "A") as unknown as Element[];
+    const current = () => links.map((a) => a.getAttribute("aria-current") === "page");
+    navigate("/");
+    expect(current()).toEqual([true, false, false, false]);
     navigate("/users/3");
-    expect(html(root)).toBe(
-      '<nav><a href="/">home</a><a href="/users" class="nav active" title="Users" aria-current="page">users</a><a href="/users?tab=2">tab</a></nav>',
-    );
+    expect(current()).toEqual([false, false, false, false]);
+    // (a live class object: compiled JSX, as every app is)
+    if (process.env.FK_COMPILE !== "0") expect(links[1]!.getAttribute("class")).toBe("nav on");
     navigate("/users");
-    expect(html(root)).toContain('<a href="/users?tab=2" class="on" aria-current="page">tab</a>');
+    expect(current()).toEqual([false, true, true, false]);
+  });
+
+  test("a link whose href changes on the same page is marked again", async () => {
+    const to = signal("/a");
+    const root = mount(
+      <div>
+        <a href={() => to.value}>x</a>
+        <Router>
+          <Route path="/[...rest]" component={() => null} />
+        </Router>
+      </div>,
+    );
+    navigate("/b");
+    const a = root.firstChild!.firstChild as unknown as Element;
+    expect(a.getAttribute("aria-current")).toBe(null);
+    to.value = "/b";
+    await Promise.resolve();
+    expect(a.getAttribute("aria-current")).toBe("page");
+  });
+
+  test("a link made after the navigation, and one whose page it leaves", () => {
+    const more = signal(false);
+    const root = mount(
+      <div>
+        {() => (more.value ? <a href="/later">later</a> : null)}
+        <Router>
+          <Route path="/[...rest]" component={() => null} />
+        </Router>
+      </div>,
+    );
+    navigate("/later");
+    more.value = true;
+    expect(html(root)).toBe('<div><a href="/later" aria-current="page">later</a></div>');
+    navigate("/other");
+    expect(html(root)).toBe('<div><a href="/later">later</a></div>');
   });
 
   test("match", () => {
@@ -526,11 +560,11 @@ describe("route keys: href and params", () => {
     expect(href("/about")).toBe("/about");
   });
 
-  test("<A href params> links to the key filled, and is active there; navigate takes a key and its params", () => {
+  test("a link to a key goes through href(); navigate takes a key and its params", () => {
     const User = () => <p>user {() => params().value.id}</p>;
     const root = mount(
       <Router>
-        <Route path="/" component={() => <A href="/users/[id]" params={{ id: "7" }}>seven</A>} />
+        <Route path="/" component={() => <a href={href("/users/[id]", { params: { id: "7" } })}>seven</a>} />
         <Route path="/users/[id]" component={User} />
       </Router>,
     );
@@ -562,27 +596,32 @@ describe("base", () => {
     mount(<Router>{[]}</Router>);
   });
 
-  test("routes match without the base; navigate() and <A> add it; links outside it load the page", () => {
+  test("routes match without the base; navigate() and href() add it, once; links outside it load the page", () => {
     navigate("/app/about");
+    const Page = (p: { children?: Children }) => (
+      <>
+        <a href={href("/")}>home</a>
+        {p.children}
+      </>
+    );
     const root = mount(
       <div>
-        <A href="/" end>
-          home
-        </A>
         <a href="/elsewhere">x</a>
         <Router base="/app/">
-          <Route path="/" component={Home} />
-          <Route path="/about" component={About} />
+          <Route path="/" component={() => <Page><p>home</p></Page>} />
+          <Route path="/about" component={() => <Page><p>about</p></Page>} />
         </Router>
       </div>,
     );
-    expect(html(root)).toBe('<div><a href="/app">home</a><a href="/elsewhere">x</a><p>about</p></div>');
+    expect(html(root)).toBe('<div><a href="/elsewhere">x</a><a href="/app">home</a><p>about</p></div>');
     expect(url().value.pathname).toBe("/about");
     navigate("/");
     expect(window.location.pathname).toBe("/app");
     expect(html(root)).toContain("<p>home</p>");
-    expect(fire(root.firstChild!.childNodes[1], "click", { button: 0 }).defaultPrevented).toBe(false);
-    fire(root.firstChild!.firstChild, "click", { button: 0 });
+    expect(fire(root.firstChild!.firstChild, "click", { button: 0 }).defaultPrevented).toBe(false);
+    navigate(href("/about"));
+    expect(window.location.pathname).toBe("/app/about");
+    fire(root.firstChild!.childNodes[1], "click", { button: 0 });
     expect(window.location.pathname).toBe("/app");
   });
 });
@@ -615,7 +654,7 @@ describe("on the server: <Router url>", () => {
       const p = params();
       return (
         <p>
-          <A href={`/p/${p.value.id}`}>{() => p.value.id}</A>
+          <a href={href(`/p/${p.value.id}`)}>{() => p.value.id}</a>
         </p>
       );
     };
@@ -628,8 +667,8 @@ describe("on the server: <Router url>", () => {
     const b = container();
     const ua = render(app("/b/p/1"), a);
     const ub = render(app("/b/p/2"), b);
-    expect(html(a)).toBe('<p><a href="/b/p/1" class="active" aria-current="page">1</a></p>');
-    expect(html(b)).toBe('<p><a href="/b/p/2" class="active" aria-current="page">2</a></p>');
+    expect(html(a)).toBe('<p><a href="/b/p/1" aria-current="page">1</a></p>');
+    expect(html(b)).toBe('<p><a href="/b/p/2" aria-current="page">2</a></p>');
     ua();
     ub();
   });

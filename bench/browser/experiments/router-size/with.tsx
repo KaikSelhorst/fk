@@ -1,6 +1,6 @@
 import { signal, render } from "fk";
-import { A, Route, Router, params } from "fk/router";
+import { Route, Router, params } from "fk/router";
 const Home = () => <p>home</p>;
 const User = () => <p>user {params().value.id}</p>;
 const t = signal("x");
-render(<div><p title={t.value}>{t.value}</p><nav><A href="/">home</A><A href="/users/1">user</A></nav><Router><Route path="/" component={Home} /><Route path="/users/[id]" component={User} /></Router></div>, document.body);
+render(<div><p title={t.value}>{t.value}</p><nav><a href="/">home</a><a href="/users/1">user</a></nav><Router><Route path="/" component={Home} /><Route path="/users/[id]" component={User} /></Router></div>, document.body);

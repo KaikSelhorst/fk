@@ -181,13 +181,13 @@ needs a decision before it can be built.
 | `{x.value}`, `{x}` and `{() => x.value}` all show a live value | 1 | **Done:** `{x.value}` is the one way taught, the same read as everywhere else. `{x}` keeps working because a signal is a value. `{() => …}` remains only for the no-compiler mode (see below). |
 | `class`, `className` and `classList`; `for` and `htmlFor` | 1, 2 | **Done:** `class` takes a string or an object written in place (`class={{ active: on.value }}`), and `for` only. `className`, `classList` and `htmlFor` on an element are build errors and type errors naming the HTML name. 0 B for apps without class objects. |
 | `onClick` (delegated) and `on:click` (on the element) | 1, 3 | **Done:** DOM events are `onX` only; fk delegates the ones that bubble and attaches the others. `on:name` is for an app's own events, typed by `CustomEvents`; `on:click` is a build error naming `onClick`. A listener that must run before the document's goes through `ref` and `addEventListener`. |
-| `Show` and a ternary or `&&` | 1, 2, 3 | **Done:** the ternary and `&&` keep their branch like `Show` (also inside arrow functions: `map`, `For` rows, fallbacks), 205 B smaller and 20–26% faster. **To decide:** remove `Show`, or keep it only for the no-compiler mode. |
+| `Show` and a ternary or `&&` | 1, 2, 3 | **Done:** the ternary and `&&` keep their branch like `Show` (also inside arrow functions: `map`, `For` rows, fallbacks), 205 B smaller and 20–26% faster. `Show` is removed: apps are compiled, so the ternary is the one way. |
 | `Switch` / `Match` | 2 | Keep: JSX has no plain JavaScript form for several cases. |
 | `.map()` and `For` | 1, 3 | **Done:** the compiler turns a `.map` over something live (a `.value`, or props) into `For` (appending one row: 0.48 → 0.03 ms on 1,000 rows, rows keep their state). A `.map` over a fixed array stays as written and costs nothing. `For` stays for a fallback, `by`, or the row's index. |
-| `For`, `For by`, `Index`, `VirtualList`: four ways to show a list | 1, 3 | **To decide:** measure whether `For` can cover `Index`'s case (primitives by position) at the same speed. If it can, `Index` leaves the public API. `by` stays (only the app knows an item's id). `VirtualList` is a different job (rows that are not in the DOM). |
+| `For`, `For by`, `Index`, `VirtualList`: four ways to show a list | 1, 3 | **Done:** `.map()` for a list; `For` when it needs a fallback, the row's index as a signal, or `by`: how rows match items (a key function, or `"index"`: by position). `Index` left the public API: `<For by="index">` compiles to its code (same output, same bundle; in the browser at CPU 4×, 5 alternating rounds: load 7.9 → 7.7 ms, reversed refetch 8.5 → 9.5 within this machine's ±15%). `VirtualList` is a different job (rows that are not in the DOM). |
 | `Dynamic`, `Portal`, `Suspense`, `ErrorBoundary`, `lazy` | 2 | Keep: the platform has nothing for these. |
 | `<title>`, `<meta>`, `<link>` written anywhere go to the head | 2 | Done: plain tags, no `Head` component. |
-| Without the compiler (`FK_COMPILE=0`), the same JSX means something else (`{x.value}` is read once) | 1, 8 | **To decide:** two meanings for one piece of code. Options: keep it as a separate low-level mode documented apart, or drop it once the compiler runs everywhere (the Vite plugin from "fk outside Bun"). |
+| Without the compiler (`FK_COMPILE=0`), the same JSX means something else (`{x.value}` is read once) | 1, 8 | **Done:** an fk app is compiled; the docs describe compiled JSX only. The JSX runtime stays as the fallback for what the compiler leaves as written (`<html>`, `<script>`, JSX in `node_modules`), and `FK_COMPILE=0` is a switch for fk's own tests, not an app mode. The compiler everywhere, outside Bun too, is "fk outside Bun". |
 
 ### Reactivity
 
@@ -197,14 +197,14 @@ needs a decision before it can be built.
 | `createRoot`, `createContext`, `useContext` | 6 | **Done:** `root()`, and a context is one object: `const Theme = context("light")`, `<Theme value="dark">`, `Theme.value`. |
 | `getOwner`, `runWithOwner` | 6 | **Done:** `owner()`, `withOwner(owner, fn)`. Advanced API, documented apart. |
 | `unwrap` | 1, 6 | **Done:** kept. It has a job no other API does: a store is a Proxy, which `structuredClone`, `postMessage` and IndexedDB cannot clone, and `unwrap(state)` gives the object inside. Its name says what it does (it takes the wrapper off). fk's internal function of the same name (reading through getters and signals) is now `readThrough`, so one name has one meaning. |
-| `access`, `isSignal` | 1 | **To decide:** internal. With the compiler every prop is live, so an app never has a "value, signal or getter" to read or tell apart; only code written without the compiler does. Moves with the no-compiler mode's decision. |
+| `access`, `isSignal` | 1 | **Done:** internal. With the compiler every prop is live, so an app never has a "value, signal or getter" to read or tell apart. `Reactive<T>` stays exported, for fk's components' prop types. |
 
 ### Routes and data
 
 | Today | Rule | Verdict |
 |---|---|---|
 | `useParams`, `useLocation`, `useSearch`, `useNavigating`, `useMatch`, `useLayoutData` (browser side) next to `cookies()`, `locals()` (server side) | 6 | **Done:** one scheme for both sides: `params()`, `url()` (not `location()`, which would shadow the browser's global), `search()`, `navigating()`, `match()`, `layoutData()`. |
-| `<a href>` (intercepted by the router) and `<A href>` (typed, active class) | 1, 2 | **To decide:** `<a>` is the platform. Either `<a href>` gets the types and the active state, or `A` keeps a job `<a>` cannot do (route keys with `params`) and the docs say so. |
+| `<a href>` (intercepted by the router) and `<A href>` (typed, active class) | 1, 2 | **Done:** a link is an `<a href>`. A page's key goes through `href()` (typed against the routes, the base added once); `<a href>` offers the app's pages as completions and takes any URL. The router gives the link to the current page `aria-current="page"` (one pass per navigation; on the server, in the HTML); a section reads `match("/posts", false)`. `A` is removed: router apps 262 B smaller (with the MutationObserver that marks a link again when its `href` changes); an app without the router gets no link code at all (`fk build` sees it has none: 0 B). |
 | `load` (page data), `server()` (calls from the UI), endpoints + `api()` (HTTP for any client), `resource()` (async data in a component) | 1 | Keep, one job each. The docs open the Data section with a table: which one, when. |
 | `error()`, `redirect()` as `Response`s | 2 | Done. |
 | Middleware per folder, `onResponse` | 5 | Done: a file and a function, nothing implicit. |
@@ -217,5 +217,5 @@ needs a decision before it can be built.
 | Today | Rule | Verdict |
 |---|---|---|
 | CLI errors | 7 | Done for the routes layout. Every new failure gets the same "expected, found, fix" message. |
-| fk runs only on Bun | 8 | **To decide:** the Vite plugin (Lab: "fk outside Bun"). It would also settle the no-compiler question above. |
+| fk runs only on Bun | 8 | **Done:** kept. fk is a Bun framework, and the docs say so first: its dev server, builds and production server are Bun's, which is where its numbers come from. The Lab's "fk outside Bun" study chose "Bun only, said plainly". |
 | JSX types: attributes are `any`, `JSX.Element` is `any` | 7 | **Done:** attributes per tag from the DOM under HTML's names, `data-*`/`aria-*` everywhere, SVG and custom elements open; `JSX.Element` is `FkTemplate \| FkElement`; `Children` and `CustomEvents` exported. Types only, 0 B. |

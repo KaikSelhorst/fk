@@ -1,6 +1,5 @@
 export {
   signal,
-  isSignal,
   memo,
   effect,
   batch,
@@ -10,7 +9,6 @@ export {
   getOwner as owner,
   runWithOwner as withOwner,
   selector,
-  access,
   type Signal,
   type ReadonlySignal,
   type Reactive,
@@ -41,6 +39,7 @@ export {
   $rest,
   $class,
   $classes,
+  $link,
   $attr,
   $property,
   $on,
@@ -51,7 +50,6 @@ export {
   $Meta,
   $Link,
   Status,
-  Show,
   Switch,
   Match,
   Dynamic,
@@ -60,7 +58,7 @@ export {
   Suspense,
   ErrorBoundary,
   For,
-  Index,
+  Index as $Index,
   type Component,
 } from "./dom";
 export { store, unwrap } from "./store";

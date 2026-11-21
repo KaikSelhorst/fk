@@ -12,7 +12,6 @@ import {
   effect,
   ErrorBoundary,
   For,
-  Index,
   memo,
   onCleanup,
   onMount,
@@ -21,7 +20,6 @@ import {
   resource,
   selector,
   Match,
-  Show,
   signal,
   store,
   Suspense,
@@ -289,7 +287,7 @@ describe("dom edges", () => {
     expect(early).toBe(0);
   });
 
-  test("context reaches rows of lists and branches of Show", () => {
+  test("context reaches rows of lists and branches", () => {
     const Ctx = context("default");
     const items = signal([1, 2]);
     const on = signal(false);
@@ -298,9 +296,9 @@ describe("dom edges", () => {
     render(
       <Ctx value="v">
         <For each={items}>{() => <Read />}</For>
-        <Show when={on}>
+        {() => (on.value ? <>
           <Read />
-        </Show>
+        </> : null)}
       </Ctx>,
       root,
     );
@@ -345,7 +343,7 @@ describe("dom edges", () => {
     expect(html(root)).toBe("<ul><li>3</li></ul>");
   });
 
-  test("nested Show branches dispose their cleanups once", () => {
+  test("nested branches dispose their cleanups once", () => {
     const outer = signal(true);
     const inner = signal(true);
     let cleaned = 0;
@@ -356,11 +354,11 @@ describe("dom edges", () => {
     const root = container();
     render(
       <div>
-        <Show when={outer}>
-          <Show when={inner}>
+        {() => (outer.value ? <>
+          {() => (inner.value ? <>
             <Leaf />
-          </Show>
-        </Show>
+          </> : null)}
+        </> : null)}
       </div>,
       root,
     );
@@ -403,7 +401,7 @@ describe("dom edges", () => {
     const root = container();
     render(
       <ul>
-        <Index each={items}>{(item) => <li>{() => String(item.value)}</li>}</Index>
+        <For by="index" each={items}>{(item) => <li>{() => String(item.value)}</li>}</For>
       </ul>,
       root,
     );
@@ -566,14 +564,12 @@ describe("store edges", () => {
     expect(unwrap(state.list)).toEqual([1, undefined, undefined, 4] as number[]);
   });
 
-  test("a Show over a store field", () => {
+  test("a branch over a store field", () => {
     const state = store({ user: null as { name: string } | null });
     const root = container();
     render(
       <div>
-        <Show when={() => state.user} fallback="none">
-          {(u: { name: string }) => <b>{() => u.name}</b>}
-        </Show>
+        {() => { const v = (state.user); return v ? ((u: { name: string }) => <b>{() => u.name}</b>)(v) : "none"; }}
       </div>,
       root,
     );
@@ -844,14 +840,14 @@ describe.skipIf(!compiled)("stores, compiled", () => {
     expect(html(root)).toBe('<b title="y">b</b>');
   });
 
-  test("a store text inside a Show branch: dropped with the branch", () => {
+  test("a store text inside a branch branch: dropped with the branch", () => {
     const s = store({ show: true, label: "a" });
     const root = container();
     render(
       <div>
-        <Show when={s.show}>
+        {() => (s.show ? <>
           <b>{s.label}</b>
-        </Show>
+        </> : null)}
       </div>,
       root,
     );
@@ -1215,17 +1211,17 @@ describe("select value", () => {
 
 
 describe("nested regions", () => {
-  test("a Show at the start of a Show: content it adds later goes with the outer one", () => {
+  test("a branch at the start of a branch: content it adds later goes with the outer one", () => {
     const outer = signal(true);
     const inner = signal(false);
     const root = container();
     render(
       <div>
-        <Show when={outer}>
-          <Show when={inner}>
+        {() => (outer.value ? <>
+          {() => (inner.value ? <>
             <i>a</i>
-          </Show>
-        </Show>
+          </> : null)}
+        </> : null)}
       </div>,
       root,
     );
@@ -1235,19 +1231,19 @@ describe("nested regions", () => {
     expect(html(root)).toBe("<div></div>");
   });
 
-  test("a Show at the start of a Show: content it removes does not break the outer one", () => {
+  test("a branch at the start of a branch: content it removes does not break the outer one", () => {
     const outer = signal(true);
     const inner = signal(true);
     const root = container();
     render(
       <div>
         <p />
-        <Show when={outer}>
-          <Show when={inner}>
+        {() => (outer.value ? <>
+          {() => (inner.value ? <>
             <i>a</i>
-          </Show>
+          </> : null)}
           <b />
-        </Show>
+        </> : null)}
         <p />
       </div>,
       root,
@@ -1260,15 +1256,15 @@ describe("nested regions", () => {
     expect(html(root)).toBe("<div><p></p><i>a</i><b></b><p></p></div>");
   });
 
-  test("a list at the start of a Show loses its first row, then the Show hides", () => {
+  test("a list at the start of a branch loses its first row, then the branch hides", () => {
     const show = signal(true);
     const items = signal([1, 2, 3]);
     const root = container();
     render(
       <div>
-        <Show when={show}>
+        {() => (show.value ? <>
           <For each={items}>{(n) => <i>{n}</i>}</For>
-        </Show>
+        </> : null)}
       </div>,
       root,
     );
@@ -1283,7 +1279,7 @@ describe("nested regions", () => {
     const root = container();
     render(
       <ul>
-        <For each={items} fallback={<Show when={note}>empty</Show>}>
+        <For each={items} fallback={() => (note.value ? <>empty</> : null)}>
           {(n) => <li>{n}</li>}
         </For>
       </ul>,
@@ -1296,16 +1292,16 @@ describe("nested regions", () => {
   });
 });
 
-test("a Show around a long list clears every row (one Range call)", () => {
+test("a branch around a long list clears every row (one Range call)", () => {
   const show = signal(true);
   const items = signal(Array.from({ length: 20 }, (_, i) => i));
   const root = container();
   render(
     <div>
       <p />
-      <Show when={show}>
+      {() => (show.value ? <>
         <For each={items}>{(n) => <i>{n}</i>}</For>
-      </Show>
+      </> : null)}
       <p />
     </div>,
     root,
@@ -1317,7 +1313,7 @@ test("a Show around a long list clears every row (one Range call)", () => {
 });
 
 describe("heads: content that begins with a region or a list", () => {
-  test("rows that begin with a Show, toggled, then moved and removed", () => {
+  test("rows that begin with a branch, toggled, then moved and removed", () => {
     const on = signal(false);
     const items = signal([1, 2, 3]);
     const root = container();
@@ -1325,9 +1321,9 @@ describe("heads: content that begins with a region or a list", () => {
       <ul>
         <For each={items}>
           {(i: number) => [
-            <Show when={on}>
+            () => (on.value ? <>
               <i>{i}</i>
-            </Show>,
+            </> : null),
             <b>{i}</b>,
           ]}
         </For>
@@ -1346,17 +1342,17 @@ describe("heads: content that begins with a region or a list", () => {
     expect(html(root)).toBe("<ul></ul>");
   });
 
-  test("a list at the start of a Show gets a new first row, then the Show hides", () => {
+  test("a list at the start of a branch gets a new first row, then the branch hides", () => {
     const show = signal(true);
     const items = signal([2, 3]);
     const root = container();
     render(
       <div>
         <p />
-        <Show when={show}>
+        {() => (show.value ? <>
           <For each={items}>{(n: number) => <i>{n}</i>}</For>
           <b />
-        </Show>
+        </> : null)}
         <p />
       </div>,
       root,
@@ -1369,23 +1365,23 @@ describe("heads: content that begins with a region or a list", () => {
     expect(html(root)).toBe("<div><p></p><i>0</i><i>3</i><i>1</i><b></b><p></p></div>");
   });
 
-  test("a list at the start of a Show, its first row beginning with a Show that opens later", () => {
+  test("a list at the start of a branch, its first row beginning with a branch that opens later", () => {
     const show = signal(true);
     const open = signal(false);
     const items = signal([1, 2]);
     const root = container();
     render(
       <div>
-        <Show when={show}>
+        {() => (show.value ? <>
           <For each={items}>
             {(n: number) => [
-              <Show when={open}>
+              () => (open.value ? <>
                 <i>{n}</i>
-              </Show>,
+              </> : null),
               <b>{n}</b>,
             ]}
           </For>
-        </Show>
+        </> : null)}
       </div>,
       root,
     );
@@ -1444,17 +1440,17 @@ describe("heads: content that begins with a region or a list", () => {
     expect(html(target)).toBe("");
   });
 
-  test("a list's fallback at the start of a Show", () => {
+  test("a list's fallback at the start of a branch", () => {
     const show = signal(true);
     const items = signal<number[]>([]);
     const root = container();
     render(
       <div>
-        <Show when={show}>
+        {() => (show.value ? <>
           <For each={items} fallback={<p>empty</p>}>
             {(n: number) => <i>{n}</i>}
           </For>
-        </Show>
+        </> : null)}
       </div>,
       root,
     );
@@ -1466,30 +1462,30 @@ describe("heads: content that begins with a region or a list", () => {
     expect(html(root)).toBe("<div><p>empty</p></div>");
   });
 
-  test("an ErrorBoundary, a Provider and a Suspense at the start of a Show", () => {
+  test("an ErrorBoundary, a Provider and a Suspense at the start of a branch", () => {
     const show = signal(true);
     const inner = signal(false);
     const Ctx = context(0);
     const root = container();
     render(
       <div>
-        <Show when={show}>
+        {() => (show.value ? <>
           <ErrorBoundary fallback="x">
-            <Show when={inner}>
+            {() => (inner.value ? <>
               <i>e</i>
-            </Show>
+            </> : null)}
           </ErrorBoundary>
           <Ctx value={1}>
-            <Show when={inner}>
+            {() => (inner.value ? <>
               <b>p</b>
-            </Show>
+            </> : null)}
           </Ctx>
           <Suspense>
-            <Show when={inner}>
+            {() => (inner.value ? <>
               <u>s</u>
-            </Show>
+            </> : null)}
           </Suspense>
-        </Show>
+        </> : null)}
       </div>,
       root,
     );
@@ -1505,10 +1501,10 @@ describe("heads: content that begins with a region or a list", () => {
     const root = container();
     render(
       <div>
-        <Show when={outer}>
+        {() => (outer.value ? <>
           {() => v.value}
           <b />
-        </Show>
+        </> : null)}
       </div>,
       root,
     );
@@ -1599,7 +1595,7 @@ describe("tails: content that ends with a region or a list", () => {
     expect(root.firstChild!.childNodes.length).toBe(2);
   });
 
-  test("rows that end with a Show of several nodes, toggled, then moved and removed", () => {
+  test("rows that end with a branch of several nodes, toggled, then moved and removed", () => {
     const on = signal(false);
     const items = signal([1, 2, 3]);
     const root = container();
@@ -1608,10 +1604,10 @@ describe("tails: content that ends with a region or a list", () => {
         <For each={items}>
           {(i: number) => [
             <b>{i}</b>,
-            <Show when={on}>
+            () => (on.value ? <>
               <i>{i}</i>
               <u>{i}</u>
-            </Show>,
+            </> : null),
           ]}
         </For>
       </ul>,
@@ -1635,7 +1631,7 @@ describe("tails: content that ends with a region or a list", () => {
     const root = container();
     render(
       <div>
-        <Index each={items}>{(s) => [<b>{() => s.value}</b>, () => (s.value.length > 1 ? [<i>1</i>, <i>2</i>] : null)]}</Index>
+        <For by="index" each={items}>{(s) => [<b>{() => s.value}</b>, () => (s.value.length > 1 ? [<i>1</i>, <i>2</i>] : null)]}</For>
       </div>,
       root,
     );
@@ -1646,20 +1642,20 @@ describe("tails: content that ends with a region or a list", () => {
     expect(html(root)).toBe("<div><b>cc</b><i>1</i><i>2</i></div>");
   });
 
-  test("a Show that ends with a Show, among siblings: every combination", () => {
+  test("a branch that ends with a branch, among siblings: every combination", () => {
     const a = signal(true);
     const b = signal(false);
     const root = container();
     render(
       <div>
         <p />
-        <Show when={a}>
+        {() => (a.value ? <>
           <b />
-          <Show when={b}>
+          {() => (b.value ? <>
             <i />
             <i />
-          </Show>
-        </Show>
+          </> : null)}
+        </> : null)}
         <p />
       </div>,
       root,
@@ -1679,16 +1675,16 @@ describe("tails: content that ends with a region or a list", () => {
     }
   });
 
-  test("a Show whose content ends with a list that grows, then the Show hides", () => {
+  test("a branch whose content ends with a list that grows, then the branch hides", () => {
     const show = signal(true);
     const items = signal([1]);
     const root = container();
     render(
       <div>
-        <Show when={show}>
+        {() => (show.value ? <>
           <b />
           <For each={items}>{(n: number) => <i>{n}</i>}</For>
-        </Show>
+        </> : null)}
         <p />
       </div>,
       root,
@@ -1765,10 +1761,10 @@ describe("tails: content that ends with a region or a list", () => {
       <div>
         <p />
         <ErrorBoundary fallback="caught">
-          <Show when={on} fallback={<s />}>
+          {() => (on.value ? <>
             <b />
             <Boom />
-          </Show>
+          </> : <s />)}
         </ErrorBoundary>
         <p />
       </div>,

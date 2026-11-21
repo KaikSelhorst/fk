@@ -1,15 +1,15 @@
 // The Lab: implementation options for the features under study, compared.
 // The data comes from the routes' load (routes/lab): it is not in the
 // browser's bundle, only in the pages that show it.
-import { For, Show, signal } from "fk";
-import { A } from "fk/router";
+import { For, signal } from "fk";
 import { Code } from "../code";
 import type { CriterionInfo as Criterion, Feature, Option, Prior } from "../lab";
 
 const total = (o: Option, criteria: Criterion[]) => criteria.reduce((s, c) => s + (o.scores[c.key] ?? 0), 0);
 
 /** Text with `code` in backticks, as code. */
-const Text = (p: { children: string }) => p.children.split("`").map((part, i) => (i % 2 === 1 ? <code>{part}</code> : part));
+/** Text with `code` spans, following its text (a card shows the option it is given). */
+const Text = (p: { children: string }) => <>{p.children.split("`").map((part, i) => (i % 2 === 1 ? <code>{part}</code> : part))}</>;
 
 /** A feature, as the Lab's index lists it. */
 export interface FeatureSummary {
@@ -31,12 +31,12 @@ export const LabIndex = (p: { features: FeatureSummary[] }) => (
     <div class="cards">
       <For each={p.features}>
         {(f: FeatureSummary) => (
-          <A href={`/lab/${f.slug}`} class="card feature">
+          <a href={`/lab/${f.slug}`} class="card feature">
             <span class={`badge ${f.status}`}>{f.status}</span>
             <h2>{f.title}</h2>
             <p>{f.question}</p>
             <small>{f.count} options</small>
-          </A>
+          </a>
         )}
       </For>
     </div>
@@ -112,93 +112,80 @@ export const LabFeature = (p: { feature: Feature; criteria: Criterion[] }) => {
   const view = signal<"side" | "tabs">("side");
   const tab = signal(0);
   return (
-    <Show when={p.feature}>
-      {(f: Feature) => (
-        <>
-          <title>{f.title} · Lab · fk</title>
-          <p class="crumbs">
-            <A href="/lab">Lab</A> / {f.title}
-          </p>
-          <h1>{f.title}</h1>
-          <p class="lead">{f.question}</p>
-          <Show when={f.notes}>
-            {(notes: string[]) => (
-              <div class="notes">
-                <b>Whichever option is chosen</b>
-                <ul>
-                  <For each={notes}>
-                    {(t: string) => (
-                      <li>
-                        <Text>{t}</Text>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </div>
-            )}
-          </Show>
-          <Matrix feature={f} criteria={p.criteria} />
-          <div class="toolbar">
-            <div class="segmented">
-              <button class={view.value === "side" ? "on" : ""} onClick={() => (view.value = "side")}>
-                Side by side
-              </button>
-              <button class={view.value === "tabs" ? "on" : ""} onClick={() => (view.value = "tabs")}>
-                One at a time
-              </button>
-            </div>
+    <>
+      <title>{p.feature.title} · Lab · fk</title>
+      <p class="crumbs">
+        <a href="/lab">Lab</a> / {p.feature.title}
+      </p>
+      <h1>{p.feature.title}</h1>
+      <p class="lead">{p.feature.question}</p>
+      {p.feature.notes ? (
+          <div class="notes">
+            <b>Whichever option is chosen</b>
+            <ul>
+              <For each={p.feature.notes}>
+                {(t: string) => (
+                  <li>
+                    <Text>{t}</Text>
+                  </li>
+                )}
+              </For>
+            </ul>
           </div>
-          <Show
-            when={view.value === "tabs"}
-            fallback={
-              <div class={f.options.length > 3 ? "options many" : "options"} style={`--cols:${f.options.length}`}>
-                <For each={f.options}>{(o: Option) => <OptionCard option={o} chosen={o.id === f.chosen} />}</For>
-              </div>
-            }
-          >
-            <div class="tabs">
-              <For each={f.options}>
-                {(o: Option, i: { value: number }) => (
-                  <button class={tab.value === i.value ? "on" : ""} onClick={() => (tab.value = i.value)}>
-                    {o.name}
-                  </button>
+      ) : null}
+      <Matrix feature={p.feature} criteria={p.criteria} />
+      <div class="toolbar">
+        <div class="segmented">
+          <button class={view.value === "side" ? "on" : ""} onClick={() => (view.value = "side")}>
+            Side by side
+          </button>
+          <button class={view.value === "tabs" ? "on" : ""} onClick={() => (view.value = "tabs")}>
+            One at a time
+          </button>
+        </div>
+      </div>
+      {view.value === "tabs" ? <>
+        <div class="tabs">
+          <For each={p.feature.options}>
+            {(o: Option, i: { value: number }) => (
+              <button class={tab.value === i.value ? "on" : ""} onClick={() => (tab.value = i.value)}>
+                {o.name}
+              </button>
+            )}
+          </For>
+        </div>
+        {/* the selected option: the card stays, and shows the option it is given */}
+        {p.feature.options[tab.value] ? <OptionCard option={p.feature.options[tab.value]!} chosen={p.feature.options[tab.value]!.id === p.feature.chosen} /> : null}
+      </> : <div class={p.feature.options.length > 3 ? "options many" : "options"} style={`--cols:${p.feature.options.length}`}>
+            <For each={p.feature.options}>{(o: Option) => <OptionCard option={o} chosen={o.id === p.feature.chosen} />}</For>
+          </div>}
+      {p.feature.frameworks ? (
+          <section class="prior">
+            <h2>How frameworks do it</h2>
+            <p>Each framework's way today, and what its users complain about most in issues and discussions.</p>
+            <div class="options many">
+              <For each={p.feature.frameworks}>
+                {(fw: Prior) => (
+                  <article class="card option">
+                    <header>
+                      <h3>{fw.name}</h3>
+                    </header>
+                    <Code>{fw.code}</Code>
+                    <ul class="cons">
+                      <For each={fw.complaints}>
+                        {(t: string) => (
+                          <li>
+                            <Text>{t}</Text>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </article>
                 )}
               </For>
             </div>
-            {/* keyed: the selected option's card made anew (its code block is computed once) */}
-            <Show when={f.options[tab.value]}>{(o: Option) => <OptionCard option={o} chosen={o.id === f.chosen} />}</Show>
-          </Show>
-          <Show when={f.frameworks}>
-            {(frameworks: Prior[]) => (
-              <section class="prior">
-                <h2>How frameworks do it</h2>
-                <p>Each framework's way today, and what its users complain about most in issues and discussions.</p>
-                <div class="options many">
-                  <For each={frameworks}>
-                    {(fw: Prior) => (
-                      <article class="card option">
-                        <header>
-                          <h3>{fw.name}</h3>
-                        </header>
-                        <Code>{fw.code}</Code>
-                        <ul class="cons">
-                          <For each={fw.complaints}>
-                            {(t: string) => (
-                              <li>
-                                <Text>{t}</Text>
-                              </li>
-                            )}
-                          </For>
-                        </ul>
-                      </article>
-                    )}
-                  </For>
-                </div>
-              </section>
-            )}
-          </Show>
-        </>
-      )}
-    </Show>
+          </section>
+      ) : null}
+    </>
   );
 };

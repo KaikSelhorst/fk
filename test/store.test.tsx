@@ -2,7 +2,7 @@
 // with or without the compiler.
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { batch, root, effect, For, Index, memo, render, store, unwrap } from "fk";
+import { batch, root, effect, For, memo, render, store, unwrap } from "fk";
 
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
 
@@ -161,7 +161,7 @@ describe("store with lists", () => {
     const root = container();
     render(
       <ul>
-        <Index each={() => state.names}>{(name) => <li>{name}</li>}</Index>
+        <For by="index" each={() => state.names}>{(name) => <li>{name}</li>}</For>
       </ul>,
       root,
     );
@@ -177,7 +177,7 @@ describe("store with lists", () => {
     const root = container();
     render(
       <ul>
-        <Index each={() => state.rows}>{(row) => <li>{() => row.value.n}</li>}</Index>
+        <For by="index" each={() => state.rows}>{(row) => <li>{() => row.value.n}</li>}</For>
       </ul>,
       root,
     );

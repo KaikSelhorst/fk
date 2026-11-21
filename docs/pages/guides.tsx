@@ -1,8 +1,6 @@
 // The guides: each a page of the docs, listed in order (the sidebar and the
 // routes come from GUIDES).
 import { Code } from "../code";
-import { GUIDELINES } from "./guidelines";
-import { A } from "fk/router";
 
 const Intro = () => (
   <>
@@ -44,8 +42,9 @@ const Install = () => (
   <>
     <h1>Installation</h1>
     <p>
-      fk runs on <a href="https://bun.sh">Bun</a> (tested with 1.4.4): Bun transpiles, serves and bundles the app, so fk has no other
-      dependency. It is not on npm (the name <code>fk</code> there is another package): add it from its Git repository, at a release tag.
+      fk runs on <a href="https://bun.sh">Bun</a> (tested with 1.4.4), and on Bun only: its dev server, its builds and its production
+      server are Bun's. That is where its numbers come from (a build in ~50 ms, a save in 56 ms) and why it has no other dependency: Bun
+      transpiles, serves and bundles the app. Node, Deno and other bundlers are not supported. It is not on npm (the name <code>fk</code> there is another package): add it from its Git repository, at a release tag.
     </p>
     <Code lang="sh">{`
       bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.40.0
@@ -99,12 +98,12 @@ const Install = () => (
       <code>bun run dev</code> serves it with hot components; <code>bun run build</code> writes the minified app to <code>dist/</code>. With no
       entry, <code>fk dev</code> and <code>fk build</code> look for a <code>routes/</code> folder or an <code>index.html</code> in the current
       folder. For pages rendered on the server (a <code>routes/</code> folder at the app's root, each file a page), see the{" "}
-      <A href="/docs/quick-start">Quick start</A>.
+      <a href="/docs/quick-start">Quick start</a>.
     </p>
     <h2>Tests</h2>
     <p>
-      <code>bun test</code> compiles JSX with fk's compiler once the plugin is loaded first; without it, JSX is plain JavaScript and an
-      expression such as <code>{"{count.value}"}</code> is read once.
+      <code>bun test</code> compiles JSX with fk's compiler, as <code>fk dev</code> and <code>fk build</code> do, once the plugin is
+      loaded first:
     </p>
     <Code title="bunfig.toml">{`
       [test]
@@ -162,7 +161,7 @@ const QuickStart = () => (
       fk build server.tsx && bun dist/server.js   # production
     `}</Code>
     <p>
-      To add fk to a project and set up TypeScript and tests, see <A href="/docs/installation">Installation</A>.
+      To add fk to a project and set up TypeScript and tests, see <a href="/docs/installation">Installation</a>.
     </p>
   </>
 );
@@ -231,12 +230,6 @@ const Reactivity = () => (
             <code>root(fn)</code>
           </td>
           <td>an owner of its own for what <code>fn</code> creates, disposed by the function it is given</td>
-        </tr>
-        <tr>
-          <td>
-            <code>isSignal(v)</code>, <code>access(v)</code>
-          </td>
-          <td>tell a signal or memo from another value; read a value, a signal or a getter alike</td>
         </tr>
         <tr>
           <td>
@@ -340,14 +333,17 @@ const ControlFlow = () => (
     <h1>Control flow</h1>
     <p>
       A ternary or <code>&&</code> shows a branch. Only the branch that shows is created, and it is kept while the condition stays truthy
-      (or falsy): a new <code>user.value</code> updates the name in place, it does not make the paragraph again. Without the compiler, write
-      it as a function, <code>{"{() => user.value ? … : …}"}</code>, or use <code>Show</code>. The same holds for one an arrow function
-      returns: a row of <code>For</code> or <code>.map()</code>, a fallback.
+      (or falsy): a new <code>user.value</code> updates the name in place, it does not make the paragraph again. The same holds for one an
+      arrow function returns (a row of <code>For</code> or <code>.map()</code>, a fallback, even from a block with <code>return</code>), and
+      for one a component returns: <code>{"const Gate = () => (session.value ? <App /> : <Login />)"}</code> follows the session.
     </p>
     <Code>{`
       {user.value ? <p>Signed in as {user.value.name}</p> : <SignIn />}
       {cart.value.length > 0 && <Checkout />}
       <For each={users.value}>{(u) => (u.online.value ? <Online user={u} /> : <Offline />)}</For>
+
+      // a component that returns a branch: live too
+      const Gate = () => (session.value ? <App /> : <Login />);
 
       <Switch fallback={<NotFound />}>
         <Match when={tab.value === "posts"}><Posts /></Match>
@@ -410,7 +406,9 @@ const Lists = () => (
     `}</Code>
     <p>
       Write <code>For</code> when the list needs what a <code>.map()</code> has no place for: a <code>fallback</code> while it is empty, the
-      row's position as a signal, or <code>by</code> to match rows by id. <code>Index</code> keeps one row per position, for primitives.
+      row's position as a signal, or <code>by</code>, how rows are matched to items. By default a row is its item; <code>by</code> takes a key
+      (<code>{"by={(r) => r.id}"}</code>, for data refetched as new objects) or <code>"index"</code>: a row per position, which keeps its
+      elements while the value there changes. With <code>by</code>, a row's item is a signal (<code>row.value</code>).
     </p>
     <Code>{`
       <For each={todos.value} fallback={<p>Nothing to do</p>}>
@@ -419,6 +417,11 @@ const Lists = () => (
 
       // data refetched as new objects: match rows by id
       <For each={rows.value} by={(r) => r.id}>{(row) => <Row row={row.value} />}</For>
+
+      // rows by position: an input keeps its focus while you type (i is a number)
+      <For each={names.value} by="index">
+        {(name, i) => <input value={name.value} onInput={(e) => rename(i, e.currentTarget.value)} />}
+      </For>
     `}</Code>
     <table>
       <thead>
@@ -448,9 +451,9 @@ const Lists = () => (
         </tr>
         <tr>
           <td>
-            <code>Index</code>
+            <code>For by="index"</code>
           </td>
-          <td>lists of primitives, where the position matters</td>
+          <td>rows tied to a position: primitives, inputs editing a list</td>
         </tr>
         <tr>
           <td>
@@ -574,8 +577,8 @@ const Compiler = () => (
       plugins = ["fk/plugin"]
     `}</Code>
     <p>
-      Without it (<code>FK_COMPILE=0</code>), JSX is plain JavaScript: <code>{"{count.value}"}</code> is read once, and only signals and
-      functions (<code>{"{count}"}</code>, <code>{"{() => count.value}"}</code>) are reactive.
+      The compiler is part of fk: every app is compiled, and the docs describe compiled JSX. What it leaves as written (<code>&lt;html&gt;</code>
+      , <code>&lt;script&gt;</code>, JSX in <code>node_modules</code>) goes through fk's JSX runtime as plain JavaScript.
     </p>
     <p>
       Another tool can call the compiler itself: <code>compile(source, {"{ ssr, warn }"})</code> from <code>fk/compiler</code> returns the
@@ -1305,17 +1308,16 @@ const TypedRoutes = () => (
       export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug); // slug: string
     `}</Code>
     <Code title="anywhere">{`
-      import { A, href, Navigate, navigate, params } from "fk/router";
+      import { href, Navigate, navigate, params } from "fk/router";
       import { api } from "fk/api";
       import { layoutData } from "fk/routes";
 
-      <A href="/posts/[slug]" params={{ slug }}>read</A>;
+      <a href={href("/posts/[slug]", { params: { slug } })}>read</a>; // "/posts/signals"
       navigate("/posts/[slug]", { params: { slug } });
       <Navigate href="/login" />; // a redirect when rendered: on the server, a 302
       params<"/posts/[slug]">(); // in any component of the page: { slug: string }
       layoutData("/posts/layout").value; // routes/posts/layout.tsx's load, below it: typed by it
       // in a page's load: await parent("/posts/layout"), the layout's load run once for the request
-      href("/posts/[slug]", { params: { slug } }); // "/posts/signals"
 
       const res = await api.get("/api/posts/[slug]", { params: { slug } });
       const post = await res.json(); // what GET returns, as JSON: a Date is a string
@@ -1325,9 +1327,10 @@ const TypedRoutes = () => (
     `}</Code>
     <ul class="points">
       <li>
-        <b>Paths too:</b> <code>{'<A href="/posts/signals">'}</code> and <code>{"navigate(`/posts/${slug}`)"}</code> are checked against the
+        <b>Paths too:</b> <code>{'href("/posts/signals")'}</code> and <code>{"navigate(`/posts/${slug}`)"}</code> are checked against the
         pages' patterns, as is a URL's own form (<code>"?tab=2"</code>, <code>"https://…"</code>); a string built at runtime is not. A key no file has, a parameter
-        missing or misnamed, a method an endpoint does not export: errors.
+        missing or misnamed, a method an endpoint does not export: errors. An <code>&lt;a href&gt;</code> takes any URL, and the editor offers
+        the app's pages for it.
       </li>
       <li>
         <b>Each status typed:</b> an endpoint's <code>return error(body, status)</code> types that status's body for{" "}
@@ -1354,14 +1357,19 @@ const Navigation = () => (
       <code>fk/router</code> is its own entry point: apps that do not import it carry none of it.
     </p>
     <Code title="routes/posts/[slug].tsx">{`
-      import { A, navigate, params } from "fk/router";
+      import { href, match, navigate, params } from "fk/router";
 
       export default () => {
         const p = params<"/posts/[slug]">(); // { slug: string }
+        const posts = match("/posts", false); // every page under /posts
         return (
           <>
+            <nav>
+              <a href="/">Home</a> {/* aria-current="page" while on / */}
+              <a href="/posts" class={{ active: posts.value }}>Posts</a>
+            </nav>
             <h1>{p.value.slug}</h1>
-            <A href="/posts/[slug]" params={{ slug: "hello" }}>Next</A>
+            <a href={href("/posts/[slug]", { params: { slug: "hello" } })}>Next</a>
             <button onClick={() => navigate("/")}>Home</button>
           </>
         );
@@ -1369,10 +1377,14 @@ const Navigation = () => (
     `}</Code>
     <ul class="points">
       <li>
-        <b>Links.</b> A plain <code>&lt;a href&gt;</code> navigates without a page load. <code>&lt;A&gt;</code> adds{" "}
-        <code>activeClass</code> (default <code>active</code>) and <code>aria-current="page"</code> while the location is at it or below it
-        (only at it with <code>end</code>), and goes to a page by its key: <code>{'<A href="/posts/[slug]" params={{ slug }}>'}</code>, checked
-        by the <a href="/docs/typed-routes">routes' types</a>.
+        <b>Links.</b> A link is an <code>&lt;a href&gt;</code>: it navigates without a page load. A page's key with its parameters goes through{" "}
+        <code>{'href("/posts/[slug]", { params: { slug } })'}</code>, checked by the <a href="/docs/typed-routes">routes' types</a>, with the
+        router's base added (a link outside the Router writes the base out, as its real URL).
+      </li>
+      <li>
+        <b>The current page.</b> The router gives the link to the page shown <code>aria-current="page"</code>, on the server too: style it
+        with <code>{'a[aria-current="page"]'}</code>. A section, active on every page under it, reads <code>{'match("/posts", false)'}</code>{" "}
+        in its <code>class</code>. A link whose <code>href</code> changes is checked again at once.
       </li>
       <li>
         <b>Ahead of the click.</b> The pointer over a link loads the route's code; a lazy route keeps the page it leaves until it has loaded.
@@ -1941,5 +1953,4 @@ export const GUIDES: Guide[] = [
   { slug: "hot-components", title: "Hot components", section: "Tools", Page: Hot },
   { slug: "compiler", title: "Compiler", section: "Going further", Page: Compiler },
   { slug: "security", title: "Security", section: "Going further", Page: Security },
-  ...GUIDELINES,
 ];

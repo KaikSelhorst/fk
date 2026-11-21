@@ -12,7 +12,6 @@ import {
   Portal,
   render,
   resource,
-  Show,
   signal,
   Suspense,
   type Component,
@@ -153,11 +152,11 @@ describe("Portal", () => {
     const before = document.body.childNodes.length;
     render(
       <div>
-        <Show when={open}>
+        {() => (open.value ? <>
           <Portal>
             <p>modal</p>
           </Portal>
-        </Show>
+        </> : null)}
       </div>,
       root,
     );
@@ -212,11 +211,11 @@ test("Portal: a single element goes in alone, without markers", () => {
   const target = container();
   const open = signal(true);
   render(
-    <Show when={open}>
+    <>{() => (open.value ? <>
       <Portal mount={target}>
         <div class="modal">x</div>
       </Portal>
-    </Show>,
+    </> : null)}</>,
     container(),
   );
   expect(target.childNodes.length).toBe(1);
@@ -301,10 +300,10 @@ describe("lazy", () => {
     render(
       <div>
         <Suspense fallback="1…">
-          <Show when={one}>
+          {() => (one.value ? <>
             <C />
             <C />
-          </Show>
+          </> : null)}
           <b>a</b>
         </Suspense>
         <Suspense fallback="2…">
@@ -454,9 +453,9 @@ describe("lazy", () => {
     render(
       <Suspense fallback={<p>loading</p>}>
         <span>x</span>
-        <Show when={show}>
+        {() => (show.value ? <>
           <C />
-        </Show>
+        </> : null)}
       </Suspense>,
       root,
     );
@@ -526,7 +525,7 @@ describe("new features: edge cases", () => {
     expect(html(root)).toBe("<div></div>");
   });
 
-  test("a list of Show rows: toggled, then moved and removed", () => {
+  test("a list of branch rows: toggled, then moved and removed", () => {
     const on = signal(false);
     const items = signal([1, 2, 3]);
     const root = container();
@@ -534,9 +533,9 @@ describe("new features: edge cases", () => {
       <ul>
         <For each={items}>
           {(i: number) => (
-            <Show when={on} fallback={<s>{i}</s>}>
+            () => (on.value ? <>
               <li>{i}</li>
-            </Show>
+            </> : <s>{i}</s>)
           )}
         </For>
       </ul>,

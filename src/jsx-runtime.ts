@@ -1,24 +1,35 @@
 // Automatic JSX runtime used by Bun's native transpiler
 // (tsconfig: "jsx": "react-jsx", "jsxImportSource": "fk").
 
-import { $Link, $Meta, $Title, FkElement, Fragment, useElements, type AnyComponent, type FkTemplate } from "./dom";
+import { $Link, $Meta, $Title, byIndex, FkElement, Fragment, useElements, type AnyComponent, type FkTemplate } from "./dom";
 import type { CAMEL } from "./events";
 import type { CustomEvents } from "./index";
 import type { ReadonlySignal, Reactive } from "./reactive";
+import type { RouteKey } from "./router";
 
 let ready = false;
+/** What the compiler leaves as written, for this runtime: anything else here is JSX that skipped the compiler. */
+const LEFT = new Set(["html", "head", "body", "script", "template"]);
+let warned = false;
 
 export function jsx(type: string | AnyComponent, props: Record<string, unknown>): FkElement {
   // <title>, <meta> and <link> go to the document's head (see head.ts)
   if (type === "title") return new FkElement($Title, props);
   if (type === "meta") return new FkElement($Meta, props);
   if (type === "link") return new FkElement($Link, props);
+  // development: JSX that skipped the compiler (a test without the preload) reads `{x.value}` once
+  if (process.env.NODE_ENV !== "production" && !warned && process.env.FK_COMPILE !== "0" && (typeof type === "function" || !LEFT.has(type))) {
+    warned = true;
+    console.warn(
+      `fk: <${typeof type === "function" ? type.name || "Component" : type}> went through the JSX runtime: its module was not compiled, so its live reads ({x.value}) are read once. fk dev and fk build compile every module; in tests, preload fk's plugin (see Installation). JSX in node_modules is not compiled.`,
+    );
+  }
   // the first element descriptor installs the runtime element path (see useElements)
   if (!ready && typeof type === "string") {
     useElements();
     ready = true;
   }
-  return new FkElement(type, props);
+  return new FkElement(byIndex(type, props) as string | AnyComponent, props);
 }
 
 export { jsx as jsxs, jsx as jsxDEV, Fragment };
@@ -66,6 +77,12 @@ type Writable<O, K extends keyof O> =
   (<T>() => T extends { [P in K]: O[K] } ? 1 : 2) extends <T>() => T extends { -readonly [P in K]: O[K] } ? 1 : 2 ? true : false;
 /** What an attribute takes: a string, a number or a boolean (`download`, `disabled`); null, undefined or false leaves it out. */
 type AttrValue = Reactive<string | number | boolean | null | undefined>;
+/**
+ * A link's `href`: any URL, with the app's pages offered first (with fk's
+ * route types: the keys with no parameter; one with parameters goes through
+ * `href()` of fk/router, which checks it).
+ */
+type HrefValue = Reactive<Exclude<RouteKey<"page">, `${string}[${string}`> | (string & {}) | null | undefined>;
 
 /**
  * An element's attributes, from its DOM interface: each writable string,
@@ -83,7 +100,7 @@ type Attributes<E> = {
           ? Lowercase<K>
           : never
         : never
-    : never]?: AttrValue;
+    : never]?: K extends "href" ? HrefValue : AttrValue;
 } & {
   /** the props fk sets as DOM properties, under their DOM names, with their types (`value`, `checked`, `innerHTML`) */
   [K in keyof E & Kept]?: Reactive<E[K] | null | undefined>;

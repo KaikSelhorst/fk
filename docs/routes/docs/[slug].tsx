@@ -1,5 +1,4 @@
 // A guide: /docs/:slug.
-import { A } from "fk/router";
 import { error, type LoadArgs, type PageProps } from "fk/routes";
 import { GUIDES } from "../../pages/guides";
 
@@ -14,8 +13,8 @@ export const GuidePage = (p: { i: number }) => (
           <title>{title} · fk</title>
           <Page />
           <nav class="pager">
-            {i > 0 ? <A href={`/docs/${GUIDES[i - 1]!.slug}`}>← {GUIDES[i - 1]!.title}</A> : <span />}
-            {i < GUIDES.length - 1 ? <A href={`/docs/${GUIDES[i + 1]!.slug}`}>{GUIDES[i + 1]!.title} →</A> : <span />}
+            {i > 0 ? <a href={`/docs/${GUIDES[i - 1]!.slug}`}>← {GUIDES[i - 1]!.title}</a> : <span />}
+            {i < GUIDES.length - 1 ? <a href={`/docs/${GUIDES[i + 1]!.slug}`}>{GUIDES[i + 1]!.title} →</a> : <span />}
           </nav>
         </>
       );

@@ -1,10 +1,8 @@
-import { A } from "fk/router";
+import { href } from "fk/router";
 
 export default () => (
   <main>
-    <A href="/posts/[slug]" params={{ slug: "signals" }}>
-      signals
-    </A>
-    <A href="/dashboard">dashboard</A>
+    <a href={href("/posts/[slug]", { params: { slug: "signals" } })}>signals</a>
+    <a href="/dashboard">dashboard</a>
   </main>
 );

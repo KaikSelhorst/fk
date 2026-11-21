@@ -1,6 +1,5 @@
 // The guides: a sidebar and the page.
 import { For } from "fk";
-import { A } from "fk/router";
 import { GUIDES, type Guide } from "../../pages/guides";
 
 const SECTIONS = [...new Set(GUIDES.map((g) => g.section))];
@@ -12,7 +11,7 @@ export default (p: { children?: any }) => (
         {(section: string) => (
           <>
             <h4>{section}</h4>
-            <For each={GUIDES.filter((g) => g.section === section)}>{(g: Guide) => <A href={`/docs/${g.slug}`}>{g.title}</A>}</For>
+            <For each={GUIDES.filter((g) => g.section === section)}>{(g: Guide) => <a href={`/docs/${g.slug}`}>{g.title}</a>}</For>
           </>
         )}
       </For>

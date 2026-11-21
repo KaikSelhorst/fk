@@ -1,5 +1,5 @@
 // Idiomatic fk: a resource per card, one Suspense around the list.
-import { For, render, resource, Show, signal, Suspense } from "fk";
+import { For, render, resource, signal, Suspense } from "fk";
 import { api, type AsyncApp, ids, respond } from "../shared";
 
 const version = signal(0);
@@ -15,11 +15,11 @@ function Card({ id }: { id: number }) {
 }
 
 render(
-  <Show when={mounted}>
+  <>{mounted.value ? <>
     <Suspense fallback={<p class="loading">loading</p>}>
       <For each={ids}>{(id: number) => <Card id={id} />}</For>
     </Suspense>
-  </Show>,
+  </> : null}</>,
   document.getElementById("main")!,
 );
 

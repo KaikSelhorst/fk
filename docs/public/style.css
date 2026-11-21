@@ -79,7 +79,7 @@ a:hover { color: var(--link-hover); }
 .top .logo::before { content: ""; display: inline-block; width: 0.6rem; height: 0.6rem; margin-right: 0.5rem; border-radius: 2px; background: var(--accent); box-shadow: 0 0 12px var(--accent-ring); }
 .top nav { display: flex; gap: 1.5rem; margin-left: auto; }
 .top nav a { color: var(--text); font-size: 0.9rem; }
-.top nav a:hover, .top nav a.active { color: var(--bright); }
+.top nav a:hover, .top nav a.active, .top nav a[aria-current="page"] { color: var(--bright); }
 .page-body { max-width: 72rem; margin: 0 auto; padding: 2.5rem 1.5rem 4rem; }
 
 /* docs: a sidebar and the page */
@@ -89,7 +89,7 @@ a:hover { color: var(--link-hover); }
 .sidebar h4:first-child { margin-top: 0; }
 .sidebar a { display: block; padding: 0.3rem 0.625rem; margin: 1px 0; border-radius: var(--radius); color: var(--text); font-size: 0.9rem; }
 .sidebar a:hover { color: var(--bright); background: var(--surface); }
-.sidebar a.active { color: var(--accent); background: var(--surface); }
+.sidebar a[aria-current="page"] { color: var(--accent); background: var(--surface); }
 .content { min-width: 0; padding: 2.5rem 2.5rem 4rem; max-width: 52rem; }
 .pager { display: flex; justify-content: space-between; margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--border); }
 .points { padding-left: 1.1rem; }

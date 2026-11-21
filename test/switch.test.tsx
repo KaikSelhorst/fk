@@ -1,7 +1,7 @@
 // Switch and Match, in both modes (compiled by test/preload.ts, or FK_COMPILE=0).
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { For, Match, memo, onCleanup, render, Show, signal, Switch } from "fk";
+import { For, Match, memo, onCleanup, render, signal, Switch } from "fk";
 
 const compiled = process.env.FK_COMPILE !== "0";
 const html = (root: any) => root.innerHTML.replace(/<!---->/g, "");
@@ -215,11 +215,11 @@ describe("Switch", () => {
     const root = container();
     render(
       <div>
-        <Show when={on.value} fallback={<i>{label.value}</i>}>
+        {() => (on.value ? <>
           <For each={items.value} by={keys.f}>
             {(r) => <b>{r.value.t}</b>}
           </For>
-        </Show>
+        </> : <i>{label.value}</i>)}
         <Switch fallback={label.value}>
           <Match when={on.value}>{items.value.length}</Match>
         </Switch>

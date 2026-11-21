@@ -43,7 +43,7 @@ const TABLE_PARTS = new Set(["caption", "colgroup", "col", "thead", "tbody", "tf
 
 
 
-/** A lowercase, plain name: an HTML/SVG element (`<div>`), not a component (`<Show>`, `<a.b>`). */
+/** A lowercase, plain name: an HTML/SVG element (`<div>`), not a component (`<For>`, `<a.b>`). */
 export const isIntrinsic = (name: string) => /^[a-z]/.test(name) && !name.includes(".");
 
 /**

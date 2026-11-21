@@ -1,6 +1,6 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { effect, ErrorBoundary, memo, onCleanup, render, Show, signal } from "fk";
+import { effect, ErrorBoundary, memo, onCleanup, render, signal } from "fk";
 
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
 
@@ -101,9 +101,9 @@ describe("ErrorBoundary", () => {
     render(
       <section>
         <ErrorBoundary fallback={<p>caught</p>}>
-          <Show when={on}>
+          {() => (on.value ? <>
             <Boom msg="late" />
-          </Show>
+          </> : null)}
         </ErrorBoundary>
       </section>,
       root,

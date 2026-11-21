@@ -1,6 +1,6 @@
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { root, effect, render, resource, Show, signal, Suspense } from "fk";
+import { root, effect, render, resource, signal, Suspense } from "fk";
 
 /** A promise resolved by hand. */
 function deferred<T>() {
@@ -212,9 +212,9 @@ describe("Suspense", () => {
     render(
       <Suspense fallback="wait">
         <p>x</p>
-        <Show when={open}>
+        {() => (open.value ? <>
           <Child />
-        </Show>
+        </> : null)}
       </Suspense>,
       root,
     );
@@ -236,9 +236,9 @@ describe("Suspense", () => {
     render(
       <Suspense fallback="wait">
         <p>x</p>
-        <Show when={open}>
+        {() => (open.value ? <>
           <Child />
-        </Show>
+        </> : null)}
       </Suspense>,
       root,
     );
@@ -255,7 +255,7 @@ describe("Suspense", () => {
       const r = resource(() => d.promise);
       return <Suspense fallback="wait">{r}</Suspense>;
     };
-    render(<Show when={on}><App /></Show>, root);
+    render(<>{() => (on.value ? <App /> : null)}</>, root);
     d.resolve("x");
     await tick();
     expect(root.textContent).toBe("x");

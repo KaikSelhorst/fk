@@ -3,7 +3,7 @@
 // - An intrinsic element (`<div>`) becomes a template: its HTML is parsed once
 //   and cloned, then a `wire` function binds its dynamic parts. Its values come
 //   from one getter, `v(i)`, evaluated when the template is materialized.
-// - A component (`<Show>`) becomes `_$c(Show, props)`, its live props getters.
+// - A component (`<Card>`) becomes `_$c(Card, props)`, its live props getters.
 // - A fragment (`<>…</>`) becomes its children.
 // - Anything else (spread props, markup a template cannot hold) stays JSX, for
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
@@ -19,9 +19,9 @@ const jsxText = (raw: string): string | null => {
 import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
 import { classify, type Expr } from "./live";
 
-const HELPERS = ["$c", "$tpl", "$if", "For", "$classes", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "For", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
+const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
 const HEAD_TAGS = new Set(["title", "meta", "link"]);
@@ -72,17 +72,17 @@ function propSources(attrs: Attr[], extra: string | null, thunks: string[] | nul
  * `live` in dom.ts): `{ $$: { when: () => (x) } }` instead of a getter, which
  * V8 creates about 14× slower (an accessor in an object literal).
  */
-const THUNK_PROPS = new Set(["Show", "Match", "Switch", "For", "Index"]);
+const THUNK_PROPS = new Set(["Match", "Switch", "For"]);
 
-/** Local names of the THUNK_PROPS components imported from `module` (`import { Show as S } from "fk"`). */
-function thunkComponents(src: string, module: string): Set<string> {
-  const out = new Set<string>();
+/** Local names of the THUNK_PROPS components imported from `module` (`import { For as Each } from "fk"`), each with its own name. */
+function thunkComponents(src: string, module: string): Map<string, string> {
+  const out = new Map<string, string>();
   const from = module.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const re = new RegExp(`import\\s*(?:type\\s+)?(?:[\\w$]+\\s*,\\s*)?\\{([^}]*)\\}\\s*from\\s*["']${from}["']`, "g");
   for (let m; (m = re.exec(src)) !== null; )
     for (const spec of m[1]!.split(",")) {
       const [name, local] = spec.trim().replace(/^type\s+/, "").split(/\s+as\s+/);
-      if (name !== undefined && THUNK_PROPS.has(name) && !/^type\s/.test(spec.trim())) out.add((local ?? name).trim());
+      if (name !== undefined && THUNK_PROPS.has(name) && !/^type\s/.test(spec.trim())) out.set((local ?? name).trim(), name);
     }
   return out;
 }
@@ -105,7 +105,7 @@ export class Codegen {
   private delegated = new Set<string>();
 
   /** see thunkComponents */
-  private thunked: Set<string>;
+  private thunked: Map<string, string>;
   /** the elements around the JSX being compiled, within a template (a head tag inside <head> or <svg> stays) */
   private ancestors: string[] = [];
 
@@ -114,6 +114,8 @@ export class Codegen {
     module: string,
     /** compiling for the server (see ssrTemplate) */
     private ssr = false,
+    /** marking links for fk/router (see CompileOptions.links) */
+    private links = true,
   ) {
     this.thunked = thunkComponents(src, module);
   }
@@ -181,6 +183,9 @@ export class Codegen {
     else if (isIntrinsic(node.name)) {
       if (!this.compilableRoot(node)) return { code: this.emitJSX(node), jsx: true };
       code = this.template(node);
+    } else if (this.thunked.get(node.name) === "For" && node.attrs.some((a) => a.kind === "string" && a.name === "by" && a.value === "index")) {
+      // rows matched by position: the list by index, its own (smaller, faster) code
+      code = this.component({ ...node, attrs: node.attrs.filter((a) => a.kind === "spread" || a.name !== "by") }, "_$Index");
     } else code = this.component(node);
     // keep the line count of the original JSX so later lines keep their numbers
     const missing = countNewlines(this.src.slice(node.start, node.end)) - countNewlines(code);
@@ -390,6 +395,8 @@ export class Codegen {
         }
         html += a.kind === "bool" || a.value === "" ? ` ${name}` : ` ${name}=${attrValue(a.value)}`;
       }
+      // a link: the router marks the one to the current page (aria-current)
+      if (this.links && el.name === "a" && el.attrs.some((a) => a.kind === "spread" || a.name === "href")) ops.push(`_$link(${ref(path)});`);
       html += ">";
       if (VOID.has(el.name) && !svg) return html;
 
@@ -544,6 +551,10 @@ export class Codegen {
         stat += a.kind === "bool" ? ` ${name}=""` : ` ${name}="${escapeAttr(a.value)}"`;
       }
       if (cls !== null) dyn(`_$scls(${cls})`);
+      // a link to the page being rendered: aria-current, in the HTML (see $link)
+      const link = this.links && el.name === "a" && !spread ? el.attrs.find((a) => a.kind !== "spread" && a.name === "href") : undefined;
+      if (link !== undefined && link.kind !== "spread")
+        dyn(`_$scur(${link.kind === "expr" ? val(classify(link.code)) : JSON.stringify(link.kind === "string" ? link.value : "")})`);
       stat += ">";
       if (VOID.has(el.name) && !svg) return;
       if (fill !== null) {

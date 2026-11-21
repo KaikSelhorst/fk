@@ -1,6 +1,6 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { batch, context, effect, For, Index, render, Show, signal, onCleanup } from "fk";
+import { batch, context, effect, For, render, signal, onCleanup } from "fk";
 
 describe("dom", () => {
   test("static elements and attributes", () => {
@@ -115,7 +115,7 @@ describe("dom", () => {
     expect(html()).toBe("<ul><li>start</li><li>end</li></ul>");
   });
 
-  test("Show toggles and disposes the inactive branch", () => {
+  test("a branch toggles and disposes the inactive branch", () => {
     const root = container();
     const on = signal(false);
     let cleanups = 0;
@@ -125,9 +125,9 @@ describe("dom", () => {
     };
     render(
       <div>
-        <Show when={on} fallback={<i>no</i>}>
+        {() => (on.value ? <>
           <Child />
-        </Show>
+        </> : <i>no</i>)}
       </div>,
       root,
     );
@@ -175,6 +175,32 @@ describe("dom", () => {
     render(<div class={{ a: on }} style={{ color: () => (on.value ? "red" : undefined) }} />, root);
     on.value = true;
     expect(root.innerHTML).toBe('<div class="a" style="color: red;"></div>');
+  });
+});
+
+describe("For by=\"index\"", () => {
+  test("rows by position: a row keeps its element (an input its focus) while its value changes", () => {
+    const names = signal(["ada", "grace"]);
+    let made = 0;
+    const root = container();
+    render(
+      <div>
+        <For each={names} by="index">
+          {(name, i) => (made++, <input data-i={i} value={() => name.value} />)}
+        </For>
+      </div>,
+      root,
+    );
+    const first = root.firstChild!.firstChild as HTMLInputElement;
+    names.value = ["adal", "grace"];
+    names.value = ["adal", "grace", "linus"];
+    expect(root.firstChild!.firstChild).toBe(first);
+    expect(first.value).toBe("adal");
+    expect(made).toBe(3);
+    names.value = ["x"];
+    expect(root.firstChild!.firstChild).toBe(first);
+    expect(first.value).toBe("x");
+    expect([...root.firstChild!.childNodes].filter((n) => n.nodeName === "INPUT").length).toBe(1);
   });
 });
 
@@ -412,7 +438,7 @@ describe("Index", () => {
     let created = 0;
     render(
       <ul>
-        <Index each={list}>{(item, i) => (created++, <li>{() => `${i}:${item.value}`}</li>)}</Index>
+        <For by="index" each={list}>{(item, i) => (created++, <li>{() => `${i}:${item.value}`}</li>)}</For>
       </ul>,
       root,
     );
@@ -434,12 +460,12 @@ describe("Index", () => {
     const cleaned: number[] = [];
     render(
       <ul>
-        <Index each={list} fallback={<li>empty</li>}>
+        <For by="index" each={list} fallback={<li>empty</li>}>
           {(item, i) => {
             onCleanup(() => cleaned.push(i));
             return <li>{item}</li>;
           }}
-        </Index>
+        </For>
       </ul>,
       root,
     );

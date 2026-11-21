@@ -67,8 +67,6 @@ bindings, so writing JSX this way costs nothing extra (measured against the
 explicit `() =>` style of fk 0.11, `bench/browser/`).
 
 `{count.value}` is the way to show a value: the same read as anywhere else.
-(Without the compiler, JSX is plain JavaScript and reads it once: see
-below.)
 
 **Destructured props.** In a component (a capitalized function whose first
 parameter is an object pattern), `function User({ name, size = 2 })` reads
@@ -117,9 +115,10 @@ signal and is bound directly; the class reads the selector and gets a binding.
   `<textarea>`, `<style>`) are compiled. Only what a template cannot hold
   (`<script>`, `<html>`, `<head>`, `<body>`, `<template>`) and parse errors
   are left as plain JSX for the runtime.
-- **Required for the rule**: without the plugin (`FK_COMPILE=0`), JSX is plain
-  JavaScript: `{count.value}` is read once, and only signals and functions
-  (`{count}`, `{() => count.value}`) are reactive.
+- **Part of fk**: an fk app is compiled. `fk dev` and `fk build` load the
+  compiler; a setup of your own loads the plugin below. JSX the compiler
+  leaves as written (the tags above, JSX in `node_modules`) goes through
+  fk's JSX runtime as plain JavaScript.
 
 Using it in your own setup:
 
@@ -143,12 +142,11 @@ from `fk/compiler` returns the module's code with its JSX compiled.
 - `signal(v)` returns a signal: `s.value` reads (and tracks), `s.value = x` writes,
   `s.peek()` reads without tracking. The signal is the reactive node itself (one object)
 - `memo(fn)` creates a lazy, cached derived value, read with `m.value` (read-only)
-- `isSignal(v)` tells signals and memos apart from other values
 - `effect(fn)` creates a side effect and returns its `dispose` function
 - `batch(fn)` groups writes; event handlers already run inside a batch
 - `selector(source)` returns `isSelected(key)`, which only re-runs the readers of the
   previous and the next key (O(1) selection in large lists)
-- `untrack(fn)`, `onCleanup(fn)`, `root(fn)`, `access(v)`
+- `untrack(fn)`, `onCleanup(fn)`, `root(fn)`
 - `owner()` and `withOwner(owner, fn)`: keep the current owner and run
   code under it later (after an `await`, in a callback), so that what it
   creates is disposed with it and sees its context
@@ -230,8 +228,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   props: a component or a tag name (`"button"`, `"circle"` inside an `<svg>`).
   When `component` changes (a live prop, or a signal), the old content is
   disposed and the new one created; the same component is not created again.
-  A function is always the component itself: without the compiler, pass a
-  signal or a memo to make it change
+  A function is always the component itself
 - `<Portal mount={el}>` renders its children at the end of `el` (default:
   `document.body`) instead of in place: modals, tooltips, toasts. Context,
   cleanup and error boundaries work as if they were in place; the nodes
@@ -252,7 +249,9 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   `index` is a signal (`index.value`)
 - `<For each by={(item) => item.id}>{(item, index) => ...}</For>` matches rows by key;
   `item` is then a signal (`item.value`), updated when a row gets a new object with the same key
-- `<Index each>{(item, i) => ...}</Index>` is a list by position; `item` is a signal
+- `<For each by="index">{(item, i) => ...}</For>` matches rows by position:
+  `item` is a signal, `i` a number; a row keeps its elements while the value
+  at its position changes (an input keeps its focus)
 - `const Theme = context(defaultValue)`: `<Theme value>` gives it to what is
   inside, `Theme.value` reads the nearest one around
 - `onMount(fn)` and `ref={(el) => ...}`
@@ -305,12 +304,15 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   `search<"tab" | "q">()` types the keys); `setSearch({ tab: 2, q: null })`
   changes some keys and keeps the others (`null`, `undefined` or `false`
   removes one) without scrolling, with the options of `navigate()`
-- `<A href params? activeClass? end?>` is an `<a>` with the base added to its `href` (a path, or a page's key filled with its `params`),
-  and `activeClass` (default `"active"`) and `aria-current="page"` while the
-  location is its path or below it (only its path with `end`); other props
-  are attributes, `on…` functions are listeners
-- `base` (`"/app"`) is the path the app is served under: routes, `navigate()`
-  and `<A>` leave it out; plain links outside it load the page
+- a link is an `<a href>`. A page's key with its parameters goes through
+  `href("/posts/[slug]", { params: { slug } })` (checked against the routes,
+  with the base added). The link to the page shown gets
+  `aria-current="page"` from the router, in the HTML rendered on the server
+  too: style `a[aria-current="page"]`. A section, active on every page under
+  it, reads `match("/posts", false)` in its `class`
+- `base` (`"/app"`) is the path the app is served under: routes and
+  `navigate()` leave it out, `href()` adds it (once); a link outside the
+  Router is its real URL, with the base written out
 - route components can be `lazy()`. Going to one that has not loaded keeps
   the page it leaves on screen until it has (`navigating()` is true
   meanwhile: show a progress bar with it); the first page of the app shows
@@ -320,7 +322,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   stays over the link (65 ms) or it is pressed, taken by a click within 3 s
   (else asked again), dropped when the pointer is released
 - in the browser, one router per page (the location is the page's).
-  ~1.8 kB gzip, `<A>` ~0.4 kB more (`bench/browser/experiments/router-size`)
+  ~1.8 kB gzip (`bench/browser/experiments/router-size`)
 - on the server, `<Router url={request.url}>` renders that URL with a state
   of its own (requests rendering at the same time do not mix) and without
   touching `window`; a `<Navigate>` rendered there calls the Router's
@@ -330,7 +332,7 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   that are not files
 
 ```tsx
-import { A, Route, Router, params } from "fk/router";
+import { Route, Router, params } from "fk/router";
 
 const User = () => {
   const p = params();
@@ -341,7 +343,7 @@ const Users = (props: { children?: any }) => <section>{props.children}</section>
 render(
   <>
     <nav>
-      <A href="/" end>Home</A> <A href="/users">Users</A>
+      <a href="/">Home</a> <a href="/users">Users</a>
     </nav>
     <Router>
       <Route path="/" component={Home} />
@@ -410,7 +412,7 @@ render(
   is the usual one
 - on the server, `effect()` and `onMount()` do not run (they are for the
   browser), a `<Portal>` writes nothing (it renders when hydrated), and the
-  router renders `<Router url={request.url}>` (`<A>` links inside the Router)
+  router renders `<Router url={request.url}>` (its links marked for that URL)
 
 **File-based routing** (`fk/routes`: a `routes/` folder, nothing to configure)
 - each file is a page (or an endpoint, below): `routes/index.tsx` is `/`,
@@ -521,7 +523,7 @@ render(
   (`"/posts/[slug]"`). `fk dev` and `fk build` write the files' types into
   `.fk/routes.d.ts`, which `fk-env.d.ts` brings in (commit it; in CI,
   `fk build && tsc`). `LoadArgs<"/posts/[slug]">` types `params.slug`;
-  `<A href params>`, `navigate`, `href()` and `api` (`fk/api`, 0.4 kB) are
+  `href()`, `navigate` and `api` (`fk/api`, 0.4 kB) are
   checked against the files: a file renamed, a parameter changed or what an
   endpoint returns changed is an error at every place that uses it.
   `api.get` gives the Response: what `GET` returns is the 200's body, each
@@ -556,12 +558,12 @@ export const fetch = app.fetch;
 ```tsx
 // anywhere: checked against routes/
 import { api } from "fk/api";
-import { A, navigate } from "fk/router";
+import { href, navigate } from "fk/router";
 
 const res = await api.get("/api/posts/[slug]", { params: { slug } });
 if (res.status === 401) return navigate("/login");
 const post = await res.json(); // what GET returns, as JSON
-<A href="/posts/[slug]" params={{ slug }}>{post.title}</A>;
+<a href={href("/posts/[slug]", { params: { slug } })}>{post.title}</a>;
 ```
 
 **Hot components** (`fk dev`, every mode: nothing to write)
@@ -650,12 +652,12 @@ hydrate(() => <App path={location.pathname} />);
 |---|---|---|
 | `For` | you keep the same objects and change the list (add, remove, reorder) | fastest to create rows |
 | `For by` | data arrives as new objects with stable ids (APIs, immutable updates) and rows have their own state | rows survive refetches; reordering moves them |
-| `Index` | lists of primitives, or where the position matters, not the identity | nothing ever moves; only changed positions update |
+| `For by="index"` | lists of primitives, or where the position matters, not the identity | nothing ever moves; only changed positions update |
 | `VirtualList` (`fk/virtual`) | thousands of rows of one height, in a scrolling box | only the rows in view exist; scrolling moves them |
 
 Measured on 1,000 rows (CPU 4x, `bench/browser/lists.ts`): refetching the same
 data as new objects takes 26 ms with `For`, which recreates every row, and
-7.6 ms with `For by` or `Index`; creating the rows costs more with them
+7.6 ms with `For by` or `For by="index"`; creating the rows costs more with them
 (15–16 ms vs 11 ms), since each row gets a signal for its item.
 
 Long lists (thousands of rows): `fk/virtual` renders the rows in view only.
@@ -755,12 +757,12 @@ for every optimization measured, kept or dropped.
 
 ```
 src/reactive.ts      signals, memos, effects, ownership, context
-src/dom.ts           renderer, Show, Switch, Dynamic, Portal, lazy, Suspense, ErrorBoundary, For, Index, render, hydrate
+src/dom.ts           renderer, $if, Switch, Dynamic, Portal, lazy, Suspense, ErrorBoundary, For, render, hydrate
 src/events.ts        event delegation
 src/head.ts          <title>, <meta> and <link> in the document's head
 src/resource.ts      resource: async data as a signal
 src/store.ts         store: plain objects and arrays, reactive per property
-src/router.ts        fk/router: Router, Route, A, navigate, params, search...
+src/router.ts        fk/router: Router, Route, href, navigate, params, search...
 src/routes.ts        fk/routes: file-based routing at runtime (FileRouter, load's data)
 src/routes-scan.ts   reads a routes/ folder into routes and their types (used by the CLI)
 src/api.ts           fk/api: calls to the app's endpoints, typed from their files
@@ -802,8 +804,8 @@ In the project's `tsconfig.json`:
 { "compilerOptions": { "lib": ["ESNext", "DOM", "DOM.Iterable"], "jsx": "react-jsx", "jsxImportSource": "fk", "module": "Preserve", "moduleResolution": "bundler", "types": ["bun"] } }
 ```
 
-For `bun test`, load the compiler before the tests (without it, JSX is plain
-JavaScript and `{count.value}` is read once):
+For `bun test`, load the compiler before the tests, as `fk dev` and `fk build`
+do:
 
 ```toml
 # bunfig.toml

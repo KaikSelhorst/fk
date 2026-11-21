@@ -1,7 +1,7 @@
 // <title>, <meta> and <link> written anywhere go to the document's head (src/head.ts).
 import { container, document } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { render, Show, signal } from "fk";
+import { render, signal } from "fk";
 
 const head = () => (document.head as any).childNodes as any[];
 const tags = () => head().map((n) => `${n.localName}:${n.getAttribute("name") ?? n.getAttribute("rel")}=${n.getAttribute("content") ?? n.getAttribute("href")}`);
@@ -14,9 +14,9 @@ describe("the document's head", () => {
     const on = signal(true);
     const dispose = render(
       <div>
-        <Show when={() => on.value}>
+        {() => ((on.value) ? <>
           <title>{() => page.value} · site</title>
-        </Show>
+        </> : null)}
         <p>body</p>
       </div>,
       container(),
@@ -34,9 +34,9 @@ describe("the document's head", () => {
     const root = container();
     const dispose = render(
       <section>
-        <Show when={false}>
+        {() => (false ? <>
           <title>hidden</title>
-        </Show>
+        </> : null)}
         <meta name="x" content="y" />
         <h1>page</h1>
       </section>,
@@ -52,10 +52,10 @@ describe("the document's head", () => {
     const summary = signal("a page");
     const on = signal(true);
     const dispose = render(
-      <Show when={() => on.value}>
+      <>{() => ((on.value) ? <>
         <meta name="description" content={() => summary.value} />
         <link rel="canonical" href="/x" />
-      </Show>,
+      </> : null)}</>,
       container(),
     );
     expect(tags()).toEqual(["meta:description=a page", "link:canonical=/x"]);
@@ -74,9 +74,9 @@ describe("the document's head", () => {
     document.head.appendChild(own);
     const on = signal(true);
     const dispose = render(
-      <Show when={() => on.value}>
+      <>{() => ((on.value) ? <>
         <meta name="description" content="a post" />
-      </Show>,
+      </> : null)}</>,
       container(),
     );
     expect(head()).toEqual([own]);

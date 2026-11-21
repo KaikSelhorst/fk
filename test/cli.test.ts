@@ -527,7 +527,7 @@ describe("file-based routing (a routes/ folder)", () => {
       await ready(base);
       const home = await (await fetch(`${base}/`)).text();
       // the layout's data and the page's, in the page and sent for hydration
-      expect(home).toContain('<a href="/">routes app</a>');
+      expect(home).toContain('<a href="/" aria-current="page">routes app</a> <a href="/about">about</a>');
       expect(home).toContain('<li><a href="/posts/one">First post</a></li>');
       expect(home).toContain('<link data-fk="link:stylesheet /style.css" rel="stylesheet" href="/style.css">');
       expect(home).toContain('<script type="fk/data">{":0":{"site":"routes app"},":1":[');
@@ -925,7 +925,7 @@ describe("typed routes (fk-env.d.ts and .fk/routes.d.ts)", () => {
       // the files themselves name their old key
       expect(at("routes/posts/[id].tsx")).toBeGreaterThan(0);
       expect(at("routes/api/posts/[id].ts")).toBeGreaterThan(0);
-      // the link on the home page, and the uses elsewhere: href, <A>, navigate, api, LoadArgs
+      // the link on the home page, and the uses elsewhere: href, navigate, api, LoadArgs
       expect(at("routes/index.tsx")).toBeGreaterThan(0);
       expect(at("usage.tsx")).toBeGreaterThanOrEqual(6);
     } finally {

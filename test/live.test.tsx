@@ -2,7 +2,7 @@
 // plain JavaScript and `{x.value}` is read once).
 import { container } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { ErrorBoundary, For, Index, Match, memo, onCleanup, render, resolve, resource, selector, Show, signal, Suspense, Switch, type Children } from "fk";
+import { ErrorBoundary, For, Match, memo, onCleanup, render, resolve, resource, selector, signal, Suspense, Switch, type Children } from "fk";
 import { VirtualList } from "fk/virtual";
 
 const compiled = process.env.FK_COMPILE !== "0";
@@ -103,9 +103,9 @@ describe.skipIf(!compiled)("live expressions", () => {
     const Title = (p: { text: string; children?: any }) => (runs++, <h1 title={p.text}>{p.children}</h1>);
     render(
       <div>
-        <Show when={user.value} fallback={<p>loading</p>}>
+        {() => (user.value ? <>
           <Title text={user.value!.name}>{user.value!.name.toUpperCase()}</Title>
-        </Show>
+        </> : <p>loading</p>)}
         <Title text={`n=${n.value}`}>{n.value * 2}</Title>
         <>{n.value} and {"static"}</>
       </div>,
@@ -120,14 +120,14 @@ describe.skipIf(!compiled)("live expressions", () => {
     expect(runs).toBe(2); // each component ran once: only its bindings updated
   });
 
-  test("lists and keyed Show callbacks", () => {
+  test("lists and keyed callbacks", () => {
     const root = container();
     const list = signal(["a", "b"]);
     const sel = signal<string | null>("a");
     render(
       <ul>
         <For each={list}>{(x) => <li>{x}{sel.value === x ? "*" : ""}</li>}</For>
-        <Show when={sel.value}>{(v) => <b>{v}</b>}</Show>
+        {() => { const v = sel.value; return v ? ((v) => <b>{v}</b>)(v) : null; }}
       </ul>,
       root,
     );
@@ -319,7 +319,7 @@ describe.skipIf(!compiled)("live expressions", () => {
     const root = container();
     const on = signal(true);
     const s = signal("a");
-    render(<div><Show when={on}><b>{s}</b></Show></div>, root);
+    render(<div>{() => (on.value ? <><b>{s}</b></> : null)}</div>, root);
     expect(html(root)).toBe("<div><b>a</b></div>");
     on.value = false;
     expect((s as unknown as { sinks: unknown[] }).sinks.length).toBe(0);
@@ -348,7 +348,7 @@ describe.skipIf(!compiled)("live expressions", () => {
   });
 });
 
-// `{a ? <X /> : <Y />}` and `{a && <X />}` compile to $if: like Show, the
+// `{a ? <X /> : <Y />}` and `{a && <X />}` compile to $if: the
 // branch is made again only when the condition turns truthy or falsy
 describe.skipIf(!compiled)("conditional children", () => {
   const counted = () => {
@@ -429,7 +429,7 @@ describe.skipIf(!compiled)("conditional children", () => {
     expect(html(root)).toBe("<div><p>empty</p></div>");
   });
 
-  test("returned by an arrow function: map, For, Index, a keyed Show, Switch, an ErrorBoundary's fallback, a VirtualList", () => {
+  test("returned by an arrow function: map, For, Index, a keyed branch, Switch, an ErrorBoundary's fallback, a VirtualList", () => {
     const { made, C } = counted();
     const users = [signal<string | null>("a"), signal<string | null>("b")];
     const on = signal(1);
@@ -444,8 +444,8 @@ describe.skipIf(!compiled)("conditional children", () => {
       <div>
         <ul>{users.map((u) => (u.value ? <C k="map">{u.value}</C> : <i>-</i>))}</ul>
         <For each={users}>{(u) => u.value && <C k="for">{u.value}</C>}</For>
-        <Index each={users}>{(u) => (u.value.value ? <C k="index">{u.value.value}</C> : null)}</Index>
-        <Show when={who.value}>{(w) => (on.value > 0 ? <C k="show">{w}{on.value}</C> : <i>off</i>)}</Show>
+        <For by="index" each={users}>{(u) => (u.value.value ? <C k="index">{u.value.value}</C> : null)}</For>
+        {() => { const v = who.value; return v ? ((w) => (on.value > 0 ? <C k="show">{w}{on.value}</C> : <i>off</i>))(v) : null; }}
         <Switch>
           <Match when={who.value}>{(w) => on.value > 0 && <C k="match">{w}</C>}</Match>
         </Switch>
@@ -465,6 +465,58 @@ describe.skipIf(!compiled)("conditional children", () => {
     on.value = 4;
     expect(html(root)).toContain("<p>no</p>");
     expect(made.fallback).toBe(1);
+  });
+
+  test("a component that returns a ternary or &&: live, its branch kept (arrow, return, export default)", () => {
+    const { made, C } = counted();
+    const session = signal<{ name: string } | null>({ name: "ada" });
+    const Gate = () => (session.value ? <C k="in">{session.value.name}</C> : <C k="out">login</C>);
+    function Gate2() {
+      const label = "x";
+      if (!label) {
+        return <p>never</p>;
+      }
+      return session.value && <C k="two">{label}</C>;
+    }
+    const root = container();
+    render(
+      <div>
+        <Gate />
+        <Gate2 />
+      </div>,
+      root,
+    );
+    session.value = { name: "grace" };
+    expect(html(root)).toBe("<div><p>grace</p><p>x</p></div>");
+    expect(made).toEqual({ in: 1, two: 1 });
+    session.value = null;
+    expect(html(root)).toBe("<div><p>login</p></div>");
+  });
+
+  test("a list over the component's props, kept as p: a For; a block arrow's return in JSX: kept", () => {
+    type Item = { id: number; on: ReturnType<typeof signal<boolean>> };
+    const a: Item = { id: 1, on: signal(true) };
+    const b: Item = { id: 2, on: signal(false) };
+    const items = signal<Item[]>([a]);
+    let made = 0;
+    const Row = (p: { n: number }) => (made++, <li>{p.n}</li>);
+    const List = (p: { items: Item[] }) => (
+      <ul>
+        {p.items.map((it) => {
+          const n = it.id;
+          return it.on.value ? <Row n={n} /> : <s>{n}</s>;
+        })}
+      </ul>
+    );
+    const root = container();
+    render(<List items={items.value} />, root);
+    items.value = [a, b];
+    a.on.value = true;
+    expect(made).toBe(1);
+    expect(html(root)).toBe("<ul><li>1</li><s>2</s></ul>");
+    b.on.value = true;
+    expect(html(root)).toBe("<ul><li>1</li><li>2</li></ul>");
+    expect(made).toBe(2);
   });
 
   test("an arrow's ternary without JSX, with await, or outside JSX stays as written", () => {

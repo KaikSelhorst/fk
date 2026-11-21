@@ -1,15 +1,13 @@
 // The blog: the same components rendered on the server (server.tsx) and
 // hydrated in the browser (client.tsx).
 import { For, resource, Status, Suspense } from "fk";
-import { A, Route, Router, params } from "fk/router";
+import { Route, Router, params } from "fk/router";
 import { getPost, listPosts } from "./data";
 
 const Layout = (p: { children?: any }) => (
   <div class="page">
     <header>
-      <A href="/" end>
-        fk blog
-      </A>
+      <a href="/">fk blog</a>
     </header>
     <main>{p.children}</main>
   </div>
@@ -26,7 +24,7 @@ const Home = () => {
         <For each={posts.value ?? []}>
           {(post: { slug: string; title: string; summary: string }) => (
             <li>
-              <A href={`/posts/${post.slug}`}>{post.title}</A>
+              <a href={`/posts/${post.slug}`}>{post.title}</a>
               <p>{post.summary}</p>
             </li>
           )}
@@ -67,7 +65,7 @@ const NotFound = () => (
     <title>Not found · fk blog</title>
     <Status code={404} />
     <h1>Not found</h1>
-    <A href="/">Back to the posts</A>
+    <a href="/">Back to the posts</a>
   </>
 );
 

@@ -115,7 +115,7 @@ export function h(type: string | AnyComponent, props?: Record<string, unknown> |
   useElements();
   const p = props ? { ...props } : {};
   if (children.length) p.children = children.length === 1 ? children[0] : children;
-  return new FkElement(type, p);
+  return new FkElement(byIndex(type, p) as string | AnyComponent, p);
 }
 
 /**
@@ -131,6 +131,28 @@ let buildElement = (tag: string, _props: Record<string, unknown>, _el?: Element)
 /** Installs the runtime element path (called by the JSX runtime and h()). */
 export function useElements(): void {
   buildElement = createElement;
+}
+
+/**
+ * `<For by="index">` is the index list: the compiler writes it so, and the
+ * JSX runtime and h() call this, so For itself carries nothing of it.
+ */
+export function byIndex(type: unknown, props: Record<string, unknown>): unknown {
+  return type === For && props.by === "index" ? Index : type;
+}
+
+/**
+ * Marks a link to the current page (`aria-current="page"`): installed by
+ * fk/router, so an app without the router carries only this call.
+ */
+let linkHook: ((a: Element) => void) | null = null;
+export function useLinks(fn: (a: Element) => void, _onServer?: (href: string) => boolean): void {
+  linkHook = fn;
+}
+
+/** An `<a href>` (compiled: the compiler calls it on each one; see useLinks). */
+export function $link(a: Element) {
+  if (linkHook !== null) linkHook(a);
 }
 
 /**
@@ -529,7 +551,7 @@ function adoptRow(row: Row, content: unknown) {
   if (f !== null) row.last = tail;
 }
 
-/** An element for code that makes its own (fk/router's `<A>`): while hydrating, the one in place. */
+/** An element for code that makes its own (fk/virtual's rows): while hydrating, the one in place. */
 export function $el(tag: string): Element {
   return (hy !== null && hy.el(tag)) || document.createElement(tag);
 }
@@ -599,8 +621,8 @@ function reactive(v: unknown): v is BindingSource {
 /**
  * Dynamic region, with no marker: as a Head it says where its content
  * begins and ends, and a text node holds its place when it shows nothing.
- * Content that begins or ends with another region or a list (`<Show>` in a
- * `<Show>`) changes the nodes at its ends by itself, so the region keeps
+ * Content that begins or ends with another region or a list (a branch in a
+ * branch) changes the nodes at its ends by itself, so the region keeps
  * that one's Head, not a node. Its state is that one object (no closure per
  * region but its effect's). `node`: a node already in place to take over (a
  * compiled template's marker, a text node that showed the value).
@@ -692,7 +714,7 @@ function updateRegion(r: Head) {
     p = r.last as Node;
     at = r.first as Node | null;
   } else if (s === null && t !== null && t.data === "") {
-    // empty, and content arrives (a lazy component, a Show): removing the
+    // empty, and content arrives (a lazy component, a branch): removing the
     // empty text costs more than keeping it (it goes with the next change)
     p = t.parentNode!;
     at = t.nextSibling;
@@ -922,6 +944,7 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
     } else children(el, c, svg && tag !== "foreignObject");
   }
   selectPending(el);
+  if (tag === "a" && "href" in props) $link(el);
   if (ref !== undefined) ref(el);
   return el;
 }
@@ -1090,7 +1113,7 @@ export function $tpl(clone: () => Node, wire: ((root: Node, values: Values) => v
 const sameBranch = (a: unknown, b: unknown) => a === b || (!!a && !!b);
 
 /**
- * A compiled JSX child `{a ? <X /> : <Y />}` or `{a && <X />}`: like Show, its
+ * A compiled JSX child `{a ? <X /> : <Y />}` or `{a && <X />}`: its
  * branch is made again only when `a` turns truthy or falsy, not each time
  * what `a` reads changes. Falsy with no `no` (`&&`), it shows `a` itself, as
  * JavaScript gives it (`0`).
@@ -1462,25 +1485,6 @@ export function context<T>(defaultValue: T): Context<T> {
 // ---------------------------------------------------------------------------
 // Control flow
 // ---------------------------------------------------------------------------
-
-/** Renders `children` when `when` is truthy. Disposes the inactive branch. */
-export function Show<T>(props: {
-  when: Reactive<T>;
-  fallback?: any;
-  /** content, or a function of the (truthy) value: `{(user) => <p>{user.name}</p>}` */
-  children?: ((value: NonNullable<T>) => unknown) | object | string | number | bigint | boolean | null;
-}) {
-  // a keyed callback is a plain value; compiled children may be a getter, read
-  // only when the branch shows (`<Show when={user.value}>{user.value.name}</Show>`)
-  const c = plainChildren(props);
-  const keyed = typeof c === "function" && c.length > 0;
-  const cond = memo(() => access(prop(props, "when")), keyed ? undefined : { equals: (a, b) => !a === !b });
-  return () => {
-    const v = cond.value;
-    if (v) return keyed ? untrack(() => (c as (v: unknown) => unknown)(v)) : prop(props, "children");
-    return prop(props, "fallback") ?? null;
-  };
-}
 
 /**
  * One case of a `Switch`. It renders nothing by itself: the Switch reads its
@@ -2032,21 +2036,29 @@ export function For<T, K>(props: {
   by: (item: T) => K;
   children: (item: ReadonlySignal<T>, index: ReadonlySignal<number>) => any;
 }): Node;
+/** `by="index"`: rows matched by position; a row's item changes (a signal), its position does not (a number). */
+export function For<T>(props: {
+  each: ListSource<T>;
+  fallback?: any;
+  by: "index";
+  children: (item: ReadonlySignal<T>, index: number) => any;
+}): Node;
 export function For<T>(props: {
   each: ListSource<T>;
   fallback?: unknown;
-  by?: (item: T) => unknown;
+  by?: ((item: T) => unknown) | "index";
   // the item, or its signal with `by`: what each overload's children take
-  children: (item: never, index: ReadonlySignal<number>) => unknown;
+  children: (item: never, index: never) => unknown;
 }): Node {
   const end = text("");
   const owner = getOwner();
   const render = prop(props, "children");
   const withIndex = render.length > 1;
-  const keyOf = prop(props, "by");
+  // (`by="index"` never gets here: the compiler, the JSX runtime and h() make it the index list, see byIndex)
+  const keyOf = prop(props, "by") as ((item: T) => unknown) | undefined;
 
   const fill = (row: Row, target: Node) => {
-    placeRow(row, target, render((row.value ?? row.item) as never, row.index!));
+    placeRow(row, target, render((row.value ?? row.item) as never, row.index! as never));
   };
   const createRow = (item: T, key: unknown, i: number, target: Node): Row =>
     newRow(owner, item, key, keyOf !== undefined ? signal(item) : undefined, withIndex ? signal(i) : undefined, 0, fill, target);

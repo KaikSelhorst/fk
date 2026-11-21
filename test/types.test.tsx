@@ -1,8 +1,8 @@
 // Type-level checks of the public API: `bun run typecheck` fails if they
 // break. The runtime part only makes sure the file is valid.
 import { expect, test } from "bun:test";
-import { A, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
-import { Dynamic, For, hydrate, Index, lazy, Match, memo, Portal, Show, Switch, signal, type Children, type Component, type JSX, type Reactive, type ReadonlySignal } from "fk";
+import { href, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
+import { Dynamic, For, hydrate, lazy, Match, memo, Portal, Switch, signal, type Children, type Component, type JSX, type Reactive, type ReadonlySignal } from "fk";
 // the type only: loading fk/server would load the server layer into this process
 declare const renderToString: typeof import("fk/server").renderToString;
 
@@ -14,21 +14,17 @@ test("public types", () => {
   const list = signal(["a", "b"]);
   const n = memo(() => list.value.length);
 
-  // Show: `when` takes a value, a signal or a getter; a callback gets the truthy value
-  <Show when={user}>{(u) => (is<Equal<typeof u, { name: string }>>(), u.name)}</Show>;
-  <Show when={() => user.value}>{(u) => (is<Equal<typeof u, { name: string }>>(), u.name)}</Show>;
-  <Show when={user.value} fallback="none">{(u) => u.name}</Show>;
-  <Show when={n}>
-    <p>static</p>
-  </Show>;
+  // a branch: a ternary or && narrows what it reads, as anywhere in TypeScript
+  <p>{user.value ? (is<Equal<typeof user.value, { name: string }>>(), user.value.name) : "none"}</p>;
+  <p>{user.value && user.value.name}</p>;
 
   // For and Index: `each` takes an array, a signal or a getter of one
   <For each={list}>{(x) => (is<Equal<typeof x, string>>(), x)}</For>;
   <For each={() => list.value}>{(x, i) => (is<Equal<typeof i, ReadonlySignal<number>>>(), x)}</For>;
   <For each={["x"]} by={(x) => x}>{(x) => (is<Equal<typeof x, ReadonlySignal<string>>>(), x.value)}</For>;
-  <Index each={list}>{(x) => (is<Equal<typeof x, ReadonlySignal<string>>>(), x.value)}</Index>;
+  <For each={list} by="index">{(x, i) => (is<Equal<typeof x, ReadonlySignal<string>>>(), is<Equal<typeof i, number>>(), x.value)}</For>;
 
-  // Switch/Match: like Show, a keyed case gets the truthy value
+  // Switch/Match: a keyed case gets the truthy value
   <Switch fallback="none">
     <Match when={user}>{(u) => (is<Equal<typeof u, { name: string }>>(), u.name)}</Match>
     <Match when={() => user.value}>{(u) => u.name}</Match>
@@ -71,11 +67,11 @@ test("router types", () => {
       <Route path="[id]" component={() => null} />
     </Route>
   </Router>;
-  // @ts-expect-error a link needs an href
-  <A>x</A>;
-  <A href="/x" end activeClass="on" title="t" target="_self">
+  // a link is an <a>: a key with parameters goes through href()
+  <a href="/x" title="t" target="_self">
     x
-  </A>;
+  </a>;
+  <a href={href("/users/[id]", { params: { id: "1" } })}>user</a>;
   // checked, not run (this file has no DOM)
   const typesOnly = () => {
     // @ts-expect-error an unknown option

@@ -1,6 +1,6 @@
 // The same table rendered by For (identity), For with `by` and Index, driven
 // with refetch-like updates (new objects, same ids). Mode comes from ?mode=.
-import { For, Index, render, signal } from "fk";
+import { For, render, signal } from "fk";
 
 interface Row { id: number; label: string }
 const make = (n: number, change = (i: number) => false): Row[] =>
@@ -31,14 +31,14 @@ const Table = () => (
           )}
         </For>
       ) : (
-        <Index each={data}>
+        <For by="index" each={data}>
           {(row) => (
             <tr>
               <td>{row.value.id}</td>
               <td>{row.value.label}</td>
             </tr>
           )}
-        </Index>
+        </For>
       )}
     </tbody>
   </table>

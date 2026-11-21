@@ -1,5 +1,5 @@
 // Control flow for test/ssr.test.tsx (live reads as functions: see basic.tsx).
-import { context, Dynamic, ErrorBoundary, For, Index, Match, memo, Portal, Show, signal, Switch } from "fk";
+import { context, Dynamic, ErrorBoundary, For, Match, memo, Portal, signal, Switch } from "fk";
 
 export const mode = signal("a");
 export const user = signal<{ name: string } | null>({ name: "ana" });
@@ -34,13 +34,13 @@ export const Control = () => (
         <p>mode b</p>
       </Match>
     </Switch>
-    <Show when={() => user.value}>{(u: { name: string }) => <p>hi {u.name}</p>}</Show>
+    {() => { const v = (user.value); return v ? ((u: { name: string }) => <p>hi {u.name}</p>)(v) : null; }}
     <ol>
       <For each={list} fallback={<li>empty</li>}>
         {(s: string) => <li>{s}</li>}
       </For>
     </ol>
-    <Index each={nums}>{(n: { value: number }) => <b>{() => n.value}</b>}</Index>
+    <For by="index" each={nums}>{(n: { value: number }) => <b>{() => n.value}</b>}</For>
     <Dynamic component={view} n={1} />
     <Dynamic component={tag}>tag</Dynamic>
     <Theme value="dark">

@@ -2,7 +2,8 @@
 // as an expected error must be one (tsc fails if it is not), and nothing
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
-import { A, href, Navigate, navigate, params } from "fk/router";
+import type { JSX } from "fk";
+import { href, Navigate, navigate, params } from "fk/router";
 import "./lib/global.css";
 import card from "./lib/card.module.css";
 import { error, formResult, locals, prerender, server, layoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
@@ -92,21 +93,23 @@ export async function usage(slug: string) {
   // @ts-expect-error an endpoint is no page
   href("/api/posts/[slug]", { params: { slug } });
 
-  <A href="/posts/[slug]" params={{ slug }}>post</A>;
-  <A href={`/posts/${slug}`}>post</A>;
-  <A href="/posts/signals">post</A>;
-  <A href="https://github.com">elsewhere</A>;
-  <A href="mailto:hi@example.com">mail</A>;
-  <A href="//cdn.example.com/x">another host, this page's scheme</A>;
-  // @ts-expect-error no scheme and no slash: a path relative to this page, not a site
-  <A href="www.example.com">a typo for https://</A>;
-  <A href={String(Math.random())}>built at runtime: not checked</A>;
+  // a link is an <a>: href() checks a page's key, its parameters, a path
+  <a href={href("/posts/[slug]", { params: { slug } })}>post</a>;
+  <a href={href(`/posts/${slug}`)}>post</a>;
+  <a href={href("/posts/signals")}>post</a>;
+  <a href="https://github.com">elsewhere</a>;
+  <a href="mailto:hi@example.com">mail</a>;
+  <a href={String(Math.random())}>built at runtime: any string</a>;
   // @ts-expect-error a path no page matches
-  <A href="/post/signals">post</A>;
+  href("/post/signals");
   // @ts-expect-error a parameter missing
-  <A href="/posts/[slug]">post</A>;
+  href("/posts/[slug]");
   // @ts-expect-error a page that does not exist
-  <A href="/nope">post</A>;
+  href("/nope");
+  // @ts-expect-error no scheme and no slash: a path relative to this page, not a site
+  href("www.example.com");
+  // the app's pages are offered for an <a href> (any string still goes)
+  const offered: JSX.IntrinsicElements["a"]["href"] = "/dashboard";
 
   navigate("/posts/[slug]", { params: { slug } });
   navigate("/login", { replace: true });

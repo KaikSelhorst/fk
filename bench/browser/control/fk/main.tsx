@@ -1,5 +1,5 @@
 // Idiomatic fk: Dynamic, Portal and lazy.
-import { Dynamic, For, lazy, Match, Portal, render, Show, signal, Suspense, Switch, type Component } from "fk";
+import { Dynamic, For, lazy, Match, Portal, render, signal, Suspense, Switch, type Component } from "fk";
 import { type ControlApp, ids, load, portalTarget, respond } from "../shared";
 
 const A = (p: { i: number }) => <span class="a">{p.i}</span>;
@@ -14,10 +14,10 @@ let Lazy = lazy(() => load(L));
 
 render(
   <>
-    <Show when={mode.value === "dynamic"}>
+    {mode.value === "dynamic" ? <>
       <For each={ids}>{(i: number) => <Dynamic component={view} i={i} />}</For>
-    </Show>
-    <Show when={mode.value === "switch"}>
+    </> : null}
+    {mode.value === "switch" ? <>
       <For each={ids}>
         {(i: number) => (
           <Switch fallback={<i class="sc">{i}</i>}>
@@ -30,8 +30,8 @@ render(
           </Switch>
         )}
       </For>
-    </Show>
-    <Show when={mode.value === "portal"}>
+    </> : null}
+    {mode.value === "portal" ? <>
       <For each={ids}>
         {(i: number) => (
           <Portal mount={target}>
@@ -39,12 +39,12 @@ render(
           </Portal>
         )}
       </For>
-    </Show>
-    <Show when={mode.value === "lazy"}>
+    </> : null}
+    {mode.value === "lazy" ? <>
       <Suspense fallback={<p class="loading">loading</p>}>
         <For each={ids}>{(i: number) => <Lazy i={i} />}</For>
       </Suspense>
-    </Show>
+    </> : null}
   </>,
   document.getElementById("main")!,
 );

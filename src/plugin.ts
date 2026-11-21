@@ -6,8 +6,9 @@
 //   Bun.build({ plugins: [fk({ ssr: true })] })    // a server build (fk/server)
 //   bunfig.toml: preload = ["fk/ssr-plugin"]       // a server run with Bun
 //
-// Set FK_COMPILE=0 to disable it (everything then goes through the JSX runtime).
+// FK_COMPILE=0 disables it, for fk's own tests of the JSX runtime (apps are compiled).
 import type { BunPlugin } from "bun";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { compile } from "./compiler";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverName, ServerFnError, serverSide } from "./server-fns";
@@ -40,6 +41,34 @@ export interface FkPluginOptions {
    * browser's build and the server's must have the same.
    */
   root?: string;
+  /**
+   * Marks each `<a href>` for fk/router (`aria-current` on the link to the
+   * current page). Default: on in development and without `root`; for a
+   * build with `root`, on only when the app uses the router (a `routes/`
+   * folder, or a module importing fk/router or fk/routes), so an app
+   * without it carries nothing for its links.
+   */
+  links?: boolean;
+}
+
+/** Whether the app in `root` uses fk's router: a `routes/` folder, or a module importing fk/router or fk/routes. */
+function usesRouter(root: string): boolean {
+  if (existsSync(join(root, "routes"))) return true;
+  const imports = /\b(?:from|import)\s*\(?\s*["']fk\/(?:router|routes)["']/;
+  const walk = (dir: string): boolean => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith(".") || e.name === "node_modules" || e.name === "dist") continue;
+      const path = join(dir, e.name);
+      if (e.isDirectory() ? walk(path) : /\.[jt]sx?$/.test(e.name) && imports.test(readFileSync(path, "utf8"))) return true;
+    }
+    return false;
+  };
+  try {
+    return walk(root);
+  } catch {
+    // unreadable: mark them (correct either way, a few bytes more)
+    return true;
+  }
 }
 
 /**
@@ -115,6 +144,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
   const module = options.module ?? "fk";
   const ssr = options.ssr === true;
   const root = options.root ?? (options.routes !== undefined ? dirname(options.routes) : process.cwd());
+  // with the router, every <a href> is marked; without it, nothing is (see links)
+  const links = options.links ?? (options.hot === true || (options.root === undefined && options.routes === undefined) || usesRouter(root));
   /**
    * A module's server functions (see src/server-fns.ts): on the server, each
    * given its id; in the browser, each a call to the server, its code and
@@ -173,7 +204,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => console.warn(`${path}: ${message}`);
-        let contents = skip ? source : compile(source, { module, warn, ssr });
+        let contents = skip ? source : compile(source, { module, warn, ssr, links });
         const fns = serverFns(contents, path);
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);

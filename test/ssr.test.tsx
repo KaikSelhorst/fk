@@ -62,7 +62,7 @@ function takeOver(markup: string, code: () => any): HTMLElement {
 }
 
 describe("server rendering and hydration", () => {
-  test("templates, holes, a Show, a list and a component: taken over, then live", async () => {
+  test("templates, holes, a branch, a list and a component: taken over, then live", async () => {
     const markup = await serverRender("basic", (app) => app.Basic({ title: "fk & co" }));
     // escaped as the browser would read it
     expect(markup).toContain('id="fk &amp; co"');
@@ -83,26 +83,26 @@ describe.skipIf(!compiled)("conditional children", () => {
     const markup = await serverRender("branches", (app) => app.Branches());
     const root = takeOver(markup, () => branches.Branches());
     expect(markup).toContain('<p class="count">');
-    expect(html(root)).toBe('<div><b>Ada</b><p class="count">0</p><ul><li>a</li><li>b</li></ul></div>');
+    expect(html(root)).toBe('<div><b>Ada</b><p class="count">0</p><ul><li>a</li><li>b</li></ul><ol><i>1</i><i>2</i></ol><small>few</small></div>');
     expect(branches.made).toBe(1);
     branches.user.value = { name: "Grace" };
     branches.n.value = 2;
     branches.n.value = 3;
-    expect(html(root)).toBe('<div><b>Grace</b><p class="count some"><em>3</em></p><ul><li>a</li><li>b</li></ul></div>');
+    expect(html(root)).toBe('<div><b>Grace</b><p class="count some"><em>3</em></p><ul><li>a</li><li>b</li></ul><ol><b>1</b><b>2</b></ol><strong>many</strong></div>');
     expect(branches.made).toBe(1);
     // the server's <li> for "a", kept and moved by the For the .map became
-    const ul = root.firstChild!.lastChild!;
+    const ul = [...root.firstChild!.childNodes].find((n) => n.nodeName === "UL")!;
     const items = () => [...ul.childNodes].filter((n) => n.nodeName === "LI");
     const a = items()[0];
     branches.tags.value = ["c", ...branches.tags.value];
     expect(items()[1]).toBe(a!);
     branches.user.value = null;
-    expect(html(root)).toBe('<div><i>sign in</i><p class="count some"><em>3</em></p><ul><li>c</li><li>a</li><li>b</li></ul></div>');
+    expect(html(root)).toBe('<div><i>sign in</i><p class="count some"><em>3</em></p><ul><li>c</li><li>a</li><li>b</li></ul><ol><b>1</b><b>2</b></ol><strong>many</strong></div>');
   });
 });
 
 describe("control flow", () => {
-  test("Switch, keyed Show, For with fallback, Index, Dynamic, a Provider, an ErrorBoundary, texts, a Portal", async () => {
+  test("Switch, keyed branch, For with fallback, Index, Dynamic, a Provider, an ErrorBoundary, texts, a Portal", async () => {
     const markup = await serverRender("control", (app) => app.Control());
     // the Portal writes nothing on the server
     expect(markup).not.toContain("portal");
@@ -178,7 +178,11 @@ describe("router", () => {
   test("rendered for a URL on the server, hydrated at it in the browser", async () => {
     const markup = await serverRender("routes", (app) => app.App({ url: "/users/2" }));
     expect(markup).toContain('href="/users/1"');
+    expect(markup).not.toContain("aria-current");
     expect(strip(markup)).toContain("user 2");
+    // the link to the page rendered: aria-current in the HTML, before any script
+    const one = await serverRender("routes", (app) => app.App({ url: "/users/1" }));
+    expect(one).toContain('<a href="/users/1" aria-current="page">one</a>');
     navigate("/users/2");
     const warn = spyOn(console, "warn");
     const root = takeOver(markup, () => routes.App({}));
@@ -188,7 +192,7 @@ describe("router", () => {
     // links with elements inside, in a list: taken over too
     expect(html(root)).toBe('<div><nav><a href="/">home</a><a href="/users/1">one</a></nav><ul><a href="/items/a" class="card"><b>a</b><i>item</i></a><a href="/items/b" class="card"><b>b</b><i>item</i></a></ul><p>user 2</p></div>');
     navigate("/users/1");
-    expect(html(root)).toBe('<div><nav><a href="/">home</a><a href="/users/1" class="active" aria-current="page">one</a></nav><ul><a href="/items/a" class="card"><b>a</b><i>item</i></a><a href="/items/b" class="card"><b>b</b><i>item</i></a></ul><p>user 1</p></div>');
+    expect(html(root)).toBe('<div><nav><a href="/">home</a><a href="/users/1" aria-current="page">one</a></nav><ul><a href="/items/a" class="card"><b>a</b><i>item</i></a><a href="/items/b" class="card"><b>b</b><i>item</i></a></ul><p>user 1</p></div>');
     navigate("/");
   });
 });
@@ -502,7 +506,8 @@ describe("pages inside layouts (fk/routes), hydrated", () => {
       // the page in the layout's <main>, once
       const out = html(root);
       expect(out.match(/<h1>/g)).toHaveLength(1);
-      expect(out).toStartWith('<div class="page"><header><a href="/">blog</a></header><main>');
+      // the home link is the page's on / only
+      expect(out).toStartWith(`<div class="page"><header><a href="/"${path === "/" ? ' aria-current="page"' : ""}>blog</a></header><main>`);
       expect(out).toMatch(/<main>(<section class="posts">)?(<h1>Posts<\/h1>|<article><h1>Signals<\/h1>)/);
       // the location as the next tests expect it
       navigate("/", { replace: true });

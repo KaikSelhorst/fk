@@ -17,7 +17,7 @@
 //   only updates `params()`; a layout stays while its children change.
 // - Clicks on plain `<a href>` links to the same origin navigate without a
 //   page load (not with a modifier key, a `target`, `download` or
-//   `rel="external"`). `<A>` adds the base and marks the active link.
+//   `rel="external"`). The link to the current page gets `aria-current="page"` (see markLink).
 // - A lazy route keeps the page it leaves on screen until it has loaded
 //   (`navigating()` is true meanwhile); a link to one starts loading its
 //   code when the pointer gets over it or it gets the focus, and a route
@@ -27,8 +27,8 @@
 //   render at the same time) and without touching `window`.
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
-import { $attr, $child, $el, FkElement, Fragment, resolve, type AnyComponent, type Component } from "./dom";
-import { memo, runWithContext, runWithOwner, signal, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
+import { FkElement, Fragment, resolve, useLinks, type AnyComponent, type Component } from "./dom";
+import { effect, memo, onCleanup, runWithContext, runWithOwner, signal, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
 
 /** The parameters of the current route: `{ id: "42" }` for `/users/[id]`. */
 export type Params = Record<string, string>;
@@ -108,7 +108,8 @@ export type WithParams<T extends string, O = {}> = T extends RouteKey<"page">
  * checked against the app's routes (fk's types).
  */
 export function href<T extends string>(to: To<T>, ...options: WithParams<T>): string {
-  return fill(to, (options[0] as { params?: Params } | undefined)?.params);
+  const s = readContext(RouterContext) ?? page;
+  return withBase(s?.base ?? "", fill(to, (options[0] as { params?: Params } | undefined)?.params));
 }
 
 /** The location the router follows (as the browser's, without the base). */
@@ -173,8 +174,56 @@ function browser(): RouterState {
   window.addEventListener("click", onClick);
   window.addEventListener("pointerover", onHover);
   window.addEventListener("focusin", onHover);
+  // each navigation marks the links to the new page (one pass, no effect per link)
+  runWithOwner(null, () =>
+    effect(() => {
+      s.loc.value;
+      for (const a of links) markLink(s, a);
+    }),
+  );
   return s;
 }
+
+/** The page's links, kept to mark them on each navigation (see markLink); each leaves with what made it (its owner's cleanup). */
+const links = new Set<Element>();
+
+/** Whether `href` goes to the page at `url` (the same path: `aria-current="page"`, not a section). */
+const isCurrent = (href: string, url: URL) => {
+  const u = new URL(href, url);
+  return u.origin === url.origin && u.pathname === url.pathname;
+};
+
+/** A link whose href changes on the same page is marked again (made once, for the first link). */
+let watch: MutationObserver | null = null;
+
+/** `aria-current="page"` on a link to the current page, removed from the others. */
+function markLink(s: RouterState, a: Element) {
+  const h = a.getAttribute("href");
+  const on = h !== null && isCurrent(h, s.url);
+  if (on !== a.hasAttribute("aria-current")) on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+}
+
+// every <a href> fk makes comes here (see $link): in the browser it is kept
+// and marked; on the server, the Router's URL says whether it is the page's
+useLinks(
+  (a) => {
+    // inside a <Router url> (a request's), its URL; else the page's, kept for its navigations
+    const s = readContext(RouterContext) ?? page;
+    if (s === undefined || s === page) {
+      links.add(a);
+      onCleanup(() => links.delete(a));
+      watch ??= new MutationObserver((records) => {
+        for (const r of records) if (page !== undefined && links.has(r.target as Element)) markLink(page, r.target as Element);
+      });
+      watch.observe(a, { attributeFilter: ["href"] });
+    }
+    if (s !== undefined && s !== null) markLink(s, a);
+  },
+  (href) => {
+    const s = readContext(RouterContext);
+    return s !== null && isCurrent(href, s.url);
+  },
+);
 
 const fresh = (loc: Signal<RouterLocation>, url: URL, base: string, redirect: RouterState["redirect"]): RouterState => ({
   loc,
@@ -214,8 +263,9 @@ function cleanBase(b: string): string {
   return s === "" || s.startsWith("/") ? s : "/" + s;
 }
 
-/** An app path with the base: "/users" is "/app/users". */
-const withBase = (base: string, to: string) => (base !== "" && to.startsWith("/") ? (to === "/" ? base : base + to) : to);
+/** An app path with the base: "/users" is "/app/users"; one that has it already (from href()) stays. */
+const withBase = (base: string, to: string) =>
+  base !== "" && to.startsWith("/") && to !== base && !to.startsWith(base + "/") ? (to === "/" ? base : base + to) : to;
 
 /**
  * Goes to `to`, a path in the app ("/users/42", "?tab=2", "#top", "../") or
@@ -512,7 +562,7 @@ const sameMatch = (a: Match | null, b: Match | null) => a === b || (a !== null &
 /**
  * Renders the route that matches the location. Its `<Route>` children are
  * read once, when it is created. `base`: the path the app is served under
- * ("/app"), left out of every route and added to `<A>` and `navigate()`.
+ * ("/app"), left out of every route and added by `href()` and `navigate()`.
  * On the server, `url` is the request's (a path or a full URL), and
  * `onRedirect` gets where a `<Navigate>` rendered in it sends the request
  * (with the base).
@@ -589,8 +639,8 @@ export function Route(_props: { path?: string; component?: AnyComponent; childre
 
 /**
  * Goes to `href` (a path, or a page's key with its `params`) when it renders,
- * replacing the entry (a redirect: `<Show when={user.value} fallback={<Navigate
- * href="/login" />}>`). On the server, the Router's `onRedirect` gets it
+ * replacing the entry (a redirect: `{user.value ? <Account /> : <Navigate
+ * href="/login" />}`). On the server, the Router's `onRedirect` gets it
  * (with file routing: a 302 instead of the page).
  */
 export function Navigate<T extends string>(props: LinkTarget<T> & { replace?: boolean; state?: unknown }): null;
@@ -636,48 +686,5 @@ export function match<P extends string>(pattern: P | (() => P), end = true): Rea
   }) as ReadonlySignal<ParamsOf<P> | null>;
 }
 
-/** Where an `<A>` or a `<Navigate>` goes: `href`, a path or a page's key (checked, see To), with the key's `params`. */
+/** Where a `<Navigate>` goes: `href`, a path or a page's key (checked, see To), with the key's `params`. */
 type LinkTarget<T extends string> = { href: To<T> } & ParamsFor<T>;
-type LinkProps = { activeClass?: string; end?: boolean; class?: string | Record<string, unknown>; children?: any; [key: string]: any };
-
-/**
- * A link in the app: an `<a>` going to `href`, a path or a page's key with
- * its `params` (`<A href="/posts/[slug]" params={{ slug }}>`; with fk's
- * types, checked against the app's routes), with the router's base added, and
- * `activeClass` (default "active") and `aria-current="page"` while the
- * location matches it (or is below it, unless `end`). Other props are set
- * as attributes (live when they read a signal), and `on…` functions as
- * event listeners.
- */
-export function A<T extends string>(props: LinkTarget<T> & LinkProps): Element;
-export function A(props: LinkProps & { href: string; params?: Params }): Element {
-  // the one in place while hydrating; on the server, one that writes markup
-  const a = $el("a");
-  const s = state();
-  // where it goes: a key filled with its parameters, or the path as given
-  const to = () => fill(props.href, props.params);
-  const active = match(() => to().split(/[?#]/)[0]!, props.end ?? false);
-  // read with the location (a Router created after this link sets the base,
-  // then the location), in a memo: the attribute is written only when it changes
-  const href = memo(() => (s.loc.value, withBase(s.base, to())));
-  $attr(a, "href", href);
-  $attr(a, "class", () => {
-    // a string, or an object of classes (`{ big: on.value }`), as on any element
-    const v = props.class;
-    const c = v !== null && typeof v === "object" ? Object.keys(v).filter((k) => v[k]).join(" ") : (v ?? "");
-    return (active.value !== null ? (c !== "" ? c + " " : "") + (props.activeClass ?? "active") : c) || null;
-  });
-  $attr(a, "aria-current", () => (active.value !== null ? "page" : null));
-  // the other props: attributes (live when they are getters) and `on…` handlers
-  // (not the whole JSX prop logic: it would weigh more than the router)
-  for (const k of Object.keys(props)) {
-    if (k === "href" || k === "params" || k === "activeClass" || k === "end" || k === "class" || k === "children") continue;
-    const d = Object.getOwnPropertyDescriptor(props, k)!;
-    if (d.get === undefined && typeof d.value === "function" && k.startsWith("on")) a.addEventListener(k.slice(2).toLowerCase(), d.value);
-    else $attr(a, k, d.get !== undefined ? () => props[k] : d.value);
-  }
-  // live children (a getter) stay live
-  const d = Object.getOwnPropertyDescriptor(props, "children");
-  $child(a, d?.get !== undefined ? () => props.children : props.children, false);
-  return a;
-}

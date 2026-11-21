@@ -64,7 +64,16 @@ interface Frame {
   level: number;
   start: number;
   waits: number;
+  /** a component's concise body: its props' name, in scope until the frame ends (see propsNames) */
+  props?: string | null;
 }
+
+/**
+ * A component's header (`const Gate = (p) =>`, `function Gate(p) {`, `export
+ * default (p) =>`): a capitalized name, or a default export.
+ */
+const COMPONENT =
+  /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\(|(?:export\s+)?(?:function\s+[A-Z][\w$]*\s*\(|(?:const|let|var)\s+[A-Z][\w$]*\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\())/y;
 
 const newSplit = (): Split => ({ ops: [], jsx: [], unsafe: false });
 
@@ -95,14 +104,17 @@ export class Scanner {
   /** `await`/`yield` tokens seen so far (see expression) */
   private waits = 0;
   readonly props: PropsRewriter;
+  /** the props' names of the components being scanned, innermost last (`p` in `(p: P) =>`; `_$p` once destructured) */
+  private propsNames: string[] = [];
 
   constructor(
     private src: string,
     private module: string,
     skip: Set<number>,
     private ssr = false,
+    links = true,
   ) {
-    this.codegen = new Codegen(src, module, ssr);
+    this.codegen = new Codegen(src, module, ssr, links);
     this.props = new PropsRewriter(src, skip);
   }
 
@@ -126,20 +138,30 @@ export class Scanner {
     const parens: boolean[] = [];
     // what may be a ternary or `&&` to keep, innermost last (browser builds only)
     const frames: Frame[] = split !== null ? [{ split, kind: "child", level: 0, start: 0, waits: this.waits }] : [];
-    const tracking = (split !== null || inJSX) && !this.ssr;
+    // (on the server too: the same values, so hydration finds the same regions)
+    const tracking = split !== null || inJSX;
     // the next `(` starts a body's parentheses: `(u) => (…)`, `{(…)}`
     let wraps = split !== null && this.nextIs("(");
     const level = () => depth + parens.length + squares;
     // the child's `….map(fn)`: the `(` after `.map` starts its argument
     const m: MapCall | null = split !== null ? (split.map = { dot: -1, open: -1, close: -1, commas: 0, punct: false, other: false }) : null;
     let mapNext = false;
+    // the function bodies whose own `return`s are scanned like a JSX child (a
+    // component's; an arrow's inside JSX): their level, and the props' name
+    const bodies: { level: number; props: string | null }[] = [];
+    // a component's header was seen: its body (after `=>`, or the next `{`) is next
+    let pending: { level: number; props: string | null; arrow: boolean } | null = null;
+    // the next `{` is the body of the arrow just seen
+    let bodyNext: { props: string | null } | null = null;
     // ends the innermost frame, rewriting its code if it is a ternary or `&&` with JSX
     const close = () => {
       const f = frames.pop()!;
+      if (f.props) this.propsNames.pop();
       const sp = f.split;
-      const code = !this.ssr && !sp.unsafe && sp.jsx.length > 0 && this.waits === f.waits ? this.branches(out, sp, f.start, out.length) : null;
+      const code = !sp.unsafe && sp.jsx.length > 0 && this.waits === f.waits ? this.branches(out, sp, f.start, out.length) : null;
       if (code !== null) {
-        out = out.slice(0, f.start) + code;
+        // after a word (`return`), a space keeps them apart
+        out = out.slice(0, f.start) + (/[\w$]$/.test(out.slice(0, f.start)) ? " " : "") + code;
         this.codegen.uses();
       }
       // for the frames around, its JSX now starts where it does
@@ -187,6 +209,16 @@ export class Scanner {
         props.open(c, this.i);
         if (mapNext && c === "(") m!.open = out.length;
         mapNext = false;
+        if (c === "{") {
+          // a component's (or a JSX arrow's) block body: its own returns are scanned
+          const b = bodyNext ?? (pending !== null && !pending.arrow && pending.level === level() - 1 ? pending : null);
+          if (b !== null) {
+            bodies.push({ level: level(), props: b.props });
+            if (b.props) this.propsNames.push(b.props);
+          }
+          if (b === pending) pending = null;
+          bodyNext = null;
+        }
         if (wraps && c === "(") frames.push({ split: newSplit(), kind: "paren", level: level(), start: out.length, waits: this.waits });
         wraps = false;
       } else if (c === "}" || c === ")" || c === "]") {
@@ -194,6 +226,11 @@ export class Scanner {
         closeTo(level() - 1, false);
         if (c === "}") {
           if (depth === 0 && stopAtBrace) return out;
+          const b = bodies[bodies.length - 1];
+          if (b !== undefined && b.level === level()) {
+            bodies.pop();
+            if (b.props) this.propsNames.pop();
+          }
           depth--;
         } else if (c === "]") squares--;
         if (m !== null && m.open >= 0 && m.close < 0 && c === ")" && level() === 1) m.close = out.length;
@@ -237,6 +274,10 @@ export class Scanner {
           props.token(word);
           continue;
         }
+        if (HEADER_WORDS.has(word)) {
+          const h = this.componentHeader(start);
+          if (h !== null) pending = { level: level(), ...h };
+        }
         const header = HEADER_WORDS.has(word) ? props.header(start) : null;
         if (header !== null) {
           out += header.code;
@@ -247,6 +288,12 @@ export class Scanner {
         out += props.word(word, this.i);
         exprStart = EXPR_KEYWORDS.has(word);
         if (word === "await" || word === "yield") this.waits++;
+        // a return of a body being scanned: what it returns, up to its `;`
+        const b = bodies[bodies.length - 1];
+        if (word === "return" && b !== undefined && b.level === level()) {
+          frames.push({ split: newSplit(), kind: "arrow", level: level(), start: out.length, waits: this.waits });
+          wraps = this.nextIs("(");
+        }
       } else if (c >= "0" && c <= "9") {
         wraps = false;
         const start = this.i;
@@ -270,14 +317,25 @@ export class Scanner {
         this.i++;
         exprStart = true;
         props.punctuation(c);
-        // an arrow function's body, unless a block: `(u) => …`
-        if (c === ">" && s[this.i - 2] === "=" && tracking && !this.nextIs("{")) {
-          frames.push({ split: newSplit(), kind: "arrow", level: l, start: out.length, waits: this.waits });
-          wraps = this.nextIs("(");
+        // an arrow function's body: a component's, or one inside JSX
+        if (c === ">" && s[this.i - 2] === "=") {
+          const comp = pending !== null && pending.arrow && pending.level === l ? pending : null;
+          if (comp !== null) pending = null;
+          if (comp !== null || tracking) {
+            const p = comp?.props ?? null;
+            if (this.nextIs("{")) bodyNext = { props: p };
+            else {
+              frames.push({ split: newSplit(), kind: "arrow", level: l, start: out.length, waits: this.waits, props: p });
+              if (p) this.propsNames.push(p);
+              wraps = this.nextIs("(");
+            }
+          }
         }
       }
     }
     if (stopAtBrace) throw new ParseError("unterminated expression");
+    // the end of the module ends what is still open (`export default () => a ? <X /> : <Y />`)
+    closeTo(-1, false);
     return out;
   }
 
@@ -293,13 +351,34 @@ export class Scanner {
     if (m === undefined || m.dot < 0 || m.open < 0 || m.close < 0 || m.other || m.punct || m.commas > 0 || split.unsafe) return null;
     if (split.ops.some((o) => o.at < m.dot)) return null;
     const list = code.slice(0, m.dot);
-    if (!/\.value\b/.test(list) && !/^\s*(?:_\$p|props)\s*[.?]/.test(list)) return null;
+    // something live: a signal read, or the props (`props`, `_$p`, or the component's own name for them, `p`)
+    const root = /^\s*([A-Za-z_$][\w$]*)\s*[.?]/.exec(list)?.[1];
+    if (!/\.value\b/.test(list) && !(root !== undefined && (root === "_$p" || root === "props" || this.propsNames.includes(root)))) return null;
     const fn = code.slice(m.open, m.close);
     // one parameter: `t =>`, `(t) =>`, `({ id, text }) =>`, `(t: Todo) =>`
     const head = /^\s*(?:async\s+)?(?:[A-Za-z_$][\w$]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(fn);
     if (head === null || (head[1] !== undefined && (head[1].trim() === "" || topLevelComma(head[1])))) return null;
     this.codegen.uses();
     return `_$c(_For, { children: (${fn}), $$: { each: () => (${list}) } })`;
+  }
+
+  /** A component's header at `start` (see COMPONENT): whether it is an arrow, and its props' name. */
+  private componentHeader(start: number): { arrow: boolean; props: string | null } | null {
+    COMPONENT.lastIndex = start;
+    const m = COMPONENT.exec(this.src);
+    if (m === null) return null;
+    const open = COMPONENT.lastIndex - 1;
+    // the parameter list, to its `)`: a single name (`p`, `p: P`), or a pattern (destructured: `_$p`)
+    let depth = 0;
+    let close = open;
+    for (; close < this.src.length; close++) {
+      const c = this.src[close];
+      if (c === "(" || c === "{" || c === "[") depth++;
+      else if ((c === ")" || c === "}" || c === "]") && --depth === 0) break;
+    }
+    const params = this.src.slice(open + 1, close).trim();
+    const props = /^[{[]/.test(params) ? "_$p" : (/^([A-Za-z_$][\w$]*)\s*(?:[:=]|$)/.exec(params)?.[1] ?? null);
+    return { arrow: !/\bfunction\b/.test(m[0]), props };
   }
 
   /** Whether the next character past whitespace is `c`. */
@@ -332,7 +411,7 @@ export class Scanner {
   /**
    * A JSX child `{a ? <X /> : <Y />}` or `{a && <X />}` (a branch with JSX) as
    * `$if(test, yes, no)`, which makes its branch again only when the test
-   * turns truthy or falsy (like Show), not each time what it reads changes.
+   * turns truthy or falsy, not each time what it reads changes.
    * Null for anything else: it stays as written.
    */
   private branches(code: string, split: Split, lo: number, hi: number): string | null {
@@ -566,8 +645,7 @@ export class Scanner {
         // a live list: the For it should be (on the server too, so hydration matches)
         const list = !this.codegen.suspending.has(code) ? this.listOf(code, split) : null;
         if (list !== null) code = list;
-        // (on the server a page renders once: nothing to keep)
-        else if (!this.ssr && !split.unsafe && split.jsx.length > 0 && !this.codegen.suspending.has(code)) {
+        else if (!split.unsafe && split.jsx.length > 0 && !this.codegen.suspending.has(code)) {
           const c = this.branches(code, split, 0, code.length);
           if (c !== null) {
             code = c;

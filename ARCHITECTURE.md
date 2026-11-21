@@ -16,7 +16,7 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | file | role |
 |---|---|
 | `src/reactive.ts` | signals, memos, effects, ownership, the scheduler, probing |
-| `src/dom.ts` | the renderer: inserting values, regions, bindings, templates, `Show`, `Switch`, `Dynamic`, `Portal`, `lazy`, `Suspense`, `ErrorBoundary`, `For`, `Index`, hydration |
+| `src/dom.ts` | the renderer: inserting values, regions, bindings, templates, `$if`, `Switch`, `Dynamic`, `Portal`, `lazy`, `Suspense`, `ErrorBoundary`, `For`, `Index`, hydration |
 | `src/events.ts` | the delegated event types, shared by the renderer and the compiler |
 | `src/elements.ts` | void elements and the props set as DOM properties, shared by the renderer, the server and the compiler |
 | `src/flow.ts` | what the control flow components read from their props, in the browser and on the server |
@@ -178,9 +178,11 @@ the scanner makes `on:click` a build error naming `onClick`.
 **Lists.** `For` matches rows by item (or by key with `by`) and reconciles
 with the fewest DOM moves: fast paths for appending, removing and clearing,
 for swaps and single moves (§ 4.1), then a longest increasing subsequence for
-the rest. Each row is an owner, disposed when the row goes away. `Index`
-keeps rows by position and updates the item signal of the positions that
-changed. A row built from a template is placed without reading the DOM back
+the rest. Each row is an owner, disposed when the row goes away.
+`<For by="index">` is another list, `Index` in dom.ts (exported as the
+helper `$Index`): it keeps rows by position and updates the item signal of
+the positions that changed. The compiler writes `_$Index` for it, and the
+JSX runtime and `h()` swap it in (`byIndex`), so `For` carries none of it. A row built from a template is placed without reading the DOM back
 (§ 13.1).
 
 **Regions.** A reactive value is a region: a `Head` (one object, with a
@@ -190,23 +192,31 @@ or list it begins with), so a region or a row keeps that and asks for the
 node only when it clears; rows need no markers of their own (§ 28.3). More
 than 8 nodes are cleared with one `Range` (§ 27.3).
 
-**`Show`** keeps its condition in a memo and only switches branches when the
-condition's truthiness changes; it reads its children only when shown, so
-`<Show when={user.value}>{user.value.name}</Show>` never reads a missing user.
-A JSX child `{a ? <X /> : <Y />}` or `{a && <X />}` gets the same: the
+**Branches.** A JSX child `{a ? <X /> : <Y />}` or `{a && <X />}` keeps its
+condition in a memo and only switches branches when the condition's
+truthiness changes; a branch is read only when shown, so `{user.value ?
+user.value.name : …}` never reads a missing user. The
 scanner records the child's top-level `?`, `:`, `&&` (and what makes a
 split unsafe: `,`, `=`, `=>`, `||`/`??` for `&&`, a line comment), and if a
 branch holds JSX writes it as `$if(() => a, () => X, () => Y)`, a memo
 compared by truthiness. Inside a JSX expression, an arrow function's
 concise body (and the parentheses around it) is scanned the same way, as a
 frame that ends at its level's `,`/`;` or closing bracket and is rewritten
-in place (a `:` with no `?` of its own, or an `await` in it, leaves it). The slot's probe reads nothing while `$if` is made,
-so the slot becomes a region over the returned function, created once. The
-server build leaves the expression as written (one render).
+in place (a `:` with no `?` of its own, or an `await` in it, leaves it). So
+is what a component returns: its concise body (`const Gate = () => a ? <X
+/> : <Y />`), or each `return` at its body's own level (a capitalized
+function, or a default export: a route's page), and each `return` of a
+block-bodied arrow inside JSX. A function that is neither keeps returning
+what it returns. The slot's probe reads nothing while `$if` is made, so the
+slot becomes a region over the returned function, created once. The server
+build rewrites the same way (its `$if` renders the branch once): both sides
+then give a function where the other does, so hydration finds a region
+where it expects one (a row of a `.map`, a component's return).
 
 **A `.map` is a `For`** when it is a JSX child's whole expression over
 something live: `{todos.value.map((t) => …)}` (it reads `.value`) or over
-props (`_$p.items`, a destructured prop), with one callback of one
+props (`_$p.items`, a destructured prop, or the component's own name for
+them, `p.items`), with one callback of one
 parameter. The scanner records the child's top-level `.map(`, its argument
 and anything around it, and writes `_$c(_For, { children: fn, $$: { each:
 () => list } })`, what a written `For` compiles to, in the browser and on
@@ -248,7 +258,7 @@ no-op until the first store exists) whether the probe read exactly one store
 property and got its value as is, in which case the text node becomes that
 node's sink, as a signal's would.
 
-**`ErrorBoundary`.** It is a region (a getter, like `Show`) that creates its
+**`ErrorBoundary`.** It is a region (a getter, like a branch) that creates its
 children inside an owner whose context holds its error handler. An error
 while creating them is caught there, with a `try`, and what was created
 before it is disposed. An error in a later update surfaces in `flush`, which
@@ -299,7 +309,7 @@ window with i % P === k, so moving the window by one row changes one row's
 index, item and `translateY`; scrolling creates and disposes nothing. The
 pool is an `Index` over `[0 … P-1]` (it hydrates and follows the list's
 length like any list), each row with a memo for its index and one for its
-item. Its elements are made with `$el`, `$attr` and `$child`, as `<A>`'s:
+item. Its elements are made with `$el`, `$attr` and `$child`:
 the same code renders on the server and takes the server's rows over (§ 24.2).
 
 ## 5. Server rendering and hydration (`src/server.ts`, `src/server/dom.ts`)
@@ -540,8 +550,21 @@ include skips hidden folders. The parameters come from the key's brackets,
 a call's reply from the handler's return type (`error()`'s status and body,
 data as JSON). A lookup per call, measured against nested RPC types and URL
 patterns (`bench/types/run.ts`: 2.5 s for 2,000 routes, against 7.3 and
-18). At runtime, a key is filled by `href` (in fk/router: `<A href>` and
-`navigate` use it), and `fk/api` is a fetch with the key filled.
+18). At runtime, a key is filled by `href` (in fk/router; `navigate` uses
+it too), and `fk/api` is a fetch with the key filled.
+
+**Links.** A link is an `<a href>`. The compiler calls `$link(el)` on each
+one (and the JSX runtime does, for an `<a>` with an `href`): a no-op until
+fk/router installs its hook (`useLinks`). An app without the router does
+not get the calls at all: `fk build` (the plugin's `links` option) looks
+for a `routes/` folder or a module importing fk/router or fk/routes, so its
+links carry nothing (development always marks them). In the browser the
+router keeps the links in a set (each leaves it with its owner's cleanup)
+and marks them in one pass per navigation: `aria-current="page"` on those
+whose path is the location's, no effect per link; one MutationObserver on
+their `href` marks a link again when it changes on the same page. On the server the compiler writes `$scur(href)` among
+the attributes, and the Router around (its request's URL) says whether the
+link is the page's: the HTML has it before any script runs.
 
 Static pages (`prerender()`) are the same render, done once. The scan
 notes the files that export `paths`; `fk build` then bundles a small entry
@@ -620,9 +643,11 @@ to a reload. The renderer's hook is behind `process.env.NODE_ENV !==
 
 ## 8. Changing fk safely
 
-- `bun run test` runs every test twice: compiled and through the runtime
-  (`FK_COMPILE=0`). Tests of the live rule only run compiled
-  (`test/live.test.tsx`).
+- `bun run test` runs every test twice: compiled, and through the JSX runtime
+  (`FK_COMPILE=0`, a switch for fk's own tests, not an app mode: apps are
+  compiled). The runtime still shows what the compiler leaves as written
+  (`<html>`, `<script>`, JSX in `node_modules`), so it must keep working.
+  Tests of the live rule only run compiled (`test/live.test.tsx`).
 - Compiler changes: `test/compiler.test.ts` checks generated code; for a pure
   refactor, compare the output of the old and the new compiler on every
   `.tsx` file of the repository: it must be identical.
