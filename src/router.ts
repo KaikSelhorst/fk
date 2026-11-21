@@ -28,7 +28,7 @@
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
 import { $attr, $child, $el, FkElement, Fragment, resolve, type AnyComponent, type Component } from "./dom";
-import { memo, runWithContext, runWithOwner, signal, untrack, useContext, type Context, type ReadonlySignal, type Signal } from "./reactive";
+import { memo, runWithContext, runWithOwner, signal, untrack, useContext, type Context, type Owner, type ReadonlySignal, type Signal } from "./reactive";
 
 /** The parameters of the current route: `{ id: "42" }` for `/users/[id]`. */
 export type Params = Record<string, string>;
@@ -486,9 +486,13 @@ const toLoad = (m: Match, path: string) =>
     .map((r) => r.component as MaybeLazy | undefined)
     .filter((c): c is MaybeLazy => typeof c?.preload === "function" && !(c.ready !== undefined ? c.ready(path) : loaded.has(c)));
 
-/** Loads the components of a match for `path` (a lazy one's load starts once: see lazy); `data`: false, their code alone. */
+/**
+ * Loads the components of a match for `path` (a lazy one's load starts
+ * once: see lazy); `data`: false, their code alone. Settles either way: a
+ * route that failed to load shows, and its error is its error page's.
+ */
 const load = (m: Match, path: string, data?: boolean) =>
-  Promise.all(toLoad(m, path).map((c) => c.preload!(path, data).then(() => c.ready === undefined && loaded.add(c))));
+  Promise.all(toLoad(m, path).map((c) => c.preload!(path, data).then(() => c.ready === undefined && loaded.add(c)))).catch(() => {});
 
 const sameParams = (a: Params, b: Params) => {
   const ka = Object.keys(a);
@@ -541,7 +545,7 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
       const done = () => {
         if (want.peek() === m) arrived.value = m;
       };
-      load(m, to).then(done, done);
+      load(m, to).then(done);
       return shown;
     },
     { equals: sameMatch },
@@ -554,17 +558,22 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
  * What shows at depth `i`: the route there, kept while it is the same
  * route, with the next depth as its `children`.
  */
-function level(match: ReadonlySignal<Match | null>, i: number): () => unknown {
+function level(match: ReadonlySignal<Match | null>, i: number): Level {
   const route = memo(() => match.value?.branch.routes[i]);
-  return () => {
+  const show: Level = () => {
     const r = route.value;
     if (r === undefined) return null;
     if (r.component === undefined) return level(match, i + 1);
-    let next: (() => unknown) | undefined;
+    let next: Level | undefined;
     const c = r.component;
-    return untrack(() => new FkElement(c, { get children() { return (next ??= level(match, i + 1)); } }));
+    // made again when what first showed it is gone (an ErrorBoundary reset
+    // around a layout's children: its memo went with it)
+    return untrack(() => new FkElement(c, { get children() { return next !== undefined && !next.gone() ? next : (next = level(match, i + 1)); } }));
   };
+  show.gone = () => (route as unknown as Owner).disposed;
+  return show;
 }
+type Level = (() => unknown) & { gone: () => boolean };
 
 /**
  * A route of a `<Router>`: `component` shows when `path` matches. Paths take

@@ -17,6 +17,7 @@
 // server's, the page's own) are taken over. This is the browser's side; the
 // server's (src/server/dom.ts) collects them for fk/server to write.
 import { isSignal, onCleanup, renderEffect, untrack } from "./reactive";
+import { shared } from "./resource";
 
 type Props = Record<string, unknown>;
 
@@ -77,9 +78,16 @@ function tag(name: string, props: Props): null {
 // branch's do nothing and a disposed one's go. Apart, so an app carries
 // only those it uses.
 
+/** The page's data of the hydration whose first title was rendered (see $Title). */
+let titled: object | null = null;
+
 export function $Title(props: Props): null {
-  // the title it replaces is back when it goes (the latest rendered wins)
-  const before = document.title;
+  // the title it replaces is back when it goes (the latest rendered wins);
+  // the first one hydrated (the page's data in shared) finds the server's,
+  // its own: none is back
+  const first = shared.data !== null && shared.data !== titled;
+  if (first) titled = shared.data;
+  const before = first ? "" : document.title;
   renderEffect(() => {
     document.title = text(props.children);
   });
