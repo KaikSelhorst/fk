@@ -1,5 +1,5 @@
 // fk/routes for test/ssr.test.tsx: pages inside layouts, rendered on the server and hydrated.
-import { FileRouter, type RouteEntry } from "fk/routes";
+import { errorPages, FileRouter, type ErrorProps, type RouteEntry, type RouteFailure } from "fk/routes";
 
 const Root = (p: { children?: any }) => (
   <div class="page">
@@ -18,7 +18,9 @@ export const routes: RouteEntry[] = [
   // two layouts deep, with data
   { id: "posts", kind: "layout", dir: ["posts"], seg: "", load: false, mod: { default: Posts } },
   { id: "post", kind: "page", dir: ["posts"], seg: "[slug]", load: true, mod: { default: (p: { data: string }) => <article><h1>{p.data}</h1></article>, load: () => "Signals" } },
+  // the posts' error page, inside their layout
+  { id: "error", kind: "error", dir: ["posts"], seg: "", load: false, mod: { default: (p: ErrorProps<{ message: string }>) => <p class="error">{p.status} {p.body?.message}</p> } },
 ];
 
-export const App = (request?: Request) => FileRouter({ routes, request });
+export const App = (request?: Request, failure?: RouteFailure) => FileRouter({ routes, request, failure, errors: errorPages });
 

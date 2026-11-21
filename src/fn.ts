@@ -4,6 +4,7 @@
 // See src/server-fns.ts for what the plugin does with them, and fnResponse
 // in src/routes.ts for the server's answer.
 import type { ServerFn } from "./routes";
+import { shared } from "./resource";
 
 /**
  * A server function: `fn` runs on the server, the browser calls it over the
@@ -32,12 +33,34 @@ export function server(id: unknown, fn?: (...args: unknown[]) => unknown): unkno
   // the browser would get: its result through JSON (a Date a string, as its
   // type says), a Response it returns thrown (the answer of what called it)
   const direct = async (...args: unknown[]) => {
+    if (process.env.NODE_ENV !== "production") hint(id);
     const out = await fn(...args);
     if (out instanceof Response) throw out;
     return out === undefined ? undefined : JSON.parse(JSON.stringify(out));
   };
   direct.url = FN + encodeURIComponent(id);
   return direct;
+}
+
+declare const process: { env: { NODE_ENV?: string } };
+
+/** On the server, while a route's load runs (its first part): a call from it is where a page's data belongs (see hint). */
+export const loading = { n: 0 };
+const hinted = new Set<string>();
+
+/**
+ * In development: a server function called while a page renders on the
+ * server, not from a load (a resource in a component), said once. On a
+ * navigation it is fetched after the page shows (a loading state), where a
+ * load's data comes with the link pointed at, before the click.
+ */
+function hint(id: string) {
+  if (shared.data === null || loading.n > 0 || hinted.has(id)) return;
+  hinted.add(id);
+  const [file, name] = id.split("#");
+  console.warn(
+    `\x1b[33mfk\x1b[0m ${name}() (${file}) is called while a page renders on the server: on a navigation it is fetched once the page shows, with a loading state. A page's own data belongs in its route's load, fetched when a link is pointed at, before the click; keep the call in the component for what comes after the page shows (a search, more items).`,
+  );
 }
 
 /** The server functions registered, by id ("lib/posts.ts#like"). */

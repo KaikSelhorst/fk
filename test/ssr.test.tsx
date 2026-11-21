@@ -1,5 +1,5 @@
 import { container, document, window } from "./dom-shim";
-import { describe, expect, spyOn, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { hydrate } from "fk";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
 import { navigate } from "fk/router";
@@ -40,13 +40,19 @@ function nodes(root: Node): Node[] {
  * over: all still in the page, in order, and no element created (a text the
  * HTML parser merged, `Hello {name}!` without the compiler, is split).
  */
+/** The apps takeOver hydrated, unmounted once the file's tests are done (a router's listens to the page's location). */
+const hydrated: (() => void)[] = [];
+afterAll(() => {
+  for (const u of hydrated) u();
+});
+
 function takeOver(markup: string, code: () => any): HTMLElement {
   const root = container();
   root.innerHTML = markup;
   // the data script is read and removed by hydrate()
   const script = root.lastChild?.nodeName === "SCRIPT" ? root.lastChild : null;
   const before = nodes(root).filter((n) => n !== script && n.parentNode !== script);
-  hydrate(code, root);
+  hydrated.push(hydrate(code, root));
   const after = nodes(root);
   const kept = after.filter((n) => before.includes(n));
   expect(kept).toEqual(before);
@@ -478,4 +484,17 @@ describe("pages inside layouts (fk/routes), hydrated", () => {
       navigate("/", { replace: true });
     });
   }
+
+  test("an error page the server rendered (fk's server, with what failed): its nodes taken over in the layout, the page's not created", async () => {
+    const { app, server } = await serverBuild("layouts");
+    const path = "/posts/nope";
+    const request = new Request("http://localhost" + path);
+    const failure = { at: "error", status: 404, body: { message: "No such post" } };
+    const res = await server.renderToResponse(() => app.App(request, failure), { request, stream: false, prefix: "", suffix: "" });
+    expect(res.status).toBe(404);
+    navigate(path, { replace: true });
+    const root = takeOver(await res.text(), () => layouts.App());
+    expect(html(root)).toBe('<div class="page"><header><a href="/">blog</a></header><main><section class="posts"><p class="error">404 No such post</p></section></main></div>');
+    navigate("/", { replace: true });
+  });
 });

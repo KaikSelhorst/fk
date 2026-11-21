@@ -1174,7 +1174,7 @@ export default () => <h1 class={s.post}>posts</h1>;
   const headStyle = (page: string) => /<head>[^]*?<style>([^]*?)<\/style>[^]*?<\/head>/.exec(page)?.[1] ?? "";
 
   test("fk build with routes/: each page's head has its own CSS and its layouts'; the app's file after the page, for the next ones; one name for a class everywhere", async () => {
-    await built({ "app/routes/global.css": 'body { font-family: sans-serif }\n.quote::after { content: "</style><script>x()</script>" }\n' }, async ({ dir, page, base }) => {
+    await built({ "app/routes/global.css": 'body { font-family: sans-serif }\n.quote::after { content: "</style><script>x()</script>" }\n', "app/routes/error.tsx": "export default () => <h1>gone</h1>;\n" }, async ({ dir, page, base }) => {
       // one CSS file, the app's: none per route
       const css = readdirSync(dir).filter((f) => f.endsWith(".css"));
       expect(css).toHaveLength(1);
@@ -1209,7 +1209,7 @@ export default () => <h1 class={s.post}>posts</h1>;
       expect(postStyle).toContain("body{font-family:sans-serif}");
       expect(postStyle).not.toContain(card);
       expect(links(posts)).toEqual([`/${css[0]}`]);
-      // no page there: the root layout's
+      // no page there: its error page's, inside the root layout
       const missing = headStyle(await page("/nothing"));
       expect(missing).toContain("body{font-family:sans-serif}");
       expect(missing).not.toContain(card);
@@ -1379,6 +1379,160 @@ export default () => (
     } finally {
       server?.kill();
       await server?.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+});
+
+describe("error pages: error.tsx", () => {
+  const APP: Record<string, string> = {
+    "routes/layout.tsx": `export default (p: { children?: unknown }) => <div class="site"><header>blog</header>{p.children}</div>;
+`,
+    "routes/error.tsx": `import type { ErrorProps } from "fk/routes";
+export default (p: ErrorProps<{ message: string }>) => <section><title>{"Error " + p.status}</title><h1>{p.status}</h1><p>{p.body?.message ?? "none"}</p></section>;
+`,
+    "routes/index.tsx": `export default () => <h1>Home</h1>;
+`,
+    "routes/posts/[slug].tsx": `import { error, type LoadArgs, type PageProps } from "fk/routes";
+export const load = ({ params }: LoadArgs<"/posts/[slug]">) => {
+  if (params.slug === "missing") throw error({ message: "No such post" }, 404);
+  if (params.slug === "boom") throw new Error("the database is down");
+  return { title: params.slug };
+};
+export default (p: PageProps<typeof load>) => <h1>{p.data.title}</h1>;
+`,
+    "routes/status.tsx": `import { Status } from "fk";
+export default () => <><Status code={404} /><h1>gone</h1></>;
+`,
+    "routes/old.tsx": `import { Navigate } from "fk/router";
+export default () => <Navigate href="/" />;
+`,
+    "routes/admin/middleware.ts": `import { error, type MiddlewareArgs } from "fk/routes";
+export default ({ request }: MiddlewareArgs) => {
+  if (!request.headers.get("cookie")?.includes("member")) throw error({ message: "Sign in" }, 401);
+};
+`,
+    "routes/admin/layout.tsx": `import type { PageProps } from "fk/routes";
+export const load = () => ({ secret: "admin data" });
+export default (p: PageProps<typeof load>) => <div class="admin"><p>{p.data.secret}</p>{p.children}</div>;
+`,
+    "routes/admin/error.tsx": `import type { ErrorProps } from "fk/routes";
+export default (p: ErrorProps) => <p>admin error {p.status}</p>;
+`,
+    "routes/admin/index.tsx": `import { error, type LoadArgs } from "fk/routes";
+export const load = ({ url }: LoadArgs) => {
+  if (url.searchParams.has("deny")) throw error({ message: "no" }, 403);
+  return {};
+};
+export default () => <p>dashboard</p>;
+`,
+  };
+  const write = (top: string, files: Record<string, string>) => {
+    for (const [f, text] of Object.entries(files)) {
+      mkdirSync(join(top, f, ".."), { recursive: true });
+      writeFileSync(join(top, f), text);
+    }
+  };
+  const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
+  const app = (s: string) => strip(/<div id="app">([^]*?)(<script type="fk\/data">|<\/div><script)/.exec(s)?.[1] ?? s);
+
+  test("fk build: the nearest error page in the layouts that ran, with the status and body; the page's data says which, for hydration", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-errors-"));
+    let server: ReturnType<typeof Bun.spawn> | null = null;
+    try {
+      write(top, APP);
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      const port = freePort();
+      server = Bun.spawn([process.execPath, "dist/server.js"], { cwd: top, env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "pipe" });
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+      const get = async (path: string, headers: Record<string, string> = {}) => {
+        const r = await fetch(base + path, { headers });
+        return { status: r.status, type: r.headers.get("content-type"), html: await r.text() };
+      };
+      const member = { cookie: "member=ada" };
+      // a load's error(): its body, in the layout
+      const missing = await get("/posts/missing");
+      expect([missing.status, missing.type]).toEqual([404, "text/html; charset=utf-8"]);
+      expect(app(missing.html)).toBe('<div class="site"><header>blog</header><section><h1>404</h1><p>No such post</p></section></div>');
+      expect(missing.html).toContain("<title>Error 404</title>");
+      expect(missing.html).toMatch(/<script type="fk\/data">\{"!":\{"at":"\d+","status":404,"body":\{"message":"No such post"\}\}\}<\/script>/);
+      // an Error: a 500, its message in the server's log only
+      const boom = await get("/posts/boom");
+      expect(boom.status).toBe(500);
+      expect(app(boom.html)).toContain("<h1>500</h1><p>none</p>");
+      expect(boom.html).not.toContain("database");
+      // a path no page takes: the nearest error page's 404
+      const nope = await get("/a/b/c");
+      expect([nope.status, app(nope.html)]).toEqual([404, '<div class="site"><header>blog</header><section><h1>404</h1><p>none</p></section></div>']);
+      const deep = await get("/admin/zzz", member);
+      expect([deep.status, app(deep.html)]).toEqual([404, '<div class="site"><header>blog</header><div class="admin"><p>admin data</p><p>admin error 404</p></div></div>']);
+      // a page's load under a folder: the folder's error page, inside its layout
+      const denied = await get("/admin?deny", member);
+      expect([denied.status, app(denied.html)]).toEqual([403, '<div class="site"><header>blog</header><div class="admin"><p>admin data</p><p>admin error 403</p></div></div>']);
+      // its middleware's: the error page above it, its layout not rendered (it guards it)
+      for (const path of ["/admin", "/admin/zzz"]) {
+        const shut = await get(path);
+        expect([shut.status, app(shut.html)]).toEqual([401, '<div class="site"><header>blog</header><section><h1>401</h1><p>Sign in</p></section></div>']);
+        expect(shut.html).not.toContain("admin data");
+      }
+      // a navigation's data for a layout around a path no page takes
+      const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
+      const id = (file: string) => [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith(file))![1]!;
+      expect(await (await fetch(`${base}/admin/zzz`, { headers: { "x-fk-data": id("admin/layout.tsx"), ...member } })).json()).toEqual({ secret: "admin data" });
+      // a <Status> in routes/: a 500 that says where the status goes; a <Navigate>'s redirect, as it is
+      expect((await get("/status")).status).toBe(500);
+      const moved = await fetch(`${base}/old`, { redirect: "manual" });
+      expect([moved.status, moved.headers.get("location")]).toEqual([302, "/"]);
+      server.kill();
+      const log = await new Response(server.stderr as ReadableStream).text();
+      expect(log).toContain("the database is down");
+      expect(log).toContain("routes/status: <Status code={404} /> in routes/ is not read: give the status from the page's load, `throw error(body, 404)`");
+    } finally {
+      server?.kill();
+      await server?.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  test("fk dev: no error page, a plain page with the status; a server function called while a page renders, said once", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-errors-"));
+    const files = { ...APP };
+    delete files["routes/error.tsx"];
+    delete files["routes/admin/error.tsx"];
+    files["lib/things.ts"] = `import { server } from "fk/routes";
+export const thing = server(async (n: number) => ({ n }));
+`;
+    files["routes/res.tsx"] = `import { resource } from "fk";
+import { thing } from "../lib/things";
+export default () => { const t = resource(() => thing(1)); return <p>{t.value?.n}</p>; };
+`;
+    files["routes/loaded.tsx"] = `import type { PageProps } from "fk/routes";
+import { thing } from "../lib/things";
+export const load = () => thing(2);
+export default (p: PageProps<typeof load>) => <p>{p.data.n}</p>;
+`;
+    write(top, files);
+    const port = freePort();
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: top, stdout: "pipe", stderr: "pipe" });
+    try {
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 200 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+      const missing = await fetch(`${base}/posts/missing`);
+      expect(missing.status).toBe(404);
+      expect(await missing.text()).toContain("<title>404 Not Found</title></head><body><h1>404 Not Found</h1></body>");
+      expect((await fetch(`${base}/admin`)).status).toBe(401);
+      expect(strip(await (await fetch(`${base}/loaded`)).text())).toContain("<p>2</p>");
+      expect(strip(await (await fetch(`${base}/res`)).text())).toContain("<p>1</p>");
+      await fetch(`${base}/res`);
+      proc.kill();
+      const err = await new Response(proc.stderr).text();
+      expect(err.split("thing() (lib/things.ts) is called while a page renders on the server").length - 1).toBe(1);
+    } finally {
+      proc.kill();
+      await proc.exited;
       rmSync(top, { recursive: true, force: true });
     }
   }, 60000);

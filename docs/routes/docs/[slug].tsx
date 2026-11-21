@@ -1,37 +1,33 @@
 // A guide: /docs/:slug.
-import { Status } from "fk";
 import { A } from "fk/router";
+import { error, type LoadArgs, type PageProps } from "fk/routes";
 import { GUIDES } from "../../pages/guides";
 
-/** A guide by its slug, with the links to the one before and after. */
-export const GuidePage = (p: { slug: string }) => {
-  const at = () => GUIDES.findIndex((g) => g.slug === p.slug);
-  return (
-    <>
-      {() => {
-        const i = at();
-        if (i < 0)
-          return (
-            <>
-              <title>Not found · fk</title>
-              <Status code={404} />
-              <h1>No such guide</h1>
-            </>
-          );
-        const { title, Page } = GUIDES[i]!;
-        return (
-          <>
-            <title>{title} · fk</title>
-            <Page />
-            <nav class="pager">
-              {i > 0 ? <A href={`/docs/${GUIDES[i - 1]!.slug}`}>← {GUIDES[i - 1]!.title}</A> : <span />}
-              {i < GUIDES.length - 1 ? <A href={`/docs/${GUIDES[i + 1]!.slug}`}>{GUIDES[i + 1]!.title} →</A> : <span />}
-            </nav>
-          </>
-        );
-      }}
-    </>
-  );
+/** A guide by its place in the list, with the links to the one before and after. */
+export const GuidePage = (p: { i: number }) => (
+  <>
+    {() => {
+      const i = p.i;
+      const { title, Page } = GUIDES[i]!;
+      return (
+        <>
+          <title>{title} · fk</title>
+          <Page />
+          <nav class="pager">
+            {i > 0 ? <A href={`/docs/${GUIDES[i - 1]!.slug}`}>← {GUIDES[i - 1]!.title}</A> : <span />}
+            {i < GUIDES.length - 1 ? <A href={`/docs/${GUIDES[i + 1]!.slug}`}>{GUIDES[i + 1]!.title} →</A> : <span />}
+          </nav>
+        </>
+      );
+    }}
+  </>
+);
+
+/** The guide's place: a slug that is none is a 404, for the site's error page. */
+export const load = ({ params }: LoadArgs<"/docs/[slug]">) => {
+  const i = GUIDES.findIndex((g) => g.slug === params.slug);
+  if (i < 0) throw error({ message: "No such guide" }, 404);
+  return { i };
 };
 
-export default (p: { params: { slug?: string } }) => <GuidePage slug={p.params.slug ?? ""} />;
+export default (p: PageProps<typeof load>) => <GuidePage i={p.data.i} />;

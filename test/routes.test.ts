@@ -57,6 +57,24 @@ describe("scanning routes/", () => {
     }
   });
 
+  test("error.tsx is its folder's error page, in the browser's manifest; one with a load, none or a name like it is reported", () => {
+    const root = folder({ "error.tsx": page, "admin/error.tsx": "export const load = () => 1;\n" + page, "posts/error.tsx": "export const x = 1;", "Errors.tsx": page, "error/index.tsx": page });
+    const warnings: string[] = [];
+    try {
+      const routes = scanRoutes(root, (m) => warnings.push(m));
+      const shown = routes.map((r) => `${r.kind} /${[...r.dir, r.seg].join("/")}`);
+      expect(shown).toEqual(["page /Errors", "error /admin/", "page /error/", "error /", "error /posts/"]);
+      expect(manifest(routes, "client")).toContain(`kind: "error", dir: [], seg: "", load: false, mod: () => import(`);
+      expect(warnings).toEqual([
+        "Errors.tsx: an error page is `error` + its extension, in lowercase (this one is a page at /Errors)",
+        expect.stringContaining("admin/error.tsx: an error page has no load"),
+        expect.stringContaining("posts/error.tsx: an error page's default export is the component"),
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("the manifest: the server imports every module, the browser each when needed", () => {
     const root = folder({ "index.tsx": page });
     try {

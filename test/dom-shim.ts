@@ -371,6 +371,9 @@ export const window: any = {
     assign(href: string) {
       window.assigned = href;
     },
+    reload() {
+      window.reloaded = (window.reloaded ?? 0) + 1;
+    },
   },
 };
 const go = (d: number) => {

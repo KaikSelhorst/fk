@@ -118,17 +118,19 @@ function generate(root: string): { server: string; client: string } {
   writeIfChanged(join(root, "fk-env.d.ts"), FK_ENV);
   const server = join(dir, "server.ts");
   const client = join(dir, "client.ts");
+  const errors = routes.some((r) => r.kind === "error");
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, FileRouter, fnResponse, formFlash, middlewareResponse, respond, routeHead, serverLoad, staticResponse } from "fk/routes";\n${manifest(routes, "server")}\n` +
-      `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
-      `export const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  (await middlewareResponse(routes, request)) ??\n  (await staticResponse(routes, request)) ??\n  renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash }), { request, head: routeHead(routes, request) });\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\n` +
+      `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
+      `export const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages }), { request, head: routeHead(routes, request, failure) }));\n` +
       `export default (request: Request) => respond(request, answer(request));\n`,
   );
   writeIfChanged(
     client,
-    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes } from "fk/routes";\n${manifest(routes, "client")}\n` +
-      `await preloadRoutes(routes);\nhydrate(() => FileRouter({ routes }));\n`,
+    // the error pages' code only for an app that has some
+    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""} } from "fk/routes";\n${manifest(routes, "client")}\n` +
+      `await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""} }));\n`,
   );
   return { server, client };
 }
@@ -216,7 +218,7 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
     const routes = scanRoutes(join(routesRoot, "routes"), () => {});
     for (const [file, o] of Object.entries(outputs)) {
       if (o.entryPoint === undefined || !file.endsWith(".js")) continue;
-      const r = routes.find((x) => (x.kind === "page" || x.kind === "layout") && x.file === resolve(o.entryPoint!));
+      const r = routes.find((x) => (x.kind === "page" || x.kind === "layout" || x.kind === "error") && x.file === resolve(o.entryPoint!));
       if (r === undefined) continue;
       js[r.id] = [...loaded(file)].filter((f) => !entry.has(f)).map(url);
       if (o.cssBundle !== undefined) css[r.id] = readFileSync(resolve(dir, o.cssBundle), "utf8").replace(/<\/style/gi, "<\\/style");

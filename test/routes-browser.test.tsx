@@ -1,10 +1,10 @@
 // fk/routes in the browser: a navigation fetches the next page's data, and
 // follows what the server answers for it (test/routes.test.ts is the server).
 import { container, fire, window } from "./dom-shim";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render } from "fk";
 import { navigate } from "fk/router";
-import { FileRouter, formResult, pending, useLayoutData, type RouteEntry, type ServerFn } from "fk/routes";
+import { errorPages, FileRouter, formResult, pending, useLayoutData, type RouteEntry, type ServerFn } from "fk/routes";
 import { remote } from "../src/fn";
 
 // fk/routes reads the page's location as a global, as in a browser
@@ -13,6 +13,8 @@ import { remote } from "../src/fn";
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const real = globalThis.fetch;
 let unmount: (() => void) | null = null;
+// at the app's home, wherever the tests before left the page
+beforeAll(() => navigate("/", { replace: true }));
 afterEach(() => {
   unmount?.();
   unmount = null;
@@ -61,20 +63,43 @@ describe("a navigation's data", () => {
     expect(html(root)).toBe("<p>dashboard 3</p>");
   });
 
-  test("another status: the nearest ErrorBoundary gets the Response", async () => {
+  // an error page at the root: what shows when a route fails
+  const failing: RouteEntry[] = [
+    ...routes,
+    { id: "error", kind: "error", dir: [], seg: "", load: false, mod: { default: (p: { status: number; body?: { code: string } }) => <p>error {p.status} {p.body?.code}</p> } },
+  ];
+
+  test("another status: the nearest error page shows it, with its body; the next navigation renders the page there", async () => {
     answer({ "/dashboard": () => Response.json({ code: "FORBIDDEN" }, { status: 403 }) });
     const root = container();
-    unmount = render(
-      () => (
-        <ErrorBoundary fallback={(e: unknown) => <p>{e instanceof Response ? `status ${e.status}` : "other"}</p>}>
-          {FileRouter({ routes })}
-        </ErrorBoundary>
-      ),
-      root,
-    );
+    unmount = render(() => FileRouter({ routes: failing, errors: errorPages }), root);
     navigate("/dashboard");
     await tick();
-    expect(html(root)).toBe("<p>status 403</p>");
+    expect(html(root)).toBe("<p>error 403 FORBIDDEN</p>");
+    navigate("/login");
+    await tick();
+    expect(html(root)).toBe("<p>login</p>");
+  });
+
+  test("a path no page takes: the error page's 404", async () => {
+    const root = container();
+    unmount = render(() => FileRouter({ routes: failing, errors: errorPages }), root);
+    navigate("/nope/deep");
+    await tick();
+    expect(html(root)).toBe("<p>error 404 </p>");
+    navigate("/");
+    await tick();
+    expect(html(root)).toBe('<a href="/dashboard">dashboard</a>');
+  });
+
+  test("no error page: the browser loads the page, the server's answer", async () => {
+    answer({ "/dashboard": () => Response.json({ code: "FORBIDDEN" }, { status: 403 }) });
+    window.reloaded = 0;
+    const root = container();
+    unmount = render(() => FileRouter({ routes }), root);
+    navigate("/dashboard");
+    await tick();
+    expect(window.reloaded).toBe(1);
   });
 });
 

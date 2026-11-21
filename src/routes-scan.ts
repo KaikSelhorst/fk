@@ -5,6 +5,8 @@
 //   layout.tsx       a layout (reserved name), not a page; a page at /layout is layout/index.tsx
 //   middleware.ts    runs first for every request under its folder (reserved
 //                    name, server only); a page at /middleware is middleware/index.tsx
+//   error.tsx        what its folder shows when a route below fails (reserved
+//                    name): a load's error(), an unknown path; a page at /error is error/index.tsx
 //   index.tsx        the folder's own page
 //   about.tsx        /about
 //   [slug].tsx       a parameter;   [...rest].tsx   the rest of the path
@@ -16,7 +18,7 @@ import { dirname, join, relative, sep } from "node:path";
 
 export interface ScannedRoute {
   id: string;
-  kind: "page" | "layout" | "endpoint" | "middleware";
+  kind: "page" | "layout" | "endpoint" | "middleware" | "error";
   dir: string[];
   seg: string;
   load: boolean;
@@ -51,9 +53,9 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       }
       if (!EXT.test(name) || name.endsWith(".d.ts") || /\.(test|spec)\./.test(name)) continue;
       const base = name.replace(EXT, "");
-      for (const reserved of ["layout", "middleware"])
+      for (const reserved of ["layout", "middleware", "error"])
         if (base !== reserved && new RegExp(`^${reserved}s?$`, "i").test(base))
-          warn(`${relative(root, path)}: a ${reserved} is \`${reserved}\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
+          warn(`${relative(root, path)}: ${reserved === "error" ? "an error page" : "a " + reserved} is \`${reserved}\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
       const code = readFileSync(path, "utf8");
       const handlers = HANDLERS.test(code);
       const page = DEFAULT.test(code);
@@ -63,14 +65,18 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         warn(`${relative(root, path)}: prerender() is exported as \`${named[1]}\`: a static page's is \`paths\` (export const paths = prerender(…)); as it is, fk build does not write this page`);
       if (base === "middleware" && !page)
         warn(`${relative(root, path)}: a middleware's default export is the function that runs before the routes of its folder; this file has none`);
-      else if (handlers && page && base !== "middleware")
+      else if (base === "error" && !page)
+        warn(`${relative(root, path)}: an error page's default export is the component its folder shows when a route below fails; this file has none`);
+      else if (base === "error" && LOAD.test(code))
+        warn(`${relative(root, path)}: an error page has no load (it shows because a load or a middleware failed): its \`load\` never runs; read what failed from its props (status, body)`);
+      else if (handlers && page && base !== "middleware" && base !== "error")
         warn(`${relative(root, path)}: a page's GET, POST… or fetch are not answered: an endpoint is a file of its own, with no default export`);
-      const kind = base === "layout" ? "layout" : base === "middleware" ? "middleware" : handlers && !page ? "endpoint" : "page";
+      const kind = base === "layout" ? "layout" : base === "middleware" ? "middleware" : base === "error" ? "error" : handlers && !page ? "endpoint" : "page";
       out.push({
         id: String(out.length),
         kind,
         dir: segs,
-        seg: kind === "layout" || kind === "middleware" || base === "index" ? "" : base,
+        seg: kind === "layout" || kind === "middleware" || kind === "error" || base === "index" ? "" : base,
         load: (kind === "page" || kind === "layout") && LOAD.test(code),
         paths: kind === "page" && PATHS.test(code),
         file: path,
@@ -152,7 +158,7 @@ ${folderTypes.join("\n")}
 
 /** The manifest's code: the server imports every module, the browser each when it is needed (an endpoint or a middleware, never). */
 export function manifest(routes: ScannedRoute[], side: "server" | "client"): string {
-  if (side === "client") routes = routes.filter((r) => r.kind === "page" || r.kind === "layout");
+  if (side === "client") routes = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");
   const entries = routes.map((r) => {
     const mod = side === "server" ? `m${r.id}` : `() => import(${JSON.stringify(r.file)})`;
     return `  { id: ${JSON.stringify(r.id)}, kind: ${JSON.stringify(r.kind)}, dir: ${JSON.stringify(r.dir)}, seg: ${JSON.stringify(r.seg)}, load: ${r.load}, mod: ${mod} },`;
