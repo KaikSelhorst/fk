@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-18
+
+Error pages: `error.tsx` in a `routes/` folder shows what fails below it,
+inside the layouts around it, with the status the load gave, the same on
+the first visit and in a navigation; an app without one carries none of
+its code. A page's status comes from its load alone, and `fk dev` says
+when a page calls a server function while rendering. A link's data is
+asked for when the mouse stays over it: click to the post's title styled
+on slow 4G 77 → 17 ms. Fixed: a failed navigation showed its route before
+its code, a layout's children stopped following the route after a reset,
+a hydrated title came back. Every benchmark measured again
+(`bench/results/v0.40.0/`): fk first in 76 of 90.
+
 ### Added
 
 - Error pages: `error.tsx` in a `routes/` folder shows what fails below it,
@@ -1722,7 +1735,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.39.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/KaikSelhorst/fk/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/KaikSelhorst/fk/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/KaikSelhorst/fk/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/KaikSelhorst/fk/compare/v0.36.0...v0.37.0
