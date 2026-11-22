@@ -4,7 +4,7 @@ import { container, fire, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render } from "fk";
 import { navigate } from "fk/router";
-import { errorPages, FileRouter, formResult, pending, layoutData, type RouteEntry, type ServerFn } from "fk/routes";
+import { errorPages, FileRouter, formResult, pending, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
 import { remote } from "../src/fn";
 
 // fk/routes reads the page's location as a global, as in a browser

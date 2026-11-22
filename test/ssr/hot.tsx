@@ -2,7 +2,7 @@
 // hydrated in the browser shim (fk dev registers them as the plugin's hot
 // option does).
 import { signal } from "fk";
-import { $register } from "fk/hot";
+import { $register } from "fk/internal/hot";
 
 export const count = signal(1);
 export const Badge = (p: { n: number }) => <b>{p.n}</b>;

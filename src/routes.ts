@@ -1640,7 +1640,7 @@ export function formResult<F extends ServerFn<any, any>>(fn: F): ReadonlySignal<
   // a resource: the server's value reaches the page's hydration
   const r = resource(() => (f === null || FN + encodeURIComponent(f.i) !== url ? undefined : f.s === undefined ? { data: f.d } : { error: f.e, status: f.s })) as Resource<unknown>;
   if (typeof window !== "undefined") {
-    // a call from code (fk/fn tells each one's end)
+    // a call from code (fk/internal/fn tells each one's end)
     const heard = (ev: Event) => {
       const [at, res, data] = (ev as CustomEvent<[string, Response?, unknown?]>).detail;
       // (a call's start, its url alone: its first letter is no url; no
@@ -1671,7 +1671,7 @@ export function pending(fn: ServerFn<any, any>): ReadonlySignal<boolean> {
   const calls = signal(0);
   if (typeof window !== "undefined") {
     const url = fn.url;
-    // a call's start (its url) or its end ([its url, …]; see fk/fn)
+    // a call's start (its url) or its end ([its url, …]; see fk/internal/fn)
     const told = (ev: Event) => {
       const d = (ev as CustomEvent<string | [string]>).detail;
       if (d === url) calls.value++;

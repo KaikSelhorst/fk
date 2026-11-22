@@ -1,7 +1,7 @@
 // fk/routes for test/ssr.test.tsx: pages whose load fails, rendered on the server.
 import { ErrorBoundary } from "fk";
 import { Navigate } from "fk/router";
-import { error, FileRouter, redirect, serverLoad, layoutData, type RouteEntry, type RouteModule } from "fk/routes";
+import { error, FileRouter, redirect, serverLoad, layoutData, type RouteEntry, type RouteModule } from "fk/internal/routes";
 
 export const calls = { now: 0, later: 0, team: 0 };
 const page = (load: RouteModule["load"]): RouteModule => ({ default: (p: { data: unknown }) => <h1>data {String(p.data)}</h1>, load });

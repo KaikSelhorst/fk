@@ -14,6 +14,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   from its load only (GUIDELINES, rule 1). In the browser it still redirects
   after a change on the page, and a server of one's own still gets it
   through the Router's `onRedirect`.
+- **Breaking:** `fk`, `fk/router` and `fk/routes` export their documented
+  API only. The compiler's helpers (`$tpl`, `$if`…), `h` and `Fragment`
+  moved to `fk/internal`; `FkElement` and `FkTemplate` are types in `fk`;
+  the server's functions (`pageResponse`, `FileRouter`, `fnResponse`…) to
+  `fk/internal/routes`; `parse`, `segments`, `matchPattern`, `specific`
+  and `linkRoute` left `fk/router`; `fk/fn`, `fk/hot` and `fk/server-dom`
+  are `fk/internal/fn`, `fk/internal/hot` and `fk/internal/server-dom`.
+  None of them is API. Bundles the same (the table app byte-identical
+  before the messages below).
 
 ## [0.41.2] - 2026-12-19
 

@@ -121,7 +121,7 @@ function generate(root: string): { server: string; client: string } {
   const errors = routes.some((r) => r.kind === "error");
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/routes";\n${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${manifest(routes, "server")}\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
       `export const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages }), { request, head: routeHead(routes, request, failure) }));\n` +
       `export default (request: Request) => respond(request, answer(request));\n`,
@@ -129,7 +129,7 @@ function generate(root: string): { server: string; client: string } {
   writeIfChanged(
     client,
     // the error pages' code only for an app that has some
-    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""} } from "fk/routes";\n${manifest(routes, "client")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
       `await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""} }));\n`,
   );
   return { server, client };
@@ -573,7 +573,7 @@ async function prerenderBuild(server: string, out: string, names: Record<string,
     entry,
     `// written by fk build (do not edit): the static pages, rendered once
 import { answer, routes } from "./server.ts";
-import { prerenderPages } from "fk/routes";
+import { prerenderPages } from "fk/internal/routes";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const out = process.env.FK_STATIC!;

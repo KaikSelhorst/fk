@@ -2,7 +2,8 @@
 // JSX must produce the same DOM through templates and through the runtime.
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { FkElement, FkTemplate, memo, render, signal } from "fk";
+import { memo, render, signal } from "fk";
+import { FkElement, FkTemplate } from "fk/internal";
 
 const compiled = process.env.FK_COMPILE !== "0";
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");

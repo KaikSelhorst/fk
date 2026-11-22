@@ -1,5 +1,5 @@
 // fk/routes for test/ssr.test.tsx: pages inside layouts, rendered on the server and hydrated.
-import { errorPages, FileRouter, type ErrorProps, type RouteEntry, type RouteFailure } from "fk/routes";
+import { errorPages, FileRouter, type ErrorProps, type RouteEntry, type RouteFailure } from "fk/internal/routes";
 
 const Root = (p: { children?: any }) => (
   <div class="page">

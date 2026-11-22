@@ -1,7 +1,8 @@
 // Template runtime, exercised with code shaped like the compiler's output.
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { $child, $insert, $prop, $ref, $template, $tpl, For, h, onCleanup, render, signal } from "../src/index";
+import { $child, $insert, $prop, $ref, $template, $tpl, For, h } from "../src/internal";
+import { onCleanup, render, signal } from "../src/index";
 
 /** `$tpl` with the values as an array, as the wire functions below read them. */
 const tpl = (t: () => Node, wire: ((r: any, v: any) => void) | null, values: unknown[] | null) => $tpl(t, wire, values as any);

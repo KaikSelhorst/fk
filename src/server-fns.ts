@@ -7,7 +7,7 @@
 //                registers the function under its id (an insertion, the
 //                lines stay)
 //   the browser  `server(fn)` becomes `server("lib/posts.ts#like")`, its
-//                `server` fk/fn's: a call to the server; the function's code
+//                `server` fk/internal/fn's: a call to the server; the function's code
 //                is gone, and with it what only it imports (the plugin trims
 //                the imports after, fk/routes' too when nothing else of it is used)
 //
@@ -346,12 +346,12 @@ export function browserSide(code: string, masked: string, local: string, file: s
     const c = calls[k]!;
     // the lines of the removed code kept as blank lines: what follows keeps its line numbers
     const lines = out.slice(c.open, c.close).split("\n").length - 1;
-    // the call from fk/fn, not fk/routes: a page that only calls one does not carry the routes' code
-    // (`server` …( → `$fkServer` …(, fk/fn's remote, the type arguments kept)
+    // the call from fk/internal/fn, not fk/routes: a page that only calls one does not carry the routes' code
+    // (`server` …( → `$fkServer` …(, fk/internal/fn's remote, the type arguments kept)
     const head = out.lastIndexOf(local, c.open);
     out = out.slice(0, head) + "$fkServer" + out.slice(head + local.length, c.open) + JSON.stringify(FN + encodeURIComponent(id + "#" + c.name)) + "\n".repeat(lines) + out.slice(c.close);
   }
-  if (calls.length > 0) out += `\nimport { remote as $fkServer } from ${JSON.stringify(module + "/fn")};\n`;
+  if (calls.length > 0) out += `\nimport { remote as $fkServer } from ${JSON.stringify(module + "/internal/fn")};\n`;
   return { code: out, count: calls.length };
 }
 

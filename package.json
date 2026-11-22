@@ -11,17 +11,19 @@
     ".": "./src/index.ts",
     "./jsx-runtime": "./src/jsx-runtime.ts",
     "./jsx-dev-runtime": "./src/jsx-dev-runtime.ts",
-    "./router": "./src/router.ts",
-    "./routes": "./src/routes.ts",
-    "./fn": "./src/fn.ts",
+    "./router": "./src/public/router.ts",
+    "./routes": "./src/public/routes.ts",
     "./api": "./src/api.ts",
     "./virtual": "./src/virtual.ts",
-    "./hot": "./src/hot.ts",
     "./plugin": "./src/plugin.ts",
     "./compiler": "./src/compiler/index.ts",
     "./server": "./src/server.ts",
-    "./server-dom": "./src/server/dom.ts",
-    "./ssr-plugin": "./src/ssr-plugin.ts"
+    "./ssr-plugin": "./src/ssr-plugin.ts",
+    "./internal": "./src/internal.ts",
+    "./internal/server-dom": "./src/server/dom.ts",
+    "./internal/routes": "./src/routes.ts",
+    "./internal/fn": "./src/fn.ts",
+    "./internal/hot": "./src/hot.ts"
   },
   "bin": {
     "fk": "./bin/fk.ts"

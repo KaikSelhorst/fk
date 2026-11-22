@@ -4,7 +4,7 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { For, hydrate, onCleanup, render, signal } from "fk";
-import { $register } from "fk/hot";
+import { $register } from "fk/internal/hot";
 import { fk } from "../src/plugin";
 import { serverRender } from "./ssr-helpers";
 import * as hot from "./ssr/hot";
@@ -141,7 +141,7 @@ async function transform(source: string, options: { ssr?: boolean } = {}): Promi
 describe("the plugin's hot option", () => {
   test("a module of components registers them and accepts its update", async () => {
     const out = await transform('export const Counter = () => <b>1</b>;\nfunction Inner() { return <i /> }\nexport default () => <Counter />;\n');
-    expect(out).toContain('import { $register as _$register } from "fk/hot"');
+    expect(out).toContain('import { $register as _$register } from "fk/internal/hot"');
     expect(out).toMatch(/_\$register\("[^"]+", \{ Counter, Inner, default: \$\$default \}\)/);
     expect(out).toContain("const $$default = ");
     expect(out).toContain("export default $$default;");

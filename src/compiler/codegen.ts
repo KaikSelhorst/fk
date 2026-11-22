@@ -22,7 +22,7 @@ import { classify, type Expr } from "./live";
 /** A string literal, alone (`"/"`). */
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
 const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
-/** The server's helpers (src/server/dom.ts), imported from `<module>/server-dom`. */
+/** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
@@ -151,7 +151,7 @@ export class Codegen {
    */
   finish(code: string, module: string): string | null {
     if (this.id === 0 && !this.compiled) return null;
-    if (this.ssr) return `${code}\n;import { ${SSR_HELPERS.map((h) => `${h} as _${h}`).join(", ")} } from ${JSON.stringify(module + "/server-dom")};\n${this.hoisted.join("\n")}\n`;
+    if (this.ssr) return `${code}\n;import { ${SSR_HELPERS.map((h) => `${h} as _${h}`).join(", ")} } from ${JSON.stringify(module + "/internal/server-dom")};\n${this.hoisted.join("\n")}\n`;
     const imports = HELPERS.map((h) => `${h} as _${h}`).join(", ");
     // before the module's own code, on its first line (line numbers stay):
     // the templates, ready for code that renders as the module runs; then
@@ -163,7 +163,7 @@ export class Codegen {
       const at = codeStart(code);
       code = `${code.slice(0, at)}${before}${code.slice(at)}`;
     }
-    return `${code}\n;import { ${imports} } from ${JSON.stringify(module)};\n${this.hoisted.join("\n")}\n`;
+    return `${code}\n;import { ${imports} } from ${JSON.stringify(module + "/internal")};\n${this.hoisted.join("\n")}\n`;
   }
 
   /** A helper is called from code the scanner wrote (see Scanner.branches): the module imports them. */

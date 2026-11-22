@@ -22,14 +22,16 @@
     "allowImportingTsExtensions": true,
     "paths": {
       "fk": ["./src/index.ts"],
-      "fk/router": ["./src/router.ts"],
-      "fk/routes": ["./src/routes.ts"],
-      "fk/fn": ["./src/fn.ts"],
+      "fk/router": ["./src/public/router.ts"],
+      "fk/routes": ["./src/public/routes.ts"],
       "fk/api": ["./src/api.ts"],
       "fk/virtual": ["./src/virtual.ts"],
-      "fk/hot": ["./src/hot.ts"],
       "fk/server": ["./src/server.ts"],
-      "fk/server-dom": ["./src/server/dom.ts"],
+      "fk/internal": ["./src/internal.ts"],
+      "fk/internal/server-dom": ["./src/server/dom.ts"],
+      "fk/internal/routes": ["./src/routes.ts"],
+      "fk/internal/fn": ["./src/fn.ts"],
+      "fk/internal/hot": ["./src/hot.ts"],
       "fk/jsx-runtime": ["./src/jsx-runtime.ts"],
       "fk/jsx-dev-runtime": ["./src/jsx-dev-runtime.ts"]
     }

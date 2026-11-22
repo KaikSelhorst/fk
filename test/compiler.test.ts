@@ -222,6 +222,11 @@ describe("compiler", () => {
     expect(compile(`function lower({ a }) { return a; }`)).toBe(`function lower({ a }) { return a; }`);
   });
 
+  test("the helpers come from fk/internal (the server's from fk/internal/server-dom), never fk's API", () => {
+    expect(compile(`const a = <p>{x.value}</p>;`)).toMatch(/;import \{ [^}]*\$tpl as _\$tpl[^}]* \} from "fk\/internal";/);
+    expect(compile(`const a = <p>{x.value}</p>;`, { ssr: true })).toMatch(/;import \{ [^}]*\} from "fk\/internal\/server-dom";/);
+  });
+
   test("fk's control flow components get live props as thunks, not getters", () => {
     const out = compile(`import { Match, For as Each } from "fk";\nconst a = <Match when={x.value}>{y.value}</Match>;\nconst b = <Each each={list.value} by={k.f}>{(r) => r}</Each>;`);
     expect(out).toContain("$$: { children: () => (y.value), when: () => (x.value) }");

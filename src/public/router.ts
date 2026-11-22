@@ -1,0 +1,22 @@
+// fk/router: the API (src/router.ts holds it, with what fk/routes uses of it).
+export {
+  Router,
+  Route,
+  Navigate,
+  href,
+  navigate,
+  navigating,
+  params,
+  url,
+  search,
+  setSearch,
+  match,
+  type Params,
+  type Register,
+  type RouteMap,
+  type RouteKey,
+  type ParamsOf,
+  type To,
+  type RouterLocation,
+  type NavigateOptions,
+} from "../router";

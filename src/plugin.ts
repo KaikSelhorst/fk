@@ -101,10 +101,10 @@ function hotModule(source: string, code: string, path: string, module: string, s
   const accept = !ssr && !OTHER_EXPORT.test(source);
   return (
     code +
-    // from fk/hot, which only this code imports: Bun's dev server sends a
+    // from fk/internal/hot, which only this code imports: Bun's dev server sends a
     // module shared by the app (fk's index) again with an update that changes
     // what an importer uses of it, and that update would reload the page
-    `\n;import { $register as _$register } from ${JSON.stringify(module + "/hot")};\n_$register(${JSON.stringify(path)}, { ${entries.join(", ")} });\n` +
+    `\n;import { $register as _$register } from ${JSON.stringify(module + "/internal/hot")};\n_$register(${JSON.stringify(path)}, { ${entries.join(", ")} });\n` +
     (accept ? "import.meta.hot.accept();\n" : "")
   );
 }

@@ -73,7 +73,7 @@ describe("what each build gets", () => {
     expect(count).toBe(2);
     expect(code).toContain('export const like = $fkServer("/__fk/fn/lib%2Flike.tsx%23like"');
     expect(code).toContain('const quiet = $fkServer<[string], void>("/__fk/fn/lib%2Flike.tsx%23quiet"');
-    expect(code).toContain('import { remote as $fkServer } from "fk/fn";');
+    expect(code).toContain('import { remote as $fkServer } from "fk/internal/fn";');
     expect(code).not.toContain("db.like");
     expect(code).not.toContain("db.forget");
     expect(code).not.toContain("PAREN");
@@ -172,7 +172,7 @@ describe("the plugin", () => {
 
   test("the last check, a parser's: a browser's module that still uses server is refused (whatever the scan missed)", () => {
     expect(leftover('import { server } from "fk/routes";\nexport const a = server(1);\n', false)).toBe(true);
-    expect(leftover('import { redirect } from "fk/routes";\nimport { remote as $fkServer } from "fk/fn";\nexport const a = $fkServer("/__fk/fn/a.ts%23a");\n', false)).toBe(false);
+    expect(leftover('import { redirect } from "fk/routes";\nimport { remote as $fkServer } from "fk/internal/fn";\nexport const a = $fkServer("/__fk/fn/a.ts%23a");\n', false)).toBe(false);
   });
 
   test("a misuse fails the module's build with the message", async () => {

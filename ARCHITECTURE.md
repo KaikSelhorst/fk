@@ -23,12 +23,14 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/head.ts` | `<title>`, `<meta>` and `<link>` going to the document's head |
 | `src/resource.ts` | `resource()`: async data as a signal (bundled only when used) |
 | `src/store.ts` | `store()`: plain objects and arrays, reactive per property (bundled only when used) |
-| `src/router.ts` | `fk/router` (its own entry point) |
+| `src/index.ts`, `src/public/router.ts`, `src/public/routes.ts` | the API of `fk`, `fk/router` and `fk/routes`: the documented names only |
+| `src/internal.ts` | `fk/internal`: what compiled code imports (`$tpl`, `$if`…), apart from the API |
+| `src/router.ts` | the router (`fk/router`'s code, with what fk/routes uses of it) |
 | `src/server.ts` | `fk/server`: `renderToString`, `renderToStream`, `renderToResponse` |
-| `src/server/dom.ts` | `dom.ts`'s exports on the server, writing strings |
+| `src/server/dom.ts` | `dom.ts`'s exports on the server, writing strings (`fk/internal/server-dom` for compiled server code) |
 | `src/virtual.ts` | `fk/virtual`: `VirtualList` (its own entry point) |
-| `src/routes.ts`, `src/routes-scan.ts` | `fk/routes`: file-based routing at runtime, and the scan of a `routes/` folder |
-| `src/hot.ts` | hot components, in development |
+| `src/routes.ts`, `src/routes-scan.ts` | file-based routing at runtime (`fk/routes`' code; the server and the code fk writes from `routes/` import the rest from `fk/internal/routes`), and the scan of a `routes/` folder |
+| `src/hot.ts`, `src/fn.ts` | hot components in development (`fk/internal/hot`), a server function's call from the browser (`fk/internal/fn`) |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
 | `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests (options `ssr`, `hot`, `routes`) |
 | `src/ssr-plugin.ts`, `src/dev-plugin.ts` | the plugin registered for the server, and as `fk dev` runs it |
@@ -427,15 +429,15 @@ a parser's: after the imports are trimmed, a browser's module that still
 imports `server` fails the build.
 For the server the plugin inserts the id (`server("id", fn)`: an insertion,
 lines kept), and `server()` registers the function by it. For the browser it
-replaces the argument with the id and the callee with fk/fn's `remote`
+replaces the argument with the id and the callee with fk/internal/fn's `remote`
 (blank lines in place of the code), and Bun's transpiler then drops the
-imports only the removed code used, as for `load`. The page imports fk/fn,
+imports only the removed code used, as for `load`. The page imports fk/internal/fn,
 not fk/routes: importing fk/routes from a page would move the routes' code
 out of the entry into a chunk shared with the page (the bundler's
-splitting), which every page then loads; through fk/fn an app without
+splitting), which every page then loads; through fk/internal/fn an app without
 server functions carries nothing (14,427 B gzip against 14,429), and a page
 calling one 417 B (forms, the page the call comes from and `formResult`'s event included; the plugin writes the call's URL, encoded, so the browser does not). A redirect answered to a call is followed by clicking a
-link (the router takes the click when there is one), so fk/fn does not
+link (the router takes the click when there is one), so fk/internal/fn does not
 import the router either.
 
 `locals()` reads an `AsyncLocalStorage`, made once and at once
