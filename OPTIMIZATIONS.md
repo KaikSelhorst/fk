@@ -1734,7 +1734,38 @@ for the control-flow operations).
   remove): lazy mount +6.0%, 6 of 6 rounds slower (A/B). Earlier: the
   Suspense revealed first (29.8), −2.2%, within the noise.
 - **Left:** rows (and regions) of no node: a change to how lists and
-  regions hold their place, for one operation's first run; not done.
+  regions hold their place, for one operation's first run. Done for lazy
+  rows in 29.11 (one node, no effect), without changing lists.
+
+#### 29.11 Lazy rows of one node, no effect · ✅
+- **Problem:** 29.10's gap (fk 17.5 ms, Solid 14.6, CPU 4×): a waiting lazy
+  instance was a region (an effect, a Head, an empty text), and its content
+  went in after the text, which stayed: 2,000 nodes for 1,000 rows, and
+  1,000 effects that run once.
+- **Done:** a waiting instance (not hydrating) is a Head holding an empty
+  text, no effect; the load attempt keeps [Head, props, owner] per instance.
+  When the component arrives, each one is rendered in its owner and takes
+  the text's place: `replaceChild` for a compiled template (most
+  components), else inserted before it and the text removed; a component
+  that renders nothing keeps the text. A failed load or a component that
+  throws goes to the ErrorBoundary through the same hook an effect's error
+  takes (`fail`), so an app without one carries none of it. Whatever holds
+  the instance (a row, a region) holds the Head and follows its nodes.
+  Hydrating, as before (a region that keeps the server's nodes).
+- **Measured** (A/B against 073a3e2, `control.ts --only fk,solid`, CPU 4×,
+  4 alternated rounds, every round): lazy mount 17.7 → 13.2 ms (Solid 14.6),
+  lazy unmount 3.45 → 2.83 (Solid 3.5); the other rows the same. Variants:
+  the instance as a fragment that knows its Head (no change to `insert`,
+  0 B for apps without lazy) 16.0 ms, the fragment per instance costs ~1.3
+  ms; inserted then removed instead of `replaceChild`, 14.7 ms. Every
+  framework (`control.ts`): fk first in every timing row, lazy mount 13.9
+  (Solid 14.9, Vue 55.7, React 335).
+- **Cost:** +230 B gzip for an app with lazy (the control app 9,485 →
+  9,715), +9 to +17 B for the others (the Head checked in `insert`, for
+  values that are no node: table 8,144 → 8,153).
+- **Tests:** 3 (lazy rows: one node each once arrived, moved and removed
+  with their content; a component of many nodes or of none; a component
+  that throws while it renders, to the ErrorBoundary).
 
 #### 29.6 Looked at, nothing to gain
 - select, swap and remove row are ~2× vanilla at CPU 4x but under 1 ms:

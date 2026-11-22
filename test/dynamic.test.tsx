@@ -445,6 +445,71 @@ describe("lazy", () => {
     expect(html(again)).toBe("<b>ok</b>");
   });
 
+  test("list rows: one node each once it arrives; the rows move and leave with their content", async () => {
+    const d = deferred<(p: { i: number }) => any>();
+    const Row = lazy(() => d.promise);
+    const ids = signal([1, 2, 3]);
+    const root = container();
+    render(
+      <ul>
+        <Suspense fallback={<p>loading</p>}>
+          <For each={ids}>{(i: number) => <Row i={i} />}</For>
+        </Suspense>
+      </ul>,
+      root,
+    );
+    d.resolve((p) => <li>{p.i}</li>);
+    await tick();
+    const ul = root.firstChild as any;
+    expect(html(root)).toBe("<ul><li>1</li><li>2</li><li>3</li></ul>");
+    // the Suspense's 4 markers and the list's end, and a node per row: no placeholder left
+    expect(ul.childNodes.length).toBe(3 + 5);
+    ids.value = [3, 1];
+    expect(html(root)).toBe("<ul><li>3</li><li>1</li></ul>");
+    ids.value = [2, 3, 1];
+    expect(html(root)).toBe("<ul><li>2</li><li>3</li><li>1</li></ul>");
+  });
+
+  test("a component of many nodes, or of none, in place of its placeholder", async () => {
+    const d = deferred<(p: { n: number }) => any>();
+    const Many = lazy(() => d.promise);
+    const show = signal(true);
+    const root = container();
+    render(
+      <div>
+        <Many n={2} />
+        <Many n={0} />
+        {() => (show.value ? <Many n={1} /> : null)}
+        <b>end</b>
+      </div>,
+      root,
+    );
+    d.resolve((p) => (p.n === 0 ? null : <>{p.n === 2 ? <i>a</i> : null}<i>b</i>text</>));
+    await tick();
+    expect(html(root)).toBe("<div><i>a</i><i>b</i>text<i>b</i>text<b>end</b></div>");
+    show.value = false;
+    expect(html(root)).toBe("<div><i>a</i><i>b</i>text<b>end</b></div>");
+  });
+
+  test("a loaded component that throws while it renders goes to the ErrorBoundary", async () => {
+    const d = deferred<() => any>();
+    const Bad = lazy(() => d.promise);
+    const root = container();
+    render(
+      <ErrorBoundary fallback={(e: Error) => <p>{e.message}</p>}>
+        <Suspense fallback={<p>loading</p>}>
+          <Bad />
+        </Suspense>
+      </ErrorBoundary>,
+      root,
+    );
+    d.resolve(() => {
+      throw new Error("broken");
+    });
+    await tick();
+    expect(html(root)).toBe("<p>broken</p>");
+  });
+
   test("disposed while loading: Suspense stops waiting for it", async () => {
     const root = container();
     const d = deferred<() => any>();

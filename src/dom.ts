@@ -26,6 +26,7 @@ import {
   onCleanup,
   runWithContext,
   catchErrors,
+  fail,
   runWithOwner,
   runWithOwnerArgs,
   signal,
@@ -587,7 +588,14 @@ export function insert(parent: Node, value: unknown, before: Node | null = null)
     return f;
   }
   // past the checks above: a node, or a primitive (no nodeType) shown as text
-  if ((value as Node).nodeType === undefined) return (tail = parent.insertBefore(text(String(value)), before));
+  if ((value as Node).nodeType === undefined) {
+    // a lazy instance waiting (see lazy): its placeholder, known by its Head
+    if (value instanceof Head) {
+      parent.insertBefore(value.first as Node, before);
+      return (tail = value);
+    }
+    return (tail = parent.insertBefore(text(String(value)), before));
+  }
   if ((value as Node).nodeType !== 11) return (tail = parent.insertBefore(value as Node, before));
   // a fragment fk made (resolve, a list) knows where it begins and ends
   const f: First | null = (value as Filled).$h ?? (value as Filled).firstChild;
@@ -1805,9 +1813,10 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
     // hydrating, a region as on the server (it may arrive after the page)
     if (comp !== undefined) return hy !== null ? () => new FkElement(comp!, props) : comp(props as never);
     if (cur === null) {
-      const a: Attempt = (cur = { ready: signal(false), waits: [], error: undefined });
+      const a: Attempt = (cur = { ready: signal(false), waits: [], error: undefined, slots: [], comp: undefined });
       const settle = () => {
         cur = null;
+        a.comp = comp;
         batchCall(arrive, a, undefined);
       };
       preload().then(settle, (e) => {
@@ -1830,11 +1839,19 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
       if (owner.cleanups === null) owner.cleanups = [w, undefined];
       else owner.cleanups.push(w, undefined);
     }
-    return () => {
-      if (!a.ready.value) return keep ? KEEP : null;
-      if (a.error !== undefined) throw a.error[0];
-      return new FkElement(comp!, props);
-    };
+    // hydrating: a region, as on the server (its nodes kept until it arrives)
+    if (keep)
+      return () => {
+        if (!a.ready.value) return KEEP;
+        if (a.error !== undefined) throw a.error[0];
+        return new FkElement(comp!, props);
+      };
+    // an empty text holds its place, replaced by the content when it arrives
+    // (see arrive): no effect per instance, and one node in the end, not two
+    const h = new Head(text(""), null!, inSVG, null);
+    h.last = h.first;
+    a.slots.push(h, props, owner);
+    return h;
   };
   (Lazy as typeof Lazy & { preload?: typeof preload }).preload = preload;
   return Lazy as unknown as T & { preload(): Promise<T> };
@@ -1848,6 +1865,10 @@ interface Attempt {
   waits: Wait[];
   /** [error] if the load failed */
   error: [unknown] | undefined;
+  /** the instances waiting for it, as [placeholder, props, owner] (see lazy) */
+  slots: unknown[];
+  /** the component, once it arrived */
+  comp: AnyComponent | undefined;
 }
 
 /** How many instances of a loading lazy component wait in boundary `b`. */
@@ -1869,12 +1890,53 @@ class Wait {
 
 /** A lazy component arrived (or failed): its instances render, their boundaries stop waiting. */
 function arrive(this: Attempt) {
+  const slots = this.slots;
+  this.slots = [];
+  for (let i = 0; i < slots.length; i += 3) fill(this, slots[i] as Head, slots[i + 1] as Record<string, unknown>, slots[i + 2] as Owner | null);
   this.ready.value = true;
   const waits = this.waits;
   for (let i = 0; i < waits.length; i++) {
     const w = waits[i]!;
     if (w.live && w.n > 0) w.b.count.value = w.b.count.peek() - 1;
     w.live = false;
+  }
+}
+
+/**
+ * A lazy instance's content, in place of its placeholder `h.first` (an
+ * empty text): rendered in its owner, as the component would have been. A
+ * failed load, or a component that throws, goes to the nearest ErrorBoundary.
+ */
+function fill(a: Attempt, h: Head, props: Record<string, unknown>, owner: Owner | null) {
+  const ph = h.first as Node;
+  const p = ph.parentNode;
+  // disposed while it loaded, or no longer on any parent: nothing to show
+  if (p === null || (owner !== null && owner.disposed)) return;
+  const prevSVG = inSVG;
+  inSVG = h.svg;
+  try {
+    runWithOwner(owner, () => {
+      if (a.error !== undefined) throw a.error[0];
+      const v = a.comp!(props as never);
+      // a compiled template (most components): its one node swapped in
+      if (v instanceof FkTemplate) {
+        const root = v.clone();
+        if (v.wire !== null) v.wire(root, v.values!);
+        p.replaceChild((h.first = h.last = root), ph);
+        return;
+      }
+      const f = insert(p, v, ph);
+      // nothing to show: the placeholder stays
+      if (f !== null) {
+        h.first = f;
+        h.last = tail;
+        p.removeChild(ph);
+      }
+    });
+  } catch (e) {
+    fail(owner, e);
+  } finally {
+    inSVG = prevSVG;
   }
 }
 

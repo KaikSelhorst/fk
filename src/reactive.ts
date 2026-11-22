@@ -1083,6 +1083,11 @@ export function catchErrors(fn: (node: Owner, e: unknown) => boolean): void {
   handled = fn;
 }
 
+/** An error thrown outside any computation, for `node`: to its boundary as an effect's would go, or thrown. */
+export function fail(node: Owner | null, e: unknown): void {
+  if (node === null || handled === null || !handled(node, e)) throw e;
+}
+
 export function readContext<T>(ctx: ContextKey<T>): T {
   for (let o = currentOwner; o !== null; o = o.owner) {
     const c = o.context;

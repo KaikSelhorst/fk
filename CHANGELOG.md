@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A lazy component's waiting instances hold their place with one empty
+  text and no effect, which its content replaces when it arrives: lazy
+  mount 17.7 → 13.2 ms for 1,000 rows (CPU 4×; Solid 14.6), unmount −18%.
+- The router compares a link by the path its anchor resolved (no URL
+  parsed per link, per navigation), and watches only a link whose `href`
+  may change: navigation to a post 11.3 → 10.7 ms.
+
 ## [0.41.0] - 2026-12-19
 
 One way to write each thing, by the rules in GUIDELINES.md: HTML's names,
