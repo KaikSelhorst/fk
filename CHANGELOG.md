@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.41.2] - 2026-12-19
+
+User effects and `Dynamic` lighter, a `lazy` error fixed. Every benchmark
+measured again (`bench/results/v0.41.2/`): fk first in 76 of 90.
+
 ### Changed
 
 - A user effect (`effect()`) marked by a write goes straight to the queue
@@ -1868,7 +1873,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.41.1...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.41.2...HEAD
+[0.41.2]: https://github.com/KaikSelhorst/fk/compare/v0.41.1...v0.41.2
 [0.41.1]: https://github.com/KaikSelhorst/fk/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/KaikSelhorst/fk/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/KaikSelhorst/fk/compare/v0.39.0...v0.40.0
