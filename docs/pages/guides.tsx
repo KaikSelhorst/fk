@@ -587,6 +587,57 @@ const Compiler = () => (
   </>
 );
 
+const Data = () => (
+  <>
+    <h1>Loading data</h1>
+    <p>Four ways to get data, one job each. Pick by who asks for it and when.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>API</th>
+          <th>When</th>
+          <th>Runs</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>load</code> (<code>fk/routes</code>)
+          </td>
+          <td>the data a page needs to show itself; its failure is the page's status</td>
+          <td>on the server, before the page; on a navigation, when the mouse rests on the link</td>
+        </tr>
+        <tr>
+          <td>
+            <code>server(fn)</code> (<code>fk/routes</code>)
+          </td>
+          <td>what the UI asks after the page shows: a click, a form, a search as you type</td>
+          <td>on the server, called from the browser as a plain function</td>
+        </tr>
+        <tr>
+          <td>
+            an endpoint + <code>api</code> (<code>fk/api</code>)
+          </td>
+          <td>HTTP for any client: another app, a webhook, curl, a URL to share</td>
+          <td>on the server, at a path of its own, any method</td>
+        </tr>
+        <tr>
+          <td>
+            <code>resource(source, fetcher)</code> (<code>fk</code>)
+          </td>
+          <td>async data in a component, loaded again when its source changes</td>
+          <td>where the component renders; with routes, its value goes with the server's page</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>
+      They combine: a <code>resource</code> calling a server function is a page's data after it shows, and a server function or a{" "}
+      <code>load</code> calls the database directly. How <code>load</code> and a resource differ on a navigation:{" "}
+      <a href="/docs/file-routing#where-a-pages-data-goes">File routing</a>. Nothing of it is cached unless you say so.
+    </p>
+  </>
+);
+
 const Async = () => (
   <>
     <h1>Async data</h1>
@@ -741,7 +792,7 @@ const FileRouting = () => (
         that failed fails its page. See <a href="/docs/error-pages">Error pages</a>.
       </li>
     </ul>
-    <h2>Where a page's data goes</h2>
+    <h2 id="where-a-pages-data-goes">Where a page's data goes</h2>
     <p>
       The data a page needs to show itself goes in its <code>load</code>. What it fetches after it shows (a search as you type, more items,
       a refresh) is a <code>resource</code> calling a <a href="/docs/server-functions">server function</a>. Both render on the server on the
@@ -1931,22 +1982,23 @@ export const GUIDES: Guide[] = [
   { slug: "installation", title: "Installation", section: "Start", Page: Install },
   { slug: "quick-start", title: "Quick start", section: "Start", Page: QuickStart },
   { slug: "reactivity", title: "Reactivity", section: "Core", Page: Reactivity },
+  { slug: "stores", title: "Stores", section: "Core", Page: Store },
   { slug: "components", title: "Components", section: "Core", Page: Components },
   { slug: "control-flow", title: "Control flow", section: "Core", Page: ControlFlow },
   { slug: "lists", title: "Lists", section: "Core", Page: Lists },
   { slug: "head", title: "Head and status", section: "Core", Page: Head },
   { slug: "styles", title: "Styles", section: "Core", Page: Styles },
-  { slug: "stores", title: "Stores", section: "Data", Page: Store },
-  { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
-  { slug: "error-pages", title: "Error pages", section: "App", Page: ErrorPages },
-  { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "navigation", title: "Navigation", section: "App", Page: Navigation },
-  { slug: "api-routes", title: "API routes", section: "App", Page: ApiRoutes },
+  { slug: "error-pages", title: "Error pages", section: "App", Page: ErrorPages },
   { slug: "middleware", title: "Middleware", section: "App", Page: Middleware },
-  { slug: "server-functions", title: "Server functions", section: "App", Page: ServerFunctions },
+  { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "static-pages", title: "Static pages", section: "App", Page: StaticPages },
   { slug: "typed-routes", title: "Typed routes", section: "App", Page: TypedRoutes },
+  { slug: "data", title: "Loading data", section: "Data", Page: Data },
+  { slug: "async", title: "Async data", section: "Data", Page: Async },
+  { slug: "server-functions", title: "Server functions", section: "Data", Page: ServerFunctions },
+  { slug: "api-routes", title: "API routes", section: "Data", Page: ApiRoutes },
   { slug: "router", title: "Router", section: "Without routes/", Page: Routing },
   { slug: "own-server", title: "Your own server", section: "Without routes/", Page: OwnServer },
   { slug: "cli", title: "CLI", section: "Tools", Page: Cli },
