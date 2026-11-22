@@ -1,0 +1,22 @@
+{
+  "fk": {
+    "save": 9,
+    "reloads": 0
+  },
+  "next": {
+    "save": 116,
+    "reloads": 0
+  },
+  "sveltekit": {
+    "save": 17,
+    "reloads": 0
+  },
+  "nuxt": {
+    "save": 23,
+    "reloads": 0
+  },
+  "solidstart": {
+    "save": 73,
+    "reloads": 0
+  }
+}

@@ -571,13 +571,13 @@ const post = await res.json(); // what GET returns, as JSON
   renders the new code, the rest of the page stays (the same nodes, scroll,
   focus, form input), and signals and stores made outside it keep their
   values. Its own signals start again, its cleanups run. No reload: 9 ms
-  from the save to the page updated in the browser, against SvelteKit 22
-  (`bench/dev/hmr.ts`; Nuxt 23, SolidStart 72 and Next.js 118 in v0.41.0's
+  from the save to the page updated in the browser, against SvelteKit 17
+  (`bench/dev/hmr.ts`; Nuxt 23, SolidStart 73 and Next.js 116 in 30ddc4e's
   run)
 - with a server (`server.tsx` or `routes/`) the app's modules load again in
   the same process, no restart: only them (its files, and those it imports
   from outside its folder), not its packages nor fk, so a save costs what
-  the app's own code costs (the page answers with it in 60 ms, SvelteKit
+  the app's own code costs (the page answers with it in 59 ms, SvelteKit
   65, `bench/dev/run.ts`). A route's `load` changed shows at once: the
   page loads its routes' data again and keeps its state; a module with an
   error leaves the last good code serving until it is fixed.
@@ -704,24 +704,24 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.41.0/`): fk comes first in 74 of 90 metrics.
+latest (`bench/results/30ddc4e/`): fk comes first in 76 of 90 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
-| home, requests per second  | **8,448** | 583      | 4,915     | 1,802    | 4,215      |
-| API route, GET per second  | **35,999**| 2,076    | 11,281    | 23,615   | 27,943     |
-| home, latency p99          | **15 ms** | 145 ms   | 24 ms     | 71 ms    | 31 ms      |
-| server memory              | **58 MB** | 221 MB   | 88 MB     | 115 MB   | 81 MB      |
-| JavaScript for the home    | **15.0 kB**| 137 kB  | 35.4 kB   | 75.4 kB  | 19.7 kB    |
-| script time while loading  | **0.8 ms**| 6.5 ms   | 1.6 ms    | 4.1 ms   | 2.0 ms     |
-| first contentful paint     | **40 ms** | 56 ms    | 64 ms     | 48 ms    | 48 ms      |
-| first paint, styled, slow 4G| **208 ms**| 376 ms  | 584 ms    | 244 ms   | 668 ms     |
-| production build           | **113 ms**| 2.50 s   | 2.04 s    | 6.01 s   | 3.88 s     |
-| save → page updated (dev)  | **9 ms**  | 118 ms   | 22 ms     | 23 ms    | 72 ms      |
-| save → server answers (dev)| **60 ms** | 144 ms   | 65 ms     | 107 ms   | 104 ms     |
+| home, requests per second  | **8,583** | 584      | 4,961     | 1,782    | 4,145      |
+| API route, GET per second  | **34,923**| 2,057    | 9,656     | 22,622   | 25,613     |
+| home, latency p99          | **15 ms** | 138 ms   | 25 ms     | 71 ms    | 32 ms      |
+| server memory              | **58 MB** | 216 MB   | 89 MB     | 115 MB   | 79 MB      |
+| JavaScript for the home    | **15.1 kB**| 137 kB  | 35.4 kB   | 75.4 kB  | 19.7 kB    |
+| script time while loading  | **0.8 ms**| 6.3 ms   | 1.7 ms    | 4.2 ms   | 2.0 ms     |
+| first contentful paint     | **40 ms** | 56 ms    | 68 ms     | 56 ms    | 48 ms      |
+| first paint, styled, slow 4G| **204 ms**| 376 ms  | 584 ms    | 244 ms   | 676 ms     |
+| production build           | **111 ms**| 2.54 s   | 1.62 s    | 4.99 s   | 3.53 s     |
+| save → page updated (dev)  | **9 ms**  | 116 ms   | 17 ms     | 23 ms    | 73 ms      |
+| save → server answers (dev)| **59 ms** | 145 ms   | 63 ms     | 111 ms   | 100 ms     |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
 request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
@@ -730,22 +730,22 @@ time and served as a file, gives 2,796/s, still under a third of fk
 rendering each time.
 
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.0),
-memory per `Dynamic` slot (React 93 B, fk 597), the JavaScript a page loads
+memory per `Dynamic` slot (React 86 B, fk 600), the JavaScript a page loads
 to call a server function (Nuxt 28 B and Next.js 214 B, fk 428: theirs is in
-every page's bundle), the dashboard's garbage collection (Svelte 142 ms, fk
-160), mounting a `lazy` component (Solid 14.4 ms, fk 18.1), and in the
+every page's bundle), the dashboard's garbage collection (Svelte 138 ms, fk
+158), and in the
 styled blog (`bench/meta/css.ts`) the home's CSS (Next.js 1.8 kB, fk 4.9:
 fk sends the whole app's stylesheet after the page, so a navigation fetches
 none), the click on a post until its title shows styled on slow 4G (Nuxt
-28 ms, fk 189: Nuxt's post page reads its data in the browser, its data
+28 ms, fk 184: Nuxt's post page reads its data in the browser, its data
 module in the bundle; fk's asks the server for the route's `load`), and the
-same click made with the mouse, over the link first (SolidStart 5.9 ms, fk
-14: fk asks for the post once the mouse has stayed 65 ms over the link, so
+same click made with the mouse, over the link first (SolidStart 5.7 ms, fk
+16: fk asks for the post once the mouse has stayed 65 ms over the link, so
 a pointer passing by asks for nothing). And a few within 15%: creating
-1,000 and 10,000 rows and clearing 1,000 with the CPU 4× slower (Solid),
-the click on a link to a post shown (SolidStart 10.9 ms, fk 11.4), and four
-signal benchmarks against alien-signals and Preact. Server function calls
-per second are first (22,794, Nuxt 22,402).
+1,000 and 10,000 rows and appending 1,000 with the CPU 4× slower (Solid,
+by 0.5 to 6 ms), selecting a row (Vue 3.95 ms, fk 4.05), server function
+calls per second (Nuxt 21,034, fk 20,670), and two signal benchmarks
+against alien-signals (a wide diamond and a deep chain).
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `GUIDELINES.md` for the rules every API is judged by,

@@ -34,10 +34,10 @@ export const Home = () => (
       </div>
     </section>
     <section class="stats">
-      <Stat value="1.7×" label="requests per second" detail="in production: 8,448/s; SvelteKit 4,915, Next.js 583" />
-      <Stat value="15.0 kB" label="JavaScript for a page" detail="the same blog; SolidStart 19.7, SvelteKit 35.4, Next.js 137" />
-      <Stat value="2.3×" label="faster hydration" detail="than Solid; 2.6× Svelte, 3.7× Vue" />
-      <Stat value="9 ms" label="save to page updated" detail="hot components, no reload; SvelteKit 22, Next.js 118" />
+      <Stat value="1.7×" label="requests per second" detail="in production: 8,583/s; SvelteKit 4,961, Next.js 584" />
+      <Stat value="15.1 kB" label="JavaScript for a page" detail="the same blog; SolidStart 19.7, SvelteKit 35.4, Next.js 137" />
+      <Stat value="2.6×" label="faster hydration" detail="than Solid; 2.9× Svelte, 4.1× Vue" />
+      <Stat value="9 ms" label="save to page updated" detail="hot components, no reload; SvelteKit 17, Next.js 116" />
     </section>
     <section class="split">
       <div>

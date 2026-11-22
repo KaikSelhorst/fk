@@ -2221,6 +2221,15 @@ for the control-flow operations).
   navigation 11.3 → 10.7 ms, script time 0.76 → 0.73 ms, 4 of 6 rounds
   each (bimodal: 9.3–9.8 in three rounds, 11–12.7 in the others). +29 B
   gzip for router apps (7,431 → 7,460), apps without the router the same.
+- **Every benchmark at 30ddc4e** (the links' pass and `lazy` of 29.11;
+  `bench/results/30ddc4e/`, no errors): fk first in 76 of 90, v0.41.0 74.
+  First now: the navigation to a post (11.4 ms, SolidStart 11.5), mounting
+  a `lazy` component (13.7 ms, Solid 15.0), clearing 1,000 rows with the
+  CPU 4× (24.3, Solid 25.2), selection in 10k rows and kairo mux (Preact).
+  No longer first, each within 3% and unmeasured since by an A/B: appending
+  1,000 rows (Solid 23.6 ms, fk 24.1), selecting a row (Vue 3.95, fk 4.05),
+  server function calls per second (Nuxt 21,034, fk 20,670; nothing in that
+  path changed).
 
 ### Priority 4: lists (`For`)
 
