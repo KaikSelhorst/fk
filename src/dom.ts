@@ -126,7 +126,7 @@ export function h(type: string | AnyComponent, props?: Record<string, unknown> |
  * that never goes through them does not include the runtime element path.
  */
 let buildElement = (tag: string, _props: Record<string, unknown>, _el?: Element): Element => {
-  throw new Error(`fk: <${tag}> needs the JSX runtime or h()`);
+  throw new Error(process.env.NODE_ENV !== "production" ? `fk: <${tag}> was made by a JSX runtime this copy of fk did not load: the app has two copies of fk (bun pm ls fk); install one version` : `fk: <${tag}> needs fk's JSX runtime`);
 };
 
 /** Installs the runtime element path (called by the JSX runtime and h()). */
@@ -279,7 +279,7 @@ function holeEnd(start: Node): Node {
       return n;
     }
   }
-  throw new Error("fk: hydration found a hole without its end (was the page rendered by fk/server?)");
+  throw new Error(process.env.NODE_ENV !== "production" ? "fk: hydration expected the end of a region (<!---->) after <!--[-->, and found none: the HTML is not what fk/server rendered (render it with renderToResponse, and leave it as sent: no proxy or script rewriting it)" : "fk: hydration found a region with no end");
 }
 
 /**
@@ -1100,7 +1100,7 @@ export function $template(html: string, svg: number, elements: number): () => No
       if (asSvg) node = node.firstChild!;
       // the compiler already avoids invalid nesting; this catches anything it missed (in development: a template is the same in both)
       if (process.env.NODE_ENV !== "production" && countElements(node) !== elements)
-        throw new Error(`fk: the HTML parser restructured a compiled template (invalid nesting?): ${html}`);
+        throw new Error(`fk: the browser's HTML parser restructured this template, which nests an element where HTML does not allow it (a <div> in a <p>, a <tr> outside a table): ${html}. Nest it as HTML allows`);
       proto = protos[asSvg] = node;
       if (svg === 0 && node.firstChild === null && (node as Element).attributes.length === 0) tag = (node as Element).localName;
     }
@@ -1805,7 +1805,7 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
     (promise ??= new Promise<T | { default: T }>((resolve) => resolve(load())).then(
       (m) => {
         const c = typeof m === "function" ? m : m?.default;
-        if (typeof c !== "function") throw new Error("fk: lazy() loaded no component (does the module have a default export?)");
+        if (typeof c !== "function") throw new Error(process.env.NODE_ENV !== "production" ? `fk: lazy() expected a component as the module's default export, and found ${m === null || typeof m !== "object" ? typeof m : "default" in m ? `a default export that is ${typeof c}` : "no default export"}: add \`export default\` to the component, or pick it, \`lazy(() => import("./x").then((m) => m.Name))\`` : "fk: lazy() loaded no component");
         return (comp = c);
       },
       (e) => {

@@ -23,6 +23,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   are `fk/internal/fn`, `fk/internal/hot` and `fk/internal/server-dom`.
   None of them is API. Bundles the same (the table app byte-identical
   before the messages below).
+- Runtime errors say what fk expected, what it found and how to fix it: a
+  lazy module without a default export, a memo assigned, a template the
+  HTML parser restructures, a region hydration cannot close, two copies of
+  fk. The full message in development, a short one in production (the
+  table app 8,045 → 8,039 B gzip).
 
 ## [0.41.2] - 2026-12-19
 

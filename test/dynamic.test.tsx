@@ -574,7 +574,7 @@ describe("new features: edge cases", () => {
       root,
     );
     await tick();
-    expect(html(root)).toBe("<p>fk: lazy() loaded no component (does the module have a default export?)</p>");
+    expect(html(root)).toContain("<p>fk: lazy() expected a component as the module's default export, and found no default export: add `export default` to the component");
   });
 
   test("a list of Dynamic rows: reversed, switched, shortened", () => {

@@ -302,7 +302,7 @@ export function $child(el: ServerElement, c: unknown) {
 }
 
 export function textAt(): never {
-  throw new Error("fk: textAt runs in the browser");
+  throw new Error("fk: textAt runs in the browser; build the server with the fk plugin's ssr option");
 }
 export const $property = clientOnly("$property");
 export const $spread = clientOnly("$spread");
@@ -548,7 +548,7 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
   const preload = () =>
     (promise ??= Promise.resolve(load()).then((m) => {
       const c = typeof m === "function" ? m : m?.default;
-      if (typeof c !== "function") throw new Error("fk: lazy() loaded no component (does the module have a default export?)");
+      if (typeof c !== "function") throw new Error(`fk: lazy() expected a component as the module's default export, and found ${m === null || typeof m !== "object" ? typeof m : "default" in m ? `a default export that is ${typeof c}` : "no default export"}: add \`export default\` to the component, or pick it, \`lazy(() => import("./x").then((m) => m.Name))\``);
       return (comp = c as T);
     }));
   const Lazy = (props: Record<string, unknown>) => {
@@ -568,7 +568,7 @@ export function render(_code: unknown, _container: unknown): never {
 
 /** The browser hydrates; on the server there is nothing to hydrate. */
 export function hydrate(_code: unknown, _container: unknown): never {
-  throw new Error("fk: hydrate() runs in the browser");
+  throw new Error("fk: hydrate() runs in the browser: on the server, render the page with renderToResponse from fk/server, and call hydrate() in the client's script");
 }
 
 // ---------------------------------------------------------------------------

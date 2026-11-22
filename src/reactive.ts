@@ -142,7 +142,7 @@ export class Computation<T = unknown> extends Source<T> implements Owner {
     return read(this);
   }
   override set value(_: T) {
-    throw new Error("fk: a memo is read-only");
+    throw new Error(process.env.NODE_ENV !== "production" ? "fk: a memo is read-only, and a value was assigned to its .value: write to a signal it reads, or make it a signal() if the code sets it" : "fk: a memo is read-only");
   }
 }
 
