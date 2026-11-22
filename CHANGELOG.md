@@ -6,8 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.41.0] - 2026-12-19
+
 One way to write each thing, by the rules in GUIDELINES.md: HTML's names,
-plain JavaScript for branches and lists, and one naming scheme.
+plain JavaScript for branches and lists, and one naming scheme. Every
+benchmark measured again (`bench/results/v0.41.0/`): fk first in 74 of 90.
 
 ### Breaking
 
@@ -89,13 +92,13 @@ plain JavaScript for branches and lists, and one naming scheme.
 
 - A ternary or `&&` with JSX in a branch (`{user.value ? <Profile /> :
   <SignIn />}`, `{n.value && <Badge />}`) keeps its branch while the
-  condition stays truthy or falsy, like `Show`: before, the branch was made
+  condition stays truthy or falsy, as `Show` did: before, the branch was made
   again each time something the condition read changed, and components in
   it lost their state. The compiler writes it as `$if` (0 B for apps
   without one); on the server it renders as before.
 - The same for one returned by an arrow function inside JSX
   (`users.map((u) => (u.online.value ? <Online /> : <Offline />))`, a
-  `For`, `Index`, keyed `Show` or `Match` row, an `ErrorBoundary`'s
+  `For` row (by key or by index), a `Match` row, an `ErrorBoundary`'s
   fallback, a `VirtualList` row). In a `map`, a change to one item made
   every row again; in a row callback, the condition was read once and the
   branch never switched.
@@ -1835,7 +1838,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.40.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/KaikSelhorst/fk/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/KaikSelhorst/fk/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/KaikSelhorst/fk/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/KaikSelhorst/fk/compare/v0.37.0...v0.38.0
