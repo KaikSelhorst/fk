@@ -1,0 +1,66 @@
+{
+  "throttle": 4,
+  "runs": 7,
+  "results": {
+    "fk": {
+      "mount": 11.5,
+      "step": 276.8333333233992,
+      "heap": 76192,
+      "rows": 31,
+      "bundle": 6257
+    },
+    "solid": {
+      "mount": 22.30000001192093,
+      "step": 945.8333333333333,
+      "heap": 549912,
+      "rows": 25,
+      "bundle": 18111
+    }
+  },
+  "pages": {
+    "fk-virtual": {
+      "mount": 11.5,
+      "step": 276.8333333233992,
+      "heap": 76192,
+      "rows": 31
+    },
+    "fk": {
+      "mount": 11.200000017881393,
+      "step": 407.1666666865349,
+      "heap": 70040,
+      "rows": 25
+    },
+    "fk-pool": {
+      "mount": 8.599999994039536,
+      "step": 299.83333334326744,
+      "heap": 22144,
+      "rows": 30
+    },
+    "fk-index": {
+      "mount": 8.100000023841858,
+      "step": 540.4999999701977,
+      "heap": 37700,
+      "rows": 25
+    },
+    "fk-tanstack": {
+      "mount": 22.5,
+      "step": 531.1666666467985,
+      "heap": 493624,
+      "rows": 25
+    },
+    "solid-tanstack": {
+      "mount": 22.30000001192093,
+      "step": 945.8333333333333,
+      "heap": 549912,
+      "rows": 25
+    }
+  },
+  "sizes": {
+    "fk-virtual": 6257,
+    "fk": 7606,
+    "fk-pool": 5938,
+    "fk-index": 6675,
+    "fk-tanstack": 17015,
+    "solid-tanstack": 18111
+  }
+}

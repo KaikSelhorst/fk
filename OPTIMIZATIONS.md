@@ -2270,6 +2270,15 @@ for the control-flow operations).
   22.1), the navigation to a post (SolidStart 10.5, fk 11.4 as in 30ddc4e),
   a chain of 10 memos (alien-signals 68.4, fk 69.8). `Dynamic`: 526 B per
   slot (React 623, Solid 1,291).
+- **Every benchmark for v0.42.0** (ef4ec36, `bench/results/v0.42.0/`, no
+  errors): fk first in 74 of 90. The release changed no hot path (the
+  reactive core differs by one error message), so the two places lost are
+  noise. First again: creating 1,000 rows at 4× and a chain of 10 memos
+  (alien-signals 69.9, fk 66.8). No longer first, each within 5%: creating
+  10,000 rows at 4× (Solid 224 ms, fk 225) and the kairo avoidable, deep,
+  diamond and broad cases against alien-signals (by 0.01 to 0.3 ms; fk first
+  in each in v0.41.2). The mouse click to a styled post 15 → 8.1 ms
+  (SolidStart 5.7). The server function's JavaScript 435 → 441 B.
 
 ### Priority 4: lists (`For`)
 
