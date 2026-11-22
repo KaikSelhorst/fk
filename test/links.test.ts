@@ -32,6 +32,19 @@ describe("links for the router", () => {
     expect(compile(LINK, { ssr: true, links: false })).not.toContain("_$scur(");
   });
 
+  test("a link whose href may change is watched (`, 1`); one set once is not", () => {
+    const links = (jsx: string) => compile(`const h = signal("/"); const N = (p) => <nav>${jsx}</nav>;`).match(/_\$link\([^)]*\)/g);
+    // set once: written in the tag, or a string
+    expect(links(`<a href="/">a</a><a href={"/x"}>b</a>`)).toEqual(["_$link(n1)", "_$link(n2)"]);
+    // may change: a signal read, a function, a spread, anything computed
+    expect(links(`<a href={h.value}>a</a><a href={() => h.value}>b</a><a {...p}>c</a><a href={\`/p/\${p.id}\`}>d</a>`)).toEqual([
+      "_$link(n1, 1)",
+      "_$link(n2, 1)",
+      "_$link(n3, 1)",
+      "_$link(n4, 1)",
+    ]);
+  });
+
   test.skipIf(process.env.FK_COMPILE === "0")("a build with root: marked when the app imports fk/router or fk/routes, or has routes/; not otherwise", async () => {
     expect(await built({})).not.toContain("$link");
     expect(await built({ "nav.tsx": `import { navigate } from "fk/router";\nexport const go = () => navigate("/");` })).toContain("$link");

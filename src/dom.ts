@@ -145,14 +145,14 @@ export function byIndex(type: unknown, props: Record<string, unknown>): unknown 
  * Marks a link to the current page (`aria-current="page"`): installed by
  * fk/router, so an app without the router carries only this call.
  */
-let linkHook: ((a: Element) => void) | null = null;
-export function useLinks(fn: (a: Element) => void, _onServer?: (href: string) => boolean): void {
+let linkHook: ((a: Element, live?: 1) => void) | null = null;
+export function useLinks(fn: (a: Element, live?: 1) => void, _onServer?: (href: string) => boolean): void {
   linkHook = fn;
 }
 
-/** An `<a href>` (compiled: the compiler calls it on each one; see useLinks). */
-export function $link(a: Element) {
-  if (linkHook !== null) linkHook(a);
+/** An `<a href>` (compiled: the compiler calls it on each one, `live` when its href may change; see useLinks). */
+export function $link(a: Element, live?: 1) {
+  if (linkHook !== null) linkHook(a, live);
 }
 
 /**
@@ -944,7 +944,7 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
     } else children(el, c, svg && tag !== "foreignObject");
   }
   selectPending(el);
-  if (tag === "a" && "href" in props) $link(el);
+  if (tag === "a" && "href" in props) $link(el, 1);
   if (ref !== undefined) ref(el);
   return el;
 }

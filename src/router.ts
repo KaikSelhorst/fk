@@ -188,34 +188,38 @@ function browser(): RouterState {
 const links = new Set<Element>();
 
 /** Whether `href` goes to the page at `url` (the same path: `aria-current="page"`, not a section). */
-const isCurrent = (href: string, url: URL) => {
-  const u = new URL(href, url);
+const isCurrent = (href: string | URL | HTMLAnchorElement, url: URL) => {
+  const u = typeof href === "string" ? new URL(href, url) : href;
   return u.origin === url.origin && u.pathname === url.pathname;
 };
 
-/** A link whose href changes on the same page is marked again (made once, for the first link). */
+/** A link whose href changes on the same page is marked again (made once, for the first such link). */
 let watch: MutationObserver | null = null;
 
 /** `aria-current="page"` on a link to the current page, removed from the others. */
 function markLink(s: RouterState, a: Element) {
   const h = a.getAttribute("href");
-  const on = h !== null && isCurrent(h, s.url);
+  // the page's own links: the anchor resolved its href already (an SVG <a> has no pathname)
+  const on = h !== null && isCurrent(s === page && typeof (a as HTMLAnchorElement).pathname === "string" ? (a as HTMLAnchorElement) : h, s.url);
   if (on !== a.hasAttribute("aria-current")) on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
 }
 
 // every <a href> fk makes comes here (see $link): in the browser it is kept
 // and marked; on the server, the Router's URL says whether it is the page's
 useLinks(
-  (a) => {
+  (a, live) => {
     // inside a <Router url> (a request's), its URL; else the page's, kept for its navigations
     const s = readContext(RouterContext) ?? page;
     if (s === undefined || s === page) {
       links.add(a);
       onCleanup(() => links.delete(a));
-      watch ??= new MutationObserver((records) => {
-        for (const r of records) if (page !== undefined && links.has(r.target as Element)) markLink(page, r.target as Element);
-      });
-      watch.observe(a, { attributeFilter: ["href"] });
+      // a link whose href is set once needs no watching
+      if (live === 1) {
+        watch ??= new MutationObserver((records) => {
+          for (const r of records) if (page !== undefined && links.has(r.target as Element)) markLink(page, r.target as Element);
+        });
+        watch.observe(a, { attributeFilter: ["href"] });
+      }
     }
     if (s !== undefined && s !== null) markLink(s, a);
   },

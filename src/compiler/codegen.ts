@@ -19,6 +19,8 @@ const jsxText = (raw: string): string | null => {
 import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
 import { classify, type Expr } from "./live";
 
+/** A string literal, alone (`"/"`). */
+const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
 const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
@@ -396,7 +398,14 @@ export class Codegen {
         html += a.kind === "bool" || a.value === "" ? ` ${name}` : ` ${name}=${attrValue(a.value)}`;
       }
       // a link: the router marks the one to the current page (aria-current)
-      if (this.links && el.name === "a" && el.attrs.some((a) => a.kind === "spread" || a.name === "href")) ops.push(`_$link(${ref(path)});`);
+      // (`, 1`: its href may change while it is on the page, so it is watched)
+      if (this.links && el.name === "a") {
+        const href = el.attrs.find((a) => a.kind !== "spread" && a.name === "href");
+        // set once: written in the tag or as a string; any other expression may read something live
+        const once = href === undefined || href.kind !== "expr" || STRING.test(href.code);
+        const live = el.attrs.some((a) => a.kind === "spread") || !once;
+        if (href !== undefined || live) ops.push(`_$link(${ref(path)}${live ? ", 1" : ""});`);
+      }
       html += ">";
       if (VOID.has(el.name) && !svg) return html;
 

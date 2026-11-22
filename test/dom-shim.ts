@@ -160,6 +160,17 @@ class MElement extends MNode {
   get tagName() {
     return this.nodeName;
   }
+  /** an HTML <a>'s href as the browser resolves it, against the page's URL (undefined elsewhere, as SVG's <a>) */
+  get pathname() {
+    return this.anchorURL()?.pathname;
+  }
+  get origin() {
+    return this.anchorURL()?.origin;
+  }
+  private anchorURL() {
+    if (this.localName !== "a" || this.namespaceURI !== null) return undefined;
+    return new URL(this.attributes.get("href") ?? "", (globalThis as any).location?.href ?? "http://localhost/");
+  }
   get className() {
     return this.attributes.get("class") ?? "";
   }

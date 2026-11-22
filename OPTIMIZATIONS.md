@@ -2178,6 +2178,18 @@ for the control-flow operations).
   9,308 → 8,448 req/s in the full run; alternated A/B with v0.40.0, fk
   only: 8,515 / 9,287 vs 8,813 / 8,080, noise (the post page 9,529 →
   9,547; SSR alone +5% for every framework, Solid and React too).
+- **After v0.41.0, the links' pass:** the navigation to a post (the blog of
+  `bench/meta`, CPU 4×) A/B against v0.40.0, 3 rounds of 15: 11.5 → 11.8
+  ms, script time while loading 0.78 → 0.82 ms (3 of 3): every link parsed
+  its href with `new URL` when made and on each navigation, and was given
+  its own `observe`. Now a page's link is compared by what the anchor
+  resolved already (`origin`, `pathname`: no URL made; a `<Router url>`'s
+  and an SVG `<a>` parse as before), and only a link whose href may change
+  is watched (the compiler writes `$link(el, 1)` for an expression or a
+  spread; a string is set once). A/B against v0.41.0, 6 rounds of 15:
+  navigation 11.3 → 10.7 ms, script time 0.76 → 0.73 ms, 4 of 6 rounds
+  each (bimodal: 9.3–9.8 in three rounds, 11–12.7 in the others). +29 B
+  gzip for router apps (7,431 → 7,460), apps without the router the same.
 
 ### Priority 4: lists (`For`)
 
