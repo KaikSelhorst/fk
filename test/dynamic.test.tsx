@@ -510,6 +510,15 @@ describe("lazy", () => {
     expect(html(root)).toBe("<p>broken</p>");
   });
 
+  test("with no ErrorBoundary, a failed load or a throwing instance stops neither the others nor Suspense", () => {
+    // a process of its own: the error goes out as an unhandled rejection
+    const r = Bun.spawnSync([process.execPath, "--preload", "./test/preload.ts", "test/fixtures/lazy-error.tsx"], {
+      cwd: `${import.meta.dir}/..`,
+      env: process.env,
+    });
+    expect(JSON.parse(r.stdout.toString())).toEqual(["load", "render", "<b>x</b>", "<b>1</b>"]);
+  });
+
   test("disposed while loading: Suspense stops waiting for it", async () => {
     const root = container();
     const d = deferred<() => any>();

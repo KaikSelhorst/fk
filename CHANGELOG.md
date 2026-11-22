@@ -15,6 +15,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   memo over it: 600 → 407 B per slot, mount 13.3 → 11.6 ms for 1,000 slots
   (CPU 4×), switch −7%.
 
+### Fixed
+
+- A lazy component whose load failed, or whose instance threw, with no
+  ErrorBoundary around it, left its other instances empty and its Suspense
+  on the fallback (since 0.41.1): they arrive, and the first error is thrown
+  after them.
+
 ## [0.41.1] - 2026-12-19
 
 Faster `lazy` and router links, the API the same. Every benchmark measured

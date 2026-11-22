@@ -1897,7 +1897,15 @@ class Wait {
 function arrive(this: Attempt) {
   const slots = this.slots;
   this.slots = [];
-  for (let i = 0; i < slots.length; i += 3) fill(this, slots[i] as Head, slots[i + 1] as Record<string, unknown>, slots[i + 2] as Owner | null);
+  // an error no ErrorBoundary took stops neither the other instances nor
+  // their boundaries: thrown once all arrived, the first one (as a flush does)
+  let error: [unknown] | undefined;
+  for (let i = 0; i < slots.length; i += 3)
+    try {
+      fill(this, slots[i] as Head, slots[i + 1] as Record<string, unknown>, slots[i + 2] as Owner | null);
+    } catch (e) {
+      error ??= [e];
+    }
   this.ready.value = true;
   const waits = this.waits;
   for (let i = 0; i < waits.length; i++) {
@@ -1905,6 +1913,7 @@ function arrive(this: Attempt) {
     if (w.live && w.n > 0) w.b.count.value = w.b.count.peek() - 1;
     w.live = false;
   }
+  if (error !== undefined) throw error[0];
 }
 
 /**
