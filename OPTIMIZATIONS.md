@@ -2231,6 +2231,35 @@ for the control-flow operations).
   1,000 rows (Solid 23.6 ms, fk 24.1), selecting a row (Vue 3.95, fk 4.05),
   server function calls per second (Nuxt 21,034, fk 20,670; nothing in that
   path changed).
+- **The losses of that run, investigated (ec449ab):**
+  - *Selection in 10k rows (core, Preact first):* the writes, not the
+    creation (fk 40 ms for 100 writes, Preact 25; creation 4.0 vs 5.0). A
+    user effect marked by a write went to `queue`, then to `late` when the
+    flush reached it: one push and one branch more per effect. Now `stale`
+    puts it in `late` at once (the `late` loop counts toward LOOP too). A/B
+    in one process, 50 runs: selection −9.4%, deep the same. Core: 46.2 vs
+    Preact 56.1, then 40.9 vs 43.4 (`bench/results/ec449ab/core.json`).
+  - *Memory per `Dynamic` slot (React 86 B, fk 600):* the heap was measured
+    empty after the warm-up, which had mounted and unmounted every slot;
+    React keeps what it unmounted, so its baseline was high and its slot
+    small: 86 to 312 B from run to run, 591 B mounted on a fresh page.
+    control.ts now measures the page empty before the warm-up: React 623 B,
+    fk 525, Solid 1,291. And fk's `Dynamic` made a memo over `component`
+    even when it is a signal given as is, which compares its values
+    already: read directly, 600 → 407 B per slot, mount 13.3 → 11.6 ms,
+    switch 16.3 → 15.2 (A/B against 0af2b0e, 3 rounds of 8, 3 of 3).
+  - *Select row at 4× (Vue 3.95 ms, fk 4.05):* an outlier of that run. The
+    profile shows ~1 ms of work per click at 4×, almost all of it native;
+    measured again: fk 1.3 then 1.2 ms (vanilla 0.8–1.0, Solid 1.8, Vue
+    4.15).
+  - *Left:* creating 10,000 rows, appending and clearing 1,000 at 4× trade
+    places with Solid from run to run (append: v0.41.0 fk 22.5 vs 23.4,
+    now 24.9 vs 23.1; at 1× fk first or tied); the deep chain and the wide
+    diamond against alien-signals change sides too (deep: 29.0 vs 33.9 in
+    one run, 35.2 vs 31.0 in the next). The rest are choices (the CSS sent
+    once, the 65 ms hover, `load` asked of the server, the bundle).
+  - Every benchmark: 76 of 90 again (`bench/results/ec449ab/`: the tables,
+    control and core measured at ec449ab, the rest copied from 30ddc4e).
 
 ### Priority 4: lists (`For`)
 

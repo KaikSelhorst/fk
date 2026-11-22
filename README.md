@@ -704,7 +704,9 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/30ddc4e/`): fk comes first in 76 of 90 metrics.
+latest (`bench/results/ec449ab/`; the tables, control and core measured at
+ec449ab, the rest at 30ddc4e, whose code they share): fk comes first in 76
+of 90 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
@@ -730,7 +732,7 @@ time and served as a file, gives 2,796/s, still under a third of fk
 rendering each time.
 
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.0),
-memory per `Dynamic` slot (React 86 B, fk 600), the JavaScript a page loads
+the JavaScript a page loads
 to call a server function (Nuxt 28 B and Next.js 214 B, fk 428: theirs is in
 every page's bundle), the dashboard's garbage collection (Svelte 138 ms, fk
 158), and in the
@@ -742,10 +744,12 @@ module in the bundle; fk's asks the server for the route's `load`), and the
 same click made with the mouse, over the link first (SolidStart 5.7 ms, fk
 16: fk asks for the post once the mouse has stayed 65 ms over the link, so
 a pointer passing by asks for nothing). And a few within 15%: creating
-1,000 and 10,000 rows and appending 1,000 with the CPU 4× slower (Solid,
-by 0.5 to 6 ms), selecting a row (Vue 3.95 ms, fk 4.05), server function
-calls per second (Nuxt 21,034, fk 20,670), and two signal benchmarks
-against alien-signals (a wide diamond and a deep chain).
+10,000 rows, appending 1,000 and clearing 1,000 with the CPU 4× slower
+(Solid, by 0.3 to 13 ms; at 1× fk is first or tied in all three, and the
+two trade places from run to run), server function calls per second (Nuxt
+21,034, fk 20,670), and four signal benchmarks against alien-signals and
+Preact (a deep chain 31.0 vs 35.2 ms, a wide diamond 17.6 vs 19.3; kairo
+broad and mux within 1.3%).
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `GUIDELINES.md` for the rules every API is judged by,

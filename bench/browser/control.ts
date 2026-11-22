@@ -120,13 +120,15 @@ const results: Record<string, Result> = {};
 
 for (const fw of ONLY) {
   const runs: Result[] = [];
-  const open = async (i: number) => {
+  /** `before` runs on the loaded page before the warm-up */
+  const open = async (i: number, before?: () => Promise<void>) => {
     await cdp.navigate("about:blank");
     await cdp.navigate(`http://127.0.0.1:${server.port}/${fw}/?run=${i}`);
     await cdp.eval(`new Promise((r) => { const wait = () => (window.app ? r() : setTimeout(wait, 5)); wait(); })`);
     await cdp.eval(HARNESS);
     const has = await cdp.eval<string[]>(`${JSON.stringify(OPS)}.filter((op) => typeof app[op] === "function")`);
     await cdp.eval(`frameStart()`);
+    if (before !== undefined) await before();
     // warm up: every operation once
     await cdp.eval(`(async () => { for (const op of ${JSON.stringify(has)}) await cycle(op); await frameStart(); })()`);
     return has as Op[];
@@ -137,9 +139,13 @@ for (const fw of ONLY) {
     // operations, or after the warm-up, slowed the next ones (fk's dynamic
     // switch +11%, Solid's -4%, measured), which a real page never has
     for (const op of await open(i)) r[op] = await cdp.eval<number>(`cycle(${JSON.stringify(op)})`);
-    // the heap on a page of its own, as before (after the warm-up)
-    await open(i);
-    const empty = await heap();
+    // the heap on a page of its own: the page empty before the warm-up, then
+    // N slots mounted after it. Measured empty after the warm-up, a framework
+    // that keeps what it unmounted (React's fibers) looked smaller than a slot
+    // is: React 86 to 312 B per slot from run to run, 591 B mounted on a fresh
+    // page, 706 to 849 B this way (fk 417, 522 and 546 B)
+    let empty = 0;
+    await open(i, async () => void (empty = await heap()));
     await cdp.eval(`cycle("dynamicMount")`);
     r.bytesPerSlot = ((await heap()) - empty) / N;
     return r;
