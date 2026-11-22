@@ -368,7 +368,7 @@ let ssp = 0;
 /** Marks `node` DIRTY (a source it read changed) and what depends on it CHECK. */
 function stale(node: Computation) {
   if (node.state === DIRTY) return;
-  if (node.state <= CLEAN && node.effect !== MEMO) queue.push(node);
+  if (node.state <= CLEAN && node.effect !== MEMO) (node.effect === USER ? late : queue).push(node);
   node.state = DIRTY;
   if (node.observers === null) return;
   let obs: (Computation | number)[] = node.observers;
@@ -379,7 +379,7 @@ function stale(node: Computation) {
       const n = obs[i] as Computation;
       i += 2;
       if (n.state > CLEAN) continue; // CHECK or DIRTY already
-      if (n.effect !== MEMO) queue.push(n);
+      if (n.effect !== MEMO) (n.effect === USER ? late : queue).push(n);
       n.state = CHECK;
       const o = n.observers;
       if (o !== null && o.length > 0) {
@@ -573,9 +573,6 @@ function flush() {
         // `i` counts every run of this flush: no counter of its own
         if (i === LOOP) loop(i, j);
         const node = queue[i]!;
-        // a user effect waits for the DOM
-        if (node.effect === USER) late.push(node);
-        else
           try {
             if (!direct(node)) runTop(node);
           } catch (e) {
@@ -583,6 +580,7 @@ function flush() {
           }
       }
       if (j === late.length) break;
+      if (j === LOOP) loop(i, j);
       try {
         runTop(late[j]!); // never a binding: no direct path
       } catch (e) {

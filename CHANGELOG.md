@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A user effect (`effect()`) marked by a write goes straight to the queue
+  run after the DOM, not through the DOM's queue first: selection in 10k
+  rows (a memo and an effect per row) −9%, now ahead of Preact.
+- `Dynamic` given a signal as is (`component={view}`) reads it without a
+  memo over it: 600 → 407 B per slot, mount 13.3 → 11.6 ms for 1,000 slots
+  (CPU 4×), switch −7%.
+
 ## [0.41.1] - 2026-12-19
 
 Faster `lazy` and router links, the API the same. Every benchmark measured

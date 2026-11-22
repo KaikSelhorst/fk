@@ -1691,10 +1691,15 @@ export function Dynamic<P extends Record<string, unknown>>(
   // the namespace where it is rendered: a tag inside an <svg> is an SVG element
   const svg = inSVG;
   const rest = $rest(props, ["component"]);
-  const type = memo(() => {
-    const c = props.component;
-    return isSignal(c) ? c.value : c;
-  });
+  // a signal given as is (`component={view}`) already compares its values: no memo over it
+  const d = Object.getOwnPropertyDescriptor(props, "component");
+  const type =
+    d !== undefined && d.get === undefined && isSignal(d.value)
+      ? (d.value as ReadonlySignal<AnyComponent | string | null | undefined>)
+      : memo(() => {
+          const c = props.component;
+          return isSignal(c) ? c.value : c;
+        });
   return () => {
     const t = type.value;
     if (t == null) return null;
