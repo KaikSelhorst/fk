@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.41.1] - 2026-12-19
+
+Faster `lazy` and router links, the API the same. Every benchmark measured
+again (`bench/results/30ddc4e/`): fk first in 76 of 90.
+
 ### Changed
 
 - A lazy component's waiting instances hold their place with one empty
@@ -1847,7 +1852,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.41.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.41.1...HEAD
+[0.41.1]: https://github.com/KaikSelhorst/fk/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/KaikSelhorst/fk/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/KaikSelhorst/fk/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/KaikSelhorst/fk/compare/v0.38.0...v0.39.0
