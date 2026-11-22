@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.42.0] - 2026-12-20
+
+The API held to GUIDELINES.md: one way to redirect on the server, only the
+documented names importable, errors that say the fix. Bundles the same.
+
 ### Changed
 
 - **Breaking:** a `<Navigate>` rendered on the server of a `routes/` app is
@@ -19,8 +24,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   moved to `fk/internal`; `FkElement` and `FkTemplate` are types in `fk`;
   the server's functions (`pageResponse`, `FileRouter`, `fnResponse`…) to
   `fk/internal/routes`; `parse`, `segments`, `matchPattern`, `specific`
-  and `linkRoute` left `fk/router`, `serverFiles` (the CLI's) `fk/plugin`; `fk/fn`, `fk/hot` and `fk/server-dom`
-  are `fk/internal/fn`, `fk/internal/hot` and `fk/internal/server-dom`.
+  and `linkRoute` left `fk/router`, and the CLI's `serverFiles` left
+  `fk/plugin`; `fk/fn`, `fk/hot` and `fk/server-dom` are `fk/internal/fn`, `fk/internal/hot` and `fk/internal/server-dom`.
   None of them is API. Bundles the same (the table app byte-identical
   before the messages below).
 - Runtime errors say what fk expected, what it found and how to fix it: a
@@ -1896,7 +1901,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.41.2...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/KaikSelhorst/fk/compare/v0.41.2...v0.42.0
 [0.41.2]: https://github.com/KaikSelhorst/fk/compare/v0.41.1...v0.41.2
 [0.41.1]: https://github.com/KaikSelhorst/fk/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/KaikSelhorst/fk/compare/v0.40.0...v0.41.0
