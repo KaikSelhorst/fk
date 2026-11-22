@@ -74,8 +74,8 @@ compiler carries the work. The docs never say "use X instead, it is
 faster". If they would have to, that is a bug to fix in fk.
 
 - A ternary in JSX keeps its branch like a `Show` would (done).
-- `{todos.value.map((t) => <Todo todo={t} />)}` should get `For`'s keyed
-  rows (proposed).
+- `{todos.value.map((t) => <Todo todo={t} />)}` gets `For`'s keyed rows
+  (done).
 
 ### 4. Pay for what you use
 
@@ -131,6 +131,13 @@ What happens can be seen in the code: an import, a function call, a file in
 A component is written once and runs on the server, during hydration and in
 the browser. It behaves differently only where the platform forces it (no
 DOM on the server), and then the difference is documented next to the API.
+
+*The one exception:* where rule 1 makes the load the one way on the server
+(a status, a redirect), a component that does the same job in the browser
+(`<Status>`, `<Navigate>`) is an error on the server of a `routes/` app,
+whose message names the load's code to write. Rule 1 wins: two ways to
+redirect a request would be worse than one component that cannot run in
+one place, and the error says so before the app ships.
 
 ### 9. Measured against everyone
 
@@ -205,7 +212,7 @@ needs a decision before it can be built.
 |---|---|---|
 | `useParams`, `useLocation`, `useSearch`, `useNavigating`, `useMatch`, `useLayoutData` (browser side) next to `cookies()`, `locals()` (server side) | 6 | **Done:** one scheme for both sides: `params()`, `url()` (not `location()`, which would shadow the browser's global), `search()`, `navigating()`, `match()`, `layoutData()`. |
 | `<a href>` (intercepted by the router) and `<A href>` (typed, active class) | 1, 2 | **Done:** a link is an `<a href>`. A page's key goes through `href()` (typed against the routes, the base added once); `<a href>` offers the app's pages as completions and takes any URL. The router gives the link to the current page `aria-current="page"` (one pass per navigation; on the server, in the HTML); a section reads `match("/posts", false)`. `A` is removed: router apps 262 B smaller (with the MutationObserver that marks a link again when its `href` changes); an app without the router gets no link code at all (`fk build` sees it has none: 0 B). |
-| A page redirecting on the server: `throw redirect()` in its load, or a `<Navigate>` rendered (a 302 too) | 1 | **Done:** the load's `redirect()` is the one way, as a status is the load's `error()`. A `<Navigate>` rendered on the server of a `routes/` app is a 500 naming the `throw redirect(…)` to write; in the browser it stays, for a redirect after a change on the page. A server of one's own still gets it through `onRedirect`. |
+| A page redirecting on the server: `throw redirect()` in its load, or a `<Navigate>` rendered (a 302 too) | 1, 8 | **Done:** the load's `redirect()` is the one way, as a status is the load's `error()`. A `<Navigate>` rendered on the server of a `routes/` app is a 500 naming the `throw redirect(…)` to write; in the browser it stays, for a redirect after a change on the page. A server of one's own still gets it through `onRedirect`. Rule 8's one exception, written there. |
 | `load` (page data), `server()` (calls from the UI), endpoints + `api()` (HTTP for any client), `resource()` (async data in a component) | 1 | Keep, one job each. The docs open the Data section with a table: which one, when. |
 | `error()`, `redirect()` as `Response`s | 2 | Done. |
 | Middleware per folder, `onResponse` | 5 | Done: a file and a function, nothing implicit. |
@@ -219,6 +226,6 @@ needs a decision before it can be built.
 |---|---|---|
 | CLI errors | 7 | Done for the routes layout. Every new failure gets the same "expected, found, fix" message. |
 | Runtime errors: some named the problem without the fix (`a memo is read-only`), guessed at it (`invalid nesting?`) or pointed to an undocumented API (`h()`) | 7 | **Done:** each says what fk expected, what it found and the fix (a lazy module's missing default export, a template HTML restructures, a region hydration cannot close, a memo assigned, two copies of fk). The full message in development, a short one in production (the table app 6 B smaller). |
-| Compiler helpers (`$tpl`, `$if`… 24 of them), `h`, `FkElement`; the server's own functions in `fk/routes` (`pageResponse`, `FileRouter`…), path parsing in `fk/router`; `fk/fn`, `fk/hot`, `fk/server-dom`: all importable as API, offered by the editor | 5, 6 | **Done:** `fk`, `fk/router` and `fk/routes` export their documented names only (`FkElement` and `FkTemplate` as types). What compiled code, fk's server and the code fk writes import is at `fk/internal` (the helpers), `fk/internal/routes`, `fk/internal/fn`, `fk/internal/hot` and `fk/internal/server-dom`, never documented as API. The same modules: 0 B (the table app byte-identical). |
+| Compiler helpers (`$tpl`, `$if`… 24 of them), `h`, `FkElement`; the server's own functions in `fk/routes` (`pageResponse`, `FileRouter`…), path parsing in `fk/router`, the CLI's `serverFiles` in `fk/plugin`; `fk/fn`, `fk/hot`, `fk/server-dom`: all importable as API, offered by the editor | 5, 6 | **Done:** `fk`, `fk/router` and `fk/routes` export their documented names only (`FkElement` and `FkTemplate` as types). What compiled code, fk's server and the code fk writes import is at `fk/internal` (the helpers), `fk/internal/routes`, `fk/internal/fn`, `fk/internal/hot` and `fk/internal/server-dom`, never documented as API. The same modules: 0 B (the table app byte-identical). |
 | fk runs only on Bun | 8 | **Done:** kept. fk is a Bun framework, and the docs say so first: its dev server, builds and production server are Bun's, which is where its numbers come from. The Lab's "fk outside Bun" study chose "Bun only, said plainly". |
 | JSX types: attributes are `any`, `JSX.Element` is `any` | 7 | **Done:** attributes per tag from the DOM under HTML's names, `data-*`/`aria-*` everywhere, SVG and custom elements open; `JSX.Element` is `FkTemplate \| FkElement`; `Children` and `CustomEvents` exported. Types only, 0 B. |

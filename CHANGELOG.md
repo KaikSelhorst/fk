@@ -19,7 +19,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   moved to `fk/internal`; `FkElement` and `FkTemplate` are types in `fk`;
   the server's functions (`pageResponse`, `FileRouter`, `fnResponse`…) to
   `fk/internal/routes`; `parse`, `segments`, `matchPattern`, `specific`
-  and `linkRoute` left `fk/router`; `fk/fn`, `fk/hot` and `fk/server-dom`
+  and `linkRoute` left `fk/router`, `serverFiles` (the CLI's) `fk/plugin`; `fk/fn`, `fk/hot` and `fk/server-dom`
   are `fk/internal/fn`, `fk/internal/hot` and `fk/internal/server-dom`.
   None of them is API. Bundles the same (the table app byte-identical
   before the messages below).

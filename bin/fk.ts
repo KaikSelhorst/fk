@@ -8,7 +8,8 @@ import { brotliCompress, brotliCompressSync, constants, gzip as gzipCb } from "n
 
 const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
-import { fk, serverFiles } from "../src/plugin";
+import { fk } from "../src/plugin";
+import { serverFiles } from "../src/server-fns";
 import { manifest, routeTypes, scanRoutes } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 

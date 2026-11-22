@@ -6,8 +6,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fk, serverFiles } from "../src/plugin";
-import { browserSide, checkLocals, fileId, findServerCalls, leftover, mask, serverName, serverSide } from "../src/server-fns";
+import { fk } from "../src/plugin";
+import { browserSide, checkLocals, fileId, findServerCalls, leftover, mask, serverFiles, serverName, serverSide } from "../src/server-fns";
 
 const MODULE = `import { error, server } from "fk/routes";
 import { db } from "./db";

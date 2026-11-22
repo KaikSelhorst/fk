@@ -11,7 +11,7 @@ import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { compile } from "./compiler";
-import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverName, ServerFnError, serverSide } from "./server-fns";
+import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
 
 export interface FkPluginOptions {
   /** Files to compile (default: every .tsx/.jsx outside node_modules). */
@@ -70,13 +70,6 @@ function usesRouter(root: string): boolean {
     return true;
   }
 }
-
-/**
- * The modules with server functions the browser's build has seen, by their
- * path from the app's folder (their absolute path): a build's server imports
- * them, a dev server loads one when it is called (see fnResponse in fk/routes).
- */
-export const serverFiles = (): Map<string, string> => ((globalThis as any)[Symbol.for("fk.serverFiles")] ??= new Map());
 
 /** A module's top-level components: capitalized functions, classes and constants. */
 const COMPONENT = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+|const\s+|let\s+|var\s+|class\s+)([A-Z][\w$]*)/gm;

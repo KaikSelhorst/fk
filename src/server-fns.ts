@@ -30,6 +30,13 @@ const lineOf = (code: string, at: number) => code.slice(0, at).split("\n").lengt
 const GENERIC = /^<\s*[A-Za-z_$][\w$]*\s*(?:,|extends\b)/;
 
 /**
+ * The modules with server functions the browser's build has seen, by their
+ * path from the app's folder (their absolute path): a build's server imports
+ * them, a dev server loads one when it is called (see fnResponse in fk/internal/routes).
+ */
+export const serverFiles = (): Map<string, string> => ((globalThis as any)[Symbol.for("fk.serverFiles")] ??= new Map());
+
+/**
  * `code` with what is not code blanked (strings' and templates' text,
  * comments, regexes, JSX's markup and text): spaces of the same length, the
  * line breaks kept, so a position is the same in both. A string keeps its
