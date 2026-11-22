@@ -68,6 +68,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.40.0 | features: error pages (`error.tsx`; +436 B gzip on every routes/ app, the rest only in an app with one, ~0.6 kB; the server renders a failed page a second time, the home 115 → 118 µs, within noise), a link's data asked for when the mouse stays 65 ms over it (+89 B; click to the post's title styled on slow 4G 77 → 17 ms, SolidStart 6); fixes: a failed navigation waits for its route's code, a layout's children made again after a reset, a hydrated title not restored; every benchmark measured again (fk first in 76 of 90, `bench/results/v0.40.0/`) | — | 490 B (Solid: 866 B) |
 | v0.41.0 | one way per thing (GUIDELINES.md): `Show`, `<A>` and `Index` removed for ternaries, `<a href>` and `<For by="index">` (router 7,793 → 7,568 B gzip, async −62, control −18; an app with links and no router 0 B; `For` byte-identical), components returning a branch keep it, a `href` that changes marked again; every benchmark measured again (fk first in 74 of 90, `bench/results/v0.41.0/`; the table at 4× CPU run twice, the machine turned faster mid-run) | — | 490 B (Solid: 866 B) |
 | v0.41.1 | 29.11 `lazy`: a waiting instance is one empty text, no effect (mount 17.7 → 13.2 ms for 1,000 rows at 4× CPU, Solid 14.6; unmount −18%); router links compared by the path the anchor resolved, only a changing `href` watched (navigation to a post 11.3 → 10.7 ms); every benchmark measured again (fk first in 76 of 90, `bench/results/30ddc4e/`) | — | 490 B (Solid: 866 B) |
+| v0.41.2 | user effects queued once, `Dynamic` over a signal without a memo (600 → 407 B per slot, mount 13.3 → 11.6 ms at 4× CPU, switch −7%; selection in 10k rows −9%); fix: a lazy error with no ErrorBoundary no longer stops its other instances and their Suspense; every benchmark measured again (fk first in 76 of 90, `bench/results/v0.41.2/`) | — | 490 B (Solid: 866 B) |
 
 ** The full suite's 4x run had outliers on both sides (fk select row 4.1 ms,
 Solid create 10,000 rows below plain JS); a re-run of fk and Solid alone put
@@ -2260,6 +2261,14 @@ for the control-flow operations).
     once, the 65 ms hover, `load` asked of the server, the bundle).
   - Every benchmark: 76 of 90 again (`bench/results/ec449ab/`: the tables,
     control and core measured at ec449ab, the rest copied from 30ddc4e).
+- **Every benchmark for v0.41.2** (f879f6f, `bench/results/v0.41.2/`, no
+  errors): fk first in 76 of 90. First now: server function calls per
+  second (24,483, Nuxt 22,752) and selecting a row at 4× (1.4 ms, vanilla
+  0.95, Vue 3.9). No longer first, each within 8% and in the places that
+  change sides from run to run: creating 1,000 rows at 4× (Solid 21.3 ms, fk
+  22.1), the navigation to a post (SolidStart 10.5, fk 11.4 as in 30ddc4e),
+  a chain of 10 memos (alien-signals 68.4, fk 69.8). `Dynamic`: 526 B per
+  slot (React 623, Solid 1,291).
 
 ### Priority 4: lists (`For`)
 
