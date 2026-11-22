@@ -461,10 +461,11 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
       if (!unlisted.has(request)) {
         const res = await rendered(request, render);
         if (!failedOn.has(request)) {
-          // the page, or a <Navigate>'s redirect
-          if (redirects(res)) return res!;
-          // its status is its load's: error(), not a <Status> (fk/server's, for a server of one's own)
-          fail = [new Error(`routes${keyOf(found.page)}: <Status code={${res!.status}} /> in routes/ is not read: give the status from the page's load, \`throw error(body, ${res!.status})\`, and its folder's error.tsx shows it`), found.page];
+          // a redirect and a status are the load's: redirect() and error(), not a
+          // <Navigate> or a <Status> rendered (fk/server's, for a server of one's own)
+          const navigates = navigated.has(res!);
+          if (redirects(res) && !navigates) return res!;
+          fail = [navigates ? navigateError(found.page, res!) : new Error(`routes${keyOf(found.page)}: <Status code={${res!.status}} /> in routes/ is not read: give the status from the page's load, \`throw error(body, ${res!.status})\`, and its folder's error.tsx shows it`), found.page];
         } else {
           const f = failedOn.get(request)!;
           fail = [f.error, f.route ?? found.page];
@@ -498,6 +499,10 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
     }
     const res = await rendered(request, () => render({ at: at.e.id, ...props }));
     const f = failedOn.get(request);
+    if (f === undefined && navigated.has(res!)) {
+      console.error(navigateError(at.e, res!));
+      return plainError(props.status);
+    }
     if (f === undefined) return res!;
     if (redirects(f.error)) return f.error as Response;
     console.error(f.error);
@@ -1066,12 +1071,13 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
   }
   const app = new FkElement(Router, {
     url: request?.url,
-    // on the server, a <Navigate> rendered is a 302 instead of the page (a
-    // Response thrown: see fk/server)
-    // with a relative Location, as redirect() writes it (the host a server
-    // behind a proxy sees is not the site's)
+    // on the server, a <Navigate> rendered ends the page (a Response thrown:
+    // see fk/server), which pageResponse answers with a 500 that names the
+    // load's redirect() (marked in navigated, apart from a load's own)
     onRedirect: (to: string) => {
-      throw new Response(null, { status: 302, headers: { location: to } });
+      const res = new Response(null, { status: 302, headers: { location: to } });
+      navigated.add(res);
+      throw res;
     },
     children: routesOf(folders(props.routes), "", ctx),
   });
@@ -1084,6 +1090,13 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
 
 /** A Response that is the answer as it is: a redirect, or any status under 400. */
 const redirects = (e: unknown): boolean => e instanceof Response && e.status < 400;
+
+/** The Responses a <Navigate> rendered on the server threw (FileRouter): not followed, its page's load redirects. */
+const navigated = new WeakSet<Response>();
+const navigateError = (e: RouteEntry, res: Response) => {
+  const to = JSON.stringify(res.headers.get("location"));
+  return new Error(`routes${keyOf(e)}: <Navigate href=${to} /> in routes/ is not followed on the server: redirect from the page's load, \`throw redirect(${to})\` (a <Navigate> is for the browser, after a change on the page)`);
+};
 
 /** A route's pattern, parsed once: a page's or an endpoint's ("/posts/[slug]"), a layout's or an error page's folder ("/posts"). */
 const patterns = new WeakMap<RouteEntry, Segment[]>();

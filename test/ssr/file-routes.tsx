@@ -37,7 +37,7 @@ export const routes: RouteEntry[] = [
   { id: "unread-now", kind: "page", dir: ["unread"], seg: "now", load: true, mod: { default: () => <h1>no data read</h1>, load: () => { throw error({ missing: true }, 404); } } },
   { id: "unread-later", kind: "page", dir: ["unread"], seg: "later", load: true, mod: { default: () => <h1>no data read</h1>, load: async () => { await Bun.sleep(1); throw error({ missing: true }, 404); } } },
   { id: "unread-error", kind: "page", dir: ["unread"], seg: "error", load: true, mod: { default: () => <h1>no data read</h1>, load: async () => { await Bun.sleep(1); throw new Error("db down, unread"); } } },
-  // a <Navigate> rendered: a redirect decided in the page, not in its load
+  // a <Navigate> rendered: the FileRouter ends the page with its redirect (pageResponse then answers a 500 naming the load's redirect())
   {
     id: "navigates",
     kind: "page",

@@ -1314,7 +1314,7 @@ const TypedRoutes = () => (
 
       <a href={href("/posts/[slug]", { params: { slug } })}>read</a>; // "/posts/signals"
       navigate("/posts/[slug]", { params: { slug } });
-      <Navigate href="/login" />; // a redirect when rendered: on the server, a 302
+      <Navigate href="/login" />; // a redirect when rendered, in the browser (on the server: throw redirect() in the load)
       params<"/posts/[slug]">(); // in any component of the page: { slug: string }
       layoutData("/posts/layout").value; // routes/posts/layout.tsx's load, below it: typed by it
       // in a page's load: await parent("/posts/layout"), the layout's load run once for the request
@@ -1407,7 +1407,7 @@ const Navigation = () => (
           </td>
           <td>
             goes to a path of the app, or a page's key with its <code>params</code>; <code>&lt;Navigate href&gt;</code> does it when rendered (a
-            redirect)
+            redirect; with file routing, in the browser: on the server, a page's load throws <code>redirect()</code>)
           </td>
         </tr>
         <tr>

@@ -1484,14 +1484,15 @@ export default () => <p>dashboard</p>;
       const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
       const id = (file: string) => [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith(file))![1]!;
       expect(await (await fetch(`${base}/admin/zzz`, { headers: { "x-fk-data": id("admin/layout.tsx"), ...member } })).json()).toEqual({ secret: "admin data" });
-      // a <Status> in routes/: a 500 that says where the status goes; a <Navigate>'s redirect, as it is
+      // a <Status> or a <Navigate> rendered in routes/: a 500 that says it is the load's
       expect((await get("/status")).status).toBe(500);
       const moved = await fetch(`${base}/old`, { redirect: "manual" });
-      expect([moved.status, moved.headers.get("location")]).toEqual([302, "/"]);
+      expect([moved.status, moved.headers.get("location")]).toEqual([500, null]);
       server.kill();
       const log = await new Response(server.stderr as ReadableStream).text();
       expect(log).toContain("the database is down");
       expect(log).toContain("routes/status: <Status code={404} /> in routes/ is not read: give the status from the page's load, `throw error(body, 404)`");
+      expect(log).toContain('routes/old: <Navigate href="/" /> in routes/ is not followed on the server: redirect from the page\'s load, `throw redirect("/")`');
     } finally {
       server?.kill();
       await server?.exited;

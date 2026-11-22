@@ -293,8 +293,10 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   (`"/users/42"`, `"?tab=2"`, `"#top"`, relative paths), or to a page's key
   with its `params` (file routing, below), and scrolls to the
   top or to the `#hash` target; `<Navigate href params?>` does
-  it when rendered (a redirect, replacing the entry; on the server, with file
-  routing, a 302)
+  it when rendered (a redirect, replacing the entry; with file routing, in
+  the browser only: on the server a page's redirect is its load's,
+  `throw redirect()`, and a `<Navigate>` rendered there is a 500 that says
+  so)
 - `params()`, `url()` (`pathname`, `search`, `hash`, `state`) and
   `match(path, end?)` are signals: `{params.value.id}` stays live.
   `params<"/users/[id]">()` types the parameters from the pattern
@@ -505,7 +507,8 @@ render(
   request (`{ only: true }`: a 404); a page behind a guard is a build
   error; nothing renews them before the next build
 - a redirect a load throws or returns is the answer: `throw
-  redirect("/login")` is a 302 (in a navigation, the router goes there).
+  redirect("/login")` is a 302 (in a navigation, the router goes there),
+  the one way a page redirects on the server.
   An endpoint's `Response` is its answer as it is: `return error({ code:
   "AUTH" }, 401)` is `Response.json` with a status
 - error pages: `error.tsx` in a folder shows what fails below it, in the

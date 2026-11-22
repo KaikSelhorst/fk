@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** a `<Navigate>` rendered on the server of a `routes/` app is
+  a 500 whose message names the `throw redirect(…)` to write in the page's
+  load, as a `<Status>` there already was: a page redirects on the server
+  from its load only (GUIDELINES, rule 1). In the browser it still redirects
+  after a change on the page, and a server of one's own still gets it
+  through the Router's `onRedirect`.
+
 ## [0.41.2] - 2026-12-19
 
 User effects and `Dynamic` lighter, a `lazy` error fixed. Every benchmark
