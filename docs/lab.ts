@@ -1899,6 +1899,10 @@ export default () => <h1>{env.PUBLIC_SITE}</h1>;`,
       "Which file a connection is for: fk's own connections carry `ws.data.route`. A router's set their own `data` (Hono's must stay as it is), so fk hands the router a server whose `upgrade` notes the `data` object in a WeakMap (data → the file's `websocket`), then upgrades; on each event fk looks `ws.data` up there. `data` that is not an object cannot be a WeakMap key: boxed, or a build error.",
       "Nothing else in the way: fk dev's reload channel is Server-Sent Events (`/__fk/live`), not a WebSocket. The browser side is the platform's `new WebSocket(url)`: 0 B in any bundle; an app without sockets keeps its server as it is.",
       "Already possible today, one way: a route's `GET` returning a `ReadableStream` as `text/event-stream` (Server-Sent Events, `EventSource` in the browser). A WebSocket is for both ways (a chat, a cursor, a game); a feed only the server writes (notifications, progress) needs nothing new.",
+      "Topics, not routes: `publish(topic, message)` (Bun's `server.publish`) knows no route. A connection subscribes to topics in its socket's `open` (`ws.subscribe(\"chat:\" + room)`); a publish goes to every connection subscribed, whichever file opened it. The route only decides, once, which socket takes a connection. A publish goes to the browsers, never to a socket's `message` (that runs for what a browser sends).",
+      "Topics are the server's, all of them: two socket files on \"lobby\", or a Hono connection on it, all get its messages. Kept as Bun has it, a prefix by convention (`chat:` + room); fk rewriting names per route (Nuxt's namespaces) would make a publish from a load have to name a route, the confusion its users report.",
+      "The DX people expect (Socket.IO, PartyKit, Convex, Phoenix) is past option 1's: typed messages, a topic named once, a browser side that reconnects and closes by itself, and, in fk, a message that is a signal. Option 1 is the base either way; the typed topic is a layer on it.",
+      "The experiment that decides: the same chat (rooms, a message list, someone joined, sent from a server function too) written with each option and with Nuxt and SolidStart: lines and concepts to know, the browser's bytes, messages per second and memory for 1,000 connections, and what a typo in a topic or a message's shape does (a type error, or nothing).",
       "To measure before deciding: messages per second and memory for 1,000 connections, raw `Bun.serve` against the same through fk's dispatch (the WeakMap look-up and the call per event), and against Nuxt (Nitro's crossws) and SolidStart on the same machine; a connection's open time with the folder's middleware.",
     ],
     frameworks: [
@@ -2034,6 +2038,26 @@ export const websocket = {
         cons: ["The app routes its own connections (one switch for every socket)", "A Hono app and fk's sockets cannot both have one", "The upgrade needs the server: another argument for endpoints"],
         cost: "Server only, the smallest of the three in fk",
         scores: { dx: 2, performance: 5, size: 5, effort: 4, familiar: 3, routers: 1, auth: 3 },
+      },
+      {
+        id: "typed-topic",
+        name: "A typed topic on option 1: `topic()`, its `publish` and `listen`",
+        summary: "Option 1 underneath, and a topic named once with its message's type: the server publishes through it (anywhere: a load, a server function, a socket), a component listens to it as a signal. The browser's side opens one connection for the app's topics, reconnects, and unsubscribes when the component goes. JSON both ways. Only an app that listens carries it.",
+        code: `// lib/chat.ts: defined once, the same type on both sides
+import { topic } from "fk/routes";
+export const chat = topic<{ user: string; text: string }>((room: string) => \`chat:\${room}\`);
+
+// on the server: a load, a server function, a socket
+await db.save(room, msg);
+chat(room).publish(msg); // a type error for another shape
+
+// in a component: a signal, the last messages; reconnects; closed with the component
+const messages = chat(p.room).listen();
+<For each={messages.value}>{(m) => <p>{m.user}: {m.text}</p>}</For>`,
+        pros: ["Typed both ways, like server functions", "The topic's name in one place: no typo between server and browser", "The message is a signal: no callback, no socket to close", "Option 1 stays for what does not fit (binary, a game's own protocol)"],
+        cons: ["A layer of fk's past the platform, to justify by the experiment", "Bytes in the browser for an app that listens (reconnect, the signal, the topic's subscription)", "Two ways for one job unless the docs say when each: a typed topic for app messages, a socket for a protocol of one's own", "Who may listen to which topic: a check on the server (the folder's middleware, or the topic's own) to design"],
+        cost: "Estimate: ~0.4–0.6 kB gzip in the browser for an app that listens, 0 B otherwise; the server's option 1 plus the topic's JSON",
+        scores: { dx: 5, performance: 4, size: 4, effort: 2, familiar: 4, routers: 4, auth: 4 },
       },
       {
         id: "sse",
