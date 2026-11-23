@@ -22,14 +22,15 @@ export interface Preset<O> {
 /** Keyframes from the hidden state to the shown one (`{}`: the element as it is). */
 type Frames<O> = (o: O, el: Element) => Keyframe[];
 
-const REDUCE = "(prefers-reduced-motion: reduce)";
+/** Whether the reader asked for less motion: one query, made when first animating (none on the server), its answer kept current by the browser. */
+let reduce: MediaQueryList | undefined;
 
 function preset<O extends AnimateOptions>(frames: Frames<O>): Preset<O> {
   const make =
     (o: O) =>
     (el: Element, leaving?: boolean): Animation =>
       el.animate(frames(o, el), {
-        duration: matchMedia(REDUCE).matches ? 0 : (o.duration ?? 200),
+        duration: (reduce ??= matchMedia("(prefers-reduced-motion: reduce)")).matches ? 0 : (o.duration ?? 200),
         delay: o.delay,
         easing: o.easing ?? "ease",
         // (kept at its start while it waits, at its end until removed)

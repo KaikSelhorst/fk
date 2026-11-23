@@ -261,6 +261,27 @@ await fw4("control.json", "control", "Dynamic, Switch, Portal and lazy (CPU 4×)
   row("memory per slot", "bytes", each(r, (x) => x.bytesPerSlot)),
 ]);
 
+const anim = await read("animate.json");
+if (anim) {
+  const r = anim.results as Record<string, Record<string, number>>;
+  const sizes = anim.sizes as Record<string, { gzip: number; plain: number }>;
+  sections.push({
+    id: "animate",
+    group: "In the browser",
+    title: "Enter and exit animations (CPU 4×)",
+    source: `bench/browser/animate.ts: ${anim.n} rows fading in as they are added and out as they are removed, 200 ms, each framework in its own way (fk enter/leave with fk/animate's fade, Svelte in:/out: fade, Vue <TransitionGroup>, Solid solid-transition-group with Web Animations, React Motion's AnimatePresence; vanilla: Web Animations by hand). The browser at 60 fps; start: from the call to the end of the framework's work; frames dropped at 60 fps while the rows leave; JS for animating: the app minus the same list without animations. Median of ${anim.runs}`,
+    rows: [
+      row("enter: start", "ms", each(r, (x) => x.enterStart)),
+      row("enter: longest frame", "ms", each(r, (x) => x.enterLongest)),
+      row("exit: start", "ms", each(r, (x) => x.exitStart)),
+      row("exit: longest frame", "ms", each(r, (x) => x.exitLongest)),
+      row("exit: frames dropped", "", each(r, (x) => x.exitDropped)),
+      row("exit: all removed", "ms", each(r, (x) => x.exitDone)),
+      row("JS for animating (gzip)", "B", each(sizes, (x) => x.gzip - x.plain)),
+    ],
+  });
+}
+
 // ---------------------------------------------------------------- startup, memory, size
 const startup = await read("startup.json");
 if (startup) {

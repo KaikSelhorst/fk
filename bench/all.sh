@@ -24,6 +24,7 @@ try dashboard "bun dashboard.ts --runs 5 --ticks 300 --throttle 4 && cp dashboar
 try async "bun async.ts --runs 10 --throttle 4 && cp async.json $R/async.json"
 try virtual "bun virtual.ts --runs 7 && cp virtual.json $R/virtual.json"
 try control "bun control.ts --runs 10 --throttle 4 && cp control.json $R/control.json"
+try animate "bun animate.ts --runs 10 --throttle 4 && cp animate.json $R/animate.json"
 try router "bun router.ts --runs 10 --throttle 4 && cp router.json $R/router.json"
 try ssr "bun ssr.ts --runs 10 && cp ssr.json $R/ssr.json"
 try hydrate "bun hydrate.ts --runs 10 --throttle 4 && cp hydrate.json $R/hydrate.json"

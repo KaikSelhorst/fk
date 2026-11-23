@@ -30,12 +30,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that animates it: a preset of the new `fk/animate` (`fade`, `fly`,
   `scale`, `slide`; options, played backwards as `leave`, none for reduced
   motion) or any library's call; fk runs `enter` once the element is in the
-  page (not when hydrating) and keeps an element written with `leave`, inert,
-  until what it returns and its animations end. `leave` alone: its CSS
+  page (not when hydrating) and keeps an element written with `leave`, marked
+  `data-leaving`, until what it returns (or its CSS animations) ends. `leave` alone: its CSS
   animates it (`[data-leaving]`; the enter is `@starting-style`). Only what
   fk removes itself leaves (a branch, a list's row), and a page change waits
-  for none. Costs: `leave` ~170 B gzip, `enter` ~40 B, presets ~80 B each
-  (the first ~180 B); an app without them +11 B, its lists as fast (A/B).
+  for none. Costs: `leave` ~250 B gzip, `enter` ~40 B, presets ~80 B each
+  (the first ~190 B); an app without them +9 B, its lists as fast (A/B).
+  1,000 rows leave as fast as by hand (`bench/browser/animate.ts`).
 - WebSockets: a route file exporting `socket` (Bun's handler: `open`,
   `message`, `close`, `drain`) takes connections at its path, after its
   folder's middleware; `ws.data` has the params and the locals, typed by

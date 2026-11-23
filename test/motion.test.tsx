@@ -17,6 +17,27 @@ let pending: (() => void)[] = [];
 let animated = true;
 /** Web Animations started on an element (el.animate), as the browser lists them. */
 const started = new Map<Element, { finished: Promise<void> }[]>();
+/** The CSS's transitions, per element: one once data-leaving is set. */
+const css = new Map<Element, { finished: Promise<void> }>();
+// the document's animations: each with its element (fk reads them once per change)
+(document as any).getAnimations = () => {
+  const all: { finished: Promise<void>; effect: { target: Element } }[] = [];
+  for (const [el, list] of started) for (const x of list) all.push({ finished: x.finished, effect: { target: el } });
+  for (const el of leavingNow()) {
+    if (!animated) continue;
+    if (!css.has(el)) css.set(el, { finished: new Promise<void>((r) => pending.push(r)) });
+    all.push({ finished: css.get(el)!.finished, effect: { target: el } });
+  }
+  return all;
+};
+/** The elements given data-leaving (the shim has no selectors to find them). */
+const marked = new Set<Element>();
+const setAttribute = Proto.setAttribute;
+Proto.setAttribute = function (this: Element, name: string, value: string) {
+  if (name === "data-leaving") marked.add(this);
+  return setAttribute.call(this, name, value);
+};
+const leavingNow = () => [...marked];
 Proto.getAnimations = function (this: Element) {
   const own = started.get(this) ?? [];
   // (the CSS's transition to data-leaving: only once it is set)
@@ -36,7 +57,7 @@ const controlled = () => {
 };
 
 describe("leave", () => {
-  test("a branch's element stays, inert, until its animation ends; the new one goes in beside it at once", async () => {
+  test("a branch's element stays, marked data-leaving, until its animation ends; the new one goes in beside it at once", async () => {
     const show = signal(true);
     const out = controlled();
     const root = mount(() => (
@@ -48,8 +69,9 @@ describe("leave", () => {
     show.value = false;
     expect(out.calls.length).toBe(1);
     expect(out.calls[0]![1]).toBe(true);
-    expect((out.calls[0]![0] as HTMLElement).inert).toBe(true);
     expect(html(root)).toBe("<div>a<p>x</p><span>y</span>b</div>");
+    await tick();
+    expect(html(root)).toBe("<div>a<p data-leaving>x</p><span>y</span>b</div>");
     out.ends[0]!();
     await tick();
     expect(html(root)).toBe("<div>a<span>y</span>b</div>");
@@ -93,11 +115,14 @@ describe("leave", () => {
     const show = signal(true);
     const root = mount(() => <div>{show.value && <p class="toast" leave>x</p>}</div>);
     show.value = false;
+    // its transition still running: still there
+    await tick();
     expect(html(root)).toBe('<div><p class="toast" data-leaving>x</p></div>');
     for (const end of pending) end();
     await tick();
     expect(html(root)).toBe("<div></div>");
     animated = false;
+    marked.clear();
     show.value = true;
     show.value = false;
     await tick();
@@ -114,7 +139,7 @@ describe("leave", () => {
     const root = mount(() => <div>{show.value && <p leave={animate}>x</p>}</div>);
     show.value = false;
     await tick();
-    expect(html(root)).toBe("<div><p>x</p></div>");
+    expect(html(root)).toBe("<div><p data-leaving>x</p></div>");
     end();
     await tick();
     expect(html(root)).toBe("<div></div>");

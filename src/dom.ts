@@ -1396,8 +1396,8 @@ export function $ref(el: Element, fn: unknown) {
 
 /** An element's `enter` or `leave`: it animates the element; fk waits for what `leave` returns (a promise, a tween) and for the element's animations. */
 type Animate = (el: Element, leaving: boolean) => unknown;
-/** An element written with `leave`: what animates it (true: its CSS). */
-type Leaving = Node & { $l?: Animate | true };
+/** An element written with `leave`: what animates it (true: its CSS), and, leaving, what it waits for. */
+type Leaving = Node & { $l?: Animate | true; $w?: unknown[] };
 
 /**
  * What removes nodes asks first (clearRange, through which every removal goes):
@@ -1405,6 +1405,14 @@ type Leaving = Node & { $l?: Animate | true };
  * `leave` until they have animated. Undefined in an app without `leave`.
  */
 let leaving: ((parent: Node, from: Node, last: Node) => boolean) | undefined;
+
+/**
+ * The elements whose exits started in this change: their animations read,
+ * and each marked, once every exit has started (a list removes row by row:
+ * reading or changing a style after each start computes the style again each
+ * time, 1,000 rows 2.7 s instead of 0.1).
+ */
+let going: Leaving[] = [];
 
 /** The nodes from `from` to `last` removed, but those written with `leave`, which go once animated. */
 function leaveRange(parent: Node, from: Node, last: Node): boolean {
@@ -1415,19 +1423,39 @@ function leaveRange(parent: Node, from: Node, last: Node): boolean {
     const a = n.$l;
     if (a === undefined) parent.removeChild(n);
     else {
-      const el = n as HTMLElement & Leaving;
-      const gone = () => el.remove();
-      // not clicked nor focused while it goes
-      el.inert = true;
-      const r = a === true ? el.setAttribute("data-leaving", "") : a(el, true);
-      // what it returned (a promise, a tween), and the animations on it and inside
-      // it: the CSS's to data-leaving (getAnimations computes the style, starting
-      // them), the Web Animations it started (a preset's, a child's)
-      Promise.all([r, ...el.getAnimations({ subtree: true }).map((x) => x.finished)]).then(gone, gone);
+      // what to wait for: what its function returns (an Animation's end, a promise, a tween)
+      const r = a === true ? a : a(n as Element, true);
+      n.$w = [(r as Animation | null)?.finished ?? r];
+      if (going.push(n) === 1) queueMicrotask(gone);
     }
     n = next;
   }
   return true;
+}
+
+/** Each element that started its exit marked, and removed once what it waits for ends. */
+function gone() {
+  const list = going;
+  going = [];
+  let css = false;
+  for (const el of list) {
+    // every element leaving marked, for the CSS (its exit, `pointer-events: none`);
+    // `inert` instead: 70 ms more for 1,000 rows
+    (el as Element).setAttribute("data-leaving", "");
+    css ||= el.$w![0] === true;
+  }
+  // `leave` alone: the CSS's transitions to data-leaving (computing the style
+  // starts them), of the elements and of what is inside them, read once. Asked
+  // of each element, the browser goes through the whole document's each time
+  // (1,000 rows: 380 ms instead of 1)
+  if (css)
+    for (const a of document.getAnimations())
+      for (let t = (a.effect as KeyframeEffect | null)?.target as Leaving | null | undefined; t != null; t = t.parentNode)
+        if (t.$w?.push(a.finished)) break;
+  for (const el of list) {
+    const rm = () => (el as Element).remove();
+    Promise.all(el.$w!).then(rm, rm);
+  }
 }
 
 /** `leave` (compiled): `el` animates before it is removed, by `fn`, or by its CSS (`[data-leaving]`) when written alone. */

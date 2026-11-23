@@ -26,3 +26,5 @@ hydrate.json
 dist-stream
 memory-*.json
 virtual.json
+dist-animate
+animate.json

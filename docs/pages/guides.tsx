@@ -1913,15 +1913,16 @@ const Animations = () => (
         page's).
       </li>
       <li>
-        While it leaves, the element is <code>inert</code> (not clicked nor focused) and keeps its place: the new content goes in beside it
-        at once. Shown again meanwhile, a new element enters.
+        While it leaves, the element has <code>data-leaving</code> (whatever animates it) and keeps its place: the new content goes in beside it
+        at once. Shown again meanwhile, a new element enters. Not to be clicked meanwhile: <code>{"[data-leaving] { pointer-events: none; }"}</code>.
       </li>
       <li>
         An element hydrated (sent by the server) does not play its <code>enter</code>: it is already shown.
       </li>
       <li>
-        <b>What it costs</b>: <code>leave</code> ~170 B gzip, <code>enter</code> ~40 B, a preset ~80 B (the first ~180 B, with what they
-        share); only what an app writes and imports. An app without them: 11 B (the check where fk removes nodes), its lists as fast.
+        <b>What it costs</b>: <code>leave</code> ~250 B gzip, <code>enter</code> ~40 B, a preset ~80 B (the first ~190 B, with what they
+        share); only what an app writes and imports. An app without them: 9 B (the check where fk removes nodes), its lists as fast. 1,000 rows
+        leave as fast as by hand (the <a href="/benchmarks">benchmarks</a>' animations).
       </li>
     </ul>
   </>

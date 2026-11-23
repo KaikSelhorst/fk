@@ -961,6 +961,98 @@
       ]
     },
     {
+      "id": "animate",
+      "group": "In the browser",
+      "title": "Enter and exit animations (CPU 4×)",
+      "source": "bench/browser/animate.ts: 1000 rows fading in as they are added and out as they are removed, 200 ms, each framework in its own way (fk enter/leave with fk/animate's fade, Svelte in:/out: fade, Vue <TransitionGroup>, Solid solid-transition-group with Web Animations, React Motion's AnimatePresence; vanilla: Web Animations by hand). The browser at 60 fps; start: from the call to the end of the framework's work; frames dropped at 60 fps while the rows leave; JS for animating: the app minus the same list without animations. Median of 10",
+      "rows": [
+        {
+          "label": "enter: start",
+          "unit": "ms",
+          "values": {
+            "vanilla": 223,
+            "fk": 236,
+            "solid": 253,
+            "svelte": 347,
+            "vue": 131,
+            "react": 461
+          }
+        },
+        {
+          "label": "enter: longest frame",
+          "unit": "ms",
+          "values": {
+            "vanilla": 222,
+            "fk": 236,
+            "solid": 250,
+            "svelte": 354,
+            "vue": 195,
+            "react": 467
+          }
+        },
+        {
+          "label": "exit: start",
+          "unit": "ms",
+          "values": {
+            "vanilla": 99.5,
+            "fk": 109,
+            "solid": 152,
+            "svelte": 104,
+            "vue": 64.9,
+            "react": 434
+          }
+        },
+        {
+          "label": "exit: longest frame",
+          "unit": "ms",
+          "values": {
+            "vanilla": 104,
+            "fk": 111,
+            "solid": 153,
+            "svelte": 472,
+            "vue": 313,
+            "react": 431
+          }
+        },
+        {
+          "label": "exit: frames dropped",
+          "unit": "",
+          "values": {
+            "vanilla": 10,
+            "fk": 10,
+            "solid": 12,
+            "svelte": 42,
+            "vue": 32,
+            "react": 34
+          }
+        },
+        {
+          "label": "exit: all removed",
+          "unit": "ms",
+          "values": {
+            "vanilla": 267,
+            "fk": 262,
+            "solid": 5138,
+            "svelte": 877,
+            "vue": 691,
+            "react": 665
+          }
+        },
+        {
+          "label": "JS for animating (gzip)",
+          "unit": "B",
+          "values": {
+            "vanilla": 108,
+            "fk": 489,
+            "solid": 1410,
+            "svelte": 1286,
+            "vue": 3225,
+            "react": 51761
+          }
+        }
+      ]
+    },
+    {
       "id": "startup",
       "group": "Size and memory",
       "title": "Startup and size",

@@ -2419,6 +2419,19 @@ for the control-flow operations).
   the CSS's and the Web Animations it started) and the function on the
   element (`$l`): +168 B. Presets first +216 B (defaults merged, a branch
   for one keyframe), then one factory, keyframes always both: +183 B.
+  Then a benchmark of its own, `bench/browser/animate.ts` (1,000 rows,
+  200 ms fade, against Svelte, Vue, Solid, React and by hand; the browser at
+  60 fps, `--frames`). fk's exit start was 2,723 ms (by hand 96): each row's
+  `getAnimations({ subtree: true })` went through the document's every
+  animation (profiled: 379 of 390 ms); then 3,410 ms with the reads after
+  every start; then one `document.getAnimations()` per change, only for
+  `leave` alone (a returned Animation waited for directly): 173 ms; the rest
+  `inert` (70 ms per 1,000, the style changed between starts or not), and
+  `pointer-events: none` the same: `data-leaving` on every leaving element
+  instead, set once all exits started: 102 ms, as by hand. Presets: one
+  `matchMedia` query kept, not one per element (enter 266 → 235 ms). Bytes:
+  `leave` +253 B (the per-change reads; a Map first, +264), apps without +9.
+  fk first in 4 of its 7 rows (Vue the 3 starts), 90 of 103.
 
 ### Priority 4: lists (`For`)
 
