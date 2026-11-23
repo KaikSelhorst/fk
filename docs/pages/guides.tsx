@@ -47,7 +47,7 @@ const Install = () => (
       transpiles, serves and bundles the app. Node, Deno and other bundlers are not supported. It is not on npm (the name <code>fk</code> there is another package): add it from its Git repository, at a release tag.
     </p>
     <Code lang="sh">{`
-      bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.42.0
+      bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.43.0
     `}</Code>
     <p>
       To upgrade, add it again with the new tag. The <code>fk</code> command comes with it: <code>bunx fk</code>, or from the

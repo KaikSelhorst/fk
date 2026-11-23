@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-20
+
+Each page with only its own CSS; the next page's fetched with its code and
+data.
+
 ### Changed
 
 - With `routes/`, no page gets the CSS of the others: each route file's CSS
@@ -1910,7 +1915,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/KaikSelhorst/fk/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/KaikSelhorst/fk/compare/v0.41.2...v0.42.0
 [0.41.2]: https://github.com/KaikSelhorst/fk/compare/v0.41.1...v0.41.2
 [0.41.1]: https://github.com/KaikSelhorst/fk/compare/v0.41.0...v0.41.1
