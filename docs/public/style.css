@@ -261,15 +261,13 @@ a.card:hover { border-color: var(--selected); color: var(--text); transform: tra
 }
 
 /* Page transitions: the router's navigations in a view transition (see /docs/navigation#page-transitions).
-   The header and the guides' sidebar stay still; the rest of the page (the root: a picture the size of the
-   screen, nothing to move or resize) fades out and slides up into place. */
+   The header and the guides' sidebar stay in place; every picture crossfades, so the sidebar fades in or
+   out with the page when it comes or goes, and where it is on both pages nothing seems to change. */
 @view-transition { navigation: auto; }
 .top { view-transition-name: top; }
 .sidebar { view-transition-name: sidebar; }
-::view-transition-group(top), ::view-transition-group(sidebar),
-::view-transition-old(top), ::view-transition-new(top),
-::view-transition-old(sidebar), ::view-transition-new(sidebar) { animation: none; }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 150ms; }
+::view-transition-group(top), ::view-transition-group(sidebar) { animation: none; }
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: 150ms; }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
