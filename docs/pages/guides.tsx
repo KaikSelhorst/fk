@@ -1957,7 +1957,7 @@ const Hot = () => (
     <p>
       In <code>fk dev</code> a saved component updates in place: each of its instances renders the new code, the rest of the page stays, and
       signals and stores made outside it keep their values (its own signals start again). No reload, nothing to write: 10 ms from the save to
-      the page updated in the browser (SvelteKit 18; Nuxt 23, SolidStart 70, Next.js 117). With a server, the app's modules load again in the
+      the page updated in the browser (SvelteKit 21; Nuxt 24, SolidStart 59, Next.js 119). With a server, the app's modules load again in the
       same process, and only them: its packages and fk stay loaded, so a save costs what the app's own code costs. A changed{" "}
       <code>load</code> shows at once, the page keeps its state; a module with an error leaves the last good code serving until it is fixed. Nothing of it is in a production build.
     </p>

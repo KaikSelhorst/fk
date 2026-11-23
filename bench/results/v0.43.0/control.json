@@ -1,0 +1,88 @@
+{
+  "throttle": 4,
+  "runs": 10,
+  "results": {
+    "vanilla": {
+      "bytesPerSlot": 27.392,
+      "dynamicMount": 3.699999988079071,
+      "dynamicSwitch": 9.899999976158142,
+      "dynamicUnmount": 3.400000035762787,
+      "switchMount": 3.899999976158142,
+      "switchChange": 9.899999976158142,
+      "switchUnmount": 3.400000035762787,
+      "portalMount": 4.100000023841858,
+      "portalUnmount": 3.300000011920929,
+      "lazyMount": 6.100000023841858,
+      "lazyUnmount": 3.399999976158142
+    },
+    "fk": {
+      "bytesPerSlot": 524.56,
+      "dynamicMount": 12,
+      "dynamicSwitch": 15.5,
+      "dynamicUnmount": 3.399999976158142,
+      "switchMount": 12.400000035762787,
+      "switchChange": 16.80000001192093,
+      "switchUnmount": 4.100000023841858,
+      "portalMount": 11.800000011920929,
+      "portalUnmount": 4.599999964237213,
+      "lazyMount": 13.800000011920929,
+      "lazyUnmount": 2.800000011920929
+    },
+    "solid": {
+      "bytesPerSlot": 1304.816,
+      "dynamicMount": 18.5,
+      "dynamicSwitch": 16.900000035762787,
+      "dynamicUnmount": 4.899999976158142,
+      "switchMount": 28.099999964237213,
+      "switchChange": 25.80000001192093,
+      "switchUnmount": 8.600000023841858,
+      "portalMount": 23.399999976158142,
+      "portalUnmount": 7.800000011920929,
+      "lazyMount": 14.699999988079071,
+      "lazyUnmount": 3.600000023841858
+    },
+    "svelte": {
+      "bytesPerSlot": 1362.576,
+      "dynamicMount": 34.89999997615814,
+      "dynamicSwitch": 51.80000001192093,
+      "dynamicUnmount": 8.699999988079071,
+      "switchMount": 48.80000001192093,
+      "switchChange": 27.100000023841858,
+      "switchUnmount": 10.800000011920929
+    },
+    "vue": {
+      "bytesPerSlot": 1882.3,
+      "dynamicMount": 22.799999952316284,
+      "dynamicSwitch": 72.29999995231628,
+      "dynamicUnmount": 7.899999976158142,
+      "switchMount": 30.400000035762787,
+      "switchChange": 19,
+      "switchUnmount": 4,
+      "portalMount": 67.39999997615814,
+      "portalUnmount": 8.800000011920929,
+      "lazyMount": 53.5,
+      "lazyUnmount": 9.800000011920929
+    },
+    "react": {
+      "bytesPerSlot": 621.612,
+      "dynamicMount": 18,
+      "dynamicSwitch": 21.80000001192093,
+      "dynamicUnmount": 5.800000011920929,
+      "switchMount": 13.400000035762787,
+      "switchChange": 18.399999976158142,
+      "switchUnmount": 5.300000011920929,
+      "portalMount": 19.400000035762787,
+      "portalUnmount": 8,
+      "lazyMount": 334,
+      "lazyUnmount": 6.600000023841858
+    }
+  },
+  "sizes": {
+    "vanilla": 537,
+    "fk": 9774,
+    "solid": 11107,
+    "svelte": 20420,
+    "vue": 27454,
+    "react": 67383
+  }
+}

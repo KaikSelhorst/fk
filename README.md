@@ -574,8 +574,8 @@ const post = await res.json(); // what GET returns, as JSON
   renders the new code, the rest of the page stays (the same nodes, scroll,
   focus, form input), and signals and stores made outside it keep their
   values. Its own signals start again, its cleanups run. No reload: 10 ms
-  from the save to the page updated in the browser, against SvelteKit 18
-  (`bench/dev/hmr.ts`; Nuxt 23, SolidStart 70 and Next.js 117 in v0.42.0's
+  from the save to the page updated in the browser, against SvelteKit 21
+  (`bench/dev/hmr.ts`; Nuxt 24, SolidStart 59 and Next.js 119 in v0.43.0's
   run)
 - with a server (`server.tsx` or `routes/`) the app's modules load again in
   the same process, no restart: only them (its files, and those it imports
@@ -707,26 +707,25 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/eea5eec/`: v0.42.0's, with the styled and unstyled
-blogs measured again for fk, Nuxt and SolidStart once every app asked its
-server for a page's data): fk comes first in 77 of 90 metrics.
+latest (`bench/results/v0.43.0/`; every app asks its server for a page's
+data): fk comes first in 79 of 90 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
 
 |                            | fk        | Next.js  | SvelteKit | Nuxt     | SolidStart |
 | -------------------------- | --------- | -------- | --------- | -------- | ---------- |
-| home, requests per second  | **9,255** | 573      | 4,994     | 1,828    | 4,218      |
-| API route, GET per second  | **30,607**| 2,103    | 9,854     | 22,767   | 23,379     |
-| home, latency p99          | **13 ms** | 134 ms   | 24 ms     | 69 ms    | 31 ms      |
-| server memory              | **58 MB** | 218 MB   | 89 MB     | 114 MB   | 80 MB      |
-| JavaScript for the home    | **15.1 kB**| 137 kB  | 35.4 kB   | 75.4 kB  | 19.7 kB    |
-| script time while loading  | **0.8 ms**| 6.4 ms   | 1.6 ms    | 4.0 ms   | 2.1 ms     |
-| first contentful paint     | **44 ms** | 56 ms    | 68 ms     | 56 ms    | 48 ms      |
-| first paint, styled, slow 4G| **204 ms**| 368 ms  | 580 ms    | 244 ms   | 672 ms     |
-| production build           | **138 ms**| 2.41 s   | 1.73 s    | 4.94 s   | 3.55 s     |
-| save → page updated (dev)  | **10 ms** | 117 ms   | 18 ms     | 23 ms    | 70 ms      |
-| save → server answers (dev)| **60 ms** | 144 ms   | 63 ms     | 113 ms   | 97 ms      |
+| home, requests per second  | **8,921** | 574      | 4,950     | 1,551    | 3,726      |
+| API route, GET per second  | **33,057**| 1,950    | 11,227    | 23,415   | 27,669     |
+| home, latency p99          | **14 ms** | 160 ms   | 24 ms     | 53 ms    | 37 ms      |
+| server memory              | **58 MB** | 211 MB   | 88 MB     | 128 MB   | 81 MB      |
+| JavaScript for the home    | **15.1 kB**| 137 kB  | 35.4 kB   | 76.9 kB  | 34.8 kB    |
+| script time while loading  | **0.8 ms**| 6.4 ms   | 1.6 ms    | 4.1 ms   | 2.5 ms     |
+| first contentful paint     | **40 ms** | 56 ms    | 68 ms     | 56 ms    | 48 ms      |
+| first paint, styled, slow 4G| **208 ms**| 376 ms  | 584 ms    | 240 ms   | 724 ms     |
+| production build           | **121 ms**| 2.58 s   | 2.05 s    | 4.99 s   | 3.60 s     |
+| save → page updated (dev)  | **10 ms** | 119 ms   | 21 ms     | 24 ms    | 59 ms      |
+| save → server answers (dev)| **59 ms** | 144 ms   | 64 ms     | 110 ms   | 105 ms     |
 
 Every page is rendered on each request. Next.js renders ~2 ms of CPU per
 request (one request at a time: p50 2.9 ms on Bun, 2.6 on Node; under load
@@ -736,20 +735,19 @@ rendering each time.
 
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.0),
 the JavaScript a page loads
-to call a server function (Nuxt 29 B and Next.js 218 B, fk 441: theirs is in
-every page's bundle), the dashboard's garbage collection (Svelte 141 ms, fk
-168), and in the
+to call a server function (Nuxt 26 B and Next.js 214 B, fk 425: theirs is in
+every page's bundle), the dashboard's garbage collection (Svelte 137 ms, fk
+161), and in the
 styled blog (`bench/meta/css.ts`) the click on a post made with the mouse,
 over the link first, until its title shows styled on slow 4G (SolidStart
-7.3 ms, fk 17: SolidStart asks for the post as the pointer reaches the
+7.8 ms, fk 16: SolidStart asks for the post as the pointer reaches the
 link, fk once it has stayed 65 ms over it, so a pointer passing by asks
-for nothing). And a few within 11%: creating
-10,000 rows, appending 1,000 and clearing 1,000 with the CPU 4× slower
-(Solid, by 1 to 2.2 ms; the four create and clear benchmarks trade places
-from run to run), and six signal benchmarks against alien-signals, each
-of them won by fk in another run (a deep chain 31.8 vs 35.1 ms, a wide
-diamond 17.6 vs 18.9, the kairo deep, avoidable, diamond and broad cases by
-0.01 to 0.3 ms).
+for nothing). And a few within 8%: creating
+1,000 and 10,000 rows and appending 1,000 with the CPU 4× slower
+(Solid, by 0.1 to 4 ms; the create, append and clear benchmarks trade
+places from run to run), and four signal benchmarks against alien-signals,
+each of them won by fk in another run (a deep chain 35.5 vs 32.6 ms, a
+wide diamond 19.1 vs 17.7, the kairo diamond and broad cases by 0.3 ms).
 
 See `bench/browser/` for the apps run in the page against vanilla JS, Solid,
 React, Svelte and Vue, `GUIDELINES.md` for the rules every API is judged by,
