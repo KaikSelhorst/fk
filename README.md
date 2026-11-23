@@ -548,6 +548,11 @@ render(
   in `public/`; only an app with it carries the code (~120 B gzip; router
   apps without it +35 B); `:active-view-transition-type(layout)` animates a
   change of layout apart. The docs site has it
+- element animations: `enter={fly}` and `leave={fade}` on an element
+  (`fk/animate`'s presets, or any library's function: fk waits for what
+  `leave` returns before removing it); `leave` alone for an animation in the
+  CSS (`[data-leaving]`, the enter `@starting-style`). Only what an app
+  writes is in its bundle (`leave` ~170 B gzip); without them +11 B
 - WebSockets: a route file exports `socket`, Bun's WebSocket handler, after
   its folder's middleware (`ws.data` has the params and the locals);
   `publish(topic, message)` from `fk/routes` reaches every connection on a

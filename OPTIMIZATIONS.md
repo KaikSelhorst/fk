@@ -2405,6 +2405,21 @@ for the control-flow operations).
   publish's p99 the closest (54 vs 57 ms, within the run-to-run noise).
   fk first in 86 of 96.
 
+- **Element animations (after v0.43.0):** `enter`/`leave` and fk/animate.
+  For apps without them: the removal hook first checked in three places
+  (`clearRange`, `removeRow`, an only child's `textContent = ""`): +37 B
+  gzip on test/routes-app. `removeRow` and the only child now remove through
+  `clearRange` (a lone row: its loop; an element emptied whole: `clearAll`,
+  the same one call), so one check: +11 B, raw −2 B (the row's own loop
+  gone). The table's A/B against HEAD, 6 alternating rounds × 10 runs, CPU
+  4×: every operation within the noise (remove row −1.3%, clear 1,000 rows
+  −1.0%). For apps with them: `leave` first +195 B (a WeakMap, two waits:
+  the CSS's animations, or what the function returned); then one wait for
+  both (what it returned and `getAnimations({ subtree: true })`, which sees
+  the CSS's and the Web Animations it started) and the function on the
+  element (`$l`): +168 B. Presets first +216 B (defaults merged, a branch
+  for one keyframe), then one factory, keyframes always both: +183 B.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

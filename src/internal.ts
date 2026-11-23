@@ -16,6 +16,8 @@ export {
   $child,
   $insert,
   $ref,
+  $enter,
+  $leave,
   $spread,
   $merge,
   $rest,

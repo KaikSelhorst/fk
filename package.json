@@ -15,6 +15,7 @@
     "./routes": "./src/public/routes.ts",
     "./api": "./src/api.ts",
     "./virtual": "./src/virtual.ts",
+    "./animate": "./src/animate.ts",
     "./plugin": "./src/plugin.ts",
     "./compiler": "./src/compiler/index.ts",
     "./server": "./src/server.ts",

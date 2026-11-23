@@ -26,6 +26,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   transition between pages with other layouts around them has the type
   `layout`, for `:active-view-transition-type(layout)` in the CSS (~65 B
   more, only for an app whose CSS reads it).
+- Element animations: `enter` and `leave` on an element take a function
+  that animates it: a preset of the new `fk/animate` (`fade`, `fly`,
+  `scale`, `slide`; options, played backwards as `leave`, none for reduced
+  motion) or any library's call; fk runs `enter` once the element is in the
+  page (not when hydrating) and keeps an element written with `leave`, inert,
+  until what it returns and its animations end. `leave` alone: its CSS
+  animates it (`[data-leaving]`; the enter is `@starting-style`). Only what
+  fk removes itself leaves (a branch, a list's row), and a page change waits
+  for none. Costs: `leave` ~170 B gzip, `enter` ~40 B, presets ~80 B each
+  (the first ~180 B); an app without them +11 B, its lists as fast (A/B).
 - WebSockets: a route file exporting `socket` (Bun's handler: `open`,
   `message`, `close`, `drain`) takes connections at its path, after its
   folder's middleware; `ws.data` has the params and the locals, typed by

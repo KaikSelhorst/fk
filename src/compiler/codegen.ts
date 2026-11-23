@@ -21,7 +21,7 @@ import { classify, type Expr } from "./live";
 
 /** A string literal, alone (`"/"`). */
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
 
@@ -371,16 +371,22 @@ export class Codegen {
       const svg = parentSvg || el.name === "svg";
       let html = `<${el.name}`;
       let refCode: string | null = null;
+      // enter and leave: the element's animations, wherever they are written (a spread too)
+      const motion: string[] = [];
+      for (const a of el.attrs)
+        if (a.kind !== "spread" && (a.name === "enter" || a.name === "leave"))
+          motion.push(`_$${a.name}(${ref(path)}, ${value(a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true")});`);
+      const attrs = motion.length > 0 ? el.attrs.filter((a) => a.kind === "spread" || (a.name !== "enter" && a.name !== "leave")) : el.attrs;
       // with a spread, every prop is applied at runtime, in order (a later one
       // wins); the template holds the tag and the children
-      const spread = el.attrs.some((a) => a.kind === "spread");
+      const spread = attrs.some((a) => a.kind === "spread");
       if (spread) {
-        const sources = propSources(el.attrs, null, null);
+        const sources = propSources(attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const hasChildren = el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
         ops.push(`_$spread(${ref(path)}, ${value(props)}, ${svgArg(svg)}, ${hasChildren});`);
       }
-      for (const a of el.attrs) {
+      for (const a of attrs) {
         if (spread || a.kind === "spread") break;
         const name = a.name;
         if (name === "key") continue;
@@ -467,6 +473,7 @@ export class Codegen {
         });
       }
       if (refCode !== null) ops.push(`_$ref(${ref(path)}, ${value(refCode)});`);
+      ops.push(...motion);
       return `${html}</${el.name}>`;
     };
 
@@ -543,7 +550,7 @@ export class Codegen {
       for (const a of el.attrs) {
         if (spread || a.kind === "spread") break;
         const name = a.name;
-        if (name === "key" || name === "ref") continue;
+        if (name === "key" || name === "ref" || name === "enter" || name === "leave") continue;
         if (a.kind === "expr" || PROPERTIES.has(name)) {
           if (a.kind === "expr" && name.startsWith("on")) continue;
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";

@@ -869,7 +869,8 @@ export function sinkToRegion(t: Text, src: Source) {
 
 function replaceChildren(b: Binding<Element>) {
   const el = b.el;
-  if (hy === null) el.textContent = "";
+  // (emptied in one call when it is all the element holds, see clearAll)
+  if (hy === null && el.firstChild !== null) clearRange(el, el.firstChild, el.lastChild!);
   insertAs(b.svg, el, b.val, null);
 }
 
@@ -907,6 +908,8 @@ function clearAll(parent: Node, from: Node, last: Node): boolean {
 
 /** Removes the nodes from `from` to `last`, both included. */
 function clearRange(parent: Node, from: Node, last: Node) {
+  // an element written with `leave` among them: they stay until it has animated (see $leave)
+  if (leaving?.(parent, from, last)) return;
   let k = from;
   for (let i = 0; i < 8 && k !== last; i++) k = k.nextSibling!;
   // a few nodes: clearing the parent is worth it only when they begin it
@@ -1385,6 +1388,57 @@ function setAttribute(el: Element, key: string, value: unknown) {
 
 export function $ref(el: Element, fn: unknown) {
   if (typeof fn === "function") fn(el);
+}
+
+// ---------------------------------------------------------------------------
+// enter and leave (compiled): an element's animation as it comes and goes
+// ---------------------------------------------------------------------------
+
+/** An element's `enter` or `leave`: it animates the element; fk waits for what `leave` returns (a promise, a tween) and for the element's animations. */
+type Animate = (el: Element, leaving: boolean) => unknown;
+/** An element written with `leave`: what animates it (true: its CSS). */
+type Leaving = Node & { $l?: Animate | true };
+
+/**
+ * What removes nodes asks first (clearRange, through which every removal goes):
+ * true when it removed them itself, keeping the elements written with
+ * `leave` until they have animated. Undefined in an app without `leave`.
+ */
+let leaving: ((parent: Node, from: Node, last: Node) => boolean) | undefined;
+
+/** The nodes from `from` to `last` removed, but those written with `leave`, which go once animated. */
+function leaveRange(parent: Node, from: Node, last: Node): boolean {
+  // none among them: fk removes them as it does
+  for (let n = from as Leaving; n.$l === undefined; n = n.nextSibling!) if (n === last) return false;
+  for (let n: Leaving | null = from; n !== null; ) {
+    const next: Node | null = n === last ? null : n.nextSibling;
+    const a = n.$l;
+    if (a === undefined) parent.removeChild(n);
+    else {
+      const el = n as HTMLElement & Leaving;
+      const gone = () => el.remove();
+      // not clicked nor focused while it goes
+      el.inert = true;
+      const r = a === true ? el.setAttribute("data-leaving", "") : a(el, true);
+      // what it returned (a promise, a tween), and the animations on it and inside
+      // it: the CSS's to data-leaving (getAnimations computes the style, starting
+      // them), the Web Animations it started (a preset's, a child's)
+      Promise.all([r, ...el.getAnimations({ subtree: true }).map((x) => x.finished)]).then(gone, gone);
+    }
+    n = next;
+  }
+  return true;
+}
+
+/** `leave` (compiled): `el` animates before it is removed, by `fn`, or by its CSS (`[data-leaving]`) when written alone. */
+export function $leave(el: Element, fn: unknown) {
+  leaving = leaveRange;
+  if (typeof fn === "function" || fn === true) (el as Leaving).$l = fn as Animate | true;
+}
+
+/** `enter` (compiled): `fn` animates `el` once it is in the page; not hydrating (the server's element is already shown). */
+export function $enter(el: Element, fn: unknown) {
+  if (hy === null && typeof fn === "function") queueMicrotask(() => fn(el, false));
 }
 
 // ---------------------------------------------------------------------------
@@ -2326,14 +2380,7 @@ function moveRow(parent: Node, r: Row, before: Node) {
 }
 
 function removeRow(parent: Node, r: Row) {
-  let node = nodeOf(r.first);
-  const last = lastOf(r.last);
-  for (;;) {
-    const next = node.nextSibling!;
-    parent.removeChild(node);
-    if (node === last) break;
-    node = next;
-  }
+  clearRange(parent, nodeOf(r.first), lastOf(r.last));
   disposeOwner(r);
 }
 

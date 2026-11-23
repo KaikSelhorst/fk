@@ -1,0 +1,64 @@
+// fk/animate: presets for an element's `enter` and `leave` (Web Animations).
+// Each is a function of the element, so `enter={fade}` animates with its
+// defaults and `enter={fade({ duration: 300 })}` with others; as `leave` it
+// plays backwards. A reader who asked for less motion (prefers-reduced-motion)
+// gets none. Only the presets an app imports are in its bundle.
+
+export interface AnimateOptions {
+  /** ms; 200 by default */
+  duration?: number;
+  /** ms before it starts (a list's rows: `delay: i * 30`) */
+  delay?: number;
+  /** a CSS easing; "ease" by default */
+  easing?: string;
+}
+
+/** A preset: the element's animation as `enter` or `leave`, or, given options, another preset with them. */
+export interface Preset<O> {
+  (el: Element, leaving?: boolean): Animation;
+  (options: O): (el: Element, leaving?: boolean) => Animation;
+}
+
+/** Keyframes from the hidden state to the shown one (`{}`: the element as it is). */
+type Frames<O> = (o: O, el: Element) => Keyframe[];
+
+const REDUCE = "(prefers-reduced-motion: reduce)";
+
+function preset<O extends AnimateOptions>(frames: Frames<O>): Preset<O> {
+  const make =
+    (o: O) =>
+    (el: Element, leaving?: boolean): Animation =>
+      el.animate(frames(o, el), {
+        duration: matchMedia(REDUCE).matches ? 0 : (o.duration ?? 200),
+        delay: o.delay,
+        easing: o.easing ?? "ease",
+        // (kept at its start while it waits, at its end until removed)
+        fill: "both",
+        direction: leaving ? "reverse" : "normal",
+      });
+  const plain = make({} as O);
+  // (options have no nodeType; on the server there is no Element to test against)
+  return ((x: Element | O, leaving?: boolean) => ((x as Node).nodeType === undefined ? make(x as O) : plain(x as Element, leaving))) as Preset<O>;
+}
+
+/** Opacity from 0. */
+export const fade: Preset<AnimateOptions> = /* @__PURE__ */ preset(() => [{ opacity: 0 }, {}]);
+
+/** Opacity from 0, moved from `x`, `y` (px; `y: 8` by default). */
+export const fly: Preset<AnimateOptions & { x?: number; y?: number }> = /* @__PURE__ */ preset((o: AnimateOptions & { x?: number; y?: number }) => [
+  { opacity: 0, translate: `${o.x ?? 0}px ${o.y ?? 8}px` },
+  {},
+]);
+
+/** Opacity from 0, scaled from `start` (0.95 by default). */
+export const scale: Preset<AnimateOptions & { start?: number }> = /* @__PURE__ */ preset((o: AnimateOptions & { start?: number }) => [
+  { opacity: 0, scale: String(o.start ?? 0.95) },
+  {},
+]);
+
+/** Its height from 0 (an accordion's panel, a row that opens). */
+export const slide: Preset<AnimateOptions> = /* @__PURE__ */ preset((_, el) => [
+  { height: "0px", overflow: "hidden", paddingBlock: "0px", marginBlock: "0px" },
+  // (to its height as laid out: a height of `auto` does not animate)
+  { height: `${(el as HTMLElement).offsetHeight}px`, overflow: "hidden" },
+]);

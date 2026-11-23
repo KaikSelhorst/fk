@@ -1850,6 +1850,83 @@ const Head = () => (
   </>
 );
 
+const Animations = () => (
+  <>
+    <h1>Animations</h1>
+    <p>
+      An element animates as it comes and as it goes with <code>enter</code> and <code>leave</code>. Each takes a function that animates
+      the element: a preset of <code>fk/animate</code>, or any library's call. fk runs <code>enter</code> once the element is in the page,
+      and keeps an element written with <code>leave</code> in the page until its animation ends.
+    </p>
+    <Code title="components/Toasts.tsx">{`
+      import { fade, fly } from "fk/animate";
+
+      export const Toasts = () => (
+        <For each={toasts.value}>
+          {(t) => (
+            <div class="toast" enter={fly({ y: 8 })} leave={fade}>
+              {t.text}
+            </div>
+          )}
+        </For>
+      );
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>The presets</b>: <code>fade</code>, <code>fly</code> (<code>x</code>, <code>y</code>), <code>scale</code> (<code>start</code>
+        ), <code>slide</code> (the height), with <code>duration</code>, <code>delay</code> and <code>easing</code>:{" "}
+        <code>{"fade({ duration: 300 })"}</code>. As <code>leave</code> they play backwards. They are the browser's Web Animations, and a
+        reader who asked for less motion gets none. Only those imported are in the bundle.
+      </li>
+      <li>
+        <b>Any library</b>: <code>enter</code> and <code>leave</code> get the element; fk waits for what <code>leave</code> returns, a
+        promise, an <code>Animation</code> or a library's tween.
+      </li>
+    </ul>
+    <Code>{`
+      <div enter={(el) => gsap.from(el, { opacity: 0, y: 8 })} leave={(el) => gsap.to(el, { opacity: 0 })}>…</div>
+      <div leave={(el) => el.animate([{ opacity: 1 }, { opacity: 0 }], 200)}>…</div>
+    `}</Code>
+    <h2 id="css">In the CSS</h2>
+    <p>
+      An animation written in the app's CSS (or Tailwind's classes) needs <code>leave</code> alone: fk sets <code>data-leaving</code> on the
+      element and removes it once its CSS transitions and animations end. The enter is the platform's <code>@starting-style</code>: nothing
+      of fk's.
+    </p>
+    <Code title="styles.css">{`
+      .toast { transition: opacity 200ms, translate 200ms; }
+      @starting-style { .toast { opacity: 0; translate: 0 8px; } }
+      .toast[data-leaving] { opacity: 0; translate: 0 8px; }
+    `}</Code>
+    <Code>{`
+      <div class="toast" leave>…</div>
+      {/* Tailwind: transition starting:opacity-0 data-leaving:opacity-0 */}
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Where the animation is written decides</b>: in the CSS, <code>leave</code> alone; in JavaScript, its function. A CSS animation
+        needs no <code>enter</code>.
+      </li>
+      <li>
+        <b>What leaves</b> is what fk removes itself: a branch of a ternary or <code>&&</code>, a list's row. Elements inside it go with it,
+        without their own exits; a page change waits for none (<a href="/docs/navigation#page-transitions">page transitions</a> are the
+        page's).
+      </li>
+      <li>
+        While it leaves, the element is <code>inert</code> (not clicked nor focused) and keeps its place: the new content goes in beside it
+        at once. Shown again meanwhile, a new element enters.
+      </li>
+      <li>
+        An element hydrated (sent by the server) does not play its <code>enter</code>: it is already shown.
+      </li>
+      <li>
+        <b>What it costs</b>: <code>leave</code> ~170 B gzip, <code>enter</code> ~40 B, a preset ~80 B (the first ~180 B, with what they
+        share); only what an app writes and imports. An app without them: 11 B (the check where fk removes nodes), its lists as fast.
+      </li>
+    </ul>
+  </>
+);
+
 const Styles = () => (
   <>
     <h1>Styles</h1>
@@ -2181,6 +2258,7 @@ export const GUIDES: Guide[] = [
   { slug: "lists", title: "Lists", section: "Core", Page: Lists },
   { slug: "head", title: "Head and status", section: "Core", Page: Head },
   { slug: "styles", title: "Styles", section: "Core", Page: Styles },
+  { slug: "animations", title: "Animations", section: "Core", Page: Animations },
   { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
   { slug: "navigation", title: "Navigation", section: "App", Page: Navigation },
   { slug: "error-pages", title: "Error pages", section: "App", Page: ErrorPages },

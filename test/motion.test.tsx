@@ -1,0 +1,147 @@
+import { document } from "./dom-shim";
+import { describe, expect, test } from "bun:test";
+import { For, render, signal } from "fk";
+
+const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
+const tick = () => new Promise((r) => setTimeout(r));
+const mount = (code: () => unknown) => {
+  const root = document.createElement("div") as unknown as Element;
+  render(code, root);
+  return root;
+};
+
+// the CSS's animations, as the test says (the shim computes no style): the
+// element's animations once data-leaving is set, each finished when resolved
+const Proto = Object.getPrototypeOf(document.createElement("div"));
+let pending: (() => void)[] = [];
+let animated = true;
+/** Web Animations started on an element (el.animate), as the browser lists them. */
+const started = new Map<Element, { finished: Promise<void> }[]>();
+Proto.getAnimations = function (this: Element) {
+  const own = started.get(this) ?? [];
+  // (the CSS's transition to data-leaving: only once it is set)
+  if (!animated || this.getAttribute("data-leaving") === null) return own;
+  return [{ finished: new Promise<void>((r) => pending.push(r)) }];
+};
+
+/** A `leave` whose animation ends when the test says. */
+const controlled = () => {
+  const calls: [Element, boolean][] = [];
+  const ends: (() => void)[] = [];
+  const fn = (el: Element, leaving: boolean) => {
+    calls.push([el, leaving]);
+    return new Promise<void>((r) => ends.push(r));
+  };
+  return { fn, calls, ends };
+};
+
+describe("leave", () => {
+  test("a branch's element stays, inert, until its animation ends; the new one goes in beside it at once", async () => {
+    const show = signal(true);
+    const out = controlled();
+    const root = mount(() => (
+      <div>
+        a{show.value ? <p leave={out.fn}>x</p> : <span>y</span>}b
+      </div>
+    ));
+    expect(html(root)).toBe("<div>a<p>x</p>b</div>");
+    show.value = false;
+    expect(out.calls.length).toBe(1);
+    expect(out.calls[0]![1]).toBe(true);
+    expect((out.calls[0]![0] as HTMLElement).inert).toBe(true);
+    expect(html(root)).toBe("<div>a<p>x</p><span>y</span>b</div>");
+    out.ends[0]!();
+    await tick();
+    expect(html(root)).toBe("<div>a<span>y</span>b</div>");
+  });
+
+  test("the only child of its element (a branch written alone in it): the same", async () => {
+    const show = signal(true);
+    const out = controlled();
+    const root = mount(() => <div>{show.value && <p leave={out.fn}>x</p>}</div>);
+    show.value = false;
+    expect(html(root)).toBe("<div><p>x</p></div>");
+    out.ends[0]!();
+    await tick();
+    expect(html(root)).toBe("<div></div>");
+  });
+
+  test("a list's rows: only those written with leave wait; a row removed, the list cleared", async () => {
+    const items = signal([1, 2, 3]);
+    const out = controlled();
+    const root = mount(() => (
+      <ul>
+        <For each={items.value}>{(i: number) => (i === 2 ? <li leave={out.fn}>{i}</li> : <li>{i}</li>)}</For>
+      </ul>
+    ));
+    items.value = [1, 3];
+    expect(html(root)).toBe("<ul><li>1</li><li>2</li><li>3</li></ul>");
+    out.ends[0]!();
+    await tick();
+    expect(html(root)).toBe("<ul><li>1</li><li>3</li></ul>");
+    items.value = [1, 2, 3];
+    items.value = [];
+    // the cleared list: the others at once, the one with leave once animated
+    expect(html(root)).toBe("<ul><li>2</li></ul>");
+    out.ends[1]!();
+    await tick();
+    expect(html(root)).toBe("<ul></ul>");
+  });
+
+  test("written alone: data-leaving set, removed once the element's CSS animations end, or at once without any", async () => {
+    pending = [];
+    const show = signal(true);
+    const root = mount(() => <div>{show.value && <p class="toast" leave>x</p>}</div>);
+    show.value = false;
+    expect(html(root)).toBe('<div><p class="toast" data-leaving>x</p></div>');
+    for (const end of pending) end();
+    await tick();
+    expect(html(root)).toBe("<div></div>");
+    animated = false;
+    show.value = true;
+    show.value = false;
+    await tick();
+    expect(html(root)).toBe("<div></div>");
+    animated = true;
+  });
+
+  test("an Animation returned (Web Animations, a preset): fk waits for its finished", async () => {
+    const show = signal(true);
+    let end!: () => void;
+    const animation = { finished: new Promise<void>((r) => (end = r)) };
+    // (as el.animate does: the element lists it, and returns it)
+    const animate = (el: Element) => (started.set(el, [animation]), animation);
+    const root = mount(() => <div>{show.value && <p leave={animate}>x</p>}</div>);
+    show.value = false;
+    await tick();
+    expect(html(root)).toBe("<div><p>x</p></div>");
+    end();
+    await tick();
+    expect(html(root)).toBe("<div></div>");
+  });
+
+  test("with a spread on the element: the same", async () => {
+    const show = signal(true);
+    const out = controlled();
+    const props = { class: "a" };
+    const root = mount(() => <div>{show.value && <p {...props} leave={out.fn}>x</p>}</div>);
+    show.value = false;
+    expect(out.calls.length).toBe(1);
+    out.ends[0]!();
+    await tick();
+    expect(html(root)).toBe("<div></div>");
+  });
+});
+
+describe("enter", () => {
+  test("runs once the element is in the page, with leaving false", async () => {
+    const show = signal(false);
+    const calls: [boolean, boolean][] = [];
+    const root = mount(() => <div>{show.value && <p enter={(el: Element, leaving: boolean) => calls.push([el.parentNode !== null, leaving])}>x</p>}</div>);
+    show.value = true;
+    expect(calls).toEqual([]);
+    await tick();
+    expect(calls).toEqual([[true, false]]);
+    expect(html(root)).toBe("<div><p>x</p></div>");
+  });
+});

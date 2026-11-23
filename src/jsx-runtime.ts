@@ -113,6 +113,10 @@ export type Children = JSX.Element | Node | string | number | bigint | boolean |
 type Common<E> = EventProps<E> & {
   children?: Children;
   ref?: (el: E) => void;
+  /** animates the element once it is in the page (not hydrating): a preset of fk/animate (`fade`), or a library's call (`(el) => gsap.from(el, …)`); the CSS needs none (`@starting-style`) */
+  enter?: (el: E, leaving: false) => unknown;
+  /** animates the element before fk removes it: a preset of fk/animate, or a function whose returned promise, Animation or tween fk waits for; written alone, its CSS animates it (`[data-leaving]`) */
+  leave?: true | ((el: E, leaving: true) => unknown);
   /** a string, or an object whose keys are classes, each on while its value is truthy: `class={{ active: on.value }}` */
   class?: Reactive<string | Record<string, Reactive<unknown>> | null | undefined | false>;
   /** a string, or an object of CSS properties, each live: `style={{ color: c.value }}` */
