@@ -731,7 +731,10 @@ import { VirtualList } from "fk/virtual";
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
 latest (`bench/results/v0.43.0/`; every app asks its server for a page's
-data): fk comes first in 80 of 90 metrics.
+data): fk comes first in 86 of 96 metrics. WebSockets
+(`bench/meta/ws.ts`, against Nuxt's Nitro and Bun.serve alone; Next.js,
+SvelteKit and SolidStart 2 have none built in): an echo at Bun's own speed
+(~580,000 messages a second, Nuxt ~166,000), 8 KB per connection.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):

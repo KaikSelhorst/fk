@@ -231,6 +231,75 @@
       ]
     },
     {
+      "id": "meta-ws",
+      "group": "Meta-frameworks",
+      "title": "WebSockets, in production",
+      "source": "bench/meta/ws.ts: the same socket in each framework's own way (fk a route file's socket; Nuxt Nitro's defineWebSocketHandler, experimental, its bun preset; fk + Hono: hono/bun's upgradeWebSocket in the Hono app mounted in fk), built for production and served by Bun; Bun alone: Bun.serve's websocket, the floor. Next.js, SvelteKit and SolidStart 2 have none built in. Echo: 100 connections, 16 messages in flight each, 8 s. 1,000 connections opened at once; one of them publishes 100 messages to the others' topic, the time until the last has each. Memory: the server idle, and per connection with the 1,000 open",
+      "rows": [
+        {
+          "label": "echo: messages per second",
+          "unit": "msg/s",
+          "lower": false,
+          "values": {
+            "bun": 579669,
+            "fk": 583400,
+            "fk-hono": 337496,
+            "nuxt": 166265
+          }
+        },
+        {
+          "label": "echo: round trip p99",
+          "unit": "ms",
+          "values": {
+            "bun": 5.12,
+            "fk": 5.14,
+            "fk-hono": 9.5,
+            "nuxt": 18.9
+          }
+        },
+        {
+          "label": "1,000 connections opened",
+          "unit": "ms",
+          "values": {
+            "bun": 61.7,
+            "fk": 76.9,
+            "fk-hono": 91,
+            "nuxt": 88.6
+          }
+        },
+        {
+          "label": "publish to 1,000: p99",
+          "unit": "ms",
+          "values": {
+            "bun": 55.2,
+            "fk": 53.9,
+            "fk-hono": 53.9,
+            "nuxt": 57.1
+          }
+        },
+        {
+          "label": "server memory, idle",
+          "unit": "MB",
+          "values": {
+            "bun": 20,
+            "fk": 28.8,
+            "fk-hono": 29.7,
+            "nuxt": 43.9
+          }
+        },
+        {
+          "label": "memory per connection",
+          "unit": "KB",
+          "values": {
+            "bun": 8.81,
+            "fk": 8.07,
+            "fk-hono": 15,
+            "nuxt": 10.9
+          }
+        }
+      ]
+    },
+    {
       "id": "meta-fn",
       "group": "Meta-frameworks",
       "title": "Server functions, in production",
@@ -707,7 +776,7 @@
       "id": "dashboard",
       "group": "In the browser",
       "title": "Live dashboard (CPU 4×)",
-      "source": "bench/browser/dashboard.ts: 10,000 reactive cells, ticks of 1,000 changes, median of 5",
+      "source": "bench/browser/dashboard.ts: 10,000 reactive cells, ticks of 1,000 changes, median of 5; JS allocated: V8's sampling heap profiler over the 300 ticks, collected objects included, minus the same loop without them (the GC pauses are not shown: on this page they follow the DOM text written, the same everywhere, spaced by the memory an app keeps, so they ranked by retained memory, not by garbage)",
       "rows": [
         {
           "label": "create",

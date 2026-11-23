@@ -97,6 +97,27 @@ if (api) {
   });
 }
 
+// ---------------------------------------------------------------- WebSockets
+const ws = await read("ws.json");
+if (ws) {
+  const pick = (k: string) => each(ws as Record<string, Record<string, number>>, (x) => x[k]);
+  sections.push({
+    id: "meta-ws",
+    group: "Meta-frameworks",
+    title: "WebSockets, in production",
+    source:
+      "bench/meta/ws.ts: the same socket in each framework's own way (fk a route file's socket; Nuxt Nitro's defineWebSocketHandler, experimental, its bun preset; fk + Hono: hono/bun's upgradeWebSocket in the Hono app mounted in fk), built for production and served by Bun; Bun alone: Bun.serve's websocket, the floor. Next.js, SvelteKit and SolidStart 2 have none built in. Echo: 100 connections, 16 messages in flight each, 8 s. 1,000 connections opened at once; one of them publishes 100 messages to the others' topic, the time until the last has each. Memory: the server idle, and per connection with the 1,000 open",
+    rows: [
+      row("echo: messages per second", "msg/s", pick("echoRate"), false),
+      row("echo: round trip p99", "ms", pick("echoP99")),
+      row("1,000 connections opened", "ms", pick("connect")),
+      row("publish to 1,000: p99", "ms", pick("fanP99")),
+      row("server memory, idle", "MB", pick("memory")),
+      row("memory per connection", "KB", pick("perConnection")),
+    ],
+  });
+}
+
 // ---------------------------------------------------------------- server functions
 const fn = await read("fn.json");
 if (fn) {

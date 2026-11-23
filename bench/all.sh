@@ -35,6 +35,8 @@ try meta "bun meta/run.ts --runs 10 && cp meta/results.json $R/meta.json"
 try api "bun meta/api.ts --skip-build && cp meta/api.json $R/api.json"
 try fn "bun meta/fn.ts --skip-build && cp meta/fn.json $R/fn.json"
 try css "bun meta/css.ts --runs 10 && cp meta/css.json $R/css.json"
+# (builds fk's app and Nuxt's with its WebSockets, then Nuxt again as the others have it)
+try ws "bun meta/ws.ts && cp meta/ws.json $R/ws.json"
 try dev "bun dev/run.ts && cp dev/results.json $R/dev.json"
 try hmr "bun dev/hmr.ts && cp dev/hmr.json $R/hmr.json"
 rm -f "$R/.last.log"

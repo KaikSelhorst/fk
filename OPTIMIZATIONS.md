@@ -2393,6 +2393,17 @@ for the control-flow operations).
   gzip total moves ±9 B with the files' hashed names, not their code). A
   router's `fetch` gets a Proxy of the server only on a handshake (its
   `upgrade` notes the file), the server itself otherwise.
+  Then a benchmark of its own, `bench/meta/ws.ts` (in `bench/all.sh`, the
+  docs' Benchmarks page): the same socket in fk, fk + Hono, Nuxt (Nitro,
+  experimental, bun preset: built so only for it, then as before) and
+  Bun.serve alone, 4 load processes (the single client of the first
+  measure was the bound: 150,000 msg/s; spread, 580,000). fk = Bun alone on
+  the echo (583,400 vs 579,669 msg/s, p99 5.14 vs 5.12 ms) and per
+  connection (8.1 vs 8.8 KB); its handshake +15 ms for 1,000 (77 vs 62 ms:
+  the route and its middleware found per handshake), idle memory +9 MB (the
+  app's modules). Against Nuxt: first in all six rows (echo 3.5×), the
+  publish's p99 the closest (54 vs 57 ms, within the run-to-run noise).
+  fk first in 86 of 96.
 
 ### Priority 4: lists (`For`)
 
