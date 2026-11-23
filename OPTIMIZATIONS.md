@@ -2443,8 +2443,10 @@ for the control-flow operations).
   element: 226–237 → 213 ms (+47 B); keyframes made once per options: no
   difference measured, dropped. The table's numbers then: fk 219 / 244 ms
   (enter / exit start), by hand 220 / 252; Solid's app (its README's Web
-  Animations, plus `fill: "both"` the README does not have) keeps its
-  enters' animations and exits at 145 ms: 88 of 103.
+  Animations, plus `fill: "both"` the README does not have) kept its
+  enters' animations and exited at 145 ms: 88 of 103. The `fill` removed
+  from Solid's app (the README's way, the same work as the others): its
+  exit 262 ms, longest frame 258, fk's 250; 90 of 103.
 
 ### Priority 4: lists (`For`)
 

@@ -6,7 +6,7 @@ import { DURATION, ids, type AnimateApp } from "../shared";
 
 const [rows, setRows] = createSignal<number[]>([]);
 const fade = (el: Element, done: () => void, back: boolean) =>
-  el.animate([{ opacity: 0 }, {}], { duration: DURATION, easing: "ease", fill: "both", direction: back ? "reverse" : "normal" }).finished.then(done);
+  el.animate([{ opacity: 0 }, {}], { duration: DURATION, easing: "ease", direction: back ? "reverse" : "normal" }).finished.then(done);
 render(
   () => (
     <ul>

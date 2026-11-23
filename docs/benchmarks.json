@@ -970,72 +970,72 @@
           "label": "enter: start",
           "unit": "ms",
           "values": {
-            "vanilla": 220,
-            "fk": 219,
-            "solid": 260,
-            "svelte": 317,
-            "vue": 134,
-            "react": 448
+            "vanilla": 204,
+            "fk": 229,
+            "solid": 269,
+            "svelte": 313,
+            "vue": 129,
+            "react": 441
           }
         },
         {
           "label": "enter: longest frame",
           "unit": "ms",
           "values": {
-            "vanilla": 229,
-            "fk": 222,
-            "solid": 257,
+            "vanilla": 201,
+            "fk": 236,
+            "solid": 264,
             "svelte": 320,
-            "vue": 194,
-            "react": 465
+            "vue": 202,
+            "react": 452
           }
         },
         {
           "label": "exit: start",
           "unit": "ms",
           "values": {
-            "vanilla": 252,
-            "fk": 244,
-            "solid": 145,
-            "svelte": 102,
-            "vue": 65.5,
-            "react": 403
+            "vanilla": 238,
+            "fk": 251,
+            "solid": 262,
+            "svelte": 109,
+            "vue": 64.9,
+            "react": 413
           }
         },
         {
           "label": "exit: longest frame",
           "unit": "ms",
           "values": {
-            "vanilla": 250,
-            "fk": 243,
-            "solid": 146,
-            "svelte": 528,
+            "vanilla": 236,
+            "fk": 250,
+            "solid": 258,
+            "svelte": 500,
             "vue": 313,
-            "react": 403
+            "react": 410
           }
         },
         {
           "label": "exit: frames dropped",
           "unit": "",
           "values": {
-            "vanilla": 14,
+            "vanilla": 13,
             "fk": 14,
-            "solid": 12,
-            "svelte": 44,
-            "vue": 31,
-            "react": 31
+            "solid": 14,
+            "svelte": 42,
+            "vue": 30,
+            "react": 32
           }
         },
         {
           "label": "exit: all removed",
           "unit": "ms",
           "values": {
-            "vanilla": 288,
-            "fk": 281,
-            "solid": 4524,
-            "svelte": 901,
-            "vue": 672,
-            "react": 622
+            "vanilla": 274,
+            "fk": 290,
+            "solid": 4120,
+            "svelte": 892,
+            "vue": 670,
+            "react": 636
           }
         },
         {
@@ -1044,7 +1044,7 @@
           "values": {
             "vanilla": 121,
             "fk": 518,
-            "solid": 1410,
+            "solid": 1401,
             "svelte": 1286,
             "vue": 3225,
             "react": 51761
