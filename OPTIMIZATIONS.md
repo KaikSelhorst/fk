@@ -2355,6 +2355,21 @@ for the control-flow operations).
   inside `batch()` too (299,697 text writes, Solid and Svelte 285,263: a
   cell changed twice in a tick written twice); not what changes the
   collections, left for its own A/B.
+- **Environment variables and page transitions (after v0.43.0):** the
+  first 0 B in every bundle (the plugin checks the browser's modules at the
+  build: `process.env.PUBLIC_NAME` written in by Bun's `env: "PUBLIC_*"`, one
+  not set as `undefined`, any other read a build error). Found on the way: a
+  route file with a `load` had `NODE_ENV` written in by Bun.Transpiler from
+  the shell (`"development"` when unset), its dev-only code shipped; fixed.
+  The second, the router's page change in `document.startViewTransition`
+  for an app whose CSS has `@view-transition { navigation: auto; }`: first
+  written in the router, +88 B gzip for every router app (test/routes-app
+  19,300 → 19,388 B); the transition's logic moved into the function the
+  generated client sets, the router keeping a call and the scroll's
+  hand-off: +44 B (19,344); an app with the rule +112 B (13,518 → 13,630).
+  The router's speed the same (`bench/browser/router.ts`, CPU 4×, A/B in
+  two alternating rounds: 100 page changes 264/258 ms before, 259/261
+  after).
 
 ### Priority 4: lists (`For`)
 

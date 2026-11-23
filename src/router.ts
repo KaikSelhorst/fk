@@ -298,10 +298,56 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
   s.url = url;
   s.loc.value = at(url, s.base, state, url.hash);
   if (options.scroll !== false) {
-    const target = url.hash !== "" ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : null;
-    if (target !== null) target.scrollIntoView();
-    else window.scrollTo(0, 0);
+    const scroll = () => {
+      const target = url.hash !== "" ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : null;
+      if (target !== null) target.scrollIntoView();
+      else window.scrollTo(0, 0);
+    };
+    // a page shown in a view transition: scrolled with it, once the old one is captured
+    swapping ? (afterSwap = scroll) : scroll();
   }
+}
+
+/**
+ * With view transitions (see viewTransitions), how the match `m` goes on
+ * screen in place of `shown`: true when it takes it (`done` shows it, in
+ * the transition), false to let the router show it as without. Null without.
+ */
+let swap: ((m: Match | null, shown: Match | null | undefined, arrived: Signal<Match | null>, to: string, done: () => void, want: ReadonlySignal<Match | null>) => boolean) | null = null;
+/** A page waits for its view transition: a navigation's scroll goes with it (see go). */
+let swapping = false;
+let afterSwap: (() => void) | undefined;
+
+/**
+ * Each navigation's new page shown in a view transition
+ * (`document.startViewTransition`), its code and data loaded first: the
+ * old page is captured, then the new one shows and the page scrolls.
+ * fk/routes calls it for an app whose CSS has `@view-transition {
+ * navigation: auto; }`, the platform's rule for a page load's transitions,
+ * followed by the router's navigations too; only those apps carry this
+ * code. Where the browser has no view transitions, a page shows at once.
+ * `on`: false turns them off (fk's tests).
+ */
+export function viewTransitions(on = true): void {
+  swap = !on ? null : (m, shown, arrived, to, done, want) => {
+    // the first page, a page that came (read: the router shows it then), the same
+    // page (a query changed): as without
+    if (shown === undefined || m === arrived.value || sameMatch(m, shown)) return (swapping = false);
+    swapping = true;
+    // loaded or failed (it then shows its error), if the location is still there
+    load(m!, to).then(() => {
+      if (want.peek() !== m) return;
+      const show = () => {
+        done();
+        swapping = false;
+        afterSwap?.();
+        afterSwap = undefined;
+      };
+      if (document.startViewTransition) document.startViewTransition(show);
+      else show();
+    });
+    return true;
+  };
 }
 
 /** Where the link around `t` goes, if the router handles it: a link to this app, in this tab. */
@@ -593,12 +639,13 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
     () => {
       const m = want.value;
       const to = s.url.pathname + s.url.search;
-      // the first page shows at once (a Suspense around shows its fallback)
-      if (!s.lazy || shown === undefined || m === null || m === arrived.value || toLoad(m, to).length === 0) return (shown = m);
       // loaded or failed (the route then throws its error), it shows if the location is still there
       const done = () => {
         if (want.peek() === m) arrived.value = m;
       };
+      if (swap?.(m, shown, arrived, to, done, want)) return shown!;
+      // the first page shows at once (a Suspense around shows its fallback)
+      if (!s.lazy || shown === undefined || m === null || m === arrived.value || toLoad(m, to).length === 0) return (shown = m);
       load(m, to).then(done);
       return shown;
     },

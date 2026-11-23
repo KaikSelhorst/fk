@@ -1497,6 +1497,46 @@ const Navigation = () => (
         </tr>
       </tbody>
     </table>
+    <h2 id="page-transitions">Page transitions</h2>
+    <p>
+      The platform's rule for a page load's view transitions turns them on for the router's navigations too: with it in the app's CSS, each
+      new page shows in a <a href="https://developer.mozilla.org/docs/Web/API/View_Transition_API">view transition</a>. The browser cross-fades
+      the old page into the new one; the rest is CSS.
+    </p>
+    <Code title="routes/global.css">{`
+      @view-transition {
+        navigation: auto;
+      }
+
+      /* a part that moves on its own: the same name on both pages */
+      .post-title {
+        view-transition-name: title;
+      }
+
+      /* the reader asked for less motion */
+      @media (prefers-reduced-motion: reduce) {
+        ::view-transition-group(*),
+        ::view-transition-old(*),
+        ::view-transition-new(*) {
+          animation: none;
+        }
+      }
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>When.</b> On a navigation to another page (a link, <code>navigate()</code>, back and forward), once its code and data have loaded: the
+        old page stays until then, and the transition takes one frame to capture it. A query or a hash changed on the same page shows at once,
+        as does the first page.
+      </li>
+      <li>
+        <b>The scroll</b> goes with the new page, inside the transition: the old one is captured where it was.
+      </li>
+      <li>
+        <b>What it costs.</b> <code>fk build</code> and <code>fk dev</code> look for the rule in the app's CSS: only an app with it carries
+        the code (~110 B gzip). Where the browser has no view transitions, a page shows at once, as without the rule. With{" "}
+        <code>routes/</code>; a <a href="/docs/router">router of your own</a> shows its pages at once.
+      </li>
+    </ul>
   </>
 );
 
@@ -1603,6 +1643,55 @@ const Server = () => (
       On the server <code>effect()</code> and <code>onMount()</code> do not run, and a <code>Portal</code> renders when hydrated: code that
       needs the browser goes in them.
     </p>
+  </>
+);
+
+const Env = () => (
+  <>
+    <h1>Environment variables</h1>
+    <p>
+      Read with <code>process.env</code>, as in any Bun program: Bun loads the <code>.env</code> file of the folder a command runs in (
+      <code>fk dev</code>, <code>fk build</code>, the built server). What reaches the browser is decided by the name: only a variable named{" "}
+      <code>PUBLIC_…</code> does.
+    </p>
+    <Code title=".env">{`
+      PUBLIC_SITE_NAME=My blog
+      DATABASE_URL=postgres://user:secret@db/blog
+    `}</Code>
+    <Code title="routes/index.tsx">{`
+      import { db } from "../lib/db"; // reads process.env.DATABASE_URL
+
+      export const load = () => db.posts(); // on the server: any variable
+
+      export default (p: { data: Post[] }) => (
+        <>
+          <h1>{process.env.PUBLIC_SITE_NAME}</h1> {/* on the server and in the browser */}
+          {p.data.map((post) => <a href={\`/posts/\${post.slug}\`}>{post.title}</a>)}
+        </>
+      );
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>On the server</b> (a page's <code>load</code>, a <code>server()</code> function, an endpoint, middleware) every variable is read when
+        the server runs: the same build moves from one machine to another with its secrets.
+      </li>
+      <li>
+        <b>In the browser</b> only <code>process.env.PUBLIC_NAME</code>, written out, is there: <code>fk build</code> and <code>fk dev</code>{" "}
+        write its value into the bundle when they build it (a variable not set is <code>undefined</code>). The server built with it has the same
+        value, so a page and its hydration agree: changing one means building again.
+      </li>
+      <li>
+        <b>A mistake is a build error.</b> Any other variable read by code that reaches the browser (a component, a module it imports) stops the
+        build, with the file, the line and the fix: read it on the server and pass the page what it needs, or name it <code>PUBLIC_</code> if
+        its value may be public. So are <code>process.env</code> read whole (<code>{"const { A } = process.env"}</code>, <code>process.env[name]</code>
+        ), <code>import.meta.env</code> and <code>Bun.env</code>: one way, written out. A page's <code>load</code> and a{" "}
+        <code>server()</code> function's body are not in the browser's code, so what they read is not checked.
+      </li>
+      <li>
+        <code>process.env.NODE_ENV</code> is <code>"production"</code> in a build, on the server and in the browser, whatever the shell that
+        built it had.
+      </li>
+    </ul>
   </>
 );
 
@@ -1801,6 +1890,10 @@ const Security = () => (
     <h2>On the server</h2>
     <ul class="points">
       <li>
+        <b>Secrets stay on the server.</b> Only <code>PUBLIC_</code> environment variables reach the browser's bundle; any other read by code
+        the browser gets is a build error: see <a href="/docs/environment">Environment variables</a>.
+      </li>
+      <li>
         <b>Guard a folder with its middleware, not with a layout's load.</b> A navigation asks for each route's data on its own, so a page's
         data request does not run its layout's load; a folder's <code>middleware.ts</code> runs for the page, its data and its endpoints:
         see <a href="/docs/middleware">Middleware</a>.
@@ -1998,6 +2091,7 @@ export const GUIDES: Guide[] = [
   { slug: "error-pages", title: "Error pages", section: "App", Page: ErrorPages },
   { slug: "middleware", title: "Middleware", section: "App", Page: Middleware },
   { slug: "server", title: "Server rendering", section: "App", Page: Server },
+  { slug: "environment", title: "Environment variables", section: "App", Page: Env },
   { slug: "static-pages", title: "Static pages", section: "App", Page: StaticPages },
   { slug: "typed-routes", title: "Typed routes", section: "App", Page: TypedRoutes },
   { slug: "data", title: "Loading data", section: "Data", Page: Data },

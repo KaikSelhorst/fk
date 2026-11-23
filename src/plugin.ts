@@ -113,6 +113,8 @@ const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx"
     exports: { eliminate: load ? ["load", "paths"] : [] },
     trimUnusedImports: true,
     deadCodeElimination: true,
+    // left for the build's define: the transpiler would write this process's value
+    define: { "process.env.NODE_ENV": "process.env.NODE_ENV" },
     tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } },
   }).transformSync(code);
 
@@ -132,6 +134,57 @@ async function cssModule(path: string): Promise<string> {
 }
 
 const PRAGMA = /@jsxImportSource\s+(\S+)/;
+
+/** A read of the environment: `process.env`, `import.meta.env` or `Bun.env`, and the name read (`.NAME` or `["NAME"]`), if any. */
+const ENV_READ = /(?<![\w$.])(process\s*\.\s*env|import\s*\.\s*meta\s*\.\s*env|Bun\s*\.\s*env)\b(?:\s*\.\s*([A-Za-z_$][\w$]*)|\s*(\[))?/g;
+
+/**
+ * The browser's module checked for environment variables: only
+ * `process.env.PUBLIC_NAME` (written into the bundle when it is built, by
+ * Bun's `env: "PUBLIC_*"`) and `process.env.NODE_ENV` reach it. Any other
+ * read is a build error naming the variable and where it is: in the browser
+ * it is not there (`process` is not defined), and its value must not be. `code`
+ * is the module as the browser gets it (a route's `load`, a server
+ * function's body removed); `source`, the file as written (for the line).
+ */
+/**
+ * `process.env.PUBLIC_NAME` of a variable that is not set, as `undefined`
+ * (Bun's bundler writes in only those that are: in the browser the read
+ * would throw, `process` is not defined). For a bundle: the browser's, a
+ * built server's (the same value as the browser's).
+ */
+export function unsetPublicEnv(code: string, jsx: boolean): string {
+  if (!/\bPUBLIC_/.test(code)) return code;
+  const reads = [...mask(code, jsx).matchAll(/(?<![\w$.])process\s*\.\s*env\s*\.\s*(PUBLIC_[\w$]*)/g)].filter((m) => process.env[m[1]!] === undefined);
+  for (let i = reads.length - 1; i >= 0; i--) {
+    const m = reads[i]!;
+    code = code.slice(0, m.index) + "undefined" + code.slice(m.index + m[0].length);
+  }
+  return code;
+}
+
+export function checkBrowserEnv(code: string, source: string, file: string, jsx: boolean): void {
+  if (!/\benv\b/.test(code)) return;
+  const masked = mask(code, jsx);
+  for (const m of masked.matchAll(ENV_READ)) {
+    const [, what, name, bracket] = m;
+    const kind = what!.replace(/\s+/g, "");
+    if (kind === "process.env" && name !== undefined && (name === "NODE_ENV" || name.startsWith("PUBLIC_"))) continue;
+    const read = code.slice(m.index, m.index + m[0].length).replace(/\s+/g, "");
+    // the line in the file as written (the browser's module may have lost lines above it)
+    const at = source.indexOf(read);
+    const line = (at >= 0 ? source : code).slice(0, at >= 0 ? at : m.index).split("\n").length;
+    const where = `${file}:${line}: ${bracket !== undefined ? read + "…]" : read}`;
+    const wanted = name !== undefined && name.startsWith("PUBLIC_") ? name : `PUBLIC_${name ?? "NAME"}`;
+    throw new Error(
+      name === undefined
+        ? `${where} is read whole in code that runs in the browser. fk expected process.env.PUBLIC_NAME, written out for each variable: only those are written into the browser's bundle (when it is built). Write process.env.${wanted} for each one the page needs.`
+        : kind !== "process.env"
+          ? `${where} in code that runs in the browser. fk expected process.env.${wanted}: variables are read through process.env, and only PUBLIC_ ones reach the browser (written into its bundle when it is built). Write process.env.${wanted}.`
+          : `${where} in code that runs in the browser. fk expected only PUBLIC_ variables there: they are written into the browser's bundle when it is built, so a secret would be public. Read ${name} on the server, in the page's load or a server() function, and pass the page what it needs; or name it ${wanted} if its value may be public.`,
+    );
+  }
+}
 
 export function fk(options: FkPluginOptions = {}): BunPlugin {
   const module = options.module ?? "fk";
@@ -187,6 +240,11 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           loader: "ts",
         }));
       }
+      // the browser's bundle (fk build's, Bun's dev server's): its modules checked for environment variables
+      const config = (build as { config?: { target?: string } }).config;
+      const browser = !ssr && config?.target === "browser";
+      // a bundle, whose PUBLIC_ variables are written in (see unsetPublicEnv)
+      const bundle = browser || (ssr && config !== undefined);
       build.onLoad({ filter: options.filter ?? /\.[jt]sx$/ }, async ({ path }) => {
         const source = await Bun.file(path).text();
         const loader = path.endsWith(".tsx") ? "tsx" : "jsx";
@@ -203,6 +261,10 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
         if (route || fns.trim) contents = dropLoad(contents, route);
         if (fns.trim) contents = checked(contents, path, true);
+        // the app's modules, compiled or not (a package's are as Bun bundles them)
+        const own = !/[\\/]node_modules[\\/]/.test(path);
+        if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true);
+        if (bundle && own) contents = unsetPublicEnv(contents, true);
         if (options.hot && !/[\\/]node_modules[\\/]/.test(path)) contents = hotModule(source, contents, path, module, ssr);
         // what stays JSX goes to fk's runtime: a plugin's output loaded at
         // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
@@ -223,7 +285,10 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const source = await Bun.file(path).text();
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
-        return { contents: fns.trim ? checked(dropLoad(fns.code, false, loader), path, false) : fns.code, loader };
+        let contents = fns.trim ? checked(dropLoad(fns.code, false, loader), path, false) : fns.code;
+        if (browser) checkBrowserEnv(contents, source, fileId(root, path), false);
+        if (bundle) contents = unsetPublicEnv(contents, false);
+        return { contents, loader };
       });
     },
   };

@@ -6,6 +6,31 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Environment variables: `process.env`, as in any Bun program. On the server
+  every variable is read when it runs; in the browser only
+  `process.env.PUBLIC_NAME`, which `fk build` and `fk dev` write into the
+  bundle (and into the built server, so a page and its hydration agree; a
+  variable not set is `undefined`). Any other read by code that reaches the
+  browser is a build error naming the variable, its file and line, and the
+  fix; so are `process.env` read whole, `import.meta.env` and `Bun.env`.
+  Nothing in any bundle (0 B).
+- Page transitions: with `@view-transition { navigation: auto; }` in the
+  app's CSS (the platform's rule for a page load's view transitions), each
+  navigation's new page shows in `document.startViewTransition`, once its
+  code and data have loaded, the scroll with it; a query or hash change
+  shows at once. Found in the app's CSS by `fk build` and `fk dev`: ~110 B
+  gzip for an app with the rule, +44 B for router apps without it.
+
+### Fixed
+
+- A route file with a `load` had `process.env.NODE_ENV` written into the
+  browser's bundle from the shell that ran `fk build`, not `"production"`:
+  `"development"` when the shell had none set, so its development-only code
+  shipped. The transpiler that drops the `load` replaced it before the
+  build's define; it now leaves it to the build.
+
 ## [0.43.0] - 2026-12-20
 
 Each page with only its own CSS; the next page's fetched with its code and

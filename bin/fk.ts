@@ -104,14 +104,18 @@ function clientOf(server: string): string {
   fail(`no client entry next to ${server} (client.tsx), nor --client`);
 }
 
-/** Whether the app has CSS of its own to import: a .css file outside public/, its packages, its builds and hidden folders. */
-function hasCss(dir: string, top = true): boolean {
+/** The app's own CSS files, to import: the .css files outside public/, its packages, its builds and hidden folders. */
+function cssFiles(dir: string, out: string[] = [], top = true): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
-    if (e.isFile() ? e.name.endsWith(".css") : e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules" && !(top && (e.name === "public" || e.name === "dist")) && hasCss(join(dir, e.name), false))
-      return true;
+    if (e.isFile()) {
+      if (e.name.endsWith(".css")) out.push(join(dir, e.name));
+    } else if (e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules" && !(top && (e.name === "public" || e.name === "dist"))) cssFiles(join(dir, e.name), out, false);
   }
-  return false;
+  return out;
 }
+
+/** The platform's rule for a page load's view transitions, which the router's navigations follow too (see viewTransitions). */
+const VIEW_TRANSITION = /@view-transition\s*\{[^}]*\bnavigation\s*:\s*auto\b/;
 
 /**
  * File-based routing: the server and the client of `routes/`, written into
@@ -129,8 +133,11 @@ function generate(root: string): { server: string; client: string } {
   const server = join(dir, "server.ts");
   const client = join(dir, "client.ts");
   const errors = routes.some((r) => r.kind === "error");
-  // the routes' CSS files only for an app that has CSS (see routeStyles)
-  const css = hasCss(root);
+  // the routes' CSS files only for an app that has CSS (see routeStyles); view
+  // transitions only for one whose CSS asks for them
+  const sheets = cssFiles(root);
+  const css = sheets.length > 0;
+  const transitions = sheets.some((f) => VIEW_TRANSITION.test(readFileSync(f, "utf8")));
   writeIfChanged(
     server,
     `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${manifest(routes, "server")}\n` +
@@ -141,8 +148,8 @@ function generate(root: string): { server: string; client: string } {
   writeIfChanged(
     client,
     // the error pages' code only for an app that has some, the CSS files' for one with CSS
-    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
-      `await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""} }));\n`,
+    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""}${transitions ? ", viewTransitions" : ""} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
+      `${transitions ? "viewTransitions();\n" : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""} }));\n`,
   );
   return { server, client };
 }
@@ -176,6 +183,8 @@ const clientBuild = (client: string, production: boolean, outdir?: string, root?
     // browser keeps them for good (see buildSSR)
     naming: { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
+    // process.env.PUBLIC_NAME written in; any other variable is the plugin's build error
+    env: "PUBLIC_*",
     // which CSS file is the entry's (see entryCSS)
     metafile: true,
     plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root })],
@@ -501,7 +510,7 @@ async function devSSR(server: string, _client: string) {
   // Bun's dev server bundles the client with the fk plugin: hot components, and the routes' load dropped
   const temp = mkdtempSync(join(tmpdir(), "fk-dev-"));
   const config = join(temp, "bunfig.toml");
-  writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\n`);
+  writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\nenv = "PUBLIC_*"\n`);
   let child: ReturnType<typeof Bun.spawn> | null = null;
   const start = () => {
     child = Bun.spawn([process.execPath, `--config=${config}`, import.meta.path, ...Bun.argv.slice(2)], {
@@ -624,6 +633,7 @@ try {
       target: "bun",
       naming: "prerender.[ext]",
       define: { "process.env.NODE_ENV": '"production"', ...names },
+      env: "PUBLIC_*",
       plugins: [fk({ ssr: true, root: appRoot(server) })],
     });
     if (!built.success) {
@@ -934,6 +944,9 @@ console.log("fk → " + server.url);
     sourcemap: "linked",
     naming: "server.[ext]",
     define: { "process.env.NODE_ENV": '"production"', ...names },
+    // the PUBLIC_ variables as the browser's bundle has them (written in at the
+    // build), so a page and its hydration agree; the others read when it runs
+    env: "PUBLIC_*",
     plugins: [fk({ ssr: true, root: appRoot(server) })],
   });
   rmSync(temp, { recursive: true, force: true });
@@ -996,9 +1009,9 @@ switch (command) {
       if (!existsSync(own)) {
         temp = mkdtempSync(join(tmpdir(), "fk-dev-"));
         config = join(temp, "bunfig.toml");
-        writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\n`);
+        writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\nenv = "PUBLIC_*"\n`);
       } else if (!/\[serve\.static\][^[]*plugins/.test(await Bun.file(own).text())) {
-        console.warn('\x1b[33mfk\x1b[0m bunfig.toml found: add `[serve.static] plugins = ["fk/plugin"]` to compile JSX templates in dev');
+        console.warn('\x1b[33mfk\x1b[0m bunfig.toml found: add `[serve.static] plugins = ["fk/plugin"]` (and `env = "PUBLIC_*"`) to compile JSX templates in dev');
       }
       const child = Bun.spawn([process.execPath, `--config=${config}`, import.meta.path, ...Bun.argv.slice(2)], {
         env: { ...process.env, FK_DEV_SERVER: "1" },
@@ -1043,6 +1056,7 @@ switch (command) {
       splitting: true,
       sourcemap: "linked",
       define: { "process.env.NODE_ENV": '"production"' },
+      env: "PUBLIC_*",
       plugins: [fk()],
     });
     if (!result.success) {

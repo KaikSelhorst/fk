@@ -617,6 +617,8 @@ describe("file-based routing (a routes/ folder)", () => {
       for (const f of files.filter((f) => f.endsWith(".js"))) expect(await Bun.file(join(out, "client", f)).text()).not.toContain("server-only-db-secret");
       // no CSS imported (public/'s is linked by hand): the client carries no code for the routes' CSS files
       expect(readFileSync(join(APP, ".fk", "client.ts"), "utf8")).not.toContain("routeStyles");
+      // nor for view transitions: its CSS does not ask for them
+      expect(readFileSync(join(APP, ".fk", "client.ts"), "utf8")).not.toContain("viewTransitions");
       const port = freePort();
       const proc = Bun.spawn([process.execPath, join(out, "server.js")], { env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
       try {
@@ -1174,6 +1176,16 @@ export default () => <h1 class={s.post}>posts</h1>;
       rmSync(top, { recursive: true, force: true });
     }
   }
+  test("fk build with routes/: CSS with `@view-transition { navigation: auto }` gets the router's navigations their view transitions", async () => {
+    await built({ "app/routes/global.css": "body { font-family: sans-serif }\n@view-transition {\n  navigation: auto;\n}\n" }, async ({ dir, page }) => {
+      expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).toContain("viewTransitions();");
+      const js = readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
+      expect(js).toContain("startViewTransition");
+      // the rule reaches the page too: the browser's own, for a page load
+      expect(await page("/")).toContain("@view-transition");
+    });
+  }, 60000);
+
   /** The <style> in a page's head (none: ""). */
   const headStyle = (page: string) => /<head>[^]*?<style>([^]*?)<\/style>[^]*?<\/head>/.exec(page)?.[1] ?? "";
 
@@ -1191,6 +1203,9 @@ export default () => <h1 class={s.post}>posts</h1>;
       const [files, inHome] = map(home);
       // an app with CSS: the client links the next pages' files
       expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).toContain("styles: routeStyles");
+      // its CSS does not ask for view transitions: no code for them
+      expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).not.toContain("viewTransitions");
+      for (const f of readdirSync(dir).filter((f) => f.endsWith(".js"))) expect(readFileSync(join(dir, f), "utf8")).not.toContain("startViewTransition");
       expect(Object.values(files).map((u) => u.slice(1)).sort()).toEqual([...css].sort());
       const text = (id: string) => readFileSync(join(dir, files[id]!), "utf8");
       // the home's: the layout's and its own (with the card's module)
@@ -1559,5 +1574,90 @@ export default (p: PageProps<typeof load>) => <p>{p.data.n}</p>;
       await proc.exited;
       rmSync(top, { recursive: true, force: true });
     }
+  }, 60000);
+});
+
+describe("environment variables", () => {
+  const ENV_APP: Record<string, string> = {
+    "app/.env": "PUBLIC_SITE=My site\nDATABASE_URL=postgres://ENV-SECRET\n",
+    "app/lib/db.ts": 'export const dbUrl = () => "db:" + process.env.DATABASE_URL;\n',
+    "app/routes/unset.tsx": "export default () => <p id=\"unset\">{process.env.PUBLIC_NOT_SET ?? \"none\"}</p>;\n",
+    "app/routes/index.tsx":
+      'import { dbUrl } from "../lib/db";\nexport const load = () => ({ db: dbUrl() });\n' +
+      "// process.env.IN_A_COMMENT, and in a string below: not reads\n" +
+      'export default (p: { data: { db: string } }) => <main title="process.env.IN_A_STRING"><p id="site">{process.env.PUBLIC_SITE}</p><p id="db">{p.data.db}</p><p id="mode">{process.env.NODE_ENV}</p></main>;\n',
+  };
+  async function envApp(files: Record<string, string>, run: (app: string) => Promise<void>) {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-env-"));
+    try {
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      await run(join(top, "app"));
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }
+  // (the app's .env only: none of this process's own)
+  const env = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("PUBLIC_") && k !== "DATABASE_URL"));
+
+  test("fk build: PUBLIC_ variables written into the browser's bundle and the server's, the others read by the server when it runs", async () => {
+    await envApp(ENV_APP, async (app) => {
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, env: env(), stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      const client = readdirSync(join(app, "dist/client")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(app, "dist/client", f), "utf8")).join("\n");
+      expect(client).toContain("My site");
+      expect(client).not.toContain("ENV-SECRET");
+      expect(client).not.toContain("DATABASE_URL");
+      // (a string in the page is not a read)
+      expect(client).not.toMatch(/process\.env\.(?!IN_A_STRING)/);
+      // a route file with a load: NODE_ENV the build's, not the process's (this test runs with "test")
+      expect(client).toContain('"production"');
+      expect(client).not.toContain('"test"');
+      const server = readFileSync(join(app, "dist/server.js"), "utf8");
+      expect(server).toContain("My site");
+      expect(server).not.toContain("ENV-SECRET");
+      // run elsewhere, with another secret: the server's is the one it runs with
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(app, "dist/server.js")], {
+        cwd: tmpdir(),
+        env: { ...env(), PORT: String(port), HOST: "localhost", DATABASE_URL: "postgres://RUNTIME", PUBLIC_SITE: "not this one", PUBLIC_NOT_SET: "not this one" },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+        const page = await (await fetch(`${base}/`)).text();
+        expect(page).toContain('<p id="site">My site</p>');
+        expect(page).toContain('<p id="db">db:postgres://RUNTIME</p>');
+        expect(page).toContain('<p id="mode">production</p>');
+        // a PUBLIC_ variable not set at the build: undefined, in both (the server's not read when it runs)
+        expect(client).not.toContain("PUBLIC_NOT_SET");
+        expect(await (await fetch(`${base}/unset`)).text()).toContain('<p id="unset">none</p>');
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+  }, 60000);
+
+  test("fk build: any other read in code that runs in the browser is a build error naming the variable, where it is and the fix", async () => {
+    const fails = async (code: string, said: string[]) =>
+      envApp({ ...ENV_APP, "app/routes/oops.tsx": code }, async (app) => {
+        const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, env: env(), stdout: "pipe", stderr: "pipe" });
+        expect(b.exitCode).toBe(1);
+        const err = b.stderr.toString();
+        for (const s of said) expect(err).toContain(s);
+        expect(err).not.toContain("ENV-SECRET");
+      });
+    await fails("export default () => <p>{process.env.DATABASE_URL}</p>;\n", ["routes/oops.tsx:1: process.env.DATABASE_URL", "in the page's load or a server() function", "PUBLIC_DATABASE_URL"]);
+    // a module the browser's code imports
+    await fails('import { dbUrl } from "../lib/db";\nexport default () => <p>{dbUrl()}</p>;\n', ["lib/db.ts:1: process.env.DATABASE_URL"]);
+    await fails("export default () => {\n  const { PUBLIC_SITE } = process.env;\n  return <p>{PUBLIC_SITE}</p>;\n};\n", ["routes/oops.tsx:2: process.env is read whole", "process.env.PUBLIC_NAME"]);
+    await fails('export default () => <p>{process.env["PUBLIC_SITE"]}</p>;\n', ["routes/oops.tsx:1: process.env[…]", "written out"]);
+    await fails("export default () => <p>{import.meta.env.PUBLIC_SITE}</p>;\n", ["import.meta.env.PUBLIC_SITE", "Write process.env.PUBLIC_SITE"]);
   }, 60000);
 });

@@ -26,7 +26,7 @@ import { FN, loading, serverFns } from "./fn";
 
 export { server } from "./fn";
 
-export { href, type ParamsOf, type RouteKey } from "./router";
+export { href, viewTransitions, type ParamsOf, type RouteKey } from "./router";
 
 /**
  * What `load` gets. `LoadArgs<"/posts/[slug]">`, the file's own key (its

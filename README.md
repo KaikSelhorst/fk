@@ -531,6 +531,21 @@ render(
   endpoint returns changed is an error at every place that uses it.
   `api.get` gives the Response: what `GET` returns is the 200's body, each
   `error(body, status)` returned its status's
+- environment variables: `process.env`, as in any Bun program (Bun loads
+  the folder's `.env`). On the server every one is read when it runs; in the
+  browser only `process.env.PUBLIC_NAME`, written into the bundle by `fk
+  build` and `fk dev` (and into the built server, so a page and its
+  hydration agree; one not set is `undefined`). Any other read by code that
+  reaches the browser is a build error with its file, its line and the fix
+  (read it in the `load` or a `server()` function, or name it `PUBLIC_`), as
+  is `process.env` read whole, `import.meta.env` and `Bun.env`. 0 B
+- page transitions: with `@view-transition { navigation: auto; }` in the
+  app's CSS (the platform's rule for a page load's view transitions), each
+  navigation's new page shows in `document.startViewTransition`, once its
+  code and data have loaded, the page scrolled with it; the rest is CSS
+  (`view-transition-name`, `::view-transition-old(…)`). A query or hash
+  change shows at once. Only an app with the rule carries the code (~110 B
+  gzip; router apps without it +44 B)
 
 ```tsx
 // routes/posts/[slug].tsx

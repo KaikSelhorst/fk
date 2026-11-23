@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
 import { href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
 import { remote } from "../src/fn";
+import { viewTransitions } from "../src/router";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const compiled = process.env.FK_COMPILE !== "0";
@@ -751,5 +752,87 @@ describe("a server function's call, in the browser", () => {
     } finally {
       globalThis.fetch = real;
     }
+  });
+});
+
+describe("view transitions", () => {
+  // (the browser's document.startViewTransition, its callback run when the test says)
+  const pending: (() => void)[] = [];
+  const tick = () => new Promise((r) => setTimeout(r));
+  beforeEach(() => {
+    pending.length = 0;
+    (document as any).startViewTransition = (update: () => void) => pending.push(update);
+    viewTransitions();
+  });
+  afterEach(() => {
+    viewTransitions(false);
+    delete (document as any).startViewTransition;
+  });
+  const app = () =>
+    mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+
+  test("the new page shows in the transition's callback, the old one captured first; the page scrolls with it", async () => {
+    const root = app();
+    expect(html(root)).toBe("<p>home</p>");
+    window.scrolledTo = null;
+    navigate("/about");
+    // the location is the new one at once, the page on screen the old one until the callback
+    expect(url().value.pathname).toBe("/about");
+    expect(html(root)).toBe("<p>home</p>");
+    expect(window.scrolledTo).toBe(null);
+    await tick();
+    expect(pending.length).toBe(1);
+    pending[0]!();
+    expect(html(root)).toBe("<p>about</p>");
+    expect(window.scrolledTo).toEqual([0, 0]);
+  });
+
+  test("the first page, a query change and the same page again show at once, with no transition", async () => {
+    const root = app();
+    expect(html(root)).toBe("<p>home</p>");
+    setSearch({ q: "1" });
+    await tick();
+    expect(pending.length).toBe(0);
+    // a navigation overtaken by one back to the page on screen: that one at once, the first one dropped
+    window.scrolledTo = null;
+    navigate("/about");
+    navigate("/");
+    expect(html(root)).toBe("<p>home</p>");
+    expect(window.scrolledTo).toEqual([0, 0]);
+    await tick();
+    expect(pending.length).toBe(0);
+  });
+
+  test("a lazy route loads first, then shows in the transition", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/lazy" component={Page} />
+      </Router>,
+    );
+    navigate("/lazy");
+    await tick();
+    expect(pending.length).toBe(0);
+    resolve({ default: () => <p>lazy</p> });
+    await tick();
+    expect(html(root)).toBe("<p>home</p>");
+    expect(pending.length).toBe(1);
+    pending[0]!();
+    expect(html(root)).toBe("<p>lazy</p>");
+  });
+
+  test("without document.startViewTransition, the page shows without one", async () => {
+    delete (document as any).startViewTransition;
+    const root = app();
+    navigate("/about");
+    await tick();
+    expect(html(root)).toBe("<p>about</p>");
   });
 });
