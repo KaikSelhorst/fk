@@ -2098,6 +2098,8 @@ new EventSource("/feed").onmessage = (e) => (last.value = e.data);`,
       "What to wait for: `element.getAnimations({ subtree: true })` once the leaving style applies, then their `finished`; none (no property changed) removes at once. A timeout in case one never ends.",
       "Only the top of what leaves: a branch's or a row's own elements, not elements deep inside them (Svelte's local default: a parent leaving does not play every child's exit).",
       "The cost to measure: the path that removes nodes is the list benchmarks' hottest (clearing 1,000 rows). An option that checks every removed element for animations pays on every clear; one that knows at the build which elements may leave pays nothing elsewhere.",
+      "The tools an app already has, with each form: the CSS (its own, animate.css, `@keyframes`) and Tailwind v4 (`starting:`, `data-leaving:`) through `leave` alone: fk waits for the element's CSS animations. Web Animations (`el.animate`) and Motion's `animate` (Web Animations underneath for most properties) are seen by `getAnimations()` too. GSAP and anime.js animate frame by frame in JavaScript, which the browser does not see as animations: only a function given to `leave` (their tweens can be awaited) tells fk when they end.",
+      "An enter in JavaScript needs the element in the page: `onMount` runs once per component (not when a branch or a row appears), and `ref` gives the element when it is made. Hence an `enter` attribute, run once the element is inserted; the CSS needs none (`@starting-style`).",
       "Not here: page transitions (built: the platform's view transitions), and moves inside a list (FLIP): a study of their own if this one is built.",
       "The experiment that decides: the same toasts (added, dismissed), a dialog's content and a list's rows removed, written with each option and with Svelte, Vue, Solid (solid-transition-group) and React (Motion's AnimatePresence): lines and concepts, the bytes for it, the frame times while 20 rows leave, and the list benchmark's clear with nothing animating.",
     ],
@@ -2160,6 +2162,38 @@ new EventSource("/feed").onmessage = (e) => (last.value = e.data);`,
     ],
     options: [
       {
+        id: "enter-leave",
+        name: "`enter` and `leave`: a preset, any library's function, or the CSS",
+        summary: "Two attributes with one contract: a function that animates the element (fk waits for what it returns before removing it). fk/animate's presets (fade, fly, scale, slide: Web Animations, reduced motion respected) are such functions, and so is a GSAP, Motion or anime.js call. An app whose animation is in its CSS (Tailwind, animate.css) writes `leave` alone: fk sets `data-leaving` and waits for the element's CSS animations; its enter is `@starting-style`. The compiler sees the attributes: only an app with them carries the code, only the presets imported.",
+        code: `import { fade, fly } from "fk/animate";
+
+// the common case: one word each way
+<div class="toast" enter={fly({ y: 8 })} leave={fade}>Saved</div>
+
+// a library: the same attributes; fk waits for what leave returns
+<div enter={(el) => gsap.from(el, { opacity: 0 })} leave={(el) => animate(el, { opacity: 0 })}>…</div>
+
+// the animation in the CSS (Tailwind): leave alone, the enter @starting-style
+<div class="toast transition starting:opacity-0 data-leaving:opacity-0" leave>…</div>
+
+// a list, staggered
+<For each={rows.value}>{(r, i) => <li enter={fade({ delay: i.value * 30 })} leave={fade}>{r.name}</li>}</For>`,
+        pros: [
+          "The common case in one word, as Svelte's `transition:fade`, without its global/local trap: only what is removed itself plays its exit, and a page change waits for none",
+          "Any animation tool through the same attribute: CSS, Web Animations, Motion, GSAP, anime.js (they return something to wait for)",
+          "Which form is not a choice: where the animation is written decides it (the CSS: `leave`; JavaScript: its function)",
+          "Typed, checked at the build (on a component, not an element: an error with the fix); 0 B without them, only the presets imported",
+        ],
+        cons: [
+          "Two attributes and a module to learn",
+          "An element shown again while it leaves is a new one entering beside it (Vue's way), not the leaving one reversed (Svelte's): to study",
+          "A library's animation does not know reduced motion: the docs say so; the presets do",
+        ],
+        cost: "Estimate: ~200–300 B gzip for an app with `enter`/`leave` (the hooks, the wait); each preset ~60–100 B; 0 B otherwise",
+        scores: { dx: 5, performance: 5, size: 5, effort: 2, familiar: 5, lists: 5, platform: 4 },
+        recommended: true,
+      },
+      {
         id: "leave-attr",
         name: "A `leave` attribute; the animation in CSS",
         summary: "An element written with `leave` waits, when fk removes it, for its CSS: fk sets `data-leaving` on it and removes it once its animations end. The enter is `@starting-style`. The compiler sees `leave`: only an app with it carries the waiting, and only those elements are checked.",
@@ -2172,8 +2206,7 @@ new EventSource("/feed").onmessage = (e) => (last.value = e.data);`,
         pros: ["The animation is the app's CSS: any property, any timing, media queries (reduced motion)", "One attribute, no component, no wrapper element", "Nothing for elements without it, nothing for an app without it", "Works the same for a branch, a row, a component's root"],
         cons: ["A new attribute to learn (the compiler's, not HTML's)", "The element leaving still takes its space until removed (the CSS can take it out of the flow)", "Only CSS animations: a JavaScript one needs a ref"],
         cost: "Estimate: ~150–250 B gzip for an app with `leave` (the wait, the hook in the removals); 0 B otherwise",
-        scores: { dx: 5, performance: 5, size: 5, effort: 3, familiar: 3, lists: 5, platform: 4 },
-        recommended: true,
+        scores: { dx: 4, performance: 5, size: 5, effort: 3, familiar: 3, lists: 5, platform: 4 },
       },
       {
         id: "css-only",
