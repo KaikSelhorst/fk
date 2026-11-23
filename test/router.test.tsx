@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
 import { href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
 import { remote } from "../src/fn";
-import { viewTransitions } from "../src/router";
+import { layoutTypes, viewTransitions } from "../src/router";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const compiled = process.env.FK_COMPILE !== "0";
@@ -758,10 +758,17 @@ describe("a server function's call, in the browser", () => {
 describe("view transitions", () => {
   // (the browser's document.startViewTransition, its callback run when the test says)
   const pending: (() => void)[] = [];
+  const types: Set<string>[] = [];
   const tick = () => new Promise((r) => setTimeout(r));
   beforeEach(() => {
     pending.length = 0;
-    (document as any).startViewTransition = (update: () => void) => pending.push(update);
+    types.length = 0;
+    (document as any).startViewTransition = (update: () => void) => {
+      pending.push(update);
+      const t = { types: new Set<string>() };
+      types.push(t.types);
+      return t;
+    };
     viewTransitions();
   });
   afterEach(() => {
@@ -826,6 +833,52 @@ describe("view transitions", () => {
     expect(pending.length).toBe(1);
     pending[0]!();
     expect(html(root)).toBe("<p>lazy</p>");
+  });
+
+  test("with layoutTypes, a change of layout has the type `layout`; pages in the same one, or a group without a component, do not", async () => {
+    viewTransitions(true, layoutTypes);
+    const Docs = (p: { children?: any }) => <section>{p.children}</section>;
+    const Guide = () => <p>guide</p>;
+    const Lab = () => <p>lab</p>;
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/docs" component={Docs}>
+          <Route path="/" component={Guide} />
+          <Route path="[slug]" component={Guide} />
+        </Route>
+        <Route path="/lab">
+          <Route path="/" component={Lab} />
+        </Route>
+      </Router>,
+    );
+    const go = async (to: string) => {
+      navigate(to);
+      await tick();
+      pending.shift()!();
+      return [...types.shift()!];
+    };
+    expect(await go("/docs/a")).toEqual(["layout"]);
+    expect(html(root)).toBe("<section><p>guide</p></section>");
+    expect(await go("/docs")).toEqual([]);
+    expect(await go("/")).toEqual(["layout"]);
+    expect(await go("/lab")).toEqual([]);
+  });
+
+  test("without layoutTypes, no transition has a type", async () => {
+    const Docs = (p: { children?: any }) => <section>{p.children}</section>;
+    mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/docs" component={Docs}>
+          <Route path="/" component={About} />
+        </Route>
+      </Router>,
+    );
+    navigate("/docs");
+    await tick();
+    pending.shift()!();
+    expect([...types.shift()!]).toEqual([]);
   });
 
   test("without document.startViewTransition, the page shows without one", async () => {

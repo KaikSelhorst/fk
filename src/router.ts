@@ -311,25 +311,47 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
 /**
  * With view transitions (see viewTransitions), how the match `m` goes on
  * screen in place of `shown`: true when it takes it (`done` shows it, in
- * the transition), false to let the router show it as without. Null without.
+ * the transition), false to let the router show it as without. Undefined without.
  */
-let swap: ((m: Match | null, shown: Match | null | undefined, arrived: Signal<Match | null>, to: string, done: () => void, want: ReadonlySignal<Match | null>) => boolean) | null = null;
+let swap: ((m: Match | null, shown: Match | null | undefined, arrived: Signal<Match | null>, to: string, done: () => void, want: ReadonlySignal<Match | null>) => boolean) | undefined;
 /** A page waits for its view transition: a navigation's scroll goes with it (see go). */
-let swapping = false;
+let swapping: boolean | undefined;
 let afterSwap: (() => void) | undefined;
+
+/** What adds a transition's types (see layoutTypes), from the page it leaves and the one it shows. */
+type TransitionTypes = (t: { types?: Set<string> }, from: Match | null, to: Match | null) => void;
+
+/**
+ * The layout right around a match's page: its nearest route with a
+ * component, before the last (one without only groups paths). The routes
+ * are a tree, so two pages with the same one have the same layouts.
+ * Undefined for a page not found, or none.
+ */
+const layout = (m: Match | null) => m?.branch.routes.slice(0, -1).findLast((r) => r.component);
+
+/**
+ * The type `layout` for a transition whose page has other layouts around
+ * it than the one it leaves (a docs page and the home page), for the CSS's
+ * `:active-view-transition-type(layout)`. fk/routes passes it to
+ * viewTransitions for an app whose CSS reads the type: only those carry it.
+ */
+export const layoutTypes: TransitionTypes = (t, from, to) => {
+  if (layout(from) !== layout(to)) t.types?.add("layout");
+};
 
 /**
  * Each navigation's new page shown in a view transition
  * (`document.startViewTransition`), its code and data loaded first: the
- * old page is captured, then the new one shows and the page scrolls.
+ * old page is captured, then the new one shows and the page scrolls;
+ * `types` adds the transition's types (see layoutTypes).
  * fk/routes calls it for an app whose CSS has `@view-transition {
  * navigation: auto; }`, the platform's rule for a page load's transitions,
  * followed by the router's navigations too; only those apps carry this
  * code. Where the browser has no view transitions, a page shows at once.
  * `on`: false turns them off (fk's tests).
  */
-export function viewTransitions(on = true): void {
-  swap = !on ? null : (m, shown, arrived, to, done, want) => {
+export function viewTransitions(on = true, types?: TransitionTypes): void {
+  swap = !on ? undefined : (m, shown, arrived, to, done, want) => {
     // the first page, a page that came (read: the router shows it then), the same
     // page (a query changed): as without
     if (shown === undefined || m === arrived.value || sameMatch(m, shown)) return (swapping = false);
@@ -343,7 +365,9 @@ export function viewTransitions(on = true): void {
         afterSwap?.();
         afterSwap = undefined;
       };
-      if (document.startViewTransition) document.startViewTransition(show);
+      // (started first: without types, `types?.(…)` would not evaluate its arguments)
+      const t = document.startViewTransition?.(show);
+      if (t) types?.(t, shown, m);
       else show();
     });
     return true;

@@ -1513,6 +1513,14 @@ const Navigation = () => (
         view-transition-name: title;
       }
 
+      /* into or out of another layout: the old page leaves before the new one comes */
+      :active-view-transition-type(layout)::view-transition-old(root) {
+        animation-duration: 120ms;
+      }
+      :active-view-transition-type(layout)::view-transition-new(root) {
+        animation-delay: 120ms;
+      }
+
       /* the reader asked for less motion */
       @media (prefers-reduced-motion: reduce) {
         ::view-transition-group(*),
@@ -1532,8 +1540,15 @@ const Navigation = () => (
         <b>The scroll</b> goes with the new page, inside the transition: the old one is captured where it was.
       </li>
       <li>
+        <b>Another layout.</b> When the page has other layouts around it than the one it leaves (a guide with a sidebar, the home page
+        without), the transition has the type <code>layout</code>: the CSS can animate that change apart, with{" "}
+        <code>:active-view-transition-type(layout)</code>. These docs fade one page out before the other comes in there, so a sidebar is
+        never drawn across the other page's text.
+      </li>
+      <li>
         <b>What it costs.</b> <code>fk build</code> and <code>fk dev</code> look for the rule in the app's CSS (imported, or in{" "}
-        <code>public/</code>): only an app with it carries the code (~110 B gzip). These docs have it: follow a link in the sidebar. Where the browser has no view transitions, a page shows at once, as without the rule. With{" "}
+        <code>public/</code>): only an app with it carries the code (~120 B gzip), and the
+        layouts' comparison only one whose CSS reads the type <code>layout</code> (~65 B more). These docs have it: follow a link in the sidebar. Where the browser has no view transitions, a page shows at once, as without the rule. With{" "}
         <code>routes/</code>; a <a href="/docs/router">router of your own</a> shows its pages at once.
       </li>
     </ul>

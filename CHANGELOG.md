@@ -21,8 +21,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   navigation's new page shows in `document.startViewTransition`, once its
   code and data have loaded, the scroll with it; a query or hash change
   shows at once. Found in the app's CSS (imported, or in `public/`) by `fk
-  build` and `fk dev`; the docs site has it: ~110 B
-  gzip for an app with the rule, +44 B for router apps without it.
+  build` and `fk dev`; the docs site has it: ~120 B
+  gzip for an app with the rule, +35 B for router apps without it. A
+  transition between pages with other layouts around them has the type
+  `layout`, for `:active-view-transition-type(layout)` in the CSS (~65 B
+  more, only for an app whose CSS reads it).
 
 ### Fixed
 

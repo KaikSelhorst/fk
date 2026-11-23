@@ -268,10 +268,13 @@ a.card:hover { border-color: var(--selected); color: var(--text); transform: tra
 .sidebar { view-transition-name: sidebar; }
 ::view-transition-group(top), ::view-transition-group(sidebar) { animation: none; }
 ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 150ms; }
-/* into or out of the guides (the sidebar comes or goes, see routes/docs/layout.tsx): the old page fades out,
-   then the new one fades in; never both at once, so one page's sidebar line is never drawn across the other's text */
-html[data-layout="swap"]::view-transition-old(root), html[data-layout="swap"]::view-transition-old(sidebar) { animation: 120ms ease-in both vt-out; }
-html[data-layout="swap"]::view-transition-new(root), html[data-layout="swap"]::view-transition-new(sidebar) { animation: 160ms ease-out 120ms both vt-in; }
+/* into or out of the guides (the router's transition has the type `layout`: the sidebar comes or goes): the old
+   page fades out, then the new one fades in; never both at once, so one page's sidebar line is never drawn across
+   the other's text */
+html:active-view-transition-type(layout)::view-transition-old(root),
+html:active-view-transition-type(layout)::view-transition-old(sidebar) { animation: 120ms ease-in both vt-out; }
+html:active-view-transition-type(layout)::view-transition-new(root),
+html:active-view-transition-type(layout)::view-transition-new(sidebar) { animation: 160ms ease-out 120ms both vt-in; }
 @keyframes vt-out { to { opacity: 0; } }
 @keyframes vt-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {

@@ -2370,6 +2370,18 @@ for the control-flow operations).
   The router's speed the same (`bench/browser/router.ts`, CPU 4×, A/B in
   two alternating rounds: 100 page changes 264/258 ms before, 259/261
   after).
+  Then, for two layouts (the docs' sidebar faded across the architecture
+  page): the transition's type `layout` when the layout around the page
+  changes, the platform's `:active-view-transition-type()`. Measured on
+  test/routes-app and a copy with the rule, each build in an empty folder
+  (gzip of every browser JS file): first written in the transition's
+  function, +87 B for every app with the rule; moved into `layoutTypes`,
+  which the generated client passes only when the CSS reads the type: +12 B
+  with the rule (the parameter), +67 B with the type. Tried and dropped:
+  the scroll's hand-off moved out of the router into the transition's
+  function, −2 B without the rule but +40 B with it. Kept: `swap` and
+  `swapping` start undefined, not `null`/`false`: router apps without the
+  rule +44 → +35 B (18,650 → 18,685).
 
 ### Priority 4: lists (`For`)
 

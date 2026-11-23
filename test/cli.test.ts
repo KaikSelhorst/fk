@@ -1181,12 +1181,16 @@ export default () => <h1 class={s.post}>posts</h1>;
       expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).toContain("viewTransitions();");
       const js = readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
       expect(js).toContain("startViewTransition");
+      // its CSS reads no transition type: no code for one
+      expect(js).not.toContain('add("layout")');
       // the rule reaches the page too: the browser's own, for a page load
       expect(await page("/")).toContain("@view-transition");
     });
-    // in a stylesheet public/ has, linked by hand: the same
-    await built({ "app/public/site.css": "@view-transition { navigation: auto }\n" }, async ({ dir }) => {
-      expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).toContain("viewTransitions();");
+    // in a stylesheet public/ has, linked by hand, reading the type `layout`: the layouts compared too
+    await built({ "app/public/site.css": "@view-transition { navigation: auto }\n:active-view-transition-type(layout)::view-transition-old(root) { animation: none }\n" }, async ({ dir }) => {
+      expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).toContain("viewTransitions(true, layoutTypes);");
+      const js = readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(dir, f), "utf8")).join("\n");
+      expect(js).toContain('add("layout")');
     });
   }, 60000);
 

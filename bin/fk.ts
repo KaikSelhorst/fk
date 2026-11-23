@@ -116,6 +116,8 @@ function cssFiles(dir: string, out: string[] = [], top = true): string[] {
 
 /** The platform's rule for a page load's view transitions, which the router's navigations follow too (see viewTransitions). */
 const VIEW_TRANSITION = /@view-transition\s*\{[^}]*\bnavigation\s*:\s*auto\b/;
+/** CSS that reads the router's transition type `layout` (see layoutTypes). */
+const LAYOUT_TYPE = /:active-view-transition-type\([^)]*\blayout\b/;
 
 /**
  * File-based routing: the server and the client of `routes/`, written into
@@ -134,12 +136,14 @@ function generate(root: string): { server: string; client: string } {
   const client = join(dir, "client.ts");
   const errors = routes.some((r) => r.kind === "error");
   // the routes' CSS files only for an app that has CSS (see routeStyles); view
-  // transitions only for one whose CSS asks for them
+  // transitions only for one whose CSS asks for them, their type `layout` for one whose CSS reads it
   const sheets = cssFiles(root);
   const css = sheets.length > 0;
   // (public/'s too: a stylesheet linked by hand is the app's CSS as much)
   const pub = join(root, "public");
-  const transitions = [...sheets, ...(existsSync(pub) ? cssFiles(pub, [], false) : [])].some((f) => VIEW_TRANSITION.test(readFileSync(f, "utf8")));
+  const styles = [...sheets, ...(existsSync(pub) ? cssFiles(pub, [], false) : [])].map((f) => readFileSync(f, "utf8"));
+  const transitions = styles.some((c) => VIEW_TRANSITION.test(c));
+  const layoutType = transitions && styles.some((c) => LAYOUT_TYPE.test(c));
   writeIfChanged(
     server,
     `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${manifest(routes, "server")}\n` +
@@ -150,8 +154,8 @@ function generate(root: string): { server: string; client: string } {
   writeIfChanged(
     client,
     // the error pages' code only for an app that has some, the CSS files' for one with CSS
-    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""}${transitions ? ", viewTransitions" : ""} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
-      `${transitions ? "viewTransitions();\n" : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""} }));\n`,
+    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""}${transitions ? ", viewTransitions" : ""}${layoutType ? ", layoutTypes" : ""} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
+      `${transitions ? `viewTransitions(${layoutType ? "true, layoutTypes" : ""});\n` : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""} }));\n`,
   );
   return { server, client };
 }
