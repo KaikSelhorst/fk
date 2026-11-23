@@ -708,7 +708,7 @@ import { VirtualList } from "fk/virtual";
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
 latest (`bench/results/v0.43.0/`; every app asks its server for a page's
-data): fk comes first in 79 of 90 metrics.
+data): fk comes first in 80 of 90 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
@@ -736,8 +736,7 @@ rendering each time.
 Where fk is not first: the bundle of the table app (Solid 7.1 kB, fk 8.0),
 the JavaScript a page loads
 to call a server function (Nuxt 26 B and Next.js 214 B, fk 425: theirs is in
-every page's bundle), the dashboard's garbage collection (Svelte 137 ms, fk
-161), and in the
+every page's bundle), and in the
 styled blog (`bench/meta/css.ts`) the click on a post made with the mouse,
 over the link first, until its title shows styled on slow 4G (SolidStart
 7.8 ms, fk 16: SolidStart asks for the post as the pointer reaches the

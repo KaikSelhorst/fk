@@ -505,6 +505,9 @@ same-session A/B against v0.9.0 showed no change on the table.
 - `gc.ts`/`dashboard.ts` showed that GC pauses do not follow retained memory:
   most garbage during updates is the text of the new values, the same for every
   framework. Relative to plain JS, fk adds the least GC time.
+- After v0.43.0 the dashboard's GC pauses were replaced by the JS it
+  allocates (see "The dashboard's GC replaced" under Progress): the pauses do
+  follow retained memory, the other way round.
 
 ### Priority 13: creation and ticks, a closer look (v0.11.0)
 
@@ -2329,6 +2332,29 @@ for the control-flow operations).
   alien-signals. No longer first, within 5%: creating 1,000 rows at 4×
   (Solid 21.4 ms, fk 22.4). SolidStart's home JavaScript 19.7 → 34.8 kB
   (its server functions' runtime, since its pages ask their server).
+- **The dashboard's GC replaced (after v0.43.0):** its "garbage collection"
+  row (fk 161 ms, Svelte 137) was the only one fk lost in the dashboard, in
+  every run since v0.39.0 (Svelte 21–23 collections, plain JS and fk 31–32,
+  Solid 26–27). Measured why: the pauses are `MajorGC`, the browser's
+  collection of V8's and the DOM's heaps together; the young generation,
+  which collects JS garbage, ran once at most (Svelte allocates 50 MB in the
+  300 ticks, fk 0.47 MB, as plain JS). Without the DOM text writes, plain JS
+  collects 6 times; with them 31, written once per cell, through
+  `nodeValue` or cached as Svelte does: the same 31. With memory kept per
+  cell that the ticks never touch, the same writes: +128 B 28 collections,
+  +512 B 21, +1 kB 16 (140 → 95 ms). A collection comes when the heap grows
+  by a share of what the last one left, so the more an app keeps (Svelte
+  1,003 B per cell, fk 123) the fewer it pays: the row ranked retained
+  memory, which "memory per cell" already measures, the other way round.
+  Replaced with the JS the ticks allocate (V8's sampling heap profiler,
+  collected objects included, minus the loop without ticks; once per
+  framework, every 2 kB, at full CPU: +1 min to the suite): plain JS 0.46
+  MB, fk 0.45, Svelte 29, Solid 43, React 363, Vue 669. The dashboard run
+  again (`bench/results/v0.43.0/dashboard.json`): fk first in 80 of 90.
+  Seen on the way: a signal shown as text writes its node on each write,
+  inside `batch()` too (299,697 text writes, Solid and Svelte 285,263: a
+  cell changed twice in a tick written twice); not what changes the
+  collections, left for its own A/B.
 
 ### Priority 4: lists (`For`)
 

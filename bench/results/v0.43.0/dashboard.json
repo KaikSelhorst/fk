@@ -4,52 +4,46 @@
   "ticks": 300,
   "results": {
     "vanilla": {
-      "create": 39.69999998807907,
-      "bytesPerCell": 37.6732,
-      "tickMedian": 10.699999988079071,
-      "tickP95": 11.700000047683716,
-      "gc": 155.842,
-      "gcCount": 32
+      "create": 40.5,
+      "bytesPerCell": 37.6708,
+      "tickMedian": 10.5,
+      "tickP95": 11.5,
+      "allocated": 0.455078125
     },
     "fk": {
-      "create": 53,
-      "bytesPerCell": 123.3064,
-      "tickMedian": 12.099999964237213,
-      "tickP95": 13.199999988079071,
-      "gc": 160.559,
-      "gcCount": 32
+      "create": 52.299999952316284,
+      "bytesPerCell": 123.7868,
+      "tickMedian": 12,
+      "tickP95": 13.100000023841858,
+      "allocated": 0.44921875
     },
     "solid": {
-      "create": 58.700000047683716,
-      "bytesPerCell": 469.894,
-      "tickMedian": 19.599999964237213,
-      "tickP95": 21,
-      "gc": 158.376,
-      "gcCount": 27
+      "create": 66.39999997615814,
+      "bytesPerCell": 470.2072,
+      "tickMedian": 19.5,
+      "tickP95": 21.80000001192093,
+      "allocated": 43.3203125
     },
     "svelte": {
-      "create": 149.0999999642372,
-      "bytesPerCell": 1002.6884,
-      "tickMedian": 18.69999998807907,
-      "tickP95": 20.5,
-      "gc": 137.346,
-      "gcCount": 23
+      "create": 156.30000001192093,
+      "bytesPerCell": 1002.9408,
+      "tickMedian": 18.5,
+      "tickP95": 20.80000001192093,
+      "allocated": 28.9921875
     },
     "vue": {
-      "create": 59.59999996423721,
-      "bytesPerCell": 349.39,
-      "tickMedian": 29.30000001192093,
-      "tickP95": 31.799999952316284,
-      "gc": 176.841,
-      "gcCount": 47
+      "create": 62.69999998807907,
+      "bytesPerCell": 349.4772,
+      "tickMedian": 28.899999976158142,
+      "tickP95": 32.19999998807907,
+      "allocated": 668.74609375
     },
     "react": {
-      "create": 74.40000003576279,
-      "bytesPerCell": 358.166,
-      "tickMedian": 37,
-      "tickP95": 39.69999998807907,
-      "gc": 181.264,
-      "gcCount": 30
+      "create": 77.39999997615814,
+      "bytesPerCell": 358.202,
+      "tickMedian": 36.60000002384186,
+      "tickP95": 40,
+      "allocated": 362.548828125
     }
   }
 }

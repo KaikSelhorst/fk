@@ -4,8 +4,17 @@
 //
 // Measures, per framework:
 //   - create: time to build the grid, and JS heap retained per cell (after GC)
-//   - sustained updates: script time per tick (median and p95) and every GC
-//     pause on the page's main thread during the 300 ticks (tracing)
+//   - sustained updates: script time per tick (median and p95), and the JS
+//     memory the 300 ticks allocate (V8's sampling heap profiler, counting
+//     objects already collected; in a pass of its own, as the profiler slows
+//     the page; minus the same loop without the ticks).
+//     Not the GC pauses: on this page they are the browser's collections of
+//     V8's and the DOM's heaps together, set off by the DOM text the ticks
+//     write (the same for every framework) and spaced by the size of the heap
+//     left after the last one, so an app that keeps more memory per cell
+//     collected less often (plain JS with 1 kB more per cell, never touched:
+//     31 → 16 collections, 140 → 95 ms). They measured what an app keeps, not
+//     the garbage it makes.
 // Usage: bun dashboard.ts [--runs 5] [--ticks 300] [--throttle 1] [--only fk,solid]
 import type { BunPlugin } from "bun";
 import { join } from "node:path";
@@ -95,41 +104,38 @@ const heap = async () => {
   return (await cdp.send("Runtime.getHeapUsage")).usedSize as number;
 };
 
-interface TraceEvent { name: string; ph: string; pid: number; tid: number; dur?: number; args?: any }
+// the tick loop runs inside the page: no DevTools round trip per tick
+const loop = (tick: string) => `(async () => {
+  const times = [];
+  for (let t = 0; t < ${TICKS}; t++) {
+    const t0 = performance.now();
+    ${tick}
+    const t1 = await frameStart();
+    await painted();
+    times.push(t1 - t0);
+  }
+  return times;
+})()`;
 
-async function sustained(): Promise<{ ticks: number[]; gc: number; gcCount: number }> {
-  const events: TraceEvent[] = [];
-  cdp.on("Tracing.dataCollected", (p) => events.push(...p.value));
-  await cdp.send("Tracing.start", {
-    categories: "devtools.timeline,disabled-by-default-devtools.timeline,v8,__metadata",
-    transferMode: "ReportEvents",
+const SAMPLING = 2048; // bytes between heap samples: ±10% at fk's 0.5 MB, Vue's 590 MB sampled in seconds
+/** JS memory (MB) a loop allocates, collected or not, from the sampling heap profiler. */
+async function allocated(tick: string): Promise<number> {
+  await cdp.send("HeapProfiler.collectGarbage");
+  await cdp.send("HeapProfiler.startSampling", {
+    samplingInterval: SAMPLING,
+    includeObjectsCollectedByMajorGC: true,
+    includeObjectsCollectedByMinorGC: true,
   });
-  // the tick loop runs inside the page: no DevTools round trip per tick
-  const ticks = await cdp.eval<number[]>(`(async () => {
-    const times = [];
-    for (let t = 0; t < ${TICKS}; t++) {
-      const t0 = performance.now();
-      await app.tick(t);
-      const t1 = await frameStart();
-      await painted();
-      times.push(t1 - t0);
-    }
-    return times;
-  })()`);
-  const done = cdp.once("Tracing.tracingComplete");
-  await cdp.send("Tracing.end");
-  await done;
-  cdp.on("Tracing.dataCollected", null);
-  const main = events.filter((e) => e.ph === "M" && e.name === "thread_name" && e.args?.name === "CrRendererMain");
-  const isMain = (e: TraceEvent) => main.some((m) => m.pid === e.pid && m.tid === e.tid);
-  const pauses = events.filter((e) => (e.name === "MinorGC" || e.name === "MajorGC") && e.ph === "X" && isMain(e));
-  return { ticks, gc: pauses.reduce((a, e) => a + (e.dur ?? 0), 0) / 1000, gcCount: pauses.length };
+  await cdp.eval(loop(tick));
+  const { profile } = await cdp.send("HeapProfiler.stopSampling");
+  // each sample stands for ~SAMPLING bytes allocated
+  return (profile.samples.length * SAMPLING) / 1024 / 1024;
 }
 
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
 const p95 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * 0.95)]!;
 
-interface Result { create: number; bytesPerCell: number; tickMedian: number; tickP95: number; gc: number; gcCount: number }
+interface Result { create: number; bytesPerCell: number; tickMedian: number; tickP95: number; allocated: number }
 const results: Record<string, Result> = {};
 
 for (const fw of ONLY) {
@@ -150,14 +156,22 @@ for (const fw of ONLY) {
     if ((await cdp.eval<number>("cells()")) !== 10000) throw new Error(`${fw}: expected 10,000 cells`);
     const full = await heap();
     await cdp.eval(`app.prepare(${TICKS})`); // test data, generated before measuring
-    const s = await sustained();
+    const ticks = await cdp.eval<number[]>(loop("await app.tick(t);"));
+    // the ticks again (the same changes), sampled: what they allocate beyond the loop's
+    // own. Once per framework, the first run: every run makes the same changes. At full
+    // speed: the bytes allocated do not depend on the CPU's, the profiler's cost does.
+    let alloc = NaN;
+    if (i === 0) {
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+      alloc = Math.max(0, (await allocated("await app.tick(t);")) - (await allocated("")));
+      await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
+    }
     return {
       create,
       bytesPerCell: (full - empty) / 10000,
-      tickMedian: median(s.ticks),
-      tickP95: p95(s.ticks),
-      gc: s.gc,
-      gcCount: s.gcCount,
+      tickMedian: median(ticks),
+      tickP95: p95(ticks),
+      allocated: alloc,
     };
   };
   for (let i = 0; i < RUNS; i++) {
@@ -168,9 +182,9 @@ for (const fw of ONLY) {
       } catch (e) {
         if (attempt === 3) throw e;
         console.warn(`  ${fw} run ${i + 1}: ${(e as Error).message}, retrying`);
-        // a failure during the sustained phase leaves tracing on
-        cdp.on("Tracing.dataCollected", null);
-        await cdp.send("Tracing.end").catch(() => {});
+        // a failure during the sampled phase leaves the profiler on
+        await cdp.send("HeapProfiler.stopSampling").catch(() => {});
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
       }
     }
   }
@@ -180,8 +194,7 @@ for (const fw of ONLY) {
     bytesPerCell: pick("bytesPerCell"),
     tickMedian: pick("tickMedian"),
     tickP95: pick("tickP95"),
-    gc: pick("gc"),
-    gcCount: pick("gcCount"),
+    allocated: runs[0]!.allocated,
   };
   process.stdout.write(`  ${fw} done\n`);
 }
@@ -195,8 +208,7 @@ line("create grid (ms)", (r) => r.create.toFixed(1));
 line("JS heap per cell (bytes)", (r) => r.bytesPerCell.toFixed(0));
 line("tick, median (ms)", (r) => r.tickMedian.toFixed(2));
 line("tick, p95 (ms)", (r) => r.tickP95.toFixed(2));
-line(`GC pauses over ${TICKS} ticks (ms)`, (r) => r.gc.toFixed(1));
-line("GC collections", (r) => r.gcCount.toFixed(0));
+line(`allocated over ${TICKS} ticks (MB)`, (r) => r.allocated.toFixed(2));
 await Bun.write(join(import.meta.dir, "dashboard.json"), JSON.stringify({ throttle: THROTTLE, runs: RUNS, ticks: TICKS, results }, null, 2));
 
 await browser.close();

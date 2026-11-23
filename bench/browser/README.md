@@ -18,7 +18,7 @@ bun memory.ts --framework solid                 # JS heap retained per row (heap
 bun startup.ts                                  # cold load: first paint and script time
 bun lists.ts                                    # For vs For by vs Index on refetch-like updates
 bun gc.ts --only fk,solid                       # GC pauses (tracing) and bytes allocated per operation
-bun dashboard.ts                                # live dashboard: 10,000 reactive cells, 300 ticks of 1,000 changes
+bun dashboard.ts                                # live dashboard: 10,000 reactive cells, 300 ticks of 1,000 changes (time, memory per cell, JS allocated)
 bun async.ts                                    # async data: 1,000 cards loading through resource/Suspense and equivalents
 bun async-memory.ts --framework react           # JS heap per async card, and closures grouped by what they capture
 bun control.ts                                  # Dynamic, Portal and lazy (1,000 of each) against each framework's equivalent

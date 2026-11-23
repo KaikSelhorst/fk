@@ -218,11 +218,11 @@ await fw4("async.json", "async", "Async data (CPU 4×)", "bench/browser/async.ts
   row("unmount", "ms", each(r, (x) => x.unmount)),
   row("memory per card", "bytes", each(r, (x) => x.bytesPerCard)),
 ]);
-await fw4("dashboard.json", "dashboard", "Live dashboard (CPU 4×)", "bench/browser/dashboard.ts: 10,000 reactive cells, ticks of 1,000 changes, median of {runs}", (r) => [
+await fw4("dashboard.json", "dashboard", "Live dashboard (CPU 4×)", "bench/browser/dashboard.ts: 10,000 reactive cells, ticks of 1,000 changes, median of {runs}; JS allocated: V8's sampling heap profiler over the 300 ticks, collected objects included, minus the same loop without them (the GC pauses are not shown: on this page they follow the DOM text written, the same everywhere, spaced by the memory an app keeps, so they ranked by retained memory, not by garbage)", (r) => [
   row("create", "ms", each(r, (x) => x.create)),
   row("tick, median", "ms", each(r, (x) => x.tickMedian)),
   row("tick, p95", "ms", each(r, (x) => x.tickP95)),
-  row("garbage collection", "ms", each(r, (x) => x.gc)),
+  row("JS allocated by 300 ticks", "MB", each(r, (x) => x.allocated)),
   row("memory per cell", "bytes", each(r, (x) => x.bytesPerCell)),
 ]);
 await fw4("virtual.json", "virtual", "Virtual list (CPU 4×)", "bench/browser/virtual.ts: 100,000 rows, a 600 px viewport, 30 px rows, overscan 5; fk/virtual against Solid with TanStack Virtual (@tanstack/solid-virtual); scrolling is 600 steps of 17 px, each forcing layout; median of {runs}", (r) => [

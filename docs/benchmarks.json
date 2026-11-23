@@ -713,48 +713,48 @@
           "label": "create",
           "unit": "ms",
           "values": {
-            "vanilla": 39.7,
-            "fk": 53,
-            "solid": 58.7,
-            "svelte": 149,
-            "vue": 59.6,
-            "react": 74.4
+            "vanilla": 40.5,
+            "fk": 52.3,
+            "solid": 66.4,
+            "svelte": 156,
+            "vue": 62.7,
+            "react": 77.4
           }
         },
         {
           "label": "tick, median",
           "unit": "ms",
           "values": {
-            "vanilla": 10.7,
-            "fk": 12.1,
-            "solid": 19.6,
-            "svelte": 18.7,
-            "vue": 29.3,
-            "react": 37
+            "vanilla": 10.5,
+            "fk": 12,
+            "solid": 19.5,
+            "svelte": 18.5,
+            "vue": 28.9,
+            "react": 36.6
           }
         },
         {
           "label": "tick, p95",
           "unit": "ms",
           "values": {
-            "vanilla": 11.7,
-            "fk": 13.2,
-            "solid": 21,
-            "svelte": 20.5,
-            "vue": 31.8,
-            "react": 39.7
+            "vanilla": 11.5,
+            "fk": 13.1,
+            "solid": 21.8,
+            "svelte": 20.8,
+            "vue": 32.2,
+            "react": 40
           }
         },
         {
-          "label": "garbage collection",
-          "unit": "ms",
+          "label": "JS allocated by 300 ticks",
+          "unit": "MB",
           "values": {
-            "vanilla": 156,
-            "fk": 161,
-            "solid": 158,
-            "svelte": 137,
-            "vue": 177,
-            "react": 181
+            "vanilla": 0.455,
+            "fk": 0.449,
+            "solid": 43.3,
+            "svelte": 29,
+            "vue": 669,
+            "react": 363
           }
         },
         {
@@ -762,7 +762,7 @@
           "unit": "bytes",
           "values": {
             "vanilla": 37.7,
-            "fk": 123,
+            "fk": 124,
             "solid": 470,
             "svelte": 1003,
             "vue": 349,
