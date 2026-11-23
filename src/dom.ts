@@ -1438,12 +1438,9 @@ function gone() {
   const list = going;
   going = [];
   let css = false;
-  for (const el of list) {
-    // every element leaving marked, for the CSS (its exit, `pointer-events: none`);
-    // `inert` instead: 70 ms more for 1,000 rows
-    (el as Element).setAttribute("data-leaving", "");
-    css ||= el.$w![0] === true;
-  }
+  // every element leaving marked, for the CSS (its exit, `pointer-events: none`);
+  // `inert` instead: 70 ms more for 1,000 rows
+  for (const el of list) css = (el as Element).setAttribute("data-leaving", "") ?? (css || el.$w![0] === true);
   // `leave` alone: the CSS's transitions to data-leaving (computing the style
   // starts them), of the elements and of what is inside them, read once. Asked
   // of each element, the browser goes through the whole document's each time
@@ -1464,9 +1461,19 @@ export function $leave(el: Element, fn: unknown) {
   if (typeof fn === "function" || fn === true) (el as Leaving).$l = fn as Animate | true;
 }
 
+/** The elements created in this change with `enter`, and what animates each: run once they are in the page. */
+let entering: [Element, Animate][] = [];
+
 /** `enter` (compiled): `fn` animates `el` once it is in the page; not hydrating (the server's element is already shown). */
 export function $enter(el: Element, fn: unknown) {
-  if (hy === null && typeof fn === "function") queueMicrotask(() => fn(el, false));
+  // one microtask for the whole change (a list's 1,000 rows), not one each
+  if (hy === null && typeof fn === "function" && entering.push([el, fn as Animate]) === 1) queueMicrotask(entered);
+}
+
+function entered() {
+  const list = entering;
+  entering = [];
+  for (const [el, fn] of list) fn(el, false);
 }
 
 // ---------------------------------------------------------------------------

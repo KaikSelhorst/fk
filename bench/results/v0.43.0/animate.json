@@ -4,67 +4,67 @@
   "n": 1000,
   "results": {
     "vanilla": {
-      "enterStart": 222.5,
-      "enterLongest": 222.39999999999998,
+      "enterStart": 220.30000001192093,
+      "enterLongest": 229.10000000000014,
       "enterDropped": 20,
-      "exitStart": 99.5,
-      "exitDone": 266.80000001192093,
-      "exitLongest": 104.29999999999995,
-      "exitDropped": 10
+      "exitStart": 252.39999997615814,
+      "exitDone": 288,
+      "exitLongest": 250.10000000000014,
+      "exitDropped": 14
     },
     "fk": {
-      "enterStart": 236.10000002384186,
-      "enterLongest": 236.19999999999993,
+      "enterStart": 219.0999999642372,
+      "enterLongest": 222.20000000000005,
       "enterDropped": 20,
-      "exitStart": 109,
-      "exitDone": 261.89999997615814,
-      "exitLongest": 111.30000000000018,
-      "exitDropped": 10
+      "exitStart": 243.89999997615814,
+      "exitDone": 281.30000001192093,
+      "exitLongest": 243.39999999999986,
+      "exitDropped": 14
     },
     "solid": {
-      "enterStart": 253,
-      "enterLongest": 250.09999999999945,
+      "enterStart": 260.4000000357628,
+      "enterLongest": 257,
       "enterDropped": 21,
-      "exitStart": 152.10000002384186,
-      "exitDone": 5137.800000011921,
-      "exitLongest": 152.89999999999964,
+      "exitStart": 144.60000002384186,
+      "exitDone": 4523.800000011921,
+      "exitLongest": 146.09999999999945,
       "exitDropped": 12
     },
     "svelte": {
-      "enterStart": 347.4000000357628,
-      "enterLongest": 354.20000000000005,
-      "enterDropped": 20,
-      "exitStart": 104.39999997615814,
-      "exitDone": 876.5,
-      "exitLongest": 472.2999999999997,
-      "exitDropped": 42
+      "enterStart": 316.5,
+      "enterLongest": 319.5999999999999,
+      "enterDropped": 18,
+      "exitStart": 102.39999997615814,
+      "exitDone": 900.7000000476837,
+      "exitLongest": 527.8000000000002,
+      "exitDropped": 44
     },
     "vue": {
-      "enterStart": 130.69999998807907,
-      "enterLongest": 194.70000000000005,
+      "enterStart": 133.69999998807907,
+      "enterLongest": 194.4000000000001,
       "enterDropped": 21,
-      "exitStart": 64.90000003576279,
-      "exitDone": 691.1999999880791,
-      "exitLongest": 312.5999999999999,
-      "exitDropped": 32
+      "exitStart": 65.5,
+      "exitDone": 672.3999999761581,
+      "exitLongest": 312.60000000000036,
+      "exitDropped": 31
     },
     "react": {
-      "enterStart": 460.80000001192093,
-      "enterLongest": 466.6479999999999,
+      "enterStart": 447.60000002384186,
+      "enterLongest": 465.29999999999995,
       "enterDropped": 27,
-      "exitStart": 433.60000002384186,
-      "exitDone": 664.6000000238419,
-      "exitLongest": 430.7999999999997,
-      "exitDropped": 34
+      "exitStart": 403.30000001192093,
+      "exitDone": 622.3999999761581,
+      "exitLongest": 403.1999999999998,
+      "exitDropped": 31
     }
   },
   "sizes": {
     "vanilla": {
-      "gzip": 317,
+      "gzip": 330,
       "plain": 209
     },
     "fk": {
-      "gzip": 6681,
+      "gzip": 6710,
       "plain": 6192
     },
     "solid": {

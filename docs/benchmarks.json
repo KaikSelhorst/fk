@@ -970,80 +970,80 @@
           "label": "enter: start",
           "unit": "ms",
           "values": {
-            "vanilla": 223,
-            "fk": 236,
-            "solid": 253,
-            "svelte": 347,
-            "vue": 131,
-            "react": 461
+            "vanilla": 220,
+            "fk": 219,
+            "solid": 260,
+            "svelte": 317,
+            "vue": 134,
+            "react": 448
           }
         },
         {
           "label": "enter: longest frame",
           "unit": "ms",
           "values": {
-            "vanilla": 222,
-            "fk": 236,
-            "solid": 250,
-            "svelte": 354,
-            "vue": 195,
-            "react": 467
+            "vanilla": 229,
+            "fk": 222,
+            "solid": 257,
+            "svelte": 320,
+            "vue": 194,
+            "react": 465
           }
         },
         {
           "label": "exit: start",
           "unit": "ms",
           "values": {
-            "vanilla": 99.5,
-            "fk": 109,
-            "solid": 152,
-            "svelte": 104,
-            "vue": 64.9,
-            "react": 434
+            "vanilla": 252,
+            "fk": 244,
+            "solid": 145,
+            "svelte": 102,
+            "vue": 65.5,
+            "react": 403
           }
         },
         {
           "label": "exit: longest frame",
           "unit": "ms",
           "values": {
-            "vanilla": 104,
-            "fk": 111,
-            "solid": 153,
-            "svelte": 472,
+            "vanilla": 250,
+            "fk": 243,
+            "solid": 146,
+            "svelte": 528,
             "vue": 313,
-            "react": 431
+            "react": 403
           }
         },
         {
           "label": "exit: frames dropped",
           "unit": "",
           "values": {
-            "vanilla": 10,
-            "fk": 10,
+            "vanilla": 14,
+            "fk": 14,
             "solid": 12,
-            "svelte": 42,
-            "vue": 32,
-            "react": 34
+            "svelte": 44,
+            "vue": 31,
+            "react": 31
           }
         },
         {
           "label": "exit: all removed",
           "unit": "ms",
           "values": {
-            "vanilla": 267,
-            "fk": 262,
-            "solid": 5138,
-            "svelte": 877,
-            "vue": 691,
-            "react": 665
+            "vanilla": 288,
+            "fk": 281,
+            "solid": 4524,
+            "svelte": 901,
+            "vue": 672,
+            "react": 622
           }
         },
         {
           "label": "JS for animating (gzip)",
           "unit": "B",
           "values": {
-            "vanilla": 108,
-            "fk": 489,
+            "vanilla": 121,
+            "fk": 518,
             "solid": 1410,
             "svelte": 1286,
             "vue": 3225,

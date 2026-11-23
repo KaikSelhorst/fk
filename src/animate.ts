@@ -26,17 +26,18 @@ type Frames<O> = (o: O, el: Element) => Keyframe[];
 let reduce: MediaQueryList | undefined;
 
 function preset<O extends AnimateOptions>(frames: Frames<O>): Preset<O> {
-  const make =
-    (o: O) =>
-    (el: Element, leaving?: boolean): Animation =>
+  const make = (o: O) => {
+    return (el: Element, leaving?: boolean): Animation =>
       el.animate(frames(o, el), {
         duration: (reduce ??= matchMedia("(prefers-reduced-motion: reduce)")).matches ? 0 : (o.duration ?? 200),
         delay: o.delay,
         easing: o.easing ?? "ease",
-        // (kept at its start while it waits, at its end until removed)
-        fill: "both",
+        // entering: its start held while it waits (a delay), nothing once done (a
+        // finished animation the browser can drop); leaving: its end held until removed
+        fill: leaving ? "forwards" : "backwards",
         direction: leaving ? "reverse" : "normal",
       });
+  };
   const plain = make({} as O);
   // (options have no nodeType; on the server there is no Element to test against)
   return ((x: Element | O, leaving?: boolean) => ((x as Node).nodeType === undefined ? make(x as O) : plain(x as Element, leaving))) as Preset<O>;

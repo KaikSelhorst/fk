@@ -2432,6 +2432,19 @@ for the control-flow operations).
   `matchMedia` query kept, not one per element (enter 266 → 235 ms). Bytes:
   `leave` +253 B (the per-change reads; a Map first, +264), apps without +9.
   fk first in 4 of its 7 rows (Vue the 3 starts), 90 of 103.
+  A review of the feature after it: the presets held their end with `fill:
+  "both"`, so every element that entered kept a finished animation for good
+  (1,000 rows: 1,000 left in `document.getAnimations()`, which `leave` alone
+  reads; now 0). The enter holds its start only (`backwards`, for a delay),
+  the exit its end (`forwards`, until removed). That made the exit's start
+  2.3× slower (109 → 254 ms): a kept animation left each element ready to
+  animate; by hand the same (`both` 100 ms, `backwards` 242), so the floor's
+  app does it too. Enters run in one microtask per change, not one per
+  element: 226–237 → 213 ms (+47 B); keyframes made once per options: no
+  difference measured, dropped. The table's numbers then: fk 219 / 244 ms
+  (enter / exit start), by hand 220 / 252; Solid's app (its README's Web
+  Animations, plus `fill: "both"` the README does not have) keeps its
+  enters' animations and exits at 145 ms: 88 of 103.
 
 ### Priority 4: lists (`For`)
 
