@@ -1669,3 +1669,143 @@ describe("environment variables", () => {
     await fails("export default () => <p>{import.meta.env.PUBLIC_SITE}</p>;\n", ["import.meta.env.PUBLIC_SITE", "Write process.env.PUBLIC_SITE"]);
   }, 60000);
 });
+
+describe("WebSockets", () => {
+  const WS_APP: Record<string, string> = {
+    "app/routes/index.tsx": "export default () => <p>home</p>;\n",
+    // a socket behind its folder's middleware: who it is comes from the handshake's request
+    "app/routes/chat/middleware.ts":
+      'export default ({ url }: { url: URL }) => {\n  const user = url.searchParams.get("user");\n  if (!user) throw new Response("who?", { status: 401 });\n  return { user };\n};\n',
+    "app/routes/chat/[room]/socket.ts":
+      'import type { Socket } from "fk/routes";\n' +
+      'export const socket: Socket<"/chat/[room]/socket"> = {\n' +
+      '  open(ws) { ws.subscribe("chat:" + ws.data.params.room); ws.send(`hi ${ws.data.locals.user} in ${ws.data.params.room}`); },\n' +
+      '  message(ws, text) { ws.publish("chat:" + ws.data.params.room, `${ws.data.locals.user}: ${text}`); },\n' +
+      "};\n",
+    // publish() from an endpoint: no socket of its own
+    "app/routes/announce.ts": 'import { publish } from "fk/routes";\nexport const POST = async ({ request }: { request: Request }) => {\n  publish("chat:lobby", "announced: " + (await request.text()));\n  return { ok: true };\n};\n',
+    // a router of one's own, as Hono's on Bun: it upgrades with its own data, its websocket reads it
+    "app/routes/api/[...rest].ts":
+      'const on = { open: (ws: any) => ws.send("router " + ws.data.tag), message: (ws: any, m: string) => ws.send("router echo " + m) };\n' +
+      "export const websocket = { open: (ws: any) => ws.data.on.open(ws), message: (ws: any, m: string) => ws.data.on.message(ws, m) };\n" +
+      'export const fetch = (request: Request, server?: any) => {\n  if (new URL(request.url).pathname === "/api/ws" && server?.upgrade(request, { data: { tag: "t1", on } })) return new Response(null);\n  return new Response("api");\n};\n',
+    // one that upgrades but has no websocket: its events would go nowhere
+    "app/routes/broken/[...rest].ts": "export const fetch = (request: Request, server?: any) => (server?.upgrade(request) ? new Response(null) : new Response(\"broken\"));\n",
+  };
+  async function wsApp(run: (app: string) => Promise<void>) {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-ws-"));
+    try {
+      for (const [f, text] of Object.entries(WS_APP)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      await run(join(top, "app"));
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }
+  /** A connection and its messages, one at a time; `failed` when the handshake is refused. */
+  const connect = (url: string) =>
+    new Promise<{ ws: WebSocket; next: () => Promise<string> } | "failed">((ok) => {
+      const ws = new WebSocket(url);
+      const got: string[] = [];
+      const waiting: ((m: string) => void)[] = [];
+      ws.onmessage = (e) => (waiting.length > 0 ? waiting.shift()!(String(e.data)) : got.push(String(e.data)));
+      ws.onerror = () => ok("failed");
+      ws.onopen = () =>
+        ok({
+          ws,
+          next: () => (got.length > 0 ? Promise.resolve(got.shift()!) : new Promise<string>((r) => waiting.push(r))),
+        });
+    });
+  async function checks(base: string, output: () => string) {
+    const ws = base.replace("http", "ws");
+    // the folder's middleware first: no user, no connection
+    expect(await connect(`${ws}/chat/lobby/socket`)).toBe("failed");
+    const ada = await connect(`${ws}/chat/lobby/socket?user=ada`);
+    const bob = await connect(`${ws}/chat/lobby/socket?user=bob`);
+    if (ada === "failed" || bob === "failed") throw new Error("not connected");
+    // its params and the middleware's locals in ws.data
+    expect(await ada.next()).toBe("hi ada in lobby");
+    expect(await bob.next()).toBe("hi bob in lobby");
+    // a message published to the room's topic: the others get it (Bun's publish: not the sender)
+    ada.ws.send("hello");
+    expect(await bob.next()).toBe("ada: hello");
+    // publish() from an endpoint: every connection on the topic
+    expect((await fetch(`${base}/announce`, { method: "POST", body: "news" })).status).toBe(200);
+    expect(await ada.next()).toBe("announced: news");
+    expect(await bob.next()).toBe("announced: news");
+    // the socket's path asked without a handshake
+    const plain = await fetch(`${base}/chat/lobby/socket?user=ada`);
+    expect(plain.status).toBe(426);
+    // a router's own: its data as it set it, its websocket called
+    const router = await connect(`${ws}/api/ws`);
+    if (router === "failed") throw new Error("router not connected");
+    expect(await router.next()).toBe("router t1");
+    router.ws.send("x");
+    expect(await router.next()).toBe("router echo x");
+    expect(await (await fetch(`${base}/api/other`)).text()).toBe("api");
+    // a router that upgrades with no websocket: refused, and the error says what to export
+    expect(await connect(`${ws}/broken/x`)).toBe("failed");
+    for (let i = 0; i < 40 && !output().includes("exports no `websocket`"); i++) await Bun.sleep(50);
+    expect(output()).toContain("routes/broken/[...rest]: opened a WebSocket (server.upgrade) but exports no `websocket`");
+    for (const c of [ada, bob, router]) c.ws.close();
+  }
+  /** A process's output so far (stdout and stderr), read as it comes. */
+  const collect = (proc: ReturnType<typeof Bun.spawn>) => {
+    let text = "";
+    for (const s of [proc.stdout, proc.stderr] as ReadableStream<Uint8Array>[])
+      (async () => {
+        for await (const chunk of s) text += new TextDecoder().decode(chunk);
+      })();
+    return () => text;
+  };
+
+  test("fk build: a route's socket after its folder's middleware, publish() from an endpoint, a router's own websocket", async () => {
+    await wsApp(async (app) => {
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      expect(readFileSync(join(app, ".fk/server.ts"), "utf8")).toContain('export { serving, websocket } from "fk/internal/routes"');
+      // nothing of it in the browser
+      const client = readdirSync(join(app, "dist/client")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(app, "dist/client", f), "utf8")).join("\n");
+      expect(client).not.toContain("upgrade");
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(app, "dist/server.js")], { cwd: tmpdir(), env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      const output = collect(proc);
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+        await checks(base, output);
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+  }, 60000);
+
+  test("fk dev: the same", async () => {
+    await wsApp(async (app) => {
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: app, env: { ...process.env, FK_COMPILE: undefined }, stdout: "pipe", stderr: "pipe" });
+      const output = collect(proc);
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 200 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+        await checks(base, output);
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+  }, 60000);
+
+  test("an app without a socket: its server has no WebSocket handler", async () => {
+    await wsApp(async (app) => {
+      for (const f of ["routes/chat", "routes/announce.ts", "routes/api", "routes/broken"]) rmSync(join(app, f), { recursive: true, force: true });
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
+      expect(b.exitCode).toBe(0);
+      expect(readFileSync(join(app, ".fk/server.ts"), "utf8")).not.toContain("websocket");
+    });
+  }, 60000);
+});

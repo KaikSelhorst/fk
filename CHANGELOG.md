@@ -26,6 +26,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   transition between pages with other layouts around them has the type
   `layout`, for `:active-view-transition-type(layout)` in the CSS (~65 B
   more, only for an app whose CSS reads it).
+- WebSockets: a route file exporting `socket` (Bun's handler: `open`,
+  `message`, `close`, `drain`) takes connections at its path, after its
+  folder's middleware; `ws.data` has the params and the locals, typed by
+  `Socket<"/key">`. `publish(topic, message)` from `fk/routes` is Bun's
+  `server.publish`, for loads, endpoints and server functions. A router
+  file's `fetch` gets Bun's server as its second argument and its exported
+  `websocket` gets its connections' events (Hono's `hono/bun`, unchanged);
+  one that upgrades without it is an error naming the export. A socket's
+  path asked without a handshake answers 426. 0 B in the browser; a server
+  without a socket has no WebSocket handler.
 
 ### Fixed
 

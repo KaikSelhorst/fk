@@ -545,8 +545,15 @@ render(
   code and data have loaded, the page scrolled with it; the rest is CSS
   (`view-transition-name`, `::view-transition-old(…)`). A query or hash
   change shows at once. The rule is looked for in the app's CSS, imported or
-  in `public/`; only an app with it carries the code (~110 B gzip; router
-  apps without it +44 B). The docs site has it
+  in `public/`; only an app with it carries the code (~120 B gzip; router
+  apps without it +35 B); `:active-view-transition-type(layout)` animates a
+  change of layout apart. The docs site has it
+- WebSockets: a route file exports `socket`, Bun's WebSocket handler, after
+  its folder's middleware (`ws.data` has the params and the locals);
+  `publish(topic, message)` from `fk/routes` reaches every connection on a
+  topic from a load, an endpoint or a server function. A router file (Hono)
+  gets Bun's server as its `fetch`'s second argument and exports its
+  `websocket`. 0 B in the browser; the speed of `Bun.serve` alone
 
 ```tsx
 // routes/posts/[slug].tsx

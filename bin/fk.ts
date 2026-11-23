@@ -148,8 +148,10 @@ function generate(root: string): { server: string; client: string } {
     server,
     `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${manifest(routes, "server")}\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
-      `export const answer = async (request: Request) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages }), { request, head: routeHead(routes, request, failure) }));\n` +
-      `export default (request: Request) => respond(request, answer(request));\n`,
+      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages }), { request, head: routeHead(routes, request, failure) }));\n` +
+      `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => respond(request, answer(request, server));\n` +
+      // WebSockets: the server's one handler and its publish(), for an app with a socket or a router's websocket
+      (routes.some((r) => r.socket) ? `export { serving, websocket } from "fk/internal/routes";\n` : ""),
   );
   writeIfChanged(
     client,
@@ -346,10 +348,20 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   mkdirSync(dir, { recursive: true });
   // the server's modules compiled for the server
   Bun.plugin(fk({ ssr: true, hot: true, root }));
+  /** The dev server, once started. */
+  let s: Bun.Server<any> | undefined;
+  /** The server module's WebSocket handler (an app with sockets: see generate) and the server it publishes through. */
+  let sockets: Partial<Bun.WebSocketHandler<any>> | undefined;
+  let serving: ((s: Bun.Server<any>) => void) | undefined;
   const load = async () => {
-    const h = (await import(resolve(server))).default;
+    const mod = await import(resolve(server));
+    const h = mod.default;
     if (typeof h !== "function") fail(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
-    return h as (request: Request) => Promise<Response>;
+    sockets = mod.websocket;
+    serving = mod.serving;
+    // (once serving: after a save, the new module's)
+    if (s !== undefined) serving?.(s);
+    return h as (request: Request, server?: Bun.Server<any>) => Promise<Response>;
   };
   // the app's modules: its own files, and any it imports from outside its
   // folder (a monorepo's shared code), but not packages nor fk itself
@@ -445,7 +457,14 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     idleTimeout: 0,
     development: { hmr: true, console: true },
     routes: { "/__fk/shell": shell },
-    async fetch(request: Request) {
+    // a connection's events to the module's handler as it is now (a save loads it again)
+    websocket: {
+      open: (ws) => sockets?.open?.(ws),
+      message: (ws, message) => sockets?.message?.(ws, message),
+      close: (ws, code, reason) => sockets?.close?.(ws, code, reason),
+      drain: (ws) => sockets?.drain?.(ws),
+    } satisfies Bun.WebSocketHandler<any>,
+    async fetch(request: Request, srv: Bun.Server<any>) {
       const path = new URL(request.url).pathname;
       if (path === "/__fk/live")
         return request.method === "HEAD"
@@ -474,19 +493,20 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       // the page, again and again
       if (request.method === "GET" && !request.headers.has("x-fk-data")) {
         // (from this server itself: the request's URL has the host its sender wrote)
-        const shell = await (await fetch(`http://localhost:${s.port}/__fk/shell`)).text();
+        const shell = await (await fetch(`http://localhost:${s!.port}/__fk/shell`)).text();
         process.env.FK_CLIENT_HTML = (shell.match(/<script[\s\S]*?<\/script>/g) ?? []).join("");
         // and its CSS (the CSS the client's modules import), for the head
         process.env.FK_CLIENT_HEAD = (shell.match(/<link rel="stylesheet"[^>]*>/g) ?? []).join("");
       }
-      const res: Response = await handler(request);
+      const res: Response = await handler(request, srv);
       // a page: the reload's script at its end
       if (res.body === null || !res.headers.get("content-type")?.includes("text/html")) return res;
       const body = res.body.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(live) }));
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     },
   };
-  const s = Bun.serve(options);
+  s = Bun.serve(options);
+  serving?.(s);
   console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)}, hot components)`);
 }
 
@@ -724,7 +744,7 @@ async function buildSSR(server: string, client: string, outdir: string) {
     // the modules with server functions the client calls: each registers them
     // (exported: a bundle keeps them where a package says it has no side effects)
     [...serverFiles().values()].map((f, i) => `export * as __fn${i} from ${JSON.stringify(f)};\n`).join("") +
-      `import handler from ${JSON.stringify(resolve(server))};
+      `import handler, * as app from ${JSON.stringify(resolve(server))};
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 const dir = join(import.meta.dir, "client");
@@ -911,7 +931,9 @@ const server = Bun.serve({
   // a build is production whatever NODE_ENV says: an error is a bare 500,
   // never Bun's development page (its stack, the files' paths and code)
   development: false,
-  fetch(request) {
+  // an app with WebSockets: its connections' events (see fk/routes' websocket)
+  websocket: app.websocket,
+  fetch(request, srv) {
     const url = request.url;
     const start = url.indexOf("/", url.indexOf("//") + 2);
     const end = url.indexOf("?", start);
@@ -935,10 +957,11 @@ const server = Bun.serve({
         ? new Response(null, { status: 304, headers })
         : new Response(Bun.file(dir + file), { headers });
     }
-    const res = handler(request);
+    const res = handler(request, srv);
     return res instanceof Promise ? res.then((r) => compressed(request, r)) : compressed(request, res);
   },
 });
+app.serving?.(server);
 console.log("fk → " + server.url);
 `,
   );

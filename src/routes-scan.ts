@@ -24,6 +24,8 @@ export interface ScannedRoute {
   load: boolean;
   /** whether it exports `paths` (prerender(): a static page) */
   paths: boolean;
+  /** whether it exports `socket` or a router's `websocket` (an endpoint) */
+  socket: boolean;
   /** its file, absolute */
   file: string;
 }
@@ -36,8 +38,10 @@ const LOAD = exports("load");
 const PATHS = exports("paths");
 /** `export const <name> = prerender(` or `prerender<…>(`: the name it is exported as */
 const PRERENDERED = /export\s+const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*prerender\s*[<(]/;
-/** an endpoint's exports: the HTTP methods, or a router's `fetch` */
-const HANDLERS = exports("GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|fetch");
+/** an endpoint's exports: the HTTP methods, a router's `fetch`, or a WebSocket's `socket` */
+const HANDLERS = exports("GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|fetch|socket");
+/** a WebSocket handler: a socket's, or a router's `websocket` (its server then takes them, see generate) */
+const SOCKETS = exports("socket|websocket");
 const DEFAULT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b[^}]*\}/;
 
 /** The route files under `root`, in a stable order; `warn` gets names that look like a mistake. */
@@ -79,6 +83,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         seg: kind === "layout" || kind === "middleware" || kind === "error" || base === "index" ? "" : base,
         load: (kind === "page" || kind === "layout") && LOAD.test(code),
         paths: kind === "page" && PATHS.test(code),
+        socket: kind === "endpoint" && SOCKETS.test(code),
         file: path,
       });
     }

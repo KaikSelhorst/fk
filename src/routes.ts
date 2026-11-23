@@ -8,6 +8,7 @@
 //   routes/[...rest].tsx     anything else
 //   routes/api/likes.ts      an endpoint: exports GET, POST… (no component)
 //   routes/api/[...rest].ts  exports fetch: a router (Hono…) gets every request under /api
+//   routes/chat/socket.ts    exports socket: a WebSocket's events (Bun's handler), after the folder's middleware
 //   routes/admin/middleware.ts  runs first for every request under /admin (pages, their data, endpoints)
 //   routes/error.tsx         what shows when a route below fails (a load's error(), an unknown path)
 //
@@ -213,8 +214,12 @@ export interface RouteModule {
   DELETE?: Handler;
   HEAD?: Handler;
   OPTIONS?: Handler;
-  /** a router's handler (Hono's `app.fetch`…): every request under the file's path, unchanged */
-  fetch?: (request: Request) => Response | Promise<Response>;
+  /** a router's handler (Hono's `app.fetch`…): every request under the file's path, unchanged, and Bun's server (as Bun.serve gives it) */
+  fetch?: (request: Request, server?: Bun.Server<any>) => Response | Promise<Response>;
+  /** a router's WebSocket handler (Hono's `websocket` from hono/bun): the events of the connections its `fetch` opened */
+  websocket?: Partial<Bun.WebSocketHandler<any>>;
+  /** a WebSocket's events, for a connection to the file's path (see Socket) */
+  socket?: Socket<any>;
   /** sites (origins) whose writes this endpoint accepts besides its own; `"*"`: any */
   origins?: readonly string[] | "*";
 }
@@ -1224,12 +1229,99 @@ function foreign(request: Request, allowed: RouteModule["origins"]): boolean {
 const askedHost = (request: Request) => request.headers.get("x-forwarded-host")?.split(",")[0]!.trim() ?? request.headers.get("host") ?? new URL(request.url).host;
 
 
+/** What a socket's connection carries, `ws.data`: its path's params and the locals of the middleware above it. */
+export interface SocketData<K extends RouteKey = never> {
+  params: ParamsOf<K>;
+  locals: LocalsOf<K>;
+}
+
+/**
+ * A route file's `socket`: Bun's WebSocket handler (`ws.subscribe`,
+ * `ws.publish`, `ws.send`), for the connections a browser opens to the
+ * file's path (`new WebSocket("/chat/lobby/socket")`), after the folder's
+ * middleware. `Socket<"/chat/[room]/socket">`, the file's key, types
+ * `ws.data.params` and `ws.data.locals`.
+ */
+export type Socket<K extends RouteKey = never> = Partial<Pick<Bun.WebSocketHandler<SocketData<K>>, "open" | "message" | "close" | "drain">>;
+
+/** Which file's handler each connection's events go to, by its `ws.data`: a socket's, or a router's `websocket`. */
+const sockets = /* @__PURE__ */ new WeakMap<object, Partial<Bun.WebSocketHandler<any>>>();
+const owner = (ws: Bun.ServerWebSocket<any>) => sockets.get(ws.data);
+
+/**
+ * The server's WebSocket handler (Bun.serve takes one, for every
+ * connection): each event to the file its connection was opened for. The
+ * CLI gives it to Bun.serve for an app with a socket or a router's websocket.
+ */
+export const websocket: Bun.WebSocketHandler<any> = {
+  open: (ws) => owner(ws)?.open?.(ws),
+  message: (ws, message) => owner(ws)?.message?.(ws, message),
+  close: (ws, code, reason) => owner(ws)?.close?.(ws, code, reason),
+  drain: (ws) => owner(ws)?.drain?.(ws),
+};
+
+/** The server fk serves the app with (see serving, publish). */
+let bun: Bun.Server<any> | undefined;
+
+/** The CLI's server, given once it serves (fk dev, a built server): publish() sends through it. */
+export const serving = (server: Bun.Server<any>) => {
+  bun = server;
+};
+
+/**
+ * Sends a message to every connection subscribed to `topic`
+ * (`ws.subscribe(topic)` in a socket), whichever file opened it: Bun's
+ * `server.publish`, for a load, an endpoint, a server function or a
+ * middleware, which have no server of their own. Topics are the server's:
+ * name them with a prefix (`chat:` + room). The browsers get it, not the
+ * sockets' `message`.
+ */
+export function publish(topic: string, data: Parameters<Bun.Server<any>["publish"]>[1], compress?: boolean): number {
+  if (bun === undefined)
+    throw new Error(
+      `fk/routes: publish("${topic}") with no server: fk expected the server it serves the app with (fk dev, or fk build's server.js), and found none started. publish() runs on the server once it serves: in a load, an endpoint, a server function or a socket, not while modules load nor in a script of its own.`,
+    );
+  return bun.publish(topic, data, compress);
+}
+
+/** A route file's name, for an error ("routes/api/[...rest]"). */
+const fileName = (e: RouteEntry) => ["routes", ...e.dir, e.seg === "" ? "index" : e.seg].join("/");
+
+/**
+ * Bun's server for a router's `fetch` on a WebSocket handshake: its
+ * `upgrade` notes which file the connection is for (its `data`, as the
+ * router sets it: Hono's stays as it is), so its events reach the file's
+ * `websocket`.
+ */
+function routerServer(server: Bun.Server<any>, e: RouteEntry, m: RouteModule): Bun.Server<any> {
+  return new Proxy(server, {
+    get(target, key) {
+      if (key === "upgrade")
+        return (request: Request, options?: { data?: unknown; headers?: HeadersInit }) => {
+          if (m.websocket === undefined)
+            throw new Error(
+              `${fileName(e)}: opened a WebSocket (server.upgrade) but exports no \`websocket\`. fk expected the handler its connections' events go to, as Bun.serve takes it; found none, so no event would arrive. With Hono: export { websocket } from "hono/bun".`,
+            );
+          const data = options?.data ?? {};
+          if (typeof data !== "object" || data === null)
+            throw new Error(
+              `${fileName(e)}: server.upgrade(request, { data }) with ${data === null ? "null" : typeof data} data. fk expected an object (it tells which file a connection's events go to): data: { value: … }.`,
+            );
+          sockets.set(data, m.websocket);
+          return (target as Bun.Server<object>).upgrade(request, { ...options, data });
+        };
+      const v = Reflect.get(target, key);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}
+
 /**
  * On the server: answers a request for an endpoint (a route file with `GET`,
  * `POST`… or `fetch`), when one is the most specific route for its path;
  * null otherwise (a page answers it).
  */
-export async function endpointResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
+export async function endpointResponse(routes: RouteEntry[], request: Request, server?: Bun.Server<any>): Promise<Response | null> {
   // an app of pages only has nothing here
   let has = apis.get(routes);
   if (has === undefined) apis.set(routes, (has = routes.some((e) => e.kind === "endpoint")));
@@ -1246,8 +1338,26 @@ export async function endpointResponse(routes: RouteEntry[], request: Request): 
   const mws = middlewareOf(routes, found.e);
   // a router mounted: the request as it came, every method and path under it
   // (after the middleware above it)
-  if (m.fetch !== undefined) return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request);
+  // (Bun's server too, as Bun.serve gives it; on a WebSocket's handshake, one that notes the connection's file)
+  if (m.fetch !== undefined)
+    return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request, server && (request.headers.has("upgrade") ? routerServer(server, found.e, m) : server));
   const method = request.method.toUpperCase();
+  // a WebSocket's handshake to a socket: opened after the middleware (its answer instead: a redirect, a 401)
+  if (m.socket !== undefined && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+    let locals = NONE;
+    if (mws.length > 0)
+      try {
+        locals = await localsOf(mws, found.params, new URL(href), request);
+      } catch (err) {
+        if (err instanceof Response) return err;
+        throw err;
+      }
+    const data = { params: found.params, locals };
+    sockets.set(data, m.socket as Partial<Bun.WebSocketHandler<any>>);
+    // Bun answers the handshake itself (101): this Response is not sent
+    if ((server as Bun.Server<SocketData<any>> | undefined)?.upgrade(request, { data })) return new Response(null);
+    return new Response("expected a WebSocket handshake", { status: 400 });
+  }
   const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
   if (write && foreign(request, m.origins)) return new Response("a write from another site", { status: 403 });
   let url: URL | undefined;
@@ -1261,6 +1371,8 @@ export async function endpointResponse(routes: RouteEntry[], request: Request): 
       throw err;
     }
   const handler = m[method as Method] ?? (method === "HEAD" ? m.GET : undefined);
+  // a socket's path asked without a handshake (a link, a fetch): it takes WebSockets
+  if (handler === undefined && m.socket !== undefined && method === "GET") return new Response("expected a WebSocket handshake", { status: 426, headers: { upgrade: "websocket" } });
   if (handler === undefined) {
     const methods: Method[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"];
     const allow = methods.filter((k) => m[k] !== undefined || (k === "HEAD" && m.GET !== undefined) || k === "OPTIONS").join(", ");

@@ -2383,6 +2383,17 @@ for the control-flow operations).
   `swapping` start undefined, not `null`/`false`: router apps without the
   rule +44 → +35 B (18,650 → 18,685).
 
+- **WebSockets (after v0.43.0):** a route file's `socket`, a router's
+  `websocket`, `publish()`. One handler for the server (Bun.serve takes
+  one), each event sent to its file by a WeakMap on `ws.data`. Measured: an
+  echo with 100 connections × 500 messages, the built server against
+  `Bun.serve` alone, three alternating rounds: 153,263 / 153,230 / 148,373
+  msg/s alone, 151,990 / 152,438 / 150,913 through fk (the same). The
+  browser's bundles the same size chunk for chunk (test/routes-app: the
+  gzip total moves ±9 B with the files' hashed names, not their code). A
+  router's `fetch` gets a Proxy of the server only on a handshake (its
+  `upgrade` notes the file), the server itself otherwise.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

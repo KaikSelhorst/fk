@@ -1710,6 +1710,86 @@ const Env = () => (
   </>
 );
 
+const WebSockets = () => (
+  <>
+    <h1>WebSockets</h1>
+    <p>
+      A route file that exports <code>socket</code> takes WebSocket connections at its path. <code>socket</code> is Bun's WebSocket handler
+      (<code>open</code>, <code>message</code>, <code>close</code>, <code>drain</code>), and <code>ws</code> is Bun's: <code>ws.send</code>,{" "}
+      <code>ws.subscribe</code>, <code>ws.publish</code>. The browser connects with the platform's <code>WebSocket</code>: nothing of fk in
+      its bundle.
+    </p>
+    <Code title="routes/chat/[room]/socket.ts">{`
+      import type { Socket } from "fk/routes";
+
+      export const socket: Socket<"/chat/[room]/socket"> = {
+        open(ws) {
+          ws.subscribe(\`chat:\${ws.data.params.room}\`);
+        },
+        message(ws, text) {
+          // to every other connection on the topic
+          ws.publish(\`chat:\${ws.data.params.room}\`, \`\${ws.data.locals.user}: \${text}\`);
+        },
+      };
+    `}</Code>
+    <Code title="the browser">{`
+      const ws = new WebSocket("/chat/lobby/socket");
+      ws.onmessage = (e) => (last.value = e.data);
+      ws.send("hello");
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>The handshake is a request like the others:</b> the folder's <a href="/docs/middleware">middleware</a> runs first (its cookies, a
+        redirect or a 401 refuses the connection), and <code>ws.data</code> has the path's <code>params</code> and the middleware's{" "}
+        <code>locals</code>, typed by the file's key.
+      </li>
+      <li>
+        <b>Topics, not routes.</b> <code>ws.subscribe(topic)</code> puts a connection on a topic; a message published to it reaches every
+        connection on it, whichever file opened it. Topics are the server's: give them a prefix (<code>chat:</code> + the room).
+      </li>
+      <li>
+        <b>From anywhere on the server</b> (a <code>load</code>, an endpoint, a <code>server()</code> function, a middleware),{" "}
+        <code>publish(topic, message)</code> from <code>fk/routes</code> is Bun's <code>server.publish</code>: the browsers on the topic get it
+        (a socket's <code>message</code> runs only for what a browser sends).
+      </li>
+      <li>
+        A file can export <code>socket</code> beside <code>GET</code>, <code>POST</code>…; with <code>socket</code> only, its path asked without
+        a handshake answers 426.
+      </li>
+    </ul>
+    <Code title="routes/chat/[room]/index.tsx">{`
+      import { publish, type LoadArgs } from "fk/routes";
+
+      export const load = async ({ params }: LoadArgs<"/chat/[room]">) => {
+        publish(\`chat:\${params.room}\`, "someone is reading");
+        return db.messages(params.room);
+      };
+    `}</Code>
+    <h2 id="routers">A router's WebSockets (Hono)</h2>
+    <p>
+      A <a href="/docs/api-routes">router file</a> gets Bun's server as its <code>fetch</code>'s second argument, as <code>Bun.serve</code>{" "}
+      gives it, and exports its WebSocket handler as <code>websocket</code>: fk sends it the events of the connections its{" "}
+      <code>fetch</code> opened. Its code is the one it would have on a server of its own.
+    </p>
+    <Code title="routes/api/[...rest].ts">{`
+      import { app } from "../../api/app"; // uses upgradeWebSocket from hono/bun
+      export { websocket } from "hono/bun";
+
+      export const fetch = app.fetch;
+    `}</Code>
+    <ul class="points">
+      <li>
+        A router that opens a WebSocket and exports no <code>websocket</code> is an error naming the export, not a connection whose events go
+        nowhere.
+      </li>
+      <li>
+        <b>What it costs:</b> nothing in the browser; on the server, one look-up per event: an echo at 100 connections runs at the speed of{" "}
+        <code>Bun.serve</code> alone (about 150,000 messages a second on both). A server without a socket has no WebSocket handler.
+      </li>
+    </ul>
+  </>
+);
+
 const OwnServer = () => (
   <>
     <h1>Your own server</h1>
@@ -2113,6 +2193,7 @@ export const GUIDES: Guide[] = [
   { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "server-functions", title: "Server functions", section: "Data", Page: ServerFunctions },
   { slug: "api-routes", title: "API routes", section: "Data", Page: ApiRoutes },
+  { slug: "websockets", title: "WebSockets", section: "Data", Page: WebSockets },
   { slug: "router", title: "Router", section: "Without routes/", Page: Routing },
   { slug: "own-server", title: "Your own server", section: "Without routes/", Page: OwnServer },
   { slug: "cli", title: "CLI", section: "Tools", Page: Cli },
