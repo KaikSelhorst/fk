@@ -6,8 +6,8 @@ const POSTS: Post[] = [
   { slug: "streaming", title: "Streaming", summary: "The page at once, the slow parts later.", body: "A boundary shows its fallback." },
 ];
 // BENCH_DELAY scales the delays (0: none, as bench/meta measures the frameworks
-// themselves); in the browser (where some frameworks load data on a
-// navigation), window.__BENCH_DELAY
+// themselves); in the browser, window.__BENCH_DELAY (every app asks its
+// server for a page's data: none reads this module in the browser)
 const g = globalThis as any;
 const SCALE = Number(g.process?.env?.BENCH_DELAY ?? g.__BENCH_DELAY ?? 1);
 const later = <T,>(ms: number, value: T) => (ms * SCALE === 0 ? Promise.resolve(value) : new Promise<T>((r) => setTimeout(() => r(value), ms * SCALE)));

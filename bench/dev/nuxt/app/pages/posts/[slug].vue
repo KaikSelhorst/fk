@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { getPost } from "~/data";
 const route = useRoute();
-const { data: post } = await useAsyncData(`post-${route.params.slug}`, () => getPost(String(route.params.slug)));
+// from the server (its endpoint), as every app of the benchmarks: a page's data lives there
+const { data: post } = await useFetch(`/api/posts/${route.params.slug}`);
 </script>
 
 <template>

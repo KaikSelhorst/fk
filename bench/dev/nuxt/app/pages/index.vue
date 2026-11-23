@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { listPosts } from "~/data";
 useHead({ title: "blog" });
-const { data: posts } = await useAsyncData("posts", listPosts);
+// from the server (its endpoint), as every app of the benchmarks: a page's data lives there
+const { data: posts } = await useFetch("/api/posts");
 </script>
 
 <template>
