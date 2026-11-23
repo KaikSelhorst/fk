@@ -220,7 +220,7 @@ needs a decision before it can be built.
 | `formResult()`, `pending()` | 2 | Done: on top of `<form method="post">`, which works without JavaScript. |
 | `fk/router` (routes in code) and `fk/routes` (a `routes/` folder) | 1 | Keep: two jobs, an app with its own server and an app fk serves. The docs already split them. |
 | Environment variables: `process.env` on the server; in the browser, nothing (a read threw: `process` is not defined) | 2, 5, 7 | **Done:** `process.env`, the platform's, on both sides; the name decides what reaches the browser: `PUBLIC_…`, written into the bundle at the build (Bun's `env: "PUBLIC_*"`; the built server the same value). Any other read in the browser's code is a build error with the file, the line and the fix; `process.env` read whole, `import.meta.env` and `Bun.env` too (one way). No `env` import to learn. 0 B. |
-| Page transitions | 2, 4 | **Done:** the platform's rule, `@view-transition { navigation: auto; }`, followed by the router's navigations too: the new page in `document.startViewTransition`, the rest CSS. No prop, no hook. Found in the app's CSS at the build: ~110 B gzip with it, +44 B for router apps without (the hand-off's call and the scroll's). |
+| Page transitions | 2, 4 | **Done:** the platform's rule, `@view-transition { navigation: auto; }`, followed by the router's navigations too: the new page in `document.startViewTransition`, the rest CSS. No prop, no hook. Found in the app's CSS at the build: ~120 B gzip with it, +35 B for router apps without (the hand-off's call and the scroll's). A change of layout has the type `layout`, the platform's `:active-view-transition-type()`: its comparison (~65 B) only for an app whose CSS reads it. |
 
 ### Tooling
 
