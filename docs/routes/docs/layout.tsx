@@ -4,7 +4,7 @@ import { GUIDES, type Guide } from "../../pages/guides";
 
 const SECTIONS = [...new Set(GUIDES.map((g) => g.section))];
 
-// Coming from or going to a page without the sidebar (two layouts), the page changes at once: a crossfade
+// Coming from or going to a page without the sidebar (two layouts), one page fades out before the other fades in: a crossfade
 // would draw one page's sidebar line across the other's text. Between guides this layout stays, so they fade.
 const swapped = () => {
   const html = document.documentElement;
