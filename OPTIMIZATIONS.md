@@ -2279,6 +2279,29 @@ for the control-flow operations).
   diamond and broad cases against alien-signals (by 0.01 to 0.3 ms; fk first
   in each in v0.41.2). The mouse click to a styled post 15 → 8.1 ms
   (SolidStart 5.7). The server function's JavaScript 435 → 441 B.
+- **After v0.42.0, each page's CSS only** (the styled blog of
+  `bench/meta/css.ts`, CPU 4×, slow 4G). The home got its own CSS in its
+  head and, after the page, one file with every page's (4.9 kB gzip; Next.js
+  1.8, which links each route's file). The click from code to a styled post
+  (185 ms, Nuxt 27) was never CSS: no file fetched, the time is the post's
+  `load`, one round trip; Nuxt's post page runs `getPost` in the browser,
+  its data module in the client's bundle. Now each route file's CSS is its
+  own file; the page's head has a map of them (id → file, ~150 B for the
+  blog's four) and the ids written in it. The router links a file for no
+  media (`media="not all"`: fetched and parsed, the page on screen keeps
+  its look) when a link to its page is pointed at or followed, counts the
+  route ready once it has loaded (`link.sheet`), and removes the media as
+  the route renders, in the same task. Home CSS 4.9 → 1.8 kB (1,795 B,
+  Next.js 1,829), HTML +79 B gzip (the map), no title unstyled (0 of 10).
+  Measured on the way: applied only once loaded, the mouse click 18 ms
+  (the route not ready: the router's async path); counted ready on load and
+  applied as it renders, 12–18, A/B with v0.42.0 (2 rounds of 10) 13 and
+  15: the same. The click from code 181/184 → 192/192 (a second request
+  beside the data's; a stylesheet for no media is fetched last); with
+  `fetchPriority = "high"`, 189/193. The router's code for it +260 B gzip
+  (13.10 → 13.76 kB raw), passed by the generated client only to apps with
+  a `.css` file (`routeStyles`, as `errorPages`); without, +40 B (the
+  optional calls). The first load of the blog's home −2.8 kB in all.
 
 ### Priority 4: lists (`For`)
 

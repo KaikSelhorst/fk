@@ -104,6 +104,15 @@ function clientOf(server: string): string {
   fail(`no client entry next to ${server} (client.tsx), nor --client`);
 }
 
+/** Whether the app has CSS of its own to import: a .css file outside public/, its packages, its builds and hidden folders. */
+function hasCss(dir: string, top = true): boolean {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.isFile() ? e.name.endsWith(".css") : e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules" && !(top && (e.name === "public" || e.name === "dist")) && hasCss(join(dir, e.name), false))
+      return true;
+  }
+  return false;
+}
+
 /**
  * File-based routing: the server and the client of `routes/`, written into
  * `.fk/` (the routes scanned now: a dev restart picks up new files).
@@ -120,6 +129,8 @@ function generate(root: string): { server: string; client: string } {
   const server = join(dir, "server.ts");
   const client = join(dir, "client.ts");
   const errors = routes.some((r) => r.kind === "error");
+  // the routes' CSS files only for an app that has CSS (see routeStyles)
+  const css = hasCss(root);
   writeIfChanged(
     server,
     `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${manifest(routes, "server")}\n` +
@@ -129,9 +140,9 @@ function generate(root: string): { server: string; client: string } {
   );
   writeIfChanged(
     client,
-    // the error pages' code only for an app that has some
-    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
-      `await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""} }));\n`,
+    // the error pages' code only for an app that has some, the CSS files' for one with CSS
+    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
+      `await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""} }));\n`,
   );
   return { server, client };
 }
@@ -199,7 +210,8 @@ const INLINE_CSS = 4096;
  * file reaches; escaped for a <style>) and scripts (its chunk and what it
  * imports as it loads, the entry's left out), by its id. The page names
  * them in its head: the browser fetches them side by side, not each after
- * the one importing it.
+ * the one importing it. `cssFile`: each route file's CSS file, by its id,
+ * for the pages a navigation goes to (their CSS is fetched with their code).
  */
 function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: string) {
   const outputs = built.metafile?.outputs ?? {};
@@ -214,6 +226,7 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
   const main = built.outputs.find((o) => o.kind === "entry-point" && o.path.endsWith(".js"));
   const entry = main === undefined ? new Set<string>() : loaded("./" + relative(dir, main.path).replaceAll("\\", "/"));
   const css: Record<string, string> = {};
+  const cssFile: Record<string, string> = {};
   const js: Record<string, string[]> = {};
   if (routesRoot !== null) {
     const routes = scanRoutes(join(routesRoot, "routes"), () => {});
@@ -222,10 +235,13 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
       const r = routes.find((x) => (x.kind === "page" || x.kind === "layout" || x.kind === "error") && x.file === resolve(o.entryPoint!));
       if (r === undefined) continue;
       js[r.id] = [...loaded(file)].filter((f) => !entry.has(f)).map(url);
-      if (o.cssBundle !== undefined) css[r.id] = readFileSync(resolve(dir, o.cssBundle), "utf8").replace(/<\/style/gi, "<\\/style");
+      if (o.cssBundle !== undefined) {
+        css[r.id] = readFileSync(resolve(dir, o.cssBundle), "utf8").replace(/<\/style/gi, "<\\/style");
+        cssFile[r.id] = url(o.cssBundle);
+      }
     }
   }
-  return { entry: [...entry].map(url), css, js };
+  return { entry: [...entry].map(url), css, cssFile, js };
 }
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
@@ -645,19 +661,22 @@ async function buildSSR(server: string, client: string, outdir: string) {
   const clientDir = join(outdir, "client");
   // the CSS the pages get. With routes/: each page's head has its own and
   // its layouts' (each route file's chunk has its CSS: written in the page,
-  // see routeHead), and the entry's file, with all of it, comes after the
-  // page, for the next ones. Without: the entry's, small (INLINE_CSS)
-  // written in each page's head, larger linked. Every other CSS file is
-  // used by none
+  // see routeHead); a navigation fetches the next page's file with its code
+  // (each route file's CSS file kept, the entry's with all of it dropped:
+  // no page gets the CSS of pages it is not). Without: the entry's, small
+  // (INLINE_CSS) written in each page's head, larger linked. Every other
+  // CSS file is used by none
   const entry = entryCSS(built, clientDir);
   const assets = clientAssets(built, clientDir);
   const byRoute = entry !== null ? assets.css : {};
-  const late = Object.keys(byRoute).length > 0;
-  const text = entry === null || late ? null : readFileSync(join(clientDir, entry), "utf8");
+  const routed = Object.keys(byRoute).length > 0;
+  const files = new Set(routed ? Object.values(assets.cssFile) : []);
+  const text = entry === null || routed ? null : readFileSync(join(clientDir, entry), "utf8");
   const inline = text !== null && Bun.gzipSync(text).length <= INLINE_CSS ? text : null;
-  const css = inline === null ? entry : null;
+  const css = inline === null && !routed ? entry : null;
   const outputs = built.outputs.filter((o) => {
-    if (o.kind !== "asset" || !o.path.endsWith(".css") || "/" + relative(clientDir, o.path).replaceAll("\\", "/") === css) return true;
+    const u = "/" + relative(clientDir, o.path).replaceAll("\\", "/");
+    if (o.kind !== "asset" || !o.path.endsWith(".css") || u === css || files.has(u)) return true;
     rmSync(o.path, { force: true });
     return false;
   });
@@ -669,9 +688,9 @@ async function buildSSR(server: string, client: string, outdir: string) {
   // what the server's pages name: the client's script, and its CSS (none: the page links none)
   const names = {
     "process.env.FK_CLIENT": JSON.stringify(entryURL),
-    "process.env.FK_CLIENT_CSS": JSON.stringify(late ? "" : (css ?? "")),
-    "process.env.FK_CLIENT_CSS_LATE": JSON.stringify(late ? css : ""),
+    "process.env.FK_CLIENT_CSS": JSON.stringify(css ?? ""),
     "process.env.FK_ROUTE_CSS": JSON.stringify(JSON.stringify(byRoute)),
+    "process.env.FK_ROUTE_CSS_FILE": JSON.stringify(JSON.stringify(routed ? assets.cssFile : {})),
     // the scripts each page fetches side by side: the entry's, and its routes' (routeHead)
     "process.env.FK_CLIENT_PRELOAD": JSON.stringify(assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("")),
     "process.env.FK_ROUTE_JS": JSON.stringify(JSON.stringify(assets.js)),

@@ -726,6 +726,67 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
   return p;
 }
 
+/** In the browser, built by the fk CLI: each route file's CSS file, by its id (see routeHead). */
+let cssFiles: Record<string, string> | undefined;
+/** Each route file's CSS: 0 on the page (written in it, or applied), else its stylesheet linked ahead. */
+const sheets = new Map<string, HTMLLinkElement | 0>();
+
+/**
+ * A route file's stylesheet while its CSS is not on the page (undefined:
+ * none, or applied). Linked once, for no media: fetched and parsed when a
+ * link to its page is pointed at or followed, the page on screen keeping
+ * its look; applied when its route renders (applyStyle). Its `sheet` is
+ * there once it has loaded.
+ */
+function sheetOf(e: RouteEntry): HTMLLinkElement | undefined {
+  if (cssFiles === undefined) {
+    const [files, inline] = JSON.parse(document.getElementById("fk-css")?.textContent ?? "[{},[]]") as [Record<string, string>, string[]];
+    cssFiles = files;
+    for (const id of inline) sheets.set(id, 0);
+  }
+  let l = sheets.get(e.id);
+  if (l === undefined && cssFiles[e.id] !== undefined) {
+    sheets.set(e.id, (l = document.createElement("link")));
+    l.rel = "stylesheet";
+    l.media = "not all";
+    // (a stylesheet for no media is fetched last otherwise: after the data)
+    l.fetchPriority = "high";
+    l.href = cssFiles[e.id]!;
+    document.head.append(l);
+  }
+  return l || undefined;
+}
+
+/** Whether a route file's CSS can apply now: none, on the page, or loaded. */
+const styleReady = (e: RouteEntry) => (sheetOf(e)?.sheet ?? 0) !== null;
+
+/** A route file's stylesheet loaded, to wait for (null: nothing to wait for; failed: it holds back nothing). */
+function styleLoad(e: RouteEntry): Promise<unknown> | null {
+  const l = sheetOf(e);
+  return l === undefined || l.sheet !== null
+    ? null
+    : new Promise((r) => {
+        l.addEventListener("load", r);
+        l.addEventListener("error", r);
+      });
+}
+
+/** A route file's CSS applied, as its route renders (in the same task: no frame without it). */
+function applyStyle(e: RouteEntry) {
+  const l = sheets.get(e.id);
+  if (l) l.removeAttribute("media");
+  sheets.set(e.id, 0);
+}
+
+/**
+ * The routes' CSS files in the browser, which the generated client passes
+ * to FileRouter (`styles`) only when the app has CSS: the others carry none
+ * of it.
+ */
+export const routeStyles = { ready: styleReady, load: styleLoad, apply: applyStyle };
+/** FileRouter's, in the browser. */
+let styles: typeof routeStyles | undefined;
+
 const moduleOf = (e: RouteEntry) => (typeof e.mod === "function" ? mods.get(e.id) : e.mod);
 
 /**
@@ -739,6 +800,7 @@ const InLayout = (p: { scope: LayoutScope; children?: unknown }) => runWithConte
 function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null): AnyComponent {
   const { request, routes, load } = ctx;
   const C: MaybeLazy = (props: { children?: unknown }) => {
+    if (request === undefined) styles?.apply(e);
     const ps = params();
     const loc = url();
     const m = moduleOf(e)!;
@@ -835,6 +897,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
       Promise.allSettled([
         // the data first: the server's answer is the one that comes last
         data && e.load && !cached(e, path) ? fetchData(e, path) : null,
+        styles?.load(e),
         mods.has(e.id) || typeof e.mod !== "function" ? null : (importing ??= e.mod().then(
               (m) => mods.set(e.id, m),
               (err) => {
@@ -856,7 +919,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
       }
     };
 
-    C.ready = (path: string) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path));
+    C.ready = (path: string) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path)) && (styles?.ready(e) ?? true);
   }
   ctx.comps.set(e.id, C);
   return C;
@@ -1000,8 +1063,9 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
     });
     const m = signal(moduleOf(err));
     if (m.value === undefined)
-      (err.mod as () => Promise<RouteModule>)().then((x) => {
+      Promise.all([(err.mod as () => Promise<RouteModule>)(), styles?.load(err)]).then(([x]) => {
         mods.set(err.id, x);
+        styles?.apply(err);
         m.value = x;
       });
     return () => (m.value === undefined ? null : new FkElement(m.value.default!, { status: f.status, body: f.body } as Record<string, unknown>));
@@ -1062,12 +1126,13 @@ function listenPress() {
  * and layouts: the server's manifest leaves its endpoints out of it). On the
  * server, `request` is the one being answered.
  */
-export function FileRouter(props: { routes: RouteEntry[]; request?: Request; load?: Loader; form?: typeof formFlash; failure?: RouteFailure; errors?: typeof errorPages }) {
+export function FileRouter(props: { routes: RouteEntry[]; request?: Request; load?: Loader; form?: typeof formFlash; failure?: RouteFailure; errors?: typeof errorPages; styles?: typeof routeStyles }) {
   const request = props.request;
   const ctx: Ctx = { request, routes: props.routes, load: props.load, failure: props.failure, comps: new Map(), errors: props.errors };
   if (request === undefined) {
     listenPress();
     errorFiles = props.errors !== undefined ? props.routes.filter((e) => e.kind === "error") : [];
+    styles = props.styles;
   }
   const app = new FkElement(Router, {
     url: request?.url,
@@ -1720,18 +1785,23 @@ export function chainOf(routes: RouteEntry[], page: RouteEntry): RouteEntry[] {
 const pageHeads = new Map<string, string>();
 let routeCss: Record<string, string> | undefined;
 let routeJs: Record<string, string[]> | undefined;
+/** Each route file's CSS file, as JSON for the page (see sheetOf); "" without. */
+let cssMap: string | undefined;
 
 /**
  * On the server, built by the fk CLI: what the head of the page a request
  * renders needs from the build, for the page and its layouts: their CSS, as
- * a `<style>` (each route file's own, `process.env.FK_ROUTE_CSS`; the rest
- * of the app's CSS comes after the page, see renderToResponse), and their
+ * a `<style>` (each route file's own, `process.env.FK_ROUTE_CSS`), and their
  * scripts to fetch at once (`<link rel="preload" as="script">`,
- * `process.env.FK_ROUTE_JS`), not once the entry asks for them. "" in fk dev.
+ * `process.env.FK_ROUTE_JS`), not once the entry asks for them. With them,
+ * each route file's CSS file and those written in the page: a navigation
+ * links the next page's (`process.env.FK_ROUTE_CSS_FILE`, see sheetOf), so
+ * no page gets the CSS of the others. "" in fk dev.
  */
 export function routeHead(routes: RouteEntry[], request: Request, failure?: RouteFailure): string {
   routeCss ??= JSON.parse(process.env.FK_ROUTE_CSS || "{}") as Record<string, string>;
   routeJs ??= JSON.parse(process.env.FK_ROUTE_JS || "{}") as Record<string, string[]>;
+  cssMap ??= process.env.FK_ROUTE_CSS_FILE && process.env.FK_ROUTE_CSS_FILE !== "{}" ? process.env.FK_ROUTE_CSS_FILE : "";
   if (Object.keys(routeJs).length === 0 && Object.keys(routeCss).length === 0) return "";
   // a failure: its error page's, and the layouts above it
   const err = failure !== undefined ? routes.find((e) => e.id === failure.at) : undefined;
@@ -1742,7 +1812,10 @@ export function routeHead(routes: RouteEntry[], request: Request, failure?: Rout
     const chain = found !== null ? chainOf(routes, found.page) : routes.filter((e) => e.kind === "layout" && e.dir.length === 0);
     const css = chain.map((e) => routeCss![e.id] ?? "").join("");
     const js = new Set(chain.flatMap((e) => routeJs![e.id] ?? []));
-    head = (css === "" ? "" : `<style>${css}</style>`) + [...js].map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("");
+    // ("<" escaped: a file named "</script" would end the element)
+    const inline = JSON.stringify(chain.filter((e) => routeCss![e.id] !== undefined).map((e) => e.id));
+    const files = cssMap === "" ? "" : `<script type="application/json" id="fk-css">${`[${cssMap},${inline}]`.replace(/</g, "\\u003c")}</script>`;
+    head = (css === "" ? "" : `<style>${css}</style>`) + files + [...js].map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("");
     pageHeads.set(key, head);
   }
   return head;

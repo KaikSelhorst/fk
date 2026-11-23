@@ -615,6 +615,8 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(build.exitCode).toBe(0);
       const files = readdirSync(join(out, "client"));
       for (const f of files.filter((f) => f.endsWith(".js"))) expect(await Bun.file(join(out, "client", f)).text()).not.toContain("server-only-db-secret");
+      // no CSS imported (public/'s is linked by hand): the client carries no code for the routes' CSS files
+      expect(readFileSync(join(APP, ".fk", "client.ts"), "utf8")).not.toContain("routeStyles");
       const port = freePort();
       const proc = Bun.spawn([process.execPath, join(out, "server.js")], { env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
       try {
@@ -1175,13 +1177,28 @@ export default () => <h1 class={s.post}>posts</h1>;
   /** The <style> in a page's head (none: ""). */
   const headStyle = (page: string) => /<head>[^]*?<style>([^]*?)<\/style>[^]*?<\/head>/.exec(page)?.[1] ?? "";
 
-  test("fk build with routes/: each page's head has its own CSS and its layouts'; the app's file after the page, for the next ones; one name for a class everywhere", async () => {
-    await built({ "app/routes/global.css": 'body { font-family: sans-serif }\n.quote::after { content: "</style><script>x()</script>" }\n', "app/routes/error.tsx": "export default () => <h1>gone</h1>;\n" }, async ({ dir, page, base }) => {
-      // one CSS file, the app's: none per route
+  test("fk build with routes/: each page's head has its own CSS and its layouts'; each route file's CSS file for the next pages, none with every page's; one name for a class everywhere", async () => {
+    // (rules enough for its file to be worth compressing)
+    const rules = Array.from({ length: 20 }, (_, i) => `.r${i} { margin: ${i}px }\n`).join("");
+    await built({ "app/routes/global.css": 'body { font-family: sans-serif }\n.quote::after { content: "</style><script>x()</script>" }\n' + rules, "app/routes/error.tsx": "export default () => <h1>gone</h1>;\n" }, async ({ dir, page, base }) => {
+      // a CSS file per route file with CSS, for the navigations to it: none with every page's
       const css = readdirSync(dir).filter((f) => f.endsWith(".css"));
-      expect(css).toHaveLength(1);
-      const sheet = readFileSync(join(dir, css[0]!), "utf8");
+      const sheets = css.map((f) => readFileSync(join(dir, f), "utf8"));
+      expect(sheets.some((t) => t.includes("post_") && t.includes("card_"))).toBe(false);
       const home = await page("/");
+      // which file is each route file's, and which the page has written in it
+      const map = (html: string) => JSON.parse(/<script type="application\/json" id="fk-css">([^<]*)<\/script>/.exec(html)![1]!) as [Record<string, string>, string[]];
+      const [files, inHome] = map(home);
+      // an app with CSS: the client links the next pages' files
+      expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).toContain("styles: routeStyles");
+      expect(Object.values(files).map((u) => u.slice(1)).sort()).toEqual([...css].sort());
+      const text = (id: string) => readFileSync(join(dir, files[id]!), "utf8");
+      // the home's: the layout's and its own (with the card's module)
+      expect(inHome).toHaveLength(2);
+      expect(inHome.some((id) => text(id).includes("body{font-family:sans-serif}"))).toBe(true);
+      expect(inHome.some((id) => text(id).includes("card_"))).toBe(true);
+      const postsId = Object.keys(files).find((id) => text(id).includes("post_"))!;
+      const sheet = text(postsId);
       const [card, title] = classes(home) as [string, string];
       expect(card).toMatch(/^card_[\w-]+$/);
       expect(title).toMatch(/^base_[\w-]+ title_[\w-]+$/);
@@ -1193,14 +1210,16 @@ export default () => <h1 class={s.post}>posts</h1>;
       // a </style> in the CSS cannot end the element (escaped: CSS reads it the same)
       expect(style).toContain('content:"<\\/style><script>x()</script>"');
       expect(home.match(/<\/style>/g)).toHaveLength(1);
-      // after the page and its script: the app's file, with every page's CSS
-      expect(home).toMatch(new RegExp(`</script><link rel="stylesheet" href="/${css[0]!.replace(".", "\\.")}"></body></html>$`));
-      for (const name of [card, ...title.split(" ")]) expect(sheet).toContain(`.${name}{`);
+      // no stylesheet linked: the next pages' CSS comes with them
+      expect(links(home)).toEqual([]);
+      expect(home).toMatch(/<\/script><\/body><\/html>$/);
       expect(sheet).toMatch(/\.post_[\w-]+\{/);
+      expect(sheet).not.toContain(card);
       // the browser's code names them as the server did (hydration)
       const scripts = readdirSync(dir).filter((f) => f.endsWith(".js"));
       expect(scripts.some((f) => readFileSync(join(dir, f), "utf8").includes(`"${card}"`))).toBe(true);
-      const res = await fetch(`${base}/${css[0]}`, { headers: { "accept-encoding": "br" } });
+      const layoutId = inHome.find((id) => text(id).includes("body{"))!;
+      const res = await fetch(base + files[layoutId], { headers: { "accept-encoding": "br" } });
       expect(res.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
       expect(res.headers.get("content-type")).toStartWith("text/css");
       expect(res.headers.get("content-encoding")).toBe("br");
@@ -1210,7 +1229,9 @@ export default () => <h1 class={s.post}>posts</h1>;
       expect(postStyle).toContain(`.${classes(posts)[0]}{`);
       expect(postStyle).toContain("body{font-family:sans-serif}");
       expect(postStyle).not.toContain(card);
-      expect(links(posts)).toEqual([`/${css[0]}`]);
+      expect(links(posts)).toEqual([]);
+      expect(map(posts)[1]).toContain(postsId);
+      expect(map(posts)[1]).not.toContain(inHome.find((id) => text(id).includes("card_")));
       // no page there: its error page's, inside the root layout
       const missing = headStyle(await page("/nothing"));
       expect(missing).toContain("body{font-family:sans-serif}");

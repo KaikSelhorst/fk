@@ -1712,8 +1712,13 @@ const Styles = () => (
       <li>
         <b>With <code>routes/</code>, built:</b> each page's head has its own CSS and its layouts' (<code>&lt;style&gt;</code>), and nothing
         else: it arrives with the HTML, so the page paints with no round trip for CSS (the blog of the benchmarks, on a slow 4G network: 200 ms,
-        Nuxt 240, Next.js 364). The CSS of the whole app follows the page, as one file named by its content, kept by the browser: a navigation
-        never waits for CSS, and the cascade is the same whichever page came first. Static pages have it as the others.
+        Nuxt 240, Next.js 364). No page gets the CSS of the others: each route file's CSS is its own file, named by its content, fetched
+        with the page's code and data when a link to it is pointed at or followed, and applied as the page shows. Static pages have it as the
+        others.
+      </li>
+      <li>
+        <b>The cascade:</b> a CSS module's classes are the page's alone, in any order. Global CSS imported by a page (not by a layout) is
+        added when that page is first shown and stays: keep global CSS in the root layout, where every page has it first.
       </li>
       <li>
         <b>A server of your own</b> (a server entry): the client's CSS as one stylesheet, written into each page when small (4 kB gzip at most),

@@ -277,9 +277,7 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   const doc: RenderOptions = {
     passes: options.passes,
     prefix: options.prefix ?? `${lead}${options.head ?? ""}</head><body><div id="app">`,
-    // the CLI's CSS for the whole app when the head has only the page's
-    // (routeHead): after the page, it holds back no paint; for the next pages
-    suffix: options.suffix ?? `</div>${scripts.join("")}${options.styles === undefined && process.env.FK_CLIENT_CSS_LATE ? `<link rel="stylesheet" href="${process.env.FK_CLIENT_CSS_LATE}">` : ""}</body></html>`,
+    suffix: options.suffix ?? `</div>${scripts.join("")}</body></html>`,
   };
   const crawler = CRAWLER.test(options.request?.headers.get("user-agent") ?? "");
   if (options.stream === false || crawler) {

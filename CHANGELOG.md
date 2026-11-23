@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- With `routes/`, no page gets the CSS of the others: each route file's CSS
+  is a file of its own, fetched with the page's code and data when a link
+  to it is pointed at or followed, and applied as the page shows (the
+  styled blog's home: 4.9 → 1.8 kB of CSS, gzip; Next.js 1.8). The file
+  with the whole app's CSS after the page is gone. The router's code for it
+  (+260 B gzip) only in apps with CSS; +40 B in the others.
+
 ## [0.42.0] - 2026-12-20
 
 The API held to GUIDELINES.md: one way to redirect on the server, only the

@@ -403,8 +403,8 @@ render(
   sent (level 1, past a packet: 1,400 bytes; their shared start, the head
   and its CSS, compressed once per route; a streamed page part by part).
   With `routes/`,
-  each page's head has its own CSS and its layouts', and the app's CSS file
-  follows the page. The head names the scripts the page runs
+  each page's head has its own CSS and its layouts'; a navigation fetches
+  the next page's CSS file with its code and data. The head names the scripts the page runs
   (a `preload`: the client's, its layouts' and its own), fetched side
   by side. A complete app:
   `example-ssr/` (a blog: router, data streamed in, head per page, a 404)
@@ -737,13 +737,11 @@ the JavaScript a page loads
 to call a server function (Nuxt 29 B and Next.js 218 B, fk 441: theirs is in
 every page's bundle), the dashboard's garbage collection (Svelte 141 ms, fk
 168), and in the
-styled blog (`bench/meta/css.ts`) the home's CSS (Next.js 1.8 kB, fk 4.9:
-fk sends the whole app's stylesheet after the page, so a navigation fetches
-none), the click on a post until its title shows styled on slow 4G (Nuxt
-27 ms, fk 185: Nuxt's post page reads its data in the browser, its data
+styled blog (`bench/meta/css.ts`) the click on a post until its title shows styled on slow 4G (Nuxt
+27 ms, fk 190: Nuxt's post page reads its data in the browser, its data
 module in the bundle; fk's asks the server for the route's `load`), and the
 same click made with the mouse, over the link first (SolidStart 5.7 ms, fk
-8.1: fk asks for the post once the mouse has stayed 65 ms over the link, so
+12 to 18 from run to run: fk asks for the post once the mouse has stayed 65 ms over the link, so
 a pointer passing by asks for nothing). And a few within 11%: creating
 10,000 rows, appending 1,000 and clearing 1,000 with the CPU 4× slower
 (Solid, by 1 to 2.2 ms; the four create and clear benchmarks trade places
