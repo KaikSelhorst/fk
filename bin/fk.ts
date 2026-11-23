@@ -137,7 +137,9 @@ function generate(root: string): { server: string; client: string } {
   // transitions only for one whose CSS asks for them
   const sheets = cssFiles(root);
   const css = sheets.length > 0;
-  const transitions = sheets.some((f) => VIEW_TRANSITION.test(readFileSync(f, "utf8")));
+  // (public/'s too: a stylesheet linked by hand is the app's CSS as much)
+  const pub = join(root, "public");
+  const transitions = [...sheets, ...(existsSync(pub) ? cssFiles(pub, [], false) : [])].some((f) => VIEW_TRANSITION.test(readFileSync(f, "utf8")));
   writeIfChanged(
     server,
     `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${manifest(routes, "server")}\n` +

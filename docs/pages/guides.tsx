@@ -1532,8 +1532,8 @@ const Navigation = () => (
         <b>The scroll</b> goes with the new page, inside the transition: the old one is captured where it was.
       </li>
       <li>
-        <b>What it costs.</b> <code>fk build</code> and <code>fk dev</code> look for the rule in the app's CSS: only an app with it carries
-        the code (~110 B gzip). Where the browser has no view transitions, a page shows at once, as without the rule. With{" "}
+        <b>What it costs.</b> <code>fk build</code> and <code>fk dev</code> look for the rule in the app's CSS (imported, or in{" "}
+        <code>public/</code>): only an app with it carries the code (~110 B gzip). These docs have it: follow a link in the sidebar. Where the browser has no view transitions, a page shows at once, as without the rule. With{" "}
         <code>routes/</code>; a <a href="/docs/router">router of your own</a> shows its pages at once.
       </li>
     </ul>

@@ -544,8 +544,9 @@ render(
   navigation's new page shows in `document.startViewTransition`, once its
   code and data have loaded, the page scrolled with it; the rest is CSS
   (`view-transition-name`, `::view-transition-old(…)`). A query or hash
-  change shows at once. Only an app with the rule carries the code (~110 B
-  gzip; router apps without it +44 B)
+  change shows at once. The rule is looked for in the app's CSS, imported or
+  in `public/`; only an app with it carries the code (~110 B gzip; router
+  apps without it +44 B). The docs site has it
 
 ```tsx
 // routes/posts/[slug].tsx

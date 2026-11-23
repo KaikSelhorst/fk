@@ -20,7 +20,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   app's CSS (the platform's rule for a page load's view transitions), each
   navigation's new page shows in `document.startViewTransition`, once its
   code and data have loaded, the scroll with it; a query or hash change
-  shows at once. Found in the app's CSS by `fk build` and `fk dev`: ~110 B
+  shows at once. Found in the app's CSS (imported, or in `public/`) by `fk
+  build` and `fk dev`; the docs site has it: ~110 B
   gzip for an app with the rule, +44 B for router apps without it.
 
 ### Fixed

@@ -1184,6 +1184,10 @@ export default () => <h1 class={s.post}>posts</h1>;
       // the rule reaches the page too: the browser's own, for a page load
       expect(await page("/")).toContain("@view-transition");
     });
+    // in a stylesheet public/ has, linked by hand: the same
+    await built({ "app/public/site.css": "@view-transition { navigation: auto }\n" }, async ({ dir }) => {
+      expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).toContain("viewTransitions();");
+    });
   }, 60000);
 
   /** The <style> in a page's head (none: ""). */
