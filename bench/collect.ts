@@ -46,7 +46,7 @@ const meta = await read("meta.json");
 if (meta) {
   const r = meta.results as Record<string, Record<string, number | null>>;
   const pick = (k: string) => each(r, (x) => x[k]);
-  const src = `bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once`;
+  const src = `bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once, by the server in every app (Nuxt useFetch on its endpoint, SolidStart a "use server" query, SvelteKit +page.server, Next.js a server component)`;
   sections.push({
     id: "meta-server",
     group: "Meta-frameworks",

@@ -2302,6 +2302,21 @@ for the control-flow operations).
   (13.10 → 13.76 kB raw), passed by the generated client only to apps with
   a `.css` file (`routeStyles`, as `errorPages`); without, +40 B (the
   optional calls). The first load of the blog's home −2.8 kB in all.
+- **The blog made fair (eea5eec):** Nuxt's pages read their data with
+  `useAsyncData(() => getPost(…))` and SolidStart's with `createAsync(() =>
+  getPost(…))`: on a navigation, the data module ran in the browser (it was
+  in their client bundles), no request, which no page backed by a database
+  can do. Now each asks its server, in the way its docs give: Nuxt
+  `useFetch` on its endpoints (`/api/posts` added), SolidStart a `query`
+  with `"use server"` and the route's `preload`; SvelteKit
+  (`+page.server.ts`), Next.js (a server component) and fk (`load`) did
+  already. The posts are in no client bundle now. Measured again, fk, Nuxt
+  and SolidStart (`bench/results/eea5eec/`, the rest v0.42.0's): the styled
+  click from code fk 195 ms, Nuxt 27 → 203, SolidStart 241; with the mouse
+  fk 17, SolidStart 7.3 (its router asks as the pointer arrives), Nuxt 212;
+  the unstyled navigation to a post fk 12, SolidStart 10.3 → 18, Nuxt 19;
+  Nuxt's home 1,828 → 1,521 req/s (useFetch on the server). fk first in 77
+  of 90.
 
 ### Priority 4: lists (`For`)
 

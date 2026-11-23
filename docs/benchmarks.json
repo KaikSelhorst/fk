@@ -1,6 +1,6 @@
 {
   "env": {
-    "name": "v0.42.0",
+    "name": "eea5eec",
     "bun": "1.4.4",
     "browser": "Edg/158.0.4370.33"
   },
@@ -9,40 +9,40 @@
       "id": "meta-server",
       "group": "Meta-frameworks",
       "title": "Server, in production",
-      "source": "bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once. 64 requests in flight for 8 s; memory after them. Every page rendered on each request: Next.js with force-dynamic (its default renders the home once, at build time, then serves that file: 2,796/s; on Node instead of Bun it renders 471/s); its post page is rendered per request by default",
+      "source": "bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once, by the server in every app (Nuxt useFetch on its endpoint, SolidStart a \"use server\" query, SvelteKit +page.server, Next.js a server component). 64 requests in flight for 8 s; memory after them. Every page rendered on each request: Next.js with force-dynamic (its default renders the home once, at build time, then serves that file: 2,796/s; on Node instead of Bun it renders 471/s); its post page is rendered per request by default",
       "rows": [
         {
           "label": "home: requests per second",
           "unit": "req/s",
           "lower": false,
           "values": {
-            "fk": 9255,
+            "fk": 9031,
             "next": 573,
             "sveltekit": 4994,
-            "nuxt": 1828,
-            "solidstart": 4218
+            "nuxt": 1521,
+            "solidstart": 3882
           }
         },
         {
           "label": "home: latency p50",
           "unit": "ms",
           "values": {
-            "fk": 7.01,
+            "fk": 7.18,
             "next": 112,
             "sveltekit": 12.8,
-            "nuxt": 32.9,
-            "solidstart": 13.2
+            "nuxt": 41.9,
+            "solidstart": 14.4
           }
         },
         {
           "label": "home: latency p99",
           "unit": "ms",
           "values": {
-            "fk": 13.5,
+            "fk": 13.8,
             "next": 134,
             "sveltekit": 24.3,
-            "nuxt": 69.4,
-            "solidstart": 31.3
+            "nuxt": 54.4,
+            "solidstart": 34.2
           }
         },
         {
@@ -50,44 +50,44 @@
           "unit": "req/s",
           "lower": false,
           "values": {
-            "fk": 9340,
+            "fk": 9426,
             "next": 536,
             "sveltekit": 4831,
-            "nuxt": 1958,
-            "solidstart": 4602
+            "nuxt": 1679,
+            "solidstart": 3934
           }
         },
         {
           "label": "post: latency p99",
           "unit": "ms",
           "values": {
-            "fk": 13.4,
+            "fk": 13.2,
             "next": 172,
             "sveltekit": 25,
-            "nuxt": 63.8,
-            "solidstart": 28.6
+            "nuxt": 46.7,
+            "solidstart": 33.1
           }
         },
         {
           "label": "server memory",
           "unit": "MB",
           "values": {
-            "fk": 58.5,
+            "fk": 58.4,
             "next": 218,
             "sveltekit": 88.7,
-            "nuxt": 114,
-            "solidstart": 79.5
+            "nuxt": 128,
+            "solidstart": 80.8
           }
         },
         {
           "label": "server start",
           "unit": "ms",
           "values": {
-            "fk": 40.5,
+            "fk": 36.6,
             "next": 346,
             "sveltekit": 67.8,
-            "nuxt": 114,
-            "solidstart": 47.9
+            "nuxt": 116,
+            "solidstart": 48
           }
         }
       ]
@@ -96,7 +96,7 @@
       "id": "meta-browser",
       "group": "Meta-frameworks",
       "title": "Page, in the browser",
-      "source": "bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once. Edge, CPU 4× slower, no cache, median of 10 loads; JavaScript as the browser loads it for the home, each file gzipped",
+      "source": "bench/meta/run.ts: the same blog (a layout, a home listing posts from its loader, a post by slug) built for production and served by Bun; data returned at once, by the server in every app (Nuxt useFetch on its endpoint, SolidStart a \"use server\" query, SvelteKit +page.server, Next.js a server component). Edge, CPU 4× slower, no cache, median of 10 loads; JavaScript as the browser loads it for the home, each file gzipped",
       "rows": [
         {
           "label": "JavaScript for the home (gzip)",
@@ -105,37 +105,37 @@
             "fk": 15.1,
             "next": 137,
             "sveltekit": 35.4,
-            "nuxt": 75.4,
-            "solidstart": 19.7
+            "nuxt": 76.9,
+            "solidstart": 34.8
           }
         },
         {
           "label": "HTML of the home (gzip)",
           "unit": "kB",
           "values": {
-            "fk": 0.526,
+            "fk": 0.523,
             "next": 1.94,
             "sveltekit": 0.864,
-            "nuxt": 0.969,
-            "solidstart": 1.04
+            "nuxt": 0.981,
+            "solidstart": 1.07
           }
         },
         {
           "label": "script time while loading (with hydration)",
           "unit": "ms",
           "values": {
-            "fk": 0.823,
+            "fk": 0.79,
             "next": 6.42,
             "sveltekit": 1.65,
-            "nuxt": 4,
-            "solidstart": 2.12
+            "nuxt": 3.94,
+            "solidstart": 2.51
           }
         },
         {
           "label": "first contentful paint",
           "unit": "ms",
           "values": {
-            "fk": 44,
+            "fk": 40,
             "next": 56,
             "sveltekit": 68,
             "nuxt": 56,
@@ -146,11 +146,11 @@
           "label": "navigation to a post (click → shown)",
           "unit": "ms",
           "values": {
-            "fk": 11.5,
+            "fk": 11.6,
             "next": 23.9,
             "sveltekit": 17.2,
-            "nuxt": 12.4,
-            "solidstart": 10.3
+            "nuxt": 18.7,
+            "solidstart": 18.3
           }
         }
       ]
@@ -293,18 +293,18 @@
           "label": "first contentful paint",
           "unit": "ms",
           "values": {
-            "fk": 204,
+            "fk": 208,
             "next": 368,
             "sveltekit": 580,
-            "nuxt": 244,
-            "solidstart": 672
+            "nuxt": 240,
+            "solidstart": 724
           }
         },
         {
           "label": "home: CSS (gzip, files + inline)",
           "unit": "kB",
           "values": {
-            "fk": 4.92,
+            "fk": 1.75,
             "next": 1.79,
             "sveltekit": 2.08,
             "nuxt": 4.56,
@@ -315,22 +315,22 @@
           "label": "navigation: title shown styled",
           "unit": "ms",
           "values": {
-            "fk": 185,
+            "fk": 195,
             "next": 364,
             "sveltekit": 208,
-            "nuxt": 27.3,
-            "solidstart": 237
+            "nuxt": 203,
+            "solidstart": 241
           }
         },
         {
           "label": "navigation with the mouse: click → title styled",
           "unit": "ms",
           "values": {
-            "fk": 8.1,
+            "fk": 16.9,
             "next": 360,
             "sveltekit": 215,
-            "nuxt": 39.2,
-            "solidstart": 5.7
+            "nuxt": 212,
+            "solidstart": 7.3
           }
         },
         {
@@ -400,11 +400,11 @@
           "label": "production build",
           "unit": "ms",
           "values": {
-            "fk": 138,
+            "fk": 81.2,
             "next": 2410,
             "sveltekit": 1730,
-            "nuxt": 4940,
-            "solidstart": 3547
+            "nuxt": 3736,
+            "solidstart": 3313
           }
         }
       ]

@@ -707,7 +707,9 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.42.0/`): fk comes first in 74 of 90 metrics.
+latest (`bench/results/eea5eec/`: v0.42.0's, with the styled and unstyled
+blogs measured again for fk, Nuxt and SolidStart once every app asked its
+server for a page's data): fk comes first in 77 of 90 metrics.
 
 The same blog in production (`bench/meta/run.ts`; its API route, `bench/meta/api.ts`; served by Bun, data at
 once; the browser is Edge with the CPU 4× slower):
@@ -737,16 +739,14 @@ the JavaScript a page loads
 to call a server function (Nuxt 29 B and Next.js 218 B, fk 441: theirs is in
 every page's bundle), the dashboard's garbage collection (Svelte 141 ms, fk
 168), and in the
-styled blog (`bench/meta/css.ts`) the click on a post until its title shows styled on slow 4G (Nuxt
-27 ms, fk 190: Nuxt's post page reads its data in the browser, its data
-module in the bundle; fk's asks the server for the route's `load`), and the
-same click made with the mouse, over the link first (SolidStart 5.7 ms, fk
-12 to 18 from run to run: fk asks for the post once the mouse has stayed 65 ms over the link, so
-a pointer passing by asks for nothing). And a few within 11%: creating
+styled blog (`bench/meta/css.ts`) the click on a post made with the mouse,
+over the link first, until its title shows styled on slow 4G (SolidStart
+7.3 ms, fk 17: SolidStart asks for the post as the pointer reaches the
+link, fk once it has stayed 65 ms over it, so a pointer passing by asks
+for nothing). And a few within 11%: creating
 10,000 rows, appending 1,000 and clearing 1,000 with the CPU 4× slower
 (Solid, by 1 to 2.2 ms; the four create and clear benchmarks trade places
-from run to run), the navigation to a post in the unstyled blog (SolidStart
-10.3 ms, fk 11.5), and six signal benchmarks against alien-signals, each
+from run to run), and six signal benchmarks against alien-signals, each
 of them won by fk in another run (a deep chain 31.8 vs 35.1 ms, a wide
 diamond 17.6 vs 18.9, the kairo deep, avoidable, diamond and broad cases by
 0.01 to 0.3 ms).
