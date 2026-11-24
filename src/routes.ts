@@ -2041,12 +2041,27 @@ interface SessionState {
  * from the store, so `session().value` is there at once. A request with no
  * session cookie costs a header read.
  */
-export async function openSession(request: Request): Promise<void> {
+export function openSession(request: Request): Promise<void> | undefined {
   const c = (sess ??= (configureSessions(), sess!));
-  const st: SessionState = { value: undefined, id: undefined, maxAge: c.maxAge, pending: [], api: null! };
-  st.api = sessionApi(request, c, st);
-  runs(request).set("session", st);
-  if (!request.headers.get("cookie")?.includes(c.name + "=")) return;
+  // no session cookie: nothing to read, nothing made (session(), if called, makes its state)
+  if (!request.headers.get("cookie")?.includes(c.name + "=")) return undefined;
+  return readSession(request, c);
+}
+
+/** A request's session state, made once: when its cookie is read, or when session() is first called. */
+function stateOf(request: Request, c: Resolved): SessionState {
+  let st = runs(request).get("session") as SessionState | undefined;
+  if (st === undefined) {
+    st = { value: undefined, id: undefined, maxAge: c.maxAge, pending: [], api: null! };
+    st.api = sessionApi(request, c, st);
+    runs(request).set("session", st);
+  }
+  return st;
+}
+
+/** The session the request's cookie holds: opened, or read from the store. */
+async function readSession(request: Request, c: Resolved): Promise<void> {
+  const st = stateOf(request, c);
   const raw = sentCookies(request).get(c.name);
   if (raw === undefined || raw === "") return;
   let text: string | null | undefined;
@@ -2148,9 +2163,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
 export function session(): Session<SessionData> {
   const s = scope?.getStore();
   if (s === undefined) throw new Error("session(): called outside a request's middleware, server function, load or endpoint");
-  const st = runs(s.request).get("session") as SessionState | undefined;
-  if (st === undefined) throw new Error("session(): this request's session was not opened: fk expected its own server (fk dev, or fk build's server.js) to answer it");
-  return st.api as Session<SessionData>;
+  return stateOf(s.request, (sess ??= (configureSessions(), sess!))).api as Session<SessionData>;
 }
 
 /** The writes the request's session waits for (its store's), done before its cookies are. */
