@@ -2647,6 +2647,7 @@ export const session = { read: (request) => …, write: (data) => … };`,
       "What only a framework can do: the locale in the URL with the file router (`/pt/posts/x` is routes/posts/[slug].tsx, the locale read apart), links and `navigate()` keeping it (`href(\"/posts/[slug]\")` gives `/pt/posts/x` on a Portuguese page), the root sending a reader to their language, hreflang links in every page's head, static pages written once per locale (`prerender()`), and the messages a page needs, in its locale only, sent with it.",
       "Messages as functions, not strings to parse: `hello: (name: string) => \\`Olá, ${name}\\``, a plural through `Intl.PluralRules`. Typed (a parameter missing is an error), no message format to parse in the browser (ICU's parsers weigh kilobytes), and the compiler can tell which messages a page uses (`t.hello`, read statically). A translator's tools speak JSON or ICU, not TypeScript: a file per locale they can open is the trade to weigh.",
       "A trap to avoid: a date formatted on the server with its time zone and again in the browser with the reader's differs, and hydration then shows a mismatch. The locale's time zone set once (or the date formatted where it is shown, in the browser) is part of the design.",
+      "Reviewed for its DX before building: `satisfies Messages` by hand (forgotten, a translation missing passes) → the build compares each locale's file with the default's and names what is missing; `plural(\"en\", n) === \"one\" ? …` → `plural(n, { one, other })`; `new Intl.NumberFormat(locale(), …)` at each render (verbose, and Intl's constructors are slow to make) and dates differing between the server's time zone and the browser's → `format.number` / `format.date`, cached, in the app's time zone; no way to switch language → `href(url(), { locale })`, the choice remembered; translators' tools → export and import, not a second format; and a strength to keep: a message returning JSX for a link inside a sentence.",
       "The experiment that decides: the same blog in two locales (a home, a post, a date, a plural, a link) with each option and with Next (next-intl), Nuxt (@nuxtjs/i18n), SvelteKit (Paraglide) and Astro: lines and files to set it up, the JavaScript and messages a page sends (one locale, three, thirty), what a missing translation or a typo in a key does, and the time to render a page.",
     ],
     frameworks: [
@@ -2696,41 +2697,53 @@ getRelativeLocaleUrl("pt", "posts/x"); // "/pt/posts/x"`,
       {
         id: "routes-messages",
         name: "Locales in routes/, messages as typed functions, only what a page uses",
-        summary: "`routes/i18n.ts` (optional, as routes/session.ts) names the locales and the default; the router reads the locale from the URL (`/pt/…`, the default with no prefix), `href`, links and `navigate()` keep it, the root sends a reader to their language (Accept-Language), every page's head gets its hreflang links, `prerender()` writes each locale. `messages/<locale>.ts` exports functions, typed by the default locale's file (a key or a parameter missing in another is a type error). `messages()` gives the current locale's; the compiler sees which a page reads (`t.hello`) and sends those only, in its locale only.",
+        summary: "`routes/i18n.ts` (optional, as routes/session.ts) names the locales, the default and the app's time zone; the router reads the locale from the URL (`/pt/…`, the default with no prefix), `href`, links and `navigate()` keep it, `href(url(), { locale })` is the same page in another (the choice remembered in a cookie, over Accept-Language), the root sends a reader to their language, every page's head gets its hreflang links, `prerender()` writes each locale. `messages/<locale>.ts` exports functions; the build checks each against the default's (a key or a parameter missing: an error naming it, no `satisfies` to remember). `messages()` gives the current locale's; the compiler sees which a page reads (`t.hello`) and sends those only, in its locale only. `plural(n, { one, other… })` picks a form with `Intl.PluralRules`; `format.number`, `format.date` are `Intl` cached, in the app's time zone (the same text on the server and in the browser: no hydration mismatch). A message can return JSX (a link inside a sentence). `fk messages export` / `import` hand translators a JSON (or XLIFF) per locale.",
         code: `// routes/i18n.ts
 import { locales } from "fk/routes";
-export default locales({ default: "en", others: ["pt", "es"] });
+export default locales({ default: "en", others: ["pt", "es"], timeZone: "America/Sao_Paulo" });
 
-// messages/en.ts: the default's, and the types of the others
+// messages/en.ts: the default's, the others checked against it at the build
+import { plural } from "fk/i18n";
 export default {
   hello: (name: string) => \`Hello, \${name}\`,
-  items: (n: number) => (plural("en", n) === "one" ? "1 item" : \`\${n} items\`),
+  items: (n: number) => plural(n, { one: "1 item", other: \`\${n} items\` }),
+  terms: (link: (text: string) => JSX.Element) => <>I agree to the {link("terms")}</>,
 };
 
-// messages/pt.ts: a key or a parameter missing is a type error
+// messages/pt.ts: no \`satisfies\`; a key or a parameter missing is a build error
+//   messages/pt.ts: fk expected \`items\` (in messages/en.ts) and found none
 export default {
   hello: (name: string) => \`Olá, \${name}\`,
-  items: (n: number) => (n === 1 ? "1 item" : \`\${n} itens\`),
-} satisfies Messages;
+  items: (n: number) => plural(n, { one: "1 item", other: \`\${n} itens\` }),
+  terms: (link: (text: string) => JSX.Element) => <>Aceito os {link("termos")}</>,
+};
 
 // any component, load or server function: typed, the locale from the URL
 const t = messages();
-<p>{t.hello(user.name)}</p>
-<p>{new Intl.NumberFormat(locale(), { style: "currency", currency: "BRL" }).format(price)}</p>
-<a href={href("/posts/[slug]", { params: { slug } })}>{t.read()}</a> // /pt/posts/x on a Portuguese page`,
+<p>{t.hello(user.name)} · {t.items(cart.length)}</p>
+<p>{format.number(total, { style: "currency", currency: "BRL" })} · {format.date(post.date, { dateStyle: "long" })}</p>
+<a href={href("/posts/[slug]", { params: { slug } })}>…</a> // /pt/posts/x on a Portuguese page
+<a href={href(url(), { locale: "en" })}>English</a>          // this page in English, the choice remembered
+
+// translators: a file per locale for their tools, and back
+// fk messages export --format xliff   →  messages/pt.xliff
+// fk messages import messages/pt.xliff`,
         pros: [
-          "The URL, links, redirect, hreflang and static pages handled where the router already is",
-          "Typed both ways: a key, a parameter or a translation missing is an error at the build",
+          "The URL, links, language switching, redirect, hreflang and static pages handled where the router already is",
+          "A translation missing is a build error naming the key and the file: nothing to declare",
           "A page sends its messages, in its locale: not every message, not every locale",
-          "The platform for the rest (Intl): no message format to parse, nothing to install",
+          "Plurals for every language (Intl.PluralRules), numbers and dates cached and in one time zone (no hydration mismatch)",
+          "A sentence with a link or bold inside is a function returning JSX, typed (ICU and JSON make it markup in a string)",
+          "Translators keep their tools: export and import, the code stays the one way",
         ],
         cons: [
-          "Messages in TypeScript: a translator's tools want JSON or ICU (an export could be generated)",
           "The compiler's work to find a page's messages (a dynamic `t[key]` sends all of them)",
+          "A message with logic (a function beyond text and plurals) exports as a note, not as text to translate",
+          "Translated slugs (/pt/artigos/x) not here: a change to the route scanner, a step after",
           "A second reserved file in routes/",
         ],
-        cost: "Estimate: the router's locale ~150–300 B gzip for an app with i18n.ts; each page's messages, its own; 0 B without",
-        scores: { dx: 5, performance: 5, size: 5, effort: 2, familiar: 4, bundle: 5, translators: 3 },
+        cost: "Estimate: the router's locale ~150–300 B gzip for an app with i18n.ts, plural and format ~100 B each when used; each page's messages, its own; 0 B without",
+        scores: { dx: 5, performance: 5, size: 5, effort: 1, familiar: 4, bundle: 5, translators: 4 },
         recommended: true,
       },
       {
