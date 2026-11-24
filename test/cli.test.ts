@@ -2087,6 +2087,47 @@ describe("locales", () => {
     });
   }, 60000);
 
+  test("a variant's missing messages from its fallback; a right-to-left language's dir; the locales typed", async () => {
+    const files = {
+      "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["ar", "pt-BR", "pt-PT"], fallback: { "pt-PT": "pt-BR" } });\n',
+      "app/messages/en.ts": 'export const hello = () => "Hello";\nexport const colour = () => "colour";\n',
+      "app/messages/ar.ts": 'export const hello = () => "مرحبا";\nexport const colour = () => "لون";\n',
+      "app/messages/pt-BR.ts": 'export const hello = () => "Olá";\nexport const colour = () => "cor";\n',
+      // only what differs
+      "app/messages/pt-PT.ts": 'export const colour = () => "cor (PT)";\n',
+      "app/routes/index.tsx": 'import { messages } from "fk/i18n";\nexport default () => <p id="m">{messages().hello()} {messages().colour()}</p>;\n',
+    };
+    await app(files, async (dir, b) => {
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      expect(readFileSync(join(dir, ".fk/routes.d.ts"), "utf8")).toContain('locales: typeof import("../routes/i18n")["default"];');
+      // the variant's page module: its own message, the rest from its fallback's file
+      const own = readFileSync(join(dir, ".fk/messages/pt-PT/" + readdirSync(join(dir, ".fk/messages/pt-PT"))[0]), "utf8");
+      expect(own).toContain("messages/pt-PT.ts");
+      expect(own).toContain("messages/pt-BR.ts");
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+        const page = async (p: string) => (await (await fetch(base + p, { headers: { accept: "text/html" } })).text()).replace(/<!--[^>]*-->/g, "");
+        const pt = await page("/pt-PT");
+        expect(text(pt, "m")).toBe("Olá cor (PT)");
+        const ar = await page("/ar");
+        expect(ar).toContain('<html lang="ar" dir="rtl">');
+        expect(await page("/")).toContain('<html lang="en">');
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+    // without the fallback: the variant's missing message is the build's error, naming what to add
+    await app({ ...files, "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["ar", "pt-BR", "pt-PT"] });\n' }, async (_dir, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr.toString()).toContain('messages/pt-PT.ts: fk expected `hello` (in messages/en.ts) and found none: add it, or a page in "pt-PT" shows nothing there (or name a fallback for "pt-PT" in routes/i18n.ts)');
+    });
+  }, 60000);
+
   test("messages as a default export: the build stops, saying each message is an export of its own", async () => {
     await app({ ...APP, "app/messages/pt.ts": 'export default { hello: (n: string) => n };\n' }, async (_dir, b) => {
       expect(b.exitCode).not.toBe(0);

@@ -1624,26 +1624,40 @@ function withCookies(request: Request, res: Response): Response {
 // ---------------------------------------------------------------------------
 
 /** How an app's languages work (routes/i18n.ts). */
-export interface LocalesConfig {
+export interface LocalesConfig<L extends string = string> {
   /** the default locale: its pages have no prefix (`/posts/x`) */
-  default: string;
+  default: L;
   /** the others: each under its prefix (`/pt/posts/x`) */
-  others: readonly string[];
+  others: readonly L[];
   /** the time zone dates are formatted in (format.date), the same on the server and in the browser; the server's by default */
   timeZone?: string;
+  /**
+   * Where a locale's missing messages come from (`{ "pt-PT": "pt-BR" }`: a
+   * variant's file holds only what differs); one locale after another, as
+   * far as the chain goes. Without it, every locale has every message.
+   */
+  fallback?: Partial<Record<L, L>>;
 }
 
-/** routes/i18n.ts's default export (see locales). */
-export interface Locales {
-  readonly config: LocalesConfig;
+/** routes/i18n.ts's default export (see locales): its locales' names, the type of `locale()` and `alternate()`. */
+export interface Locales<L extends string = string> {
+  readonly config: LocalesConfig<L>;
 }
+
+/** One of the app's locales, as routes/i18n.ts names them (`"en" | "pt"`); any string without fk's types. */
+export type Locale = Register extends { locales: Locales<infer L> } ? L : string;
 
 /**
  * The app's languages, as routes/i18n.ts exports it: `export default
  * locales({ default: "en", others: ["pt"] })`. Each locale's messages are
  * `messages/<locale>.ts`, the default's typing the others'.
  */
-export const locales = (config: LocalesConfig): Locales => ({ config });
+export const locales = <const D extends string, const O extends string = never>(config: {
+  default: D;
+  others: readonly O[];
+  timeZone?: string;
+  fallback?: Partial<Record<O, D | O>>;
+}): Locales<D | O> => ({ config: config as LocalesConfig<D | O> });
 
 /** A locale's messages, as messages/<default>.ts types them. */
 export type Messages = Register extends { messages: infer M } ? M : Record<string, unknown>;
@@ -1668,10 +1682,16 @@ let i18n: I18n | undefined;
  * here, before it hydrates).
  */
 export function configureLocales(l: Locales, messages: Record<string, unknown> = {}): void {
-  const c = l.config;
+  const c = l.config as LocalesConfig;
   i18n = { def: c.default, all: [c.default, ...c.others], timeZone: c.timeZone, messages: {}, load: undefined, current: undefined };
-  // the server: every locale's module (each message an export)
-  if (process.env.FK_BROWSER !== "1" && typeof window === "undefined") for (const k in messages) i18n.messages[k] = messages[k];
+  // the server: every locale's module (each message an export), a variant's
+  // missing ones from its fallback's (the chain's first that has each)
+  if (process.env.FK_BROWSER !== "1" && typeof window === "undefined")
+    for (const k in messages) {
+      const chain = [k];
+      for (let f = c.fallback?.[k]; f !== undefined && !chain.includes(f); f = c.fallback?.[f]) chain.push(f);
+      i18n.messages[k] = Object.assign({}, ...chain.reverse().map((x) => messages[x]));
+    }
   else {
     // the browser: its page's locale, its messages arriving with each route's code (see routeMessages)
     const first = location.pathname.split("/")[1]!;
@@ -1804,16 +1824,16 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").repl
  * an endpoint, a server function or a middleware. Without routes/i18n.ts, an
  * error saying so.
  */
-export function locale(): string {
+export function locale(): Locale {
   if (i18n === undefined)
     throw new Error(process.env.NODE_ENV !== "production" ? "locale(): fk expected routes/i18n.ts (export default locales({ default: \"en\", others: [\"pt\"] })) and found none" : "locale(): no routes/i18n.ts");
   // the browser's: known since it started (the server's part below left out of its build)
-  if (i18n.current !== undefined || process.env.FK_BROWSER === "1") return i18n.current!;
+  if (i18n.current !== undefined || process.env.FK_BROWSER === "1") return i18n.current! as Locale;
   const st = scope?.getStore();
-  if (st !== undefined) return (runs(st.request).get("locale") as string | undefined) ?? i18n.def;
+  if (st !== undefined) return ((runs(st.request).get("locale") as string | undefined) ?? i18n.def) as Locale;
   // rendering on the server: the router's base is its locale's prefix
   const b = routerBase();
-  return b === "" ? i18n.def : b.slice(1);
+  return (b === "" ? i18n.def : b.slice(1)) as Locale;
 }
 
 /** The current locale's messages (messages/<locale>.ts), typed by the default's. */
@@ -1823,7 +1843,7 @@ export function messages(): Messages {
 }
 
 /** The current page in another locale (`alternate("pt")`: "/pt/posts/x"): a language switcher's link, with `hreflang` (a full load, its messages). */
-export function alternate(l: string): string {
+export function alternate(l: Locale): string {
   const where = url().value;
   return prefixOf(l) + (where.pathname === "/" && prefixOf(l) !== "" ? "" : where.pathname) + where.search;
 }

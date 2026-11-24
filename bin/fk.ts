@@ -129,12 +129,12 @@ const LAYOUT_TYPE = /:active-view-transition-type\([^)]*\blayout\b/;
  * parameters, missing or added. In a build an error; in development a
  * warning (a translation under way).
  */
-function readLocales(root: string, config: string, strict: boolean): { def: string; files: Record<string, string>; names: string[] } {
+function readLocales(root: string, config: string, strict: boolean): { def: string; files: Record<string, string>; names: string[]; source: (l: string, name: string) => string } {
   const load = (f: string) => {
     delete require.cache[f];
     return require(f);
   };
-  const c = load(config).default?.config as { default?: string; others?: string[] } | undefined;
+  const c = load(config).default?.config as { default?: string; others?: string[]; fallback?: Record<string, string> } | undefined;
   if (c === undefined || typeof c.default !== "string" || !Array.isArray(c.others))
     fail(`routes/i18n.ts: fk expected its default export to be locales({ default: "en", others: ["pt"] }), and found ${c === undefined ? "none" : "another value"}`);
   const files: Record<string, string> = {};
@@ -153,14 +153,30 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
       );
     return m;
   };
-  const def = files[c.default] === undefined ? undefined : exportsOf(c.default);
+  const all = [c.default, ...c.others];
+  for (const [from, to] of Object.entries(c.fallback ?? {}))
+    if (!all.includes(from) || !all.includes(to)) fail(`routes/i18n.ts: fallback { "${from}": "${to}" }: fk expected locales it names (${all.join(", ")})`);
+  /** a locale's chain: itself, then its fallback's, as far as it goes */
+  const chain = (l: string) => {
+    const out = [l];
+    for (let f = c.fallback?.[l]; f !== undefined && !out.includes(f); f = c.fallback?.[f]) out.push(f);
+    return out;
+  };
+  const loaded = new Map<string, Record<string, unknown>>();
+  const exp = (l: string) => {
+    if (!loaded.has(l)) loaded.set(l, files[l] === undefined ? {} : exportsOf(l));
+    return loaded.get(l)!;
+  };
+  const def = files[c.default] === undefined ? undefined : exp(c.default);
   if (def !== undefined)
     for (const l of c.others) {
       if (files[l] === undefined) continue;
-      const m = exportsOf(l);
+      const m = exp(l);
       const name = relative(root, files[l]!);
       for (const k of Object.keys(def)) {
-        if (!(k in m)) problems.push(`${name}: fk expected \`${k}\` (in ${relative(root, files[c.default]!)}) and found none: add it, or a page in "${l}" shows nothing there`);
+        // a variant's: from its fallback, when the chain has it
+        if (!(k in m) && chain(l).slice(1).some((f) => k in exp(f))) continue;
+        if (!(k in m)) problems.push(`${name}: fk expected \`${k}\` (in ${relative(root, files[c.default]!)}) and found none: add it, or a page in "${l}" shows nothing there${c.fallback?.[l] === undefined ? ` (or name a fallback for "${l}" in routes/i18n.ts)` : ""}`);
         else if (typeof def[k] === "function" && (typeof m[k] !== "function" || (m[k] as Function).length !== (def[k] as Function).length))
           problems.push(`${name}: \`${k}\` takes ${typeof m[k] === "function" ? (m[k] as Function).length : "no"} parameter(s) where ${relative(root, files[c.default]!)}'s takes ${(def[k] as Function).length}`);
       }
@@ -170,7 +186,9 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
     if (strict) fail(problems.join("\n"));
     for (const p of problems) console.warn(`\x1b[33mfk\x1b[0m ${p}`);
   }
-  return { def: c.default, files, names: def === undefined ? [] : Object.keys(def) };
+  // the file a locale's message comes from: its own, or the chain's first that has it
+  const source = (l: string, n: string) => files[chain(l).find((x) => n in exp(x)) ?? l]!;
+  return { def: c.default, files, names: def === undefined ? [] : Object.keys(def), source };
 }
 
 /**
@@ -228,15 +246,21 @@ function generate(root: string, strict = false): { server: string; client: strin
       if (r.kind !== "page" && r.kind !== "layout" && r.kind !== "error") continue;
       const used = routeMessages(r.file, locales.names, root, join(root, "messages") + sep);
       const each: Record<string, string> = {};
-      for (const [l, f] of msgs) {
+      for (const [l] of msgs) {
         const out = join(dir, "messages", l, r.id + ".ts");
         mkdirSync(dirname(out), { recursive: true });
-        writeIfChanged(out, used.length === 0 ? "export {};\n" : `export { ${used.join(", ")} } from ${JSON.stringify(f)};\n`);
+        // each from its file: a variant's own, the rest from its fallback's
+        const by = new Map<string, string[]>();
+        for (const n of used) {
+          const src = locales.source(l, n);
+          by.set(src, [...(by.get(src) ?? []), n]);
+        }
+        writeIfChanged(out, by.size === 0 ? "export {};\n" : [...by].map(([src, ns]) => `export { ${ns.join(", ")} } from ${JSON.stringify(src)};\n`).join(""));
         each[l] = out;
       }
       routeMsgs.set(r.id, each);
     }
-  writeIfChanged(types, routeTypes(join(root, "routes"), routes, types, sessionConfig, locales?.files[locales.def] ?? null));
+  writeIfChanged(types, routeTypes(join(root, "routes"), routes, types, sessionConfig, locales?.files[locales.def] ?? null, locales === null ? null : i18nConfig));
   writeIfChanged(join(root, "fk-env.d.ts"), FK_ENV);
   const server = join(dir, "server.ts");
   const client = join(dir, "client.ts");

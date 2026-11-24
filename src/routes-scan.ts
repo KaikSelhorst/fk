@@ -143,7 +143,7 @@ export function routeKey(root: string, file: string): string {
  * The routes' types (`.fk/routes.d.ts`): each file's key, its kind and its
  * module, for fk/router's Register (typed keys, parameters, links, calls).
  */
-export function routeTypes(root: string, routes: ScannedRoute[], out: string, session: string | null = null, messages: string | null = null): string {
+export function routeTypes(root: string, routes: ScannedRoute[], out: string, session: string | null = null, messages: string | null = null, i18n: string | null = null): string {
   const from = dirname(out);
   const entries = routes.map((r) => {
     let mod = relative(from, r.file).split(sep).join("/").replace(EXT, "");
@@ -177,7 +177,7 @@ ${entries.join("\n")}
     };
     folders: {
 ${folderTypes.join("\n")}
-    };${session === null ? "" : `\n    session: typeof import(${JSON.stringify(modPath(from, session))})["default"];`}${messages === null ? "" : `\n    messages: typeof import(${JSON.stringify(modPath(from, messages))});`}
+    };${session === null ? "" : `\n    session: typeof import(${JSON.stringify(modPath(from, session))})["default"];`}${messages === null ? "" : `\n    messages: typeof import(${JSON.stringify(modPath(from, messages))});`}${i18n === null ? "" : `\n    locales: typeof import(${JSON.stringify(modPath(from, i18n))})["default"];`}
   }
 }
 `;

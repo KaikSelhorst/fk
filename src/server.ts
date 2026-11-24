@@ -210,7 +210,7 @@ export interface ResponseOptions extends RenderOptions {
   styles?: string | string[];
   /** more of the head, as HTML (stylesheets, fonts), unless `prefix` is given */
   head?: string;
-  /** the document's language (`<html lang>`), unless `prefix` is given */
+  /** the document's language (`<html lang>`, and `dir="rtl"` for one written right to left: Arabic, Hebrew…), unless `prefix` is given */
   lang?: string;
   /** more headers (content-type is text/html) */
   headers?: HeadersInit;
@@ -219,6 +219,22 @@ export interface ResponseOptions extends RenderOptions {
 /** Search engines and link previews: they read the page's head and content as it first arrives. */
 const CRAWLER =
   /bot\b|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|outbrain|pinterest|vkshare|w3c_validator|whatsapp|telegrambot|discordbot|google-inspectiontool|lighthouse/i;
+
+/** Whether a language is written right to left (Intl.Locale's text info: ar, he, fa, ur…), each asked once. */
+const directions = new Map<string, boolean>();
+function rtl(lang: string): boolean {
+  let r = directions.get(lang);
+  if (r === undefined) {
+    try {
+      const l = new Intl.Locale(lang) as Intl.Locale & { textInfo?: { direction?: string }; getTextInfo?: () => { direction?: string } };
+      r = (l.textInfo ?? l.getTextInfo?.())?.direction === "rtl";
+    } catch {
+      r = false;
+    }
+    directions.set(lang, r);
+  }
+  return r;
+}
 
 /**
  * The page as a Response (for Bun.serve): the whole document, unless
@@ -271,7 +287,7 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   const preload = options.client === undefined && !process.env.FK_CLIENT_HTML ? (process.env.FK_CLIENT_PRELOAD ?? "") : "";
   // the page's start the same on every request (the head before the page's
   // own tags): a server compressing the page compresses it once (see whole)
-  const lead = options.prefix === undefined ? `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"` : ""}><head>${CHARSET}${VIEWPORT}${styles}${preload}` : null;
+  const lead = options.prefix === undefined ? `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"${rtl(options.lang) ? ' dir="rtl"' : ""}` : ""}><head>${CHARSET}${VIEWPORT}${styles}${preload}` : null;
   const start = (page: Page): Start | undefined =>
     lead === null || page.head.has("meta:charset") || page.head.has("meta:viewport") ? undefined : { lead, head: options.head ?? "" };
   const doc: RenderOptions = {
