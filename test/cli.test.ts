@@ -1988,18 +1988,18 @@ describe("sessions", () => {
 
 describe("locales", () => {
   const APP: Record<string, string> = {
-    "app/routes/i18n.ts": 'import { locales } from "fk/routes";\nexport default locales({ default: "en", others: ["pt"], timeZone: "UTC" });\n',
+    "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"], timeZone: "UTC" });\n',
     // one export per message; `unused` read by no page: never sent to a browser
-    "app/messages/en.ts": 'import { plural } from "fk/routes";\nexport const hello = (name: string) => `Hello, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} items` });\nexport const unused = () => "NEVER_SENT_EN";\nexport const about = () => "About us";\n',
-    "app/messages/pt.ts": 'import { plural } from "fk/routes";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} itens` });\nexport const unused = () => "NEVER_SENT_PT";\nexport const about = () => "Sobre nós";\n',
+    "app/messages/en.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Hello, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} items` });\nexport const unused = () => "NEVER_SENT_EN";\nexport const about = () => "About us";\n',
+    "app/messages/pt.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} itens` });\nexport const unused = () => "NEVER_SENT_PT";\nexport const about = () => "Sobre nós";\n',
     // a static page: written once per locale
-    "app/routes/about.tsx": 'import { messages, prerender } from "fk/routes";\nexport const paths = prerender();\nexport default () => <h1 id="about">{messages().about()}</h1>;\n',
+    "app/routes/about.tsx": 'import { prerender } from "fk/routes";\nimport { messages } from "fk/i18n";\nexport const paths = prerender();\nexport default () => <h1 id="about">{messages().about()}</h1>;\n',
     "app/routes/index.tsx":
-      'import { alternate, format, href, locale, messages } from "fk/routes";\n' +
+      'import { href } from "fk/routes";\nimport { alternate, format, locale, messages } from "fk/i18n";\n' +
       "export default () => {\n  const t = messages();\n  const other = locale() === \"en\" ? \"pt\" : \"en\";\n" +
       '  return (\n    <main>\n      <p id="hello">{t.hello("Ada")}</p>\n      <p id="items">{t.items(2)}</p>\n      <p id="date">{format.date(new Date(0), { dateStyle: "long" })}</p>\n      <a id="post" href={href("/posts/[slug]", { params: { slug: "x" } })}>post</a>\n      <a id="switch" href={alternate(other)} hreflang={other}>switch</a>\n    </main>\n  );\n};\n',
     "app/routes/posts/[slug].tsx":
-      'import { locale, messages, type PageProps } from "fk/routes";\nexport const load = () => ({ l: locale(), m: messages().hello("load") });\nexport default (p: PageProps<typeof load>) => <p id="loaded">{p.data.l}: {p.data.m}</p>;\n',
+      'import { type PageProps } from "fk/routes";\nimport { locale, messages } from "fk/i18n";\nexport const load = () => ({ l: locale(), m: messages().hello("load") });\nexport default (p: PageProps<typeof load>) => <p id="loaded">{p.data.l}: {p.data.m}</p>;\n',
   };
   async function app(files: Record<string, string>, run: (dir: string, build: { exitCode: number; stderr: Buffer }) => Promise<void>) {
     const top = mkdtempSync(join(import.meta.dir, ".fk-i18n-"));

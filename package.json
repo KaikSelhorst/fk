@@ -16,6 +16,7 @@
     "./api": "./src/api.ts",
     "./virtual": "./src/virtual.ts",
     "./animate": "./src/animate.ts",
+    "./i18n": "./src/public/i18n.ts",
     "./plugin": "./src/plugin.ts",
     "./compiler": "./src/compiler/index.ts",
     "./server": "./src/server.ts",

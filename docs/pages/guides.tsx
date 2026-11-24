@@ -1819,31 +1819,32 @@ const I18n = () => (
   <>
     <h1>Internationalization</h1>
     <p>
-      <code>routes/i18n.ts</code> names the app's languages. Each has its messages, <code>messages/&lt;locale&gt;.ts</code> (<code>.tsx</code> with JSX in a message), and its pages
+      <code>routes/i18n.ts</code> names the app's languages, with <code>fk/i18n</code>'s <code>locales()</code>. Each has its messages, <code>messages/&lt;locale&gt;.ts</code> (<code>.tsx</code> with JSX in a message), and its pages
       under its prefix: <code>/pt/posts/x</code> is <code>routes/posts/[slug].tsx</code> in Portuguese, the default with none. Links,{" "}
       <code>href()</code> and <code>navigate()</code> keep a page's locale.
     </p>
     <Code title="routes/i18n.ts">{`
-      import { locales } from "fk/routes";
+      import { locales } from "fk/i18n";
 
       export default locales({ default: "en", others: ["pt", "es"], timeZone: "America/Sao_Paulo" });
     `}</Code>
     <Code title="messages/en.tsx">{`
-      import { plural } from "fk/routes";
+      import { plural } from "fk/i18n";
 
       export const hello = (name: string) => \`Hello, \${name}\`;
       export const items = (n: number) => plural(n, { one: "1 item", other: \`\${n} items\` });
       export const terms = (link: (text: string) => JSX.Element) => <>I agree to the {link("terms")}</>;
     `}</Code>
     <Code title="messages/pt.tsx">{`
-      import { plural } from "fk/routes";
+      import { plural } from "fk/i18n";
 
       export const hello = (name: string) => \`Olá, \${name}\`;
       export const items = (n: number) => plural(n, { one: "1 item", other: \`\${n} itens\` });
       export const terms = (link: (text: string) => JSX.Element) => <>Aceito os {link("termos")}</>;
     `}</Code>
     <Code title="a component">{`
-      import { alternate, format, href, messages } from "fk/routes";
+      import { href } from "fk/routes";
+import { alternate, format, messages } from "fk/i18n";
 
       const t = messages(); // the page's locale's, typed by messages/en.ts
       <p>{t.hello(user.name)} · {t.items(cart.length)}</p>

@@ -2703,11 +2703,11 @@ getRelativeLocaleUrl("pt", "posts/x"); // "/pt/posts/x"`,
         name: "Locales in routes/, messages as typed functions, only what a page uses",
         summary: "`routes/i18n.ts` (optional, as routes/session.ts) names the locales, the default and the app's time zone; the router reads the locale from the URL (`/pt/…`, the default with no prefix), `href`, links and `navigate()` keep it, `href(url(), { locale })` is the same page in another (the choice remembered in a cookie, over Accept-Language), the root sends a reader to their language, every page's head gets its hreflang links, `prerender()` writes each locale. `messages/<locale>.ts` exports functions; the build checks each against the default's (a key or a parameter missing: an error naming it, no `satisfies` to remember). `messages()` gives the current locale's; the compiler sees which a page reads (`t.hello`) and sends those only, in its locale only. `plural(n, { one, other… })` picks a form with `Intl.PluralRules`; `format.number`, `format.date` are `Intl` cached, in the app's time zone (the same text on the server and in the browser: no hydration mismatch). A message can return JSX (a link inside a sentence). `fk messages export` / `import` hand translators a JSON (or XLIFF) per locale.",
         code: `// routes/i18n.ts
-import { locales } from "fk/routes";
+import { locales } from "fk/i18n";
 export default locales({ default: "en", others: ["pt", "es"], timeZone: "America/Sao_Paulo" });
 
 // messages/en.ts: the default's, the others checked against it at the build
-import { plural } from "fk/routes";
+import { plural } from "fk/i18n";
 export const hello = (name: string) => \`Hello, \${name}\`;
 export const items = (n: number) => plural(n, { one: "1 item", other: \`\${n} items\` });
 export const terms = (link: (text: string) => JSX.Element) => <>I agree to the {link("terms")}</>;

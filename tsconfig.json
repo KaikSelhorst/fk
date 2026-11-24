@@ -27,6 +27,7 @@
       "fk/api": ["./src/api.ts"],
       "fk/virtual": ["./src/virtual.ts"],
       "fk/animate": ["./src/animate.ts"],
+      "fk/i18n": ["./src/public/i18n.ts"],
       "fk/server": ["./src/server.ts"],
       "fk/internal": ["./src/internal.ts"],
       "fk/internal/server-dom": ["./src/server/dom.ts"],

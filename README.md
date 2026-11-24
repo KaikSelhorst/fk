@@ -550,7 +550,7 @@ render(
   in `public/`; only an app with it carries the code (~120 B gzip; router
   apps without it +35 B); `:active-view-transition-type(layout)` animates a
   change of layout apart. The docs site has it
-- internationalization: `routes/i18n.ts` names the locales; each other one's
+- internationalization (`fk/i18n`): `routes/i18n.ts` names the locales; each other one's
   pages under its prefix (`/pt/…`), kept by links; `messages()` (typed by
   the default's `messages/<locale>.ts`, one export per message, a page
   sent the ones it reads; a translation missing a build

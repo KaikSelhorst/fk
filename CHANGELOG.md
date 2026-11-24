@@ -26,7 +26,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   transition between pages with other layouts around them has the type
   `layout`, for `:active-view-transition-type(layout)` in the CSS (~65 B
   more, only for an app whose CSS reads it).
-- Internationalization: `routes/i18n.ts` (`locales({ default, others,
+- Internationalization, `fk/i18n`: `routes/i18n.ts` (`locales({ default, others,
   timeZone })`) puts each other locale's pages under its prefix (`/pt/…`),
   kept by links, `href()` and `navigate()`; `messages()` is the page's
   locale's `messages/<locale>.ts` (one export per message; a page gets the
