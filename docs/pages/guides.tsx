@@ -1889,6 +1889,15 @@ import { alternate, format, messages } from "fk/i18n";
         <b>Static pages</b> (<code>prerender()</code>) are written once per locale: <code>/about</code> and <code>/pt/about</code>.
       </li>
       <li>
+        <b>Variants</b> (<code>pt-BR</code>, <code>pt-PT</code>): <code>fallback: {"{ \"pt-PT\": \"pt-BR\" }"}</code> in{" "}
+        <code>routes/i18n.ts</code>, and <code>messages/pt-PT.ts</code> holds only what differs; the rest comes from the chain's first
+        locale that has it, in the build's check and in each page's messages.
+      </li>
+      <li>
+        <b>Typed</b>: <code>locale()</code> is one of the names in <code>routes/i18n.ts</code>, and <code>alternate("br")</code> a type
+        error. A language written right to left (Arabic, Hebrew) gets <code>&lt;html dir="rtl"&gt;</code>.
+      </li>
+      <li>
         <b>What it costs</b>: Measured against the same page writing its texts and <code>Intl</code> by hand:{" "}
         <code>messages()</code> +174 B gzip, <code>plural()</code> +147 B, <code>format</code> +172 B. An app without{" "}
         <code>routes/i18n.ts</code> +14 B (a link with <code>hreflang</code> left to the browser).

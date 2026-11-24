@@ -118,6 +118,18 @@ if (ws) {
   });
 }
 
+// ---------------------------------------------------------------- translations
+const i18n = await read("i18n.json");
+if (i18n) {
+  sections.push({
+    id: "meta-i18n",
+    group: "Meta-frameworks",
+    title: "Translations, in the browser",
+    source: `bench/i18n/size.ts: 2 locales × ${i18n.messages} messages, a page showing 3 of them in Portuguese (a parameter, a plural, one of the ${i18n.messages}), each library in its documented way (fk: fk/i18n; Paraglide: compiled message functions, its runtime; next-intl: use-intl's provider and useTranslations, given the locale's messages as its setup does). gzip of the minified JavaScript the page loads (fk: the scripts its built page announces), minus the same page with its texts written by hand`,
+    rows: [row("JavaScript for the translations (gzip)", "B", { fk: i18n.fk, paraglide: i18n.paraglide, "use-intl": i18n.useIntl })],
+  });
+}
+
 // ---------------------------------------------------------------- server functions
 const fn = await read("fn.json");
 if (fn) {

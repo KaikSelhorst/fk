@@ -300,6 +300,23 @@
       ]
     },
     {
+      "id": "meta-i18n",
+      "group": "Meta-frameworks",
+      "title": "Translations, in the browser",
+      "source": "bench/i18n/size.ts: 2 locales × 500 messages, a page showing 3 of them in Portuguese (a parameter, a plural, one of the 500), each library in its documented way (fk: fk/i18n; Paraglide: compiled message functions, its runtime; next-intl: use-intl's provider and useTranslations, given the locale's messages as its setup does). gzip of the minified JavaScript the page loads (fk: the scripts its built page announces), minus the same page with its texts written by hand",
+      "rows": [
+        {
+          "label": "JavaScript for the translations (gzip)",
+          "unit": "B",
+          "values": {
+            "fk": 466,
+            "paraglide": 4284,
+            "use-intl": 15432
+          }
+        }
+      ]
+    },
+    {
       "id": "meta-fn",
       "group": "Meta-frameworks",
       "title": "Server functions, in production",

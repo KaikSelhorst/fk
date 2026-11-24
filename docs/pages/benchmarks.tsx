@@ -37,6 +37,8 @@ const NAMES: Record<string, string> = {
   sveltekit: "SvelteKit",
   nuxt: "Nuxt",
   solidstart: "SolidStart",
+  paraglide: "Paraglide",
+  "use-intl": "next-intl (use-intl)",
 };
 const ORDER = Object.keys(NAMES);
 const nameOf = (f: string) => NAMES[f] ?? f;

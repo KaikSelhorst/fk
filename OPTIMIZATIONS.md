@@ -2487,6 +2487,19 @@ for the control-flow operations).
   14× less; a page navigated to fetches its own with its code (checked in
   Edge: the post page's `1-….js` with `[slug]-….js`, its text rendered with
   no reload).
+  Against the others (`bench/i18n/size.ts`, in `bench/all.sh`, the docs'
+  Benchmarks page): 2 locales × 500 messages, a page showing 3 in
+  Portuguese, gzip of what it loads minus the same page written by hand:
+  fk 466 B, Paraglide 3 4,284 B (its message functions hold every locale's
+  text, and its runtime the locale's strategies; its unused messages are
+  dropped, checked: only `m0` of the 500 in the bundle), use-intl 4
+  (next-intl's core: its ICU runtime and the locale's 500 messages given to
+  the client's provider, as its setup does) 15,432 B. A first run measured
+  fk 0 B: the script did not wait for fk's server (`Bun.sleep` not awaited)
+  and both pages came back empty; it now fails on a page with no script.
+  Then: `dir="rtl"` written for a right-to-left language (Intl.Locale's text
+  info), the locales typed from routes/i18n.ts (`locale()`, `alternate()`),
+  and `fallback` for a variant's missing messages. fk first in 91 of 104.
 
 ### Priority 4: lists (`For`)
 

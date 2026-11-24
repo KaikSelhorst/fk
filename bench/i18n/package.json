@@ -1,0 +1,11 @@
+{
+  "name": "fk-bench-i18n",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@inlang/paraglide-js": "^3.2.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "use-intl": "^4.15.1"
+  }
+}
