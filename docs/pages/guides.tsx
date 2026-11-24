@@ -1831,20 +1831,16 @@ const I18n = () => (
     <Code title="messages/en.tsx">{`
       import { plural } from "fk/routes";
 
-      export default {
-        hello: (name: string) => \`Hello, \${name}\`,
-        items: (n: number) => plural(n, { one: "1 item", other: \`\${n} items\` }),
-        terms: (link: (text: string) => JSX.Element) => <>I agree to the {link("terms")}</>,
-      };
+      export const hello = (name: string) => \`Hello, \${name}\`;
+      export const items = (n: number) => plural(n, { one: "1 item", other: \`\${n} items\` });
+      export const terms = (link: (text: string) => JSX.Element) => <>I agree to the {link("terms")}</>;
     `}</Code>
     <Code title="messages/pt.tsx">{`
       import { plural } from "fk/routes";
 
-      export default {
-        hello: (name: string) => \`Olá, \${name}\`,
-        items: (n: number) => plural(n, { one: "1 item", other: \`\${n} itens\` }),
-        terms: (link: (text: string) => JSX.Element) => <>Aceito os {link("termos")}</>,
-      };
+      export const hello = (name: string) => \`Olá, \${name}\`;
+      export const items = (n: number) => plural(n, { one: "1 item", other: \`\${n} itens\` });
+      export const terms = (link: (text: string) => JSX.Element) => <>Aceito os {link("termos")}</>;
     `}</Code>
     <Code title="a component">{`
       import { alternate, format, href, messages } from "fk/routes";
@@ -1857,8 +1853,9 @@ const I18n = () => (
     `}</Code>
     <ul class="points">
       <li>
-        <b>Messages are functions</b>: a parameter typed, a plural through <code>plural()</code> (<code>Intl.PluralRules</code>: the forms
-        each language has), a link or bold inside a sentence as JSX. The default locale's file types every <code>messages()</code>; the
+        <b>Messages are functions</b>, each an export of its own: a parameter typed, a plural through <code>plural()</code> (
+        <code>Intl.PluralRules</code>: the forms each language has), a link or bold inside a sentence as JSX. The default locale's file
+        types every <code>messages()</code>; the
         build compares each other locale's with it, and a key missing, added or with other parameters stops it, naming the key and the
         file (in <code>fk dev</code>, a warning: a translation under way).
       </li>
@@ -1883,8 +1880,15 @@ const I18n = () => (
         a navigation's data is in its page's locale.
       </li>
       <li>
-        <b>What it costs</b>: the browser loads its page's locale's messages only (every other locale's are files it never asks for),
-        announced in the page's head with its scripts. Measured against the same page writing its texts and <code>Intl</code> by hand:{" "}
+        <b>Each page gets its own messages</b>, in its locale only: the build follows a route's imports (its layouts, the app's
+        components) and sends the messages it reads, with its code, announced in the page's head. A message no page reads reaches no
+        browser; a page reading them by a computed key (<code>t[key]</code>) gets them all.
+      </li>
+      <li>
+        <b>Static pages</b> (<code>prerender()</code>) are written once per locale: <code>/about</code> and <code>/pt/about</code>.
+      </li>
+      <li>
+        <b>What it costs</b>: Measured against the same page writing its texts and <code>Intl</code> by hand:{" "}
         <code>messages()</code> +174 B gzip, <code>plural()</code> +147 B, <code>format</code> +172 B. An app without{" "}
         <code>routes/i18n.ts</code> +14 B (a link with <code>hreflang</code> left to the browser).
       </li>

@@ -2480,6 +2480,13 @@ for the control-flow operations).
   `process.env.FK_BROWSER` ("1"), so `locale()`'s and `configureLocales`'
   server branches (the request's scope, the router's base, every locale's
   messages mapped) are left out of it: −99 B.
+  Then messages per page: each message an export of its own, a route's
+  (and its imports') re-exported by `.fk/messages/<locale>/<route>.ts` and
+  imported with its code. An app of 500 messages whose home reads 2: the
+  home's messages 291 B gzip, against the whole locale's 4,191 B (minified),
+  14× less; a page navigated to fetches its own with its code (checked in
+  Edge: the post page's `1-….js` with `[slug]-….js`, its text rendered with
+  no reload).
 
 ### Priority 4: lists (`For`)
 

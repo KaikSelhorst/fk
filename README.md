@@ -552,7 +552,8 @@ render(
   change of layout apart. The docs site has it
 - internationalization: `routes/i18n.ts` names the locales; each other one's
   pages under its prefix (`/pt/…`), kept by links; `messages()` (typed by
-  the default's `messages/<locale>.ts`, a translation missing a build
+  the default's `messages/<locale>.ts`, one export per message, a page
+  sent the ones it reads; a translation missing a build
   error), `plural()`, `format.number`/`format.date`, `alternate()`; the
   reader sent to their language, hreflang and `<html lang>`. Only the
   page's locale's messages in the browser
