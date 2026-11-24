@@ -21,7 +21,7 @@
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent, type Component } from "./dom";
 import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Resource } from "./resource";
-import { href, linkRoute, matchPattern, navigate, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
 import { FN, loading, serverFns } from "./fn";
 
@@ -1697,6 +1697,8 @@ export function configureLocales(l: Locales, messages: Record<string, unknown> =
     const first = location.pathname.split("/")[1]!;
     const cur = (i18n.current = i18n.all.includes(first) && first !== c.default ? first : c.default);
     i18n.messages[cur] = {};
+    // a link to another locale's page: loaded whole, with its messages (not a navigation in this one)
+    otherDocuments((p) => underLocale(p)[0] !== cur);
   }
 }
 
@@ -1842,7 +1844,7 @@ export function messages(): Messages {
   return i18n!.messages[l] as Messages;
 }
 
-/** The current page in another locale (`alternate("pt")`: "/pt/posts/x"): a language switcher's link, with `hreflang` (a full load, its messages). */
+/** The current page in another locale (`alternate("pt")`: "/pt/posts/x"): a language switcher's link (a full load, its messages; `hreflang` on it for search engines and screen readers). */
 export function alternate(l: Locale): string {
   const where = url().value;
   return prefixOf(l) + (where.pathname === "/" && prefixOf(l) !== "" ? "" : where.pathname) + where.search;

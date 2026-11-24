@@ -112,6 +112,13 @@ export function href<T extends string>(to: To<T>, ...options: WithParams<T>): st
   return withBase(s?.base ?? "", fill(to, (options[0] as { params?: Params } | undefined)?.params));
 }
 
+/** Paths of this site that are another document, loaded whole (another locale's pages: see fk/i18n); undefined without. */
+let foreign: ((path: string) => boolean) | undefined;
+/** fk/i18n's, in the browser: a link to another locale's page loads it (its messages), with or without hreflang. */
+export const otherDocuments = (f: (path: string) => boolean) => {
+  foreign = f;
+};
+
 /** The router's base where it is read (in a component of its tree, or the browser's router): "" without one. */
 export const routerBase = (): string => (readContext(RouterContext) ?? page)?.base ?? "";
 
@@ -384,10 +391,10 @@ function linkTo(s: RouterState, t: EventTarget | null): URL | null {
   if (a === null) return null;
   const href = a.getAttribute("href");
   if (href === null || a.hasAttribute("download") || (a.getAttribute("target") ?? "_self") !== "_self") return null;
-  // another site's, or another language's version of the page (a document with its own messages)
-  if (/(^|\s)external(\s|$)/.test(a.getAttribute("rel") ?? "") || a.hasAttribute("hreflang")) return null;
+  if (/(^|\s)external(\s|$)/.test(a.getAttribute("rel") ?? "")) return null;
   const url = new URL(href, s.url);
-  if (url.origin !== s.url.origin) return null;
+  // another site's, or another document of this one (another locale's page: its own messages)
+  if (url.origin !== s.url.origin || foreign?.(url.pathname)) return null;
   // outside the base: another app on this origin
   const base = s.base;
   return base === "" || url.pathname === base || url.pathname.startsWith(base + "/") ? url : null;

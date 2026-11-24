@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ErrorBoundary, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
 import { href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
 import { remote } from "../src/fn";
-import { layoutTypes, viewTransitions } from "../src/router";
+import { layoutTypes, otherDocuments, viewTransitions } from "../src/router";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
 const compiled = process.env.FK_COMPILE !== "0";
@@ -456,6 +456,26 @@ describe("links", () => {
     ];
     for (const [id, init] of clicks) expect(fire(link(root, id), "click", init).defaultPrevented).toBe(false);
     expect(html(root)).toContain("<p>home</p>");
+  });
+
+  test("not to another document of the site (another locale's page, fk/i18n), with or without hreflang", () => {
+    otherDocuments((p) => p === "/pt" || p.startsWith("/pt/"));
+    try {
+      const root = mount(
+        <div>
+          <a id="pt" href="/pt/about">x</a>
+          <a id="en" href="/about">x</a>
+          <Router>
+            <Route path="/" component={Home} />
+            <Route path="/about" component={About} />
+          </Router>
+        </div>,
+      );
+      expect(fire(link(root, "pt"), "click", { button: 0 }).defaultPrevented).toBe(false);
+      expect(fire(link(root, "en"), "click", { button: 0 }).defaultPrevented).toBe(true);
+    } finally {
+      otherDocuments(() => false);
+    }
   });
 
   test("not when a handler already prevented it", () => {
