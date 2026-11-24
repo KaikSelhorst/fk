@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.44.0] - 2026-12-22
+
+Environment variables, page transitions, element animations, sessions,
+WebSockets and internationalization; an app using none of them +6 B gzip
+(+67 B with routes/).
+
 ### Added
 
 - Environment variables: `process.env`, as in any Bun program. On the server
@@ -33,12 +39,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
   ones it and its imports read, in its locale only), typed by the default's, the build
   comparing every locale's with it (a key or parameters missing or added:
   an error naming them); `plural()` (Intl.PluralRules), `format.number` and
-  `format.date` (Intl, cached, in the app's time zone), `locale()`,
-  `alternate(locale)` for a language switcher (a link with `hreflang`
-  loads the page). The root sends a reader to their language (their last
-  one, or Accept-Language); the default's prefix redirects; hreflang and
-  `<html lang>` on every page. `prerender()` writes each page once per locale. The browser loads its locale's messages only;
-  an app without it +14 B gzip.
+  `format.date` (Intl, cached, in the app's time zone), `locale()` and
+  `alternate(locale)` typed by the locales routes/i18n.ts names (another
+  name a type error); a link to another locale's page loads it whole, with
+  its messages, `hreflang` on it or not. The root sends a reader to their
+  language (their last one, or Accept-Language); the default's prefix
+  redirects; hreflang links, `<html lang>` and, for a language written
+  right to left, `dir="rtl"` on every page. `fallback` (`{ "pt-PT":
+  "pt-BR" }`): a variant's file holds only what differs, the rest from the
+  chain. `prerender()` writes each page once per locale. `fk messages
+  export` writes each locale's messages as flat JSON for translators
+  (`translations/<locale>.json`), `fk messages import <file>` writes their
+  texts back with the default's parameters (a message with logic listed,
+  to edit in its file). A page sends 466 B gzip for its translations,
+  against 4,284 B for Paraglide and 15,432 B for next-intl (500 messages,
+  `bench/i18n/size.ts`); an app without it +15 B gzip.
 - Sessions: `session()` in fk/routes (`.value`, `.set(data, { maxAge })`,
   `.clear()`), read before a request's middleware, loads, handlers and
   server functions run, written as it answers: nothing to commit;
@@ -1993,7 +2008,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.43.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.44.0...HEAD
+[0.44.0]: https://github.com/KaikSelhorst/fk/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/KaikSelhorst/fk/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/KaikSelhorst/fk/compare/v0.41.2...v0.42.0
 [0.41.2]: https://github.com/KaikSelhorst/fk/compare/v0.41.1...v0.41.2

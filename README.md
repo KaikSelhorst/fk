@@ -554,9 +554,12 @@ render(
   pages under its prefix (`/pt/…`), kept by links; `messages()` (typed by
   the default's `messages/<locale>.ts`, one export per message, a page
   sent the ones it reads; a translation missing a build
-  error), `plural()`, `format.number`/`format.date`, `alternate()`; the
-  reader sent to their language, hreflang and `<html lang>`. Only the
-  page's locale's messages in the browser
+  error), `plural()`, `format.number`/`format.date`, `alternate()`, the
+  locales typed; the reader sent to their language, hreflang, `<html
+  lang>` and `dir="rtl"`; `fallback` for a variant (`pt-PT` → `pt-BR`);
+  `fk messages export`/`import` for translators. Only the page's
+  locale's messages in the browser (466 B against Paraglide's 4,284 and
+  next-intl's 15,432)
 - sessions: `session()` in a middleware, load, endpoint or server function
   (`.value`, `.set(data, { maxAge })`, `.update(fields)`, `.clear()`),
   nothing to commit, renewed while in use; by
@@ -751,7 +754,7 @@ import { VirtualList } from "fk/virtual";
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
 latest (`bench/results/v0.43.0/`; every app asks its server for a page's
-data): fk comes first in 91 of 104 metrics. WebSockets
+data): fk comes first in 89 of 104 metrics. WebSockets
 (`bench/meta/ws.ts`, against Nuxt's Nitro and Bun.serve alone; Next.js,
 SvelteKit and SolidStart 2 have none built in): an echo at Bun's own speed
 (~580,000 messages a second, Nuxt ~166,000), 8 KB per connection. Animations
@@ -839,7 +842,7 @@ npm (the name `fk` there is another package): add it from its Git
 repository, at a release tag, and add it again with a newer tag to upgrade.
 
 ```bash
-bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.43.0
+bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.44.0
 bunx fk dev index.html   # the fk command comes with it
 ```
 
