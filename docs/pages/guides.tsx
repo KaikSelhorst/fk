@@ -47,7 +47,7 @@ const Install = () => (
       transpiles, serves and bundles the app. Node, Deno and other bundlers are not supported. It is not on npm (the name <code>fk</code> there is another package): add it from its Git repository, at a release tag.
     </p>
     <Code lang="sh">{`
-      bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.43.0
+      bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.44.0
     `}</Code>
     <p>
       To upgrade, add it again with the new tag. The <code>fk</code> command comes with it: <code>bunx fk</code>, or from the
@@ -1844,13 +1844,13 @@ const I18n = () => (
     `}</Code>
     <Code title="a component">{`
       import { href } from "fk/routes";
-import { alternate, format, messages } from "fk/i18n";
+      import { alternate, format, messages } from "fk/i18n";
 
       const t = messages(); // the page's locale's, typed by messages/en.ts
       <p>{t.hello(user.name)} · {t.items(cart.length)}</p>
       <p>{format.number(total, { style: "currency", currency: "BRL" })} · {format.date(post.date, { dateStyle: "long" })}</p>
       <a href={href("/posts/[slug]", { params: { slug } })}>…</a> // "/pt/posts/x" on a Portuguese page
-      <a href={alternate("en")} hreflang="en">English</a>        // this page in English
+      <a href={alternate("en")} hreflang="en">English</a>        // this page in English (a full load, its messages)
     `}</Code>
     <ul class="points">
       <li>
@@ -1899,16 +1899,16 @@ import { alternate, format, messages } from "fk/i18n";
         error. A language written right to left (Arabic, Hebrew) gets <code>&lt;html dir="rtl"&gt;</code>.
       </li>
       <li>
-        <b>What it costs</b>: Measured against the same page writing its texts and <code>Intl</code> by hand:{" "}
-        <code>messages()</code> +174 B gzip, <code>plural()</code> +147 B, <code>format</code> +172 B. An app without{" "}
-        <code>routes/i18n.ts</code> +15 B (a link to another locale's page left to the browser).
-      </li>
-      <li>
         <b>Translators</b>: <code>fk messages export</code> writes <code>translations/&lt;locale&gt;.json</code>, each locale's messages
         as text (<code>"Olá, {"{name}"}"</code>, "" for one not yet translated), the flat JSON translation tools read;{" "}
         <code>fk messages import translations/pt.json</code> writes a translator's texts back into <code>messages/pt.ts</code>, with the
         default locale's parameters, and checks the locales as the build does. A message with logic (a <code>plural()</code>, JSX) is
         listed, to edit in its file.
+      </li>
+      <li>
+        <b>What it costs</b>, against the same page writing its texts and <code>Intl</code> by hand: <code>messages()</code> +174 B
+        gzip, <code>plural()</code> +147 B, <code>format</code> +172 B. An app without <code>routes/i18n.ts</code> +15 B. Against the
+        others (2 locales × 500 messages, a page showing 3): fk 466 B, Paraglide 4,284 B, next-intl 15,432 B.
       </li>
     </ul>
   </>

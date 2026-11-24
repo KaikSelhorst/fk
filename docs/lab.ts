@@ -2703,7 +2703,7 @@ getRelativeLocaleUrl("pt", "posts/x"); // "/pt/posts/x"`,
       {
         id: "routes-messages",
         name: "Locales in routes/, messages as typed functions, only what a page uses",
-        summary: "`routes/i18n.ts` (optional, as routes/session.ts) names the locales, the default and the app's time zone; the router reads the locale from the URL (`/pt/…`, the default with no prefix), `href`, links and `navigate()` keep it, `href(url(), { locale })` is the same page in another (the choice remembered in a cookie, over Accept-Language), the root sends a reader to their language, every page's head gets its hreflang links, `prerender()` writes each locale. `messages/<locale>.ts` exports functions; the build checks each against the default's (a key or a parameter missing: an error naming it, no `satisfies` to remember). `messages()` gives the current locale's; the compiler sees which a page reads (`t.hello`) and sends those only, in its locale only. `plural(n, { one, other… })` picks a form with `Intl.PluralRules`; `format.number`, `format.date` are `Intl` cached, in the app's time zone (the same text on the server and in the browser: no hydration mismatch). A message can return JSX (a link inside a sentence). `fk messages export` / `import` hand translators a JSON (or XLIFF) per locale.",
+        summary: "`routes/i18n.ts` (optional, as routes/session.ts) names the locales, the default and the app's time zone; the router reads the locale from the URL (`/pt/…`, the default with no prefix), `href`, links and `navigate()` keep it, `alternate(locale)` is the same page in another (the choice remembered in a cookie, over Accept-Language), the root sends a reader to their language, every page's head gets its hreflang links, `prerender()` writes each locale. `messages/<locale>.ts` exports functions; the build checks each against the default's (a key or a parameter missing: an error naming it, no `satisfies` to remember). `messages()` gives the current locale's; the build follows a route's imports, sees which messages it reads (`t.hello`) and sends those only, in its locale only. `plural(n, { one, other… })` picks a form with `Intl.PluralRules`; `format.number`, `format.date` are `Intl` cached, in the app's time zone (the same text on the server and in the browser: no hydration mismatch). A message can return JSX (a link inside a sentence). `fk messages export` / `import` hand translators a flat JSON per locale.",
         code: `// routes/i18n.ts
 import { locales } from "fk/i18n";
 export default locales({ default: "en", others: ["pt", "es"], timeZone: "America/Sao_Paulo" });
@@ -2725,11 +2725,11 @@ const t = messages();
 <p>{t.hello(user.name)} · {t.items(cart.length)}</p>
 <p>{format.number(total, { style: "currency", currency: "BRL" })} · {format.date(post.date, { dateStyle: "long" })}</p>
 <a href={href("/posts/[slug]", { params: { slug } })}>…</a> // /pt/posts/x on a Portuguese page
-<a href={href(url(), { locale: "en" })}>English</a>          // this page in English, the choice remembered
+<a href={alternate("en")} hreflang="en">English</a>        // this page in English, the choice remembered
 
 // translators: a file per locale for their tools, and back
-// fk messages export --format xliff   →  messages/pt.xliff
-// fk messages import messages/pt.xliff`,
+// fk messages export                    →  translations/pt.json
+// fk messages import translations/pt.json`,
         pros: [
           "The URL, links, language switching, redirect, hreflang and static pages handled where the router already is",
           "A translation missing is a build error naming the key and the file: nothing to declare",
