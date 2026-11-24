@@ -1641,6 +1641,13 @@ export interface SessionsConfig<T> {
   secret?: string | readonly (string | undefined)[];
   /** seconds a session lasts, unless `set` says otherwise: 7 days by default */
   maxAge?: number;
+  /**
+   * Whether a session in use lasts (true by default): one past half its
+   * lifetime is renewed for its whole lifetime again by the next request
+   * that reads it (one write per half-life, not one per request). False: it
+   * ends `maxAge` after `set`, used or not.
+   */
+  rolling?: boolean;
   /** the cookie: its name ("session" by default), path ("/") and domain (`.example.com`: its subdomains too) */
   cookie?: { name?: string; path?: string; domain?: string };
   /**
@@ -1673,7 +1680,9 @@ export interface Session<T> {
   readonly value: T | undefined;
   /** keeps `data` (a new seal, or a new id: never the one the request came with), for `maxAge` seconds or the app's */
   set(data: T, options?: { maxAge?: number }): void;
-  /** ends it: the cookie removed, and with a store the data deleted (everywhere at once) */
+  /** changes some of its fields, keeping the others, its lifetime and, with a store, its id: an error with no session (`set` starts one) */
+  update(fields: Partial<T>): void;
+  /** ends it: the cookie removed, and with a store its data deleted, so the cookie, replayed from anywhere, opens nothing (the user's other sessions, on other devices, go on) */
   clear(): void;
 }
 
@@ -1693,6 +1702,7 @@ interface Resolved {
   path: string;
   domain: string | undefined;
   maxAge: number;
+  rolling: boolean;
   data: ((stored: unknown) => unknown) | undefined;
   /** the secrets given (the cookie needs one; a store's id is sealed only with one) */
   secrets: string[];
@@ -1711,6 +1721,7 @@ export function configureSessions(s?: Sessions<unknown>): void {
     path: c.cookie?.path ?? "/",
     domain: c.cookie?.domain,
     maxAge: c.maxAge ?? 7 * 24 * 60 * 60,
+    rolling: c.rolling ?? true,
     data: c.data,
     secrets: given.filter((x): x is string => typeof x === "string" && x !== ""),
     keys: undefined,
@@ -1737,6 +1748,16 @@ function keysOf(c: Resolved): Buffer[] {
     );
   console.warn("\x1b[33mfk\x1b[0m sessions: no SESSION_SECRET, one made for this run (sessions end when the server restarts)");
   return (c.keys = [crypto.randomBytes(32)]);
+}
+
+/**
+ * At the built server's start (routes/session.ts given): with the data in
+ * the cookie and no secret, the error a first sign-in would give, now, so a
+ * deploy fails at once and not at its first user. With a store, nothing to
+ * check: no secret is needed.
+ */
+export function checkSessions(): void {
+  if (sess !== undefined && sess.storeOf === undefined) keysOf(sess);
 }
 
 /** `text` encrypted and authenticated with the first key: "1." and the nonce, ciphertext and tag, base64url. */
@@ -1793,6 +1814,8 @@ interface SessionState {
   value: unknown;
   /** with a store, the id its data is under */
   id: string | undefined;
+  /** its lifetime, in seconds (set's, or the app's) */
+  maxAge: number;
   pending: Promise<unknown>[];
   api: Session<unknown>;
 }
@@ -1805,7 +1828,7 @@ interface SessionState {
  */
 export async function openSession(request: Request): Promise<void> {
   const c = (sess ??= (configureSessions(), sess!));
-  const st: SessionState = { value: undefined, id: undefined, pending: [], api: null! };
+  const st: SessionState = { value: undefined, id: undefined, maxAge: c.maxAge, pending: [], api: null! };
   st.api = sessionApi(request, c, st);
   runs(request).set("session", st);
   if (!request.headers.get("cookie")?.includes(c.name + "=")) return;
@@ -1820,7 +1843,7 @@ export async function openSession(request: Request): Promise<void> {
     if (text != null) st.id = id;
   } else text = unseal(c, raw);
   if (text == null) return;
-  let stored: { d: unknown; e: number };
+  let stored: { d: unknown; e: number; m?: number };
   try {
     stored = JSON.parse(text);
   } catch {
@@ -1831,7 +1854,12 @@ export async function openSession(request: Request): Promise<void> {
   else
     try {
       st.value = c.data(stored.d);
-    } catch {}
+    } catch {
+      return;
+    }
+  if (stored.m !== undefined) st.maxAge = stored.m;
+  // in use past half its lifetime: renewed for all of it, its data and id the same
+  if (c.rolling && stored.m !== undefined && stored.e - Date.now() < (stored.m * 1000) / 2) st.api.update({});
 }
 
 /** A new session id: 128 random bits, no one guesses it. */
@@ -1842,37 +1870,46 @@ const SESSION_MAX = 3800;
 
 function sessionApi(request: Request, c: Resolved, st: SessionState): Session<unknown> {
   const options = (maxAge: number) => ({ path: c.path, domain: c.domain, maxAge });
+  /** Keeps `data` for `maxAge` seconds; `fresh`: a new session (a new id with a store, the old one deleted). */
+  const write = (data: unknown, maxAge: number, fresh: boolean) => {
+    const text = JSON.stringify({ d: data, e: Date.now() + maxAge * 1000, m: maxAge });
+    const store = storeOf(c);
+    // its sealed size known now: base64url of the nonce, the text and the tag
+    if (store === undefined && Math.ceil(((28 + new TextEncoder().encode(text).length) * 4) / 3) + 2 > SESSION_MAX)
+      throw new Error(
+        `session(): its data is too big for a cookie (${new TextEncoder().encode(text).length} bytes; a browser keeps 4 kB with the seal). fk expected less: keep an id and read the rest from the database, or give routes/session.ts a store (\`store: "sessions.sqlite"\`).`,
+      );
+    const jar = jarFor(request).api;
+    if (store === undefined) jar.set(c.name, seal(c, text), options(maxAge));
+    else {
+      // the cookie set now (an answer already sent is an error here, not lost later), its value once stored
+      jar.set(c.name, "", options(maxAge));
+      const old = st.id;
+      // a new session, a new id: a sign-in never keeps the id the request came with
+      const id = fresh || old === undefined ? sessionId() : old;
+      st.id = id;
+      st.pending.push(
+        (async () => {
+          const s = await store;
+          if (old !== undefined && old !== id) await s.delete(old);
+          await s.set(id, text, new Date(Date.now() + maxAge * 1000));
+          jar.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
+        })(),
+      );
+    }
+    st.value = data;
+    st.maxAge = maxAge;
+  };
   return {
     get value() {
       return st.value;
     },
     set(data, o) {
-      const maxAge = o?.maxAge ?? c.maxAge;
-      const text = JSON.stringify({ d: data, e: Date.now() + maxAge * 1000 });
-      const store = storeOf(c);
-      // its sealed size known now: base64url of the nonce, the text and the tag
-      if (store === undefined && Math.ceil(((28 + new TextEncoder().encode(text).length) * 4) / 3) + 2 > SESSION_MAX)
-        throw new Error(
-          `session().set(): its data is too big for a cookie (${new TextEncoder().encode(text).length} bytes; a browser keeps 4 kB with the seal). fk expected less: keep an id and read the rest from the database, or give routes/session.ts a store (\`store: "sessions.sqlite"\`).`,
-        );
-      const jar = jarFor(request).api;
-      const old = st.id;
-      if (store === undefined) jar.set(c.name, seal(c, text), options(maxAge));
-      else {
-        // the cookie set now (an answer already sent is an error here, not lost later), its value once stored
-        jar.set(c.name, "", options(maxAge));
-        // a new id each time: a sign-in never keeps the id the request came with
-        const id = (st.id = sessionId());
-        st.pending.push(
-          (async () => {
-            const s = await store;
-            if (old !== undefined) await s.delete(old);
-            await s.set(id, text, new Date(Date.now() + maxAge * 1000));
-            jar.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
-          })(),
-        );
-      }
-      st.value = data;
+      write(data, o?.maxAge ?? c.maxAge, true);
+    },
+    update(fields) {
+      if (st.value === undefined) throw new Error("session().update(): no session to update. set() starts one (on sign-in), with all its data");
+      write({ ...(st.value as object), ...fields }, st.maxAge, false);
     },
     clear() {
       jarFor(request).api.delete(c.name, { path: c.path, domain: c.domain });

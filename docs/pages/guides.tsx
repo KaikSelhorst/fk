@@ -1689,8 +1689,14 @@ const Sessions = () => (
     <p>
       <code>session()</code> is who a request is, kept between requests: in a middleware, a load, an endpoint or a server function,
       as <code>cookies()</code>. Its data is read before any of them runs, and what it sets is written as the request answers: nothing to
-      commit.
+      commit. <code>routes/session.ts</code> says what a session holds, and every <code>session()</code> is typed by it, as{" "}
+      <code>locals</code> by their middleware: nothing declared by hand.
     </p>
+    <Code title="routes/session.ts">{`
+      import { sessions } from "fk/routes";
+
+      export default sessions<{ userId: string; theme?: "light" | "dark" }>();
+    `}</Code>
     <Code title="routes/login.ts">{`
       import { error, redirect, session } from "fk/routes";
 
@@ -1704,34 +1710,34 @@ const Sessions = () => (
       };
     `}</Code>
     <Code>{`
-      const userId = session().value?.userId; // any load, endpoint, server function or middleware
-      session().clear(); // signed out
+      const userId = session().value?.userId; // any load, endpoint, server function or middleware: typed
+      session().update({ theme: "dark" });     // a field changed, the others kept
+      session().clear();                       // signed out
     `}</Code>
     <ul class="points">
       <li>
         <b>In the cookie, encrypted</b> by default: its data sealed with AES-GCM (unreadable, and changed by hand it opens no more),
-        HttpOnly, SameSite=Lax, Secure but on localhost, 7 days. A new seal at each <code>set</code>: a sign-in never keeps the session
-        the request came with.
+        HttpOnly, SameSite=Lax, Secure but on localhost. A new seal at each <code>set</code>: a sign-in never keeps the session the
+        request came with.
+      </li>
+      <li>
+        <b>It lasts while it is used</b>: 7 days, and a session past half its lifetime is renewed for all of it by the next request that
+        reads it (one write per half-life, not one per request). <code>rolling: false</code> ends it 7 days after <code>set</code>, used
+        or not.
       </li>
       <li>
         <b>Its secret</b> is <code>SESSION_SECRET</code>, a long random string the same on every server (<code>openssl rand -base64 32</code>).
-        Without it, in development one is made for the run (sessions end when the server restarts); in production, the first session
-        set is an error that says what to set.
+        Without it, in development one is made for the run (sessions end when the server restarts); in production the built server does
+        not start, and says what to set (with no <code>routes/session.ts</code>, the first session set is that error).
       </li>
       <li>
         <b>~4 kB at most</b> in a cookie: more is an error at <code>set</code>, not a session a browser drops. Keep an id, and the rest in the
         database, or a store (below).
       </li>
     </ul>
-    <h2 id="config">routes/session.ts</h2>
-    <p>
-      How the app's sessions work, in one file and only if the defaults do not fit. The type it gives is every{" "}
-      <code>session()</code>'s, as <code>locals</code> come from a middleware's return: nothing declared by hand.
-    </p>
+    <h2 id="config">What routes/session.ts sets</h2>
     <Code title="routes/session.ts">{`
-      import { sessions } from "fk/routes";
-
-      export default sessions<{ userId: string; role: "admin" | "user" }>({
+      export default sessions<{ userId: string }>({
         secret: [process.env.SESSION_KEY, process.env.SESSION_KEY_OLD], // the first seals, each opens: rotation
         maxAge: 60 * 60 * 24, // a day, unless set says otherwise
         cookie: { name: "sid", domain: ".example.com" }, // app. and admin. share it
@@ -1740,10 +1746,11 @@ const Sessions = () => (
     `}</Code>
     <ul class="points">
       <li>
-        <b>A store</b> keeps the data on the server, the cookie a random id: <code>clear()</code> ends a session at once (signed out
-        everywhere, a stolen cookie worth nothing), no size limit, and no secret needed (given, the id is sealed too). A path is
-        SQLite's file (Bun's own), on this server, relative to where it runs; for several servers, the app's own store:{" "}
-        <code>{"{ get(id), set(id, value, expires), delete(id) }"}</code>, async or not (Redis, Postgres).
+        <b>A store</b> keeps the data on the server, the cookie a random id: <code>clear()</code> ends that session at once (its cookie,
+        replayed from anywhere, opens nothing: a stolen one is worth nothing; the user's sessions on other devices go on), no size limit,
+        and no secret needed (given, the id is sealed too). A path is SQLite's file (Bun's own), on this server, relative to where it
+        runs; for several servers, the app's own store: <code>{"{ get(id), set(id, value, expires), delete(id) }"}</code>, async or not
+        (Redis, Postgres).
       </li>
       <li>
         <b>
@@ -1783,15 +1790,28 @@ const Sessions = () => (
     `}</Code>
     <ul class="points">
       <li>
+        <b>A WebSocket</b> is opened with the session its handshake had (its middleware reads it and passes it on in{" "}
+        <code>locals</code>), and keeps it: a sign-out does not reach a connection already open. To end those too, the sign-out
+        publishes to the user's topic, and the socket closes its connection on it.
+      </li>
+      <li>
         <b>Not a session's job</b>: signing in itself (passwords, OAuth), a token for a mobile app or an API (<code>Authorization</code>,
-        not a cookie), a static page (built before anyone visits). In a WebSocket, the handshake's middleware reads it and passes it on
-        in <code>locals</code>.
+        not a cookie), a static page (built before anyone visits).
       </li>
       <li>
         <b>What it costs</b>: nothing in the browser; on the server, a request with no session cookie a header read, with one ~1 µs to
         open it (AES-GCM) or the store's read.
       </li>
     </ul>
+    <Code title="the sign-out reaching open WebSockets">{`
+      // routes/logout.ts
+      export const POST = () => {
+        publish(\`user:\${session().value?.userId}\`, "signed-out");
+        session().clear();
+        return redirect("/");
+      };
+      // routes/live/socket.ts: open(ws) { ws.subscribe(\`user:\${ws.data.locals.userId}\`) }; in the browser, on "signed-out": ws.close()
+    `}</Code>
   </>
 );
 

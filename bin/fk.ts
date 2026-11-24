@@ -156,7 +156,9 @@ function generate(root: string): { server: string; client: string } {
       `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) =>\n  (await openSession(request),\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages }), { request, head: routeHead(routes, request, failure) })));\n` +
       `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => respond(request, answer(request, server));\n` +
       // WebSockets: the server's one handler and its publish(), for an app with a socket or a router's websocket
-      (routes.some((r) => r.socket) ? `export { serving, websocket } from "fk/internal/routes";\n` : ""),
+      (routes.some((r) => r.socket) ? `export { serving, websocket } from "fk/internal/routes";\n` : "") +
+      // routes/session.ts: the built server checks its secret as it starts
+      (sessionConfig === null ? "" : `export { checkSessions } from "fk/internal/routes";\n`),
   );
   writeIfChanged(
     client,
@@ -930,6 +932,8 @@ function streamed(parts, pending, reader, res, headers) {
   });
   return new Response(out, { status: res.status, statusText: res.statusText, headers });
 }
+// sessions with the data in the cookie and no secret: an error now, not at the first sign-in
+app.checkSessions?.();
 const server = Bun.serve({
   port: Number(process.env.PORT ?? 3000),
   hostname: process.env.HOST ?? "0.0.0.0",

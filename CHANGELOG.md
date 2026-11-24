@@ -28,10 +28,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   more, only for an app whose CSS reads it).
 - Sessions: `session()` in fk/routes (`.value`, `.set(data, { maxAge })`,
   `.clear()`), read before a request's middleware, loads, handlers and
-  server functions run, written as it answers: nothing to commit. By default
-  the data in an AES-GCM encrypted cookie (`SESSION_SECRET`; in development
-  one per run, in production none is an error naming it), HttpOnly,
-  SameSite=Lax, 7 days, a new seal at each `set`. `routes/session.ts`
+  server functions run, written as it answers: nothing to commit;
+  `.update(fields)` changes some, keeping the others. By default the data
+  in an AES-GCM encrypted cookie (`SESSION_SECRET`; in development one per
+  run, in production none is an error naming it, as the built server starts
+  when routes/session.ts keeps the data in the cookie), HttpOnly,
+  SameSite=Lax, 7 days renewed while in use (past half its lifetime,
+  `rolling`), a new seal at each `set`. `routes/session.ts`
   (`export default sessions<Data>({ … })`, optional) sets the secret (several
   to rotate), the lifetime, the cookie's name and domain, a store (a SQLite
   file, or the app's own `{ get, set, delete }`: sessions ended at once, no

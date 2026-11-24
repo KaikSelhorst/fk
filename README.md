@@ -551,7 +551,8 @@ render(
   apps without it +35 B); `:active-view-transition-type(layout)` animates a
   change of layout apart. The docs site has it
 - sessions: `session()` in a middleware, load, endpoint or server function
-  (`.value`, `.set(data, { maxAge })`, `.clear()`), nothing to commit; by
+  (`.value`, `.set(data, { maxAge })`, `.update(fields)`, `.clear()`),
+  nothing to commit, renewed while in use; by
   default an encrypted cookie (`SESSION_SECRET`), or, in
   `routes/session.ts`, a store (SQLite, or the app's), the lifetime, the
   cookie, the secrets; typed from that file. No dependency, 0 B in the browser

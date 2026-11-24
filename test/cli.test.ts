@@ -1818,10 +1818,13 @@ describe("sessions", () => {
     "app/routes/me.ts": 'import { session } from "fk/routes";\nexport const GET = () => ({ user: session().value?.user ?? null });\n',
     "app/routes/logout.ts": 'import { session } from "fk/routes";\nexport const POST = () => (session().clear(), { ok: true });\n',
     "app/routes/big.ts": 'import { session } from "fk/routes";\nexport const POST = () => (session().set({ user: "x".repeat(5000) }), { ok: true });\n',
+    "app/routes/prefs.ts": 'import { session } from "fk/routes";\nexport const POST = () => (session().update({ theme: "dark" }), { ok: true });\nexport const GET = () => session().value ?? null;\n',
   };
   // the data checked as it is read; two secrets, the first sealing
   const COOKIE_CONFIG = 'import { sessions } from "fk/routes";\nexport default sessions({\n  secret: [process.env.KEY_NEW, process.env.KEY_OLD],\n  data: (raw) => {\n    const user = (raw as { user?: unknown }).user;\n    if (typeof user !== "string" || user === "drop") throw new Error("not a session");\n    return { user };\n  },\n});\n';
   const STORE_CONFIG = 'import { sessions } from "fk/routes";\nexport default sessions<{ user: string }>({ store: "sessions.sqlite" });\n';
+  // two seconds: renewed past one
+  const SHORT_CONFIG = 'import { sessions } from "fk/routes";\nexport default sessions<{ user: string; theme?: string }>({ secret: "a secret", maxAge: 2 });\n';
 
   async function app(config: string | null, run: (dir: string) => Promise<void>) {
     const top = mkdtempSync(join(import.meta.dir, ".fk-session-"));
@@ -1940,6 +1943,45 @@ describe("sessions", () => {
       } finally {
         await s.stop();
       }
+    });
+  }, 60000);
+
+  test("a session in use lasts (renewed past half its lifetime, not before); update() keeps the other fields", async () => {
+    await app(SHORT_CONFIG, async (dir) => {
+      const s = await serve(dir, {});
+      try {
+        const c = pair(setCookie(await fetch(`${s.base}/login`, { method: "POST", body: form({ user: "ada" }) })));
+        // fresh: read, not renewed
+        const early = await fetch(`${s.base}/me`, { headers: { cookie: c } });
+        expect(await early.json()).toEqual({ user: "ada" });
+        expect(setCookie(early)).toBe("");
+        await Bun.sleep(1200);
+        // past half: renewed for its whole lifetime
+        const late = await fetch(`${s.base}/me`, { headers: { cookie: c } });
+        expect(await late.json()).toEqual({ user: "ada" });
+        const renewed = setCookie(late);
+        expect(renewed).toContain("Max-Age=2");
+        await Bun.sleep(1200);
+        // 2.4 s after the sign-in: the first cookie expired, the renewed one still good
+        expect(await (await fetch(`${s.base}/me`, { headers: { cookie: c } })).json()).toEqual({ user: null });
+        const now = { cookie: pair(renewed) };
+        expect(await (await fetch(`${s.base}/me`, { headers: now })).json()).toEqual({ user: "ada" });
+        // update: a field added, the others kept
+        const updated = pair(setCookie(await fetch(`${s.base}/prefs`, { method: "POST", headers: now })));
+        expect(await (await fetch(`${s.base}/prefs`, { headers: { cookie: updated } })).json()).toEqual({ user: "ada", theme: "dark" });
+        // with no session, an error
+        expect((await fetch(`${s.base}/prefs`, { method: "POST" })).status).toBe(500);
+      } finally {
+        await s.stop();
+      }
+    });
+  }, 60000);
+
+  test("routes/session.ts with the data in the cookie and no secret: the built server does not start, saying what to set", async () => {
+    await app('import { sessions } from "fk/routes";\nexport default sessions({ maxAge: 3600 });\n', async (dir) => {
+      const r = Bun.spawnSync([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, SESSION_SECRET: undefined, PORT: String(freePort()) }, stdout: "pipe", stderr: "pipe" });
+      expect(r.exitCode).not.toBe(0);
+      expect(r.stderr.toString()).toContain("fk expected SESSION_SECRET in the environment");
     });
   }, 60000);
 });
