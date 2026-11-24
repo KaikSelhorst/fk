@@ -2496,19 +2496,22 @@ await session.save();`,
       {
         id: "configured",
         name: "One `session()`, where the data lives a configuration",
-        summary: "`session()` in fk/routes everywhere (`.value`, `.set(data, { maxAge })`, `.clear()`), written as the request answers. How the app's sessions work is said once, in `routes/session.ts`, and only if the defaults do not fit: by default the data in a cookie encrypted with AES-GCM under `SESSION_SECRET`, 7 days; `secret` (one, or several for rotation, from anywhere), `maxAge`, the cookie's name and domain; `store` to keep the data on the server: bun:sqlite's file, or the app's own `{ get, set, delete }` (Redis, Postgres: no dependency of fk's). The app's code never changes with the store: no \"which one\".",
-        code: `// routes/session.ts: optional; without it, an encrypted cookie, SESSION_SECRET, 7 days
+        summary: "`session()` in fk/routes everywhere (`.value`, `.set(data, { maxAge })`, `.clear()`), written as the request answers. How the app's sessions work is said once, in `routes/session.ts`, and only if the defaults do not fit: by default the data in a cookie encrypted with AES-GCM under `SESSION_SECRET`, 7 days; `secret` (one, or several for rotation, from anywhere), `maxAge`, the cookie's name and domain; `store` to keep the data on the server: bun:sqlite's file, or the app's own `{ get, set, delete }` (Redis, Postgres: no dependency of fk's). The app's code never changes with the store: no \"which one\". The data's type comes from the same file, as `locals` come from each middleware's return: the CLI writes it into .fk/routes.d.ts, nothing declared by hand; with a `data` function, what is read is checked too.",
+        code: `// routes/session.ts: optional; without it, an encrypted cookie, SESSION_SECRET, 7 days,
+// the data untyped (Record<string, unknown>)
 import { sessions } from "fk/routes";
 
-export default sessions({
+// the data's type, here: every session() in the app gets it (as locals from a middleware)
+export default sessions<{ userId: string; role: "admin" | "user" }>({
   secret: [process.env.SESSION_KEY, process.env.SESSION_KEY_OLD], // the first seals, both open
   maxAge: 60 * 60 * 24,                          // a day, unless set says otherwise
   cookie: { name: "sid", domain: ".example.com" }, // app. and admin. share it
   store: "sessions.sqlite",                      // omitted: the data in the cookie
 });
 
-// fk-env.d.ts: what a session holds
-declare module "fk/routes" { interface Session { userId: string } }
+// or a function that reads what was stored, its type inferred: a session kept from
+// before a deploy that changed its fields is fixed or dropped, not a silent error
+//   sessions({ data: (raw) => ({ userId: String(raw.userId), role: raw.role === "admin" ? "admin" : "user" }) })
 
 // routes/login.ts: the same with or without a store
 export const POST = async ({ request }) => {
@@ -2518,14 +2521,16 @@ export const POST = async ({ request }) => {
   throw redirect("/");
 };
 
-// any load, endpoint, server function or middleware
+// any load, endpoint, server function or middleware: typed
 const userId = session().value?.userId;
+session().set({ userId: "1" }); // a type error: role is missing
 session().clear(); // with a store: ended at once, everywhere`,
         pros: [
           "Opinionated where it protects (encrypted, HttpOnly, SameSite, a new seal on sign-in, nothing to commit, an error with the fix without a secret in production), not where apps differ (where the data lives, how long, the cookie's name and domain, the secret's source)",
           "Revocation and no size limit when a store is set, without changing a line that uses `session()`",
           "Several machines: the cookie anywhere; a store shared through the app's own object",
           "\"Remember me\" per sign-in (`set`'s maxAge); rotation; subdomains",
+          "Typed from the file that configures it, as `locals` from their middleware: no `declare module` by hand; a `data` function checks what is read (long sessions across deploys)",
           "Web Crypto and bun:sqlite only; 0 B in the browser",
         ],
         cons: [
@@ -2563,7 +2568,7 @@ export const POST = () => (session().clear(), redirect("/"));`,
           "Nothing to commit: set is written as the request answers, as cookies() is",
           "Web Crypto only; 0 B in the browser",
         ],
-        cons: ["~4 kB of data at most (an error at set, not a cookie silently dropped)", "A session cannot be ended before it expires (a stolen cookie stays good until then)", "A secret to set in production"],
+        cons: ["~4 kB of data at most (an error at set, not a cookie silently dropped)", "A session cannot be ended before it expires (a stolen cookie stays good until then)", "A secret to set in production", "Its type declared by hand (`declare module`), where `locals` are inferred"],
         cost: "Server only: one decryption per request that reads it (AES-GCM, microseconds), one encryption per change",
         scores: { dx: 4, performance: 5, size: 5, effort: 4, familiar: 4, security: 4, ops: 5 },
       },
