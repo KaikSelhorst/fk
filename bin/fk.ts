@@ -249,7 +249,8 @@ const clientBuild = (client: string, production: boolean, outdir?: string, root?
     // in production every file is named by its content, the entry too: a
     // browser keeps them for good (see buildSSR)
     naming: { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
-    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
+    // FK_BROWSER: fk's code for the server alone left out of the browser's (see routes.ts' locale())
+    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development"), "process.env.FK_BROWSER": '"1"' },
     // process.env.PUBLIC_NAME written in; any other variable is the plugin's build error
     env: "PUBLIC_*",
     // which CSS file is the entry's (see entryCSS)
@@ -1155,7 +1156,7 @@ switch (command) {
       // a dynamic import() (lazy components) becomes its own chunk
       splitting: true,
       sourcemap: "linked",
-      define: { "process.env.NODE_ENV": '"production"' },
+      define: { "process.env.NODE_ENV": '"production"', "process.env.FK_BROWSER": '"1"' },
       env: "PUBLIC_*",
       plugins: [fk()],
     });

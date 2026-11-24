@@ -1883,8 +1883,10 @@ const I18n = () => (
         a navigation's data is in its page's locale.
       </li>
       <li>
-        <b>What it costs</b>: the browser loads its page's locale's messages only (every other locale's are files it never asks for);
-        an app without <code>routes/i18n.ts</code> 14 B gzip (a link with <code>hreflang</code> left to the browser).
+        <b>What it costs</b>: the browser loads its page's locale's messages only (every other locale's are files it never asks for),
+        announced in the page's head with its scripts. Measured against the same page writing its texts and <code>Intl</code> by hand:{" "}
+        <code>messages()</code> +174 B gzip, <code>plural()</code> +147 B, <code>format</code> +172 B. An app without{" "}
+        <code>routes/i18n.ts</code> +14 B (a link with <code>hreflang</code> left to the browser).
       </li>
     </ul>
   </>

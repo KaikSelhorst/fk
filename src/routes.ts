@@ -1669,9 +1669,12 @@ let i18n: I18n | undefined;
  */
 export async function configureLocales(l: Locales, messages: Record<string, unknown>): Promise<void> {
   const c = l.config;
-  const browser = typeof window !== "undefined" && typeof messages[c.default] === "function";
-  i18n = { def: c.default, all: [c.default, ...c.others], timeZone: c.timeZone, messages: browser ? {} : Object.fromEntries(Object.entries(messages).map(([k, m]) => [k, (m as { default: unknown }).default])), load: browser ? (messages as I18n["load"]) : undefined, current: undefined };
-  if (browser) {
+  // (the browser's build knows it is: the server's part left out of it, see FK_BROWSER)
+  const browser = process.env.FK_BROWSER === "1" || (typeof window !== "undefined" && typeof messages[c.default] === "function");
+  i18n = { def: c.default, all: [c.default, ...c.others], timeZone: c.timeZone, messages: {}, load: undefined, current: undefined };
+  if (!browser) for (const k in messages) i18n.messages[k] = (messages[k] as { default: unknown }).default;
+  else {
+    i18n.load = messages as I18n["load"];
     const first = location.pathname.split("/")[1]!;
     const cur = (i18n.current = i18n.all.includes(first) && first !== c.default ? first : c.default);
     i18n.messages[cur] = (await i18n.load![cur]!()).default;
@@ -1791,10 +1794,12 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").repl
  * error saying so.
  */
 export function locale(): string {
-  if (i18n === undefined) throw new Error("locale(): fk expected routes/i18n.ts (export default locales({ default: \"en\", others: [\"pt\"] })) and found none");
+  if (i18n === undefined)
+    throw new Error(process.env.NODE_ENV !== "production" ? "locale(): fk expected routes/i18n.ts (export default locales({ default: \"en\", others: [\"pt\"] })) and found none" : "locale(): no routes/i18n.ts");
+  // the browser's: known since it started (the server's part below left out of its build)
+  if (i18n.current !== undefined || process.env.FK_BROWSER === "1") return i18n.current!;
   const st = scope?.getStore();
   if (st !== undefined) return (runs(st.request).get("locale") as string | undefined) ?? i18n.def;
-  if (i18n.current !== undefined) return i18n.current;
   // rendering on the server: the router's base is its locale's prefix
   const b = routerBase();
   return b === "" ? i18n.def : b.slice(1);

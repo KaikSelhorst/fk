@@ -2469,6 +2469,17 @@ for the control-flow operations).
   their command line does not have kept running, the next ones failed to
   bind, and requests went to older builds (−34%, then +64%, both false):
   servers a measuring script starts, it stops (bench/meta's own do).
+  Its bytes, what a page in the default locale downloads (entry, page,
+  its locale's messages; the other locale's file not counted), against the
+  same page writing the same texts and `Intl` calls by hand: `messages()`
+  +174 B gzip, `plural()` +147, `format` +172, all three +493. A first
+  comparison against a page of static text gave +1,284 B: most of it was
+  the code a live expression in JSX needs (`{t.hello("Ada")}` against
+  `Hello, Ada`), which any real page has; a fair baseline uses the same
+  expressions. On the way: the browser's build now defines
+  `process.env.FK_BROWSER` ("1"), so `locale()`'s and `configureLocales`'
+  server branches (the request's scope, the router's base, every locale's
+  messages mapped) are left out of it: −99 B.
 
 ### Priority 4: lists (`For`)
 
