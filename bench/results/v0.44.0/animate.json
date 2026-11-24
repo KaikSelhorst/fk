@@ -1,0 +1,87 @@
+{
+  "throttle": 4,
+  "runs": 10,
+  "n": 1000,
+  "results": {
+    "vanilla": {
+      "enterStart": 222.80000001192093,
+      "enterLongest": 215.4999999999999,
+      "enterDropped": 19,
+      "exitStart": 232.10000002384186,
+      "exitDone": 262.4000000357628,
+      "exitLongest": 229.4000000000001,
+      "exitDropped": 13
+    },
+    "fk": {
+      "enterStart": 209.60000002384186,
+      "enterLongest": 208.29999999999995,
+      "enterDropped": 20,
+      "exitStart": 234.80000001192093,
+      "exitDone": 265.30000001192093,
+      "exitLongest": 236.20000000000005,
+      "exitDropped": 13
+    },
+    "solid": {
+      "enterStart": 247.0999999642372,
+      "enterLongest": 250.19999999999982,
+      "enterDropped": 20,
+      "exitStart": 265.69999998807907,
+      "exitDone": 4178.800000011921,
+      "exitLongest": 264.09999999999945,
+      "exitDropped": 15
+    },
+    "svelte": {
+      "enterStart": 316.60000002384186,
+      "enterLongest": 319.70000000000005,
+      "enterDropped": 18,
+      "exitStart": 101.80000001192093,
+      "exitDone": 855,
+      "exitLongest": 472.2999999999997,
+      "exitDropped": 41
+    },
+    "vue": {
+      "enterStart": 125.39999997615814,
+      "enterLongest": 188,
+      "enterDropped": 20,
+      "exitStart": 57,
+      "exitDone": 634.3999999761581,
+      "exitLongest": 298.0999999999999,
+      "exitDropped": 27
+    },
+    "react": {
+      "enterStart": 349.80000001192093,
+      "enterLongest": 349.9860000000001,
+      "enterDropped": 23,
+      "exitStart": 338.69999998807907,
+      "exitDone": 486,
+      "exitLongest": 333.5,
+      "exitDropped": 25
+    }
+  },
+  "sizes": {
+    "vanilla": {
+      "gzip": 330,
+      "plain": 209
+    },
+    "fk": {
+      "gzip": 6710,
+      "plain": 6192
+    },
+    "solid": {
+      "gzip": 6978,
+      "plain": 5577
+    },
+    "svelte": {
+      "gzip": 20631,
+      "plain": 19345
+    },
+    "vue": {
+      "gzip": 26082,
+      "plain": 22857
+    },
+    "react": {
+      "gzip": 118447,
+      "plain": 66686
+    }
+  }
+}
