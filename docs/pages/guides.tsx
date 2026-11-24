@@ -1815,6 +1815,81 @@ const Sessions = () => (
   </>
 );
 
+const I18n = () => (
+  <>
+    <h1>Internationalization</h1>
+    <p>
+      <code>routes/i18n.ts</code> names the app's languages. Each has its messages, <code>messages/&lt;locale&gt;.ts</code> (<code>.tsx</code> with JSX in a message), and its pages
+      under its prefix: <code>/pt/posts/x</code> is <code>routes/posts/[slug].tsx</code> in Portuguese, the default with none. Links,{" "}
+      <code>href()</code> and <code>navigate()</code> keep a page's locale.
+    </p>
+    <Code title="routes/i18n.ts">{`
+      import { locales } from "fk/routes";
+
+      export default locales({ default: "en", others: ["pt", "es"], timeZone: "America/Sao_Paulo" });
+    `}</Code>
+    <Code title="messages/en.tsx">{`
+      import { plural } from "fk/routes";
+
+      export default {
+        hello: (name: string) => \`Hello, \${name}\`,
+        items: (n: number) => plural(n, { one: "1 item", other: \`\${n} items\` }),
+        terms: (link: (text: string) => JSX.Element) => <>I agree to the {link("terms")}</>,
+      };
+    `}</Code>
+    <Code title="messages/pt.tsx">{`
+      import { plural } from "fk/routes";
+
+      export default {
+        hello: (name: string) => \`Olá, \${name}\`,
+        items: (n: number) => plural(n, { one: "1 item", other: \`\${n} itens\` }),
+        terms: (link: (text: string) => JSX.Element) => <>Aceito os {link("termos")}</>,
+      };
+    `}</Code>
+    <Code title="a component">{`
+      import { alternate, format, href, messages } from "fk/routes";
+
+      const t = messages(); // the page's locale's, typed by messages/en.ts
+      <p>{t.hello(user.name)} · {t.items(cart.length)}</p>
+      <p>{format.number(total, { style: "currency", currency: "BRL" })} · {format.date(post.date, { dateStyle: "long" })}</p>
+      <a href={href("/posts/[slug]", { params: { slug } })}>…</a> // "/pt/posts/x" on a Portuguese page
+      <a href={alternate("en")} hreflang="en">English</a>        // this page in English
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Messages are functions</b>: a parameter typed, a plural through <code>plural()</code> (<code>Intl.PluralRules</code>: the forms
+        each language has), a link or bold inside a sentence as JSX. The default locale's file types every <code>messages()</code>; the
+        build compares each other locale's with it, and a key missing, added or with other parameters stops it, naming the key and the
+        file (in <code>fk dev</code>, a warning: a translation under way).
+      </li>
+      <li>
+        <b>
+          <code>format.number</code> and <code>format.date</code>
+        </b>{" "}
+        are <code>Intl</code>'s, in the page's locale, each formatter made once; dates in the app's <code>timeZone</code>, so the server
+        and the browser write the same text (formatted in each one's own, hydration would show a mismatch).
+      </li>
+      <li>
+        <b>The reader's language.</b> The root (<code>/</code>) sends them to theirs: the one they chose last (a page in a locale is
+        remembered, the <code>locale</code> cookie), or <code>Accept-Language</code>'s. The default's prefix (<code>/en/posts/x</code>)
+        redirects to the page without it. Every page's head has its hreflang links, and <code>&lt;html lang&gt;</code> its locale.
+      </li>
+      <li>
+        <b>Switching language</b> is a link to <code>alternate(locale)</code> with <code>hreflang</code>: a full load, with that locale's
+        messages. A path is the same in every locale (<code>/pt/posts/x</code>); a slug per locale is the app's data.
+      </li>
+      <li>
+        <code>locale()</code> and <code>messages()</code> work in components, loads, endpoints, server functions and middleware: a call or
+        a navigation's data is in its page's locale.
+      </li>
+      <li>
+        <b>What it costs</b>: the browser loads its page's locale's messages only (every other locale's are files it never asks for);
+        an app without <code>routes/i18n.ts</code> 14 B gzip (a link with <code>hreflang</code> left to the browser).
+      </li>
+    </ul>
+  </>
+);
+
 const Env = () => (
   <>
     <h1>Environment variables</h1>
@@ -2419,6 +2494,7 @@ export const GUIDES: Guide[] = [
   { slug: "error-pages", title: "Error pages", section: "App", Page: ErrorPages },
   { slug: "middleware", title: "Middleware", section: "App", Page: Middleware },
   { slug: "sessions", title: "Sessions", section: "App", Page: Sessions },
+  { slug: "i18n", title: "Internationalization", section: "App", Page: I18n },
   { slug: "server", title: "Server rendering", section: "App", Page: Server },
   { slug: "environment", title: "Environment variables", section: "App", Page: Env },
   { slug: "static-pages", title: "Static pages", section: "App", Page: StaticPages },

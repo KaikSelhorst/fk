@@ -112,6 +112,9 @@ export function href<T extends string>(to: To<T>, ...options: WithParams<T>): st
   return withBase(s?.base ?? "", fill(to, (options[0] as { params?: Params } | undefined)?.params));
 }
 
+/** The router's base where it is read (in a component of its tree, or the browser's router): "" without one. */
+export const routerBase = (): string => (readContext(RouterContext) ?? page)?.base ?? "";
+
 /** The location the router follows (as the browser's, without the base). */
 export interface RouterLocation {
   /** without the router's base: "/users/42" */
@@ -381,7 +384,8 @@ function linkTo(s: RouterState, t: EventTarget | null): URL | null {
   if (a === null) return null;
   const href = a.getAttribute("href");
   if (href === null || a.hasAttribute("download") || (a.getAttribute("target") ?? "_self") !== "_self") return null;
-  if (/(^|\s)external(\s|$)/.test(a.getAttribute("rel") ?? "")) return null;
+  // another site's, or another language's version of the page (a document with its own messages)
+  if (/(^|\s)external(\s|$)/.test(a.getAttribute("rel") ?? "") || a.hasAttribute("hreflang")) return null;
   const url = new URL(href, s.url);
   if (url.origin !== s.url.origin) return null;
   // outside the base: another app on this origin

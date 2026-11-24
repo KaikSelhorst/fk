@@ -21,7 +21,7 @@
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent, type Component } from "./dom";
 import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Resource } from "./resource";
-import { href, linkRoute, matchPattern, navigate, parse, Route, Router, segments, specific, url, params, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import { href, linkRoute, matchPattern, navigate, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
 import { FN, loading, serverFns } from "./fn";
 
@@ -1069,7 +1069,8 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
       const l = loc.value;
       if (l === from) return;
       from = l;
-      const path = l.pathname + l.search;
+      // (the browser's: with the router's base, a locale's prefix, the path its data is asked at, as the page's own)
+      const path = location.pathname + location.search;
       const found = findPage(ctx.routes, l.pathname);
       Promise.allSettled(found === null ? [] : chainOf(ctx.routes, found.page).map((e) => ctx.comps.get(e.id)?.preload?.(path))).then(() =>
         setTimeout(() => loc.peek() === l && reset()),
@@ -1140,7 +1141,7 @@ function listenPress() {
  * and layouts: the server's manifest leaves its endpoints out of it). On the
  * server, `request` is the one being answered.
  */
-export function FileRouter(props: { routes: RouteEntry[]; request?: Request; load?: Loader; form?: typeof formFlash; failure?: RouteFailure; errors?: typeof errorPages; styles?: typeof routeStyles }) {
+export function FileRouter(props: { routes: RouteEntry[]; request?: Request; load?: Loader; form?: typeof formFlash; failure?: RouteFailure; errors?: typeof errorPages; styles?: typeof routeStyles; base?: string }) {
   const request = props.request;
   const ctx: Ctx = { request, routes: props.routes, load: props.load, failure: props.failure, comps: new Map(), errors: props.errors };
   if (request === undefined) {
@@ -1150,6 +1151,8 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
   }
   const app = new FkElement(Router, {
     url: request?.url,
+    // a locale's pages are under its prefix (see locales): links and navigations keep it
+    base: props.base,
     // on the server, a <Navigate> rendered ends the page (a Response thrown:
     // see fk/server), which pageResponse answers with a 500 that names the
     // load's redirect() (marked in navigated, apart from a load's own)
@@ -1615,6 +1618,218 @@ function withCookies(request: Request, res: Response): Response {
   for (const c of jar.out.values()) res.headers.append("set-cookie", c);
   return res;
 }
+
+// ---------------------------------------------------------------------------
+// Locales: the language in the URL, its messages, its formats (routes/i18n.ts)
+// ---------------------------------------------------------------------------
+
+/** How an app's languages work (routes/i18n.ts). */
+export interface LocalesConfig {
+  /** the default locale: its pages have no prefix (`/posts/x`) */
+  default: string;
+  /** the others: each under its prefix (`/pt/posts/x`) */
+  others: readonly string[];
+  /** the time zone dates are formatted in (format.date), the same on the server and in the browser; the server's by default */
+  timeZone?: string;
+}
+
+/** routes/i18n.ts's default export (see locales). */
+export interface Locales {
+  readonly config: LocalesConfig;
+}
+
+/**
+ * The app's languages, as routes/i18n.ts exports it: `export default
+ * locales({ default: "en", others: ["pt"] })`. Each locale's messages are
+ * `messages/<locale>.ts`, the default's typing the others'.
+ */
+export const locales = (config: LocalesConfig): Locales => ({ config });
+
+/** A locale's messages, as messages/<default>.ts types them. */
+export type Messages = Register extends { messages: { default: infer M } } ? M : Record<string, unknown>;
+
+/** The app's locales and their messages (see configureLocales). */
+interface I18n {
+  def: string;
+  all: string[];
+  timeZone: string | undefined;
+  /** each locale's messages: the server's all, the browser's its page's (loaded before hydrating) */
+  messages: Record<string, unknown>;
+  /** the browser's: each locale's module, loaded when needed */
+  load: Record<string, () => Promise<{ default: unknown }>> | undefined;
+  /** the browser's locale */
+  current: string | undefined;
+}
+let i18n: I18n | undefined;
+
+/**
+ * The CLI's server and client: routes/i18n.ts's export and each locale's
+ * messages (the server's modules; the browser's imports, its page's loaded
+ * here, before it hydrates).
+ */
+export async function configureLocales(l: Locales, messages: Record<string, unknown>): Promise<void> {
+  const c = l.config;
+  const browser = typeof window !== "undefined" && typeof messages[c.default] === "function";
+  i18n = { def: c.default, all: [c.default, ...c.others], timeZone: c.timeZone, messages: browser ? {} : Object.fromEntries(Object.entries(messages).map(([k, m]) => [k, (m as { default: unknown }).default])), load: browser ? (messages as I18n["load"]) : undefined, current: undefined };
+  if (browser) {
+    const first = location.pathname.split("/")[1]!;
+    const cur = (i18n.current = i18n.all.includes(first) && first !== c.default ? first : c.default);
+    i18n.messages[cur] = (await i18n.load![cur]!()).default;
+  }
+}
+
+/** A locale's prefix: "" for the default, "/pt" for another. */
+const prefixOf = (l: string) => (i18n === undefined || l === i18n.def ? "" : "/" + l);
+
+/** The locale a path is under ("/pt/posts/x": "pt"), and the path without it; the default's with no prefix. */
+function underLocale(path: string): [string, string] {
+  const first = path.split("/")[1]!;
+  if (first !== i18n!.def && i18n!.all.includes(first)) return [first, path.slice(first.length + 1) || "/"];
+  return [i18n!.def, path];
+}
+
+/** The reader's language among the app's: their choice (the `locale` cookie), or Accept-Language's first the app has. */
+function preferred(request: Request): string | undefined {
+  const chosen = sentCookies(request).get("locale");
+  if (chosen !== undefined && i18n!.all.includes(chosen)) return chosen;
+  const asked = (request.headers.get("accept-language") ?? "")
+    .split(",")
+    .map((x) => {
+      const [tag, q] = x.trim().split(";q=");
+      return { tag: tag!.toLowerCase(), q: q === undefined ? 1 : Number(q) };
+    })
+    .sort((a, b) => b.q - a.q);
+  for (const { tag } of asked) {
+    const hit = i18n!.all.find((l) => l.toLowerCase() === tag) ?? i18n!.all.find((l) => l.toLowerCase() === tag.split("-")[0]);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
+/**
+ * On the server, before anything (the CLI's server calls it): the request's
+ * locale from its path's prefix (a call or a form from a page: that page's),
+ * and the request as the routes see it, without the prefix. A page with the
+ * default's prefix redirects to it without; the root sends a reader to their
+ * language. A page asked for remembers its locale (the `locale` cookie).
+ */
+export function localize(request: Request): Request | Response {
+  if (i18n === undefined) return request;
+  const url = new URL(request.url);
+  const h = request.headers;
+  const page = !h.has("x-fk-data") && request.method === "GET";
+  // the default's prefix: the page without it
+  const first = url.pathname.split("/")[1];
+  if (page && first === i18n.def && i18n.all.length > 1) {
+    const to = url.pathname.slice(first.length + 1) || "/";
+    return new Response(null, { status: 301, headers: { location: to + url.search } });
+  }
+  // a call or a form from a page: that page's locale (its path in a header)
+  const from = h.get("x-fk-page") ?? (url.pathname.startsWith("/__fk/fn/") ? h.get("referer") : null);
+  const fromPath = from === null ? null : from.startsWith("/") ? from : new URL(from).pathname;
+  let [l, path] = underLocale(fromPath ?? url.pathname);
+  if (fromPath !== null) path = url.pathname;
+  if (page && url.pathname === "/" && fromPath === null) {
+    const want = preferred(request);
+    if (want !== undefined && want !== i18n.def) return new Response(null, { status: 302, headers: { location: "/" + want + url.search, vary: "accept-language, cookie" } });
+  }
+  let r = request;
+  if (l !== i18n.def) {
+    const headers = new Headers(h);
+    if (h.has("x-fk-page")) headers.set("x-fk-page", underLocale(fromPath!)[1]);
+    else if (fromPath !== null && h.has("referer")) headers.set("referer", new URL(underLocale(fromPath)[1], url).href);
+    url.pathname = path;
+    r = new Request(url, { method: request.method, headers, body: request.body, redirect: request.redirect, signal: request.signal, ...(request.body ? { duplex: "half" } : {}) } as RequestInit);
+  }
+  runs(r).set("locale", l);
+  // a page asked for in a locale: the reader's choice, for the root's next visit
+  if (page && fromPath === null && sentCookies(request).get("locale") !== l) jarFor(r).api.set("locale", l, { maxAge: 60 * 60 * 24 * 365 });
+  return r;
+}
+
+/** In the browser: the page's path without its locale's prefix, and that prefix (the router's base), for the CLI's client. */
+export const localPath = (): string => underLocale(location.pathname)[1];
+export const localBase = (): string => prefixOf(i18n!.current!);
+
+/** A request's locale (see localize): its page's `<html lang>`. */
+export const requestLocale = (request: Request): string | undefined => runs(request).get("locale") as string | undefined;
+
+/** The base a request's routes render under: its locale's prefix (see FileRouter). */
+export const localeBase = (request: Request): string => prefixOf((runs(request).get("locale") as string | undefined) ?? i18n?.def ?? "");
+
+/** A page's hreflang links: each locale's version of it, and the default's as x-default. */
+export function localeHead(request: Request): string {
+  if (i18n === undefined) return "";
+  const url = new URL(request.url);
+  const host = askedHost(request);
+  const origin = `${request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() ?? url.protocol.slice(0, -1)}://${host}`;
+  const at = (l: string) => esc(origin + (prefixOf(l) + (url.pathname === "/" && l !== i18n!.def ? "" : url.pathname)) + url.search);
+  return i18n.all.map((l) => `<link rel="alternate" hreflang="${l}" href="${at(l)}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;
+}
+
+/** An attribute's value written safely. */
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+/**
+ * The current locale: the page's (its URL's prefix), in a component, a load,
+ * an endpoint, a server function or a middleware. Without routes/i18n.ts, an
+ * error saying so.
+ */
+export function locale(): string {
+  if (i18n === undefined) throw new Error("locale(): fk expected routes/i18n.ts (export default locales({ default: \"en\", others: [\"pt\"] })) and found none");
+  const st = scope?.getStore();
+  if (st !== undefined) return (runs(st.request).get("locale") as string | undefined) ?? i18n.def;
+  if (i18n.current !== undefined) return i18n.current;
+  // rendering on the server: the router's base is its locale's prefix
+  const b = routerBase();
+  return b === "" ? i18n.def : b.slice(1);
+}
+
+/** The current locale's messages (messages/<locale>.ts), typed by the default's. */
+export function messages(): Messages {
+  const l = locale();
+  return i18n!.messages[l] as Messages;
+}
+
+/** The current page in another locale (`alternate("pt")`: "/pt/posts/x"): a language switcher's link, with `hreflang` (a full load, its messages). */
+export function alternate(l: string): string {
+  const where = url().value;
+  return prefixOf(l) + (where.pathname === "/" && prefixOf(l) !== "" ? "" : where.pathname) + where.search;
+}
+
+const rules = new Map<string, Intl.PluralRules>();
+/**
+ * The form of `n` in the current locale (`Intl.PluralRules`: one, few,
+ * many, other… as each language has them): `plural(n, { one: "1 item",
+ * other: `${n} items` })`.
+ */
+export function plural<T>(n: number, forms: { zero?: T; one?: T; two?: T; few?: T; many?: T; other: T }): T {
+  const l = locale();
+  let r = rules.get(l);
+  if (r === undefined) rules.set(l, (r = new Intl.PluralRules(l)));
+  return forms[r.select(n) as keyof typeof forms] ?? forms.other;
+}
+
+const formats = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
+const formatter = <F>(kind: string, options: object | undefined, make: (l: string, o: object) => F): F => {
+  const l = locale();
+  const key = kind + l + JSON.stringify(options ?? {});
+  let f = formats.get(key) as F | undefined;
+  if (f === undefined) formats.set(key, (f = make(l, options ?? {})) as never);
+  return f;
+};
+
+/**
+ * The current locale's numbers and dates (`Intl`), each formatter made once:
+ * `format.number(9.9, { style: "currency", currency: "BRL" })`,
+ * `format.date(d, { dateStyle: "long" })`, dates in the app's time zone
+ * (routes/i18n.ts): the same text on the server and in the browser.
+ */
+export const format = {
+  number: (n: number | bigint, options?: Intl.NumberFormatOptions): string => formatter("n", options, (l, o) => new Intl.NumberFormat(l, o)).format(n),
+  date: (d: Date | number, options?: Intl.DateTimeFormatOptions): string =>
+    formatter("d", options, (l, o) => new Intl.DateTimeFormat(l, { timeZone: i18n?.timeZone, ...o })).format(d),
+};
 
 // ---------------------------------------------------------------------------
 // Sessions: who a request is, kept between requests (routes/session.ts)
@@ -2323,10 +2538,10 @@ export function sentFailure(): string | undefined {
 }
 
 /** In the browser, before hydrating: loads the modules of the page being shown (and its layouts; an error page's, `at`). */
-export async function preloadRoutes(routes: RouteEntry[], at?: string): Promise<void> {
+export async function preloadRoutes(routes: RouteEntry[], at?: string, path: string = location.pathname): Promise<void> {
   // an error page the server rendered (see sentFailure): its modules
   const err = at !== undefined ? routes.find((e) => e.id === at) : undefined;
-  const found = err !== undefined ? { page: err } : findPage(routes, location.pathname);
+  const found = err !== undefined ? { page: err } : findPage(routes, path);
   if (found === null) return;
   await Promise.all(
     chainOf(routes, found.page).map(async (e) => {

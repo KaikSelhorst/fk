@@ -1985,3 +1985,97 @@ describe("sessions", () => {
     });
   }, 60000);
 });
+
+describe("locales", () => {
+  const APP: Record<string, string> = {
+    "app/routes/i18n.ts": 'import { locales } from "fk/routes";\nexport default locales({ default: "en", others: ["pt"], timeZone: "UTC" });\n',
+    "app/messages/en.ts": 'import { plural } from "fk/routes";\nexport default {\n  hello: (name: string) => `Hello, ${name}`,\n  items: (n: number) => plural(n, { one: "1 item", other: `${n} items` }),\n};\n',
+    "app/messages/pt.ts": 'import { plural } from "fk/routes";\nexport default {\n  hello: (name: string) => `Olá, ${name}`,\n  items: (n: number) => plural(n, { one: "1 item", other: `${n} itens` }),\n};\n',
+    "app/routes/index.tsx":
+      'import { alternate, format, href, locale, messages } from "fk/routes";\n' +
+      "export default () => {\n  const t = messages();\n  const other = locale() === \"en\" ? \"pt\" : \"en\";\n" +
+      '  return (\n    <main>\n      <p id="hello">{t.hello("Ada")}</p>\n      <p id="items">{t.items(2)}</p>\n      <p id="date">{format.date(new Date(0), { dateStyle: "long" })}</p>\n      <a id="post" href={href("/posts/[slug]", { params: { slug: "x" } })}>post</a>\n      <a id="switch" href={alternate(other)} hreflang={other}>switch</a>\n    </main>\n  );\n};\n',
+    "app/routes/posts/[slug].tsx":
+      'import { locale, messages, type PageProps } from "fk/routes";\nexport const load = () => ({ l: locale(), m: messages().hello("load") });\nexport default (p: PageProps<typeof load>) => <p id="loaded">{p.data.l}: {p.data.m}</p>;\n',
+  };
+  async function app(files: Record<string, string>, run: (dir: string, build: { exitCode: number; stderr: Buffer }) => Promise<void>) {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-i18n-"));
+    try {
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      const dir = join(top, "app");
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      await run(dir, { exitCode: b.exitCode, stderr: b.stderr });
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }
+  const text = (html: string, id: string) => new RegExp(`id="${id}"[^>]*>([^<]*)<`).exec(html)?.[1];
+  const attr = (html: string, id: string, name: string) => new RegExp(`id="${id}"[^>]*\\b${name}="([^"]*)"`).exec(html)?.[1] ?? new RegExp(`\\b${name}="([^"]*)"[^>]*id="${id}"`).exec(html)?.[1];
+
+  test("the locale in the URL: its messages, plurals, dates, links and lang; the root sends a reader to theirs; hreflang; loads and data requests", async () => {
+    await app(APP, async (dir, b) => {
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      // messages typed by the default locale's file
+      expect(readFileSync(join(dir, ".fk/routes.d.ts"), "utf8")).toContain('messages: typeof import("../messages/en");');
+      // the browser's entry: no locale's messages in it (each its own file, the page's loaded)
+      const client = join(dir, "dist/client");
+      const files = readdirSync(client).filter((f) => f.endsWith(".js"));
+      const holding = files.filter((f) => readFileSync(join(client, f), "utf8").includes("Olá"));
+      expect(holding.length).toBe(1);
+      expect(readFileSync(join(client, holding[0]!), "utf8")).not.toContain("Hello, ");
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 100 && !(await reachable(`${base}/posts/x`)); i++) await Bun.sleep(50);
+        const get = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers, redirect: "manual" });
+        // the root: the reader's language
+        const sent = await get("/", { "accept-language": "pt-BR,pt;q=0.9,en;q=0.5" });
+        expect([sent.status, sent.headers.get("location")]).toEqual([302, "/pt"]);
+        const en = await get("/", { "accept-language": "en-US" });
+        expect(en.status).toBe(200);
+        const page = await en.text();
+        expect(page).toContain('<html lang="en">');
+        expect([text(page, "hello"), text(page, "items"), text(page, "date")]).toEqual(["Hello, Ada", "2 items", "January 1, 1970"]);
+        expect([attr(page, "post", "href"), attr(page, "switch", "href")]).toEqual(["/posts/x", "/pt"]);
+        expect(page).toContain(`<link rel="alternate" hreflang="pt" href="${base}/pt">`);
+        expect(page).toContain(`<link rel="alternate" hreflang="x-default" href="${base}/">`);
+        // a page in Portuguese: its messages, its plural, its date, its links under /pt; the choice remembered
+        const pt = await get("/pt");
+        const ptPage = await pt.text();
+        expect(ptPage).toContain('<html lang="pt">');
+        expect([text(ptPage, "hello"), text(ptPage, "items"), text(ptPage, "date")]).toEqual(["Olá, Ada", "2 itens", "1 de janeiro de 1970"]);
+        expect([attr(ptPage, "post", "href"), attr(ptPage, "switch", "href")]).toEqual(["/pt/posts/x", "/"]);
+        expect(pt.headers.getSetCookie().join()).toContain("locale=pt");
+        // the root with the choice made: there, whatever Accept-Language says
+        expect((await get("/", { cookie: "locale=pt", "accept-language": "en" })).headers.get("location")).toBe("/pt");
+        // the default's prefix: the page without it
+        const prefixed = await get("/en/posts/x");
+        expect([prefixed.status, prefixed.headers.get("location")]).toEqual([301, "/posts/x"]);
+        // a load: its page's locale, and so does a navigation's data request
+        // (fk's markers between a text's parts left out)
+        const postPage = (await (await get("/pt/posts/x")).text()).replace(/<!--[^>]*-->/g, "");
+        expect(text(postPage, "loaded")).toBe("pt: Olá, load");
+        const data = await (await get("/pt/posts/x", { "x-fk-data": readFileSync(join(dir, ".fk/server.ts"), "utf8").match(/id: "(\d+)", kind: "page", dir: \["posts"\]/)![1]! })).text();
+        expect(data).toContain("Olá, load");
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+  }, 60000);
+
+  test("a translation missing or with other parameters: the build stops, naming the key and the file", async () => {
+    await app({ ...APP, "app/messages/pt.ts": 'export default {\n  hello: () => "Olá",\n  extra: () => "?",\n};\n' }, async (_dir, b) => {
+      expect(b.exitCode).not.toBe(0);
+      const err = b.stderr.toString();
+      expect(err).toContain("messages/pt.ts: fk expected `items` (in messages/en.ts) and found none");
+      expect(err).toContain("messages/pt.ts: `hello` takes 0 parameter(s) where messages/en.ts's takes 1");
+      expect(err).toContain("messages/pt.ts: `extra` is not in messages/en.ts");
+    });
+  }, 60000);
+});

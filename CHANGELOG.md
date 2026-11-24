@@ -26,6 +26,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   transition between pages with other layouts around them has the type
   `layout`, for `:active-view-transition-type(layout)` in the CSS (~65 B
   more, only for an app whose CSS reads it).
+- Internationalization: `routes/i18n.ts` (`locales({ default, others,
+  timeZone })`) puts each other locale's pages under its prefix (`/pt/…`),
+  kept by links, `href()` and `navigate()`; `messages()` is the page's
+  locale's `messages/<locale>.ts`, typed by the default's, the build
+  comparing every locale's with it (a key or parameters missing or added:
+  an error naming them); `plural()` (Intl.PluralRules), `format.number` and
+  `format.date` (Intl, cached, in the app's time zone), `locale()`,
+  `alternate(locale)` for a language switcher (a link with `hreflang`
+  loads the page). The root sends a reader to their language (their last
+  one, or Accept-Language); the default's prefix redirects; hreflang and
+  `<html lang>` on every page. The browser loads its locale's messages only;
+  an app without it +14 B gzip.
 - Sessions: `session()` in fk/routes (`.value`, `.set(data, { maxAge })`,
   `.clear()`), read before a request's middleware, loads, handlers and
   server functions run, written as it answers: nothing to commit;

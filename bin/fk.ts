@@ -10,7 +10,7 @@ const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
 import { fk } from "../src/plugin";
 import { serverFiles } from "../src/server-fns";
-import { manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
+import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 
 // in development: the plugin with hot components (see src/hot.ts)
@@ -123,7 +123,48 @@ const LAYOUT_TYPE = /:active-view-transition-type\([^)]*\blayout\b/;
  * File-based routing: the server and the client of `routes/`, written into
  * `.fk/` (the routes scanned now: a dev restart picks up new files).
  */
-function generate(root: string): { server: string; client: string } {
+/**
+ * routes/i18n.ts's locales and each one's messages file (messages/<locale>.ts),
+ * every locale's checked against the default's: a key, or a message's
+ * parameters, missing or added. In a build an error; in development a
+ * warning (a translation under way).
+ */
+function readLocales(root: string, config: string, strict: boolean): { def: string; files: Record<string, string> } {
+  const load = (f: string) => {
+    delete require.cache[f];
+    return require(f);
+  };
+  const c = load(config).default?.config as { default?: string; others?: string[] } | undefined;
+  if (c === undefined || typeof c.default !== "string" || !Array.isArray(c.others))
+    fail(`routes/i18n.ts: fk expected its default export to be locales({ default: "en", others: ["pt"] }), and found ${c === undefined ? "none" : "another value"}`);
+  const files: Record<string, string> = {};
+  const problems: string[] = [];
+  for (const l of [c.default, ...c.others]) {
+    const f = appFile(join(root, "messages"), l);
+    if (f === null) problems.push(`messages/${l}.ts: fk expected the ${l === c.default ? "default locale's" : `"${l}"`} messages (routes/i18n.ts names it) and found no such file`);
+    else files[l] = f;
+  }
+  const def = files[c.default] === undefined ? undefined : (load(files[c.default]!).default as Record<string, unknown>);
+  if (def !== undefined)
+    for (const l of c.others) {
+      if (files[l] === undefined) continue;
+      const m = (load(files[l]!).default ?? {}) as Record<string, unknown>;
+      const name = relative(root, files[l]!);
+      for (const k of Object.keys(def)) {
+        if (!(k in m)) problems.push(`${name}: fk expected \`${k}\` (in ${relative(root, files[c.default]!)}) and found none: add it, or a page in "${l}" shows nothing there`);
+        else if (typeof def[k] === "function" && (typeof m[k] !== "function" || (m[k] as Function).length !== (def[k] as Function).length))
+          problems.push(`${name}: \`${k}\` takes ${typeof m[k] === "function" ? (m[k] as Function).length : "no"} parameter(s) where ${relative(root, files[c.default]!)}'s takes ${(def[k] as Function).length}`);
+      }
+      for (const k of Object.keys(m)) if (!(k in def)) problems.push(`${name}: \`${k}\` is not in ${relative(root, files[c.default]!)}: the default locale's messages name every key (a typo?)`);
+    }
+  if (problems.length > 0) {
+    if (strict) fail(problems.join("\n"));
+    for (const p of problems) console.warn(`\x1b[33mfk\x1b[0m ${p}`);
+  }
+  return { def: c.default, files };
+}
+
+function generate(root: string, strict = false): { server: string; client: string } {
   const routes = scanRoutes(join(root, "routes"), (m) => console.warn(`\x1b[33mfk\x1b[0m routes/${m}`));
   const dir = join(root, ".fk");
   mkdirSync(dir, { recursive: true });
@@ -132,7 +173,11 @@ function generate(root: string): { server: string; client: string } {
   const types = join(dir, "routes.d.ts");
   // routes/session.ts: how its sessions work, and their data's type
   const sessionConfig = sessionFile(join(root, "routes"));
-  writeIfChanged(types, routeTypes(join(root, "routes"), routes, types, sessionConfig));
+  // routes/i18n.ts: the app's languages, their messages checked
+  const i18nConfig = appFile(join(root, "routes"), "i18n");
+  const locales = i18nConfig === null ? null : readLocales(root, i18nConfig, strict);
+  const msgs = locales === null ? [] : Object.entries(locales.files);
+  writeIfChanged(types, routeTypes(join(root, "routes"), routes, types, sessionConfig, locales?.files[locales.def] ?? null));
   writeIfChanged(join(root, "fk-env.d.ts"), FK_ENV);
   const server = join(dir, "server.ts");
   const client = join(dir, "client.ts");
@@ -148,13 +193,18 @@ function generate(root: string): { server: string; client: string } {
   const layoutType = transitions && styles.some((c) => LAYOUT_TYPE.test(c));
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { configureSessions, dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, openSession, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${sessionConfig === null ? "" : `import sessions from ${JSON.stringify(sessionConfig)};\n`}${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { configureSessions, dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, openSession, pageResponse, respond, routeHead, serverLoad${locales === null ? "" : ", configureLocales, localize, localeBase, localeHead, requestLocale"} } from "fk/internal/routes";\n${sessionConfig === null ? "" : `import sessions from ${JSON.stringify(sessionConfig)};\n`}${manifest(routes, "server")}\n` +
+      // the app's languages: every locale's messages on the server
+      (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\n${msgs.map(([, f], i) => `import * as msg${i} from ${JSON.stringify(f)};\n`).join("")}await configureLocales(i18n, { ${msgs.map(([l], i) => `${JSON.stringify(l)}: msg${i}`).join(", ")} });\n`) +
       // the app's sessions as routes/session.ts says, or the defaults
       `configureSessions(${sessionConfig === null ? "" : "sessions"});\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
       // the request's session opened first: its middleware, loads and handlers read it at once
-      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) =>\n  (await openSession(request),\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages }), { request, head: routeHead(routes, request, failure) })));\n` +
-      `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => respond(request, answer(request, server));\n` +
+      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) =>\n  (await openSession(request),\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages${locales === null ? "" : ", base: localeBase(request)"} }), { request, head: routeHead(routes, request, failure)${locales === null ? "" : " + localeHead(request), lang: requestLocale(request)"} })));\n` +
+      // with locales, the request as the routes see it (its locale's prefix read and taken off), or the redirect to send
+      (locales === null
+        ? `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => respond(request, answer(request, server));\n`
+        : `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => {\n  const r = localize(request);\n  return r instanceof Response ? r : respond(r, answer(r, server));\n};\n`) +
       // WebSockets: the server's one handler and its publish(), for an app with a socket or a router's websocket
       (routes.some((r) => r.socket) ? `export { serving, websocket } from "fk/internal/routes";\n` : "") +
       // routes/session.ts: the built server checks its secret as it starts
@@ -163,8 +213,10 @@ function generate(root: string): { server: string; client: string } {
   writeIfChanged(
     client,
     // the error pages' code only for an app that has some, the CSS files' for one with CSS
-    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""}${transitions ? ", viewTransitions" : ""}${layoutType ? ", layoutTypes" : ""} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
-      `${transitions ? `viewTransitions(${layoutType ? "true, layoutTypes" : ""});\n` : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : ""});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""} }));\n`,
+    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""}${transitions ? ", viewTransitions" : ""}${layoutType ? ", layoutTypes" : ""}${locales === null ? "" : ", configureLocales, localBase, localPath"} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
+      // the page's locale's messages only, loaded before it hydrates
+      (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\nawait configureLocales(i18n, { ${msgs.map(([l, f]) => `${JSON.stringify(l)}: () => import(${JSON.stringify(f)})`).join(", ")} });\n`) +
+      `${transitions ? `viewTransitions(${layoutType ? "true, layoutTypes" : ""});\n` : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : locales !== null ? ", undefined" : ""}${locales === null ? "" : ", localPath()"});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""}${locales === null ? "" : ", base: localBase()"} }));\n`,
   );
   return { server, client };
 }
@@ -1076,7 +1128,7 @@ switch (command) {
   case "build": {
     const outdir = flag("outdir", "dist");
     if (routesRoot !== null) {
-      const files = generate(routesRoot);
+      const files = generate(routesRoot, true);
       await buildSSR(files.server, files.client, outdir);
       break;
     }

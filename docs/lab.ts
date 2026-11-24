@@ -2636,7 +2636,8 @@ export const session = { read: (request) => …, write: (data) => … };`,
     slug: "i18n",
     title: "Internationalization",
     question: "How does an app speak several languages: the locale in the URL, its messages, its dates and numbers, with only what a page needs in the browser?",
-    status: "studying",
+    status: "built",
+    chosen: "routes-messages",
     criteria: [
       { key: "bundle", label: "Bundle", hint: "the messages and code a page carries (higher: less)" },
       { key: "translators", label: "Translators", hint: "how a translator, not a developer, works on the messages" },
@@ -2649,6 +2650,7 @@ export const session = { read: (request) => …, write: (data) => … };`,
       "A trap to avoid: a date formatted on the server with its time zone and again in the browser with the reader's differs, and hydration then shows a mismatch. The locale's time zone set once (or the date formatted where it is shown, in the browser) is part of the design.",
       "Reviewed for its DX before building: `satisfies Messages` by hand (forgotten, a translation missing passes) → the build compares each locale's file with the default's and names what is missing; `plural(\"en\", n) === \"one\" ? …` → `plural(n, { one, other })`; `new Intl.NumberFormat(locale(), …)` at each render (verbose, and Intl's constructors are slow to make) and dates differing between the server's time zone and the browser's → `format.number` / `format.date`, cached, in the app's time zone; no way to switch language → `href(url(), { locale })`, the choice remembered; translators' tools → export and import, not a second format; and a strength to keep: a message returning JSX for a link inside a sentence.",
       "Translated paths left out (decided 2026-12-21). A section's name per locale (`posts` → `artigos`) needs a table checked against the routes, collisions found per locale, the table in the browser for links, and redirects when a name changes; a content's slug per locale (`hello-world` → `ola-mundo`) is data: only the page's load knows the other locales' (an `alternates` it would return for the language switcher and hreflang). A distinct URL per locale (`/pt/…`) and hreflang are what search engines ask; the words of a path weigh little, and large sites (MDN, GitHub's docs, Apple) keep theirs. An app storing a slug per locale already gets `/pt/posts/ola-mundo` from `routes/posts/[slug].tsx`; only switching language on such a page lands on the same slug in the other locale.",
+      "Built (routes-messages), a first step. The server reads a request's locale before anything (`localize`): its path's prefix, or, for a server function's call or form, its page's; the request the routes see without it, so the manifest, middleware, loads and endpoints are unchanged. The router's base is the locale's prefix: links, href() and navigate() keep it; a link with `hreflang` is left to the browser (a full load, the other locale's messages). Measured: an app without routes/i18n.ts +14 B gzip (test/routes-app; first +169 B: the base and the path's prefix worked out in FileRouter and preloadRoutes for every app, now passed by the generated client when there are locales). Checked in Edge: /pt hydrated in Portuguese, a click updating a plural (\"2 itens\"), a navigation keeping /pt with its data in Portuguese, the switcher a full load in English. Not yet: a page's messages only (the browser loads its locale's file whole: the compiler's split is a step after), translators' export and import, prerender() per locale.",
       "The experiment that decides: the same blog in two locales (a home, a post, a date, a plural, a link) with each option and with Next (next-intl), Nuxt (@nuxtjs/i18n), SvelteKit (Paraglide) and Astro: lines and files to set it up, the JavaScript and messages a page sends (one locale, three, thirty), what a missing translation or a typo in a key does, and the time to render a page.",
     ],
     frameworks: [
@@ -2704,7 +2706,7 @@ import { locales } from "fk/routes";
 export default locales({ default: "en", others: ["pt", "es"], timeZone: "America/Sao_Paulo" });
 
 // messages/en.ts: the default's, the others checked against it at the build
-import { plural } from "fk/i18n";
+import { plural } from "fk/routes";
 export default {
   hello: (name: string) => \`Hello, \${name}\`,
   items: (n: number) => plural(n, { one: "1 item", other: \`\${n} items\` }),
