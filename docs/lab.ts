@@ -2441,8 +2441,11 @@ test("counts", async ({ page }) => {
       "Today: `cookies()` (fk/routes) sets a cookie with safe defaults (HttpOnly, SameSite=Lax, Secure but on localhost) and the writes from another site are refused (their Origin). A session is a cookie the app signs itself, or not: the docs' examples call a `session(request)` each app writes, and a cookie written as is can be read and changed by its user.",
       "Everything needed is in Bun, no package: Web Crypto (`crypto.subtle`: AES-GCM encrypts and authenticates in one step, HMAC signs), `bun:sqlite` for a store on the server, `crypto.randomUUID()` for an id. fk takes no dependency (decided 2026-12-21).",
       "Two families. In the cookie (stateless): the data itself, encrypted; nothing on the server, any machine reads it; but ~4 kB at most, and a session cannot be ended before it expires (a stolen cookie stays good). On the server (stateful): the cookie holds an id, the data a store keeps; a session ended at once (log out everywhere), no size limit; but a store to keep, shared by every machine.",
-      "Whichever is chosen: a secret from the environment (`SESSION_SECRET`), several for rotation (the first signs, all are tried); in development one made at start (with a warning), in production none is an error at the first use, saying what to set. A new id or a new seal on sign-in (session fixation). The data typed once for the app, as `Locals`.",
+      "Whichever is chosen: a secret from the environment (`SESSION_SECRET`), several for rotation (the first signs, all are tried), needed only when the data lives in the cookie: with a store the cookie holds a random id (128 bits, `crypto.getRandomValues`) no one can guess, which needs no signing (OWASP's advice), so the secret is optional there (given, the id is signed too). In development one made at start (with a warning), in production none, with the data in the cookie, is an error at the first use, saying what to set. A new id or a new seal on sign-in (session fixation). The data typed once for the app, as `Locals`.",
       "Not here: signing in itself (passwords, OAuth providers): a session is what keeps a sign-in. Lucia, the library many used for it, became a guide in 2025 telling apps to write their sessions by hand.",
+      "A sign-in made by another service (an external API answering with its own `Set-Cookie`), three cases. (1) The browser talks to it directly (a cookie for `.example.com`): fk only receives that cookie and sends it on when it calls the API (`headers: { cookie: request.headers.get(\"cookie\") }`); `session()` has no part, the cookie is the API's, in its format. (2) fk's server signs in on the user's behalf (a BFF): it keeps the API's cookie in its own session and adds it to each call; the browser only holds fk's cookie, and the two domains need nothing in common. (3) fk passes the API's cookie on to the browser: its attributes (the API's domain) must be rewritten for fk's site, fiddly; a helper copying a Response's cookies with that done (`cookies().from(res)`) is to consider.",
+      "Case 2 with the recommended option, nothing new needed: Bun reads the API's `Set-Cookie` (`res.headers.getSetCookie()`, `Bun.Cookie.parse`, its name, value and maxAge), the session keeps it as a string, `set`'s maxAge follows the API's. The field's name is the app's (`apiCookie` here: the session's shape is the app's choice, nothing of fk's). If the API ends its session first (signed out elsewhere, revoked), fk's still says signed in: the helper calling the API clears it on a 401.",
+      "Two secrets then, each known by its own system only: the API's protects its cookie, which fk never reads (an opaque string it keeps and sends back; to check a token the API issued, a JWT, fk would need the API's public key, not a secret); fk's protects fk's cookie. With a store fk needs none: the API's cookie never leaves fk's server, and the browser's cookie is a random id. The most secure BFF, and the one with no secret to rotate.",
       "The worlds the configured option covers. Apps: a simple one with no configuration; one that must end sessions (admin, finance, log out everywhere) or keep more than 4 kB, with a store; a sign-in shared by subdomains (the cookie's domain); \"remember me\" beside a short session (`set`'s maxAge). Where it runs: one server either way; several machines with the cookie, or a store the app shares (its own object); secrets rotated, or from a vault. In fk: loads, endpoints, server functions, middleware; WebSockets (the handshake's middleware reads it, `ws.data.locals` carries the user); the browser through its load (the cookie HttpOnly, unread by scripts).",
       "Out of it: signing in itself (passwords, OAuth: a session keeps a sign-in, it does not make one); a token for a mobile app or an API (`Authorization`, not a cookie: another feature); static pages (built before any request: no one to know); Hono's own code in a router file (it imports nothing of fk's: the middleware above it can read the session and pass it on); an app with its own server (fk/router and its Bun.serve: `session()` needs fk to answer the request, as `cookies()`).",
       "The experiment that decides: sign in, read who is signed in in a load, a server function and a middleware, sign out, rotate the secret: lines with each option and with React Router, Nuxt, SvelteKit and Next; what a mistake does (no secret in production, a cookie changed by hand, data over 4 kB); the time per request it adds.",
@@ -2496,7 +2499,7 @@ await session.save();`,
       {
         id: "configured",
         name: "One `session()`, where the data lives a configuration",
-        summary: "`session()` in fk/routes everywhere (`.value`, `.set(data, { maxAge })`, `.clear()`), written as the request answers. How the app's sessions work is said once, in `routes/session.ts`, and only if the defaults do not fit: by default the data in a cookie encrypted with AES-GCM under `SESSION_SECRET`, 7 days; `secret` (one, or several for rotation, from anywhere), `maxAge`, the cookie's name and domain; `store` to keep the data on the server: bun:sqlite's file, or the app's own `{ get, set, delete }` (Redis, Postgres: no dependency of fk's). The app's code never changes with the store: no \"which one\". The data's type comes from the same file, as `locals` come from each middleware's return: the CLI writes it into .fk/routes.d.ts, nothing declared by hand; with a `data` function, what is read is checked too.",
+        summary: "`session()` in fk/routes everywhere (`.value`, `.set(data, { maxAge })`, `.clear()`), written as the request answers. How the app's sessions work is said once, in `routes/session.ts`, and only if the defaults do not fit: by default the data in a cookie encrypted with AES-GCM under `SESSION_SECRET`, 7 days; `secret` (one, or several for rotation, from anywhere; needed only with the data in the cookie), `maxAge`, the cookie's name and domain; `store` to keep the data on the server: bun:sqlite's file, or the app's own `{ get, set, delete }` (Redis, Postgres: no dependency of fk's). The app's code never changes with the store: no \"which one\". The data's type comes from the same file, as `locals` come from each middleware's return: the CLI writes it into .fk/routes.d.ts, nothing declared by hand; with a `data` function, what is read is checked too.",
         code: `// routes/session.ts: optional; without it, an encrypted cookie, SESSION_SECRET, 7 days,
 // the data untyped (Record<string, unknown>)
 import { sessions } from "fk/routes";
@@ -2524,12 +2527,29 @@ export const POST = async ({ request }) => {
 // any load, endpoint, server function or middleware: typed
 const userId = session().value?.userId;
 session().set({ userId: "1" }); // a type error: role is missing
+
+// a sign-in made by an external API (a BFF): its cookie kept in the session, on the
+// server (a store: no SESSION_SECRET needed), sent back on each call to it
+//   routes/session.ts:  export default sessions<{ apiCookie: string }>({ store: "sessions.sqlite" });
+export const POST = async ({ request }) => {
+  const res = await fetch("https://api.example.com/login", { method: "POST", body: await request.formData() });
+  if (!res.ok) return error({ message: "Wrong e-mail or password" }, 401);
+  const c = Bun.Cookie.parse(res.headers.getSetCookie()[0]!);
+  session().set({ apiCookie: \`\${c.name}=\${c.value}\` }, { maxAge: c.maxAge });
+  return redirect("/");
+};
+const api = async (path: string) => {
+  const res = await fetch("https://api.example.com" + path, { headers: { cookie: session().value?.apiCookie ?? "" } });
+  if (res.status === 401) session().clear(); // the API ended it first
+  return res;
+};
 session().clear(); // with a store: ended at once, everywhere`,
         pros: [
           "Opinionated where it protects (encrypted, HttpOnly, SameSite, a new seal on sign-in, nothing to commit, an error with the fix without a secret in production), not where apps differ (where the data lives, how long, the cookie's name and domain, the secret's source)",
           "Revocation and no size limit when a store is set, without changing a line that uses `session()`",
           "Several machines: the cookie anywhere; a store shared through the app's own object",
           "\"Remember me\" per sign-in (`set`'s maxAge); rotation; subdomains",
+          "A sign-in made by an external API: its cookie kept in the session (a BFF), its lifetime followed; with a store, no secret of fk's at all",
           "Typed from the file that configures it, as `locals` from their middleware: no `declare module` by hand; a `data` function checks what is read (long sessions across deploys)",
           "Web Crypto and bun:sqlite only; 0 B in the browser",
         ],
