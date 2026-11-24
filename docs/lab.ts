@@ -2428,4 +2428,135 @@ test("counts", async ({ page }) => {
       },
     ],
   },
+  {
+    slug: "sessions",
+    title: "Sessions",
+    question: "How does a request know who is signed in, without each app writing its own signed cookie?",
+    status: "studying",
+    criteria: [
+      { key: "security", label: "Security", hint: "what a mistake costs: a cookie read or changed, a session that cannot be ended" },
+      { key: "ops", label: "Operations", hint: "what it asks of the server: a secret, a store, several machines" },
+    ],
+    notes: [
+      "Today: `cookies()` (fk/routes) sets a cookie with safe defaults (HttpOnly, SameSite=Lax, Secure but on localhost) and the writes from another site are refused (their Origin). A session is a cookie the app signs itself, or not: the docs' examples call a `session(request)` each app writes, and a cookie written as is can be read and changed by its user.",
+      "Everything needed is in Bun, no package: Web Crypto (`crypto.subtle`: AES-GCM encrypts and authenticates in one step, HMAC signs), `bun:sqlite` for a store on the server, `crypto.randomUUID()` for an id. fk takes no dependency (decided 2026-12-21).",
+      "Two families. In the cookie (stateless): the data itself, encrypted; nothing on the server, any machine reads it; but ~4 kB at most, and a session cannot be ended before it expires (a stolen cookie stays good). On the server (stateful): the cookie holds an id, the data a store keeps; a session ended at once (log out everywhere), no size limit; but a store to keep, shared by every machine.",
+      "Whichever is chosen: a secret from the environment (`SESSION_SECRET`), several for rotation (the first signs, all are tried); in development one made at start (with a warning), in production none is an error at the first use, saying what to set. A new id or a new seal on sign-in (session fixation). The data typed once for the app, as `Locals`.",
+      "Not here: signing in itself (passwords, OAuth providers): a session is what keeps a sign-in. Lucia, the library many used for it, became a guide in 2025 telling apps to write their sessions by hand.",
+      "The experiment that decides: sign in, read who is signed in in a load, a server function and a middleware, sign out, rotate the secret: lines with each option and with React Router, Nuxt, SvelteKit and Next; what a mistake does (no secret in production, a cookie changed by hand, data over 4 kB); the time per request it adds.",
+    ],
+    frameworks: [
+      {
+        name: "React Router (Remix)",
+        code: `// as its docs show: a storage, then get and commit in every handler
+const { getSession, commitSession } = createCookieSessionStorage({
+  cookie: { name: "__session", secrets: [process.env.SECRET], httpOnly: true, sameSite: "lax" },
+});
+
+export async function action({ request }) {
+  const session = await getSession(request.headers.get("Cookie"));
+  session.set("userId", user.id);
+  return redirect("/", { headers: { "Set-Cookie": await commitSession(session) } });
+}`,
+        complaints: [
+          "`commitSession` forgotten: the change is lost, nothing says so",
+          "Signed, not encrypted: the data readable in the cookie",
+          "The same get / commit in every action and loader",
+        ],
+      },
+      {
+        name: "Nuxt (nuxt-auth-utils, h3's useSession)",
+        code: `// a module; the cookie sealed (encrypted) with NUXT_SESSION_PASSWORD
+await setUserSession(event, { user: { id: user.id } });
+
+const { user } = await requireUserSession(event);`,
+        complaints: ["A module to add, not Nuxt itself", "A password of at least 32 characters in the environment; without it, errors at run time"],
+      },
+      {
+        name: "SvelteKit",
+        code: `// nothing built in: cookies, and the session read in hooks.server.ts
+export const handle = async ({ event, resolve }) => {
+  event.locals.user = await validateSession(event.cookies.get("session"));
+  return resolve(event);
+};`,
+        complaints: ["Each app writes its sessions (Lucia, which did it, is now a guide to copy)", "Security left to every app"],
+      },
+      {
+        name: "Next.js",
+        code: `// nothing built in: a library (iron-session, Auth.js)
+const session = await getIronSession(await cookies(), { password: process.env.SECRET, cookieName: "s" });
+session.userId = user.id;
+await session.save();`,
+        complaints: ["A library for it; Auth.js's configuration for a plain session", "`save()` forgotten: nothing kept"],
+      },
+    ],
+    options: [
+      {
+        id: "sealed-cookie",
+        name: "`session()`: the data in an encrypted cookie",
+        summary: "`session()` in fk/routes, beside `cookies()`, for the current request: `.value` (the data, or undefined), `.set(data)`, `.clear()`. The data JSON, encrypted and authenticated with AES-GCM (Web Crypto) under `SESSION_SECRET`, in an HttpOnly cookie written when the request answers: nothing to commit. Typed once (`interface Session`).",
+        code: `// fk-env.d.ts: what a session holds, for the whole app
+declare module "fk/routes" { interface Session { userId: string } }
+
+// routes/login.ts
+import { redirect, session } from "fk/routes";
+export const POST = async ({ request }) => {
+  const user = await signIn(await request.formData());
+  session().set({ userId: user.id }); // a new seal: no fixation
+  throw redirect("/");
+};
+
+// any load, endpoint, server function or middleware
+const userId = session().value?.userId;
+
+// routes/logout.ts
+export const POST = () => (session().clear(), redirect("/"));`,
+        pros: [
+          "Nothing on the server: any machine reads it, nothing to store",
+          "Encrypted, not only signed: the data unreadable in the browser",
+          "Nothing to commit: set is written as the request answers, as cookies() is",
+          "Web Crypto only; 0 B in the browser",
+        ],
+        cons: ["~4 kB of data at most (an error at set, not a cookie silently dropped)", "A session cannot be ended before it expires (a stolen cookie stays good until then)", "A secret to set in production"],
+        cost: "Server only: one decryption per request that reads it (AES-GCM, microseconds), one encryption per change",
+        scores: { dx: 5, performance: 5, size: 5, effort: 4, familiar: 4, security: 4, ops: 5 },
+        recommended: true,
+      },
+      {
+        id: "store",
+        name: "An id in the cookie, the data on the server",
+        summary: "The same `session()`, its data in a store: bun:sqlite by default (a file), or the app's (a function pair get/set). The cookie holds a random id, signed.",
+        code: `// the same API; the store chosen once (fk/routes)
+export default sessions({ store: "sessions.sqlite" });
+
+session().set({ userId: user.id });
+session().clear(); // gone everywhere at once`,
+        pros: ["A session ended at once: log out everywhere, a stolen id revoked", "No size limit", "The data never leaves the server"],
+        cons: ["A store to keep, cleaned of expired sessions, shared by every machine (SQLite: one)", "A read per request that has a session", "A configuration where the other has none"],
+        cost: "Server only: a SQLite read per request with a session (~µs), a write per change",
+        scores: { dx: 4, performance: 4, size: 5, effort: 3, familiar: 4, security: 5, ops: 3 },
+      },
+      {
+        id: "signed-cookie",
+        name: "A signed cookie (React Router's way)",
+        summary: "The data readable in the cookie, signed with HMAC so a change is refused.",
+        code: `session().set({ userId: user.id }); // base64 JSON + its HMAC`,
+        pros: ["The simplest code", "The data readable when debugging"],
+        cons: ["The data readable by the browser and anything with the cookie", "The same size limit and no ending as the encrypted one"],
+        cost: "Server only: an HMAC per read and change",
+        scores: { dx: 5, performance: 5, size: 5, effort: 5, familiar: 4, security: 2, ops: 5 },
+      },
+      {
+        id: "guide",
+        name: "A guide only",
+        summary: "No API: the docs show a session written with `cookies()` and Web Crypto, for the app to copy (Lucia's way now).",
+        code: `// lib/session.ts, copied from the docs: ~40 lines of Web Crypto
+export const session = { read: (request) => …, write: (data) => … };`,
+        pros: ["Nothing in fk", "Every line in the app's hands"],
+        cons: ["Security copied by hand into every app: the mistake the feature exists to prevent", "No types, no errors with the fix"],
+        cost: "0",
+        scores: { dx: 2, performance: 5, size: 5, effort: 5, familiar: 3, security: 2, ops: 5 },
+      },
+    ],
+  },
 ];
