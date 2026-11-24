@@ -2632,4 +2632,140 @@ export const session = { read: (request) => …, write: (data) => … };`,
       },
     ],
   },
+  {
+    slug: "i18n",
+    title: "Internationalization",
+    question: "How does an app speak several languages: the locale in the URL, its messages, its dates and numbers, with only what a page needs in the browser?",
+    status: "studying",
+    criteria: [
+      { key: "bundle", label: "Bundle", hint: "the messages and code a page carries (higher: less)" },
+      { key: "translators", label: "Translators", hint: "how a translator, not a developer, works on the messages" },
+    ],
+    notes: [
+      "Today: nothing. An app can put its pages under `routes/[locale]/` and read `params().locale`, but every link must add the locale, nothing detects the reader's language, nothing tells search engines the other versions (hreflang), and the messages are the app's to load.",
+      "The platform does the hard half, no package: `Intl` formats numbers and currencies (`NumberFormat`), dates (`DateTimeFormat`), relative times, lists, a language's name (`DisplayNames`), and chooses a plural (`PluralRules`: one, few, many, other, as each language has them). `Accept-Language` says what the reader asked for; `<html lang>` and `dir` (right to left) what a page is in. fk takes no dependency (decided 2026-12-21).",
+      "What only a framework can do: the locale in the URL with the file router (`/pt/posts/x` is routes/posts/[slug].tsx, the locale read apart), links and `navigate()` keeping it (`href(\"/posts/[slug]\")` gives `/pt/posts/x` on a Portuguese page), the root sending a reader to their language, hreflang links in every page's head, static pages written once per locale (`prerender()`), and the messages a page needs, in its locale only, sent with it.",
+      "Messages as functions, not strings to parse: `hello: (name: string) => \\`Olá, ${name}\\``, a plural through `Intl.PluralRules`. Typed (a parameter missing is an error), no message format to parse in the browser (ICU's parsers weigh kilobytes), and the compiler can tell which messages a page uses (`t.hello`, read statically). A translator's tools speak JSON or ICU, not TypeScript: a file per locale they can open is the trade to weigh.",
+      "A trap to avoid: a date formatted on the server with its time zone and again in the browser with the reader's differs, and hydration then shows a mismatch. The locale's time zone set once (or the date formatted where it is shown, in the browser) is part of the design.",
+      "The experiment that decides: the same blog in two locales (a home, a post, a date, a plural, a link) with each option and with Next (next-intl), Nuxt (@nuxtjs/i18n), SvelteKit (Paraglide) and Astro: lines and files to set it up, the JavaScript and messages a page sends (one locale, three, thirty), what a missing translation or a typo in a key does, and the time to render a page.",
+    ],
+    frameworks: [
+      {
+        name: "Next.js (next-intl)",
+        code: `// a library; Next's App Router has no i18n of its own
+// app/[locale]/layout.tsx, i18n/routing.ts (defineRouting), middleware.ts, i18n/request.ts
+const t = useTranslations("Home");
+<h1>{t("title")}</h1>`,
+        complaints: [
+          "No i18n in the App Router: a library, a `[locale]` folder around every page, a middleware, a request config",
+          "Its server components opt the page into dynamic rendering unless each page sets the locale for static rendering",
+          "Keys as strings: a typo found at run time unless types are set up",
+        ],
+      },
+      {
+        name: "Nuxt (@nuxtjs/i18n)",
+        code: `// a module (vue-i18n underneath), as its docs show
+// nuxt.config: i18n: { locales: [...], strategy: "prefix_except_default", lazy: true }
+const { t } = useI18n();
+<h1>{{ t("home.title") }}</h1>`,
+        complaints: [
+          "vue-i18n's runtime and message compiler in the bundle; lazy loading of locale files to configure",
+          "Messages as strings in JSON, keys untyped by default",
+        ],
+      },
+      {
+        name: "SvelteKit (Paraglide)",
+        code: `// a compiler (Svelte's CLI sets it up): messages/*.json compiled to functions
+import { m } from "$lib/paraglide/messages.js";
+<h1>{m.home_title()}</h1>`,
+        complaints: [
+          "A compile step and a project file of its own (inlang)",
+          "Each message function holds every locale's text: a page sends all locales of the messages it uses",
+          "Its SvelteKit adapter deprecated in 2.0: setups changed across versions",
+        ],
+      },
+      {
+        name: "Astro",
+        code: `// astro.config: i18n: { locales: ["en", "pt"], defaultLocale: "en", routing: { prefixDefaultLocale: false } }
+import { getRelativeLocaleUrl } from "astro:i18n";
+getRelativeLocaleUrl("pt", "posts/x"); // "/pt/posts/x"`,
+        complaints: ["Routing only: the messages and their loading are the app's", "One folder per locale under src/pages"],
+      },
+    ],
+    options: [
+      {
+        id: "routes-messages",
+        name: "Locales in routes/, messages as typed functions, only what a page uses",
+        summary: "`routes/i18n.ts` (optional, as routes/session.ts) names the locales and the default; the router reads the locale from the URL (`/pt/…`, the default with no prefix), `href`, links and `navigate()` keep it, the root sends a reader to their language (Accept-Language), every page's head gets its hreflang links, `prerender()` writes each locale. `messages/<locale>.ts` exports functions, typed by the default locale's file (a key or a parameter missing in another is a type error). `messages()` gives the current locale's; the compiler sees which a page reads (`t.hello`) and sends those only, in its locale only.",
+        code: `// routes/i18n.ts
+import { locales } from "fk/routes";
+export default locales({ default: "en", others: ["pt", "es"] });
+
+// messages/en.ts: the default's, and the types of the others
+export default {
+  hello: (name: string) => \`Hello, \${name}\`,
+  items: (n: number) => (plural("en", n) === "one" ? "1 item" : \`\${n} items\`),
+};
+
+// messages/pt.ts: a key or a parameter missing is a type error
+export default {
+  hello: (name: string) => \`Olá, \${name}\`,
+  items: (n: number) => (n === 1 ? "1 item" : \`\${n} itens\`),
+} satisfies Messages;
+
+// any component, load or server function: typed, the locale from the URL
+const t = messages();
+<p>{t.hello(user.name)}</p>
+<p>{new Intl.NumberFormat(locale(), { style: "currency", currency: "BRL" }).format(price)}</p>
+<a href={href("/posts/[slug]", { params: { slug } })}>{t.read()}</a> // /pt/posts/x on a Portuguese page`,
+        pros: [
+          "The URL, links, redirect, hreflang and static pages handled where the router already is",
+          "Typed both ways: a key, a parameter or a translation missing is an error at the build",
+          "A page sends its messages, in its locale: not every message, not every locale",
+          "The platform for the rest (Intl): no message format to parse, nothing to install",
+        ],
+        cons: [
+          "Messages in TypeScript: a translator's tools want JSON or ICU (an export could be generated)",
+          "The compiler's work to find a page's messages (a dynamic `t[key]` sends all of them)",
+          "A second reserved file in routes/",
+        ],
+        cost: "Estimate: the router's locale ~150–300 B gzip for an app with i18n.ts; each page's messages, its own; 0 B without",
+        scores: { dx: 5, performance: 5, size: 5, effort: 2, familiar: 4, bundle: 5, translators: 3 },
+        recommended: true,
+      },
+      {
+        id: "routing-only",
+        name: "The locale in the URL only (Astro's way)",
+        summary: "`routes/i18n.ts` and everything the router does with a locale (the URL, links, redirect, hreflang, static pages); the messages left to the app: plain objects, or any library.",
+        code: `export default locales({ default: "en", others: ["pt"] });
+// messages: the app's
+const t = locale() === "pt" ? pt : en;`,
+        pros: ["The part only a framework can do, and nothing more", "Any message tool: a translator's JSON, ICU"],
+        cons: ["Each app loads its messages itself, usually all of them, every locale", "No types across locales unless the app writes them"],
+        cost: "Estimate: ~150–300 B gzip for the router's part; the messages the app's",
+        scores: { dx: 3, performance: 4, size: 4, effort: 4, familiar: 4, bundle: 2, translators: 4 },
+      },
+      {
+        id: "message-functions",
+        name: "Every message a function holding every locale (Paraglide's way)",
+        summary: "Messages compiled into one function each, `m.hello(name)`, its text for every locale inside, chosen by the current one; only the messages a page imports are bundled.",
+        code: `import { m } from "fk/messages"; // written from messages/*.json
+<p>{m.hello({ name })}</p>`,
+        pros: ["Only the messages used, by the bundler alone", "JSON for translators"],
+        cons: ["Every locale's text of each message in every page: 30 locales, 30 texts each", "A generated module to keep in step"],
+        cost: "Estimate: per message used, every locale's text",
+        scores: { dx: 4, performance: 5, size: 3, effort: 3, familiar: 3, bundle: 3, translators: 4 },
+      },
+      {
+        id: "guide",
+        name: "A guide only",
+        summary: "`routes/[locale]/` as today, the locale passed to every link by hand, Intl for formats, messages the app's.",
+        code: `<a href={\`/\${params().locale}/posts/\${slug}\`}>`,
+        pros: ["Nothing in fk"],
+        cons: ["Every link written with its locale: one forgotten sends the reader to the default", "No detection, no hreflang, every locale's messages loaded"],
+        cost: "0",
+        scores: { dx: 1, performance: 4, size: 5, effort: 5, familiar: 3, bundle: 2, translators: 3 },
+      },
+    ],
+  },
 ];
