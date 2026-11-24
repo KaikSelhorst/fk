@@ -1535,8 +1535,8 @@ export default () => <p>dashboard</p>;
       server.kill();
       const log = await new Response(server.stderr as ReadableStream).text();
       expect(log).toContain("the database is down");
-      expect(log).toContain("routes/status: <Status code={404} /> in routes/ is not read: give the status from the page's load, `throw error(body, 404)`");
-      expect(log).toContain('routes/old: <Navigate href="/" /> in routes/ is not followed on the server: redirect from the page\'s load, `throw redirect("/")`');
+      expect(log).toContain("routes/status: <Status code={404} /> in routes/ is not read: give the status from the page's load, `return error(body, 404)`");
+      expect(log).toContain('routes/old: <Navigate href="/" /> in routes/ is not followed on the server: redirect from the page\'s load, `return redirect("/")`');
     } finally {
       server?.kill();
       await server?.exited;

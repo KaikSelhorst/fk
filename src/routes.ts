@@ -176,7 +176,8 @@ const errors = new WeakMap<Response, unknown>();
 
 /**
  * A redirect (302) to a page, by key and `params` like `href`, or to any
- * path or URL: `throw redirect("/login")` in a load or an endpoint. On the
+ * path or URL: `return redirect("/login")` from a load, a middleware, an
+ * endpoint or a server function (thrown from a helper they call). On the
  * server the response is sent as it is; in a navigation the router goes
  * there instead.
  */
@@ -470,7 +471,7 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
           // <Navigate> or a <Status> rendered (fk/server's, for a server of one's own)
           const navigates = navigated.has(res!);
           if (redirects(res) && !navigates) return res!;
-          fail = [navigates ? navigateError(found.page, res!) : new Error(`routes${keyOf(found.page)}: <Status code={${res!.status}} /> in routes/ is not read: give the status from the page's load, \`throw error(body, ${res!.status})\`, and its folder's error.tsx shows it`), found.page];
+          fail = [navigates ? navigateError(found.page, res!) : new Error(`routes${keyOf(found.page)}: <Status code={${res!.status}} /> in routes/ is not read: give the status from the page's load, \`return error(body, ${res!.status})\`, and its folder's error.tsx shows it`), found.page];
         } else {
           const f = failedOn.get(request)!;
           fail = [f.error, f.route ?? found.page];
@@ -1165,7 +1166,7 @@ const redirects = (e: unknown): boolean => e instanceof Response && e.status < 4
 const navigated = new WeakSet<Response>();
 const navigateError = (e: RouteEntry, res: Response) => {
   const to = JSON.stringify(res.headers.get("location"));
-  return new Error(`routes${keyOf(e)}: <Navigate href=${to} /> in routes/ is not followed on the server: redirect from the page's load, \`throw redirect(${to})\` (a <Navigate> is for the browser, after a change on the page)`);
+  return new Error(`routes${keyOf(e)}: <Navigate href=${to} /> in routes/ is not followed on the server: redirect from the page's load, \`return redirect(${to})\` (a <Navigate> is for the browser, after a change on the page)`);
 };
 
 /** A route's pattern, parsed once: a page's or an endpoint's ("/posts/[slug]"), a layout's or an error page's folder ("/posts"). */

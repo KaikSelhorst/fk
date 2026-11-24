@@ -782,16 +782,37 @@ const FileRouting = () => (
         only a file that renders its path.
       </li>
       <li>
-        <b>A redirect thrown or returned</b> is the answer instead of the page: <code>throw redirect("/login")</code> sends a 302 when the page
+        <b>A redirect returned</b> is the answer instead of the page: <code>return redirect("/login")</code> sends a 302 when the page
         is opened, and in a navigation the router goes there.
       </li>
       <li>
-        <b>A failure shows the nearest error page</b>: <code>throw error({"{ message: \"No such post\" }"}, 404)</code> answers with that
+        <b>A failure shows the nearest error page</b>: <code>return error({"{ message: \"No such post\" }"}, 404)</code> answers with that
         status and the folder's <code>error.tsx</code> in the layouts around it, when the page is opened and in a navigation alike; an{" "}
         <code>Error</code> thrown is a 500, its message in the server's log. The same when the page never reads <code>data</code>: a load
         that failed fails its page. See <a href="/docs/error-pages">Error pages</a>.
       </li>
+      <li id="return-or-throw">
+        <b>Returned, or thrown from a helper.</b> <code>redirect()</code> and <code>error()</code> are <code>Response</code>s: in the
+        load itself (or a middleware, an endpoint, a server function), return them, as any answer: TypeScript sees them, and a
+        page's <code>data</code> leaves them out. A function it calls throws them instead: returned there, a redirect would only
+        go back to the load. Thrown, fk answers with them the same, but TypeScript does not type what a function throws.
+      </li>
     </ul>
+    <Code title="lib/auth.ts">{`
+      // a helper many loads call: it throws, so the load that called it stops
+      export const requireUser = () => {
+        const user = locals().user;
+        if (!user) throw redirect("/login");
+        return user;
+      };
+
+      // routes/account.tsx: the load returns its own answers, the helper's are thrown
+      export const load = async () => {
+        const account = await db.account(requireUser().id);
+        if (!account) return error({ message: "No account" }, 404);
+        return account;
+      };
+    `}</Code>
     <h2 id="where-a-pages-data-goes">Where a page's data goes</h2>
     <p>
       The data a page needs to show itself goes in its <code>load</code>. What it fetches after it shows (a search as you type, more items,
@@ -868,7 +889,7 @@ const ErrorPages = () => (
 
       export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => {
         const post = await db.post(params.slug);
-        if (!post) throw error({ message: "No such post" }, 404);
+        if (!post) return error({ message: "No such post" }, 404);
         return post;
       };
 
@@ -930,7 +951,7 @@ const Middleware = () => (
 
       export default async ({ request }: MiddlewareArgs<"/admin/middleware">) => {
         const user = await session(request);
-        if (!user) throw redirect("/login");
+        if (!user) return redirect("/login");
         return { user }; // the locals of everything below
       };
     `}</Code>
@@ -1032,8 +1053,9 @@ const ApiRoutes = () => (
       </li>
       <li>
         <b>Errors are Responses:</b> <code>return error({"{ code: \"AUTH\" }"}, 401)</code> is <code>Response.json</code> with a status, its
-        body typed for the caller (<a href="/docs/typed-routes">Typed routes</a>); <code>redirect("/login")</code> is a 302. Thrown, either is
-        sent too, but untyped: TypeScript does not type what a function throws.
+        body typed for the caller (<a href="/docs/typed-routes">Typed routes</a>); <code>redirect("/login")</code> is a 302. Returned
+        in the handler, thrown from a helper it calls (<a href="/docs/data#return-or-throw">Returned, or thrown</a>): thrown, either is
+        sent too, but untyped.
       </li>
       <li>
         <b>A write from another site</b> (<code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code> whose{" "}
@@ -1066,7 +1088,7 @@ const StaticPages = () => (
 
       export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => {
         const post = await db.post(params.slug);
-        if (!post) throw error({ message: "No such post" }, 404);
+        if (!post) return error({ message: "No such post" }, 404);
         return post;
       };
 
@@ -1127,7 +1149,7 @@ const ServerFunctions = () => (
 
       export const like = server(async (slug: string) => {
         const { user } = locals(); // what the middleware returned for this call
-        if (!user) throw error({ code: "AUTH" }, 401);
+        if (!user) return error({ code: "AUTH" }, 401);
         return { slug, likes: await db.like(slug, user.id) };
       });
 
@@ -1228,7 +1250,7 @@ const ServerFunctions = () => (
         if (!values.email.includes("@")) fields.email = "Invalid e-mail";
         if (fields.name || fields.email) return error({ fields, values }, 422);
         await db.signUp(values);
-        throw redirect("/welcome");
+        return redirect("/welcome");
       });
 
       export default function SignUp() {
@@ -1306,7 +1328,7 @@ const ServerFunctions = () => (
         const parsed = SignUp.safeParse(values);
         if (!parsed.success) return error({ fields: z.flattenError(parsed.error).fieldErrors, values }, 422);
         await db.signUp(parsed.data);
-        throw redirect("/welcome");
+        return redirect("/welcome");
       });
 
       // in the page, as above: each field's first message
@@ -1365,7 +1387,7 @@ const TypedRoutes = () => (
 
       <a href={href("/posts/[slug]", { params: { slug } })}>read</a>; // "/posts/signals"
       navigate("/posts/[slug]", { params: { slug } });
-      <Navigate href="/login" />; // a redirect when rendered, in the browser (on the server: throw redirect() in the load)
+      <Navigate href="/login" />; // a redirect when rendered, in the browser (on the server: return redirect() from the load)
       params<"/posts/[slug]">(); // in any component of the page: { slug: string }
       layoutData("/posts/layout").value; // routes/posts/layout.tsx's load, below it: typed by it
       // in a page's load: await parent("/posts/layout"), the layout's load run once for the request
@@ -1844,7 +1866,7 @@ const Head = () => (
     `}</Code>
     <p>
       <code>&lt;Status code&gt;</code> sets the response's status in <a href="/docs/own-server">your own server</a>. With{" "}
-      <code>routes/</code> the status comes from the load, <code>throw error(body, 404)</code>, and the folder's{" "}
+      <code>routes/</code> the status comes from the load, <code>return error(body, 404)</code>, and the folder's{" "}
       <a href="/docs/error-pages">error page</a> shows it: a <code>&lt;Status&gt;</code> there is an error that says so.
     </p>
   </>

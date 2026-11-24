@@ -220,6 +220,7 @@ describe("redirect() and error(): Responses, returned or thrown", () => {
   const p = (id: string, seg: string, load: RouteModule["load"]): RouteEntry => ({ id, kind: "page", dir: [], seg, load: true, mod: { default: () => null, load } });
   const routes: RouteEntry[] = [
     e("thrown", "thrown", { GET: () => { throw redirect("/login"); }, POST: () => { throw error({ code: "AUTH" }, 401); } }),
+    e("returned", "returned", { GET: () => redirect("/login") }),
     e("fails", "fails", { GET: () => { throw new Error("db down"); } }),
     p("goes", "goes", async () => { throw redirect("/login"); }),
     p("returns", "returns", () => redirect("/login")),
@@ -228,10 +229,11 @@ describe("redirect() and error(): Responses, returned or thrown", () => {
   ];
   const at = (path: string, init?: RequestInit) => new Request("http://site.test" + path, init);
 
-  test("an endpoint that throws a Response answers with it; any other error is the server's", async () => {
-    const r = (await endpointResponse(routes, at("/api/thrown")))!;
-    expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("/login");
+  test("an endpoint that returns or throws a Response answers with it; any other error is the server's", async () => {
+    for (const path of ["/api/thrown", "/api/returned"]) {
+      const r = (await endpointResponse(routes, at(path)))!;
+      expect([r.status, r.headers.get("location")]).toEqual([302, "/login"]);
+    }
     const denied = (await endpointResponse(routes, at("/api/thrown", { method: "POST" })))!;
     expect(denied.status).toBe(401);
     expect(await denied.json()).toEqual({ code: "AUTH" });
@@ -609,6 +611,7 @@ describe("server functions", () => {
   reg("lib/posts.ts#away", async () => {
     throw redirect("/elsewhere");
   });
+  reg("lib/posts.ts#back", async () => redirect("/elsewhere"));
   reg("lib/posts.ts#broken", async () => {
     throw new Error("db down");
   });
@@ -636,8 +639,10 @@ describe("server functions", () => {
     expect([thrown!.status, await thrown!.json()]).toEqual([409, { code: "throw" }]);
     const returned = await fnResponse(routes, call("lib/posts.ts#refuse", ["no"]));
     expect([returned!.status, await returned!.json()]).toEqual([422, { code: "no" }]);
-    const away = await fnResponse(routes, call("lib/posts.ts#away", []));
-    expect([away!.status, away!.headers.get("x-fk-redirect")]).toEqual([204, "/elsewhere"]);
+    for (const id of ["lib/posts.ts#away", "lib/posts.ts#back"]) {
+      const away = await fnResponse(routes, call(id, []));
+      expect([away!.status, away!.headers.get("x-fk-redirect")]).toEqual([204, "/elsewhere"]);
+    }
     // (fk's server answers it with a 500, and logs it, as any route's)
     await expect(fnResponse(routes, call("lib/posts.ts#broken", []))).rejects.toThrow("db down");
   });
@@ -676,6 +681,7 @@ describe("server functions", () => {
     const email = String(form.get("email") ?? "");
     if (email === "") return error({ code: "EMAIL" }, 422);
     if (email === "admin") throw redirect("/admin");
+    if (email === "moved") return redirect("/moved");
     return { email };
   });
   /** A form the browser posts itself (no JavaScript): urlencoded, from a page of the site. */
@@ -709,8 +715,11 @@ describe("server functions", () => {
     expect([back!.status, back!.headers.get("location")]).toEqual([303, "/news?tab=2"]);
     expect(flashed(back!)).toEqual({ i: "lib/forms.ts#subscribe", p: "/news", d: { email: "ada@site.test" } });
     expect(back!.headers.getSetCookie()[0]).toEndWith("; Path=/news; Max-Age=60; HttpOnly; Secure; SameSite=Lax");
+    // a redirect, thrown or returned: there, with no result to flash
     const away = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=admin", "/news"));
     expect([away!.status, away!.headers.get("location"), flashed(away!)]).toEqual([303, "/admin", undefined]);
+    const moved = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=moved", "/news"));
+    expect([moved!.status, moved!.headers.get("location"), flashed(moved!)]).toEqual([303, "/moved", undefined]);
     // an error(), returned or thrown: its body and status
     const bad = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=", "/news"));
     expect([bad!.status, bad!.headers.get("location"), flashed(bad!)]).toEqual([303, "/news", { i: "lib/forms.ts#subscribe", p: "/news", e: { code: "EMAIL" }, s: 422 }]);

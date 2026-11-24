@@ -295,8 +295,10 @@ const user = resource(id, (id, { signal }) => fetch(`/users/${id}`, { signal }).
   top or to the `#hash` target; `<Navigate href params?>` does
   it when rendered (a redirect, replacing the entry; with file routing, in
   the browser only: on the server a page's redirect is its load's,
-  `throw redirect()`, and a `<Navigate>` rendered there is a 500 that says
-  so)
+  `return redirect()`, and a `<Navigate>` rendered there is a 500 that says
+  so). `redirect()` and `error()` are Responses, returned like any answer;
+  a helper the load calls throws them instead (a `requireUser()`): fk
+  answers with a thrown one the same, untyped
 - `params()`, `url()` (`pathname`, `search`, `hash`, `state`) and
   `match(path, end?)` are signals: `{params.value.id}` stays live.
   `params<"/users/[id]">()` types the parameters from the pattern
@@ -449,7 +451,7 @@ render(
 - middleware: `middleware.ts` in a folder (a reserved name, server only)
   runs before every request under it: its pages, their navigation's data
   and its endpoints, the outermost folder's first, each once per request. A
-  Response it throws or returns is the answer (`throw redirect("/login")`:
+  Response it returns is the answer (`return redirect("/login")`:
   a 302, or the router goes there); an object it returns is in the
   `locals` of every load, endpoint and middleware below, typed
   (`LoadArgs<key>["locals"]`); `onResponse(fn)` runs `fn` on the way out
@@ -513,7 +515,7 @@ render(
   "AUTH" }, 401)` is `Response.json` with a status
 - error pages: `error.tsx` in a folder shows what fails below it, in the
   place of what failed, inside the layouts around it, with the status: a
-  load's `throw error({ message: "No such post" }, 404)`, an `Error` (a
+  load's `return error({ message: "No such post" }, 404)`, an `Error` (a
   500, its message in the server's log), a path no page takes (a 404); on
   the first visit and in a navigation alike. Its props: `status`, and
   `body`, what `error()` was given (`ErrorProps<{ message: string }>`).

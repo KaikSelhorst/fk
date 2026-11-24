@@ -2518,7 +2518,7 @@ export const POST = async ({ request }) => {
   const form = await request.formData();
   const user = await signIn(form);
   session().set({ userId: user.id }, form.has("remember") ? { maxAge: 60 * 60 * 24 * 30 } : undefined);
-  throw redirect("/");
+  return redirect("/");
 };
 
 // any load, endpoint, server function or middleware: typed
@@ -2554,7 +2554,7 @@ import { redirect, session } from "fk/routes";
 export const POST = async ({ request }) => {
   const user = await signIn(await request.formData());
   session().set({ userId: user.id }); // a new seal: no fixation
-  throw redirect("/");
+  return redirect("/");
 };
 
 // any load, endpoint, server function or middleware
