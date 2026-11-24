@@ -1809,3 +1809,137 @@ describe("WebSockets", () => {
     });
   }, 60000);
 });
+
+describe("sessions", () => {
+  const APP: Record<string, string> = {
+    "app/routes/index.tsx": 'import { session } from "fk/routes";\nexport const load = () => ({ user: session().value?.user ?? "nobody" });\nexport default (p: { data: { user: string } }) => <p id="who">{p.data.user}</p>;\n',
+    "app/routes/login.ts":
+      'import { session } from "fk/routes";\nexport const POST = async ({ request }: { request: Request }) => {\n  const form = await request.formData();\n  session().set({ user: String(form.get("user")) }, form.has("remember") ? { maxAge: 2592000 } : undefined);\n  return { ok: true };\n};\n',
+    "app/routes/me.ts": 'import { session } from "fk/routes";\nexport const GET = () => ({ user: session().value?.user ?? null });\n',
+    "app/routes/logout.ts": 'import { session } from "fk/routes";\nexport const POST = () => (session().clear(), { ok: true });\n',
+    "app/routes/big.ts": 'import { session } from "fk/routes";\nexport const POST = () => (session().set({ user: "x".repeat(5000) }), { ok: true });\n',
+  };
+  // the data checked as it is read; two secrets, the first sealing
+  const COOKIE_CONFIG = 'import { sessions } from "fk/routes";\nexport default sessions({\n  secret: [process.env.KEY_NEW, process.env.KEY_OLD],\n  data: (raw) => {\n    const user = (raw as { user?: unknown }).user;\n    if (typeof user !== "string" || user === "drop") throw new Error("not a session");\n    return { user };\n  },\n});\n';
+  const STORE_CONFIG = 'import { sessions } from "fk/routes";\nexport default sessions<{ user: string }>({ store: "sessions.sqlite" });\n';
+
+  async function app(config: string | null, run: (dir: string) => Promise<void>) {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-session-"));
+    try {
+      const files = { ...APP, ...(config === null ? {} : { "app/routes/session.ts": config }) };
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      const dir = join(top, "app");
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      await run(dir);
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }
+  /** The built server with `env`; `stop` ends it. */
+  async function serve(dir: string, env: Record<string, string | undefined>) {
+    const port = freePort();
+    const proc = Bun.spawn([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, ...env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+    const base = `http://localhost:${port}`;
+    for (let i = 0; i < 100 && !(await reachable(`${base}/me`)); i++) await Bun.sleep(50);
+    return { base, proc, stop: async () => (proc.kill(), await proc.exited) };
+  }
+  const form = (fields: Record<string, string>) => {
+    const f = new FormData();
+    for (const [k, v] of Object.entries(fields)) f.set(k, v);
+    return f;
+  };
+  /** The session cookie a response sets: its value and attributes. */
+  const setCookie = (res: Response) => res.headers.getSetCookie().find((c) => c.startsWith("session=")) ?? "";
+  const pair = (c: string) => c.split(";")[0]!;
+
+  test("an encrypted cookie: set, read by a load and an endpoint, unreadable and unchangeable by hand, cleared; rotation; its size", async () => {
+    await app(COOKIE_CONFIG, async (dir) => {
+      // its type for every session(): the data function's
+      expect(readFileSync(join(dir, ".fk/routes.d.ts"), "utf8")).toContain('session: typeof import("../routes/session")["default"];');
+      // routes/session.ts is not a page
+      expect(readFileSync(join(dir, ".fk/server.ts"), "utf8")).toContain("configureSessions(sessions)");
+      const s = await serve(dir, { KEY_OLD: "old-secret" });
+      try {
+        const login = await fetch(`${s.base}/login`, { method: "POST", body: form({ user: "ada" }) });
+        const c = setCookie(login);
+        expect(c).toMatch(/^session=1\.[\w-]+; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax$/);
+        // sealed: the data not in it
+        expect(c).not.toContain("ada");
+        const cookie = { cookie: pair(c) };
+        expect(await (await fetch(`${s.base}/me`, { headers: cookie })).json()).toEqual({ user: "ada" });
+        expect(await (await fetch(`${s.base}/`, { headers: cookie })).text()).toContain('<p id="who">ada</p>');
+        // one character changed: no session
+        const v = pair(c);
+        const changed = v.slice(0, -2) + (v.at(-2) === "A" ? "B" : "A") + v.at(-1);
+        expect(await (await fetch(`${s.base}/me`, { headers: { cookie: changed } })).json()).toEqual({ user: null });
+        // "remember me": its own lifetime
+        expect(setCookie(await fetch(`${s.base}/login`, { method: "POST", body: form({ user: "ada", remember: "1" }) }))).toContain("Max-Age=2592000");
+        // dropped by the data function
+        const dropped = pair(setCookie(await fetch(`${s.base}/login`, { method: "POST", body: form({ user: "drop" }) })));
+        expect(await (await fetch(`${s.base}/me`, { headers: { cookie: dropped } })).json()).toEqual({ user: null });
+        // cleared: the cookie removed
+        const out = setCookie(await fetch(`${s.base}/logout`, { method: "POST", headers: cookie }));
+        expect(out).toContain("Max-Age=0");
+        // too big for a cookie: an error that says what to do
+        expect((await fetch(`${s.base}/big`, { method: "POST" })).status).toBe(500);
+        await s.stop();
+        expect(await new Response(s.proc.stderr).text()).toContain("too big for a cookie");
+        // a new secret first, the old one still opening what it sealed
+        const r = await serve(dir, { KEY_NEW: "new-secret", KEY_OLD: "old-secret" });
+        try {
+          expect(await (await fetch(`${r.base}/me`, { headers: cookie })).json()).toEqual({ user: "ada" });
+        } finally {
+          await r.stop();
+        }
+        // the old one gone: what it sealed opens no more
+        const n = await serve(dir, { KEY_NEW: "new-secret" });
+        try {
+          expect(await (await fetch(`${n.base}/me`, { headers: cookie })).json()).toEqual({ user: null });
+        } finally {
+          await n.stop();
+        }
+      } finally {
+        await s.stop();
+      }
+    });
+  }, 60000);
+
+  test("in production with the data in the cookie and no secret: an error saying what to set", async () => {
+    await app(null, async (dir) => {
+      const s = await serve(dir, { SESSION_SECRET: undefined });
+      try {
+        expect((await fetch(`${s.base}/login`, { method: "POST", body: form({ user: "ada" }) })).status).toBe(500);
+      } finally {
+        await s.stop();
+      }
+      expect(await new Response(s.proc.stderr).text()).toContain("fk expected SESSION_SECRET in the environment");
+    });
+  }, 60000);
+
+  test("a store (SQLite): no secret needed, the cookie a random id, a session ended everywhere at once", async () => {
+    await app(STORE_CONFIG, async (dir) => {
+      const s = await serve(dir, { SESSION_SECRET: undefined });
+      try {
+        const c = setCookie(await fetch(`${s.base}/login`, { method: "POST", body: form({ user: "ada" }) }));
+        expect(c).toMatch(/^session=[\w-]{22}; /);
+        expect(existsSync(join(dir, "sessions.sqlite"))).toBe(true);
+        const cookie = { cookie: pair(c) };
+        expect(await (await fetch(`${s.base}/me`, { headers: cookie })).json()).toEqual({ user: "ada" });
+        // a new sign-in: a new id, the old one gone
+        const again = pair(setCookie(await fetch(`${s.base}/login`, { method: "POST", headers: cookie, body: form({ user: "bob" }) })));
+        expect(again).not.toBe(pair(c));
+        expect(await (await fetch(`${s.base}/me`, { headers: cookie })).json()).toEqual({ user: null });
+        // signed out: the same cookie, replayed, opens nothing
+        await fetch(`${s.base}/logout`, { method: "POST", headers: { cookie: again } });
+        expect(await (await fetch(`${s.base}/me`, { headers: { cookie: again } })).json()).toEqual({ user: null });
+      } finally {
+        await s.stop();
+      }
+    });
+  }, 60000);
+});

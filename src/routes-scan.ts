@@ -57,6 +57,8 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       }
       if (!EXT.test(name) || name.endsWith(".d.ts") || /\.(test|spec)\./.test(name)) continue;
       const base = name.replace(EXT, "");
+      // routes/session.ts: how the app's sessions work, not a page (see sessionFile)
+      if (segs.length === 0 && base === "session") continue;
       for (const reserved of ["layout", "middleware", "error"])
         if (base !== reserved && new RegExp(`^${reserved}s?$`, "i").test(base))
           warn(`${relative(root, path)}: ${reserved === "error" ? "an error page" : "a " + reserved} is \`${reserved}\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
@@ -101,6 +103,23 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
   return out;
 }
 
+/** A module's path from `from`, as an import names it ("./x", "../routes/y"), without its extension. */
+const modPath = (from: string, file: string) => {
+  const mod = relative(from, file).split(sep).join("/").replace(EXT, "");
+  return mod.startsWith(".") ? mod : "./" + mod;
+};
+
+/** routes/session.ts (how the app's sessions work: fk/routes' sessions()), if the app has one; a page at /session is routes/session/index.tsx. */
+export function sessionFile(root: string): string | null {
+  for (const ext of [".ts", ".tsx", ".js", ".jsx"]) {
+    const f = join(root, "session" + ext);
+    try {
+      if (statSync(f).isFile()) return f;
+    } catch {}
+  }
+  return null;
+}
+
 /** The middleware files above `r` (their folders hold its own), the outermost first. */
 const middlewareAbove = (routes: ScannedRoute[], r: ScannedRoute) =>
   routes
@@ -121,7 +140,7 @@ export function routeKey(root: string, file: string): string {
  * The routes' types (`.fk/routes.d.ts`): each file's key, its kind and its
  * module, for fk/router's Register (typed keys, parameters, links, calls).
  */
-export function routeTypes(root: string, routes: ScannedRoute[], out: string): string {
+export function routeTypes(root: string, routes: ScannedRoute[], out: string, session: string | null = null): string {
   const from = dirname(out);
   const entries = routes.map((r) => {
     let mod = relative(from, r.file).split(sep).join("/").replace(EXT, "");
@@ -155,7 +174,7 @@ ${entries.join("\n")}
     };
     folders: {
 ${folderTypes.join("\n")}
-    };
+    };${session === null ? "" : `\n    session: typeof import(${JSON.stringify(modPath(from, session))})["default"];`}
   }
 }
 `;

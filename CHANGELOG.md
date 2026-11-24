@@ -26,6 +26,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   transition between pages with other layouts around them has the type
   `layout`, for `:active-view-transition-type(layout)` in the CSS (~65 B
   more, only for an app whose CSS reads it).
+- Sessions: `session()` in fk/routes (`.value`, `.set(data, { maxAge })`,
+  `.clear()`), read before a request's middleware, loads, handlers and
+  server functions run, written as it answers: nothing to commit. By default
+  the data in an AES-GCM encrypted cookie (`SESSION_SECRET`; in development
+  one per run, in production none is an error naming it), HttpOnly,
+  SameSite=Lax, 7 days, a new seal at each `set`. `routes/session.ts`
+  (`export default sessions<Data>({ … })`, optional) sets the secret (several
+  to rotate), the lifetime, the cookie's name and domain, a store (a SQLite
+  file, or the app's own `{ get, set, delete }`: sessions ended at once, no
+  size limit, no secret needed) and a `data` function checking what is read;
+  its type is every `session()`'s, through `.fk/routes.d.ts`. No dependency,
+  nothing in the browser; ~1 µs to open a session.
 - Element animations: `enter` and `leave` on an element take a function
   that animates it: a preset of the new `fk/animate` (`fade`, `fly`,
   `scale`, `slide`; options, played backwards as `leave`, none for reduced

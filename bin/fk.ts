@@ -10,7 +10,7 @@ const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
 import { fk } from "../src/plugin";
 import { serverFiles } from "../src/server-fns";
-import { manifest, routeTypes, scanRoutes } from "../src/routes-scan";
+import { manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 
 // in development: the plugin with hot components (see src/hot.ts)
@@ -130,7 +130,9 @@ function generate(root: string): { server: string; client: string } {
   // the routes' types, and the file that brings them into the app's TypeScript
   // (.fk/ is out of tsconfig's default include, as a hidden folder)
   const types = join(dir, "routes.d.ts");
-  writeIfChanged(types, routeTypes(join(root, "routes"), routes, types));
+  // routes/session.ts: how its sessions work, and their data's type
+  const sessionConfig = sessionFile(join(root, "routes"));
+  writeIfChanged(types, routeTypes(join(root, "routes"), routes, types, sessionConfig));
   writeIfChanged(join(root, "fk-env.d.ts"), FK_ENV);
   const server = join(dir, "server.ts");
   const client = join(dir, "client.ts");
@@ -146,9 +148,12 @@ function generate(root: string): { server: string; client: string } {
   const layoutType = transitions && styles.some((c) => LAYOUT_TYPE.test(c));
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { configureSessions, dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, openSession, pageResponse, respond, routeHead, serverLoad } from "fk/internal/routes";\n${sessionConfig === null ? "" : `import sessions from ${JSON.stringify(sessionConfig)};\n`}${manifest(routes, "server")}\n` +
+      // the app's sessions as routes/session.ts says, or the defaults
+      `configureSessions(${sessionConfig === null ? "" : "sessions"});\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
-      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) =>\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages }), { request, head: routeHead(routes, request, failure) }));\n` +
+      // the request's session opened first: its middleware, loads and handlers read it at once
+      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) =>\n  (await openSession(request),\n  (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages }), { request, head: routeHead(routes, request, failure) })));\n` +
       `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => respond(request, answer(request, server));\n` +
       // WebSockets: the server's one handler and its publish(), for an app with a socket or a router's websocket
       (routes.some((r) => r.socket) ? `export { serving, websocket } from "fk/internal/routes";\n` : ""),

@@ -550,6 +550,11 @@ render(
   in `public/`; only an app with it carries the code (~120 B gzip; router
   apps without it +35 B); `:active-view-transition-type(layout)` animates a
   change of layout apart. The docs site has it
+- sessions: `session()` in a middleware, load, endpoint or server function
+  (`.value`, `.set(data, { maxAge })`, `.clear()`), nothing to commit; by
+  default an encrypted cookie (`SESSION_SECRET`), or, in
+  `routes/session.ts`, a store (SQLite, or the app's), the lifetime, the
+  cookie, the secrets; typed from that file. No dependency, 0 B in the browser
 - element animations: `enter={fly}` and `leave={fade}` on an element
   (`fk/animate`'s presets, or any library's function: fk waits for what
   `leave` returns before removing it); `leave` alone for an animation in the

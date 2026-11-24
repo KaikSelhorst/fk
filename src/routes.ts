@@ -342,6 +342,14 @@ export async function respond(request: Request, out: Promise<Response>): Promise
       res = new Response("Internal Server Error", { status: 500 });
     }
   }
+  // its session's writes (its store's) before the cookies they set
+  try {
+    await sessionWrites(request);
+  } catch (e) {
+    failed = true;
+    error = e;
+    res = new Response("Internal Server Error", { status: 500 });
+  }
   // the cookies its middleware, loads and handlers set (a failure's 500 too)
   res = withCookies(request, res);
   const fns = loads.get(request)?.get("after") as OnResponse[] | undefined;
@@ -1606,6 +1614,297 @@ function withCookies(request: Request, res: Response): Response {
   res = copy(res);
   for (const c of jar.out.values()) res.headers.append("set-cookie", c);
   return res;
+}
+
+// ---------------------------------------------------------------------------
+// Sessions: who a request is, kept between requests (routes/session.ts)
+// ---------------------------------------------------------------------------
+
+/**
+ * An app's own store for sessions (Redis, Postgres): each session's data
+ * as a string by its id, until `expires`. Its methods may be async.
+ */
+export interface SessionStore {
+  get(id: string): string | null | undefined | Promise<string | null | undefined>;
+  set(id: string, value: string, expires: Date): unknown;
+  delete(id: string): unknown;
+}
+
+/** How an app's sessions work (routes/session.ts): every field optional. */
+export interface SessionsConfig<T> {
+  /**
+   * What seals them: one secret, or several to rotate (the first seals, each
+   * opens). `SESSION_SECRET` by default. Needed with the data in the cookie
+   * (no store); with a store, the cookie holds a random id and a secret, if
+   * given, seals it too.
+   */
+  secret?: string | readonly (string | undefined)[];
+  /** seconds a session lasts, unless `set` says otherwise: 7 days by default */
+  maxAge?: number;
+  /** the cookie: its name ("session" by default), path ("/") and domain (`.example.com`: its subdomains too) */
+  cookie?: { name?: string; path?: string; domain?: string };
+  /**
+   * Where the data lives: by default in the cookie, encrypted (~4 kB at
+   * most). A file's path: SQLite's (bun:sqlite), on this server; an object:
+   * the app's own store. With a store a session can be ended at once.
+   */
+  store?: string | SessionStore;
+  /**
+   * What is read checked (a session kept from before a deploy that changed
+   * its fields): returns the data, or throws to drop it. Its return type is
+   * the session's.
+   */
+  data?: (stored: unknown) => T;
+}
+
+declare const SESSION: unique symbol;
+/** routes/session.ts's default export (see sessions): its data's type reaches every `session()` through fk's types. */
+export interface Sessions<T> {
+  readonly config: SessionsConfig<T>;
+  readonly [SESSION]?: T;
+}
+
+/** A session's data, as routes/session.ts types it (`sessions<{ userId: string }>()`); without it, any object. */
+export type SessionData = Register extends { session: Sessions<infer T> } ? T : Record<string, unknown>;
+
+/** The current request's session (see session()). */
+export interface Session<T> {
+  /** its data, or undefined: none, expired, changed by hand, or dropped by `data` */
+  readonly value: T | undefined;
+  /** keeps `data` (a new seal, or a new id: never the one the request came with), for `maxAge` seconds or the app's */
+  set(data: T, options?: { maxAge?: number }): void;
+  /** ends it: the cookie removed, and with a store the data deleted (everywhere at once) */
+  clear(): void;
+}
+
+/**
+ * How an app's sessions work, as routes/session.ts exports it (optional:
+ * without it, the defaults): `export default sessions<{ userId: string
+ * }>({ maxAge: 86400, store: "sessions.sqlite" })`. Its type is every
+ * `session()`'s.
+ */
+export function sessions<T = Record<string, unknown>>(config: SessionsConfig<T> = {}): Sessions<T> {
+  return { config };
+}
+
+/** The app's sessions, resolved once (see configureSessions). */
+interface Resolved {
+  name: string;
+  path: string;
+  domain: string | undefined;
+  maxAge: number;
+  data: ((stored: unknown) => unknown) | undefined;
+  /** the secrets given (the cookie needs one; a store's id is sealed only with one) */
+  secrets: string[];
+  keys: Buffer[] | undefined;
+  store: Promise<SessionStore> | undefined;
+  storeOf: string | SessionStore | undefined;
+}
+let sess: Resolved | undefined;
+
+/** The CLI's server: routes/session.ts's export, or none (the defaults). */
+export function configureSessions(s?: Sessions<unknown>): void {
+  const c = s?.config ?? {};
+  const given = c.secret === undefined ? [process.env.SESSION_SECRET] : typeof c.secret === "string" ? [c.secret] : c.secret;
+  sess = {
+    name: c.cookie?.name ?? "session",
+    path: c.cookie?.path ?? "/",
+    domain: c.cookie?.domain,
+    maxAge: c.maxAge ?? 7 * 24 * 60 * 60,
+    data: c.data,
+    secrets: given.filter((x): x is string => typeof x === "string" && x !== ""),
+    keys: undefined,
+    store: undefined,
+    storeOf: c.store,
+  };
+}
+
+/** Node's crypto in Bun, at run time (the browser's build bundles this module too): AES-GCM synchronous, ~1 µs a seal where Web Crypto's async one takes ~80. */
+const nodeCrypto = () => process.getBuiltinModule("node:crypto") as typeof import("node:crypto");
+
+/**
+ * The keys that seal: one per secret (its SHA-256). None in development: one
+ * made now, its sessions lasting until the server restarts; none in
+ * production: an error naming what to set.
+ */
+function keysOf(c: Resolved): Buffer[] {
+  if (c.keys !== undefined) return c.keys;
+  const crypto = nodeCrypto();
+  if (c.secrets.length > 0) return (c.keys = c.secrets.map((x) => crypto.createHash("sha256").update(x).digest()));
+  if (process.env.NODE_ENV === "production")
+    throw new Error(
+      "session(): no secret to seal sessions with. fk expected SESSION_SECRET in the environment (or `secret` in routes/session.ts): a long random string, the same on every server (`openssl rand -base64 32`). With a store, none is needed.",
+    );
+  console.warn("\x1b[33mfk\x1b[0m sessions: no SESSION_SECRET, one made for this run (sessions end when the server restarts)");
+  return (c.keys = [crypto.randomBytes(32)]);
+}
+
+/** `text` encrypted and authenticated with the first key: "1." and the nonce, ciphertext and tag, base64url. */
+function seal(c: Resolved, text: string): string {
+  const crypto = nodeCrypto();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv("aes-256-gcm", keysOf(c)[0]!, iv);
+  return "1." + Buffer.concat([iv, cipher.update(text, "utf8"), cipher.final(), cipher.getAuthTag()]).toString("base64url");
+}
+
+/** What `seal` made, opened by any of the keys; undefined if none does (changed, another secret, not a seal). */
+function unseal(c: Resolved, sealed: string): string | undefined {
+  if (!sealed.startsWith("1.")) return undefined;
+  const bytes = Buffer.from(sealed.slice(2), "base64url");
+  if (bytes.length < 28) return undefined;
+  const crypto = nodeCrypto();
+  for (const key of keysOf(c))
+    try {
+      const d = crypto.createDecipheriv("aes-256-gcm", key, bytes.subarray(0, 12));
+      d.setAuthTag(bytes.subarray(bytes.length - 16));
+      return Buffer.concat([d.update(bytes.subarray(12, bytes.length - 16)), d.final()]).toString("utf8");
+    } catch {}
+  return undefined;
+}
+
+/** The store, opened once: SQLite's file (bun:sqlite, imported only then), or the app's. */
+function storeOf(c: Resolved): Promise<SessionStore> | undefined {
+  if (c.storeOf === undefined) return undefined;
+  return (c.store ??= (async () => {
+    if (typeof c.storeOf !== "string") return c.storeOf!;
+    // (named at run time: the browser's build, which bundles this module too, would refuse a Bun builtin)
+    const sqlite = "bun:sqlite";
+    const { Database } = (await import(sqlite)) as typeof import("bun:sqlite");
+    const db = new Database(c.storeOf, { create: true });
+    db.run("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)");
+    const get = db.query<{ value: string }, [string, number]>("SELECT value FROM fk_sessions WHERE id = ? AND expires > ?");
+    const put = db.query("INSERT OR REPLACE INTO fk_sessions (id, value, expires) VALUES (?, ?, ?)");
+    const del = db.query("DELETE FROM fk_sessions WHERE id = ?");
+    const expired = db.query("DELETE FROM fk_sessions WHERE expires <= ?");
+    return {
+      get: (id) => get.get(id, Date.now())?.value,
+      set: (id, value, expires) => {
+        // the expired ones go as new ones come
+        expired.run(Date.now());
+        put.run(id, value, expires.getTime());
+      },
+      delete: (id) => del.run(id),
+    };
+  })());
+}
+
+/** A request's session: what it came with, and the writes its answer waits for. */
+interface SessionState {
+  value: unknown;
+  /** with a store, the id its data is under */
+  id: string | undefined;
+  pending: Promise<unknown>[];
+  api: Session<unknown>;
+}
+
+/**
+ * Opens the request's session before its middleware, loads and handlers run
+ * (the CLI's server calls it first): its cookie opened, or its data read
+ * from the store, so `session().value` is there at once. A request with no
+ * session cookie costs a header read.
+ */
+export async function openSession(request: Request): Promise<void> {
+  const c = (sess ??= (configureSessions(), sess!));
+  const st: SessionState = { value: undefined, id: undefined, pending: [], api: null! };
+  st.api = sessionApi(request, c, st);
+  runs(request).set("session", st);
+  if (!request.headers.get("cookie")?.includes(c.name + "=")) return;
+  const raw = sentCookies(request).get(c.name);
+  if (raw === undefined || raw === "") return;
+  let text: string | null | undefined;
+  const store = storeOf(c);
+  if (store !== undefined) {
+    const id = c.secrets.length > 0 ? unseal(c, raw) : raw;
+    if (id === undefined) return;
+    text = await (await store).get(id);
+    if (text != null) st.id = id;
+  } else text = unseal(c, raw);
+  if (text == null) return;
+  let stored: { d: unknown; e: number };
+  try {
+    stored = JSON.parse(text);
+  } catch {
+    return;
+  }
+  if (!(stored.e > Date.now())) return;
+  if (c.data === undefined) st.value = stored.d;
+  else
+    try {
+      st.value = c.data(stored.d);
+    } catch {}
+}
+
+/** A new session id: 128 random bits, no one guesses it. */
+const sessionId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
+
+/** The largest session cookie value browsers keep for sure (4 kB, with its name and attributes). */
+const SESSION_MAX = 3800;
+
+function sessionApi(request: Request, c: Resolved, st: SessionState): Session<unknown> {
+  const options = (maxAge: number) => ({ path: c.path, domain: c.domain, maxAge });
+  return {
+    get value() {
+      return st.value;
+    },
+    set(data, o) {
+      const maxAge = o?.maxAge ?? c.maxAge;
+      const text = JSON.stringify({ d: data, e: Date.now() + maxAge * 1000 });
+      const store = storeOf(c);
+      // its sealed size known now: base64url of the nonce, the text and the tag
+      if (store === undefined && Math.ceil(((28 + new TextEncoder().encode(text).length) * 4) / 3) + 2 > SESSION_MAX)
+        throw new Error(
+          `session().set(): its data is too big for a cookie (${new TextEncoder().encode(text).length} bytes; a browser keeps 4 kB with the seal). fk expected less: keep an id and read the rest from the database, or give routes/session.ts a store (\`store: "sessions.sqlite"\`).`,
+        );
+      const jar = jarFor(request).api;
+      const old = st.id;
+      if (store === undefined) jar.set(c.name, seal(c, text), options(maxAge));
+      else {
+        // the cookie set now (an answer already sent is an error here, not lost later), its value once stored
+        jar.set(c.name, "", options(maxAge));
+        // a new id each time: a sign-in never keeps the id the request came with
+        const id = (st.id = sessionId());
+        st.pending.push(
+          (async () => {
+            const s = await store;
+            if (old !== undefined) await s.delete(old);
+            await s.set(id, text, new Date(Date.now() + maxAge * 1000));
+            jar.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
+          })(),
+        );
+      }
+      st.value = data;
+    },
+    clear() {
+      jarFor(request).api.delete(c.name, { path: c.path, domain: c.domain });
+      st.value = undefined;
+      const store = storeOf(c);
+      if (store !== undefined && st.id !== undefined) {
+        const id = st.id;
+        st.pending.push(store.then((s) => s.delete(id)));
+      }
+      st.id = undefined;
+    },
+  };
+}
+
+/**
+ * On the server: the request's session (in a middleware, a load, an endpoint
+ * or a server function): `session().value` (typed by routes/session.ts),
+ * `session().set(data)`, `session().clear()`. Written as the request answers:
+ * nothing to commit.
+ */
+export function session(): Session<SessionData> {
+  const s = scope?.getStore();
+  if (s === undefined) throw new Error("session(): called outside a request's middleware, server function, load or endpoint");
+  const st = runs(s.request).get("session") as SessionState | undefined;
+  if (st === undefined) throw new Error("session(): this request's session was not opened: fk expected its own server (fk dev, or fk build's server.js) to answer it");
+  return st.api as Session<SessionData>;
+}
+
+/** The writes the request's session waits for (its store's), done before its cookies are. */
+async function sessionWrites(request: Request): Promise<void> {
+  const st = loads.get(request)?.get("session") as SessionState | undefined;
+  if (st !== undefined && st.pending.length > 0) await Promise.all(st.pending.splice(0));
 }
 
 /**
