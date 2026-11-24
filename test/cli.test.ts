@@ -2128,6 +2128,36 @@ describe("locales", () => {
     });
   }, 60000);
 
+  test("fk messages export and import: the texts for a translator, written back with the default's parameters; logic left in the code", async () => {
+    const files = {
+      "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"] });\n',
+      "app/messages/en.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Hello, ${name}`;\nexport const greet = () => "Welcome";\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} items` });\n',
+      "app/messages/pt.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} itens` });\n',
+      "app/routes/index.tsx": 'import { messages } from "fk/i18n";\nexport default () => <p>{messages().hello("Ada")}</p>;\n',
+    };
+    await app(files, async (dir) => {
+      const run = (...a: string[]) => Bun.spawnSync([process.execPath, CLI, "messages", ...a], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      const out = run("export");
+      expect(out.exitCode).toBe(0);
+      expect(out.stdout.toString()).toContain("translations/pt.json  2 messages, 1 to translate");
+      expect(out.stdout.toString()).toContain("with logic, edited in messages/<locale>.ts: items");
+      expect(JSON.parse(readFileSync(join(dir, "translations/en.json"), "utf8"))).toEqual({ hello: "Hello, {name}", greet: "Welcome" });
+      expect(JSON.parse(readFileSync(join(dir, "translations/pt.json"), "utf8"))).toEqual({ hello: "Olá, {name}", greet: "" });
+      // the translator's work, back
+      writeFileSync(join(dir, "translations/pt.json"), JSON.stringify({ hello: "Oi, {name}", greet: "Bem-vindo", items: "x" }));
+      const back = run("import", "translations/pt.json");
+      expect(back.exitCode).toBe(0);
+      expect(back.stderr.toString()).toContain("`items` has logic (a plural, JSX): edit it in messages/pt.ts");
+      const pt = readFileSync(join(dir, "messages/pt.ts"), "utf8");
+      expect(pt).toContain("export const hello = (name: string) => `Oi, ${name}`;");
+      expect(pt).toContain("export const greet = () => `Bem-vindo`;");
+      // its plural untouched
+      expect(pt).toContain('plural(n, { one: "1 item", other: `${n} itens` })');
+      // and the app builds with it
+      expect(Bun.spawnSync([process.execPath, CLI, "build"], { cwd: dir, stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+    });
+  }, 60000);
+
   test("messages as a default export: the build stops, saying each message is an export of its own", async () => {
     await app({ ...APP, "app/messages/pt.ts": 'export default { hello: (n: string) => n };\n' }, async (_dir, b) => {
       expect(b.exitCode).not.toBe(0);

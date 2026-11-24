@@ -1873,8 +1873,9 @@ import { alternate, format, messages } from "fk/i18n";
         redirects to the page without it. Every page's head has its hreflang links, and <code>&lt;html lang&gt;</code> its locale.
       </li>
       <li>
-        <b>Switching language</b> is a link to <code>alternate(locale)</code> with <code>hreflang</code>: a full load, with that locale's
-        messages. A path is the same in every locale (<code>/pt/posts/x</code>); a slug per locale is the app's data.
+        <b>Switching language</b> is a link to <code>alternate(locale)</code>: the router knows the app's locales, so a link to another
+        one's page is a full load, with its messages (<code>hreflang</code> on it is for search engines and screen readers, not needed for
+        it to work). A path is the same in every locale (<code>/pt/posts/x</code>); a slug per locale is the app's data.
       </li>
       <li>
         <code>locale()</code> and <code>messages()</code> work in components, loads, endpoints, server functions and middleware: a call or
@@ -1900,7 +1901,14 @@ import { alternate, format, messages } from "fk/i18n";
       <li>
         <b>What it costs</b>: Measured against the same page writing its texts and <code>Intl</code> by hand:{" "}
         <code>messages()</code> +174 B gzip, <code>plural()</code> +147 B, <code>format</code> +172 B. An app without{" "}
-        <code>routes/i18n.ts</code> +14 B (a link with <code>hreflang</code> left to the browser).
+        <code>routes/i18n.ts</code> +15 B (a link to another locale's page left to the browser).
+      </li>
+      <li>
+        <b>Translators</b>: <code>fk messages export</code> writes <code>translations/&lt;locale&gt;.json</code>, each locale's messages
+        as text (<code>"Olá, {"{name}"}"</code>, "" for one not yet translated), the flat JSON translation tools read;{" "}
+        <code>fk messages import translations/pt.json</code> writes a translator's texts back into <code>messages/pt.ts</code>, with the
+        default locale's parameters, and checks the locales as the build does. A message with logic (a <code>plural()</code>, JSX) is
+        listed, to edit in its file.
       </li>
     </ul>
   </>

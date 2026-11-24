@@ -32,12 +32,21 @@ const USAGE = `usage:
   fk dev   server.tsx [--client client.tsx] [--port 3000] [--host]
                                                  hot components; the app's modules load again in place
   fk build server.tsx [--client client.tsx] [--outdir dist]
-                                                 dist/server.js (run it: bun dist/server.js) and dist/client/`;
+                                                 dist/server.js (run it: bun dist/server.js) and dist/client/
+
+  with locales (routes/i18n.ts, messages/<locale>.ts), for translators:
+  fk messages export                             translations/<locale>.json: each locale's messages as text
+  fk messages import translations/pt.json        its texts written back into messages/pt.ts`;
 
 // Flags may come before or after the entry: `fk dev --port 4000` has none.
 const VALUE_FLAGS = new Set(["--port", "--outdir", "--client"]);
 const BOOLEAN_FLAGS = new Set(["--host"]);
 const [command, ...args] = Bun.argv.slice(2);
+// fk messages export | import <file>: its own arguments (see messagesCommand)
+if (command === "messages") {
+  messagesCommand(args);
+  process.exit(0);
+}
 const flags = new Map<string, string | true>();
 const positional: string[] = [];
 for (let i = 0; i < args.length; i++) {
@@ -189,6 +198,105 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
   // the file a locale's message comes from: its own, or the chain's first that has it
   const source = (l: string, n: string) => files[chain(l).find((x) => n in exp(x)) ?? l]!;
   return { def: c.default, files, names: def === undefined ? [] : Object.keys(def), source };
+}
+
+/** A message written as text: its parameters as declared, their names, and its text with `{name}` for each ("Olá, {name}"); undefined with logic (a plural, JSX, a condition). */
+interface Declared {
+  params: string;
+  names: string[];
+  text: string | undefined;
+}
+
+/** Every message a locale's file exports, read from its source: those that are text, and those with logic. */
+function declaredMessages(file: string): Map<string, Declared> {
+  const out = new Map<string, Declared>();
+  const code = readFileSync(file, "utf8");
+  for (const m of code.matchAll(/^export const ([A-Za-z_$][\w$]*)\s*=\s*(.*)$/gm)) out.set(m[1]!, { params: "", names: [], text: undefined });
+  const simple = /^export const ([A-Za-z_$][\w$]*)\s*=\s*\(([^)]*)\)\s*(?::\s*string\s*)?=>\s*(`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*;?\s*$/gm;
+  for (const m of code.matchAll(simple)) {
+    const params = m[2]!.trim();
+    const names = params === "" ? [] : params.split(",").map((p) => p.split(":")[0]!.trim());
+    let lit = m[3]!;
+    let text: string | undefined;
+    if (lit.startsWith("`")) {
+      lit = lit.slice(1, -1);
+      // only its parameters put in: any other expression is logic
+      const rest = lit.replace(/\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g, (all, n: string) => (names.includes(n) ? `{${n}}` : all));
+      text = rest.includes("${") ? undefined : rest.replace(/\\`/g, "`").replace(/\\\\/g, "\\");
+    } else text = lit.startsWith('"') ? JSON.parse(lit) : lit.slice(1, -1).replace(/\\'/g, "'");
+    out.set(m[1]!, { params, names, text });
+  }
+  return out;
+}
+
+/** A message's text as TypeScript: `{name}` its parameter, the rest written as it is. */
+function asTemplate(text: string, names: string[]): string {
+  return "`" + text.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${").replace(/\{([A-Za-z_$][\w$]*)\}/g, (all, n: string) => (names.includes(n) ? "${" + n + "}" : all)) + "`";
+}
+
+/**
+ * fk messages export: translations/<locale>.json, each locale's messages as
+ * text ("Olá, {name}"), the default's in the order of its file, "" for one a
+ * locale has not translated; a message with logic (a plural, JSX) listed, to
+ * edit in its file. fk messages import <file>: a translator's texts written
+ * back into messages/<locale>.ts (the locale its file's name), each with the
+ * default's parameters; the locales then checked as fk build does.
+ */
+function messagesCommand(a: string[]) {
+  const root = process.cwd();
+  const config = appFile(join(root, "routes"), "i18n");
+  if (config === null) fail("fk messages: fk expected routes/i18n.ts in this folder (the app's locales: run it in the app's folder) and found none");
+  const loc = readLocales(root, config, false);
+  const def = declaredMessages(loc.files[loc.def]!);
+  const [what, file] = a;
+  if (what === "export" && file === undefined) {
+    mkdirSync(join(root, "translations"), { recursive: true });
+    const logic = [...def].filter(([, d]) => d.text === undefined).map(([k]) => k);
+    for (const [l, f] of Object.entries(loc.files)) {
+      const own = declaredMessages(f);
+      const out: Record<string, string> = {};
+      for (const [k, d] of def) if (d.text !== undefined) out[k] = own.get(k)?.text ?? "";
+      writeFileSync(join(root, "translations", `${l}.json`), JSON.stringify(out, null, 2) + "\n");
+      const missing = Object.values(out).filter((t) => t === "").length;
+      console.log(`  translations/${l}.json  ${Object.keys(out).length} messages${missing > 0 ? `, ${missing} to translate` : ""}`);
+    }
+    if (logic.length > 0) console.log(`  with logic, edited in messages/<locale>.ts: ${logic.join(", ")}`);
+    return;
+  }
+  if (what === "import" && file !== undefined) {
+    const l = basename(file).replace(/\.json$/, "");
+    if (!(l in loc.files) && !existsSync(join(root, "messages"))) fail(`fk messages import: "${l}" (its file's name) is not a locale of routes/i18n.ts`);
+    const target = loc.files[l] ?? join(root, "messages", `${l}.ts`);
+    const texts = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
+    let code = existsSync(target) ? readFileSync(target, "utf8") : "";
+    const own = existsSync(target) ? declaredMessages(target) : new Map<string, Declared>();
+    let written = 0;
+    for (const [k, text] of Object.entries(texts)) {
+      if (text === "") continue;
+      const d = def.get(k);
+      if (d === undefined) {
+        console.warn(`\x1b[33mfk\x1b[0m ${file}: \`${k}\` is not in ${relative(root, loc.files[loc.def]!)}: left out`);
+        continue;
+      }
+      if (d.text === undefined || (own.has(k) && own.get(k)!.text === undefined)) {
+        console.warn(`\x1b[33mfk\x1b[0m ${file}: \`${k}\` has logic (a plural, JSX): edit it in ${relative(root, target)}`);
+        continue;
+      }
+      const unknown = [...text.matchAll(/\{([A-Za-z_$][\w$]*)\}/g)].map((m) => m[1]!).filter((n) => !d.names.includes(n));
+      if (unknown.length > 0) {
+        console.warn(`\x1b[33mfk\x1b[0m ${file}: \`${k}\` names {${unknown.join("}, {")}}, which \`${k}\` does not take (${d.names.join(", ") || "none"}): left as text`);
+      }
+      const line = `export const ${k} = (${d.params}) => ${asTemplate(text, d.names)};`;
+      const at = new RegExp(`^export const ${k.replace(/\$/g, "\\$")}\\s*=.*$`, "m");
+      code = at.test(code) ? code.replace(at, () => line) : code + (code === "" || code.endsWith("\n") ? "" : "\n") + line + "\n";
+      written++;
+    }
+    writeFileSync(target, code);
+    console.log(`  ${relative(root, target)}: ${written} messages written`);
+    readLocales(root, config, false);
+    return;
+  }
+  fail("fk messages: fk expected `export`, or `import <file.json>` (translations/pt.json: the locale is its name)");
 }
 
 /**
