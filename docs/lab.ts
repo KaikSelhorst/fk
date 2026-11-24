@@ -2443,6 +2443,8 @@ test("counts", async ({ page }) => {
       "Two families. In the cookie (stateless): the data itself, encrypted; nothing on the server, any machine reads it; but ~4 kB at most, and a session cannot be ended before it expires (a stolen cookie stays good). On the server (stateful): the cookie holds an id, the data a store keeps; a session ended at once (log out everywhere), no size limit; but a store to keep, shared by every machine.",
       "Whichever is chosen: a secret from the environment (`SESSION_SECRET`), several for rotation (the first signs, all are tried); in development one made at start (with a warning), in production none is an error at the first use, saying what to set. A new id or a new seal on sign-in (session fixation). The data typed once for the app, as `Locals`.",
       "Not here: signing in itself (passwords, OAuth providers): a session is what keeps a sign-in. Lucia, the library many used for it, became a guide in 2025 telling apps to write their sessions by hand.",
+      "The worlds the configured option covers. Apps: a simple one with no configuration; one that must end sessions (admin, finance, log out everywhere) or keep more than 4 kB, with a store; a sign-in shared by subdomains (the cookie's domain); \"remember me\" beside a short session (`set`'s maxAge). Where it runs: one server either way; several machines with the cookie, or a store the app shares (its own object); secrets rotated, or from a vault. In fk: loads, endpoints, server functions, middleware; WebSockets (the handshake's middleware reads it, `ws.data.locals` carries the user); the browser through its load (the cookie HttpOnly, unread by scripts).",
+      "Out of it: signing in itself (passwords, OAuth: a session keeps a sign-in, it does not make one); a token for a mobile app or an API (`Authorization`, not a cookie: another feature); static pages (built before any request: no one to know); Hono's own code in a router file (it imports nothing of fk's: the middleware above it can read the session and pass it on); an app with its own server (fk/router and its Bun.serve: `session()` needs fk to answer the request, as `cookies()`).",
       "The experiment that decides: sign in, read who is signed in in a load, a server function and a middleware, sign out, rotate the secret: lines with each option and with React Router, Nuxt, SvelteKit and Next; what a mistake does (no secret in production, a cookie changed by hand, data over 4 kB); the time per request it adds.",
     ],
     frameworks: [
@@ -2492,6 +2494,50 @@ await session.save();`,
     ],
     options: [
       {
+        id: "configured",
+        name: "One `session()`, where the data lives a configuration",
+        summary: "`session()` in fk/routes everywhere (`.value`, `.set(data, { maxAge })`, `.clear()`), written as the request answers. How the app's sessions work is said once, in `routes/session.ts`, and only if the defaults do not fit: by default the data in a cookie encrypted with AES-GCM under `SESSION_SECRET`, 7 days; `secret` (one, or several for rotation, from anywhere), `maxAge`, the cookie's name and domain; `store` to keep the data on the server: bun:sqlite's file, or the app's own `{ get, set, delete }` (Redis, Postgres: no dependency of fk's). The app's code never changes with the store: no \"which one\".",
+        code: `// routes/session.ts: optional; without it, an encrypted cookie, SESSION_SECRET, 7 days
+import { sessions } from "fk/routes";
+
+export default sessions({
+  secret: [process.env.SESSION_KEY, process.env.SESSION_KEY_OLD], // the first seals, both open
+  maxAge: 60 * 60 * 24,                          // a day, unless set says otherwise
+  cookie: { name: "sid", domain: ".example.com" }, // app. and admin. share it
+  store: "sessions.sqlite",                      // omitted: the data in the cookie
+});
+
+// fk-env.d.ts: what a session holds
+declare module "fk/routes" { interface Session { userId: string } }
+
+// routes/login.ts: the same with or without a store
+export const POST = async ({ request }) => {
+  const form = await request.formData();
+  const user = await signIn(form);
+  session().set({ userId: user.id }, form.has("remember") ? { maxAge: 60 * 60 * 24 * 30 } : undefined);
+  throw redirect("/");
+};
+
+// any load, endpoint, server function or middleware
+const userId = session().value?.userId;
+session().clear(); // with a store: ended at once, everywhere`,
+        pros: [
+          "Opinionated where it protects (encrypted, HttpOnly, SameSite, a new seal on sign-in, nothing to commit, an error with the fix without a secret in production), not where apps differ (where the data lives, how long, the cookie's name and domain, the secret's source)",
+          "Revocation and no size limit when a store is set, without changing a line that uses `session()`",
+          "Several machines: the cookie anywhere; a store shared through the app's own object",
+          "\"Remember me\" per sign-in (`set`'s maxAge); rotation; subdomains",
+          "Web Crypto and bun:sqlite only; 0 B in the browser",
+        ],
+        cons: [
+          "A configuration file to learn (optional: the defaults need none)",
+          "SQLite is one machine's file: several machines need the app's own store",
+          "A session per app (a separate admin session: two cookies, the app's)",
+        ],
+        cost: "Server only: one decryption per request that reads it (cookie), or one store read; one write per change",
+        scores: { dx: 5, performance: 5, size: 5, effort: 3, familiar: 5, security: 5, ops: 4 },
+        recommended: true,
+      },
+      {
         id: "sealed-cookie",
         name: "`session()`: the data in an encrypted cookie",
         summary: "`session()` in fk/routes, beside `cookies()`, for the current request: `.value` (the data, or undefined), `.set(data)`, `.clear()`. The data JSON, encrypted and authenticated with AES-GCM (Web Crypto) under `SESSION_SECRET`, in an HttpOnly cookie written when the request answers: nothing to commit. Typed once (`interface Session`).",
@@ -2519,8 +2565,7 @@ export const POST = () => (session().clear(), redirect("/"));`,
         ],
         cons: ["~4 kB of data at most (an error at set, not a cookie silently dropped)", "A session cannot be ended before it expires (a stolen cookie stays good until then)", "A secret to set in production"],
         cost: "Server only: one decryption per request that reads it (AES-GCM, microseconds), one encryption per change",
-        scores: { dx: 5, performance: 5, size: 5, effort: 4, familiar: 4, security: 4, ops: 5 },
-        recommended: true,
+        scores: { dx: 4, performance: 5, size: 5, effort: 4, familiar: 4, security: 4, ops: 5 },
       },
       {
         id: "store",
