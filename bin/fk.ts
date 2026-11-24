@@ -129,7 +129,7 @@ const LAYOUT_TYPE = /:active-view-transition-type\([^)]*\blayout\b/;
  * parameters, missing or added. In a build an error; in development a
  * warning (a translation under way).
  */
-function readLocales(root: string, config: string, strict: boolean): { def: string; files: Record<string, string> } {
+function readLocales(root: string, config: string, strict: boolean): { def: string; files: Record<string, string>; names: string[] } {
   const load = (f: string) => {
     delete require.cache[f];
     return require(f);
@@ -144,11 +144,20 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
     if (f === null) problems.push(`messages/${l}.ts: fk expected the ${l === c.default ? "default locale's" : `"${l}"`} messages (routes/i18n.ts names it) and found no such file`);
     else files[l] = f;
   }
-  const def = files[c.default] === undefined ? undefined : (load(files[c.default]!).default as Record<string, unknown>);
+  // each message an export of its own (the browser's bundle keeps a page's only)
+  const exportsOf = (l: string) => {
+    const m = load(files[l]!) as Record<string, unknown>;
+    if ("default" in m)
+      fail(
+        `${relative(root, files[l]!)}: fk expected each message as an export of its own (\`export const hello = (name: string) => …\`) and found a default export: a page's bundle keeps only the messages it reads, and a bundler cannot take some of an object's properties`,
+      );
+    return m;
+  };
+  const def = files[c.default] === undefined ? undefined : exportsOf(c.default);
   if (def !== undefined)
     for (const l of c.others) {
       if (files[l] === undefined) continue;
-      const m = (load(files[l]!).default ?? {}) as Record<string, unknown>;
+      const m = exportsOf(l);
       const name = relative(root, files[l]!);
       for (const k of Object.keys(def)) {
         if (!(k in m)) problems.push(`${name}: fk expected \`${k}\` (in ${relative(root, files[c.default]!)}) and found none: add it, or a page in "${l}" shows nothing there`);
@@ -161,7 +170,42 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
     if (strict) fail(problems.join("\n"));
     for (const p of problems) console.warn(`\x1b[33mfk\x1b[0m ${p}`);
   }
-  return { def: c.default, files };
+  return { def: c.default, files, names: def === undefined ? [] : Object.keys(def) };
+}
+
+/**
+ * The messages a route reads: each name found in the route file or in a file
+ * of the app it imports (following its imports); every one when one of them
+ * reads the messages dynamically (\`t[key]\`, \`...t\`). More than it reads,
+ * never fewer.
+ */
+function routeMessages(file: string, names: string[], root: string, skip: string): string[] {
+  const seen = new Set<string>();
+  const found = new Set<string>();
+  const todo = [file];
+  while (todo.length > 0) {
+    const f = todo.pop()!;
+    if (seen.has(f)) continue;
+    seen.add(f);
+    let code: string;
+    try {
+      code = readFileSync(f, "utf8");
+    } catch {
+      continue;
+    }
+    // what messages() gives, read by a computed key or spread: every message
+    const vars = [...code.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*messages\(\)/g)].map((m) => m[1]!);
+    if (/messages\(\)\s*\[/.test(code) || vars.some((v) => new RegExp(`(?:\\b${v}\\s*\\[|\\.\\.\\.${v}\\b)`).test(code))) return names;
+    for (const n of names) if (!found.has(n) && new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(code)) found.add(n);
+    const loader = f.endsWith(".tsx") ? "tsx" : f.endsWith(".jsx") ? "jsx" : f.endsWith(".js") ? "js" : "ts";
+    for (const i of new Bun.Transpiler({ loader }).scanImports(code)) {
+      try {
+        const r = Bun.resolveSync(i.path, dirname(f));
+        if (r.startsWith(root + sep) && !r.includes(`${sep}node_modules${sep}`) && !r.startsWith(skip)) todo.push(r);
+      } catch {}
+    }
+  }
+  return [...found];
 }
 
 function generate(root: string, strict = false): { server: string; client: string } {
@@ -177,6 +221,21 @@ function generate(root: string, strict = false): { server: string; client: strin
   const i18nConfig = appFile(join(root, "routes"), "i18n");
   const locales = i18nConfig === null ? null : readLocales(root, i18nConfig, strict);
   const msgs = locales === null ? [] : Object.entries(locales.files);
+  // each route's messages, per locale: .fk/messages/<locale>/<route id>.ts re-exporting the ones it reads
+  const routeMsgs = new Map<string, Record<string, string>>();
+  if (locales !== null)
+    for (const r of routes) {
+      if (r.kind !== "page" && r.kind !== "layout" && r.kind !== "error") continue;
+      const used = routeMessages(r.file, locales.names, root, join(root, "messages") + sep);
+      const each: Record<string, string> = {};
+      for (const [l, f] of msgs) {
+        const out = join(dir, "messages", l, r.id + ".ts");
+        mkdirSync(dirname(out), { recursive: true });
+        writeIfChanged(out, used.length === 0 ? "export {};\n" : `export { ${used.join(", ")} } from ${JSON.stringify(f)};\n`);
+        each[l] = out;
+      }
+      routeMsgs.set(r.id, each);
+    }
   writeIfChanged(types, routeTypes(join(root, "routes"), routes, types, sessionConfig, locales?.files[locales.def] ?? null));
   writeIfChanged(join(root, "fk-env.d.ts"), FK_ENV);
   const server = join(dir, "server.ts");
@@ -195,7 +254,7 @@ function generate(root: string, strict = false): { server: string; client: strin
     server,
     `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { configureSessions, dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, openSession, pageResponse, respond, routeHead, serverLoad${locales === null ? "" : ", configureLocales, localize, localeBase, localeHead, requestLocale"} } from "fk/internal/routes";\n${sessionConfig === null ? "" : `import sessions from ${JSON.stringify(sessionConfig)};\n`}${manifest(routes, "server")}\n` +
       // the app's languages: every locale's messages on the server
-      (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\n${msgs.map(([, f], i) => `import * as msg${i} from ${JSON.stringify(f)};\n`).join("")}await configureLocales(i18n, { ${msgs.map(([l], i) => `${JSON.stringify(l)}: msg${i}`).join(", ")} });\n`) +
+      (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\n${msgs.map(([, f], i) => `import * as msg${i} from ${JSON.stringify(f)};\n`).join("")}configureLocales(i18n, { ${msgs.map(([l], i) => `${JSON.stringify(l)}: msg${i}`).join(", ")} });\n`) +
       // the app's sessions as routes/session.ts says, or the defaults
       `configureSessions(${sessionConfig === null ? "" : "sessions"});\n` +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
@@ -213,9 +272,11 @@ function generate(root: string, strict = false): { server: string; client: strin
   writeIfChanged(
     client,
     // the error pages' code only for an app that has some, the CSS files' for one with CSS
-    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""}${transitions ? ", viewTransitions" : ""}${layoutType ? ", layoutTypes" : ""}${locales === null ? "" : ", configureLocales, localBase, localPath"} } from "fk/internal/routes";\n${manifest(routes, "client")}\n` +
-      // the page's locale's messages only, loaded before it hydrates
-      (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\nawait configureLocales(i18n, { ${msgs.map(([l, f]) => `${JSON.stringify(l)}: () => import(${JSON.stringify(f)})`).join(", ")} });\n`) +
+    `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""}${transitions ? ", viewTransitions" : ""}${layoutType ? ", layoutTypes" : ""}${locales === null ? "" : ", configureLocales, localBase, localPath, withMessages"} } from "fk/internal/routes";\n` +
+      // with locales, each route's module and its messages, in the page's locale, together
+      (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\nconfigureLocales(i18n);\n`) +
+      `${manifest(routes, "client", locales === null ? undefined : (r, load) => `withMessages(${load}, { ${Object.entries(routeMsgs.get(r.id)!).map(([l, f]) => `${JSON.stringify(l)}: () => import(${JSON.stringify(f)})`).join(", ")} })`)}\n` +
+
       `${transitions ? `viewTransitions(${layoutType ? "true, layoutTypes" : ""});\n` : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : locales !== null ? ", undefined" : ""}${locales === null ? "" : ", localPath()"});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""}${locales === null ? "" : ", base: localBase()"} }));\n`,
   );
   return { server, client };
@@ -309,12 +370,14 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
   const locales: Record<string, string[]> = {};
   if (routesRoot !== null) {
     const routes = scanRoutes(join(routesRoot, "routes"), () => {});
-    const messages = join(routesRoot, "messages") + sep;
+    // .fk/messages/<locale>/<route id>.ts: a route's messages in a locale ("pt 3")
+    const messages = join(routesRoot, ".fk", "messages") + sep;
     for (const [file, o] of Object.entries(outputs)) {
       if (o.entryPoint === undefined || !file.endsWith(".js")) continue;
       const source = resolve(o.entryPoint);
       if (source.startsWith(messages)) {
-        locales[basename(source).replace(/\.[jt]sx?$/, "")] = [...loaded(file)].filter((f) => !entry.has(f)).map(url);
+        const [l, id] = relative(messages, source).replace(/\.ts$/, "").split(sep);
+        locales[`${l} ${id}`] = [...loaded(file)].filter((f) => !entry.has(f)).map(url);
         continue;
       }
       const r = routes.find((x) => (x.kind === "page" || x.kind === "layout" || x.kind === "error") && x.file === resolve(o.entryPoint!));

@@ -184,10 +184,12 @@ ${folderTypes.join("\n")}
 }
 
 /** The manifest's code: the server imports every module, the browser each when it is needed (an endpoint or a middleware, never). */
-export function manifest(routes: ScannedRoute[], side: "server" | "client"): string {
+export function manifest(routes: ScannedRoute[], side: "server" | "client", wrap?: (r: ScannedRoute, load: string) => string): string {
   if (side === "client") routes = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");
   const entries = routes.map((r) => {
-    const mod = side === "server" ? `m${r.id}` : `() => import(${JSON.stringify(r.file)})`;
+    // (the browser's: its import, wrapped by `wrap` when given: a route's messages with it)
+    const load = `() => import(${JSON.stringify(r.file)})`;
+    const mod = side === "server" ? `m${r.id}` : wrap === undefined ? load : wrap(r, load);
     return `  { id: ${JSON.stringify(r.id)}, kind: ${JSON.stringify(r.kind)}, dir: ${JSON.stringify(r.dir)}, seg: ${JSON.stringify(r.seg)}, load: ${r.load}, mod: ${mod} },`;
   });
   const imports = side === "server" ? routes.map((r) => `import * as m${r.id} from ${JSON.stringify(r.file)};`).join("\n") + "\n" : "";

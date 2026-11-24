@@ -1989,8 +1989,11 @@ describe("sessions", () => {
 describe("locales", () => {
   const APP: Record<string, string> = {
     "app/routes/i18n.ts": 'import { locales } from "fk/routes";\nexport default locales({ default: "en", others: ["pt"], timeZone: "UTC" });\n',
-    "app/messages/en.ts": 'import { plural } from "fk/routes";\nexport default {\n  hello: (name: string) => `Hello, ${name}`,\n  items: (n: number) => plural(n, { one: "1 item", other: `${n} items` }),\n};\n',
-    "app/messages/pt.ts": 'import { plural } from "fk/routes";\nexport default {\n  hello: (name: string) => `Olá, ${name}`,\n  items: (n: number) => plural(n, { one: "1 item", other: `${n} itens` }),\n};\n',
+    // one export per message; `unused` read by no page: never sent to a browser
+    "app/messages/en.ts": 'import { plural } from "fk/routes";\nexport const hello = (name: string) => `Hello, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} items` });\nexport const unused = () => "NEVER_SENT_EN";\nexport const about = () => "About us";\n',
+    "app/messages/pt.ts": 'import { plural } from "fk/routes";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} itens` });\nexport const unused = () => "NEVER_SENT_PT";\nexport const about = () => "Sobre nós";\n',
+    // a static page: written once per locale
+    "app/routes/about.tsx": 'import { messages, prerender } from "fk/routes";\nexport const paths = prerender();\nexport default () => <h1 id="about">{messages().about()}</h1>;\n',
     "app/routes/index.tsx":
       'import { alternate, format, href, locale, messages } from "fk/routes";\n' +
       "export default () => {\n  const t = messages();\n  const other = locale() === \"en\" ? \"pt\" : \"en\";\n" +
@@ -2021,12 +2024,17 @@ describe("locales", () => {
       expect(b.exitCode).toBe(0);
       // messages typed by the default locale's file
       expect(readFileSync(join(dir, ".fk/routes.d.ts"), "utf8")).toContain('messages: typeof import("../messages/en");');
-      // the browser's entry: no locale's messages in it (each its own file, the page's loaded)
+      // the browser's: a message no page reads is in no file; a locale's are never with another's
       const client = join(dir, "dist/client");
       const files = readdirSync(client).filter((f) => f.endsWith(".js"));
-      const holding = files.filter((f) => readFileSync(join(client, f), "utf8").includes("Olá"));
-      expect(holding.length).toBe(1);
-      expect(readFileSync(join(client, holding[0]!), "utf8")).not.toContain("Hello, ");
+      const js = (f: string) => readFileSync(join(client, f), "utf8");
+      expect(files.some((f) => js(f).includes("NEVER_SENT"))).toBe(false);
+      const pt = files.filter((f) => js(f).includes("Olá"));
+      expect(pt.length).toBeGreaterThan(0);
+      for (const f of pt) expect(js(f)).not.toContain("Hello, ");
+      // each locale's static page written
+      const statics = JSON.parse(readFileSync(join(dir, "dist/static/manifest.json"), "utf8")).pages as Record<string, string>;
+      expect(Object.keys(statics).sort()).toEqual(["/about", "/pt/about"]);
       const port = freePort();
       const proc = Bun.spawn([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
       try {
@@ -2054,9 +2062,13 @@ describe("locales", () => {
         expect(pt.headers.getSetCookie().join()).toContain("locale=pt");
         // an endpoint or a call: no locale cookie, no redirect of the root
         expect((await fetch(`${base}/pt/posts/x`, { headers: { accept: "application/json" } })).headers.getSetCookie().join()).not.toContain("locale=");
-        // each page announces its locale's messages only
-        expect(ptPage).toMatch(/<link rel="preload" as="script" crossorigin href="\/pt-[\w]+\.js">/);
-        expect(ptPage).not.toMatch(/href="\/en-[\w]+\.js"/);
+        // each page announces its messages, in its locale only
+        const announced = [...ptPage.matchAll(/<link rel="preload" as="script" crossorigin href="\/([^"]+)">/g)].map((m) => m[1]!);
+        expect(announced.some((f) => js(f).includes("Olá"))).toBe(true);
+        expect(announced.some((f) => js(f).includes("Hello, "))).toBe(false);
+        // the static page, in each locale, its own file
+        expect(await (await get("/about")).text()).toContain('<h1 id="about">About us</h1>');
+        expect(await (await get("/pt/about")).text()).toContain('<h1 id="about">Sobre nós</h1>');
         // the root with the choice made: there, whatever Accept-Language says
         expect((await get("/", { cookie: "locale=pt", "accept-language": "en" })).headers.get("location")).toBe("/pt");
         // the default's prefix: the page without it
@@ -2075,8 +2087,15 @@ describe("locales", () => {
     });
   }, 60000);
 
+  test("messages as a default export: the build stops, saying each message is an export of its own", async () => {
+    await app({ ...APP, "app/messages/pt.ts": 'export default { hello: (n: string) => n };\n' }, async (_dir, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr.toString()).toContain("messages/pt.ts: fk expected each message as an export of its own");
+    });
+  }, 60000);
+
   test("a translation missing or with other parameters: the build stops, naming the key and the file", async () => {
-    await app({ ...APP, "app/messages/pt.ts": 'export default {\n  hello: () => "Olá",\n  extra: () => "?",\n};\n' }, async (_dir, b) => {
+    await app({ ...APP, "app/messages/pt.ts": 'export const hello = () => "Olá";\nexport const extra = () => "?";\nexport const unused = () => "";\nexport const about = () => "";\n' }, async (_dir, b) => {
       expect(b.exitCode).not.toBe(0);
       const err = b.stderr.toString();
       expect(err).toContain("messages/pt.ts: fk expected `items` (in messages/en.ts) and found none");

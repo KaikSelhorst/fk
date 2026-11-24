@@ -1646,7 +1646,7 @@ export interface Locales {
 export const locales = (config: LocalesConfig): Locales => ({ config });
 
 /** A locale's messages, as messages/<default>.ts types them. */
-export type Messages = Register extends { messages: { default: infer M } } ? M : Record<string, unknown>;
+export type Messages = Register extends { messages: infer M } ? M : Record<string, unknown>;
 
 /** The app's locales and their messages (see configureLocales). */
 interface I18n {
@@ -1667,19 +1667,31 @@ let i18n: I18n | undefined;
  * messages (the server's modules; the browser's imports, its page's loaded
  * here, before it hydrates).
  */
-export async function configureLocales(l: Locales, messages: Record<string, unknown>): Promise<void> {
+export function configureLocales(l: Locales, messages: Record<string, unknown> = {}): void {
   const c = l.config;
-  // (the browser's build knows it is: the server's part left out of it, see FK_BROWSER)
-  const browser = process.env.FK_BROWSER === "1" || (typeof window !== "undefined" && typeof messages[c.default] === "function");
   i18n = { def: c.default, all: [c.default, ...c.others], timeZone: c.timeZone, messages: {}, load: undefined, current: undefined };
-  if (!browser) for (const k in messages) i18n.messages[k] = (messages[k] as { default: unknown }).default;
+  // the server: every locale's module (each message an export)
+  if (process.env.FK_BROWSER !== "1" && typeof window === "undefined") for (const k in messages) i18n.messages[k] = messages[k];
   else {
-    i18n.load = messages as I18n["load"];
+    // the browser: its page's locale, its messages arriving with each route's code (see routeMessages)
     const first = location.pathname.split("/")[1]!;
     const cur = (i18n.current = i18n.all.includes(first) && first !== c.default ? first : c.default);
-    i18n.messages[cur] = (await i18n.load![cur]!()).default;
+    i18n.messages[cur] = {};
   }
 }
+
+/**
+ * In the browser: a route's module loaded with its messages, in the page's
+ * locale (the CLI's client wraps each route's import with it): only the
+ * messages the route and what it imports read (see the CLI's routeMessages).
+ */
+export const withMessages =
+  (load: () => Promise<RouteModule>, each: Record<string, () => Promise<object>>) =>
+  async (): Promise<RouteModule> => {
+    const [m, own] = await Promise.all([load(), each[i18n!.current!]!()]);
+    Object.assign(i18n!.messages[i18n!.current!] as object, own);
+    return m;
+  };
 
 /** A locale's prefix: "" for the default, "/pt" for another. */
 const prefixOf = (l: string) => (i18n === undefined || l === i18n.def ? "" : "/" + l);
@@ -1766,7 +1778,7 @@ export const requestLocale = (request: Request): string | undefined => (runs(req
 /** The base a request's routes render under: its locale's prefix (see FileRouter). */
 export const localeBase = (request: Request): string => prefixOf((runs(request).get("locale") as string | undefined) ?? i18n?.def ?? "");
 
-/** Each locale's messages' scripts, as the build wrote them (`process.env.FK_LOCALE_JS`); none in fk dev. */
+/** Each route's messages' scripts by locale ("pt 3"), as the build wrote them (`process.env.FK_LOCALE_JS`); none in fk dev. */
 let localeJs: Record<string, string[]> | undefined;
 
 /**
@@ -1776,13 +1788,12 @@ let localeJs: Record<string, string[]> | undefined;
  */
 export function localeHead(request: Request): string {
   if (i18n === undefined) return "";
-  localeJs ??= JSON.parse(process.env.FK_LOCALE_JS || "{}") as Record<string, string[]>;
-  const own = (localeJs[requestLocale(request)!] ?? []).map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("");
+  // (its messages' scripts are announced with its routes': see routeHead)
   const url = new URL(request.url);
   const host = askedHost(request);
   const origin = `${request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() ?? url.protocol.slice(0, -1)}://${host}`;
   const at = (l: string) => esc(origin + (prefixOf(l) + (url.pathname === "/" && l !== i18n!.def ? "" : url.pathname)) + url.search);
-  return own + i18n.all.map((l) => `<link rel="alternate" hreflang="${l}" href="${at(l)}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;
+  return i18n.all.map((l) => `<link rel="alternate" hreflang="${l}" href="${at(l)}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;
 }
 
 /** An attribute's value written safely. */
@@ -2499,16 +2510,20 @@ export function routeHead(routes: RouteEntry[], request: Request, failure?: Rout
   routeCss ??= JSON.parse(process.env.FK_ROUTE_CSS || "{}") as Record<string, string>;
   routeJs ??= JSON.parse(process.env.FK_ROUTE_JS || "{}") as Record<string, string[]>;
   cssMap ??= process.env.FK_ROUTE_CSS_FILE && process.env.FK_ROUTE_CSS_FILE !== "{}" ? process.env.FK_ROUTE_CSS_FILE : "";
-  if (Object.keys(routeJs).length === 0 && Object.keys(routeCss).length === 0) return "";
+  if (Object.keys(routeJs).length === 0 && Object.keys(routeCss).length === 0 && process.env.FK_LOCALE_JS === undefined) return "";
   // a failure: its error page's, and the layouts above it
   const err = failure !== undefined ? routes.find((e) => e.id === failure.at) : undefined;
   const found = err !== undefined ? { page: err } : pageOf(routes, request);
-  const key = found?.page.id ?? "";
+  // with locales, a page's head per locale: its messages' scripts
+  const l = i18n === undefined ? undefined : requestLocale(request);
+  const key = (found?.page.id ?? "") + (l === undefined ? "" : " " + l);
   let head = pageHeads.get(key);
   if (head === undefined) {
     const chain = found !== null ? chainOf(routes, found.page) : routes.filter((e) => e.kind === "layout" && e.dir.length === 0);
     const css = chain.map((e) => routeCss![e.id] ?? "").join("");
-    const js = new Set(chain.flatMap((e) => routeJs![e.id] ?? []));
+    localeJs ??= JSON.parse(process.env.FK_LOCALE_JS || "{}") as Record<string, string[]>;
+    // each route's code, and its messages in the page's locale (they load together: see withMessages)
+    const js = new Set(chain.flatMap((e) => [...(routeJs![e.id] ?? []), ...(l === undefined ? [] : (localeJs![l + " " + e.id] ?? []))]));
     // ("<" escaped: a file named "</script" would end the element)
     const inline = JSON.stringify(chain.filter((e) => routeCss![e.id] !== undefined).map((e) => e.id));
     const files = cssMap === "" ? "" : `<script type="application/json" id="fk-css">${`[${cssMap},${inline}]`.replace(/</g, "\\u003c")}</script>`;
@@ -2542,7 +2557,8 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
     await localsOf(middlewareOf(routes, found.page), found.params, url, request);
     // a static page's: as the build wrote it
     const s = staticFiles();
-    const file = s !== undefined && s.pages.has(url.pathname) ? s.data.get(e.id + " " + dataKey(e, url.pathname)) : undefined;
+    const pub = i18n === undefined ? url.pathname : prefixOf(requestLocale(request)!) + url.pathname;
+    const file = s !== undefined && s.pages.has(pub) ? s.data.get(e.id + " " + dataKey(e, pub)) : undefined;
     if (file !== undefined) return s!.send(file, request);
     data = await serverLoad(routes, e, found.params, url, request);
   } catch (err) {
@@ -2691,7 +2707,8 @@ export async function staticResponse(routes: RouteEntry[], request: Request): Pr
   // a file the build wrote: sent at once, no route to find (its middleware
   // ran before); a form's result for this page (formResult) renders it
   const s = staticFiles();
-  const file = s?.pages.get(path);
+  // (a locale's page under its prefix: its own file, see prerenderPages)
+  const file = s?.pages.get(i18n === undefined ? path : prefixOf(requestLocale(request)!) + path);
   if (file !== undefined) return flashOf(request) !== null ? null : s!.send(file, request);
   // none: a page with a list, outside it (built), or fk dev's (no files)
   const found = findPage(routes, path);
@@ -2728,12 +2745,16 @@ export async function prerenderPages(
   const jobs: [RouteEntry, string][] = [];
   for (const e of routes) {
     const p = e.kind === "page" ? prerenderOf(e) : null;
-    if (p !== null) for (const path of await pathsOf(e, p)) jobs.push([e, path]);
+    // with locales, each page once per locale, under its prefix
+    if (p !== null) for (const path of await pathsOf(e, p)) for (const l of i18n?.all ?? [""]) jobs.push([e, (l === "" ? "" : prefixOf(l)) + (prefixOf(l) !== "" && path === "/" ? "" : path)]);
   }
   const out: { route: string; path: string; html: string; data: [string, string][] }[] = new Array(jobs.length);
   const render = async (e: RouteEntry, path: string) => {
     const key = keyOf(e);
-    const request = ask(path, { accept: "text/html" });
+    // (its locale read, as fk's server does: localize)
+    const asked = localize(ask(path, { accept: "text/html" }));
+    if (asked instanceof Response) throw new Error(`routes${key}: ${path} redirected when rendered for the build (${asked.headers.get("location")})`);
+    const request = asked;
     const stop = await middlewareResponse(routes, request);
     if (stop !== null) {
       const to = stop.headers.get("location");
@@ -2753,7 +2774,7 @@ export async function prerenderPages(
       let json: string;
       if (done.has(r.id) && !(done.get(r.id) instanceof Thrown)) json = JSON.stringify((await done.get(r.id)) ?? null);
       else {
-        const d = await dataResponse(routes, ask(path, { "x-fk-data": r.id }));
+        const d = await dataResponse(routes, localize(ask(path, { "x-fk-data": r.id })) as Request);
         if (d === null || d.status !== 200) throw new Error(`routes${key}: ${path}: the load of routes${keyOf(r)} answered ${d?.status} when run for the build: a static page's loads give its data (take it out of prerender()'s list)`);
         json = await d.text();
       }
