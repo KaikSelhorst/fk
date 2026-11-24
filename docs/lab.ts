@@ -2783,4 +2783,127 @@ const t = locale() === "pt" ? pt : en;`,
       },
     ],
   },
+  {
+    slug: "server-functions",
+    title: "Server functions: input, result, files",
+    question: "How does a server function take its input (checked, typed, from a form or from code, files included) and give its result (data, or an error the caller expects), the same with a native form, an onSubmit, or any form library?",
+    status: "studying",
+    criteria: [
+      { key: "errors", label: "Expected errors", hint: "a business error (wrong password, captcha needed) handled typed, without try/catch" },
+      { key: "libraries", label: "Any form library", hint: "works the same from a native form, an onSubmit, TanStack Form or any other: fk owns no form state" },
+      { key: "nojs", label: "Without JavaScript", hint: "a form that posts before (or without) the page's code" },
+      { key: "files", label: "Files", hint: "a file in a form or in a call from code: limited, its progress shown" },
+    ],
+    notes: [
+      "Today: `server(fn)` takes JSON arguments, or one FormData as a form's body. Its parameter types are not checked (a public endpoint: anything can arrive); an `error()` it returns makes the call reject with a Response (`await e.json()`, `unknown` in a catch); a `File` inside an object becomes `{}` (JSON); a FormData is parsed whole into memory, the only limit Bun's 128 MB for the whole server; a call tells nothing of its upload's progress (a fetch). `formResult(fn)` and `pending(fn)` give a page `{ data } | { error, status }` and whether a call is on its way.",
+      "What a real app does (a shop, about 20 forms, React Hook Form and Zod on Next.js): the schema validates in the browser only, the Server Action takes its DTO unchecked; the form's schema is not the function's (the form has `phone: { ddd, ddi, number }`, the call sends one string); every action returns a hand-written union (`ServerActionSuccess(data)` / `ServerActionFailure({ title, description, status, tag })`), because Next hides a thrown error's message in production and TypeScript does not type what is thrown; the errors are business ones (`HASHER_BUSY` with a 503 and a cooldown, `CAPTCHA_REQUIRED`), field errors come from the form's schema in the browser; the form library owns the state (`isSubmitting`, `setFocus`, `setError`), the framework's form helpers unused.",
+      "So, whatever is chosen: fk owns no form state (a native form is one caller, a library another); the schema, when there is one, is the function's (its input, a DTO), not the form's; the error an app returns is its own shape (a `tag`, a message), not forced into fields; field errors only for what fk validates itself.",
+      "Standard Schema (standardschema.dev): the interface Zod, Valibot and ArkType implement, `schema[\"~standard\"].validate(value)` → `{ value }` or `{ issues: [{ message, path }] }`, its types in `~standard.types`. fk declares the interface itself: any of them, no package (GUIDELINES: no dependency).",
+      "Sub-decisions: (1) the input: a schema optional, `server(schema, fn)`, validated before `fn` runs, its type the parameter's; (2) the result: the call resolves `{ data, error }` for an `error()` the function returns (typed), or rejects as today; a bug (500) and the network still reject either way; (3) a form's FormData turned into the schema's object (`address.street`, repeated names as arrays), so one function serves a form without JavaScript and a call from code; (4) files in a call's object sent as multipart and rebuilt; (5) a limit per function (`maxSize`, bytes; a default near 10 MB, an error naming the function), `progress(fn)`, a warning in fk dev for a form with a file input and no `enctype`.",
+      "The experiments that decide: the bundle cost of each part for an app that uses it, and 0 B without; tsc's time with the input inferred from a schema over 500 functions; the FormData-to-object rules against Zod's and Valibot's coercion (a number field, a checkbox, a repeated name); a 100 MB upload through `request.formData()` against a streamed parser writing large files to disk.",
+    ],
+    frameworks: [
+      {
+        name: "Next.js (Server Actions)",
+        code: `"use server";
+export async function save(prev: State, form: FormData) {
+  const parsed = Schema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { errors: z.flattenError(parsed.error).fieldErrors };
+}
+// the page: const [state, action] = useActionState(save, {});`,
+        complaints: [
+          "A thrown error's message hidden in production (a digest only): every app returns its errors as values, its own union",
+          "No validation of its own; the parameters' types unchecked",
+          "1 MB body by default for every action (serverActions.bodySizeLimit); no upload progress (a fetch)",
+        ],
+      },
+      {
+        name: "SvelteKit (remote functions, since 2.27, experimental)",
+        code: `export const save = form(v.object({ title: v.string() }), async ({ title }) => { … });
+export const like = command(v.string(), async (id) => { … });
+// <form {...save}> … {#each save.fields.title.issues() as issue}…`,
+        complaints: ["Three kinds of function (query, command, form) to choose between", "Still experimental: its API changing between minor versions"],
+      },
+      {
+        name: "Astro (Actions)",
+        code: `export const server = { save: defineAction({ accept: "form", input: z.object({ title: z.string() }), handler: async ({ title }) => { … } }) };
+const { data, error } = await actions.save(formData);
+if (isInputError(error)) error.fields.title;
+await actions.save.orThrow(formData); // the other way`,
+        complaints: ["Zod only for `input`", "Two ways to call (`{ data, error }` and `.orThrow()`)", "Actions in one file, `src/actions`"],
+      },
+      {
+        name: "TanStack Start",
+        code: `const save = createServerFn({ method: "POST" })
+  .inputValidator(Schema)
+  .handler(async ({ data }) => { … });
+try { await save({ data: values }); } catch (e) { … }`,
+        complaints: ["Errors thrown: a catch, untyped", "A FormData validated by hand (`data instanceof FormData`)"],
+      },
+    ],
+    options: [
+      {
+        id: "schema-result",
+        name: "An optional schema, the call resolving { data, error }",
+        summary: "`server(schema, fn)` (Standard Schema, optional: `server(fn)` stays) validates the input before `fn` runs; a failure answers 422 with `{ issues }` (each path and message), the function not called. The call resolves `{ data, error }`: `error` an `error()` the function returned (typed by them) or the validation's; a bug (500) and the network reject. The same shape as `formResult`. A form's FormData becomes the schema's object; files in a call's object go as multipart. A limit per function and `progress(fn)` for files.",
+        code: `export const signIn = server(SignInInput, async ({ credential, password }) => {
+  const r = await api.signIn({ credential, password });
+  if (r.busy) return error({ tag: "HASHER_BUSY" }, 503, { headers: { "retry-after": "5" } });
+  return redirect("/");
+});
+
+// any form library's onSubmit, or a native form's (the same function without JavaScript)
+const { data, error } = await signIn(values);
+if (error?.tag === "HASHER_BUSY") busy.start();`,
+        pros: [
+          "A business error typed, no try/catch, no union to write by hand (what the real app built 20 times)",
+          "The input checked and typed once, by the function's schema",
+          "One function for a form without JavaScript, an onSubmit and any library",
+          "The same shape as formResult: one way to read a result",
+        ],
+        cons: ["A read pays a destructure (`const { data } = await f()`): a page's reads go through `load`", "Changes today's call (it rejects): no users yet"],
+        cost: "Estimate: validation ~150 B on the server only; the result's shape ~0 in the browser (the call already reads the answer); multipart for files and progress only where used",
+        scores: { dx: 5, performance: 5, size: 5, effort: 3, familiar: 4, errors: 5, libraries: 5, nojs: 5, files: 4 },
+        recommended: true,
+      },
+      {
+        id: "schema-throw",
+        name: "An optional schema, errors rejecting (TanStack Start's, tRPC's way)",
+        summary: "The same schema and transport; the call resolves the data, an `error()` rejects with a typed error, read with a guard (`isError(signIn, e)` → `e.data` typed).",
+        code: `try {
+  await signIn(values);
+} catch (e) {
+  if (isError(signIn, e) && e.data.tag === "HASHER_BUSY") busy.start();
+}`,
+        pros: ["A read gets its value directly", "Familiar to tRPC's users"],
+        cons: ["A catch and a guard for every expected error", "An error not handled goes unnoticed until it happens", "Two shapes: formResult's and the call's"],
+        cost: "Estimate: as schema-result, and the guard",
+        scores: { dx: 3, performance: 5, size: 5, effort: 3, familiar: 4, errors: 3, libraries: 4, nojs: 5, files: 4 },
+      },
+      {
+        id: "both",
+        name: "{ data, error } and .orThrow() (Astro's way)",
+        summary: "schema-result, and `fn.orThrow(args)` resolving the data, rejecting on an error.",
+        code: `const { data, error } = await signIn(values);
+const posts = await getPosts.orThrow();`,
+        pros: ["Each call site chooses"],
+        cons: ["Two ways to call the same function (GUIDELINES: one way)", "Each team's style per file"],
+        cost: "Estimate: schema-result + ~40 B",
+        scores: { dx: 4, performance: 5, size: 5, effort: 3, familiar: 4, errors: 5, libraries: 5, nojs: 5, files: 4 },
+      },
+      {
+        id: "guide",
+        name: "As today, a guide",
+        summary: "No schema in fk: the guide shows Zod inside the function, `Object.fromEntries(form)`, and `error()` caught as a Response; files only as a whole FormData.",
+        code: `const signIn = server(async (input: unknown) => {
+  const parsed = SignInInput.safeParse(input);
+  if (!parsed.success) return error({ fields: z.flattenError(parsed.error).fieldErrors }, 422);
+});`,
+        pros: ["Nothing to build"],
+        cons: ["The type unchecked unless each app remembers", "try/catch and `await e.json()` for every expected error", "A File in an object lost"],
+        cost: "0",
+        scores: { dx: 2, performance: 5, size: 5, effort: 5, familiar: 3, errors: 1, libraries: 3, nojs: 4, files: 2 },
+      },
+    ],
+  },
 ];
