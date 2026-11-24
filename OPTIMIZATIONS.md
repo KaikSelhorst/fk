@@ -2501,6 +2501,17 @@ for the control-flow operations).
   Then: `dir="rtl"` written for a right-to-left language (Intl.Locale's text
   info), the locales typed from routes/i18n.ts (`locale()`, `alternate()`),
   and `fallback` for a variant's missing messages. fk first in 91 of 104.
+- **A built server without the features it does not use** (after v0.44.0):
+  a one-page app's `dist/server.js` had grown 54.4 → 60.8 kB (gzip 20.1 →
+  22.6) with sessions (AES, SQLite) and WebSocket handshakes it never used:
+  the generated server opened sessions on every request, and the
+  handshakes were inside `endpointResponse`. Now `openSession` only with
+  routes/session.ts (a store's reads are async), `session()` opening a
+  cookie's session itself at its first call (synchronous); the handshakes
+  an object the server passes only for an app with a socket or a router's
+  `websocket`. 55.6 kB (gzip 20.5: +430 B over v0.43.0, the small hooks of
+  locales and `dir`); the benchmark app (a socket, no sessions) 89.7 →
+  85.6 kB. A test checks neither's code is in a server without them.
 
 ### Priority 4: lists (`For`)
 

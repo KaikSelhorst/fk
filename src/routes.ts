@@ -1329,11 +1329,36 @@ function routerServer(server: Bun.Server<any>, e: RouteEntry, m: RouteModule): B
 }
 
 /**
+ * WebSocket handshakes, for an app with a socket or a router's `websocket`
+ * (the CLI's server passes them to endpointResponse; an app without carries
+ * none of this).
+ */
+export const handshakes = {
+  router: routerServer,
+  /** A socket's: opened after the middleware (its answer instead: a redirect, a 401). */
+  async socket(params: Record<string, string>, mws: RouteEntry[], href: string, request: Request, m: RouteModule, server?: Bun.Server<any>): Promise<Response> {
+    let locals = NONE;
+    if (mws.length > 0)
+      try {
+        locals = await localsOf(mws, params, new URL(href), request);
+      } catch (err) {
+        if (err instanceof Response) return err;
+        throw err;
+      }
+    const data = { params, locals };
+    sockets.set(data, m.socket as Partial<Bun.WebSocketHandler<any>>);
+    // Bun answers the handshake itself (101): this Response is not sent
+    if ((server as Bun.Server<SocketData<any>> | undefined)?.upgrade(request, { data })) return new Response(null);
+    return new Response("expected a WebSocket handshake", { status: 400 });
+  },
+};
+
+/**
  * On the server: answers a request for an endpoint (a route file with `GET`,
  * `POST`… or `fetch`), when one is the most specific route for its path;
  * null otherwise (a page answers it).
  */
-export async function endpointResponse(routes: RouteEntry[], request: Request, server?: Bun.Server<any>): Promise<Response | null> {
+export async function endpointResponse(routes: RouteEntry[], request: Request, server?: Bun.Server<any>, ws?: typeof handshakes): Promise<Response | null> {
   // an app of pages only has nothing here
   let has = apis.get(routes);
   if (has === undefined) apis.set(routes, (has = routes.some((e) => e.kind === "endpoint")));
@@ -1352,24 +1377,11 @@ export async function endpointResponse(routes: RouteEntry[], request: Request, s
   // (after the middleware above it)
   // (Bun's server too, as Bun.serve gives it; on a WebSocket's handshake, one that notes the connection's file)
   if (m.fetch !== undefined)
-    return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request, server && (request.headers.has("upgrade") ? routerServer(server, found.e, m) : server));
+    return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request, server && (ws !== undefined && request.headers.has("upgrade") ? ws.router(server, found.e, m) : server));
   const method = request.method.toUpperCase();
-  // a WebSocket's handshake to a socket: opened after the middleware (its answer instead: a redirect, a 401)
-  if (m.socket !== undefined && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket") {
-    let locals = NONE;
-    if (mws.length > 0)
-      try {
-        locals = await localsOf(mws, found.params, new URL(href), request);
-      } catch (err) {
-        if (err instanceof Response) return err;
-        throw err;
-      }
-    const data = { params: found.params, locals };
-    sockets.set(data, m.socket as Partial<Bun.WebSocketHandler<any>>);
-    // Bun answers the handshake itself (101): this Response is not sent
-    if ((server as Bun.Server<SocketData<any>> | undefined)?.upgrade(request, { data })) return new Response(null);
-    return new Response("expected a WebSocket handshake", { status: 400 });
-  }
+  // a WebSocket's handshake to a socket (the server's handshakes given: an app with one)
+  if (ws !== undefined && m.socket !== undefined && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket")
+    return ws.socket(found.params, mws, href, request, m, server);
   const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
   if (write && foreign(request, m.origins)) return new Response("a write from another site", { status: 403 });
   let url: URL | undefined;
@@ -2079,6 +2091,8 @@ function storeOf(c: Resolved): Promise<SessionStore> | undefined {
 
 /** A request's session: what it came with, and the writes its answer waits for. */
 interface SessionState {
+  /** its cookie read (by openSession, or by session()'s first call) */
+  read: boolean;
   value: unknown;
   /** with a store, the id its data is under */
   id: string | undefined;
@@ -2105,7 +2119,7 @@ export function openSession(request: Request): Promise<void> | undefined {
 function stateOf(request: Request, c: Resolved): SessionState {
   let st = runs(request).get("session") as SessionState | undefined;
   if (st === undefined) {
-    st = { value: undefined, id: undefined, maxAge: c.maxAge, pending: [], api: null! };
+    st = { read: false, value: undefined, id: undefined, maxAge: c.maxAge, pending: [], api: null! };
     st.api = sessionApi(request, c, st);
     runs(request).set("session", st);
   }
@@ -2115,6 +2129,7 @@ function stateOf(request: Request, c: Resolved): SessionState {
 /** The session the request's cookie holds: opened, or read from the store. */
 async function readSession(request: Request, c: Resolved): Promise<void> {
   const st = stateOf(request, c);
+  st.read = true;
   const raw = sentCookies(request).get(c.name);
   if (raw === undefined || raw === "") return;
   let text: string | null | undefined;
@@ -2125,6 +2140,23 @@ async function readSession(request: Request, c: Resolved): Promise<void> {
     text = await (await store).get(id);
     if (text != null) st.id = id;
   } else text = unseal(c, raw);
+  stored(c, st, text);
+}
+
+/**
+ * The session in the request's cookie, opened now (synchronous: the data is
+ * in the cookie): session()'s first call, in an app without routes/session.ts,
+ * whose server does not open sessions before it answers (an app that never
+ * calls session() carries none of this).
+ */
+function readCookie(request: Request, c: Resolved, st: SessionState): void {
+  st.read = true;
+  const raw = sentCookies(request).get(c.name);
+  if (raw !== undefined && raw !== "") stored(c, st, unseal(c, raw));
+}
+
+/** A session's stored text, into its state: parsed, unexpired, checked by `data`; renewed past half its lifetime. */
+function stored(c: Resolved, st: SessionState, text: string | null | undefined): void {
   if (text == null) return;
   let stored: { d: unknown; e: number; m?: number };
   try {
@@ -2216,7 +2248,16 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
 export function session(): Session<SessionData> {
   const s = scope?.getStore();
   if (s === undefined) throw new Error("session(): called outside a request's middleware, server function, load or endpoint");
-  return stateOf(s.request, (sess ??= (configureSessions(), sess!))).api as Session<SessionData>;
+  const c = (sess ??= (configureSessions(), sess!));
+  const st = stateOf(s.request, c);
+  // not opened before the request's code ran (no routes/session.ts): its cookie, now
+  if (!st.read) {
+    // a store's is read before (openSession, async); with no cookie, there is none
+    if (c.storeOf === undefined) readCookie(s.request, c, st);
+    else if (sentCookies(s.request).has(c.name)) throw new Error("session(): its store was not read for this request. fk expected the server it generates from routes/ (which reads it first) to answer the request");
+    else st.read = true;
+  }
+  return st.api as Session<SessionData>;
 }
 
 /** The writes the request's session waits for (its store's), done before its cookies are. */

@@ -382,22 +382,24 @@ function generate(root: string, strict = false): { server: string; client: strin
   const styles = [...sheets, ...(existsSync(pub) ? cssFiles(pub, [], false) : [])].map((f) => readFileSync(f, "utf8"));
   const transitions = styles.some((c) => VIEW_TRANSITION.test(c));
   const layoutType = transitions && styles.some((c) => LAYOUT_TYPE.test(c));
+  // WebSockets: an app with a socket, or a router's websocket (the handshakes' code only then)
+  const sockets = routes.some((r) => r.socket);
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { configureSessions, dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, openSession, pageResponse, respond, routeHead, serverLoad${locales === null ? "" : ", configureLocales, localize, localeBase, localeHead, requestLocale"} } from "fk/internal/routes";\n${sessionConfig === null ? "" : `import sessions from ${JSON.stringify(sessionConfig)};\n`}${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { ${sessionConfig === null ? "" : "configureSessions, openSession, "}${sockets ? "handshakes, " : ""}dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad${locales === null ? "" : ", configureLocales, localize, localeBase, localeHead, requestLocale"} } from "fk/internal/routes";\n${sessionConfig === null ? "" : `import sessions from ${JSON.stringify(sessionConfig)};\n`}${manifest(routes, "server")}\n` +
       // the app's languages: every locale's messages on the server
       (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\n${msgs.map(([, f], i) => `import * as msg${i} from ${JSON.stringify(f)};\n`).join("")}configureLocales(i18n, { ${msgs.map(([l], i) => `${JSON.stringify(l)}: msg${i}`).join(", ")} });\n`) +
-      // the app's sessions as routes/session.ts says, or the defaults
-      `configureSessions(${sessionConfig === null ? "" : "sessions"});\n` +
+      // sessions read before the request's code runs: with routes/session.ts (its store's are async); without, session() opens its cookie
+      (sessionConfig === null ? "" : `configureSessions(sessions);\n`) +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
       // the request's session opened first: its middleware, loads and handlers read it at once
-      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) => {\n  // (no session cookie: nothing to wait for)\n  const opening = openSession(request);\n  if (opening !== undefined) await opening;\n  return (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server)) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages${locales === null ? "" : ", base: localeBase(request)"} }), { request, head: routeHead(routes, request, failure)${locales === null ? "" : " + localeHead(request), lang: requestLocale(request)"} }));\n};\n` +
+      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) => {\n${sessionConfig === null ? "" : "  // (no session cookie: nothing to wait for)\n  const opening = openSession(request);\n  if (opening !== undefined) await opening;\n"}  return (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server${sockets ? ", handshakes" : ""})) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages${locales === null ? "" : ", base: localeBase(request)"} }), { request, head: routeHead(routes, request, failure)${locales === null ? "" : " + localeHead(request), lang: requestLocale(request)"} }));\n};\n` +
       // with locales, the request as the routes see it (its locale's prefix read and taken off), or the redirect to send
       (locales === null
         ? `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => respond(request, answer(request, server));\n`
         : `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => {\n  const r = localize(request);\n  return r instanceof Response ? r : respond(r, answer(r, server));\n};\n`) +
       // WebSockets: the server's one handler and its publish(), for an app with a socket or a router's websocket
-      (routes.some((r) => r.socket) ? `export { serving, websocket } from "fk/internal/routes";\n` : "") +
+      (sockets ? `export { serving, websocket } from "fk/internal/routes";\n` : "") +
       // routes/session.ts: the built server checks its secret as it starts
       (sessionConfig === null ? "" : `export { checkSessions } from "fk/internal/routes";\n`),
   );

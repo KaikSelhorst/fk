@@ -1924,6 +1924,30 @@ describe("sessions", () => {
     });
   }, 60000);
 
+  test("an app that never calls session(), with no socket: neither's code in its built server; one that calls it: the session's", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-plain-"));
+    try {
+      mkdirSync(join(top, "routes"));
+      writeFileSync(join(top, "routes/index.tsx"), "export default () => <p>hi</p>;\n");
+      writeFileSync(join(top, "routes/api.ts"), 'export const GET = () => new Response("ok");\n');
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      expect(b.exitCode).toBe(0);
+      const generated = readFileSync(join(top, ".fk/server.ts"), "utf8");
+      expect(generated).not.toContain("openSession");
+      expect(generated).not.toContain("handshakes");
+      const built = readFileSync(join(top, "dist/server.js"), "utf8");
+      expect(built).not.toContain("aes-256-gcm");
+      expect(built).not.toContain('"expected a WebSocket handshake",{status:400}');
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+    // no routes/session.ts: session() opens its cookie itself
+    await app(null, async (dir) => {
+      expect(readFileSync(join(dir, ".fk/server.ts"), "utf8")).not.toContain("openSession");
+      expect(readFileSync(join(dir, "dist/server.js"), "utf8")).toContain("aes-256-gcm");
+    });
+  }, 60000);
+
   test("a store (SQLite): no secret needed, the cookie a random id, a session ended everywhere at once", async () => {
     await app(STORE_CONFIG, async (dir) => {
       const s = await serve(dir, { SESSION_SECRET: undefined });
