@@ -2448,6 +2448,28 @@ for the control-flow operations).
   from Solid's app (the README's way, the same work as the others): its
   exit 262 ms, longest frame 258, fk's 250; 90 of 103.
 
+- **Internationalization (after v0.43.0):** an app without routes/i18n.ts
+  +14 B gzip (test/routes-app). With it: a page waited for its locale's
+  messages after the entry ran (`await import()` before hydrating, nothing
+  announcing the file): a network round trip more; the build now maps each
+  `messages/<locale>` to its chunk (`FK_LOCALE_JS`) and the page's head
+  announces its locale's only (`<link rel="preload" as="script">`). On the
+  server, an endpoint answering "ok" (built apps, 4 processes × 16 in flight,
+  6 alternating rounds, medians): without i18n 39k req/s, with it on the
+  default locale 38k (within the noise), under `/pt` 34k (−13%: the request
+  made again without the prefix). `localize` first parsed the URL and set
+  the `locale` cookie on any GET without it (endpoints and API clients
+  paying a jar and a copied response each time): now the path sliced from
+  the string, the cookie for pages a browser asks for only (Accept:
+  text/html). Its pieces, timed alone: slicing the path 0.03 µs, the headers
+  read 0.04, the new Request 0.24. `format.number` 0.48 µs a call against a
+  made-once `Intl.NumberFormat`'s 0.26 (its cache key), `plural` 0.28 against
+  `PluralRules.select`'s 0.19. A wrong measure on the way, kept as a
+  warning: test servers started with `&` and stopped by `pkill -f` on a path
+  their command line does not have kept running, the next ones failed to
+  bind, and requests went to older builds (−34%, then +64%, both false):
+  servers a measuring script starts, it stops (bench/meta's own do).
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
