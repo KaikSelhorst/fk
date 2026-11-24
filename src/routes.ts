@@ -1715,35 +1715,41 @@ function preferred(request: Request): string | undefined {
  */
 export function localize(request: Request): Request | Response {
   if (i18n === undefined) return request;
-  const url = new URL(request.url);
+  // the path, without parsing the whole URL (as endpointResponse)
+  const href = request.url;
+  const from = href.indexOf("/", href.indexOf("//") + 2);
+  const q = href.indexOf("?", from);
+  const pathname = from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q);
   const h = request.headers;
-  const page = !h.has("x-fk-data") && request.method === "GET";
-  // the default's prefix: the page without it
-  const first = url.pathname.split("/")[1];
-  if (page && first === i18n.def && i18n.all.length > 1) {
-    const to = url.pathname.slice(first.length + 1) || "/";
-    return new Response(null, { status: 301, headers: { location: to + url.search } });
-  }
+  const get = request.method === "GET" && !h.has("x-fk-data");
+  // a page a browser asked for (not an endpoint, a call or its data): its locale remembered, its root redirected
+  const page = get && (h.get("accept")?.includes("text/html") ?? false);
+  const first = pathname.split("/")[1]!;
+  // the default's prefix: the path without it
+  if (get && first === i18n.def && i18n.all.length > 1) return new Response(null, { status: 301, headers: { location: (pathname.slice(first.length + 1) || "/") + (q === -1 ? "" : href.slice(q)) } });
   // a call or a form from a page: that page's locale (its path in a header)
-  const from = h.get("x-fk-page") ?? (url.pathname.startsWith("/__fk/fn/") ? h.get("referer") : null);
-  const fromPath = from === null ? null : from.startsWith("/") ? from : new URL(from).pathname;
-  let [l, path] = underLocale(fromPath ?? url.pathname);
-  if (fromPath !== null) path = url.pathname;
-  if (page && url.pathname === "/" && fromPath === null) {
+  const call = pathname.startsWith("/__fk/fn/");
+  const by = call ? (h.get("x-fk-page") ?? h.get("referer")) : null;
+  const byPath = by === null ? null : by.startsWith("/") ? by : new URL(by).pathname;
+  const [l, path] = underLocale(byPath ?? pathname);
+  if (page && pathname === "/") {
     const want = preferred(request);
-    if (want !== undefined && want !== i18n.def) return new Response(null, { status: 302, headers: { location: "/" + want + url.search, vary: "accept-language, cookie" } });
+    if (want !== undefined && want !== i18n.def) return new Response(null, { status: 302, headers: { location: "/" + want + (q === -1 ? "" : href.slice(q)), vary: "accept-language, cookie" } });
   }
   let r = request;
   if (l !== i18n.def) {
-    const headers = new Headers(h);
-    if (h.has("x-fk-page")) headers.set("x-fk-page", underLocale(fromPath!)[1]);
-    else if (fromPath !== null && h.has("referer")) headers.set("referer", new URL(underLocale(fromPath)[1], url).href);
-    url.pathname = path;
-    r = new Request(url, { method: request.method, headers, body: request.body, redirect: request.redirect, signal: request.signal, ...(request.body ? { duplex: "half" } : {}) } as RequestInit);
+    if (byPath === null) r = new Request(href.slice(0, from) + path + (q === -1 ? "" : href.slice(q)), request);
+    else {
+      // the call keeps its own path; the page it names loses the prefix
+      const headers = new Headers(h);
+      if (h.has("x-fk-page")) headers.set("x-fk-page", underLocale(byPath)[1]);
+      else headers.set("referer", new URL(underLocale(byPath)[1], href).href);
+      r = new Request(href, { method: request.method, headers, body: request.body, signal: request.signal, ...(request.body ? { duplex: "half" } : {}) } as RequestInit);
+    }
+    runs(r).set("locale", l);
   }
-  runs(r).set("locale", l);
-  // a page asked for in a locale: the reader's choice, for the root's next visit
-  if (page && fromPath === null && sentCookies(request).get("locale") !== l) jarFor(r).api.set("locale", l, { maxAge: 60 * 60 * 24 * 365 });
+  // a page in a locale: the reader's choice for the root's next visit (set once: a browser keeps it)
+  if (page && sentCookies(request).get("locale") !== l) jarFor(r).api.set("locale", l, { maxAge: 60 * 60 * 24 * 365 });
   return r;
 }
 
@@ -1752,19 +1758,28 @@ export const localPath = (): string => underLocale(location.pathname)[1];
 export const localBase = (): string => prefixOf(i18n!.current!);
 
 /** A request's locale (see localize): its page's `<html lang>`. */
-export const requestLocale = (request: Request): string | undefined => runs(request).get("locale") as string | undefined;
+export const requestLocale = (request: Request): string | undefined => (runs(request).get("locale") as string | undefined) ?? i18n?.def;
 
 /** The base a request's routes render under: its locale's prefix (see FileRouter). */
 export const localeBase = (request: Request): string => prefixOf((runs(request).get("locale") as string | undefined) ?? i18n?.def ?? "");
 
-/** A page's hreflang links: each locale's version of it, and the default's as x-default. */
+/** Each locale's messages' scripts, as the build wrote them (`process.env.FK_LOCALE_JS`); none in fk dev. */
+let localeJs: Record<string, string[]> | undefined;
+
+/**
+ * A page's hreflang links (each locale's version of it, and the default's as
+ * x-default), and its locale's messages' script announced: fetched with the
+ * entry, not once the entry asks for it (it waits for them to hydrate).
+ */
 export function localeHead(request: Request): string {
   if (i18n === undefined) return "";
+  localeJs ??= JSON.parse(process.env.FK_LOCALE_JS || "{}") as Record<string, string[]>;
+  const own = (localeJs[requestLocale(request)!] ?? []).map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("");
   const url = new URL(request.url);
   const host = askedHost(request);
   const origin = `${request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() ?? url.protocol.slice(0, -1)}://${host}`;
   const at = (l: string) => esc(origin + (prefixOf(l) + (url.pathname === "/" && l !== i18n!.def ? "" : url.pathname)) + url.search);
-  return i18n.all.map((l) => `<link rel="alternate" hreflang="${l}" href="${at(l)}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;
+  return own + i18n.all.map((l) => `<link rel="alternate" hreflang="${l}" href="${at(l)}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;
 }
 
 /** An attribute's value written safely. */

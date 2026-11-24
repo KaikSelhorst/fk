@@ -304,10 +304,18 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
   const css: Record<string, string> = {};
   const cssFile: Record<string, string> = {};
   const js: Record<string, string[]> = {};
+  /** each locale's messages, its chunks (messages/<locale>.ts): the page announces its own (see localeHead) */
+  const locales: Record<string, string[]> = {};
   if (routesRoot !== null) {
     const routes = scanRoutes(join(routesRoot, "routes"), () => {});
+    const messages = join(routesRoot, "messages") + sep;
     for (const [file, o] of Object.entries(outputs)) {
       if (o.entryPoint === undefined || !file.endsWith(".js")) continue;
+      const source = resolve(o.entryPoint);
+      if (source.startsWith(messages)) {
+        locales[basename(source).replace(/\.[jt]sx?$/, "")] = [...loaded(file)].filter((f) => !entry.has(f)).map(url);
+        continue;
+      }
       const r = routes.find((x) => (x.kind === "page" || x.kind === "layout" || x.kind === "error") && x.file === resolve(o.entryPoint!));
       if (r === undefined) continue;
       js[r.id] = [...loaded(file)].filter((f) => !entry.has(f)).map(url);
@@ -317,7 +325,7 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
       }
     }
   }
-  return { entry: [...entry].map(url), css, cssFile, js };
+  return { entry: [...entry].map(url), css, cssFile, js, locales };
 }
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
@@ -789,6 +797,8 @@ async function buildSSR(server: string, client: string, outdir: string) {
     // the scripts each page fetches side by side: the entry's, and its routes' (routeHead)
     "process.env.FK_CLIENT_PRELOAD": JSON.stringify(assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("")),
     "process.env.FK_ROUTE_JS": JSON.stringify(JSON.stringify(assets.js)),
+    // each locale's messages' scripts: a page fetches its own with the entry, not after it
+    "process.env.FK_LOCALE_JS": JSON.stringify(JSON.stringify(assets.locales)),
     // (a "</style" in it would end the element: escaped, as CSS reads it the same)
     "process.env.FK_CLIENT_STYLE": JSON.stringify(inline?.replace(/<\/style/gi, "<\\/style") ?? ""),
   };

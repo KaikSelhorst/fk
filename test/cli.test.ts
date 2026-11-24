@@ -2032,7 +2032,8 @@ describe("locales", () => {
       try {
         const base = `http://localhost:${port}`;
         for (let i = 0; i < 100 && !(await reachable(`${base}/posts/x`)); i++) await Bun.sleep(50);
-        const get = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers, redirect: "manual" });
+        // (as a browser asks for a page: its root redirected, its locale remembered)
+        const get = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers: { accept: "text/html", ...headers }, redirect: "manual" });
         // the root: the reader's language
         const sent = await get("/", { "accept-language": "pt-BR,pt;q=0.9,en;q=0.5" });
         expect([sent.status, sent.headers.get("location")]).toEqual([302, "/pt"]);
@@ -2051,6 +2052,11 @@ describe("locales", () => {
         expect([text(ptPage, "hello"), text(ptPage, "items"), text(ptPage, "date")]).toEqual(["Olá, Ada", "2 itens", "1 de janeiro de 1970"]);
         expect([attr(ptPage, "post", "href"), attr(ptPage, "switch", "href")]).toEqual(["/pt/posts/x", "/"]);
         expect(pt.headers.getSetCookie().join()).toContain("locale=pt");
+        // an endpoint or a call: no locale cookie, no redirect of the root
+        expect((await fetch(`${base}/pt/posts/x`, { headers: { accept: "application/json" } })).headers.getSetCookie().join()).not.toContain("locale=");
+        // each page announces its locale's messages only
+        expect(ptPage).toMatch(/<link rel="preload" as="script" crossorigin href="\/pt-[\w]+\.js">/);
+        expect(ptPage).not.toMatch(/href="\/en-[\w]+\.js"/);
         // the root with the choice made: there, whatever Accept-Language says
         expect((await get("/", { cookie: "locale=pt", "accept-language": "en" })).headers.get("location")).toBe("/pt");
         // the default's prefix: the page without it
