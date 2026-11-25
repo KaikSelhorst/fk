@@ -1572,12 +1572,20 @@ export function onMount(fn: () => void): void {
  * `Theme.value` reads the nearest one around (else the default).
  */
 export function context<T>(defaultValue: T): Context<T> {
-  const c = ((props: { value: T; children?: any }) => runWithContext(c, props.value, () => resolve(props.children))) as Context<T>;
+  // the provider's props kept, not its value read once: `value={theme.value}` stays live, as any JSX expression
+  const c = ((props: { value: T; children?: any }) => runWithContext(c as never, { [PROVIDED]: props }, () => resolve(props.children))) as Context<T>;
   (c as { id: symbol }).id = Symbol("fk.context");
   (c as { defaultValue: T }).defaultValue = defaultValue;
-  Object.defineProperty(c, "value", { get: () => readContext(c) });
+  Object.defineProperty(c, "value", {
+    get: () => {
+      const v = readContext(c) as T | { [PROVIDED]: { value: T } };
+      return typeof v === "object" && v !== null && PROVIDED in v ? v[PROVIDED].value : v;
+    },
+  });
   return c;
 }
+/** A provider's props, as a context holds them (see context). */
+const PROVIDED = Symbol();
 
 // ---------------------------------------------------------------------------
 // Control flow

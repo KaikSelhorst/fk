@@ -8,6 +8,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A context's value was read once, when its provider rendered:
+  `<Theme value={theme.value}>` kept the first theme, unlike every other
+  JSX expression. Its readers now follow it (+41 B gzip for an app that
+  uses `context()`).
 - In `fk dev`, a page whose browser code read one of fk's own variables (a
   `<script>` going through the JSX runtime, an app with locales) threw
   `process is not defined` as it hydrated: Bun's dev server takes no

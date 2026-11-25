@@ -157,6 +157,28 @@ describe("dom", () => {
     expect(root.innerHTML).toBe("<div><span>default</span><p><span>injected</span></p></div>");
   });
 
+  test("a provider's value stays live, nested ones the nearest", () => {
+    const root = container();
+    const Theme = context("light");
+    const theme = signal("dark");
+    const Read = () => <i>{Theme.value}</i>;
+    render(
+      <div>
+        <Read />
+        <Theme value={theme.value}>
+          <Read />
+          <Theme value="blue">
+            <Read />
+          </Theme>
+        </Theme>
+      </div>,
+      root,
+    );
+    expect(root.innerHTML.replace(/<!---->/g, "")).toBe("<div><i>light</i><i>dark</i><i>blue</i></div>");
+    theme.value = "dim";
+    expect(root.innerHTML.replace(/<!---->/g, "")).toBe("<div><i>light</i><i>dim</i><i>blue</i></div>");
+  });
+
   test("SVG uses the correct namespace", () => {
     const root = container();
     render(
