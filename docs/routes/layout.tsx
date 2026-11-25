@@ -1,5 +1,52 @@
 // The site's frame, around every page.
+import { onMount, signal } from "fk";
 import { match } from "fk/router";
+
+/**
+ * The reader's theme, before the page is painted: their choice (kept in
+ * localStorage), else the system's (the CSS's prefers-color-scheme). Inline,
+ * so a reader who chose dark never sees the light page first.
+ */
+const THEME = `try{var t=localStorage.getItem("theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}`;
+
+const Sun = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+  </svg>
+);
+const Moon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />
+  </svg>
+);
+const GitHub = () => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.4 11.4 0 0 1 6 0C17.3 3.6 18.3 4 18.3 4c.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5Z" />
+  </svg>
+);
+
+/** Light or dark: the button shows the other one; the choice kept for the next visit. */
+const ThemeButton = () => {
+  const dark = signal(false);
+  onMount(() => {
+    const set = document.documentElement.dataset.theme;
+    dark.value = set !== undefined ? set === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  });
+  const toggle = () => {
+    const next = !dark.value;
+    dark.value = next;
+    document.documentElement.dataset.theme = next ? "dark" : "light";
+    try {
+      localStorage.setItem("theme", next ? "dark" : "light");
+    } catch {}
+  };
+  return (
+    <button class="icon-button" type="button" aria-label={dark.value ? "Light theme" : "Dark theme"} onClick={toggle}>
+      {dark.value ? <Sun /> : <Moon />}
+    </button>
+  );
+};
 
 export default (p: { children?: any }) => {
   // the sections: active on every page under them (a single page gets aria-current from the router)
@@ -7,6 +54,7 @@ export default (p: { children?: any }) => {
   const lab = match("/lab", false);
   return (
     <div class="site">
+      <script innerHTML={THEME} />
       <link rel="stylesheet" href="/style.css" />
       <header class="top">
         <a href="/" class="logo">
@@ -17,10 +65,13 @@ export default (p: { children?: any }) => {
           <a href="/architecture">Architecture</a>
           <a href="/benchmarks">Benchmarks</a>
           <a href="/lab" class={{ active: lab.value }}>Lab</a>
-          <a href="https://github.com/KaikSelhorst/fk" rel="external">
-            GitHub
-          </a>
         </nav>
+        <div class="end">
+          <a class="icon-button" href="https://github.com/KaikSelhorst/fk" rel="external" aria-label="GitHub">
+            <GitHub />
+          </a>
+          <ThemeButton />
+        </div>
       </header>
       {p.children}
     </div>

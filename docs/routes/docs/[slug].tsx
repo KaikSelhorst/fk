@@ -13,8 +13,18 @@ export const GuidePage = (p: { i: number }) => (
           <title>{title} · fk</title>
           <Page />
           <nav class="pager">
-            {i > 0 ? <a href={`/docs/${GUIDES[i - 1]!.slug}`}>← {GUIDES[i - 1]!.title}</a> : <span />}
-            {i < GUIDES.length - 1 ? <a href={`/docs/${GUIDES[i + 1]!.slug}`}>{GUIDES[i + 1]!.title} →</a> : <span />}
+            {i > 0 && (
+              <a href={`/docs/${GUIDES[i - 1]!.slug}`}>
+                <small>← Previous</small>
+                {GUIDES[i - 1]!.title}
+              </a>
+            )}
+            {i < GUIDES.length - 1 && (
+              <a class="next" href={`/docs/${GUIDES[i + 1]!.slug}`}>
+                <small>Next →</small>
+                {GUIDES[i + 1]!.title}
+              </a>
+            )}
           </nav>
         </>
       );
