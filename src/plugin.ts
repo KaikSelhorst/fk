@@ -245,6 +245,13 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       const browser = !ssr && config?.target === "browser";
       // a bundle, whose PUBLIC_ variables are written in (see unsetPublicEnv)
       const bundle = browser || (ssr && config !== undefined);
+      // fk's own modules in a browser's bundle: its variables written in, as fk build's `define` does
+      // (Bun's dev server takes no define: `process` is not there, and reading it threw)
+      if (!ssr && (browser || options.hot))
+        build.onLoad({ filter: new RegExp(`^${escape(import.meta.dir)}[\\\\/](routes|jsx-runtime)\\.ts$`) }, async ({ path }) => ({
+          contents: (await Bun.file(path).text()).replace(/process\.env\.(FK_[A-Z_]+)/g, (_, name: string) => (name === "FK_BROWSER" ? '"1"' : "undefined")),
+          loader: "ts",
+        }));
       build.onLoad({ filter: options.filter ?? /\.[jt]sx$/ }, async ({ path }) => {
         const source = await Bun.file(path).text();
         const loader = path.endsWith(".tsx") ? "tsx" : "jsx";

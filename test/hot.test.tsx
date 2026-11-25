@@ -3,6 +3,8 @@
 // In both modes (compiled by test/preload.ts, or FK_COMPILE=0).
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { For, hydrate, onCleanup, render, signal } from "fk";
 import { $register } from "fk/internal/hot";
 import { fk } from "../src/plugin";
@@ -163,5 +165,21 @@ describe("the plugin's hot option", () => {
 
   test("a module without components is left as it is", async () => {
     expect(await transform("export const count = 1;\n")).not.toContain("$register");
+  });
+});
+
+describe("fk dev's browser bundle (Bun's dev server: no define)", () => {
+  test("fk's own variables are written in: no `process` read in the browser", async () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-devbundle-"));
+    try {
+      // what a page's bundle reaches: the JSX runtime (a <script> goes through it) and fk/routes (locales)
+      writeFileSync(join(dir, "entry.ts"), 'import { jsx } from "fk/jsx-runtime";\nimport { locale } from "fk/i18n";\n(globalThis as any).x = [jsx, locale];\n');
+      const r = await Bun.build({ entrypoints: [join(dir, "entry.ts")], target: "browser", plugins: [fk({ hot: true })] });
+      expect(r.success).toBe(true);
+      const code = await r.outputs[0]!.text();
+      expect(code).not.toMatch(/process\.env\.FK_/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

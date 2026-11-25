@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- In `fk dev`, a page whose browser code read one of fk's own variables (a
+  `<script>` going through the JSX runtime, an app with locales) threw
+  `process is not defined` as it hydrated: Bun's dev server takes no
+  `define`. The plugin writes them into fk's modules for the browser, as
+  `fk build` does.
+
 ### Added
 
 - Tailwind, and any Bun plugin: `fk build` and `fk dev` run the plugins in
