@@ -2512,6 +2512,27 @@ for the control-flow operations).
   `websocket`. 55.6 kB (gzip 20.5: +430 B over v0.43.0, the small hooks of
   locales and `dir`); the benchmark app (a socket, no sessions) 89.7 →
   85.6 kB. A test checks neither's code is in a server without them.
+- **i18n on the server** (`bench/i18n/server.ts`: requests per second to a
+  minimal page and endpoint, an app without locales against the same with
+  them, 4 × 16 connections, median of 5 rounds alternated). Measured first:
+  a page −21.8% on the default locale and −21.4% under `/pt` with the
+  `locale` cookie a browser keeps (−27% / −36% on a first visit, which sets
+  it), far over the −3% measured earlier on an endpoint only. Profiled in
+  one process (15 → 20.7 µs a page): `localeHead` parsed a `URL` per page and
+  ran three replaces per link; the `Cookie` header parsed and every value
+  decoded to read `locale`, more than once a request; the path split whole
+  for its first segment, twice. Now the path and query sliced from the URL's
+  text and escaped only when they hold `&"<`, the `locale` cookie read alone
+  (`;` with or without a space, not `xlocale`), the cookies parsed once per
+  request (`cookies()` its own copy: its writes its own), the first segment
+  by `indexOf`. A page −4.9% / −5.9% with the cookie, −10.7% / −18.0% on a
+  first visit; an endpoint 0% on the default, −12.8% under `/pt` (the
+  `Request` made again without the prefix, ~1 µs: the routes read the path
+  from `request.url` in 13 places, left as it is). `format.number` /
+  `format.date` with the same options object as the last call (a constant,
+  a loop) skip building their key: 483 → 257 ns (Intl's own 246), none
+  425 → 244; inline options and two alternating as before (481 / 505,
+  1,400 / 1,416 ns).
 
 ### Priority 4: lists (`For`)
 

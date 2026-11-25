@@ -2,10 +2,12 @@
 // `concurrency` requests in flight to `url` for `seconds`, keep-alive. Prints
 // {count, errors, latencies (ms, every request)} as JSON. A method and a body
 // (JSON) make every request that method with that body; headers (JSON), sent
-// in place of the JSON content type.
+// in place of the JSON content type; with an empty body, headers alone.
 // Usage: bun load.ts <url> <concurrency> <seconds> [method] [body] [headers]
 const [url, c, s, method = "GET", body, headers] = Bun.argv.slice(2);
-const init: RequestInit = body === undefined ? { method } : { method, body, headers: headers ? JSON.parse(headers) : { "content-type": "application/json" } };
+// (an empty body: none, its headers still sent: a GET as a browser asks it)
+const init: RequestInit =
+  body === undefined || body === "" ? { method, ...(headers ? { headers: JSON.parse(headers) } : {}) } : { method, body, headers: headers ? JSON.parse(headers) : { "content-type": "application/json" } };
 const concurrency = Number(c);
 const end = performance.now() + Number(s) * 1000;
 const latencies: number[] = [];

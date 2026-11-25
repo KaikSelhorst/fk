@@ -2095,6 +2095,9 @@ describe("locales", () => {
         expect(await (await get("/pt/about")).text()).toContain('<h1 id="about">Sobre nós</h1>');
         // the root with the choice made: there, whatever Accept-Language says
         expect((await get("/", { cookie: "locale=pt", "accept-language": "en" })).headers.get("location")).toBe("/pt");
+        // among others, with or without a space after ";" (not another cookie ending in "locale")
+        expect((await get("/", { cookie: "a=b;locale=pt", "accept-language": "en" })).headers.get("location")).toBe("/pt");
+        expect((await get("/", { cookie: "a=b; xlocale=pt", "accept-language": "en" })).headers.get("location")).toBeNull();
         // the default's prefix: the page without it
         const prefixed = await get("/en/posts/x");
         expect([prefixed.status, prefixed.headers.get("location")]).toEqual([301, "/posts/x"]);

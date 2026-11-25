@@ -1530,9 +1530,14 @@ const ATTR = /[;\x00-\x1f\x7f]/;
 /** A cookie's name: an HTTP token. */
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 
+const parsedCookies = /* @__PURE__ */ new WeakMap<Request, Map<string, string>>();
+
 /** The cookies a request sent, by name (the first of a name), their values decoded. */
 function sentCookies(request: Request): Map<string, string> {
-  const read = new Map<string, string>();
+  // read once per request (the locale's, the session's, cookies()' reads)
+  let read = parsedCookies.get(request);
+  if (read !== undefined) return read;
+  parsedCookies.set(request, (read = new Map<string, string>()));
   for (const part of (request.headers.get("cookie") ?? "").split(";")) {
     const eq = part.indexOf("=");
     if (eq < 1) continue;
@@ -1550,7 +1555,8 @@ function sentCookies(request: Request): Map<string, string> {
 function jarOf(request: Request): Jar {
   // the Cookie header parsed when first read (a set reads it too: get() sees what was set)
   let sent: Map<string, string> | null = null;
-  const read = () => (sent ??= sentCookies(request));
+  // its own copy: its writes are what its reads see (the request's parsed cookies shared, never changed)
+  const read = () => (sent ??= new Map(sentCookies(request)));
   const jar: Jar = {
     out: new Map(),
     sent: false,
@@ -1730,16 +1736,30 @@ export const withMessages =
 /** A locale's prefix: "" for the default, "/pt" for another. */
 const prefixOf = (l: string) => (i18n === undefined || l === i18n.def ? "" : "/" + l);
 
+/** A path's first segment ("/pt/posts/x": "pt"), without splitting it whole. */
+const firstSegment = (path: string) => {
+  const end = path.indexOf("/", 1);
+  return end === -1 ? path.slice(1) : path.slice(1, end);
+};
+
 /** The locale a path is under ("/pt/posts/x": "pt"), and the path without it; the default's with no prefix. */
 function underLocale(path: string): [string, string] {
-  const first = path.split("/")[1]!;
+  const first = firstSegment(path);
   if (first !== i18n!.def && i18n!.all.includes(first)) return [first, path.slice(first.length + 1) || "/"];
   return [i18n!.def, path];
 }
 
+const LOCALE_COOKIE = /(?:^|;)\s*locale=([^;]*)/;
+
+/** The `locale` cookie's value, read alone (a locale's name: nothing to decode; the request's other cookies left unparsed). */
+function localeCookie(request: Request): string | undefined {
+  const c = request.headers.get("cookie");
+  return c === null ? undefined : LOCALE_COOKIE.exec(c)?.[1]!.trim();
+}
+
 /** The reader's language among the app's: their choice (the `locale` cookie), or Accept-Language's first the app has. */
 function preferred(request: Request): string | undefined {
-  const chosen = sentCookies(request).get("locale");
+  const chosen = localeCookie(request);
   if (chosen !== undefined && i18n!.all.includes(chosen)) return chosen;
   const asked = (request.headers.get("accept-language") ?? "")
     .split(",")
@@ -1773,7 +1793,7 @@ export function localize(request: Request): Request | Response {
   const get = request.method === "GET" && !h.has("x-fk-data");
   // a page a browser asked for (not an endpoint, a call or its data): its locale remembered, its root redirected
   const page = get && (h.get("accept")?.includes("text/html") ?? false);
-  const first = pathname.split("/")[1]!;
+  const first = firstSegment(pathname);
   // the default's prefix: the path without it
   if (get && first === i18n.def && i18n.all.length > 1) return new Response(null, { status: 301, headers: { location: (pathname.slice(first.length + 1) || "/") + (q === -1 ? "" : href.slice(q)) } });
   // a call or a form from a page: that page's locale (its path in a header)
@@ -1798,7 +1818,7 @@ export function localize(request: Request): Request | Response {
     runs(r).set("locale", l);
   }
   // a page in a locale: the reader's choice for the root's next visit (set once: a browser keeps it)
-  if (page && sentCookies(request).get("locale") !== l) jarFor(r).api.set("locale", l, { maxAge: 60 * 60 * 24 * 365 });
+  if (page && localeCookie(request) !== l) jarFor(r).api.set("locale", l, { maxAge: 60 * 60 * 24 * 365 });
   return r;
 }
 
@@ -1823,15 +1843,23 @@ let localeJs: Record<string, string[]> | undefined;
 export function localeHead(request: Request): string {
   if (i18n === undefined) return "";
   // (its messages' scripts are announced with its routes': see routeHead)
-  const url = new URL(request.url);
-  const host = askedHost(request);
-  const origin = `${request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() ?? url.protocol.slice(0, -1)}://${host}`;
-  const at = (l: string) => esc(origin + (prefixOf(l) + (url.pathname === "/" && l !== i18n!.def ? "" : url.pathname)) + url.search);
-  return i18n.all.map((l) => `<link rel="alternate" hreflang="${l}" href="${at(l)}">`).join("") + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;
+  // the path and query from the URL's text, each escaped once (not a URL parsed, per page)
+  const href = request.url;
+  const from = href.indexOf("/", href.indexOf("//") + 2);
+  const q = href.indexOf("?", from);
+  const path = from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q);
+  const scheme = request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() ?? href.slice(0, href.indexOf(":"));
+  const origin = esc(`${scheme}://${askedHost(request)}`);
+  const tail = esc(path) + (q === -1 ? "" : esc(href.slice(q)));
+  const root = path === "/" ? (q === -1 ? "" : esc(href.slice(q))) : tail;
+  const at = (l: string) => origin + prefixOf(l) + (l !== i18n!.def ? root : tail);
+  let out = "";
+  for (const l of i18n.all) out += `<link rel="alternate" hreflang="${l}" href="${at(l)}">`;
+  return out + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;
 }
 
 /** An attribute's value written safely. */
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const esc = (s: string) => (/[&"<]/.test(s) ? s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;") : s);
 
 /**
  * The current locale: the page's (its URL's prefix), in a component, a load,
@@ -1878,11 +1906,21 @@ export function plural<T>(n: number, forms: { zero?: T; one?: T; two?: T; few?: 
 const formats = new Map<string, Intl.NumberFormat | Intl.DateTimeFormat>();
 const formatter = <F>(kind: string, options: object | undefined, make: (l: string, o: object) => F): F => {
   const l = locale();
-  const key = kind + l + JSON.stringify(options ?? {});
+  const o = options ?? NO_OPTIONS;
+  // the same options object as the last call (a constant, a loop): no key to build
+  if (o === last.o && kind === last.kind && l === last.l) return last.f as F;
+  const key = kind + l + JSON.stringify(o);
   let f = formats.get(key) as F | undefined;
-  if (f === undefined) formats.set(key, (f = make(l, options ?? {})) as never);
+  if (f === undefined) formats.set(key, (f = make(l, o)) as never);
+  last.o = o;
+  last.kind = kind;
+  last.l = l;
+  last.f = f;
   return f;
 };
+const NO_OPTIONS = {};
+/** The last formatter asked for, by its options object, kind and locale. */
+const last: { o: object | undefined; kind: string; l: string; f: unknown } = { o: undefined, kind: "", l: "", f: undefined };
 
 /**
  * The current locale's numbers and dates (`Intl`), each formatter made once:
