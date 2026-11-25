@@ -1067,6 +1067,11 @@ const ApiRoutes = () => (
         file of its own.
       </li>
     </ul>
+    <p>
+      What fk guards on the server (a write or a call from another site, a folder's middleware, redirects) and what is left to the app
+      (input from the network, who is calling):{" "}
+      <a href="/docs/security">Security</a>.
+    </p>
   </>
 );
 
@@ -1363,6 +1368,11 @@ const ServerFunctions = () => (
       nothing to add, and no middleware. With <code>renderToString</code> or <code>renderToStream</code>, answer them first:{" "}
       <code>{"(await fnResponse([], request)) ?? …"}</code>. For an API that other clients call (a mobile app, a webhook), with its own
       paths and methods, see <a href="/docs/api-routes">API routes</a>.
+    </p>
+    <p>
+      What fk guards on the server (a write or a call from another site, a folder's middleware, redirects) and what is left to the app
+      (input from the network, who is calling):{" "}
+      <a href="/docs/security">Security</a>.
     </p>
   </>
 );
@@ -1812,6 +1822,11 @@ const Sessions = () => (
       };
       // routes/live/socket.ts: open(ws) { ws.subscribe(\`user:\${ws.data.locals.userId}\`) }; in the browser, on "signed-out": ws.close()
     `}</Code>
+    <p>
+      What fk guards on the server (a write or a call from another site, a folder's middleware, redirects) and what is left to the app
+      (input from the network, who is calling):{" "}
+      <a href="/docs/security">Security</a>.
+    </p>
   </>
 );
 
@@ -2548,23 +2563,23 @@ export const GUIDES: Guide[] = [
   { slug: "control-flow", title: "Control flow", section: "Core", Page: ControlFlow },
   { slug: "lists", title: "Lists", section: "Core", Page: Lists },
   { slug: "head", title: "Head and status", section: "Core", Page: Head },
-  { slug: "styles", title: "Styles", section: "Core", Page: Styles },
-  { slug: "animations", title: "Animations", section: "Core", Page: Animations },
-  { slug: "file-routing", title: "File routing", section: "App", Page: FileRouting },
-  { slug: "navigation", title: "Navigation", section: "App", Page: Navigation },
-  { slug: "error-pages", title: "Error pages", section: "App", Page: ErrorPages },
-  { slug: "middleware", title: "Middleware", section: "App", Page: Middleware },
-  { slug: "sessions", title: "Sessions", section: "App", Page: Sessions },
-  { slug: "i18n", title: "Internationalization", section: "App", Page: I18n },
-  { slug: "server", title: "Server rendering", section: "App", Page: Server },
-  { slug: "environment", title: "Environment variables", section: "App", Page: Env },
-  { slug: "static-pages", title: "Static pages", section: "App", Page: StaticPages },
-  { slug: "typed-routes", title: "Typed routes", section: "App", Page: TypedRoutes },
-  { slug: "data", title: "Loading data", section: "Data", Page: Data },
+  { slug: "styles", title: "Styles", section: "Styling", Page: Styles },
+  { slug: "animations", title: "Animations", section: "Styling", Page: Animations },
+  { slug: "file-routing", title: "File routing", section: "Routing", Page: FileRouting },
+  { slug: "navigation", title: "Navigation", section: "Routing", Page: Navigation },
+  { slug: "typed-routes", title: "Typed routes", section: "Routing", Page: TypedRoutes },
+  { slug: "error-pages", title: "Error pages", section: "Routing", Page: ErrorPages },
+  { slug: "static-pages", title: "Static pages", section: "Routing", Page: StaticPages },
   { slug: "async", title: "Async data", section: "Data", Page: Async },
+  { slug: "data", title: "Loading data", section: "Data", Page: Data },
   { slug: "server-functions", title: "Server functions", section: "Data", Page: ServerFunctions },
-  { slug: "api-routes", title: "API routes", section: "Data", Page: ApiRoutes },
-  { slug: "websockets", title: "WebSockets", section: "Data", Page: WebSockets },
+  { slug: "server", title: "Server rendering", section: "Server", Page: Server },
+  { slug: "middleware", title: "Middleware", section: "Server", Page: Middleware },
+  { slug: "sessions", title: "Sessions", section: "Server", Page: Sessions },
+  { slug: "api-routes", title: "API routes", section: "Server", Page: ApiRoutes },
+  { slug: "websockets", title: "WebSockets", section: "Server", Page: WebSockets },
+  { slug: "environment", title: "Environment variables", section: "Server", Page: Env },
+  { slug: "i18n", title: "Internationalization", section: "App-wide", Page: I18n },
   { slug: "router", title: "Router", section: "Without routes/", Page: Routing },
   { slug: "own-server", title: "Your own server", section: "Without routes/", Page: OwnServer },
   { slug: "cli", title: "CLI", section: "Tools", Page: Cli },
