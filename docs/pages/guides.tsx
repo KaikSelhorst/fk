@@ -1,6 +1,7 @@
 // The guides: each a page of the docs, listed in order (the sidebar and the
 // routes come from GUIDES).
 import { Code } from "../code";
+import { NavigationFlow, ServerFunctionFlow, SignalFlow } from "./diagrams";
 
 const Intro = () => (
   <>
@@ -183,6 +184,7 @@ const Reactivity = () => (
       effect(() => console.log(full.value)); // "Ada Lovelace"
       first.value = "Augusta";                // "Augusta Lovelace"
     `}</Code>
+    <SignalFlow />
     <p>
       In JSX every expression is live: <code>{"{full.value}"}</code>, <code>{"class={on.value ? \"on\" : \"\"}"}</code>, or a whole branch.
       Writes inside an event handler are batched; <code>batch()</code> does the same anywhere.
@@ -768,6 +770,9 @@ const FileRouting = () => (
         and visit. The pointer over a link loads the route's code; the mouse staying over it (65 ms) or pressing it asks for the data, ahead of the
         click (on a slow 4G network, click to page shown 77 → 16 ms), and an answer no click takes within 3 s is dropped: nothing is kept for later.
       </li>
+    </ul>
+    <NavigationFlow />
+    <ul class="points">
       <li>
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
       </li>
@@ -1170,6 +1175,7 @@ const ServerFunctions = () => (
         return <button onClick={async () => (likes.value = (await like(p.data.slug)).likes)}>♥ {likes.value}</button>;
       };
     `}</Code>
+    <ServerFunctionFlow />
     <ul class="points">
       <li>
         <b>Anywhere, several per module, imported from anywhere:</b> a page's file, a <code>_name.ts</code> beside the pages, or a module

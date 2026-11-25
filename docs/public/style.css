@@ -169,6 +169,33 @@ code, pre { font-family: var(--mono); }
 .tok-number { color: var(--number); }
 .tok-comment { color: var(--comment); font-style: italic; }
 
+/* animated diagrams (docs/pages/diagrams.tsx): boxes, wires and packets in the theme's roles */
+.diagram { margin: 2rem 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow: hidden; }
+.diagram svg { display: block; width: 100%; height: auto; padding: 0.75rem 0.5rem 0.25rem; font-family: var(--mono); }
+.diagram figcaption { display: flex; align-items: center; gap: 1rem; padding: 0.7rem 1rem; border-top: 1px solid var(--border); background: var(--background); }
+.diagram-step { flex: 1; margin: 0; min-height: 2.9em; font-size: 0.85rem; line-height: 1.45; color: var(--prose); }
+.diagram-controls { display: flex; gap: 0.35rem; }
+.diagram-controls button { padding: 0.3rem 0.65rem; font-size: 0.78rem; }
+.diagram-controls .play { min-width: 4.2rem; justify-content: center; }
+.d-box rect { fill: var(--background); stroke: var(--border-strong); stroke-width: 1; transition: fill 0.25s, stroke 0.25s; }
+.d-box .d-label { fill: var(--foreground); font-size: 12.5px; font-weight: 600; }
+.d-box .d-sub { fill: var(--muted-fg); font-size: 11px; }
+.d-box.on rect { stroke: var(--brand-text); stroke-width: 1.5; fill: color-mix(in srgb, var(--brand) 16%, var(--background)); }
+.d-box.code.on rect { stroke: var(--property); fill: color-mix(in srgb, var(--property) 12%, var(--background)); }
+.d-box.dom.on rect { stroke: var(--function); fill: color-mix(in srgb, var(--function) 12%, var(--background)); }
+.d-caption { fill: var(--muted-fg); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; }
+.d-path { fill: var(--muted-fg); font-size: 10.5px; }
+.d-wire { fill: none; stroke: var(--border-strong); stroke-width: 1.25; stroke-dasharray: 3 4; }
+.d-packet rect { fill: var(--foreground); }
+.d-packet text { fill: var(--background); font-size: 10.5px; font-weight: 600; }
+.d-packet.code rect { fill: var(--property); }
+.d-packet.data rect { fill: var(--brand-text); }
+.d-packet.write rect { fill: var(--keyword); }
+@media (max-width: 640px) {
+  .diagram figcaption { flex-direction: column; align-items: stretch; }
+  .diagram-controls { justify-content: flex-end; }
+}
+
 /* tables */
 table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; font-size: 0.9rem; }
 th, td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: top; }

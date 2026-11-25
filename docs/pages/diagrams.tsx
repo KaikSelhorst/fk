@@ -1,0 +1,283 @@
+// Animated diagrams for the guides: a clock (a signal of seconds), boxes lit
+// for a while, and labeled packets moving between them. Everything a frame
+// shows is computed from the clock, so pausing, restarting or stepping is
+// only setting it; each SVG attribute that reads it is all that updates.
+import { effect, onCleanup, signal, type Signal } from "fk";
+
+export interface Clock {
+  /** seconds since the start, 0 to `duration`, looping */
+  time: Signal<number>;
+  playing: Signal<boolean>;
+  duration: number;
+  /** watches the figure: runs only while it is on screen and the tab is shown */
+  observe(el: Element): void;
+}
+
+/**
+ * A diagram's clock. Plays while seen; a reader who asked for less motion
+ * gets it paused on `poster` (the frame that tells the most), to play or
+ * step by hand.
+ */
+export function clock(duration: number, poster = 0): Clock {
+  const time = signal(0);
+  const playing = signal(true);
+  let visible = false;
+  let frame = 0;
+  let last: number | undefined;
+  const tick = (now: number) => {
+    if (last !== undefined) time.value = (time.peek() + (now - last) / 1000) % duration;
+    last = now;
+    frame = requestAnimationFrame(tick);
+  };
+  const sync = () => {
+    cancelAnimationFrame(frame);
+    last = undefined;
+    if (playing.peek() && visible && !document.hidden) frame = requestAnimationFrame(tick);
+  };
+  effect(() => {
+    void playing.value;
+    if (typeof window !== "undefined") sync();
+  });
+  return {
+    time,
+    playing,
+    duration,
+    observe(el) {
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        playing.value = false;
+        time.value = poster;
+      }
+      const io = new IntersectionObserver(([e]) => {
+        visible = e?.isIntersecting ?? false;
+        sync();
+      });
+      io.observe(el);
+      document.addEventListener("visibilitychange", sync);
+      onCleanup(() => {
+        io.disconnect();
+        document.removeEventListener("visibilitychange", sync);
+        cancelAnimationFrame(frame);
+      });
+    },
+  };
+}
+
+/** 0 before `start`, 1 after `start + span`, smooth between. */
+export const progress = (t: number, start: number, span: number) => {
+  const x = Math.max(0, Math.min(1, (t - start) / span));
+  return x * x * (3 - 2 * x);
+};
+
+/** Whether the clock is inside [from, to). */
+const within = (t: number, from: number, to: number) => t >= from && t < to;
+
+export interface Step {
+  at: number;
+  text: string;
+}
+
+/**
+ * A figure: the drawing, the step being shown (from the clock), and the
+ * controls. `steps` are the story's moments: "Next step" goes to the next one.
+ */
+export const Diagram = (p: { clock: Clock; width: number; height: number; label: string; steps: Step[]; children?: any }) => {
+  const c = p.clock;
+  const current = () => {
+    let s = p.steps[0]!;
+    for (const step of p.steps) if (c.time.value >= step.at) s = step;
+    return s;
+  };
+  const next = () => {
+    const t = c.time.peek();
+    const after = p.steps.find((s) => s.at > t + 0.01);
+    c.playing.value = false;
+    c.time.value = after?.at ?? p.steps[0]!.at;
+  };
+  return (
+    <figure class="diagram" ref={(el: Element) => c.observe(el)}>
+      <svg viewBox={`0 0 ${p.width} ${p.height}`} role="img" aria-label={p.label}>
+        {p.children}
+      </svg>
+      <figcaption>
+        <p class="diagram-step" aria-live={c.playing.value ? "off" : "polite"}>
+          {current().text}
+        </p>
+        <div class="diagram-controls">
+          <button type="button" onClick={() => ((c.time.value = 0), (c.playing.value = true))} aria-label="Restart">
+            ↻
+          </button>
+          <button type="button" class="play" onClick={() => (c.playing.value = !c.playing.value)}>
+            {c.playing.value ? "Pause" : "Play"}
+          </button>
+          <button type="button" onClick={next}>
+            Next step →
+          </button>
+        </div>
+      </figcaption>
+    </figure>
+  );
+};
+
+/** A box: lit while the clock is in one of `lit`'s windows; its second line may follow the clock. */
+export const Box = (p: { clock: Clock; x: number; y: number; w: number; h?: number; label: string; sub?: string | ((t: number) => string); lit?: [number, number][]; kind?: string }) => {
+  const h = p.h ?? 46;
+  const on = () => (p.lit ?? []).some(([a, b]) => within(p.clock.time.value, a, b));
+  const sub = () => (typeof p.sub === "function" ? p.sub(p.clock.time.value) : p.sub);
+  return (
+    <g class={`d-box${p.kind === undefined ? "" : " " + p.kind}${on() ? " on" : ""}`}>
+      <rect x={p.x} y={p.y} width={p.w} height={h} rx="7" />
+      <text x={p.x + p.w / 2} y={p.y + (p.sub === undefined ? h / 2 + 4 : h / 2 - 3)} text-anchor="middle" class="d-label">
+        {p.label}
+      </text>
+      {p.sub !== undefined && (
+        <text x={p.x + p.w / 2} y={p.y + h / 2 + 13} text-anchor="middle" class="d-sub">
+          {sub()}
+        </text>
+      )}
+    </g>
+  );
+};
+
+/** A line between two points: the way packets go. */
+export const Wire = (p: { from: [number, number]; to: [number, number]; bend?: number }) => {
+  const [x1, y1] = p.from;
+  const [x2, y2] = p.to;
+  const mx = (x1 + x2) / 2 + (p.bend ?? 0);
+  return <path class="d-wire" d={`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`} />;
+};
+
+/** A labeled message from one point to another, along the wire's curve, between `start` and `start + span`. */
+export const Packet = (p: { clock: Clock; start: number; span: number; from: [number, number]; to: [number, number]; label: string; kind?: string; width?: number; bend?: number }) => {
+  const w = p.width ?? Math.max(40, p.label.length * 7 + 16);
+  const at = () => {
+    const t = progress(p.clock.time.value, p.start, p.span);
+    const [x1, y1] = p.from;
+    const [x2, y2] = p.to;
+    const mx = (x1 + x2) / 2 + (p.bend ?? 0);
+    // the same cubic as the wire: x by its two middle points, y eased
+    const x = (1 - t) ** 3 * x1 + 3 * (1 - t) ** 2 * t * mx + 3 * (1 - t) * t * t * mx + t ** 3 * x2;
+    const y = (1 - t) ** 3 * y1 + 3 * (1 - t) ** 2 * t * y1 + 3 * (1 - t) * t * t * y2 + t ** 3 * y2;
+    return `translate(${x.toFixed(1)} ${y.toFixed(1)})`;
+  };
+  const opacity = () => {
+    const t = (p.clock.time.value - p.start) / p.span;
+    return Math.max(0, Math.min(1, t * 8 + 0.0001, (1 - t) * 8)).toFixed(2);
+  };
+  return (
+    <g class={`d-packet ${p.kind ?? ""}`} transform={at()} opacity={opacity()} aria-hidden="true">
+      <rect x={-w / 2} y="-11" width={w} height="22" rx="11" />
+      <text y="4" text-anchor="middle">
+        {p.label}
+      </text>
+    </g>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// The guides' diagrams
+// ---------------------------------------------------------------------------
+
+/** Reactivity: one write, and only what read it runs again. */
+export const SignalFlow = () => {
+  const c = clock(7, 2.6);
+  return (
+    <Diagram
+      clock={c}
+      width={680}
+      height={230}
+      label="A write to first reaches full, then the effect and the paragraph that read it; last is not touched"
+      steps={[
+        { at: 0, text: "first.value = \"Augusta\": a write." },
+        { at: 1.0, text: "first holds the new value, and knows who read it: full, nothing else." },
+        { at: 1.7, text: "full computes again, reading first and last: \"Augusta Lovelace\"." },
+        { at: 2.5, text: "full's readers run: the effect logs it, and the <p>'s text changes. No component runs again; last never moved." },
+      ]}
+    >
+      <Wire from={[160, 115]} to={[226, 67]} />
+      <Wire from={[326, 67]} to={[386, 115]} />
+      <Wire from={[326, 163]} to={[386, 115]} />
+      <Wire from={[506, 115]} to={[540, 67]} />
+      <Wire from={[506, 115]} to={[540, 163]} />
+      <Box clock={c} x={14} y={92} w={146} label="first.value =" sub={'"Augusta"'} kind="write" lit={[[0, 0.9]]} />
+      <Box clock={c} x={226} y={44} w={100} label="first" sub={(t) => (t < 1.0 ? '"Ada"' : '"Augusta"')} kind="signal" lit={[[1.0, 1.6]]} />
+      <Box clock={c} x={226} y={140} w={100} label="last" sub={'"Lovelace"'} kind="signal" />
+      <Box clock={c} x={386} y={92} w={120} label="full (memo)" sub={(t) => (t < 1.7 ? "Ada Lovelace" : "Augusta Lovelace")} lit={[[1.7, 2.4]]} />
+      <Box clock={c} x={540} y={44} w={128} label="effect" sub={(t) => (t < 2.5 ? "logged once" : "logs again")} lit={[[2.5, 3.6]]} />
+      <Box clock={c} x={540} y={140} w={128} label="<p>" sub={(t) => (t < 2.5 ? "Ada Lovelace" : "Augusta Lovelace")} kind="dom" lit={[[2.5, 3.6]]} />
+      <Packet clock={c} start={0.3} span={0.7} from={[160, 115]} to={[226, 67]} label="set" kind="write" />
+      <Packet clock={c} start={1.05} span={0.6} from={[326, 67]} to={[386, 115]} label="changed" />
+      <Packet clock={c} start={1.85} span={0.65} from={[506, 115]} to={[540, 67]} label="run" />
+      <Packet clock={c} start={1.85} span={0.65} from={[506, 115]} to={[540, 163]} label="text" />
+    </Diagram>
+  );
+};
+
+/** Navigation: the route's code on hover, its data a moment later, the click shows it at once. */
+export const NavigationFlow = () => {
+  const c = clock(8, 3.6);
+  return (
+    <Diagram
+      clock={c}
+      width={680}
+      height={250}
+      label="The pointer over a link fetches the route's code; staying over it fetches its data; the click then shows the page at once"
+      steps={[
+        { at: 0, text: "The reader is on /, with a link to /posts/x." },
+        { at: 0.5, text: "The pointer gets over the link: the route's code is fetched (and its CSS with it)." },
+        { at: 1.8, text: "65 ms over it: the page's data is asked for too, while the reader is still deciding." },
+        { at: 3.2, text: "The click: code and data are both here, the page shows at once. Nothing kept for later: an answer no click takes in 3 s is dropped." },
+      ]}
+    >
+      <Wire from={[230, 82]} to={[470, 82]} bend={0} />
+      <Wire from={[230, 160]} to={[470, 160]} bend={0} />
+      <Box clock={c} x={14} y={24} w={190} h={200} label="" />
+      <text x={30} y={46} class="d-caption">
+        the browser
+      </text>
+      <Box clock={c} x={30} y={60} w={160} label={'<a href="/posts/x">'} sub={(t) => (t < 0.5 ? "" : t < 3.2 ? "pointer over" : "clicked")} kind="dom" lit={[[0.5, 3.3]]} />
+      <Box clock={c} x={30} y={140} w={160} label="the page" sub={(t) => (t < 3.3 ? "/" : "/posts/x")} lit={[[3.3, 4.6]]} />
+      <Box clock={c} x={470} y={24} w={196} h={200} label="" />
+      <text x={486} y={46} class="d-caption">
+        the server
+      </text>
+      <Box clock={c} x={486} y={60} w={164} label="route's code" sub="posts/[slug]-….js, .css" kind="code" lit={[[0.9, 1.4]]} />
+      <Box clock={c} x={486} y={140} w={164} label="its load" sub="x-fk-data → { post }" kind="data" lit={[[2.2, 2.7]]} />
+      <Packet clock={c} start={0.55} span={0.5} from={[230, 82]} to={[470, 82]} label="GET code" kind="code" />
+      <Packet clock={c} start={1.2} span={0.5} from={[470, 82]} to={[230, 82]} label="js + css" kind="code" />
+      <Packet clock={c} start={1.85} span={0.5} from={[230, 160]} to={[470, 160]} label="GET data" kind="data" />
+      <Packet clock={c} start={2.5} span={0.5} from={[470, 160]} to={[230, 160]} label="{ post }" kind="data" />
+    </Diagram>
+  );
+};
+
+/** A server function: the call goes as a request, the middleware runs first, the result comes back. */
+export const ServerFunctionFlow = () => {
+  const c = clock(7, 3.1);
+  return (
+    <Diagram
+      clock={c}
+      width={680}
+      height={150}
+      label="A call to a server function becomes a POST request; the folder's middleware runs, then the function, and its result comes back as the call's value"
+      steps={[
+        { at: 0, text: "In the browser, like(slug) is a call like any other. fk's plugin left only its id there: none of its code." },
+        { at: 0.4, text: "It goes as a POST to /__fk/fn/…, its arguments as JSON (a FormData as a form's body)." },
+        { at: 1.3, text: "On the server, the middleware of its file's folder runs first: who is calling (locals())." },
+        { at: 2.0, text: "Then the function itself, with the arguments as they came: check them, it is a public endpoint." },
+        { at: 2.7, text: "Its result comes back as JSON, and the call resolves with it." },
+      ]}
+    >
+      <Wire from={[180, 55]} to={[292, 55]} bend={0} />
+      <Wire from={[422, 55]} to={[470, 55]} bend={0} />
+      <Box clock={c} x={14} y={32} w={166} label="await like(slug)" sub={(t) => (t < 3.2 ? "pending…" : "→ { likes: 13 }")} kind="dom" lit={[[0, 0.5], [3.2, 4.4]]} />
+      <Box clock={c} x={292} y={32} w={130} label="middleware.ts" sub="locals()" lit={[[1.3, 2.0]]} />
+      <Box clock={c} x={470} y={32} w={196} label="like(slug) on the server" sub="db.like(slug)" kind="code" lit={[[2.0, 2.7]]} />
+      <text x={236} y={20} text-anchor="middle" class="d-path">
+        POST /__fk/fn/…
+      </text>
+      <Packet clock={c} start={0.45} span={0.8} from={[180, 55]} to={[292, 55]} label={'["x"]'} kind="data" />
+      <Packet clock={c} start={1.95} span={0.4} from={[422, 55]} to={[470, 55]} label="call" />
+      <Packet clock={c} start={2.7} span={0.9} from={[470, 100]} to={[180, 100]} label="{ likes: 13 }" kind="data" bend={0} />
+    </Diagram>
+  );
+};
