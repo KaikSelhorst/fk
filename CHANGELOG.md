@@ -6,6 +6,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.45.0] - 2026-12-22
+
+A built server without the features an app does not use; internationalized
+pages nearly as fast as without locales.
+
+### Changed
+
+- The built server carries sessions only for an app with routes/session.ts
+  or a `session()` call, and WebSocket handshakes only for an app with a
+  `socket` or a router's `websocket`: a one-page app's `dist/server.js`
+  60.8 → 55.6 kB (gzip 22.6 → 20.5). Without routes/session.ts, `session()`
+  opens its cookie at its first call; nothing to change in an app.
+- With locales, a page answers −4.9% against an app without them on the
+  default locale and −5.9% under another's prefix (was −21.8% and −21.4%),
+  with the `locale` cookie a browser keeps; a first visit −10.7% / −18.0%
+  (was −27% / −36%). The hreflang links built from the URL's text and
+  escaped only when needed, the `locale` cookie read alone, a request's
+  cookies parsed once.
+- `format.number` and `format.date` with the same options object as the
+  last call (a constant, a loop) cost what `Intl` costs: 483 → 257 ns.
+
 ## [0.44.0] - 2026-12-22
 
 Environment variables, page transitions, element animations, sessions,
@@ -2008,7 +2029,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.44.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.45.0...HEAD
+[0.45.0]: https://github.com/KaikSelhorst/fk/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/KaikSelhorst/fk/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/KaikSelhorst/fk/compare/v0.42.0...v0.43.0
 [0.42.0]: https://github.com/KaikSelhorst/fk/compare/v0.41.2...v0.42.0
