@@ -114,6 +114,78 @@ function clientOf(server: string): string {
 }
 
 /** The app's own CSS files, to import: the .css files outside public/, its packages, its builds and hidden folders. */
+/**
+ * The app's own Bun plugins: bunfig.toml's `[serve.static] plugins`, Bun's
+ * place for them (`bun ./index.html` reads it; Tailwind's docs put
+ * `bun-plugin-tailwind` there), each resolved from the app's folder, fk's
+ * own left out. fk adds them after its own to the browser's builds and to
+ * fk dev's server.
+ */
+function appPluginPaths(root: string): string[] {
+  const file = join(root, "bunfig.toml");
+  if (!existsSync(file)) return [];
+  let list: unknown;
+  try {
+    list = (Bun.TOML.parse(readFileSync(file, "utf8")) as { serve?: { static?: { plugins?: unknown } } }).serve?.static?.plugins;
+  } catch (e) {
+    fail(`bunfig.toml: ${(e as Error).message}`);
+  }
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.some((x) => typeof x !== "string"))
+    fail(`bunfig.toml: [serve.static] plugins: fk expected a list of module names (["bun-plugin-tailwind"]) and found ${JSON.stringify(list)}`);
+  const own = new Set([PLUGIN, resolve(import.meta.dir, "../src/plugin.ts")]);
+  const out: string[] = [];
+  for (const name of list as string[]) {
+    let path: string;
+    try {
+      path = Bun.resolveSync(name, root);
+    } catch {
+      fail(`bunfig.toml: [serve.static] plugins: fk expected "${name}" installed in ${relative(process.cwd(), root) || "."} and found it nowhere. Install it: bun add -d ${name}`);
+    }
+    if (!own.has(path) && !/^fk\/(dev-)?plugin$/.test(name)) out.push(path);
+  }
+  return out;
+}
+
+const loadedPlugins = new Map<string, Bun.BunPlugin[]>();
+/** The app's plugins (see appPluginPaths), loaded once; `check`: its CSS checked for Tailwind without its plugin (a build's error). */
+async function appPlugins(root: string, check = false): Promise<Bun.BunPlugin[]> {
+  let plugins = loadedPlugins.get(root);
+  if (plugins === undefined) {
+    const paths = appPluginPaths(root);
+    if (check) checkTailwind(root, paths, true);
+    plugins = await Promise.all(
+      paths.map(async (p) => {
+        const m = (await import(p)) as { default?: unknown };
+        const plugin = (m.default ?? m) as Bun.BunPlugin;
+        if (typeof plugin?.setup !== "function") fail(`bunfig.toml: [serve.static] plugins: fk expected ${relative(root, p)} to export a Bun plugin (a { name, setup } object) and found ${typeof plugin}`);
+        return plugin;
+      }),
+    );
+    loadedPlugins.set(root, plugins);
+  }
+  return plugins;
+}
+
+/** CSS importing Tailwind (v4's `@import "tailwindcss"`, v3's `@tailwind`). */
+const TAILWIND = /@import\s+(?:url\()?["']tailwindcss["']|@tailwind\s+(?:base|components|utilities)\b/;
+
+/**
+ * Tailwind's classes come from its plugin, which reads the app's files:
+ * without it the CSS has Tailwind's base and none of the classes used, and
+ * the page shows unstyled, nothing said. The CSS that imports it found, and
+ * no plugin of Tailwind's in bunfig.toml: a build stops (`strict`), fk dev
+ * warns, each saying what to add.
+ */
+function checkTailwind(root: string, plugins: string[], strict: boolean) {
+  if (plugins.some((p) => /tailwind/i.test(p))) return;
+  const using = cssFiles(root).find((f) => TAILWIND.test(readFileSync(f, "utf8")));
+  if (using === undefined) return;
+  const message = `${relative(process.cwd(), using)} imports Tailwind, but no plugin makes its classes: fk expected bun-plugin-tailwind in bunfig.toml's [serve.static] plugins and found ${existsSync(join(root, "bunfig.toml")) ? "it missing" : "no bunfig.toml"}; without it the page has none of the classes it uses. Add it: bun add -d bun-plugin-tailwind, then in bunfig.toml:\n  [serve.static]\n  plugins = ["bun-plugin-tailwind"]`;
+  if (strict) fail(message);
+  console.warn(`\x1b[33mfk\x1b[0m ${message}`);
+}
+
 function cssFiles(dir: string, out: string[] = [], top = true): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.isFile()) {
@@ -433,7 +505,7 @@ declare module "*.css" {}
 const appRoot = (server: string) => routesRoot ?? dirname(resolve(server));
 
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
-const clientBuild = (client: string, production: boolean, outdir?: string, root?: string) =>
+const clientBuild = async (client: string, production: boolean, outdir?: string, root?: string) =>
   Bun.build({
     entrypoints: [client],
     outdir,
@@ -450,7 +522,8 @@ const clientBuild = (client: string, production: boolean, outdir?: string, root?
     env: "PUBLIC_*",
     // which CSS file is the entry's (see entryCSS)
     metafile: true,
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root })],
+    // fk's, then the app's own (bunfig.toml's: Tailwind's)
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root }), ...(await appPlugins(root ?? process.cwd(), true))],
   });
 
 /**
@@ -798,10 +871,13 @@ function writeIfChanged(path: string, content: string) {
  * the page reloads.
  */
 async function devSSR(server: string, _client: string) {
-  // Bun's dev server bundles the client with the fk plugin: hot components, and the routes' load dropped
+  // Bun's dev server bundles the client with the fk plugin: hot components, and the routes' load dropped;
+  // then the app's own (bunfig.toml's: Tailwind's), by their paths (this bunfig is elsewhere)
   const temp = mkdtempSync(join(tmpdir(), "fk-dev-"));
   const config = join(temp, "bunfig.toml");
-  writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\nenv = "PUBLIC_*"\n`);
+  const own = appPluginPaths(appRoot(server));
+  checkTailwind(appRoot(server), own, false);
+  writeFileSync(config, `[serve.static]\nplugins = [${[PLUGIN, ...own].map((p) => JSON.stringify(p)).join(", ")}]\nenv = "PUBLIC_*"\n`);
   let child: ReturnType<typeof Bun.spawn> | null = null;
   const start = () => {
     child = Bun.spawn([process.execPath, `--config=${config}`, import.meta.path, ...Bun.argv.slice(2)], {
@@ -1308,8 +1384,14 @@ switch (command) {
         temp = mkdtempSync(join(tmpdir(), "fk-dev-"));
         config = join(temp, "bunfig.toml");
         writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\nenv = "PUBLIC_*"\n`);
-      } else if (!/\[serve\.static\][^[]*plugins/.test(await Bun.file(own).text())) {
-        console.warn('\x1b[33mfk\x1b[0m bunfig.toml found: add `[serve.static] plugins = ["fk/plugin"]` (and `env = "PUBLIC_*"`) to compile JSX templates in dev');
+      } else {
+        // the app's bunfig.toml: fk's plugin among its own (Tailwind's alone would leave JSX uncompiled)
+        const listed = (Bun.TOML.parse(await Bun.file(own).text()) as { serve?: { static?: { plugins?: unknown } } }).serve?.static?.plugins;
+        if (!Array.isArray(listed) || !listed.some((p) => typeof p === "string" && /^fk\/(dev-)?plugin$/.test(p)))
+          console.warn(
+            `\x1b[33mfk\x1b[0m bunfig.toml: fk expected "fk/plugin" in [serve.static] plugins and found ${Array.isArray(listed) ? JSON.stringify(listed) : "none"}: JSX is not compiled in dev without it. Add it before the others: plugins = ${JSON.stringify(["fk/plugin", ...(Array.isArray(listed) ? listed : [])])} (and env = "PUBLIC_*")`,
+          );
+        checkTailwind(process.cwd(), appPluginPaths(process.cwd()), false);
       }
       const child = Bun.spawn([process.execPath, `--config=${config}`, import.meta.path, ...Bun.argv.slice(2)], {
         env: { ...process.env, FK_DEV_SERVER: "1" },
@@ -1355,7 +1437,7 @@ switch (command) {
       sourcemap: "linked",
       define: { "process.env.NODE_ENV": '"production"', "process.env.FK_BROWSER": '"1"' },
       env: "PUBLIC_*",
-      plugins: [fk()],
+      plugins: [fk(), ...(await appPlugins(dirname(resolve(entry)), true))],
     });
     if (!result.success) {
       for (const log of result.logs) console.error(log);

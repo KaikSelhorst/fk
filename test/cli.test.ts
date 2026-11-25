@@ -1342,6 +1342,65 @@ export const App = () => <Card title="home" />;
   }, 60000);
 });
 
+describe("the app's own Bun plugins (bunfig.toml): Tailwind", () => {
+  /** An app in routes/ with `files`, built: its folder and the build's result. */
+  async function built(files: Record<string, string>, run: (dir: string, b: { exitCode: number; stderr: string }) => void | Promise<void>) {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-plugins-"));
+    try {
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(dir, f, ".."), { recursive: true });
+        writeFileSync(join(dir, f), text);
+      }
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      await run(dir, { exitCode: b.exitCode, stderr: b.stderr.toString() });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const PAGE = 'import "./app.css";\nexport default () => <h1 class="title">hi</h1>;\n';
+  const clientCss = (dir: string) => readdirSync(join(dir, "dist/client")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(dir, "dist/client", f), "utf8")).join("");
+
+  test("bunfig.toml's [serve.static] plugins run in fk build, after fk's own", async () => {
+    await built(
+      {
+        "bunfig.toml": '[serve.static]\nplugins = ["fk/plugin", "./css-plugin.ts"]\n',
+        // a plugin of the app's: what Tailwind's does, CSS written into the app's
+        "css-plugin.ts":
+          'export default { name: "css", setup(build: any) { build.onLoad({ filter: /app\\.css$/ }, async ({ path }: any) => ({ contents: (await Bun.file(path).text()) + ".from-plugin{color:red}", loader: "css" })); } };\n',
+        "routes/app.css": ".title{font-weight:700}\n",
+        "routes/index.tsx": PAGE,
+      },
+      (dir, b) => {
+        expect(b.stderr).toBe("");
+        expect(b.exitCode).toBe(0);
+        expect(clientCss(dir)).toContain(".from-plugin");
+        expect(clientCss(dir)).toContain(".title");
+      },
+    );
+  }, 60000);
+
+  test("Tailwind imported with no plugin to make its classes: the build stops, saying what to add", async () => {
+    await built({ "routes/app.css": '@import "tailwindcss";\n', "routes/index.tsx": PAGE }, (_dir, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain("routes/app.css imports Tailwind, but no plugin makes its classes");
+      expect(b.stderr).toContain("bun add -d bun-plugin-tailwind");
+      expect(b.stderr).toContain('plugins = ["bun-plugin-tailwind"]');
+    });
+  }, 60000);
+
+  test("a plugin not installed, or not a plugin: the build says which", async () => {
+    await built({ "bunfig.toml": '[serve.static]\nplugins = ["bun-plugin-nowhere"]\n', "routes/index.tsx": PAGE.replace('import "./app.css";\n', "") }, (_dir, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain('fk expected "bun-plugin-nowhere" installed');
+      expect(b.stderr).toContain("bun add -d bun-plugin-nowhere");
+    });
+    await built({ "bunfig.toml": '[serve.static]\nplugins = ["./not-one.ts"]\n', "not-one.ts": "export default 42;\n", "routes/index.tsx": PAGE.replace('import "./app.css";\n', "") }, (_dir, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain("to export a Bun plugin (a { name, setup } object) and found number");
+    });
+  }, 60000);
+});
+
 describe("fk build: pages compressed per request", () => {
   const APP: Record<string, string> = {
     "routes/index.tsx": `export default () => <main><h1>Home</h1><p>${"words of a page ".repeat(200)}</p></main>;\n`,

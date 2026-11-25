@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Tailwind, and any Bun plugin: `fk build` and `fk dev` run the plugins in
+  the app's `bunfig.toml` (`[serve.static] plugins`, Bun's place for them,
+  as Tailwind's docs show: `["bun-plugin-tailwind"]`) after fk's own. CSS
+  importing Tailwind with no plugin to make its classes (the page unstyled,
+  nothing said) stops `fk build` and warns in `fk dev`, saying what to
+  add; a plugin not installed, or not a plugin, is the build's error. With
+  `index.html` and its own `bunfig.toml`, `fk dev` warns when `fk/plugin`
+  is not listed (Tailwind's alone left JSX uncompiled).
+
 ## [0.45.0] - 2026-12-22
 
 A built server without the features an app does not use; internationalized

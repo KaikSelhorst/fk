@@ -2267,6 +2267,43 @@ const Styles = () => (
       }
       declare module "*.css" {}
     `}</Code>
+    <h2>Tailwind</h2>
+    <p>
+      Tailwind's classes come from its Bun plugin, which reads the app's files. fk runs the plugins listed in the app's{" "}
+      <code>bunfig.toml</code>, Bun's place for them (<code>bun ./index.html</code> reads it too), after its own, in <code>fk build</code>{" "}
+      and <code>fk dev</code>:
+    </p>
+    <Code title="terminal">{`
+      bun add -d tailwindcss bun-plugin-tailwind
+    `}</Code>
+    <Code title="bunfig.toml">{`
+      [serve.static]
+      plugins = ["bun-plugin-tailwind"]
+    `}</Code>
+    <Code title="routes/app.css">{`
+      @import "tailwindcss";
+    `}</Code>
+    <Code title="routes/layout.tsx">{`
+      import type { Children } from "fk";
+      import "./app.css";
+
+      export default (props: { children: Children }) => <main class="mx-auto max-w-2xl p-4">{props.children}</main>;
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Only the classes the app uses</b>, as Tailwind makes them: a page with a few classes gets ~7 kB of CSS, inlined in its head
+        like any route's. In <code>fk dev</code>, a class added in a save is there without a restart.
+      </li>
+      <li>
+        <b>Without the plugin</b>, Tailwind's import would give its base and none of the classes, the page unstyled and nothing said:{" "}
+        <code>fk build</code> stops and <code>fk dev</code> warns, each saying what to add.
+      </li>
+      <li>
+        <b>Any Bun plugin</b> works the same way (an app's own file: <code>"./my-plugin.ts"</code>). An app with{" "}
+        <code>index.html</code> and no <code>routes/</code> lists <code>"fk/plugin"</code> first: Bun's dev server reads that{" "}
+        <code>bunfig.toml</code> as it is, and <code>fk dev</code> warns when it is missing.
+      </li>
+    </ul>
   </>
 );
 
