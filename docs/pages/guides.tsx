@@ -185,10 +185,158 @@ const Reactivity = () => (
       first.value = "Augusta";                // "Augusta Lovelace"
     `}</Code>
     <SignalFlow />
+    <h2>In JSX</h2>
     <p>
-      In JSX every expression is live: <code>{"{full.value}"}</code>, <code>{"class={on.value ? \"on\" : \"\"}"}</code>, or a whole branch.
-      Writes inside an event handler are batched; <code>batch()</code> does the same anywhere.
+      Every expression in JSX is live: a text, an attribute, a class, or a whole branch. The component itself runs once; only what an
+      expression reads makes it run again, and only that expression.
     </p>
+    <Code title="Counter.tsx">{`
+      import { signal } from "fk";
+
+      export const Counter = () => {
+        const count = signal(0);
+        const on = signal(false);
+        console.log("runs once");                        // not on every click
+        return (
+          <div class={on.value ? "card on" : "card"}>    {/* the class follows on */}
+            <button onClick={() => count.value++}>{count.value}</button>
+            {count.value > 9 ? <b>ten or more</b> : null} {/* a branch: built when it changes side */}
+            <input type="checkbox" checked={on.value} onChange={() => (on.value = !on.value)} />
+          </div>
+        );
+      };
+    `}</Code>
+    <h2>Signals</h2>
+    <p>
+      <code>.value</code> reads (and subscribes, inside a memo, an effect or JSX) and writes. <code>.peek()</code> reads without
+      subscribing. A write of an equal value (<code>===</code>) changes nothing; <code>equals</code> says what equal means, and{" "}
+      <code>false</code> makes every write count.
+    </p>
+    <Code>{`
+      const user = signal({ id: 1, name: "Ada" }, { equals: (a, b) => a.id === b.id });
+      user.value = { id: 1, name: "Ada" };   // the same id: nothing runs
+      user.value = { id: 2, name: "Grace" }; // its readers run
+
+      const tick = signal(0, { equals: false });
+      tick.value = 0;                         // runs its readers, the value the same
+
+      effect(() => console.log(user.peek().name)); // logs once: peek() does not subscribe
+    `}</Code>
+    <h2>Memos</h2>
+    <p>
+      A memo computes only when something reads it, and once per change of what it read: written to and read again, it computes once more;
+      written to and not read, never.
+    </p>
+    <Code>{`
+      const side = signal(2);
+      const area = memo(() => side.value ** 2); // nothing computed yet
+
+      area.value; // 4: computed
+      area.value; // 4: the same, not computed again
+      side.value = 3;
+      side.value = 4; // nothing read it: still not computed
+      area.value; // 16: computed once, for the last value
+    `}</Code>
+    <p>
+      Its function gets the value it returned before, for a value that builds on the last one:{" "}
+      <code>{"memo((prev = 0) => prev + clicks.value)"}</code>.
+    </p>
+    <h2>Effects</h2>
+    <p>
+      An effect runs at once, then after each change of what it read, synchronously with the write (inside a <code>batch</code>, once at
+      its end). It gets what it returned the time before, cleans up with <code>onCleanup</code> before each run, and the function{" "}
+      <code>effect()</code> returns stops it. On the server, effects do not run: a page is written once.
+    </p>
+    <Code>{`
+      const room = signal("lobby");
+
+      const stop = effect((previous?: string) => {
+        const socket = new WebSocket(\`/chat/\${room.value}/socket\`);
+        onCleanup(() => socket.close()); // before the next run, and when stopped
+        if (previous) console.log(\`left \${previous}\`);
+        return room.value;               // the next run's previous
+      });
+
+      room.value = "games"; // closes the lobby's socket, opens the games' one: "left lobby"
+      stop();               // closes it; writes to room no longer run it
+    `}</Code>
+    <p>
+      An effect made in a component stops with it: <code>stop()</code> is for one made elsewhere, or stopped earlier.
+    </p>
+    <h2>Batching</h2>
+    <p>
+      Each write runs its readers at once. <code>batch()</code> groups writes: the readers run once, at its end, seeing all of them. An
+      event handler (<code>onClick</code>, <code>onInput</code>…) is already a batch.
+    </p>
+    <Code>{`
+      const first = signal("Ada"), last = signal("Lovelace");
+      effect(() => console.log(\`\${first.value} \${last.value}\`));
+
+      first.value = "Grace"; last.value = "Hopper"; // logs "Grace Lovelace", then "Grace Hopper"
+      batch(() => {
+        first.value = "Alan";
+        last.value = "Turing";
+      });                                           // logs "Alan Turing" once
+    `}</Code>
+    <h2>Reading without subscribing</h2>
+    <p>
+      <code>untrack(fn)</code> runs <code>fn</code> without subscribing to what it reads: a computation that depends on one signal and only
+      looks at another. For a single signal, <code>.peek()</code> does the same.
+    </p>
+    <Code>{`
+      const query = signal("");
+      const page = signal(1);
+
+      effect(() => {
+        // a new query searches again; a page change alone does not
+        search(query.value, untrack(() => page.value));
+      });
+    `}</Code>
+    <h2>Selecting one of many</h2>
+    <p>
+      In a list where one row is selected, each row reading <code>{"selected.value === row.id"}</code> runs again on every selection: a
+      thousand rows, a thousand runs. <code>selector(selected)</code> gives a function whose readers for a key run only when that key
+      becomes, or stops being, the selected one: two rows.
+    </p>
+    <Code>{`
+      const selected = signal(1);
+      const isSelected = selector(selected);
+
+      <For each={rows.value}>
+        {(row) => <tr class={isSelected(row.id) ? "selected" : ""} onClick={() => (selected.value = row.id)}>…</tr>}
+      </For>
+      // selected 1 → 2: row 1 and row 2 update, the other 998 do not run
+    `}</Code>
+    <h2>Owners: what stops with what</h2>
+    <p>
+      What a component creates (its effects, memos, <code>onCleanup</code>s) belongs to it and stops with it. <code>root(fn)</code> makes an
+      owner of its own, stopped by the <code>dispose</code> it gives <code>fn</code>: for something that lives outside any component.
+    </p>
+    <Code>{`
+      const dispose = root((dispose) => {
+        effect(() => document.title = \`\${unread.value} unread\`);
+        onCleanup(() => console.log("stopped"));
+        return dispose;
+      });
+      dispose(); // "stopped": its effect no longer runs
+    `}</Code>
+    <p>
+      After an <code>await</code> the owner is gone (the code runs later, outside the component). <code>owner()</code> keeps it, and{" "}
+      <code>withOwner(owner, fn)</code> runs code under it: what that code creates stops with the component and sees its context.
+    </p>
+    <Code>{`
+      const Live = () => {
+        const mine = owner();
+        onMount(async () => {
+          const feed = await connect();
+          withOwner(mine, () => {
+            onCleanup(() => feed.close()); // closed when Live goes, though made after the await
+          });
+        });
+        return <p>…</p>;
+      };
+    `}</Code>
+    <h2>At a glance</h2>
     <table>
       <thead>
         <tr>
@@ -257,20 +405,69 @@ const Components = () => (
       const name = signal("Ada");
       <Greeting name={name.value} />; // updates when name changes; Greeting does not run again
     `}</Code>
+    <h2>Props</h2>
     <p>
-      A context passes a value down without props. <code>context(defaultValue)</code> makes one: as a component it gives its{" "}
-      <code>value</code> to what is inside, and its <code>.value</code> reads the nearest one around (the default outside any).
+      A default goes where the prop is destructured, and stays live: the default while the parent passes nothing, the parent's value once
+      it does. <code>...rest</code> keeps the props not named, still live, to spread on an element or another component.
+    </p>
+    <Code title="Field.tsx">{`
+      const Field = ({ label, size = "md", ...rest }: { label: string; size?: "sm" | "md"; name: string; placeholder?: string }) => (
+        <label class={\`field \${size}\`}>
+          {label}
+          <input {...rest} />  {/* name and placeholder, live */}
+        </label>
+      );
+
+      <Field label="E-mail" name="email" placeholder={hint.value} />;
+    `}</Code>
+    <p>
+      <code>children</code> may be a function the component calls with what it has: a list that leaves each item's markup to its caller.
     </p>
     <Code>{`
-      import { context } from "fk";
+      const Each = <T,>(p: { items: T[]; children: (item: T) => Children }) => <ul>{p.items.map((item) => <li>{p.children(item)}</li>)}</ul>;
+
+      <Each items={users.value}>{(user) => <a href={\`/users/\${user.id}\`}>{user.name}</a>}</Each>;
+    `}</Code>
+    <h2>Context</h2>
+    <p>
+      A context passes a value down without props. <code>context(defaultValue)</code> makes one: as a component it gives its{" "}
+      <code>value</code> to what is inside, and its <code>.value</code> reads the nearest one around (the default outside any). The value is
+      live, as any JSX expression: a signal passed in, its readers follow it.
+    </p>
+    <Code>{`
+      import { context, signal } from "fk";
 
       const Theme = context("light");
-
       const Button = () => <button class={Theme.value}>Save</button>;
 
-      <Theme value="dark">
-        <Button />
-      </Theme>;
+      const theme = signal("dark");
+      <>
+        <Button />                       {/* "light": no provider around */}
+        <Theme value={theme.value}>
+          <Button />                     {/* "dark", then whatever theme becomes */}
+          <Theme value="blue">
+            <Button />                   {/* "blue": the nearest one */}
+          </Theme>
+        </Theme>
+      </>;
+    `}</Code>
+    <h2>When it comes and goes</h2>
+    <p>
+      <code>onMount</code> runs once the component is in the page (not on the server); <code>onCleanup</code> runs when it leaves it (a
+      branch switched, a row removed, a page left): what the component started, it stops there.
+    </p>
+    <Code>{`
+      import { onCleanup, onMount, signal } from "fk";
+
+      const Clock = () => {
+        const now = signal(new Date());
+        const id = setInterval(() => (now.value = new Date()), 1000);
+        onCleanup(() => clearInterval(id));            // shown again later: a new interval, the old one gone
+        onMount(() => console.log("in the page"));
+        return <time>{now.value.toLocaleTimeString()}</time>;
+      };
+
+      {open.value ? <Clock /> : null}                  // closed: its interval is cleared
     `}</Code>
     <h2>Elements</h2>
     <p>
@@ -282,7 +479,7 @@ const Components = () => (
       element, <code>onMount</code> runs once the component is in the page (not on the server).
     </p>
     <Code>{`
-      import { onMount } from "fk";
+      import { onCleanup, onMount } from "fk";
 
       const Search = () => {
         let input!: HTMLInputElement;
@@ -324,9 +521,34 @@ const Components = () => (
       <div on:cart-add={(e) => console.log(e.detail.id)} />;
     `}</Code>
     <p>
-      Outside JSX, <code>insert(parent, value, before?)</code> puts anything JSX can show (nodes, text, signals, arrays, components) into a
-      node, live, and <code>resolve(value)</code> turns it into DOM nodes right away, as a <code>DocumentFragment</code>.
+      A listener that must run before the document's delegated ones (to stop a click from reaching them, or on the capture phase) goes on
+      the element itself, through <code>ref</code>:
     </p>
+    <Code>{`
+      const Menu = () => (
+        <nav
+          ref={(el) => {
+            const outside = (e: PointerEvent) => !el.contains(e.target as Node) && (open.value = false);
+            document.addEventListener("pointerdown", outside, { capture: true });
+            onCleanup(() => document.removeEventListener("pointerdown", outside, { capture: true }));
+          }}
+        >
+          …
+        </nav>
+      );
+    `}</Code>
+    <h2>Outside JSX</h2>
+    <p>
+      <code>insert(parent, value, before?)</code> puts anything JSX can show (nodes, text, signals, arrays, components) into a node, live;{" "}
+      <code>resolve(value)</code> turns it into DOM nodes right away, as a <code>DocumentFragment</code>: for code that is handed a node (a
+      dialog filled by other code, a third-party widget).
+    </p>
+    <Code>{`
+      import { insert, resolve } from "fk";
+
+      insert(document.getElementById("status")!, () => <b>{online.value ? "online" : "offline"}</b>); // live
+      dialog.replaceChildren(resolve(<PlaceCard place={place} />));                                 // nodes, now
+    `}</Code>
   </>
 );
 
@@ -352,6 +574,18 @@ const ControlFlow = () => (
         <Match when={tab.value === "about"}><About /></Match>
       </Switch>
     `}</Code>
+    <h2>Several cases</h2>
+    <p>
+      <code>Switch</code> shows its first <code>Match</code> whose <code>when</code> is truthy, else its <code>fallback</code>. A{" "}
+      <code>Match</code> whose children are a function gets that value, narrowed: no <code>!</code>, no second read.
+    </p>
+    <Code>{`
+      <Switch fallback={<p>Signed out</p>}>
+        <Match when={session.value?.admin}>{(admin) => <AdminBar since={admin.since} />}</Match>
+        <Match when={session.value?.user}>{(user) => <p>Hello, {user.name}</p>}</Match>
+      </Switch>
+      // session.value = null: "Signed out"; a user: "Hello, Ada"; an admin: the bar
+    `}</Code>
     <h2>Errors</h2>
     <p>
       An error thrown while rendering, or in an effect, goes to the nearest <code>ErrorBoundary</code>: it shows its fallback, and{" "}
@@ -362,6 +596,33 @@ const ControlFlow = () => (
         <Chart />
       </ErrorBoundary>
     `}</Code>
+    <p>
+      <code>reset</code> renders the children as they are now: fix what broke them first, or they fail again. Boundaries nest, and an
+      error goes to the nearest one: a broken widget takes its own corner, not the page.
+    </p>
+    <Code>{`
+      <ErrorBoundary fallback={() => <p>The page could not be shown.</p>}>
+        <Header />
+        <ErrorBoundary fallback={(e, reset) => <button onClick={() => { points.value = []; reset(); }}>Chart failed: reset it</button>}>
+          <Chart data={points.value} />     {/* its error stays here; the header keeps working */}
+        </ErrorBoundary>
+      </ErrorBoundary>
+    `}</Code>
+    <p>
+      An error in an event handler is not rendering: it goes to the browser as any thrown error, past every boundary. Catch it where it
+      happens, and show what you need with a signal.
+    </p>
+    <Code>{`
+      const failed = signal("");
+      <button onClick={async () => {
+        try {
+          await save();
+        } catch (e) {
+          failed.value = (e as Error).message;  // shown below; no boundary sees it
+        }
+      }}>Save</button>
+      {failed.value && <p class="error">{failed.value}</p>}
+    `}</Code>
     <h2>Chosen at runtime, rendered elsewhere</h2>
     <p>
       <code>Dynamic</code> renders a component, or a tag, chosen at runtime; <code>Portal</code> renders its children into another node (the
@@ -371,8 +632,11 @@ const ControlFlow = () => (
       <Dynamic component={editing.value ? Editor : Viewer} post={post.value} />
       <Dynamic component={level.value === 1 ? "h1" : "h2"}>{title.value}</Dynamic>
 
-      <Portal mount={document.body}>
+      <Portal>                                {/* the body, by default */}
         <dialog open>…</dialog>
+      </Portal>
+      <Portal mount={document.getElementById("toasts")!}>
+        <Toast />                             {/* reads the contexts around the Portal, not around #toasts */}
       </Portal>
     `}</Code>
     <h2 id="code-splitting">Code splitting</h2>
@@ -385,9 +649,12 @@ const ControlFlow = () => (
 
       const Chart = lazy(() => import("./Chart"));
 
-      <Suspense fallback={<p>Loading the chart…</p>}>
-        <Chart data={points.value} />
-      </Suspense>
+      <button onPointerEnter={() => Chart.preload()} onClick={() => (open.value = true)}>Show the chart</button>
+      {open.value && (
+        <Suspense fallback={<p>Loading the chart…</p>}>
+          <Chart data={points.value} />       {/* loaded on hover: often no fallback at all */}
+        </Suspense>
+      )}
     `}</Code>
   </>
 );
@@ -491,6 +758,21 @@ const Lists = () => (
       </li>
       <li>On the server, the first rows are rendered; hydration takes them over.</li>
     </ul>
+    <Code title="Inbox.tsx">{`
+      import { store } from "fk";
+      import { VirtualList } from "fk/virtual";
+
+      const inbox = store({ messages: [] as { subject: string; read: boolean }[] });
+
+      // no height: the box's own, from the CSS (.inbox { height: calc(100vh - 4rem) }), measured again when it changes
+      <VirtualList class="inbox" each={inbox.messages} rowHeight={56}>
+        {(m) => (
+          <article class={m.value.read ? "read" : ""} onClick={() => (m.value.read = true)}>
+            {m.value.subject}
+          </article>
+        )}
+      </VirtualList>
+    `}</Code>
     <p>
       100,000 rows, CPU 4×: mounted in 11.2 ms and scrolled at 280 µs per row step; Solid with TanStack Virtual takes 22.7 ms and 968 µs.
     </p>
@@ -512,13 +794,77 @@ const Store = () => (
       state.todos.push({ text: "Ship", done: false }); // the list adds one row
       state.todos[0].done = true;                       // one checkbox updates
     `}</Code>
+    <h2>In a list</h2>
     <p>
-      <code>{"<For each={state.todos}>"}</code> follows <code>push</code>, <code>splice</code>, index writes and the other array methods,
-      each notifying once; do a change of several steps (a swap) inside <code>batch()</code>, as event handlers already are. Class
-      instances, dates, maps and frozen objects are kept as they are. A store is a Proxy, which <code>structuredClone</code>,{" "}
-      <code>postMessage</code> and IndexedDB cannot clone: <code>unwrap(state)</code> gives the plain object inside (not a copy, and its reads
-      are not tracked). Signals
-      stay the fastest way to write fk; a store is the simplest for nested data.
+      <code>{"<For each={state.todos}>"}</code> follows <code>push</code>, <code>splice</code>, <code>sort</code>, index writes and the other
+      array methods, each one notifying once; each row reads its own item, so a change to one item updates that row alone.
+    </p>
+    <Code title="Todos.tsx">{`
+      import { For, store } from "fk";
+
+      const state = store({ todos: [{ text: "Write docs", done: false }], filter: "all" });
+
+      export const Todos = () => (
+        <ul>
+          <For each={state.todos}>
+            {(todo) => (
+              <li class={todo.done ? "done" : ""}>
+                <input type="checkbox" checked={todo.done} onChange={() => (todo.done = !todo.done)} />
+                {todo.text}
+              </li>
+            )}
+          </For>
+          <button onClick={() => state.todos.push({ text: "New", done: false })}>Add</button>
+          <button onClick={() => state.todos.sort((a, b) => Number(a.done) - Number(b.done))}>Done last</button>
+        </ul>
+      );
+    `}</Code>
+    <h2>Writing it</h2>
+    <p>
+      A property added or deleted notifies its readers, and so does an object replaced whole: what read <code>state.user.name</code> reads
+      the new object's. A change of several steps (a swap: two writes) is two updates, unless it is inside <code>batch()</code>, as an event
+      handler already is.
+    </p>
+    <Code>{`
+      state.user.nickname = "ada";      // a new property: what read it updates
+      delete state.user.nickname;       // and again
+      state.user = { name: "Grace" };   // a new object: every reader of state.user.* sees it
+
+      batch(() => {                     // a swap: one update, not two
+        const first = state.todos[0];
+        state.todos[0] = state.todos[2];
+        state.todos[2] = first;
+      });
+    `}</Code>
+    <h2>What stays as it is</h2>
+    <p>
+      Plain objects and arrays become reactive, all the way down. Class instances, dates, maps, sets and frozen objects are kept as they
+      are: their own methods change them without telling anyone. Replace them instead.
+    </p>
+    <Code>{`
+      const state = store({ when: new Date(), seen: new Map<string, number>() });
+
+      state.when.setTime(0);                                // nothing updates: a Date is kept as it is
+      state.when = new Date(0);                              // its readers update
+      state.seen = new Map(state.seen).set("post-1", Date.now()); // a new Map: its readers update
+    `}</Code>
+    <h2>Sending it elsewhere</h2>
+    <p>
+      A store is a Proxy, which <code>structuredClone</code>, <code>postMessage</code> and IndexedDB cannot clone (a{" "}
+      <code>DataCloneError</code>). <code>unwrap(state)</code> gives the plain object inside: not a copy, and its reads are not tracked.
+    </p>
+    <Code>{`
+      import { store, unwrap } from "fk";
+
+      worker.postMessage(unwrap(state.todos));           // the plain array
+      await db.put("draft", structuredClone(unwrap(state))); // a copy for IndexedDB
+      localStorage.setItem("todos", JSON.stringify(state.todos)); // JSON reads through the Proxy: fine as it is
+    `}</Code>
+    <h2>A store or signals</h2>
+    <p>
+      Signals stay the fastest way to write fk, and the clearest for separate values (a count, a selected id, an open menu). A store is the
+      simplest for nested data you change in place (a form, a document, a list of objects with their own fields); it is only bundled when an
+      app imports it.
     </p>
   </>
 );
@@ -2116,6 +2462,73 @@ const Head = () => (
         </>
       );
     `}</Code>
+    <h2>One per key</h2>
+    <p>
+      Two elements with the same key are one: the one rendered last is in the head, and when it goes (its page left, its branch closed) the
+      one before is back. What makes the key:
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>element</th>
+          <th>its key</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>
+            <code>&lt;title&gt;</code>
+          </td>
+          <td>one for the document</td>
+        </tr>
+        <tr>
+          <td>
+            <code>&lt;meta&gt;</code>
+          </td>
+          <td>
+            its <code>name</code>, <code>property</code> (Open Graph), <code>http-equiv</code>, or <code>charset</code>
+          </td>
+        </tr>
+        <tr>
+          <td>
+            <code>&lt;link&gt;</code>
+          </td>
+          <td>
+            its <code>rel</code> and <code>href</code>; <code>rel</code> alone for <code>canonical</code> and <code>icon</code>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p>So a layout sets the defaults and a page under it overrides what it needs, the rest kept:</p>
+    <Code title="routes/layout.tsx">{`
+      export default (p: { children: Children }) => (
+        <>
+          <title>Blog</title>
+          <meta name="description" content="Notes on building fast web apps" />
+          <meta property="og:site_name" content="Blog" />
+          <link rel="icon" href="/favicon.svg" />
+          {p.children}
+        </>
+      );
+    `}</Code>
+    <Code title="routes/posts/[slug].tsx">{`
+      export default (p: PageProps<typeof load>) => (
+        <article>
+          <title>{p.data.title} · Blog</title>                       {/* replaces "Blog" while the post shows */}
+          <meta name="description" content={p.data.summary} />       {/* replaces the layout's */}
+          <meta property="og:image" content={p.data.cover} />        {/* added: no other og:image */}
+          <link rel="canonical" href={\`https://blog.example/posts/\${p.data.slug}\`} />
+          <h1>{p.data.title}</h1>
+        </article>
+      );
+      // back on the home page: "Blog" and the layout's description again, og:image and the canonical gone
+    `}</Code>
+    <p>A title follows its text, and attributes their signals: the head is as live as the page.</p>
+    <Code>{`
+      <title>{unread.value > 0 ? \`(\${unread.value}) Inbox\` : "Inbox"}</title>
+      <meta name="theme-color" content={dark.value ? "#09090b" : "#ffffff"} />
+    `}</Code>
+    <h2>Status</h2>
     <p>
       <code>&lt;Status code&gt;</code> sets the response's status in <a href="/docs/own-server">your own server</a>. With{" "}
       <code>routes/</code> the status comes from the load, <code>return error(body, 404)</code>, and the folder's{" "}
