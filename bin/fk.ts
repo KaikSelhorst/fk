@@ -25,6 +25,8 @@ const USAGE = `usage:
   given as the entry; fk writes the server and the client into .fk/:
   fk dev   [folder] [--port 3000] [--host]       pages rendered on the server, hot components
   fk build [folder] [--outdir dist]              dist/server.js (run it: bun dist/server.js) and dist/client/
+  fk build [folder] --static [--base /repo/]     dist/: a folder of files for any static host (GitHub Pages),
+                                                 no server; --base: the path the site is served under
 
   with a server entry (a .tsx/.ts module whose default export is the
   request handler, renderToResponse from fk/server), the app is rendered
@@ -39,8 +41,8 @@ const USAGE = `usage:
   fk messages import translations/pt.json        its texts written back into messages/pt.ts`;
 
 // Flags may come before or after the entry: `fk dev --port 4000` has none.
-const VALUE_FLAGS = new Set(["--port", "--outdir", "--client"]);
-const BOOLEAN_FLAGS = new Set(["--host"]);
+const VALUE_FLAGS = new Set(["--port", "--outdir", "--client", "--base"]);
+const BOOLEAN_FLAGS = new Set(["--host", "--static"]);
 const [command, ...args] = Bun.argv.slice(2);
 // fk messages export | import <file>: its own arguments (see messagesCommand)
 if (command === "messages") {
@@ -90,8 +92,27 @@ const flag = (name: string, fallback: string) => {
   return typeof v === "string" ? v : fallback;
 };
 
+// --static: a folder of files any static host serves, no server; --base /repo: the path the
+// app is served under (a project's GitHub Pages site), every absolute URL it writes under it
+const staticBuild = flags.has("--static");
+const givenBase = flags.get("--base");
+if ((staticBuild || givenBase !== undefined) && command !== "build")
+  fail(`${staticBuild ? "--static" : "--base"} is for fk build: fk expected fk build [folder] ${staticBuild ? "--static" : "--base /repo"}, and found fk ${command}`);
+if ((staticBuild || givenBase !== undefined) && routesRoot === null)
+  fail(`${staticBuild ? "--static" : "--base"} builds an app of routes/: fk expected a routes/ folder${given !== undefined ? ` in ${given}` : " here"}, and found ${given ?? "index.html"}`);
+if (typeof givenBase === "string" && (!givenBase.startsWith("/") || /[?#\\]|\/\.\.?(\/|$)/.test(givenBase)))
+  fail(`--base ${givenBase}: fk expected a path from the site's root, as the app's URL starts (--base /repo, for https://user.github.io/repo/)`);
+/** The deploy base: "/repo" (its trailing slash off); "" without one. */
+const deployBase = typeof givenBase === "string" ? givenBase.replace(/\/+$/, "") : "";
+
 function fail(message: string): never {
   console.error(`\x1b[31mfk\x1b[0m ${message}\n${USAGE}`);
+  process.exit(1);
+}
+
+/** A build that cannot go on: what fk found and the fix, without the usage (the command was right). */
+function stop(message: string): never {
+  console.error(`\x1b[31mfk\x1b[0m ${message}`);
   process.exit(1);
 }
 
@@ -458,18 +479,22 @@ function generate(root: string, strict = false): { server: string; client: strin
   const sockets = routes.some((r) => r.socket);
   writeIfChanged(
     server,
-    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { ${sessionConfig === null ? "" : "configureSessions, openSession, "}${sockets ? "handshakes, " : ""}dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad${locales === null ? "" : ", configureLocales, localize, localeBase, localeHead, requestLocale"} } from "fk/internal/routes";\n${sessionConfig === null ? "" : `import sessions from ${JSON.stringify(sessionConfig)};\n`}${manifest(routes, "server")}\n` +
+    `// written by fk from routes/ (do not edit)\nimport { renderToResponse } from "fk/server";\nimport { ${sessionConfig === null ? "" : "configureSessions, openSession, "}${sockets ? "handshakes, " : ""}${deployBase === "" ? "" : "baseRequest, "}dataRequest, dataResponse, endpointResponse, errorPages, FileRouter, fnResponse, formFlash, pageResponse, respond, routeHead, serverLoad${locales === null ? "" : ", configureLocales, localize, localeBase, localeHead, requestLocale"} } from "fk/internal/routes";\n${sessionConfig === null ? "" : `import sessions from ${JSON.stringify(sessionConfig)};\n`}${manifest(routes, "server")}\n` +
       // the app's languages: every locale's messages on the server
       (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\n${msgs.map(([, f], i) => `import * as msg${i} from ${JSON.stringify(f)};\n`).join("")}configureLocales(i18n, { ${msgs.map(([l], i) => `${JSON.stringify(l)}: msg${i}`).join(", ")} });\n`) +
       // sessions read before the request's code runs: with routes/session.ts (its store's are async); without, session() opens its cookie
       (sessionConfig === null ? "" : `configureSessions(sessions);\n`) +
       `// what renders (the loads run with the whole manifest: their middleware)\nconst pages = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");\nconst load: typeof serverLoad = (_, ...args) => serverLoad(routes, ...args);\n` +
       // the request's session opened first: its middleware, loads and handlers read it at once
-      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) => {\n${sessionConfig === null ? "" : "  // (no session cookie: nothing to wait for)\n  const opening = openSession(request);\n  if (opening !== undefined) await opening;\n"}  return (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server${sockets ? ", handshakes" : ""})) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages${locales === null ? "" : ", base: localeBase(request)"} }), { request, head: routeHead(routes, request, failure)${locales === null ? "" : " + localeHead(request), lang: requestLocale(request)"} }));\n};\n` +
+      `export const answer = async (request: Request, server?: Parameters<typeof endpointResponse>[2]) => {\n${sessionConfig === null ? "" : "  // (no session cookie: nothing to wait for)\n  const opening = openSession(request);\n  if (opening !== undefined) await opening;\n"}  return (request.headers.has("x-fk-data") ? await dataResponse(routes, request) : null) ??\n  (request.method === "POST" ? await fnResponse(routes, request) : null) ??\n  (await endpointResponse(routes, request, server${sockets ? ", handshakes" : ""})) ??\n  pageResponse(routes, request, (failure) => renderToResponse(() => FileRouter({ routes: pages, request, load, form: formFlash, failure, errors: errorPages${locales === null ? (deployBase === "" ? "" : `, base: ${JSON.stringify(deployBase)}`) : ", base: localeBase(request)"} }), { request, head: routeHead(routes, request, failure)${locales === null ? "" : " + localeHead(request), lang: requestLocale(request)"} }));\n};\n` +
       // with locales, the request as the routes see it (its locale's prefix read and taken off), or the redirect to send
-      (locales === null
-        ? `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => respond(request, answer(request, server));\n`
-        : `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => {\n  const r = localize(request);\n  return r instanceof Response ? r : respond(r, answer(r, server));\n};\n`) +
+      // the request as the routes see it: without the deploy base (fk build --base), a navigation's data
+      // request (by path: see dataPath) as its page's, its locale's prefix read and taken off; or the answer to send
+      `export default (request: Request, server?: Parameters<typeof endpointResponse>[2]) => {\n` +
+      (deployBase === "" ? "" : `  const based = baseRequest(request);\n  if (based instanceof Response) return based;\n`) +
+      `  const ${locales === null ? "r" : "d"} = dataRequest(${deployBase === "" ? "request" : "based"});\n` +
+      (locales === null ? "  return respond(r, answer(r, server));\n" : "  const r = localize(d);\n  return r instanceof Response ? r : respond(r, answer(r, server));\n") +
+      `};\n` +
       // WebSockets: the server's one handler and its publish(), for an app with a socket or a router's websocket
       (sockets ? `export { serving, websocket } from "fk/internal/routes";\n` : "") +
       // routes/session.ts: the built server checks its secret as it starts
@@ -483,7 +508,7 @@ function generate(root: string, strict = false): { server: string; client: strin
       (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\nconfigureLocales(i18n);\n`) +
       `${manifest(routes, "client", locales === null ? undefined : (r, load) => `withMessages(${load}, { ${Object.entries(routeMsgs.get(r.id)!).map(([l, f]) => `${JSON.stringify(l)}: () => import(${JSON.stringify(f)})`).join(", ")} })`)}\n` +
 
-      `${transitions ? `viewTransitions(${layoutType ? "true, layoutTypes" : ""});\n` : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : locales !== null ? ", undefined" : ""}${locales === null ? "" : ", localPath()"});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""}${locales === null ? "" : ", base: localBase()"} }));\n`,
+      `${transitions ? `viewTransitions(${layoutType ? "true, layoutTypes" : ""});\n` : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : locales !== null ? ", undefined" : ""}${locales === null ? "" : ", localPath()"});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""}${locales === null ? (deployBase === "" ? "" : `, base: ${JSON.stringify(deployBase)}`) : ", base: localBase()"} }));\n`,
   );
   return { server, client };
 }
@@ -517,13 +542,13 @@ const clientBuild = async (client: string, production: boolean, outdir?: string,
     // browser keeps them for good (see buildSSR)
     naming: { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
     // FK_BROWSER: fk's code for the server alone left out of the browser's (see routes.ts' locale())
-    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development"), "process.env.FK_BROWSER": '"1"' },
+    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development"), "process.env.FK_BROWSER": '"1"', "process.env.FK_BASE": JSON.stringify(deployBase), ...(staticBuild ? { "process.env.FK_STATIC": '"1"' } : {}) },
     // process.env.PUBLIC_NAME written in; any other variable is the plugin's build error
     env: "PUBLIC_*",
     // which CSS file is the entry's (see entryCSS)
     metafile: true,
     // fk's, then the app's own (bunfig.toml's: Tailwind's)
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root }), ...(await appPlugins(root ?? process.cwd(), true))],
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase }), ...(await appPlugins(root ?? process.cwd(), true))],
   });
 
 /**
@@ -953,6 +978,113 @@ function checkOutdir(outdir: string, root: string) {
 }
 
 /**
+ * fk build --static: the app as a folder of files any static host serves
+ * (GitHub Pages, Netlify, S3), no server running. Every page is a file
+ * (`docs/x.html`; one with parameters, each path of its list), each route's
+ * data the file a navigation asks for (`docs/x/__fk/2.json`, see dataPath),
+ * the error page `404.html`, the client's files beside them (no compressed
+ * copies: a host compresses itself). What needs a server is an error that
+ * names it; what a static host drops (headers, cookies) a warning.
+ */
+async function staticSite(server: string, out: string, names: Record<string, string>, clientDir: string, t0: number) {
+  const root = join(routesRoot!, "routes");
+  const routes = scanRoutes(root, () => {});
+  const at = (f: string) => relative(process.cwd(), f);
+  const problems: string[] = [];
+  for (const r of routes.filter((r) => r.kind === "endpoint"))
+    problems.push(`${at(r.file)}: ${r.socket ? "WebSockets" : "an endpoint"} answers requests, and a static site has no server to run it`);
+  for (const f of serverFiles().keys()) problems.push(`${f}: server functions run on a server, and a static site has none: call an API of your own, or deploy where Bun runs (fk build, then bun dist/server.js)`);
+  const session = sessionFile(root);
+  if (session !== null) problems.push(`${at(session)}: sessions are kept by a server, and a static site has none`);
+  if (problems.length > 0) stop(`fk build --static: what needs a server:\n  ${problems.join("\n  ")}\nfk expected an app whose every page is known when it builds; build it for a server instead (fk build, then bun dist/server.js)`);
+  if (appFile(root, "i18n") !== null)
+    console.warn(`\x1b[33mfk\x1b[0m fk build --static: each locale's pages are files under its prefix; the root shows the default locale (a static host cannot send a reader to theirs: a link to alternate() can)`);
+  // beside the generated server: fk/routes found from the app, one module for both
+  const entry = join(dirname(server), "static.ts");
+  writeFileSync(
+    entry,
+    `// written by fk build --static (do not edit): every page and its data, as files
+import { answer, routes } from "./server.ts";
+import { prerenderPages } from "fk/internal/routes";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+const out = process.env.FK_SITE!;
+const write = (path: string, body: string) => {
+  mkdirSync(dirname(join(out, path)), { recursive: true });
+  writeFileSync(join(out, path), body);
+};
+// what fk's own answer has; any other header is the app's, which a static host drops
+const OWN = new Set(["content-type", "content-length", "vary", "cache-control", "etag", "set-cookie"]);
+try {
+  const pages = await prerenderPages(routes, answer, true);
+  let data = 0;
+  let redirects = 0;
+  const headers = new Set<string>();
+  for (const p of pages) {
+    if (p.redirect !== undefined) redirects++;
+    write(p.path === "/" ? "index.html" : p.path.slice(1) + ".html", p.html);
+    for (const [key, json] of p.data) {
+      write((p.path === "/" ? "" : p.path.slice(1) + "/") + "__fk/" + key.slice(0, key.indexOf(" ")) + ".json", json);
+      data++;
+    }
+    for (const [h] of p.headers) if (!OWN.has(h) && !h.startsWith("x-fk-")) headers.add(h);
+  }
+  // any other path: the error page (a 404), as GitHub Pages and Netlify send it
+  const missing = await answer(new Request("http://localhost/__fk/not-found", { headers: { host: "localhost", accept: "text/html" } }));
+  write("404.html", await missing.text());
+  // GitHub Pages' Jekyll leaves out folders that begin with _ (__fk/): off
+  write(".nojekyll", "");
+  console.log(JSON.stringify({ pages: pages.length - redirects, redirects, data, headers: [...headers] }));
+  process.exit(0);
+} catch (e) {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+}
+`,
+  );
+  const temp = mkdtempSync(join(tmpdir(), "fk-site-"));
+  try {
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    const built = await Bun.build({
+      entrypoints: [entry],
+      outdir: temp,
+      target: "bun",
+      naming: "static.[ext]",
+      define: { "process.env.NODE_ENV": '"production"', ...names },
+      env: "PUBLIC_*",
+      plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
+    });
+    if (!built.success) {
+      for (const log of built.logs) console.error(log);
+      process.exit(1);
+    }
+    const run = Bun.spawnSync([process.execPath, join(temp, "static.js")], {
+      env: { ...process.env, NODE_ENV: "production", FK_SITE: resolve(out) },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (run.exitCode !== 0) stop(`fk build --static: a page could not be written: ${run.stderr.toString().trim()}`);
+    const made = JSON.parse(run.stdout.toString().trim().split("\n").pop()!) as { pages: number; redirects: number; data: number; headers: string[] };
+    if (made.headers.length > 0)
+      console.warn(`\x1b[33mfk\x1b[0m fk build --static: the pages' answers have headers of the app's (${made.headers.join(", ")}): a static host sends none of them (Netlify and Cloudflare Pages take a _headers file; GitHub Pages, none)`);
+    // the client's files and public/'s, as they are: the host compresses them
+    for (const e of readdirSync(clientDir, { recursive: true, withFileTypes: true })) {
+      if (!e.isFile() || /\.(br|gz|map)$/.test(e.name)) continue;
+      const from = join(e.parentPath, e.name);
+      const to = join(out, relative(clientDir, from));
+      mkdirSync(dirname(to), { recursive: true });
+      cpSync(from, to);
+    }
+    console.log(`  ${at(out)}/  ${made.pages} page${made.pages === 1 ? "" : "s"}, ${made.data} data file${made.data === 1 ? "" : "s"}${made.redirects > 0 ? `, ${made.redirects} redirect${made.redirects === 1 ? "" : "s"}` : ""}, 404.html`);
+    console.log(`\x1b[36mfk\x1b[0m build --static in ${(performance.now() - t0).toFixed(0)}ms: ${at(out)}/ for any static host${deployBase === "" ? "" : `, served under ${deployBase}/`}`);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+    rmSync(entry, { force: true });
+  }
+}
+
+/**
  * The static pages (prerender() in a route file): the app built as for its
  * server, run once, each page rendered as a request and written into `out`
  * with its loads' data. Gives how many; a failure (a guard, a page that does
@@ -1001,7 +1133,7 @@ try {
       naming: "prerender.[ext]",
       define: { "process.env.NODE_ENV": '"production"', ...names },
       env: "PUBLIC_*",
-      plugins: [fk({ ssr: true, root: appRoot(server) })],
+      plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
     });
     if (!built.success) {
       for (const log of built.logs) console.error(log);
@@ -1026,8 +1158,13 @@ try {
   }
 }
 
-async function buildSSR(server: string, client: string, outdir: string) {
+async function buildSSR(server: string, client: string, outdir: string, site?: string) {
   const t0 = performance.now();
+  // a static site (fk build --static): the app built aside, rendered into `site`
+  if (site !== undefined) {
+    checkOutdir(site, appRoot(server));
+    outdir = mkdtempSync(join(tmpdir(), "fk-static-"));
+  }
   checkOutdir(outdir, appRoot(server));
   rmSync(outdir, { recursive: true, force: true });
   const built = await clientBuild(client, true, join(outdir, "client"), appRoot(server));
@@ -1063,21 +1200,33 @@ async function buildSSR(server: string, client: string, outdir: string) {
   // the entry's script (a CSS file imported by the client is an entry too)
   const entryURL = hashed[outputs.findIndex((o) => o.kind === "entry-point" && o.path.endsWith(".js"))]!;
   // what the server's pages name: the client's script, and its CSS (none: the page links none)
+  // (the URLs a page names: under the deploy base; the files' own names, for the server to find them, without)
+  const at = (u: string) => deployBase + u;
+  const atAll = <T extends string | string[]>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Array.isArray(v) ? v.map(at) : at(v as string)]));
   const names = {
-    "process.env.FK_CLIENT": JSON.stringify(entryURL),
-    "process.env.FK_CLIENT_CSS": JSON.stringify(css ?? ""),
+    "process.env.FK_BASE": JSON.stringify(deployBase),
+    "process.env.FK_CLIENT": JSON.stringify(at(entryURL)),
+    "process.env.FK_CLIENT_CSS": JSON.stringify(css === null ? "" : at(css)),
     "process.env.FK_ROUTE_CSS": JSON.stringify(JSON.stringify(byRoute)),
-    "process.env.FK_ROUTE_CSS_FILE": JSON.stringify(JSON.stringify(routed ? assets.cssFile : {})),
+    "process.env.FK_ROUTE_CSS_FILE": JSON.stringify(JSON.stringify(routed ? atAll(assets.cssFile) : {})),
     // the scripts each page fetches side by side: the entry's, and its routes' (routeHead)
-    "process.env.FK_CLIENT_PRELOAD": JSON.stringify(assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("")),
-    "process.env.FK_ROUTE_JS": JSON.stringify(JSON.stringify(assets.js)),
+    "process.env.FK_CLIENT_PRELOAD": JSON.stringify(assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${at(u)}">`).join("")),
+    "process.env.FK_ROUTE_JS": JSON.stringify(JSON.stringify(atAll(assets.js))),
     // each locale's messages' scripts: a page fetches its own with the entry, not after it
-    "process.env.FK_LOCALE_JS": JSON.stringify(JSON.stringify(assets.locales)),
+    "process.env.FK_LOCALE_JS": JSON.stringify(JSON.stringify(atAll(assets.locales))),
     // (a "</style" in it would end the element: escaped, as CSS reads it the same)
     "process.env.FK_CLIENT_STYLE": JSON.stringify(inline?.replace(/<\/style/gi, "<\\/style") ?? ""),
   };
   const pub = join(appRoot(server), "public");
   if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true });
+  if (site !== undefined) {
+    try {
+      await staticSite(server, site, names, clientDir, t0);
+    } finally {
+      rmSync(outdir, { recursive: true, force: true });
+    }
+    return;
+  }
   // compressed while the server builds (it finds the copies when it starts)
   const compressing = compress(clientDir);
   const temp = mkdtempSync(join(tmpdir(), "fk-build-"));
@@ -1128,6 +1277,7 @@ if (existsSync(join(statics, "manifest.json"))) {
 }
 // the build's files: named by their content, a browser keeps them for good
 const hashed = new Set(${JSON.stringify(hashed)});
+const BASE = ${JSON.stringify(deployBase)};
 const IMMUTABLE = "public, max-age=31536000, immutable";
 // files compressed at build time (text: scripts, styles, svg…): a
 // .br and a .gz beside them, sent for them
@@ -1284,6 +1434,8 @@ const server = Bun.serve({
     const end = url.indexOf("?", start);
     let path = end === -1 ? url.slice(start) : url.slice(start, end);
     if (path.includes("%")) try { path = decodeURIComponent(path); } catch {}
+    // under the deploy base: a file's path without it (outside it, the app answers a 404)
+    if (BASE !== "") path = path === BASE || path.startsWith(BASE + "/") ? path.slice(BASE.length) || "/" : "";
     const f = files.get(path);
     if (f !== undefined) {
       let headers = f.headers;
@@ -1321,7 +1473,7 @@ console.log("fk → " + server.url);
     // the PUBLIC_ variables as the browser's bundle has them (written in at the
     // build), so a page and its hydration agree; the others read when it runs
     env: "PUBLIC_*",
-    plugins: [fk({ ssr: true, root: appRoot(server) })],
+    plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
   });
   rmSync(temp, { recursive: true, force: true });
   if (!result.success) {
@@ -1419,7 +1571,7 @@ switch (command) {
     const outdir = flag("outdir", "dist");
     if (routesRoot !== null) {
       const files = generate(routesRoot, true);
-      await buildSSR(files.server, files.client, outdir);
+      await buildSSR(files.server, files.client, outdir, staticBuild ? outdir : undefined);
       break;
     }
     if (ssr) {

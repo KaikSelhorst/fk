@@ -10,7 +10,10 @@ export default () => {
   return (
     <>
       <h1>Like</h1>
-      <button id="b" onClick={async () => (n.value = (await like("signals")).likes)}>Like</button>
+      <button id="b" onClick={async () => {
+        const { data } = await like("signals");
+        if (data) n.value = data.likes;
+      }}>Like</button>
       <p id="n">{n}</p>
     </>
   );

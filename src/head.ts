@@ -18,6 +18,7 @@
 // server's (src/server/dom.ts) collects them for fk/server to write.
 import { isSignal, onCleanup, renderEffect, untrack } from "./reactive";
 import { shared } from "./resource";
+import { URL_ATTRS, baseUrl } from "./elements";
 
 type Props = Record<string, unknown>;
 
@@ -66,7 +67,7 @@ function tag(name: string, props: Props): null {
     for (const k of keys) {
       const v = read(props[k]);
       if (v == null || v === false) e.removeAttribute(k);
-      else e.setAttribute(k, v === true ? "" : String(v));
+      else e.setAttribute(k, v === true ? "" : (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(k) ? baseUrl(process.env.FK_BASE!, k, String(v)) : String(v));
     }
   });
   onCleanup(() => (before !== undefined ? e.replaceWith(before) : e.remove()));

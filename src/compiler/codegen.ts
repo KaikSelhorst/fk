@@ -9,6 +9,7 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
+import { URL_ATTRS, baseUrl } from "../elements";
 import { AMBIGUOUS_TAGS, canNest, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
@@ -118,8 +119,15 @@ export class Codegen {
     private ssr = false,
     /** marking links for fk/router (see CompileOptions.links) */
     private links = true,
+    /** the deploy base, for the URL attributes written in a template (see CompileOptions.base) */
+    private base = "",
   ) {
     this.thunked = thunkComponents(src, module);
+  }
+
+  /** A written attribute's value: a URL attribute's absolute path under the deploy base. */
+  private url(name: string, value: string): string {
+    return this.base !== "" && URL_ATTRS.has(name) ? baseUrl(this.base, name, value) : value;
   }
 
   /** Compiles with `ancestors` around (see hoisted). */
@@ -401,7 +409,7 @@ export class Codegen {
           ops.push(this.binding(ref(path), name, v, svg, svgMode === 2, extra, a.kind === "expr" && /^\s*\{/.test(a.code)));
           continue;
         }
-        html += a.kind === "bool" || a.value === "" ? ` ${name}` : ` ${name}=${attrValue(a.value)}`;
+        html += a.kind === "bool" || a.value === "" ? ` ${name}` : ` ${name}=${attrValue(this.url(name, a.value))}`;
       }
       // a link: the router marks the one to the current page (aria-current)
       // (`, 1`: its href may change while it is on the page, so it is watched)
@@ -564,13 +572,13 @@ export class Codegen {
           else if (!PROPERTIES.has(name)) dyn(`_$sa(${JSON.stringify(name)}, ${v})`);
           continue;
         }
-        stat += a.kind === "bool" ? ` ${name}=""` : ` ${name}="${escapeAttr(a.value)}"`;
+        stat += a.kind === "bool" ? ` ${name}=""` : ` ${name}="${escapeAttr(this.url(name, a.value))}"`;
       }
       if (cls !== null) dyn(`_$scls(${cls})`);
       // a link to the page being rendered: aria-current, in the HTML (see $link)
       const link = this.links && el.name === "a" && !spread ? el.attrs.find((a) => a.kind !== "spread" && a.name === "href") : undefined;
       if (link !== undefined && link.kind !== "spread")
-        dyn(`_$scur(${link.kind === "expr" ? val(classify(link.code)) : JSON.stringify(link.kind === "string" ? link.value : "")})`);
+        dyn(`_$scur(${link.kind === "expr" ? val(classify(link.code)) : JSON.stringify(link.kind === "string" ? this.url("href", link.value) : "")})`);
       stat += ">";
       if (VOID.has(el.name) && !svg) return;
       if (fill !== null) {

@@ -334,3 +334,26 @@ describe("compiler", () => {
     }
   });
 });
+
+describe("a form posted with a file and no enctype: a warning", () => {
+  const warned = (src: string) => {
+    const w: string[] = [];
+    compile(src, { warn: (m) => w.push(m) });
+    return w;
+  };
+  test("said for a form the browser posts, with its line; not for one with enctype, sent from code, or with no file", () => {
+    expect(warned(`const A = () => (\n<form method="post" action={up.url} onSubmit={(e) => { if (x) { y(); } }}>\n  <input name="f" type="file" />\n</form>);`)).toEqual([
+      `fk: a <form method="post"> with a file input and no enctype (line 2): posted by the browser, it sends the file's name, not its bytes. Add enctype="multipart/form-data" to the <form>`,
+    ]);
+    for (const src of [
+      `const A = () => <form method="post" action={up.url} enctype="multipart/form-data"><input type="file" name="f" /></form>;`,
+      `const A = () => <form onSubmit={(e) => { e.preventDefault(); up(new FormData(e.currentTarget)); }}><input type="file" name="f" /></form>;`,
+      `const A = () => <form method="post" action={a.url}><input name="t" /></form>;`,
+    ])
+      expect(warned(src)).toEqual([]);
+    // once, for the browser's build: not again for the server's
+    const w: string[] = [];
+    compile(`const A = () => <form method="post"><input type="file" /></form>;`, { ssr: true, warn: (m) => w.push(m) });
+    expect(w).toEqual([]);
+  });
+});

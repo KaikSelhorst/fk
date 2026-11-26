@@ -3,7 +3,7 @@
 // A module of its own: a page that calls one carries this, not fk/routes.
 // See src/server-fns.ts for what the plugin does with them, and fnResponse
 // in src/routes.ts for the server's answer.
-import type { ServerFn } from "./routes";
+import type { SchemaFailure, SchemaInput, SchemaOutput, ServerFn, StandardSchema } from "./routes";
 import { shared } from "./resource";
 
 /**
@@ -12,37 +12,144 @@ import { shared } from "./resource";
  * top level (any module, several per module; fk's plugin gives each its id,
  * its file and its name, and the browser's build keeps none of its code, nor
  * what only it imports). Each is a public endpoint: its arguments come from
- * the network (check them), a call from another site is refused, and the
- * middleware of the folders above its file runs first (`locals()`).
- * Arguments and result go as JSON, or a FormData as a form's body. A
- * Response it throws or returns (`error()`, `redirect()`) is the answer: the
- * call rejects with it, or the browser goes to the redirect. Nothing is kept
- * nor run again after it. `fn.url` is where it is called: a form's action
- * (`<form method="post" action={like.url}>`), which works without
+ * the network, a call from another site is refused, and the middleware of
+ * the folders above its file runs first (`locals()`).
+ *
+ * With a schema first (`server(SignIn, async (input) => …)`: Zod, Valibot,
+ * ArkType or any Standard Schema), its one argument is checked before `fn`
+ * runs, `fn` getting the schema's output; a failure is the call's error,
+ * `{ issues }` with a 422, and `fn` is not called. A form posted to it (its
+ * FormData) becomes the schema's object first: a name with dots nested
+ * (`address.street`, `items.0.name`), one sent twice or ending in `[]` a
+ * list, an empty field absent, the rest as sent (text and files).
+ *
+ * The call resolves `{ data }`, or `{ error, status }` for an `error()` the
+ * function returns or throws (typed by those it returns): no try/catch for
+ * what it expects. A bug (500) and the network reject. A redirect takes the
+ * browser there. Arguments and result go as JSON; a File or Blob in them is
+ * sent as it is (multipart); a FormData alone is a form's body. Nothing is
+ * kept nor run again after it. `fn.url` is where it is called: a form's
+ * action (`<form method="post" action={like.url}>`), which works without
  * JavaScript, the page shown again after it.
  */
-export function server<A extends unknown[], R>(fn: (...args: A) => R): ServerFn<A, R>;
-export function server(id: unknown, fn?: (...args: unknown[]) => unknown): unknown {
+export function server<A extends unknown[], R>(fn: (...args: A) => R, options?: ServerOptions): ServerFn<A, R>;
+export function server<S extends StandardSchema, R>(schema: S, fn: (input: SchemaOutput<S>) => R, options?: ServerOptions): ServerFn<[SchemaInput<S> | FormData], R, SchemaFailure<R>>;
+export function server(id: unknown, a?: unknown, b?: unknown, c?: unknown): unknown {
   if (typeof id !== "string")
     throw new Error("server(): fk's plugin did not give this server function its id. Write it as `const name = server(…)` at a module's top level, built by fk (fk dev, fk build, or the plugin)");
   // in the browser: a call to the server (fk's plugin calls remote() there)
-  if (fn === undefined) return remote(FN + encodeURIComponent(id));
+  if (a === undefined) return remote(FN + encodeURIComponent(id));
+  const schema = typeof a === "function" ? null : (a as StandardSchema);
+  const fn = (schema === null ? a : b) as (...args: unknown[]) => unknown;
+  const options = (schema === null ? b : c) as ServerOptions | undefined;
+  if (schema !== null && typeof schema?.["~standard"]?.validate !== "function")
+    throw new Error(`server function ${id}: server(schema, fn) takes a Standard Schema first (Zod, Valibot, ArkType…), and found ${typeof schema}. Without one: server(fn)`);
+  if (typeof fn !== "function") throw new Error(`server function ${id}: fk expected the function to run (server(fn) or server(schema, fn)), and found ${typeof fn}`);
+  const max = options?.maxSize;
+  if (max !== undefined && !(Number.isInteger(max) && max > 0))
+    throw new Error(`server function ${id}: maxSize is the largest body its call takes, in bytes (a whole number above 0: 50 * 1024 * 1024 for 50 MB), and found ${max}`);
+  limits().set(id, max ?? MAX_SIZE);
   // on the server: the function, found by its id when the browser calls it
-  serverFns().set(id, fn);
+  // (with a schema: its input checked first, a form's fields made its object)
+  const run =
+    schema === null
+      ? fn
+      : async (...args: unknown[]) => {
+          const input = args[0] instanceof FormData ? formObject(args[0]) : args[0];
+          const r = await schema["~standard"].validate(input);
+          if (r.issues !== undefined) return invalid(r.issues);
+          return fn(r.value);
+        };
+  serverFns().set(id, run);
   // and called there (a load, an endpoint, another server function), what
-  // the browser would get: its result through JSON (a Date a string, as its
-  // type says), a Response it returns thrown (the answer of what called it)
+  // the browser would get: `{ data }` through JSON (a Date a string, as its
+  // type says) or `{ error, status }`; another Response (a redirect) thrown,
+  // the answer of what called it
   const direct = async (...args: unknown[]) => {
     if (process.env.NODE_ENV !== "production") hint(id);
-    const out = await fn(...args);
-    if (out instanceof Response) throw out;
-    return out === undefined ? undefined : JSON.parse(JSON.stringify(out));
+    let out: unknown;
+    try {
+      out = await run(...args);
+    } catch (e) {
+      if (!(e instanceof Response) || !errors.has(e)) throw e;
+      out = e;
+    }
+    if (out instanceof Response) {
+      if (errors.has(out)) return { error: JSON.parse(JSON.stringify(errors.get(out) ?? null)), status: out.status };
+      throw out;
+    }
+    return { data: out === undefined ? undefined : JSON.parse(JSON.stringify(out)) };
   };
   direct.url = FN + encodeURIComponent(id);
   return direct;
 }
 
-declare const process: { env: { NODE_ENV?: string } };
+/** What a server function takes, past its arguments. */
+export interface ServerOptions {
+  /**
+   * The largest body a call takes, in bytes: its arguments, a form and its
+   * files (10 MB by default). A larger one is refused (413) as it comes,
+   * its message naming the function. Bun's server takes 128 MB at most
+   * (its maxRequestBodySize).
+   */
+  maxSize?: number;
+}
+
+/** A call's body at most (ServerOptions.maxSize's default): 10 MB. */
+export const MAX_SIZE = 10 * 1024 * 1024;
+/** Each server function's maxSize, by its id. */
+export const limits = (): Map<string, number> => ((globalThis as any)[Symbol.for("fk.serverFnLimits")] ??= new Map());
+
+/** The bodies of error()'s Responses (fk/routes' error() keeps each): a call's error, a form's result. */
+export const errors = new WeakMap<Response, unknown>();
+
+/** A schema's failure as the call's error: 422, `{ issues }`, each with its message and its path (keys and indexes). */
+function invalid(issues: ReadonlyArray<{ message: string; path?: ReadonlyArray<PropertyKey | { key: PropertyKey }> }>): Response {
+  const body = { issues: issues.map((i) => ({ message: i.message, path: (i.path ?? []).map((p) => (typeof p === "object" ? p.key : p)).map((k) => (typeof k === "number" ? k : String(k))) })) };
+  const res = Response.json(body, { status: 422 });
+  errors.set(res, body);
+  return res;
+}
+
+/** A name part that would reach an object's prototype: refused. */
+const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * A form's FormData as the object its schema checks: a name with dots
+ * nested (`address.street`), a number part an index (`items.0.name`); a
+ * name sent more than once, or ending in `[]`, a list; an empty text ("")
+ * and an empty file input (no name, no bytes) absent, so a required field
+ * says so and an optional one passes (an empty number field is not 0).
+ * The rest as the browser sent it: text and Files, coercion the schema's.
+ * A name reaching a prototype, or an index past the form's own size, is the
+ * request's error (400).
+ */
+export function formObject(form: FormData): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const seen = new Map<string, number>();
+  let size = 0;
+  for (const k of form.keys()) seen.set(k, (seen.get(k) ?? 0) + 1), size++;
+  for (const [raw, count] of seen) {
+    const list = raw.endsWith("[]");
+    const name = list ? raw.slice(0, -2) : raw;
+    // (an empty file input: no bytes, no name; Bun reads its filename="" as none)
+    const values = form.getAll(raw).filter((x) => !(x === "" || (typeof x !== "string" && !x.name && x.size === 0)));
+    const value = list || count > 1 ? values : values[0];
+    if (value === undefined) continue;
+    const path = name.split(".");
+    if (path.some((p) => UNSAFE.has(p) || (/^\d+$/.test(p) && +p >= size)))
+      throw new Response(`a form's field ${JSON.stringify(raw)}: fk expected names of fields (address.street, items.0.name), and found one reaching an object's prototype or an index past the form's ${size} fields`, { status: 400 });
+    let at: any = out;
+    for (let i = 0; i < path.length - 1; i++) {
+      const next = at[path[i]!];
+      at = typeof next === "object" && next !== null && !(next instanceof Blob) ? next : (at[path[i]!] = /^\d+$/.test(path[i + 1]!) ? [] : {});
+    }
+    at[path.at(-1)!] = value;
+  }
+  return out;
+}
+
+declare const process: { env: { NODE_ENV?: string; FK_BASE?: string } };
 
 /** On the server, while a route's load runs (its first part): a call from it is where a page's data belongs (see hint). */
 export const loading = { n: 0 };
@@ -68,16 +175,24 @@ export const serverFns = (): Map<string, (...args: unknown[]) => unknown> => ((g
 
 /** The path a server function is called at. */
 export const FN = "/__fk/fn/";
+/** A file's place in a call's JSON (`{ "fk:file": 0 }`, the form's field "0" holding it): see callServer, placeFiles. */
+export const FILE = "fk:file";
 
 /**
  * In the browser: the server function at `url` (`/__fk/fn/` and its id,
  * encoded: written so by fk's plugin in place of `server(fn)`), as a call to the server.
  */
-export const remote = (url: string) => {
+export const remote = (path: string) => {
+  // (under the deploy base, fk build --base: the call's URL and a form's action)
+  // (written so the build drops it without a base: "" is falsy)
+  const url = process.env.FK_BASE ? process.env.FK_BASE + path : path;
   const call = (...args: unknown[]) => callServer(url, args);
   call.url = url;
   return call;
 };
+
+/** The server functions whose upload a page shows (progress(fn)): each one's sender, by its url. */
+export const senders = new Map<string, (url: string, init: RequestInit) => Promise<Response>>();
 
 /** Tells the page a call's start or end (see callServer). */
 const tell = (detail: unknown) => dispatchEvent(new CustomEvent("fk:fn", { detail }));
@@ -85,14 +200,26 @@ const tell = (detail: unknown) => dispatchEvent(new CustomEvent("fk:fn", { detai
 /** In the browser: calls the server function at `url` with `args`. */
 async function callServer(url: string, args: unknown[]): Promise<unknown> {
   // the page it is called from: the parameters of its folder's middleware
-  // (a FormData goes as a form's body, alone as its type says, the rest as JSON)
-  const form = args[0] instanceof FormData;
   const headers: Record<string, string> = { "x-fk-call": "1", "x-fk-page": window.location.pathname };
-  if (!form) headers["content-type"] = "application/json";
+  // a FormData goes as a form's body (alone, as its type says); the rest as
+  // JSON, a File or Blob in it beside it (multipart), its place `{ "fk:file": n }`
+  let body: FormData | string = args[0] as FormData;
+  if (!(body instanceof FormData)) {
+    const files: Blob[] = [];
+    body = JSON.stringify(args, (_, v) => (v instanceof Blob ? { [FILE]: files.push(v) - 1 } : v));
+    if (files[0] === undefined) headers["content-type"] = "application/json";
+    else {
+      const form = new FormData();
+      form.append("args", body);
+      files.forEach((f, i) => form.append("" + i, f));
+      headers["x-fk-files"] = "1";
+      body = form;
+    }
+  }
   // its start told to the page (pending: its url), and its end ([its url,
-  // the answer, its data]; [its url] alone when the network fails)
+  // its result]; [its url] alone when it failed: the network, a bug)
   tell(url);
-  const r = await fetch(url, { method: "POST", headers, body: form ? (args[0] as FormData) : JSON.stringify(args) }).catch((e) => {
+  const r = await (senders.get(url) ?? fetch)(url, { method: "POST", headers, body }).catch((e) => {
     tell([url]);
     throw e;
   });
@@ -110,8 +237,9 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
     }
     return new Promise(() => {});
   }
-  const data = r.ok && r.status !== 204 ? await r.json() : undefined;
-  tell([url, r, data]);
-  if (!r.ok) throw r;
-  return data;
+  // its data, or an error() it gave (fk's server marks those); else a failure: rejected
+  const out = r.ok ? { data: r.status !== 204 ? await r.json() : undefined } : r.headers.has("x-fk-error") ? { error: await r.json(), status: r.status } : undefined;
+  tell([url, out]);
+  if (out === undefined) throw r;
+  return out;
 }

@@ -32,6 +32,11 @@ export interface CompileOptions {
    * links then carry nothing for it.
    */
   links?: boolean;
+  /**
+   * The deploy base (fk build --base: "/repo"): an absolute path written in
+   * a URL attribute (`href="/style.css"`) gets it, at compile time.
+   */
+  base?: string;
 }
 
 export function compile(source: string, options: CompileOptions = {}): string {
@@ -40,9 +45,10 @@ export function compile(source: string, options: CompileOptions = {}): string {
   const skip = new Set<number>();
   for (;;) {
     try {
-      const scanner = new Scanner(source, options.module ?? "fk", skip, options.ssr, options.links ?? true);
+      const scanner = new Scanner(source, options.module ?? "fk", skip, options.ssr, options.links ?? true, options.base ?? "");
       const out = scanner.run();
       for (const w of scanner.props.warnings) options.warn?.(w);
+      if (options.warn !== undefined && !options.ssr) for (const w of formWarnings(source)) options.warn(w);
       return out;
     } catch (e) {
       if (!(e instanceof Bail) || skip.has(e.at)) throw e;
@@ -50,4 +56,36 @@ export function compile(source: string, options: CompileOptions = {}): string {
       options.warn?.(`fk: ${e.component} destructures props it ${e.reason}; they are read once, not kept live (line ${e.line})`);
     }
   }
+}
+
+/**
+ * A form the browser posts itself (`method="post"`) with a file input and
+ * no `enctype`: the browser sends the file's name, not its bytes. Said at
+ * build time (fk dev, fk build), as the line it is on. A form sent from
+ * code (`onSubmit`, a FormData) needs none: not said.
+ */
+export function formWarnings(source: string): string[] {
+  const out: string[] = [];
+  for (let at = source.indexOf("<form"); at !== -1; at = source.indexOf("<form", at + 5)) {
+    if (/[\w-]/.test(source[at + 5] ?? "")) continue;
+    // the opening tag's end: its `>` outside braces (attributes' expressions) and quotes
+    let k = at + 5;
+    for (let depth = 0, quote = ""; k < source.length; k++) {
+      const c = source[k]!;
+      if (quote !== "") {
+        if (c === quote) quote = "";
+      } else if (c === '"' || c === "'" || c === "`") quote = c;
+      else if (c === "{") depth++;
+      else if (c === "}") depth--;
+      else if (c === ">" && depth === 0) break;
+    }
+    const close = source.indexOf("</form>", k);
+    if (close === -1) break;
+    const attrs = source.slice(at + 5, k);
+    if (!/\bmethod=\{?\s*["']post["']/i.test(attrs) || /\benctype=/.test(attrs) || !/<input\b[^>]*\btype=["']file["']/.test(source.slice(k, close))) continue;
+    out.push(
+      `fk: a <form method="post"> with a file input and no enctype (line ${source.slice(0, at).split("\n").length}): posted by the browser, it sends the file's name, not its bytes. Add enctype="multipart/form-data" to the <form>`,
+    );
+  }
+  return out;
 }

@@ -113,8 +113,9 @@ export class Scanner {
     skip: Set<number>,
     private ssr = false,
     links = true,
+    base = "",
   ) {
-    this.codegen = new Codegen(src, module, ssr, links);
+    this.codegen = new Codegen(src, module, ssr, links, base);
     this.props = new PropsRewriter(src, skip);
   }
 

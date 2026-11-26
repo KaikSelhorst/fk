@@ -635,10 +635,14 @@ describe("server functions", () => {
   });
 
   test("a Response thrown or returned is the answer; a redirect, for the browser to follow; an Error goes on", async () => {
+    // an error(): marked, the call's { error, status }
     const thrown = await fnResponse(routes, call("lib/posts.ts#refuse", ["throw"]));
-    expect([thrown!.status, await thrown!.json()]).toEqual([409, { code: "throw" }]);
+    expect([thrown!.status, await thrown!.json(), thrown!.headers.get("x-fk-error")]).toEqual([409, { code: "throw" }, "1"]);
     const returned = await fnResponse(routes, call("lib/posts.ts#refuse", ["no"]));
-    expect([returned!.status, await returned!.json()]).toEqual([422, { code: "no" }]);
+    expect([returned!.status, await returned!.json(), returned!.headers.get("x-fk-error")]).toEqual([422, { code: "no" }, "1"]);
+    // any other Response: as it is, unmarked (the call rejects with it)
+    reg("lib/posts.ts#teapot", async () => new Response("teapot", { status: 418 }));
+    expect((await fnResponse(routes, call("lib/posts.ts#teapot", [])))!.headers.has("x-fk-error")).toBe(false);
     for (const id of ["lib/posts.ts#away", "lib/posts.ts#back"]) {
       const away = await fnResponse(routes, call(id, []));
       expect([away!.status, away!.headers.get("x-fk-redirect")]).toEqual([204, "/elsewhere"]);
@@ -781,22 +785,25 @@ describe("server functions", () => {
     expect(await (await fnResponse([], call("routes/posts/[slug]/_fns.ts#which", [], { "x-fk-page": "/posts/a" })))!.json()).toEqual({});
   });
 
-  test("called on the server: what the browser would get (JSON: a Date a string), a Response it returns thrown", async () => {
+  test("called on the server: what the browser would get, { data } (JSON: a Date a string) or { error, status }; a redirect thrown", async () => {
     const at = reg("lib/posts.ts#at", async (late: boolean) => (late ? error({ code: "LATE" }, 409) : { when: new Date(0), none: undefined, n: 1 }));
-    expect(await at(false)).toEqual({ when: "1970-01-01T00:00:00.000Z", n: 1 });
-    const thrown = await (at(true) as Promise<unknown>).catch((e: unknown) => e);
-    expect(thrown).toBeInstanceOf(Response);
-    expect((thrown as Response).status).toBe(409);
+    expect(await at(false)).toEqual({ data: { when: "1970-01-01T00:00:00.000Z", n: 1 } });
+    expect(await at(true)).toEqual({ error: { code: "LATE" }, status: 409 });
+    // thrown, the same
+    expect(await (reg("lib/posts.ts#late", async () => { throw error({ code: "LATE" }, 409); }) as () => Promise<unknown>)()).toEqual({ error: { code: "LATE" }, status: 409 });
+    // a redirect: the answer of what called it
+    const away = await (reg("lib/posts.ts#leave", async () => redirect("/x")) as () => Promise<unknown>)().catch((e: unknown) => e);
+    expect([(away as Response).status, (away as Response).headers.get("location")]).toEqual([302, "/x"]);
     // nothing returned: undefined
-    expect(await (reg("lib/posts.ts#quiet", async () => {}) as () => Promise<unknown>)()).toBeUndefined();
+    expect(await (reg("lib/posts.ts#quiet", async () => {}) as () => Promise<unknown>)()).toEqual({ data: undefined });
   });
 
   test("locals() in a load and in an endpoint (and the server functions they call): the request's, from their middleware", async () => {
     const who = reg("lib/posts.ts#who", async () => locals<"/">().user);
     const tree: RouteEntry[] = [
       ...routes,
-      { id: "home", kind: "page", dir: [], seg: "", load: true, mod: { load: async () => ({ direct: locals().user, called: await who() }) } },
-      { id: "api", kind: "endpoint", dir: [], seg: "who", load: false, mod: { GET: async () => ({ called: await who() }) } },
+      { id: "home", kind: "page", dir: [], seg: "", load: true, mod: { load: async () => ({ direct: locals().user, called: ((await who()) as { data: unknown }).data }) } },
+      { id: "api", kind: "endpoint", dir: [], seg: "who", load: false, mod: { GET: async () => ({ called: ((await who()) as { data: unknown }).data }) } },
     ];
     const signed = { headers: { "x-user": "ada" } };
     expect(await serverLoad(tree, tree.find((r) => r.id === "home")!, {}, new URL("http://site.test/"), at("/", signed))).toEqual({ direct: "ada", called: "ada" });
@@ -930,5 +937,118 @@ describe("cookies()", () => {
     const after: RouteEntry = { id: "late", kind: "page", dir: [], seg: "late", load: true, mod: { load: () => late() } };
     await expect(Promise.resolve(serverLoad([after], after, {}, new URL(request.url), request))).rejects.toThrow('cookies().set("late"): the answer\'s headers are sent');
     expect(() => cookies()).toThrow("cookies(): called outside a request's middleware, server function, load or endpoint");
+  });
+});
+
+describe("a server function with a schema; a form's fields; files in a call", () => {
+  const reg = server as unknown as (id: string, a: unknown, b?: unknown) => (...args: any[]) => Promise<any>;
+  /** A Standard Schema written by hand (what Zod, Valibot and ArkType implement): `check` gives the issues, `to` the output. */
+  const schema = <O>(check: (v: any) => { message: string; path?: (string | number | { key: string })[] }[], to: (v: any) => O = (v) => v) => ({
+    "~standard": { version: 1 as const, vendor: "test", validate: async (v: unknown) => { const issues = check(v); return issues.length > 0 ? { issues } : { value: to(v) }; } },
+  });
+  const Signin = schema(
+    (v) => [
+      ...(typeof v?.email === "string" && v.email.includes("@") ? [] : [{ message: "Invalid e-mail", path: ["email"] }]),
+      ...(typeof v?.age === "string" && !/^\d+$/.test(v.age) ? [{ message: "Not a number", path: [{ key: "age" }] }] : []),
+    ],
+    (v) => ({ ...v, age: v.age === undefined ? undefined : Number(v.age) }),
+  );
+  let ran = 0;
+  const signIn = reg("lib/auth.ts#signIn", Signin, async (input: { email: string; age?: number }) => {
+    ran++;
+    if (input.email === "busy@site.test") return error({ tag: "BUSY" }, 503, { headers: { "retry-after": "5" } });
+    return input;
+  });
+  const call = (id: string, init: RequestInit & { headers?: Record<string, string> }) =>
+    fnResponse([], new Request("http://site.test/__fk/fn/" + encodeURIComponent(id), { method: "POST", ...init, headers: { "x-fk-call": "1", ...init.headers } }));
+  const json = (id: string, args: unknown) => call(id, { headers: { "content-type": "application/json" }, body: JSON.stringify(args) });
+
+  test("its input checked before it runs: the schema's output given to it; a failure { issues } with a 422, the function not run", async () => {
+    ran = 0;
+    const ok = (await json("lib/auth.ts#signIn", [{ email: "ada@site.test", age: "36" }]))!;
+    expect(await ok.json()).toEqual({ email: "ada@site.test", age: 36 });
+    const bad = (await json("lib/auth.ts#signIn", [{ email: "ada", age: "x" }]))!;
+    expect([bad.status, bad.headers.get("x-fk-error"), await bad.json()]).toEqual([
+      422,
+      "1",
+      { issues: [{ message: "Invalid e-mail", path: ["email"] }, { message: "Not a number", path: ["age"] }] },
+    ]);
+    expect(ran).toBe(1);
+    // an error() it returns, with its headers
+    const busy = (await json("lib/auth.ts#signIn", [{ email: "busy@site.test" }]))!;
+    expect([busy.status, busy.headers.get("retry-after"), await busy.json()]).toEqual([503, "5", { tag: "BUSY" }]);
+    // called on the server: the same check, the same results
+    expect(await signIn({ email: "ada" })).toEqual({ error: { issues: [{ message: "Invalid e-mail", path: ["email"] }] }, status: 422 });
+    expect(await signIn({ email: "ada@site.test", age: "1" })).toEqual({ data: { email: "ada@site.test", age: 1 } });
+  });
+
+  test("not a schema: an error naming what it found", () => {
+    expect(() => reg("lib/auth.ts#odd", { parse() {} }, async () => 1)).toThrow("server function lib/auth.ts#odd: server(schema, fn) takes a Standard Schema first (Zod, Valibot, ArkType…), and found object");
+  });
+
+  test("a form posted to it: its fields as the schema's object (dots nested, [] or repeated a list, empty absent, files as sent)", async () => {
+    let got: unknown;
+    reg("lib/forms.ts#save", schema(() => []), async (input: unknown) => ((got = input), null));
+    const form = new FormData();
+    for (const [k, v] of [["name", "Ada"], ["nickname", ""], ["address.street", "Main"], ["address.city", "Rio"], ["tags[]", "a"], ["roles", "x"], ["roles", "y"], ["items.0.name", "pen"], ["items.1.name", "ink"]] as const) form.append(k, v);
+    const photo = new File(["png"], "p.png", { type: "image/png" });
+    form.append("photo", photo);
+    form.append("empty", new File([], "", { type: "application/octet-stream" }));
+    expect((await call("lib/forms.ts#save", { body: form }))!.status).toBe(200);
+    expect(got).toEqual({ name: "Ada", address: { street: "Main", city: "Rio" }, tags: ["a"], roles: ["x", "y"], items: [{ name: "pen" }, { name: "ink" }], photo: (got as { photo: File }).photo });
+    expect([await (got as { photo: File }).photo.text(), (got as { photo: File }).photo.name]).toEqual(["png", "p.png"]);
+    // a form without JavaScript: the same, as urlencoded
+    const posted = await fnResponse([], new Request("http://site.test/__fk/fn/" + encodeURIComponent("lib/forms.ts#save"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", referer: "http://site.test/news" }, body: "a.b=1&c%5B%5D=2" }));
+    expect(posted!.status).toBe(303);
+    expect(got).toEqual({ a: { b: "1" }, c: ["2"] });
+  });
+
+  test("a form's field that reaches a prototype, or an index past the form's size: a 400, nothing set", async () => {
+    reg("lib/forms.ts#any", schema(() => []), async () => null);
+    for (const name of ["__proto__.admin", "a.constructor.prototype.admin", "items.99999999.name"]) {
+      const form = new FormData();
+      form.append(name, "1");
+      const r = (await call("lib/forms.ts#any", { body: form }))!;
+      expect(r.status).toBe(400);
+      expect(await r.text()).toContain(`a form's field ${JSON.stringify(name)}`);
+    }
+    expect(({} as { admin?: unknown }).admin).toBeUndefined();
+  });
+
+  test("files in a call's arguments: each put back in its place ({ \"fk:file\": n }); a number with no file, one used twice, a text: refused", async () => {
+    let got: unknown;
+    reg("lib/files.ts#upload", async (o: unknown, n: unknown) => ((got = [o, n]), 1));
+    const form = (args: unknown, files: [string, Blob][]) => {
+      const f = new FormData();
+      f.append("args", JSON.stringify(args));
+      for (const [n, b] of files) f.append(n, b);
+      return call("lib/files.ts#upload", { headers: { "x-fk-files": "1" }, body: f });
+    };
+    const a = new File(["A"], "a.txt");
+    expect((await form([{ doc: { "fk:file": 0 }, list: [{ "fk:file": 1 }, 2] }, 3], [["0", a], ["1", new Blob(["B"])]]))!.status).toBe(200);
+    const [o, n] = got as [{ doc: File; list: [Blob, number] }, number];
+    expect([await o.doc.text(), o.doc.name, await o.list[0].text(), o.list[1], n]).toEqual(["A", "a.txt", "B", 2, 3]);
+    // a number with no file, a file placed twice, a text sent where a file goes, no JSON: 400
+    for (const [args, files] of [
+      [[{ doc: { "fk:file": 3 } }], [["0", a]]],
+      [[{ a: { "fk:file": 0 }, b: { "fk:file": 0 } }], [["0", a]]],
+      [[{ doc: { "fk:file": "x" } }], [["x", a]]],
+      [[{ doc: { "fk:file": 0 } }], []],
+    ] as [unknown, [string, Blob][]][]) {
+      got = undefined;
+      const r = (await form(args, files))!;
+      expect([JSON.stringify(args), r.status, got]).toEqual([JSON.stringify(args), 400, undefined]);
+    }
+    const text = new FormData();
+    text.append("args", '[{"doc":{"fk:file":0}}]');
+    text.append("0", "not a file");
+    expect((await call("lib/files.ts#upload", { headers: { "x-fk-files": "1" }, body: text }))!.status).toBe(400);
+    // a "__proto__" key: left as JSON made it, the object's prototype untouched
+    expect((await form(['{"__proto__":{"fk:file":0}}'], [["0", a]]))!.status).toBe(200);
+    const raw = new FormData();
+    raw.append("args", '[{"__proto__":{"fk:file":0}}]');
+    raw.append("0", a);
+    expect((await call("lib/files.ts#upload", { headers: { "x-fk-files": "1" }, body: raw }))!.status).toBe(200);
+    expect(Object.getPrototypeOf((got as [object])[0])).toBe(Object.prototype);
   });
 });

@@ -1,0 +1,170 @@
+// A server function's body, read as it comes (fnResponse): JSON, a form
+// (urlencoded or multipart), each within the function's limit. A file of a
+// multipart form is kept in memory up to SPILL, then written to a temporary
+// file as its bytes arrive: a 100 MB upload takes ~27 MB of the server's
+// memory, not the whole file twice (request.formData(): 222 MB). The
+// function gets a File either way; a temporary one is deleted once the call
+// has answered (see BodyRead.done).
+import { mkdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/** A file's bytes kept in memory up to this; past it, on disk. */
+const SPILL = 1 << 20;
+/** A part's headers: past this, not a form. */
+const HEAD_MAX = 16 << 10;
+
+/** Too large for the function's limit: fnResponse answers 413, naming it. */
+export class TooLarge extends Error {}
+/** Not the form it says it is (no boundary, a part's headers too long or unended): 400. */
+export class BadBody extends Error {}
+
+export interface BodyRead {
+  /** the body's value: JSON's, or a FormData */
+  value: unknown;
+  /** deletes the temporary files (none: a no-op) */
+  done: () => void;
+}
+
+/** The body's bytes, up to `limit`: more is TooLarge, before or while they come. */
+async function bytesOf(request: Request, limit: number): Promise<Uint8Array> {
+  const declared = Number(request.headers.get("content-length") ?? NaN);
+  if (declared > limit) throw new TooLarge();
+  if (request.body === null) return new Uint8Array(0);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of request.body) {
+    size += chunk.length;
+    if (size > limit) throw new TooLarge();
+    parts.push(chunk);
+  }
+  return Buffer.concat(parts);
+}
+
+/** The JSON body, within `limit` (unparsable: null, as before). */
+export async function jsonBody(request: Request, limit: number): Promise<unknown> {
+  const bytes = await bytesOf(request, limit);
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
+/** A form's body (urlencoded or multipart) as a FormData, within `limit`. */
+export async function formBody(request: Request, limit: number): Promise<BodyRead> {
+  const type = request.headers.get("content-type") ?? "";
+  if (!type.startsWith("multipart/form-data")) {
+    const form = new FormData();
+    for (const [k, v] of new URLSearchParams(new TextDecoder().decode(await bytesOf(request, limit)))) form.append(k, v);
+    return { value: form, done: () => {} };
+  }
+  const declared = Number(request.headers.get("content-length") ?? NaN);
+  if (declared > limit) throw new TooLarge();
+  const b = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(type);
+  if (b === null) throw new BadBody("a multipart body with no boundary");
+  const delim = Buffer.from("\r\n--" + (b[1] ?? b[2]));
+  const form = new FormData();
+  let dir: string | null = null;
+  const done = () => {
+    if (dir !== null) rmSync(dir, { recursive: true, force: true });
+  };
+  type Part = { name: string; filename: string | null; type: string; kept: Buffer[]; size: number; path: string | null; sink: ReturnType<ReturnType<typeof Bun.file>["writer"]> | null };
+  let part: Part | null = null;
+  let total = 0;
+  const write = (bytes: Buffer) => {
+    if (part === null || bytes.length === 0) return;
+    total += bytes.length;
+    if (total > limit) throw new TooLarge();
+    part.size += bytes.length;
+    if (part.sink !== null) {
+      part.sink.write(bytes);
+      return;
+    }
+    part.kept.push(bytes);
+    // a file past SPILL: on disk from here, what was kept first
+    if (part.filename !== null && part.size > SPILL) {
+      if (dir === null) mkdirSync((dir = join(tmpdir(), "fk-upload-" + crypto.randomUUID())), { recursive: true });
+      part.path = join(dir, String(part.size) + "-" + crypto.randomUUID());
+      part.sink = Bun.file(part.path).writer({ highWaterMark: 1 << 20 });
+      for (const k of part.kept) part.sink.write(k);
+      part.kept = [];
+    }
+  };
+  const end = async () => {
+    const p = part;
+    if (p === null) return;
+    part = null;
+    if (p.filename === null) form.append(p.name, Buffer.concat(p.kept).toString("utf8"));
+    else {
+      let blob: Blob;
+      if (p.sink !== null) {
+        await p.sink.end();
+        blob = Bun.file(p.path!, { type: p.type });
+      } else blob = new Blob([Buffer.concat(p.kept)], { type: p.type });
+      form.append(p.name, new File([blob], p.filename, { type: p.type }));
+    }
+  };
+  try {
+    // the body starts with "--boundary": as if a CRLF came before it
+    let buf: Buffer = Buffer.from("\r\n");
+    let inHeaders = false;
+    let last = false;
+    reading: for await (const chunk of request.body ?? []) {
+      buf = buf.length === 0 ? Buffer.from(chunk) : Buffer.concat([buf, chunk]);
+      for (;;) {
+        if (inHeaders) {
+          const h = buf.indexOf("\r\n\r\n");
+          if (h === -1) {
+            if (buf.length > HEAD_MAX) throw new BadBody("a form's part with headers past 16 kB");
+            break;
+          }
+          const head = buf.subarray(0, h).toString("utf8");
+          buf = buf.subarray(h + 4);
+          // (names and filenames as the browser escaped them: `"` as %22, as Bun's formData() gives them)
+          const disposition = /^content-disposition:(.*)$/im.exec(head)?.[1] ?? "";
+          const filename = /;\s*filename="([^"]*)"/i.exec(disposition)?.[1];
+          part = {
+            name: /;\s*name="([^"]*)"/i.exec(disposition)?.[1] ?? "",
+            filename: filename ?? null,
+            type: /^content-type:\s*([^\r\n;]+(?:;[^\r\n]*)?)$/im.exec(head)?.[1]?.trim() ?? (filename === undefined ? "" : "application/octet-stream"),
+            kept: [],
+            size: 0,
+            path: null,
+            sink: null,
+          };
+          inHeaders = false;
+          continue;
+        }
+        const at = buf.indexOf(delim);
+        if (at === -1) {
+          // all but the bytes that could start a boundary
+          const keep = Math.min(buf.length, delim.length - 1);
+          write(buf.subarray(0, buf.length - keep));
+          buf = buf.subarray(buf.length - keep);
+          break;
+        }
+        write(buf.subarray(0, at));
+        await end();
+        const after = buf.subarray(at + delim.length);
+        if (after.length < 2) {
+          buf = buf.subarray(at);
+          break;
+        }
+        // "--" after the boundary: the last one
+        if (after[0] === 0x2d && after[1] === 0x2d) {
+          last = true;
+          break reading;
+        }
+        buf = after.subarray(2);
+        inHeaders = true;
+      }
+    }
+    if (!last) throw new BadBody("a multipart body that ends before its last boundary");
+    return { value: form, done };
+  } catch (e) {
+    await (part as Part | null)?.sink?.end();
+    done();
+    throw e;
+  }
+}

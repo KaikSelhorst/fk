@@ -1613,11 +1613,11 @@ export const thing = server(async (n: number) => ({ n }));
 `;
     files["routes/res.tsx"] = `import { resource } from "fk";
 import { thing } from "../lib/things";
-export default () => { const t = resource(() => thing(1)); return <p>{t.value?.n}</p>; };
+export default () => { const t = resource(() => thing(1)); return <p>{t.value?.data?.n}</p>; };
 `;
     files["routes/loaded.tsx"] = `import type { PageProps } from "fk/routes";
 import { thing } from "../lib/things";
-export const load = () => thing(2);
+export const load = async () => (await thing(2)).data;
 export default (p: PageProps<typeof load>) => <p>{p.data.n}</p>;
 `;
     write(top, files);
@@ -2260,4 +2260,192 @@ describe("locales", () => {
       expect(err).toContain("messages/pt.ts: `extra` is not in messages/en.ts");
     });
   }, 60000);
+});
+
+describe("a site with no server (--static) and a deploy base (--base)", () => {
+  /** An app with `files`, built with `args`: its folder, the build's output folder and result. */
+  async function site(files: Record<string, string>, args: string[], run: (dir: string, out: string, b: { exitCode: number; stderr: string }) => void | Promise<void>) {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-site-"));
+    try {
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(dir, f, ".."), { recursive: true });
+        writeFileSync(join(dir, f), text);
+      }
+      const b = Bun.spawnSync([process.execPath, CLI, "build", ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      await run(dir, join(dir, "dist"), { exitCode: b.exitCode, stderr: b.stderr.toString() });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  /** A static host as GitHub Pages behaves: files only (x, x.html, x/index.html), else 404.html; under `base`. */
+  function host(root: string, base: string) {
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const path = decodeURIComponent(new URL(req.url).pathname);
+        if (path === base || path.startsWith(base + "/")) {
+          const p = path.slice(base.length) || "/";
+          for (const f of [p, p + ".html", join(p, "index.html")]) if (!f.endsWith("/") && (await Bun.file(join(root, f)).exists())) return new Response(Bun.file(join(root, f)));
+        }
+        return new Response(Bun.file(join(root, "404.html")), { status: 404, headers: { "content-type": "text/html" } });
+      },
+    });
+    return { base: `http://localhost:${server.port}`, stop: () => server.stop(true) };
+  }
+  const APP: Record<string, string> = {
+    "public/style.css": "p { color: red }\n",
+    "routes/layout.tsx":
+      'export default (p: { children?: any }) => (\n  <>\n    <link rel="stylesheet" href="/style.css" />\n    <nav><a href="/">home</a> <a href="/about">about</a> <a href="/posts/a">a</a></nav>\n    {p.children}\n  </>\n);\n',
+    "routes/index.tsx": 'export default () => <h1 id="h">home</h1>;\n',
+    "routes/about.tsx": 'export const load = () => ({ n: 7 });\nexport default (p: { data: { n: number } }) => <h1 id="h">about {p.data.n}</h1>;\n',
+    "routes/posts/[slug].tsx":
+      'import { prerender, type LoadArgs } from "fk/routes";\nexport const paths = prerender<"/posts/[slug]">(() => [{ slug: "a" }, { slug: "b" }]);\nexport const load = ({ params }: LoadArgs<"/posts/[slug]">) => ({ slug: params.slug });\nexport default (p: { data: { slug: string } }) => <h1 id="h">post {p.data.slug}</h1>;\n',
+    "routes/error.tsx": 'export default (p: { status: number }) => <h1 id="h">not found {p.status}</h1>;\n',
+  };
+  const read = (f: string) => readFileSync(f, "utf8");
+  /** A page's text, its reactive parts' markers left out. */
+  const page = async (r: Response | Promise<Response>) => (await (await r).text()).replace(/<!--[^>]*-->/g, "");
+  const files = (dir: string): string[] =>
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name).slice(dir.length + 1));
+
+  test("--static --base: every page and its data as files at their paths, every URL under the base, served by a plain file host", async () => {
+    const withRedirect = { ...APP, "routes/old.tsx": 'import { redirect } from "fk/routes";\nexport const load = () => redirect("/about");\nexport default () => null;\n' };
+    await site(withRedirect, ["--static", "--base", "/repo/"], async (_dir, out, b) => {
+      expect(b.stderr).toBe("");
+      expect(b.exitCode).toBe(0);
+      const all = files(out);
+      for (const f of ["index.html", "about.html", "posts/a.html", "posts/b.html", "404.html", ".nojekyll", "style.css"]) expect(all).toContain(f);
+      // each data file where a navigation asks for it
+      expect(all.some((f) => /^about\/__fk\/\w+\.json$/.test(f))).toBe(true);
+      expect(all.some((f) => /^posts\/a\/__fk\/\w+\.json$/.test(f))).toBe(true);
+      // a load's redirect: a page that sends the reader on (a static host sends no 302), no data file
+      expect(read(join(out, "old.html"))).toContain('<meta http-equiv="refresh" content="0; url=/repo/about">');
+      expect(all.some((f) => f.startsWith("old/"))).toBe(false);
+      // no server, no compressed copies (the host compresses)
+      expect(all.some((f) => f === "server.js" || f.endsWith(".br") || f.endsWith(".gz"))).toBe(false);
+      // the URLs it writes: under the base, a hand-written link and stylesheet too
+      const home = read(join(out, "index.html"));
+      expect(home).toContain('href="/repo/about"');
+      expect(home).toContain('href="/repo/posts/a"');
+      expect(home).toMatch(/<link[^>]* rel="stylesheet" href="\/repo\/style\.css"/);
+      expect(home).toMatch(/<script type="module" src="\/repo\/client-[\w-]+\.js"/);
+      expect(home).not.toMatch(/(?:href|src)="\/(?!repo\/)[^/]/);
+      // served as GitHub Pages does
+      const h = host(out, "/repo");
+      try {
+        expect(await page(fetch(`${h.base}/repo/about`))).toContain("about 7");
+        const aboutData = all.find((f) => /^about\/__fk\/\w+\.json$/.test(f))!;
+        expect(await (await fetch(`${h.base}/repo/${aboutData}`)).json()).toEqual({ n: 7 });
+        const postData = all.find((f) => /^posts\/b\/__fk\/\w+\.json$/.test(f))!;
+        expect(await (await fetch(`${h.base}/repo/${postData}`)).json()).toEqual({ slug: "b" });
+        const missing = await fetch(`${h.base}/repo/nowhere`);
+        expect(missing.status).toBe(404);
+        expect(await page(missing)).toContain("not found 404");
+      } finally {
+        h.stop();
+      }
+    });
+  }, 60000);
+
+  test("--static: what needs a server stops the build, naming it and the fix", async () => {
+    await site({ ...APP, "routes/api/likes.ts": "export const GET = () => ({ n: 1 });\n" }, ["--static"], (_dir, _out, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain("routes/api/likes.ts: an endpoint answers requests, and a static site has no server to run it");
+      expect(b.stderr).toContain("build it for a server instead (fk build, then bun dist/server.js)");
+    });
+    await site(
+      { ...APP, "lib/like.ts": 'import { server } from "fk/routes";\nexport const like = server(async () => 1);\n', "routes/index.tsx": 'import { like } from "../lib/like";\nexport default () => <button onClick={() => like()}>like</button>;\n' },
+      ["--static"],
+      (_dir, _out, b) => {
+        expect(b.exitCode).not.toBe(0);
+        expect(b.stderr).toContain("lib/like.ts: server functions run on a server, and a static site has none");
+      },
+    );
+    const noList = { ...APP, "routes/posts/[slug].tsx": 'export default () => <h1>post</h1>;\n' };
+    await site(noList, ["--static"], (_dir, _out, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain('routes/posts/[slug]: a page with parameters, and fk build --static writes every page as a file: fk expected its paths and found none. List them: export const paths = prerender<"/posts/[slug]">');
+    });
+  }, 90000);
+
+  test("--static and --base: for fk build and an app of routes/, a base from the root", () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-site-"));
+    try {
+      mkdirSync(join(dir, "routes"));
+      writeFileSync(join(dir, "routes/index.tsx"), "export default () => <p>x</p>;\n");
+      const run = (...a: string[]) => Bun.spawnSync([process.execPath, CLI, ...a], { cwd: dir, stdout: "pipe", stderr: "pipe" }).stderr.toString();
+      expect(run("dev", "--static")).toContain("--static is for fk build: fk expected fk build [folder] --static, and found fk dev");
+      expect(run("build", "--base", "repo")).toContain("--base repo: fk expected a path from the site's root");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("--base with a server: pages, data by path, files and server functions under it; a redirect to it; outside it, a 404", async () => {
+    const files = {
+      ...APP,
+      "lib/like.ts": 'import { server } from "fk/routes";\nexport const like = server(async () => ({ likes: 3 }));\n',
+      "routes/like.tsx": 'import { like } from "../lib/like";\nexport default () => <form method="post" action={like.url}><button>like</button></form>;\n',
+      "routes/old.tsx": 'import { redirect } from "fk/routes";\nexport const load = () => redirect("/about");\nexport default () => null;\n',
+    };
+    await site(files, ["--base", "/repo"], async (dir, _out, b) => {
+      expect(b.exitCode).toBe(0);
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 100 && !(await reachable(`${base}/repo/`)); i++) await Bun.sleep(50);
+        const about = await page(fetch(`${base}/repo/about`, { headers: { accept: "text/html" } }));
+        expect(about).toContain("about 7");
+        // the link to the page shown: marked, as written under the base
+        expect(about).toContain('<a href="/repo/about" aria-current="page">about</a>');
+        const id = readFileSync(join(dir, ".fk/server.ts"), "utf8").match(/id: "(\d+)", kind: "page", dir: \[\], seg: "about"/)![1];
+        expect(await (await fetch(`${base}/repo/about/__fk/${id}.json`)).json()).toEqual({ n: 7 });
+        expect((await fetch(`${base}/repo/style.css`)).status).toBe(200);
+        expect((await fetch(`${base}/about`, { headers: { accept: "text/html" } })).status).toBe(404);
+        const old = await fetch(`${base}/repo/old`, { redirect: "manual", headers: { accept: "text/html" } });
+        expect(old.headers.get("location")).toBe("/repo/about");
+        // a server function's form: its action under the base, and its call answered there
+        const like = await (await fetch(`${base}/repo/like`, { headers: { accept: "text/html" } })).text();
+        const action = like.match(/action="([^"]+)"/)![1]!;
+        expect(action.startsWith("/repo/__fk/fn/")).toBe(true);
+        const call = await fetch(base + action.replace(/&amp;/g, "&"), { method: "POST", headers: { "x-fk-call": "1", "content-type": "application/json", origin: base }, body: "[]" });
+        expect(await call.json()).toEqual({ likes: 3 });
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+  }, 60000);
+
+  test("locales: a link to the page shown marked under its prefix; a static build's hreflang links from the site's root", async () => {
+    const files = {
+      "routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"] });\n',
+      "messages/en.ts": 'export const hi = () => "hi";\n',
+      "messages/pt.ts": 'export const hi = () => "oi";\n',
+      "routes/about.tsx": 'import { href } from "fk/router";\nexport default () => <a href={href("/about")}>about</a>;\n',
+      "routes/index.tsx": "export default () => <p>home</p>;\n",
+    };
+    await site(files, [], async (dir, _out, b) => {
+      expect(b.exitCode).toBe(0);
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 100 && !(await reachable(`${base}/about`)); i++) await Bun.sleep(50);
+        expect(await (await fetch(`${base}/pt/about`, { headers: { accept: "text/html" } })).text()).toContain('<a href="/pt/about" aria-current="page">about</a>');
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+    await site(files, ["--static"], (_dir, out, b) => {
+      expect(b.exitCode).toBe(0);
+      const pt = readFileSync(join(out, "pt/about.html"), "utf8");
+      expect(pt).toContain('<link rel="alternate" hreflang="en" href="/about">');
+      expect(pt).not.toContain("localhost");
+    });
+  }, 90000);
 });

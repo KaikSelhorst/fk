@@ -1,10 +1,10 @@
 // fk/routes in the browser: a navigation fetches the next page's data, and
 // follows what the server answers for it (test/routes.test.ts is the server).
-import { container, fire, window } from "./dom-shim";
+import { container, fire, history, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render } from "fk";
 import { navigate } from "fk/router";
-import { errorPages, FileRouter, formResult, pending, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
+import { errorPages, FileRouter, formResult, pending, progress, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
 import { remote } from "../src/fn";
 
 // fk/routes reads the page's location as a global, as in a browser
@@ -22,11 +22,17 @@ afterEach(() => {
   navigate("/", { replace: true });
 });
 
-/** fetch answering the data requests: path → Response. */
+/** A data request's page and route, from its URL ("/dashboard/__fk/dashboard.json": "/dashboard", "dashboard"; see dataPath). */
+const dataOf = (input: RequestInfo | URL) => {
+  const m = /^(.*?)\/__fk\/([\w-]+)\.json(\?.*)?$/.exec(String(input));
+  return m === null ? { path: String(input), id: null } : { path: (m[1] || "/") + (m[3] ?? ""), id: m[2]! };
+};
+
+/** fetch answering the data requests: the page's path → Response (each asked for recorded by its page's path). */
 const answer = (by: Record<string, () => Response>) => {
   const asked: string[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const path = String(input);
+    const { path } = dataOf(input);
     asked.push(path);
     return by[path]!();
   }) as typeof fetch;
@@ -202,7 +208,8 @@ describe("a click on a link", () => {
     const at: string[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       at.push(location.pathname);
-      return input === "/dashboard" ? Response.json({ n: 1 }) : new Response(null, { status: 404 });
+      // the data asked for by its path: the page's, then the route's id
+      return input === "/dashboard/__fk/dashboard.json" ? Response.json({ n: 1 }) : new Response(null, { status: 404 });
     }) as typeof fetch;
     let imports = 0;
     const lazy: RouteEntry[] = routes.map((e) =>
@@ -222,9 +229,9 @@ describe("a click on a link", () => {
 describe("a layout's data below it", () => {
   test("a page reads it by the layout's key: the layout's request, not a second one", async () => {
     const asked: string[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const id = new Headers(init?.headers).get("x-fk-data");
-      asked.push(`${id} ${String(input)}`);
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const { id, path } = dataOf(input);
+      asked.push(`${id} ${path}`);
       return Response.json(id === "team" ? { name: "fk team" } : null);
     }) as typeof fetch;
     const team: RouteEntry[] = [
@@ -248,6 +255,44 @@ describe("a layout's data below it", () => {
   });
 });
 
+describe("a layout's data under a router's base (a locale's prefix, a deploy base)", () => {
+  test("asked for once while the reader moves between its pages: its key is the routes' path, with or without the base", async () => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const { id, path } = dataOf(input);
+      asked.push(`${id} ${path}`);
+      return Response.json(id === "team" ? { name: "fk team" } : { page: path });
+    }) as typeof fetch;
+    const team: RouteEntry[] = [
+      { id: "team", kind: "layout", dir: ["team"], seg: "", load: true, mod: { default: (p: { data?: { name: string }; children?: any }) => <section>{p.data?.name}{p.children}</section> } },
+      { id: "a", kind: "page", dir: ["team"], seg: "a", load: true, mod: { default: () => <a href="/pt/team/b">b</a> } },
+      { id: "b", kind: "page", dir: ["team"], seg: "b", load: true, mod: { default: () => <a href="/pt/team/a">a</a> } },
+    ];
+    history.replaceState(null, "", "/pt/team/a");
+    const root = container();
+    unmount = render(() => FileRouter({ routes: team, base: "/pt" }), root);
+    await tick();
+    await tick();
+    // the layout's data once, the first page's once
+    expect(asked.filter((a) => a.startsWith("team "))).toEqual(["team /pt/team/a"]);
+    // the page's one link, wherever it is in the tree
+    const link = (n: any = root): Element => (n.nodeName === "A" ? n : [...(n.childNodes ?? [])].map((c) => link(c)).find(Boolean)!);
+    fire(link(), "click", { button: 0 });
+    await tick();
+    await tick();
+    fire(link(), "click", { button: 0 });
+    await tick();
+    await tick();
+    // two navigations in its folder: each page's data, the layout's not again
+    expect(asked.filter((a) => a.startsWith("team "))).toEqual(["team /pt/team/a"]);
+    expect(asked.filter((a) => !a.startsWith("team "))).toEqual(["a /pt/team/a", "b /pt/team/b", "a /pt/team/a"]);
+    // the browser's router is one for the page: its base back to none, for the tests after this one
+    unmount();
+    history.replaceState(null, "", "/");
+    unmount = render(() => FileRouter({ routes: team }), container());
+  });
+});
+
 describe("formResult in the browser", () => {
   test("what a call from code on the page gave: its data, its error()'s body and status; another function's not; none once the page is gone", async () => {
     let reply = () => Response.json({ email: "ada@site.test" });
@@ -264,8 +309,9 @@ describe("formResult in the browser", () => {
     expect(html(root)).toBe("<p>none</p>");
     await subscribe(new FormData());
     expect(html(root)).toBe('<p>{"data":{"email":"ada@site.test"}}</p>');
-    reply = () => Response.json({ email: "x", message: "Invalid e-mail" }, { status: 422 });
-    await subscribe(new FormData()).catch(() => {});
+    // an error() it gave (fk's server marks it)
+    reply = () => Response.json({ email: "x", message: "Invalid e-mail" }, { status: 422, headers: { "x-fk-error": "1" } });
+    expect(await subscribe(new FormData())).toEqual({ error: { email: "x", message: "Invalid e-mail" }, status: 422 });
     await tick();
     expect(r.value).toEqual({ error: { email: "x", message: "Invalid e-mail" }, status: 422 });
     // another function's call is not this one's
@@ -282,6 +328,61 @@ describe("formResult in the browser", () => {
     reply = () => Response.json({ email: "late" });
     await subscribe(new FormData());
     expect(r.value).toBeUndefined();
+  });
+});
+
+describe("progress in the browser", () => {
+  test("a watched function's call sent by XMLHttpRequest: its bytes sent as they go, undefined once it has answered; its result as fetch's", async () => {
+    const real = (globalThis as any).XMLHttpRequest;
+    let sent: { headers: Record<string, string>; body: unknown } | null = null;
+    let finish!: () => void;
+    (globalThis as any).XMLHttpRequest = class {
+      upload: { onprogress?: (e: { loaded: number; total: number }) => void } = {};
+      onload?: () => void;
+      onerror?: () => void;
+      status = 0;
+      response: ArrayBuffer | null = null;
+      responseType = "";
+      private h: Record<string, string> = {};
+      open() {}
+      setRequestHeader(k: string, v: string) {
+        this.h[k] = v;
+      }
+      getAllResponseHeaders() {
+        return "content-type: application/json\r\nx-fk-error: 1\r\n";
+      }
+      send(body: unknown) {
+        sent = { headers: this.h, body };
+        this.upload.onprogress?.({ loaded: 50, total: 200 });
+        finish = () => {
+          this.upload.onprogress?.({ loaded: 200, total: 200 });
+          this.status = 413;
+          this.response = new TextEncoder().encode('{"tag":"BIG"}').buffer as ArrayBuffer;
+          this.onload?.();
+        };
+      }
+    };
+    try {
+      const upload = remote("/__fk/fn/lib%2Fup.ts%23upload") as unknown as ServerFn<[{ f: File }], number>;
+      let p!: ReturnType<typeof progress>;
+      const root = container();
+      unmount = render(() => {
+        p = progress(upload);
+        return <p>{() => JSON.stringify(p.value) ?? "none"}</p>;
+      }, root);
+      expect(html(root)).toBe("<p>none</p>");
+      const call = upload({ f: new File(["x".repeat(10)], "a.txt") });
+      await tick();
+      expect(html(root)).toBe('<p>{"loaded":50,"total":200}</p>');
+      expect(sent!.headers).toMatchObject({ "x-fk-call": "1", "x-fk-files": "1" });
+      expect(sent!.body).toBeInstanceOf(FormData);
+      finish();
+      // an error() it gave, as with fetch; the progress gone
+      expect(await call).toEqual({ error: { tag: "BIG" }, status: 413 });
+      expect(html(root)).toBe("<p>none</p>");
+    } finally {
+      (globalThis as any).XMLHttpRequest = real;
+    }
   });
 });
 

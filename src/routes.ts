@@ -18,12 +18,14 @@
 // it with the page (a resource: hydration does not load it again); in the
 // browser, a navigation fetches the next route's data and code, and keeps
 // the page it leaves until both are there.
+import { baseUrl } from "./elements";
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent, type Component } from "./dom";
 import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Resource } from "./resource";
 import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
-import { FN, loading, serverFns } from "./fn";
+import { errors, FILE, FN, limits, loading, MAX_SIZE, senders, serverFns } from "./fn";
+import { BadBody, formBody, jsonBody, TooLarge } from "./form-body";
 
 export { server } from "./fn";
 
@@ -163,16 +165,14 @@ export interface TypedResponse<T, S extends number> extends Response {
  * A JSON response with a status, its body typed for the caller:
  * `return error({ code: "AUTH" }, 401)` in an endpoint, and `api.get` gives
  * `{ code: string }` when the status is 401. Returned, it is typed; thrown,
- * it is sent the same, but TypeScript does not type what is thrown.
+ * it is sent the same, but TypeScript does not type what is thrown. Its
+ * headers as a third argument: `error({ tag: "BUSY" }, 503, { headers: { "retry-after": "5" } })`.
  */
-export const error = <const T, const S extends number>(body: T, status: S): TypedResponse<T, S> => {
-  const res = Response.json(body, { status }) as TypedResponse<T, S>;
+export const error = <const T, const S extends number>(body: T, status: S, init?: { headers?: HeadersInit }): TypedResponse<T, S> => {
+  const res = Response.json(body, { status, headers: init?.headers }) as TypedResponse<T, S>;
   errors.set(res, body);
   return res;
 };
-
-/** The bodies of error()'s Responses: a form's result takes it without reading the Response again. */
-const errors = new WeakMap<Response, unknown>();
 
 /**
  * A redirect (302) to a page, by key and `params` like `href`, or to any
@@ -182,7 +182,9 @@ const errors = new WeakMap<Response, unknown>();
  * there instead.
  */
 export function redirect<T extends string>(to: To<T>, ...options: WithParams<T>): Response {
-  return new Response(null, { status: 302, headers: { location: href<string>(to, ...(options as unknown as [])) } });
+  const location = href<string>(to, ...(options as unknown as []));
+  // (an app's absolute path under the deploy base: href() adds it only where a router renders)
+  return new Response(null, { status: 302, headers: { location: BASE !== "" ? baseUrl(BASE, "href", location) : location } });
 }
 
 /**
@@ -248,6 +250,11 @@ const mods = new Map<string, RouteModule>();
  * under it.
  */
 function dataKey(e: RouteEntry, path: string): string {
+  // in the browser, a location's path (with the router's base: the deploy base, a locale's
+  // prefix) and the router's (without) are one key: the path as the routes see it
+  const base = typeof window !== "undefined" ? routerBase() : "";
+  // ("/pt/x", "/pt", "/pt?q" under "/pt"; "/pt-guide" is a path of its own)
+  if (base !== "" && path.startsWith(base) && "/?".includes(path[base.length] ?? "/")) path = "/" + path.slice(base.length).replace(/^\//, "");
   if (e.kind === "page") return path;
   const segs = path.split("?")[0]!.split("/").filter(Boolean);
   return "/" + segs.slice(0, e.dir.length).join("/");
@@ -692,7 +699,73 @@ const fetching = new Map<string, Promise<unknown>>();
 const ahead = new Map<string, { res: Promise<Response>; at: number }>();
 const fresh = (a: { at: number } | undefined) => a !== undefined && performance.now() - a.at < 3e3;
 
-const ask = (e: RouteEntry, path: string) => fetch(path, { headers: { "x-fk-data": e.id } });
+/**
+ * Where a route's data for a page is: its path, the route's id ("/posts/x" →
+ * "/posts/x/__fk/2.json"), the same URL with fk's server (which answers it)
+ * or as a file (fk build --static writes it there).
+ */
+export const dataPath = (path: string, id: string): string => {
+  const q = path.indexOf("?");
+  const p = q === -1 ? path : path.slice(0, q);
+  return (p.endsWith("/") ? p : p + "/") + "__fk/" + id + ".json" + (q === -1 ? "" : path.slice(q));
+};
+const ask = (e: RouteEntry, path: string) => fetch(dataPath(path, e.id));
+
+const DATA = /^(.*?)\/__fk\/([\w-]+)\.json$/;
+/**
+ * On the server: a data request (see dataPath) as the request for its page,
+ * the route's id in `x-fk-data` (what dataResponse reads); any other request
+ * as it is. A cheap check first: a page's request costs ~5 ns here.
+ */
+export function dataRequest(request: Request): Request {
+  const href = request.url;
+  const q = href.indexOf("?", href.indexOf("//") + 2);
+  const end = q === -1 ? href.length : q;
+  if (!href.endsWith(".json", end) || href.lastIndexOf("/__fk/", end) === -1 || (request.method !== "GET" && request.method !== "HEAD")) return request;
+  const from = href.indexOf("/", href.indexOf("//") + 2);
+  const m = DATA.exec(href.slice(from, end));
+  if (m === null) return request;
+  const headers = new Headers(request.headers);
+  headers.set("x-fk-data", m[2]!);
+  const r = new Request(href.slice(0, from) + (m[1] || "/") + href.slice(end), { method: request.method, headers, signal: request.signal });
+  carry(request, r);
+  return r;
+}
+
+/** The deploy base fk build writes in (`--base /repo`: "/repo"); "" without one. */
+const BASE: string = process.env.FK_BASE ?? "";
+
+/** A path of this site as the app's routes see it: without the deploy base ("/repo/docs" → "/docs"). */
+export const unbase = (path: string): string => {
+  // (read here: a build's define writes "" in, and an app without a base keeps the path as it is)
+  const b = process.env.FK_BASE ?? "";
+  return b !== "" && (path === b || path.startsWith(b + "/")) ? path.slice(b.length) || "/" : path;
+};
+
+/**
+ * On the server, first: a request under the deploy base as the routes see it
+ * (its path without the base; its URL as asked kept for the router, see
+ * FileRouter); one outside it, a 404. Without a base, the request as it is.
+ */
+export function baseRequest(request: Request): Request | Response {
+  if (BASE === "") return request;
+  const href = request.url;
+  const from = href.indexOf("/", href.indexOf("//") + 2);
+  const q = href.indexOf("?", from);
+  const path = q === -1 ? href.slice(from) : href.slice(from, q);
+  if (path !== BASE && !path.startsWith(BASE + "/")) return new Response("Not found", { status: 404 });
+  const r = new Request(href.slice(0, from) + unbase(path) + (q === -1 ? "" : href.slice(q)), request);
+  runs(r).set("url", href);
+  return r;
+}
+
+/** A request made again from another (localize, dataRequest): the URL it was asked with goes with it, and whether the build rendered it. */
+const carry = (from: Request, to: Request) => {
+  const runs0 = loads.get(from);
+  const url = runs0?.get("url");
+  if (url !== undefined) runs(to).set("url", url);
+  if (runs0?.get("build") === true) runs(to).set("build", true);
+};
 
 /** The data of route `e` at `path` (the page's, with the base), from the server: a navigation in the browser. */
 function fetchData(e: RouteEntry, path: string): Promise<unknown> {
@@ -714,8 +787,9 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
         // failure: the nearest error page gets it, with its body read now (it
         // shows at once)
         if (!r.ok) {
-          // no error page above it: the page loaded, the server's answer (the router waits for it)
-          if (!covered(e)) {
+          // no error page above it: the page loaded, the server's answer (the router waits for it);
+          // on a static host (fk build --static), no file there: the host's answer for the page (a redirect's file)
+          if (process.env.FK_STATIC !== undefined || !covered(e)) {
             fetching.delete(k);
             return new Promise<never>(() => reload());
           }
@@ -1150,7 +1224,8 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
     styles = props.styles;
   }
   const app = new FkElement(Router, {
-    url: request?.url,
+    // the URL as it was asked (under the deploy base, a locale's prefix): the router takes its base off itself
+    url: request === undefined ? undefined : ((loads.get(request)?.get("url") as string | undefined) ?? request.url),
     // a locale's pages are under its prefix (see locales): links and navigations keep it
     base: props.base,
     // on the server, a <Navigate> rendered ends the page (a Response thrown:
@@ -1438,8 +1513,10 @@ export type FolderLocals<F extends string> = string extends F
     ? Locals
   : FolderMap[F & keyof FolderMap] extends { middleware: infer L } ? { [P in keyof Merged<L>]: Merged<L>[P] } : {};
 
-/** What a server function's argument can be: what JSON carries as it is (no Date, Map, function nor class instance; a FormData only alone, see ServerFn). */
-export type Wire<T> = T extends string | number | boolean | null | undefined
+/** What a server function's argument can be: what JSON carries as it is (no Date, Map, function nor class instance), Files and Blobs anywhere in it (a FormData only alone, see ServerFn). */
+export type Wire<T> = unknown extends T
+  ? T
+  : T extends string | number | boolean | null | undefined | Blob
   ? T
   : T extends (...args: never[]) => unknown
     ? never
@@ -1455,12 +1532,44 @@ export type Wire<T> = T extends string | number | boolean | null | undefined
  * A server function as the browser calls it: its arguments JSON can carry (or
  * a FormData), its result as JSON gives it back; `url`, a form's action.
  */
-export type ServerFn<A extends unknown[], R> = ((...args: A extends [FormData] ? A : { [I in keyof A]: Wire<A[I]> }) => Promise<Answer<Exclude<Awaited<R>, Response>>>) & {
+export type ServerFn<A extends unknown[], R, E = Failure<R>> = ((...args: Args<A>) => Promise<CallResult<R, E>>) & {
   /** where it is called: `<form method="post" action={like.url}>` posts the form to it, without JavaScript */
   readonly url: string;
-  /** (types only: the error()s it returns, for formResult) */
-  readonly [failures]?: Failure<R>;
+  /** (types only: the error()s it gives, for formResult) */
+  readonly [failures]?: E;
 };
+/** A server function's arguments as the browser sends them: JSON's (see Wire), or a FormData alone, a form's body. */
+type Args<A extends unknown[]> = A extends [infer X] ? (FormData extends X ? [Wire<Exclude<X, FormData>> | FormData] : [Wire<X>]) : { [I in keyof A]: Wire<A[I]> };
+/** What a call resolves: `{ data }`, or `{ error, status }` for an error() it gave (check `error` first: `data` is then undefined). */
+export type CallResult<R, E> = { data: Answer<Exclude<Awaited<R>, Response>>; error?: undefined; status?: undefined } | Exclusive<E>;
+
+/** Each error's body with the others' keys as `?: undefined`: `error?.tag` reads across them all, and narrows. */
+type Exclusive<E> = Bodies<E> extends infer B ? (E extends { error: infer X; status: infer S } ? { error: Fill<X, KeysOf<B>>; status: S; data?: undefined } : E) : never;
+type Bodies<E> = E extends { error: infer X } ? X : never;
+type KeysOf<U> = U extends object ? keyof U : never;
+type Fill<X, All extends PropertyKey> = X extends object
+  ? [Exclude<All, keyof X>] extends [never]
+    ? X
+    : X & { readonly [K in Exclude<All, keyof X>]?: undefined }
+  : X;
+
+/** A schema fk checks a server function's input with: the Standard Schema interface (standardschema.dev), which Zod, Valibot and ArkType implement. */
+export interface StandardSchema<I = unknown, O = I> {
+  readonly "~standard": {
+    readonly version: 1;
+    readonly vendor: string;
+    readonly validate: (value: unknown) => StandardResult<O> | Promise<StandardResult<O>>;
+    readonly types?: { readonly input: I; readonly output: O } | undefined;
+  };
+}
+type StandardResult<O> =
+  | { readonly value: O; readonly issues?: undefined }
+  | { readonly issues: ReadonlyArray<{ readonly message: string; readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined }> };
+/** What a schema takes, and what it gives (`server(schema, fn)`: the call's argument, and `fn`'s). */
+export type SchemaInput<S extends StandardSchema> = NonNullable<S["~standard"]["types"]>["input"];
+export type SchemaOutput<S extends StandardSchema> = NonNullable<S["~standard"]["types"]>["output"];
+/** A schema's failure, as a call gives it: each issue's message and path (`["address", "street"]`, `["items", 0]`). */
+export type Invalid = { error: { issues: { message: string; path: (string | number)[] }[] }; status: 422; data?: undefined };
 /** A server function's result in the browser: JSON's, and undefined when it returns nothing (an answer with no body). */
 type Answer<R> = unknown extends R ? R : Wired<Exclude<R, void | undefined>> | (undefined extends R ? undefined : void extends R ? undefined : never);
 
@@ -1712,11 +1821,11 @@ export function configureLocales(l: Locales, messages: Record<string, unknown> =
     }
   else {
     // the browser: its page's locale, its messages arriving with each route's code (see routeMessages)
-    const first = location.pathname.split("/")[1]!;
+    const first = unbase(location.pathname).split("/")[1]!;
     const cur = (i18n.current = i18n.all.includes(first) && first !== c.default ? first : c.default);
     i18n.messages[cur] = {};
     // a link to another locale's page: loaded whole, with its messages (not a navigation in this one)
-    otherDocuments((p) => underLocale(p)[0] !== cur);
+    otherDocuments((p) => underLocale(unbase(p))[0] !== cur);
   }
 }
 
@@ -1795,7 +1904,7 @@ export function localize(request: Request): Request | Response {
   const page = get && (h.get("accept")?.includes("text/html") ?? false);
   const first = firstSegment(pathname);
   // the default's prefix: the path without it
-  if (get && first === i18n.def && i18n.all.length > 1) return new Response(null, { status: 301, headers: { location: (pathname.slice(first.length + 1) || "/") + (q === -1 ? "" : href.slice(q)) } });
+  if (get && first === i18n.def && i18n.all.length > 1) return new Response(null, { status: 301, headers: { location: BASE + (pathname.slice(first.length + 1) || "/") + (q === -1 ? "" : href.slice(q)) } });
   // a call or a form from a page: that page's locale (its path in a header)
   const call = pathname.startsWith("/__fk/fn/");
   const by = call ? (h.get("x-fk-page") ?? h.get("referer")) : null;
@@ -1803,7 +1912,7 @@ export function localize(request: Request): Request | Response {
   const [l, path] = underLocale(byPath ?? pathname);
   if (page && pathname === "/") {
     const want = preferred(request);
-    if (want !== undefined && want !== i18n.def) return new Response(null, { status: 302, headers: { location: "/" + want + (q === -1 ? "" : href.slice(q)), vary: "accept-language, cookie" } });
+    if (want !== undefined && want !== i18n.def) return new Response(null, { status: 302, headers: { location: BASE + "/" + want + (q === -1 ? "" : href.slice(q)), vary: "accept-language, cookie" } });
   }
   let r = request;
   if (l !== i18n.def) {
@@ -1816,6 +1925,10 @@ export function localize(request: Request): Request | Response {
       r = new Request(href, { method: request.method, headers, body: request.body, signal: request.signal, ...(request.body ? { duplex: "half" } : {}) } as RequestInit);
     }
     runs(r).set("locale", l);
+    // the URL as it was asked, for the router (its links' aria-current): with the prefix
+    if (byPath === null) runs(r).set("url", (loads.get(request)?.get("url") as string | undefined) ?? request.url);
+    else carry(request, r);
+    if (loads.get(request)?.get("build") === true) runs(r).set("build", true);
   }
   // a page in a locale: the reader's choice for the root's next visit (set once: a browser keeps it)
   if (page && localeCookie(request) !== l) jarFor(r).api.set("locale", l, { maxAge: 60 * 60 * 24 * 365 });
@@ -1823,14 +1936,14 @@ export function localize(request: Request): Request | Response {
 }
 
 /** In the browser: the page's path without its locale's prefix, and that prefix (the router's base), for the CLI's client. */
-export const localPath = (): string => underLocale(location.pathname)[1];
-export const localBase = (): string => prefixOf(i18n!.current!);
+export const localPath = (): string => underLocale(unbase(location.pathname))[1];
+export const localBase = (): string => (process.env.FK_BASE ?? "") + prefixOf(i18n!.current!);
 
 /** A request's locale (see localize): its page's `<html lang>`. */
 export const requestLocale = (request: Request): string | undefined => (runs(request).get("locale") as string | undefined) ?? i18n?.def;
 
 /** The base a request's routes render under: its locale's prefix (see FileRouter). */
-export const localeBase = (request: Request): string => prefixOf((runs(request).get("locale") as string | undefined) ?? i18n?.def ?? "");
+export const localeBase = (request: Request): string => BASE + prefixOf((runs(request).get("locale") as string | undefined) ?? i18n?.def ?? "");
 
 /** Each route's messages' scripts by locale ("pt 3"), as the build wrote them (`process.env.FK_LOCALE_JS`); none in fk dev. */
 let localeJs: Record<string, string[]> | undefined;
@@ -1852,7 +1965,8 @@ export function localeHead(request: Request): string {
   const origin = esc(`${scheme}://${askedHost(request)}`);
   const tail = esc(path) + (q === -1 ? "" : esc(href.slice(q)));
   const root = path === "/" ? (q === -1 ? "" : esc(href.slice(q))) : tail;
-  const at = (l: string) => origin + prefixOf(l) + (l !== i18n!.def ? root : tail);
+  // (rendered by the build: the site's host is not known, the links from its root)
+  const at = (l: string) => (runs(request).get("build") === true ? "" : origin) + BASE + prefixOf(l) + (l !== i18n!.def ? root : tail);
   let out = "";
   for (const l of i18n.all) out += `<link rel="alternate" hreflang="${l}" href="${at(l)}">`;
   return out + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;
@@ -2351,82 +2465,135 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   const h = request.headers;
   const type = h.get("content-type") ?? "";
   const byCode = h.has("x-fk-call");
+  // its body as it comes, within its limit (a form's large files on disk, deleted once it has answered)
+  const limit = limits().get(id) ?? MAX_SIZE;
   let args: unknown;
-  if (type.startsWith("application/json"))
-    try {
-      args = await request.json();
-    } catch {
-      args = null;
-    }
-  else if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) args = [await request.formData()];
-  else return new Response("a server function takes JSON, or a form", { status: 415 });
-  if (!Array.isArray(args)) return new Response("a server function's arguments are a JSON array", { status: 400 });
-  // the page it was called from: fk's call says, a form's browser gives its
-  // Referer (the site's own; the page it is shown again)
-  let back: string | null = null;
-  if (!byCode) {
-    // the site's own, by its host as the browser knows it (behind a proxy the
-    // request's URL has another host and scheme); its path with one slash:
-    // "//evil.test" or "/\\evil.test" would be another site's URL in a Location
-    const m = /^https?:\/\/([^/?#]+)(\/[^#]*)?/.exec(h.get("referer") ?? "");
-    if (m !== null && m[1] === askedHost(request)) back = "/" + (m[2] ?? "").replace(/^[/\\]+/, "");
-  }
-  // (per manifest: fk dev makes a new one on a save)
-  let folders = fnFolders.get(routes);
-  if (folders === undefined) fnFolders.set(routes, (folders = new Map()));
-  let folder = folders.get(file);
-  if (folder === undefined) {
-    // its folder in routes/: the middleware there and above; outside it, the root's
-    const dir = file.startsWith("routes/") ? file.split("/").slice(1, -1) : [];
-    folders.set(
-      file,
-      (folder = {
-        pattern: dir.some((d) => d.startsWith("[")) ? parse("/" + dir.join("/")) : null,
-        mws: routes.filter((r) => r.kind === "middleware" && r.dir.length <= dir.length && r.dir.every((d, i) => d === dir[i])).sort((a, b) => a.dir.length - b.dir.length),
-      }),
-    );
-  }
-  // a folder with parameters (routes/posts/[slug]/): its middleware gets them from the page
-  let params: Params = {};
-  if (folder.pattern !== null) {
-    const page = byCode ? h.get("x-fk-page") : back === null ? null : back.split(/[?#]/)[0]!;
-    const got = page === null ? null : matchPattern(folder.pattern, segments(page), true);
-    if (got === null)
-      return new Response(`server function ${id} is called from ${page ?? "no page"}, outside its folder: its middleware needs the folder's parameters`, { status: 400 });
-    params = got;
-  }
-  let out: unknown;
+  let done = () => {};
   try {
-    const locals = folder.mws.length > 0 ? await localsOf(folder.mws, params, new URL(href), request) : NONE;
-    out = await fnScope().run({ locals, request }, () => fn(...(args as unknown[])));
+    if (type.startsWith("application/json")) args = await jsonBody(request, limit);
+    else if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) {
+      const read = await formBody(request, limit);
+      done = read.done;
+      const form = read.value as FormData;
+      if (byCode && h.has("x-fk-files")) {
+        // a call's arguments with files: its JSON (each file's place `{ "fk:file": n }`), the files by their number
+        try {
+          args = placeFiles(JSON.parse(String(form.get("args"))), form, new Set());
+        } catch {
+          done();
+          return new Response("a server function's arguments with files: fk expected its JSON and each file at a place it left for it", { status: 400 });
+        }
+      } else args = [form];
+    } else return new Response("a server function takes JSON, or a form", { status: 415 });
   } catch (e) {
-    // a Response thrown (error(), redirect(), the middleware's) is the answer
-    if (!(e instanceof Response)) throw e;
-    out = e;
+    if (e instanceof TooLarge)
+      return new Response(
+        `server function ${id}: its call's body is past its limit, ${limit} bytes: fk refused the rest. To take more: server(fn, { maxSize: ${Math.max(limit * 2, 50 * 1024 * 1024)} }) (bytes), up to Bun's 128 MB`,
+        { status: 413 },
+      );
+    if (e instanceof BadBody) return new Response(`server function ${id}: ${e.message}`, { status: 400 });
+    throw e;
   }
-  // its answer, with the cookies set (a server of one's own has no respond())
-  const answer = (res: Response) => withCookies(request, res);
-  const to = out instanceof Response ? out.headers.get("location") : null;
-  const redirected = to !== null && (out as Response).status >= 300 && (out as Response).status < 400;
-  // a form the browser posted: a page to show (the redirect, or the one it
-  // came from, with what the function gave in a cookie read once: see formResult)
-  if (!byCode) {
-    let cookie: string | null = null;
-    if (!redirected && back !== null) {
-      if (out instanceof Response) {
-        // an error() (its body kept: not read again); any other Response is the answer as it is
-        const body = errors.get(out);
-        if (body !== undefined) cookie = flash(request, id, back, { e: body, s: out.status });
-        else if ((out.headers.get("content-type") ?? "").includes("json")) cookie = flash(request, id, back, { e: await out.json(), s: out.status });
-        else return answer(out);
-      } else if (out !== undefined) cookie = flash(request, id, back, { d: out });
-    } else if (out instanceof Response && !redirected) return answer(out);
-    const res = answer(new Response(null, { status: 303, headers: { location: redirected ? to! : (back ?? "/"), "cache-control": "no-store" } }));
-    if (cookie !== null) res.headers.append("set-cookie", cookie);
-    return res;
+  try {
+    return await called();
+  } finally {
+    done();
   }
-  if (out instanceof Response) return answer(redirected ? new Response(null, { status: 204, headers: { "x-fk-redirect": to!, "cache-control": "no-store" } }) : out);
-  return answer(out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } }));
+  async function called(): Promise<Response> {
+    if (!Array.isArray(args)) return new Response("a server function's arguments are a JSON array", { status: 400 });
+    // the page it was called from: fk's call says, a form's browser gives its
+    // Referer (the site's own; the page it is shown again)
+    let back: string | null = null;
+    if (!byCode) {
+      // the site's own, by its host as the browser knows it (behind a proxy the
+      // request's URL has another host and scheme); its path with one slash:
+      // "//evil.test" or "/\\evil.test" would be another site's URL in a Location
+      const m = /^https?:\/\/([^/?#]+)(\/[^#]*)?/.exec(h.get("referer") ?? "");
+      if (m !== null && m[1] === askedHost(request)) back = "/" + (m[2] ?? "").replace(/^[/\\]+/, "");
+    }
+    // (per manifest: fk dev makes a new one on a save)
+    let folders = fnFolders.get(routes);
+    if (folders === undefined) fnFolders.set(routes, (folders = new Map()));
+    let folder = folders.get(file);
+    if (folder === undefined) {
+      // its folder in routes/: the middleware there and above; outside it, the root's
+      const dir = file.startsWith("routes/") ? file.split("/").slice(1, -1) : [];
+      folders.set(
+        file,
+        (folder = {
+          pattern: dir.some((d) => d.startsWith("[")) ? parse("/" + dir.join("/")) : null,
+          mws: routes.filter((r) => r.kind === "middleware" && r.dir.length <= dir.length && r.dir.every((d, i) => d === dir[i])).sort((a, b) => a.dir.length - b.dir.length),
+        }),
+      );
+    }
+    // a folder with parameters (routes/posts/[slug]/): its middleware gets them from the page
+    let params: Params = {};
+    if (folder.pattern !== null) {
+      const page = byCode ? h.get("x-fk-page") : back === null ? null : back.split(/[?#]/)[0]!;
+      const got = page === null ? null : matchPattern(folder.pattern, segments(page), true);
+      if (got === null)
+        return new Response(`server function ${id} is called from ${page ?? "no page"}, outside its folder: its middleware needs the folder's parameters`, { status: 400 });
+      params = got;
+    }
+    let out: unknown;
+    try {
+      const locals = folder.mws.length > 0 ? await localsOf(folder.mws, params, new URL(href), request) : NONE;
+      out = await fnScope().run({ locals, request }, () => fn!(...(args as unknown[])));
+    } catch (e) {
+      // a Response thrown (error(), redirect(), the middleware's) is the answer
+      if (!(e instanceof Response)) throw e;
+      out = e;
+    }
+    // its answer, with the cookies set (a server of one's own has no respond())
+    const answer = (res: Response) => withCookies(request, res);
+    const to = out instanceof Response ? out.headers.get("location") : null;
+    const redirected = to !== null && (out as Response).status >= 300 && (out as Response).status < 400;
+    // a form the browser posted: a page to show (the redirect, or the one it
+    // came from, with what the function gave in a cookie read once: see formResult)
+    if (!byCode) {
+      let cookie: string | null = null;
+      if (!redirected && back !== null) {
+        if (out instanceof Response) {
+          // an error() (its body kept: not read again); any other Response is the answer as it is
+          const body = errors.get(out);
+          if (body !== undefined) cookie = flash(request, id, back, { e: body, s: out.status });
+          else if ((out.headers.get("content-type") ?? "").includes("json")) cookie = flash(request, id, back, { e: await out.json(), s: out.status });
+          else return answer(out);
+        } else if (out !== undefined) cookie = flash(request, id, back, { d: out });
+      } else if (out instanceof Response && !redirected) return answer(out);
+      const res = answer(new Response(null, { status: 303, headers: { location: redirected ? to! : (back ?? "/"), "cache-control": "no-store" } }));
+      if (cookie !== null) res.headers.append("set-cookie", cookie);
+      return res;
+    }
+    if (out instanceof Response) {
+      if (redirected) return answer(new Response(null, { status: 204, headers: { "x-fk-redirect": to!, "cache-control": "no-store" } }));
+      // an error() it gave: the call's `{ error, status }` (any other Response: the call rejects with it)
+      if (errors.has(out)) out.headers.set("x-fk-error", "1");
+      return answer(out);
+    }
+    return answer(out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } }));
+  }
+}
+
+/**
+ * A call's arguments with each file in its place: an object that is only
+ * `{ "fk:file": n }` becomes the form's file "n". A number with no file, a
+ * file placed twice, or a text where a file goes is refused (thrown).
+ */
+function placeFiles(v: unknown, form: FormData, used: Set<string>): unknown {
+  if (typeof v !== "object" || v === null) return v;
+  if (Array.isArray(v)) return v.map((x) => placeFiles(x, form, used));
+  const keys = Object.keys(v);
+  if (keys.length === 1 && keys[0] === FILE) {
+    const n = String((v as Record<string, unknown>)[FILE]);
+    const file = form.get(n);
+    if (!/^\d+$/.test(n) || typeof file === "string" || file === null || used.has(n)) throw 0;
+    used.add(n);
+    return file;
+  }
+  // (a key "__proto__" left as JSON made it: assigned, it would be the object's prototype)
+  for (const k of keys) if (k !== "__proto__") (v as Record<string, unknown>)[k] = placeFiles((v as Record<string, unknown>)[k], form, used);
+  return v;
 }
 
 /**
@@ -2508,7 +2675,7 @@ const FlashContext: ContextKey<Flash | null> = { id: /* @__PURE__ */ Symbol("fk.
  * browser's 4 kB); called from code on this page (`onSubmit`), what that
  * call gave. Nothing kept: another visit of the page starts with none.
  */
-export function formResult<F extends ServerFn<any, any>>(fn: F): ReadonlySignal<FormResult<F> | undefined> {
+export function formResult<F extends ((...args: never) => Promise<unknown>) & { readonly url: string }>(fn: F): ReadonlySignal<FormResult<F> | undefined> {
   const url = fn.url;
   const f = readContext(FlashContext);
   // a resource: the server's value reaches the page's hydration
@@ -2516,17 +2683,11 @@ export function formResult<F extends ServerFn<any, any>>(fn: F): ReadonlySignal<
   if (typeof window !== "undefined") {
     // a call from code (fk/internal/fn tells each one's end)
     const heard = (ev: Event) => {
-      const [at, res, data] = (ev as CustomEvent<[string, Response?, unknown?]>).detail;
+      const [at, out] = (ev as CustomEvent<[string, { data?: unknown; error?: unknown }?]>).detail;
       // (a call's start, its url alone: its first letter is no url; no
-      // answer: the network failed, nothing to show)
-      if (at !== url || res === undefined) return;
-      if (res.ok) r.mutate(data === undefined ? undefined : { data });
-      else
-        res
-          .clone()
-          .json()
-          .catch(() => null)
-          .then((e) => r.mutate({ error: e, status: res.status }));
+      // result: the network or a bug, the call rejected, nothing to show)
+      if (at !== url || out === undefined) return;
+      r.mutate(out.error === undefined && out.data === undefined ? undefined : out);
     };
     addEventListener("fk:fn", heard);
     onCleanup(() => removeEventListener("fk:fn", heard));
@@ -2541,7 +2702,7 @@ export function formResult<F extends ServerFn<any, any>>(fn: F): ReadonlySignal<
  * leaves the page: true until the next page shows (and false again if the
  * back button brings this one back). False on the server.
  */
-export function pending(fn: ServerFn<any, any>): ReadonlySignal<boolean> {
+export function pending(fn: { readonly url: string }): ReadonlySignal<boolean> {
   const calls = signal(0);
   if (typeof window !== "undefined") {
     const url = fn.url;
@@ -2574,15 +2735,72 @@ export function pending(fn: ServerFn<any, any>): ReadonlySignal<boolean> {
   return memo(() => calls.value > 0);
 }
 
+/** How much of a call's body has gone up: its bytes sent and in all. */
+export interface Progress {
+  loaded: number;
+  total: number;
+}
+
+/**
+ * How much of a call to `fn` from this page has gone up, as a signal
+ * (`progress(upload)`): `{ loaded, total }` (bytes) while its body goes up,
+ * undefined before and once it has answered. For a file: `fetch` tells
+ * nothing of an upload, so a function a page watches is sent by
+ * XMLHttpRequest (that code only in a page that calls progress()). A form
+ * the browser posts itself shows its own. Undefined on the server.
+ */
+export function progress(fn: { readonly url: string }): ReadonlySignal<Progress | undefined> {
+  const at = signal<Progress | undefined>(undefined);
+  if (typeof window !== "undefined") {
+    const url = fn.url;
+    const heard = (ev: Event) => {
+      const d = (ev as CustomEvent<[string, number, number] | [string, unknown?] | string>).detail;
+      if (d[0] !== url || typeof d === "string") return;
+      // its bytes sent ([url, loaded, total]), or its end ([url, result?]: fk:fn)
+      at.value = d.length === 3 ? { loaded: d[1] as number, total: d[2] as number } : undefined;
+    };
+    senders.set(url, upload);
+    addEventListener("fk:up", heard);
+    addEventListener("fk:fn", heard);
+    onCleanup(() => {
+      removeEventListener("fk:up", heard);
+      removeEventListener("fk:fn", heard);
+    });
+  }
+  return at;
+}
+
+/** A call sent by XMLHttpRequest, its upload told (fk:up: [url, loaded, total]): what fetch would give. */
+const upload = (url: string, init: RequestInit) =>
+  new Promise<Response>((ok, fail) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", url);
+    for (const [k, v] of Object.entries(init.headers as Record<string, string>)) x.setRequestHeader(k, v);
+    x.responseType = "arraybuffer";
+    x.upload.onprogress = (e) => dispatchEvent(new CustomEvent("fk:up", { detail: [url, e.loaded, e.total] }));
+    x.onload = () => {
+      const headers = new Headers();
+      for (const line of x.getAllResponseHeaders().trim().split(/[\r\n]+/)) {
+        const i = line.indexOf(":");
+        if (i > 0) headers.append(line.slice(0, i), line.slice(i + 1).trim());
+      }
+      ok(new Response(x.status === 204 ? null : x.response, { status: x.status, headers }));
+    };
+    x.onerror = () => fail(new TypeError("Failed to fetch"));
+    x.send(init.body as XMLHttpRequestBodyInit);
+  });
+
 declare const failures: unique symbol;
-/** The error()s a server function returns, as formResult gives them (`{ error: unknown }` with none typed). */
-type Failure<R> = [Typed<Awaited<R>>] extends [never] ? { error: unknown; status: number; data?: undefined } : Typed<Awaited<R>>;
+/** The error()s a server function returns, as a call and formResult give them (any JSON object, with none typed: a middleware's). */
+export type Failure<R> = [Typed<Awaited<R>>] extends [never] ? Untyped : Typed<Awaited<R>>;
+/** An error() none of the function's own types (a middleware's): any JSON object, its fields read as unknown. */
+export type Untyped = { error: { readonly [key: string]: unknown }; status: number; data?: undefined };
+/** With a schema: the function's typed error()s and the schema's, or the untyped one when it types none. */
+export type SchemaFailure<R> = [Typed<Awaited<R>>] extends [never] ? Invalid : Typed<Awaited<R>> | Invalid;
 type Typed<R> = R extends TypedResponse<infer B, infer S> ? (number extends S ? never : { error: Wired<B>; status: S; data?: undefined }) : never;
 
 /** What formResult(fn) gives: `{ data }` or `{ error, status }`, the other fields undefined (`r.value?.error?.email`). */
-export type FormResult<F> = F extends ((...args: never) => Promise<infer D>) & { readonly [failures]?: infer E }
-  ? { data: Exclude<D, undefined>; error?: undefined; status?: undefined } | E
-  : never;
+export type FormResult<F> = F extends (...args: never) => Promise<infer O> ? O : never;
 
 /** The route files that render `path`: its page and the layouts around it (outermost first). */
 export function chainOf(routes: RouteEntry[], page: RouteEntry): RouteEntry[] {
@@ -2688,7 +2906,7 @@ export function sentFailure(): string | undefined {
 }
 
 /** In the browser, before hydrating: loads the modules of the page being shown (and its layouts; an error page's, `at`). */
-export async function preloadRoutes(routes: RouteEntry[], at?: string, path: string = location.pathname): Promise<void> {
+export async function preloadRoutes(routes: RouteEntry[], at?: string, path: string = unbase(location.pathname)): Promise<void> {
   // an error page the server rendered (see sentFailure): its modules
   const err = at !== undefined ? routes.find((e) => e.id === at) : undefined;
   const found = err !== undefined ? { page: err } : findPage(routes, path);
@@ -2838,18 +3056,32 @@ export async function staticResponse(routes: RouteEntry[], request: Request): Pr
 export async function prerenderPages(
   routes: RouteEntry[],
   answer: (request: Request) => Promise<Response>,
-): Promise<{ route: string; path: string; html: string; data: [string, string][] }[]> {
-  const ask = (path: string, headers: Record<string, string> = {}) => new Request("http://localhost" + path, { headers: { host: "localhost", ...headers } });
+  /** every page, not only those with prerender() (fk build --static): one with parameters needs its list */
+  all = false,
+): Promise<{ route: string; path: string; html: string; data: [string, string][]; headers: [string, string][]; redirect?: string }[]> {
+  // each request as the browser asks it: under the deploy base (the router reads that URL: its links' aria-current)
+  const ask = (path: string, headers: Record<string, string> = {}) => {
+    const r = new Request("http://localhost" + path, { headers: { host: "localhost", ...headers } });
+    if (BASE !== "") runs(r).set("url", "http://localhost" + BASE + path);
+    // (rendered for the build: no host is known, see localeHead)
+    runs(r).set("build", true);
+    return r;
+  };
   // every page of every list, then rendered several at once: a load that
   // waits on a database overlaps the others' (16: a pool of connections,
   // not a thousand at once); written in the lists' order
   const jobs: [RouteEntry, string][] = [];
   for (const e of routes) {
-    const p = e.kind === "page" ? prerenderOf(e) : null;
+    let p = e.kind === "page" ? prerenderOf(e) : null;
+    // the whole site: a page without parameters is its one path; with some, its list is needed
+    if (all && e.kind === "page" && p === null) {
+      if (keyOf(e).includes("[")) throw new Error(`routes${keyOf(e)}: a page with parameters, and fk build --static writes every page as a file: fk expected its paths and found none. List them: export const paths = prerender<"${keyOf(e)}">(() => [/* { ${keyOf(e).match(/\[(?:\.\.\.)?([^\]]+)\]/)![1]}: "…" } */])`);
+      p = prerender() as Prerender;
+    }
     // with locales, each page once per locale, under its prefix
     if (p !== null) for (const path of await pathsOf(e, p)) for (const l of i18n?.all ?? [""]) jobs.push([e, (l === "" ? "" : prefixOf(l)) + (prefixOf(l) !== "" && path === "/" ? "" : path)]);
   }
-  const out: { route: string; path: string; html: string; data: [string, string][] }[] = new Array(jobs.length);
+  const out: { route: string; path: string; html: string; data: [string, string][]; headers: [string, string][]; redirect?: string }[] = new Array(jobs.length);
   const render = async (e: RouteEntry, path: string) => {
     const key = keyOf(e);
     // (its locale read, as fk's server does: localize)
@@ -2864,6 +3096,13 @@ export async function prerenderPages(
       );
     }
     const res = await answer(request);
+    // the whole site: a load's redirect is a page that sends the reader on (a static host sends no 302)
+    const to = res.headers.get("location");
+    if (all && to !== null && res.status >= 300 && res.status < 400) {
+      const at = Bun.escapeHTML(to);
+      const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${at}"><link rel="canonical" href="${at}"><meta name="robots" content="noindex"></head><body><a href="${at}">${at}</a></body></html>`;
+      return { route: key, path, html, data: [], headers: [], redirect: to };
+    }
     if (res.status !== 200) throw new Error(`routes${key}: ${path} answered ${res.status} when rendered for the build: a static page answers 200 (take it out of prerender()'s list)`);
     const html = await res.text();
     // its loads' data: what the render's loads gave (each ran once for the
@@ -2881,7 +3120,7 @@ export async function prerenderPages(
       }
       data.push([r.id + " " + dataKey(r, path), json]);
     }
-    return { route: key, path, html, data };
+    return { route: key, path, html, data, headers: [...res.headers] };
   };
   let next = 0;
   await Promise.all(

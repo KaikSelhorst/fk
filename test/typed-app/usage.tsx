@@ -6,7 +6,7 @@ import type { JSX } from "fk";
 import { href, Navigate, navigate, params } from "fk/router";
 import "./lib/global.css";
 import card from "./lib/card.module.css";
-import { error, formResult, locals, prerender, server, layoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs } from "fk/routes";
+import { error, formResult, locals, prerender, server, layoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs, type StandardSchema } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -176,12 +176,17 @@ const at = server(async (when: Date) => when);
 const subscribe = server(async (form: FormData) => String(form.get("email")));
 const withMore = server(async (form: FormData, more: string) => String(form.get("a")) + more);
 const nested = server(async (o: { form: FormData }) => String(o.form.get("a")));
+/** A call's data: what it resolves, its error checked first. */
+type CallData<F extends (...a: never) => Promise<unknown>> = Extract<Awaited<ReturnType<F>>, { error?: undefined }>["data"];
 export async function calls() {
-  is<Equal<Awaited<ReturnType<typeof like>>, { slug: string; times: number; at: string }>>();
-  is<Equal<Awaited<ReturnType<typeof forget>>, undefined>>();
-  is<Equal<Awaited<ReturnType<typeof maybe>>, { slug: string } | undefined>>();
-  // a Response it returns is the answer, not its result
-  is<Equal<Awaited<ReturnType<typeof refuse>>, { slug: string }>>();
+  is<Equal<CallData<typeof like>, { slug: string; times: number; at: string }>>();
+  is<Equal<CallData<typeof forget>, undefined>>();
+  is<Equal<CallData<typeof maybe>, { slug: string } | undefined>>();
+  // an error() it returns is the call's `error`, typed; its data the rest
+  is<Equal<CallData<typeof refuse>, { slug: string }>>();
+  const r = await refuse("x");
+  if (r.error !== undefined) is<Equal<typeof r.error, { code: "LONG" }>>();
+  else is<Equal<typeof r.data, { slug: string }>>();
   await like("signals", 2);
   // @ts-expect-error an argument of another type
   await like("signals", "2");
@@ -190,7 +195,7 @@ export async function calls() {
   // @ts-expect-error a Date does not cross as itself (JSON makes it a string)
   await at(new Date());
   // a form: its FormData; its url, the form's action
-  is<Equal<Awaited<ReturnType<typeof subscribe>>, string>>();
+  is<Equal<CallData<typeof subscribe>, string>>();
   await subscribe(new FormData());
   is<Equal<typeof subscribe.url, string>>();
   // @ts-expect-error a FormData goes alone, as a form's body
@@ -203,8 +208,8 @@ export const results = () => {
   const r = formResult(refuse).value;
   is<Equal<typeof r, { data: { slug: string }; error?: undefined; status?: undefined } | { error: { code: "LONG" }; status: 400; data?: undefined } | undefined>>();
   if (r?.error) is<Equal<typeof r.error.code, "LONG">>();
-  // none typed (only thrown): unknown
-  is<Equal<NonNullable<ReturnType<typeof formResult<typeof subscribe>>["value"]>["error"], unknown>>();
+  // none typed (only thrown): any JSON object, its fields unknown (an object: `!error` tells the data)
+  is<Equal<NonNullable<ReturnType<typeof formResult<typeof subscribe>>["value"]>["error"], { readonly [key: string]: unknown } | undefined>>();
   // its data JSON's, as a call's
   is<Equal<NonNullable<ReturnType<typeof formResult<typeof like>>["value"]>["data"], { slug: string; times: number; at: string } | undefined>>();
   // @ts-expect-error a function that is no server function
@@ -233,3 +238,33 @@ export const cardClass: string | undefined = card.card;
 card.card = "x";
 // @ts-expect-error a class is a string
 export const notNumber: number | undefined = card.card;
+
+// a call's error, read the ways people write it: by its tag, by its status, by `!error`; with a schema's issues among them
+type Issue = { message: string; path: (string | number)[] };
+declare const SignIn: StandardSchema<{ email: string }, { email: string }>;
+const signIn = server(SignIn, async ({ email }) => (email === "" ? error({ tag: "BUSY" }, 503) : email === "x" ? error({ tag: "TAKEN", email }, 409) : { ok: true }));
+const checked = server(SignIn, async () => ({ ok: true }));
+const bare = server(async (n: number) => ({ n }));
+export async function errorsRead() {
+  const { data, error: e, status } = await signIn({ email: "a" });
+  if (e?.tag === "BUSY") is<Equal<typeof e.tag, "BUSY">>();
+  if (e?.tag === "TAKEN") is<Equal<typeof e.email, "x">>();
+  if (status === 422) is<Equal<typeof e.issues, Issue[]>>();
+  if (e === undefined) is<Equal<typeof data, { ok: boolean }>>();
+  if (!e) is<Equal<typeof data, { ok: boolean }>>();
+  // @ts-expect-error a tag it never gives
+  if (e?.tag === "NOPE") e;
+  // @ts-expect-error its data before its error is checked
+  data.ok;
+  // a schema, no error() of its own: its issues by the status, its data by !error
+  const q = await checked({ email: "a" });
+  if (q.status === 422) is<Equal<typeof q.error.issues, Issue[]>>();
+  if (!q.error) is<Equal<typeof q.data, { ok: boolean }>>();
+  // neither: any JSON object (a middleware's error()), its data by !error
+  const p = await bare(1);
+  if (!p.error) is<Equal<typeof p.data, { n: number }>>();
+  if (p.error) is<Equal<typeof p.error.code, unknown>>();
+  // formResult: each field read across the errors, no narrowing needed
+  const r = formResult(signIn);
+  is<Equal<NonNullable<NonNullable<typeof r.value>["error"]>["issues"], Issue[] | undefined>>();
+}

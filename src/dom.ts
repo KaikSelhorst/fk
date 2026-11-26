@@ -41,7 +41,7 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
-import { PROPERTIES } from "./elements";
+import { PROPERTIES, URL_ATTRS, baseUrl } from "./elements";
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
@@ -290,7 +290,7 @@ export function $m(n: Node): Node {
   return hy !== null ? hy.m(n) : n;
 }
 
-declare const process: { env: { NODE_ENV?: string } };
+declare const process: { env: { NODE_ENV?: string; FK_BASE?: string } };
 
 /** A node, for a message. */
 function describe(n: Node | null): string {
@@ -1383,7 +1383,9 @@ function selectPending(el: Node) {
 
 function setAttribute(el: Element, key: string, value: unknown) {
   if (value == null || value === false) el.removeAttribute(key);
-  else el.setAttribute(key, value === true ? "" : String(value));
+  // under a deploy base (fk build --base), an app's absolute URL gets it (a build without one: this check is gone)
+  // (read where it is used: a build's define writes "" there, and the whole check is dropped)
+  else el.setAttribute(key, value === true ? "" : (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(key) ? baseUrl(process.env.FK_BASE!, key, String(value)) : String(value));
 }
 
 export function $ref(el: Element, fn: unknown) {

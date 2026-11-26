@@ -709,7 +709,7 @@ describe("on the server: <Router url>", () => {
 });
 
 describe("a server function's call, in the browser", () => {
-  test("a POST of its arguments as JSON; the result, undefined for a 204, a Response rejected, a redirect a navigation in the app", async () => {
+  test("a POST of its arguments as JSON; { data }, undefined for a 204; an error() { error, status }; another failure rejected; a redirect a navigation in the app", async () => {
     const root = mount(
       <Router>
         <Route path="/" component={Home} />
@@ -726,7 +726,7 @@ describe("a server function's call, in the browser", () => {
     try {
       const fn = remote("/__fk/fn/lib%2Fposts.ts%23like");
       expect(fn.url).toBe("/__fk/fn/lib%2Fposts.ts%23like");
-      expect(await fn("signals", 2)).toEqual({ likes: 1 });
+      expect(await fn("signals", 2)).toEqual({ data: { likes: 1 } });
       expect(sent[0]![0]).toBe("/__fk/fn/lib%2Fposts.ts%23like");
       // fk's call (not a form the browser posts), from this page (its folder's parameters)
       expect(sent[0]![1]).toMatchObject({ method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1", "x-fk-page": "/" }, body: '["signals",2]' });
@@ -737,11 +737,17 @@ describe("a server function's call, in the browser", () => {
       expect(sent[1]![1].body).toBe(data);
       expect(sent[1]![1].headers).toEqual({ "x-fk-call": "1", "x-fk-page": "/" });
       answer = () => new Response(null, { status: 204 });
-      expect(await fn()).toBeUndefined();
-      answer = () => Response.json({ code: "LONG" }, { status: 422 });
-      const r = await fn().catch((e: unknown) => e);
-      expect(r).toBeInstanceOf(Response);
-      expect((r as Response).status).toBe(422);
+      expect(await fn()).toEqual({ data: undefined });
+      // an error() the function gave (fk's server marks it): resolved, typed by the caller
+      answer = () => Response.json({ code: "LONG" }, { status: 422, headers: { "x-fk-error": "1" } });
+      expect(await fn()).toEqual({ error: { code: "LONG" }, status: 422 });
+      // anything else (a bug's 500, a 404, a proxy's page): rejected with the Response
+      for (const status of [500, 404, 422]) {
+        answer = () => new Response("no", { status });
+        const r = await fn().catch((e: unknown) => e);
+        expect(r).toBeInstanceOf(Response);
+        expect((r as Response).status).toBe(status);
+      }
       // a redirect: the router goes there (no page load), the call never settles
       answer = () => new Response(null, { status: 204, headers: { "x-fk-redirect": "/about" } });
       let settled = false;
@@ -769,6 +775,26 @@ describe("a server function's call, in the browser", () => {
         (document as any).createElement = made;
       }
       expect([clicked, window.location.pathname, window.assigned]).toEqual([0, "/about", assigned]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("a File or Blob in its arguments: multipart, the JSON with its place ({ \"fk:file\": n }), each file by its number", async () => {
+    const real = globalThis.fetch;
+    const sent: RequestInit[] = [];
+    globalThis.fetch = (async (_: string, init: RequestInit) => (sent.push(init), Response.json(1))) as typeof fetch;
+    try {
+      const fn = remote("/__fk/fn/lib%2Fp.ts%23save");
+      const avatar = new File(["png"], "a.png", { type: "image/png" });
+      const doc = new Blob(["pdf"]);
+      await fn({ name: "Ada", avatar, docs: [doc, { at: new Date(0) }] }, "x");
+      const body = sent[0]!.body as FormData;
+      expect(body).toBeInstanceOf(FormData);
+      expect(sent[0]!.headers).toEqual({ "x-fk-call": "1", "x-fk-page": window.location.pathname, "x-fk-files": "1" });
+      expect(JSON.parse(body.get("args") as string)).toEqual([{ name: "Ada", avatar: { "fk:file": 0 }, docs: [{ "fk:file": 1 }, { at: "1970-01-01T00:00:00.000Z" }] }, "x"]);
+      expect([...body.keys()]).toEqual(["args", "0", "1"]);
+      expect([await (body.get("0") as File).text(), await (body.get("1") as Blob).text()]).toEqual(["png", "pdf"]);
     } finally {
       globalThis.fetch = real;
     }

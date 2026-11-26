@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { VOID } from "../elements";
+import { VOID, URL_ATTRS, baseUrl } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -142,7 +142,9 @@ export function $link() {}
 
 /** ` aria-current="page"` on an `<a>` to the page being rendered (compiled: see useLinks). */
 export function $scur(href: unknown): string {
-  const h = readThrough(href);
+  const r = readThrough(href);
+  // (the href as written in the page: under the deploy base)
+  const h = BASE !== "" && typeof r === "string" ? baseUrl(BASE, "href", r) : r;
   return currentHook !== null && typeof h === "string" && currentHook(h) ? ' aria-current="page"' : "";
 }
 
@@ -225,8 +227,11 @@ export function $sa(name: string, value: unknown): string {
   let v = readThrough(value);
   if (name === "style" && v !== null && typeof v === "object") v = css(v as Record<string, unknown>);
   if (v == null || v === false) return "";
-  return v === true ? " " + name + '=""' : " " + name + '="' + escAttr(String(v)) + '"';
+  return v === true ? " " + name + '=""' : " " + name + '="' + escAttr(BASE !== "" && URL_ATTRS.has(name) ? baseUrl(BASE, name, String(v)) : String(v)) + '"';
 }
+
+/** The deploy base (fk build --base: "/repo"), as the browser reads it; "" without one. */
+const BASE: string = process.env.FK_BASE ?? "";
 
 /** `class`: a string, or an object whose keys with a truthy value are the classes (`{ active: on.value }`). */
 export function $scls(cls: unknown): string {
@@ -592,7 +597,7 @@ function headTag(tag: string, props: Record<string, unknown>): null {
       if (!named(k)) continue;
       const v = read(props[k]);
       if (v == null || v === false) continue;
-      s += v === true ? ` ${k}` : ` ${k}="${escAttr(String(v))}"`;
+      s += v === true ? ` ${k}` : ` ${k}="${escAttr(BASE !== "" && URL_ATTRS.has(k) ? baseUrl(BASE, k, String(v)) : String(v))}"`;
     }
     s += ">";
   }
