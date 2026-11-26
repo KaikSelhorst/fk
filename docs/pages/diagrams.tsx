@@ -376,3 +376,26 @@ export const StreamingFlow = () => {
     </Diagram>
   );
 };
+
+/** Introduction: the counter of the example, live, with how many times its component ran (once, whatever the clicks). */
+export const CounterDemo = () => {
+  const count = signal(0);
+  const runs = signal(0);
+  const Counter = () => {
+    runs.value = runs.peek() + 1; // this function's own runs: 1
+    return <button type="button" class="demo-counter" onClick={() => count.value++}>clicked {count.value} times</button>;
+  };
+  return (
+    <figure class="demo">
+      <div class="demo-stage demo-one">
+        <Counter />
+      </div>
+      <figcaption>
+        <p class="diagram-step">
+          Clicked {count.value} times. The component ran <b>{runs.value}</b> {runs.value === 1 ? "time" : "times"}: each click changes one
+          text node, nothing runs again.
+        </p>
+      </figcaption>
+    </figure>
+  );
+};

@@ -1,7 +1,7 @@
 // The guides: each a page of the docs, listed in order (the sidebar and the
 // routes come from GUIDES).
 import { Code } from "../code";
-import { AnimationDemo, NavigationFlow, ServerFunctionFlow, SignalFlow, StreamingFlow } from "./diagrams";
+import { AnimationDemo, CounterDemo, NavigationFlow, ServerFunctionFlow, SignalFlow, StreamingFlow } from "./diagrams";
 
 const Intro = () => (
   <>
@@ -34,8 +34,28 @@ const Intro = () => (
       );
     `}</Code>
     <p>
-      The component above never runs again: a click writes the signal, and fk updates the one text node that shows it.
+      The component above never runs again: a click writes the signal, and fk updates the one text node that shows it. Here it is, live:
     </p>
+    <CounterDemo />
+    <h2>Where to go</h2>
+    <ul class="points">
+      <li>
+        <b>Start an app:</b> <a href="/docs/installation">Installation</a>, then the <a href="/docs/quick-start">Quick start</a>.
+      </li>
+      <li>
+        <b>How components work:</b> <a href="/docs/reactivity">Reactivity</a>, <a href="/docs/components">Components</a>,{" "}
+        <a href="/docs/control-flow">Control flow</a>, <a href="/docs/lists">Lists</a>.
+      </li>
+      <li>
+        <b>A site with pages and data:</b> <a href="/docs/file-routing">File routing</a>,{" "}
+        <a href="/docs/server-functions">Server functions</a>, <a href="/docs/middleware">Middleware</a>,{" "}
+        <a href="/docs/sessions">Sessions</a>.
+      </li>
+      <li>
+        <b>How it compares:</b> the <a href="/benchmarks">benchmarks</a>, every number measured in the repository; and what is being
+        designed next, in the <a href="/lab">Lab</a>.
+      </li>
+    </ul>
   </>
 );
 
@@ -104,17 +124,45 @@ const Install = () => (
     <h2>Tests</h2>
     <p>
       <code>bun test</code> compiles JSX with fk's compiler, as <code>fk dev</code> and <code>fk build</code> do, once the plugin is
-      loaded first:
+      loaded first. With no DOM in the tests, load the server's: the logic runs as it does anywhere, and a component is tested by the HTML
+      the server writes for it.
     </p>
     <Code title="bunfig.toml">{`
       [test]
-      preload = ["./fk-preload.ts"]
+      preload = ["fk/ssr-plugin"]
     `}</Code>
+    <Code title="cart.test.tsx">{`
+      import { expect, test } from "bun:test";
+      import { memo, signal } from "fk";
+      import { renderToString } from "fk/server";
+      import { Price } from "./Price";
+
+      test("the total follows the items", () => {
+        const items = signal([{ cents: 250 }, { cents: 199 }]);
+        const total = memo(() => items.value.reduce((sum, i) => sum + i.cents, 0));
+        expect(total.value).toBe(449);
+        items.value = [...items.value, { cents: 1 }];
+        expect(total.value).toBe(450);
+      });
+
+      test("Price renders its markup", async () => {
+        expect(await renderToString(() => <Price cents={1999} />)).toContain('<b class="price">19.99</b>');
+      });
+    `}</Code>
+    <Code lang="sh">{`
+      $ bun test
+       2 pass
+       0 fail
+    `}</Code>
+    <p>
+      Tests that click and type need a DOM, which Bun has not: with a DOM library of the app's choice loaded first, load the browser's
+      plugin instead (one or the other: both at once compile a module twice).
+    </p>
     <Code title="fk-preload.ts">{`
       import { plugin } from "bun";
       import { fk } from "fk/plugin";
 
-      plugin(fk());
+      plugin(fk()); // bunfig.toml: [test] preload = ["<the DOM library's setup>", "./fk-preload.ts"]
     `}</Code>
   </>
 );
@@ -910,10 +958,50 @@ const Compiler = () => (
         </tr>
       </tbody>
     </table>
+    <h2>What it makes</h2>
+    <p>A component as written, and as the compiler gives it to Bun (its output, trimmed):</p>
+    <Code title="Greeting.tsx">{`
+      export const Greeting = (p: { name: string }) => {
+        const count = signal(0);
+        return <button class="greet" onClick={() => count.value++}>Hello, {p.name}! {count.value}</button>;
+      };
+    `}</Code>
+    <Code title="what runs">{`
+      // the static HTML, parsed once by the browser and cloned for each Greeting
+      var _tmpl$1 = _$template("<button class=greet>Hello, <!>! <!>", 0, 1);
+      _$delegate("click");                       // one listener on the document for every button's click
+
+      export const Greeting = (p) => {
+        const count = signal(0);
+        // the three dynamic parts, by position: the handler, p.name, count
+        return _$tpl(_tmpl$1, _wire$1, (i) => i === 0 ? (() => count.value++) : i === 1 ? p.name : count);
+      };
+
+      // wired once per instance: each live part updates only its own text node
+      function _wire$1(root, v) {
+        const n1 = root.firstChild, n2 = _$m(n1.nextSibling), n3 = n2.nextSibling, n4 = _$m(n3.nextSibling);
+        _$on(root, "$$click", v(0));
+        _$insert(root, v, n2, false, 2, 1);      // p.name
+        _$insert(root, v, n4, false, 1, 2);      // count
+      }
+    `}</Code>
     <p>
-      Code in a component's body runs once, as in any function: the compiler warns about a destructured prop read there. With your own build
-      or tests, add the plugin:
+      A click writes <code>count</code>; the text node after <code>"! "</code> changes, nothing else runs: not the component, not the
+      button's other text.
     </p>
+    <p>
+      Code in a component's body runs once, as in any function: the compiler warns about a destructured prop read there, with the line and
+      the fix:
+    </p>
+    <Code title="User.tsx">{`
+      export function User({ name }: { name: string }) {
+        const upper = name.toUpperCase(); // read once: a new name would not show
+        return <p>{upper}</p>;
+      }
+      // fk: User reads the prop \`name\` once, outside JSX and functions, so this read does not update (line 2).
+      // Read it where it is used, or in a function (\`() => name\`, memo); to read it once on purpose, use untrack(() => name).
+    `}</Code>
+    <p>With your own build or tests, add the plugin:</p>
     <Code>{`
       import { fk } from "fk/plugin";
 
@@ -2359,6 +2447,32 @@ const Routing = () => (
       </Router>
     `}</Code>
     <p>
+      A route with routes inside it is their layout: its <code>children</code> are the matched one, and it stays mounted (its state, its
+      scroll) while the reader moves between them.
+    </p>
+    <Code>{`
+      import { lazy } from "fk";
+      import { Route, Router } from "fk/router";
+
+      const UsersLayout = (p: { children?: Children }) => (
+        <section class="split">
+          <UserList />          {/* mounted once for every /users/… page */}
+          <main>{p.children}</main>
+        </section>
+      );
+
+      const Settings = lazy(() => import("./Settings")); // its own chunk, loaded on hover or first visit
+
+      // the app served under /app (a page of a larger site): links and navigate() add the base
+      <Router base="/app">
+        <Route path="/users" component={UsersLayout}>
+          <Route path="/" component={() => <p>Pick a user</p>} />
+          <Route path="/[id]" component={User} />
+        </Route>
+        <Route path="/settings" component={Settings} />
+      </Router>;
+    `}</Code>
+    <p>
       A route's <code>component</code> may be a <code>lazy()</code> one: its code loads on the first visit, or when the pointer gets over a
       link to it.
     </p>
@@ -2699,6 +2813,70 @@ const I18n = () => (
         others (2 locales × 500 messages, a page showing 3): fk 466 B, Paraglide 4,284 B, next-intl 15,432 B.
       </li>
     </ul>
+    <h2>A language switcher</h2>
+    <Code title="components/Languages.tsx">{`
+      import { alternate, locale, type Locale } from "fk/i18n";
+      import i18n from "../routes/i18n";
+
+      const all = [i18n.config.default, ...i18n.config.others] as Locale[];
+
+      export const Languages = () => (
+        <nav aria-label="Language">
+          {all.map((l) => (
+            <a href={alternate(l)} hreflang={l} aria-current={l === locale() ? "true" : undefined}>
+              {new Intl.DisplayNames([l], { type: "language" }).of(l)}  {/* "English", "Português", "Español" */}
+            </a>
+          ))}
+        </nav>
+      );
+      // on /pt/posts/x: links to /posts/x, /pt/posts/x (current) and /es/posts/x
+    `}</Code>
+    <h2>The locale in the data</h2>
+    <p>
+      <code>locale()</code> works where data is read: a load, a server function, an endpoint. A navigation's data request and a call from a
+      page are in that page's locale.
+    </p>
+    <Code title="routes/posts/[slug].tsx">{`
+      import { locale, messages } from "fk/i18n";
+
+      export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => {
+        const post = await db.post(params.slug, locale());           // "pt" under /pt: the Portuguese version
+        if (!post) return error({ message: messages().notFound() }, 404); // the error page's text, translated too
+        return post;
+      };
+
+      export default (p: PageProps<typeof load>) => {
+        const t = messages();
+        return (
+          <article>
+            <h1>{p.data.title}</h1>
+            <p>{t.terms((text) => <a href="/terms">{text}</a>)}</p> {/* "I agree to the terms", the link inside */}
+          </article>
+        );
+      };
+    `}</Code>
+    <h2>Variants</h2>
+    <Code title="routes/i18n.ts">{`
+      export default locales({ default: "en", others: ["pt-BR", "pt-PT"], fallback: { "pt-PT": "pt-BR" } });
+    `}</Code>
+    <Code title="messages/pt-PT.ts">{`
+      // only what differs from pt-BR: every other message comes from messages/pt-BR.ts
+      export const cart = () => "Carrinho de compras";
+      export const phone = () => "Telemóvel";
+    `}</Code>
+    <h2>For translators</h2>
+    <Code title="terminal">{`
+      $ fk messages export
+        translations/en.json  42 messages
+        translations/pt.json  42 messages, 3 to translate
+        with logic, edited in messages/<locale>.ts: items, terms
+
+      # translations/pt.json, as a translation tool reads it:
+      # { "hello": "Olá, {name}", "cart": "", "phone": "" }
+
+      $ fk messages import translations/pt.json
+        messages/pt.ts: 42 messages written
+    `}</Code>
   </>
 );
 
@@ -2918,6 +3096,51 @@ const OwnServer = () => (
       <code>renderToStream</code> give the app's markup alone, to place yourself. <code>renderToResponse</code> also answers the calls
       to <a href="/docs/server-functions">server functions</a>.
     </p>
+    <h2>The app, both sides</h2>
+    <Code title="App.tsx">{`
+      import { Navigate, Route, Router } from "fk/router";
+
+      // on the server: the request's URL, and a <Navigate> there becomes a 302 (a Response thrown is sent in place of the page)
+      // in the browser: no url, the location
+      export const App = (p: { url?: string }) => (
+        <Router url={p.url} onRedirect={(href) => { throw new Response(null, { status: 302, headers: { location: href } }); }}>
+          <Route path="/" component={Home} />
+          <Route path="/old-home" component={() => <Navigate href="/" />} />
+          <Route path="/[...rest]" component={NotFound} />   {/* its <Status code={404} /> sets the response's */}
+        </Router>
+      );
+    `}</Code>
+    <Code title="client.tsx">{`
+      import { hydrate } from "fk";
+      import { App } from "./App";
+
+      hydrate(() => <App />); // takes over the server's nodes
+    `}</Code>
+    <Code title="server.tsx">{`
+      import { renderToResponse } from "fk/server";
+      import { App } from "./App";
+
+      export default (request: Request) =>
+        renderToResponse(() => <App url={request.url} />, {
+          request,                                   // and the calls to server functions answered
+          lang: "en",
+          head: '<link rel="icon" href="/icon.svg">',
+          headers: { "cache-control": "no-store" },
+        });
+    `}</Code>
+    <h2>Inside a server you have</h2>
+    <p>
+      <code>renderToString</code> gives the app's markup alone, for a page an existing server writes around it (a Hono route, an Express
+      template):
+    </p>
+    <Code>{`
+      import { renderToString } from "fk/server";
+
+      app.get("/widgets/:id", async (c) => {
+        const html = await renderToString(() => <Widget id={c.req.param("id")} />);
+        return c.html(\`<!doctype html><title>Widget</title><div id="w">\${html}</div><script type="module" src="/widget.js"></script>\`);
+      });
+    `}</Code>
     <p>
       Without the CLI, compile the server's modules with the plugin's <code>ssr</code> option: <code>preload = ["fk/ssr-plugin"]</code> in{" "}
       <code>bunfig.toml</code>, or <code>{"Bun.build({ plugins: [fk({ ssr: true })] })"}</code>.
@@ -3365,6 +3588,39 @@ const Security = () => (
         set.
       </li>
     </ul>
+    <h2>In practice</h2>
+    <Code title="routes/middleware.ts">{`
+      // the headers fk does not set, on every answer
+      export default ({ onResponse }: MiddlewareArgs<"/middleware">) => {
+        onResponse((response) => {
+          const h = response.headers;
+          h.set("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'");
+          h.set("x-content-type-options", "nosniff");
+          h.set("referrer-policy", "strict-origin-when-cross-origin");
+          h.set("strict-transport-security", "max-age=63072000; includeSubDomains");
+        });
+      };
+    `}</Code>
+    <Code title="lib/notes.ts">{`
+      // a server function is a public endpoint: check what comes in, and that the caller may touch it
+      export const renameNote = server(async (id: unknown, title: unknown) => {
+        if (typeof id !== "string" || typeof title !== "string" || title.length > 200) return error({ message: "Bad input" }, 400);
+        const user = locals().user;
+        if (!user) return error({ message: "Sign in" }, 401);
+        const note = await db.note(id);
+        if (note?.ownerId !== user.id) return error({ message: "Not yours" }, 404); // 404, not 403: do not say it exists
+        return db.renameNote(id, title);
+      });
+    `}</Code>
+    <Code title="routes/login.ts">{`
+      // after the sign-in, back where the reader was: a path of this site, never another site's URL
+      const safeNext = (next: string | null) => (next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\\\") ? next : "/");
+
+      export const POST = async ({ request, url }: HandlerArgs<"/login">) => {
+        // … the password checked, session().set({ userId })
+        return redirect(safeNext(url.searchParams.get("next")));
+      };
+    `}</Code>
   </>
 );
 
@@ -3418,8 +3674,52 @@ const Cli = () => (
           </td>
           <td>dist/server.js (run it with Bun) and dist/client/</td>
         </tr>
+        <tr>
+          <td>
+            <code>fk messages export</code> / <code>import</code>
+          </td>
+          <td>
+            with locales: each one's messages as JSON for translators, and their texts written back (see{" "}
+            <a href="/docs/i18n">Internationalization</a>)
+          </td>
+        </tr>
       </tbody>
     </table>
+    <h2>From a folder to production</h2>
+    <Code title="terminal">{`
+      $ fk dev
+      fk dev → http://localhost:3000/ (server rendering .fk/server.ts, hydrating .fk/client.ts, hot components)
+
+      $ fk dev --port 4000 --host          # another port, reachable from a phone on the same network
+
+      $ fk build
+        dist/client/client-zg8bmwwz.js           24.17 kB  (gzip 8.97 kB)
+        dist/client/[slug]-dbd15w54.js            0.44 kB  (gzip 0.33 kB)
+        dist/client/layout-xkekgvvd.js            0.55 kB  (gzip 0.38 kB)
+        …
+        dist/server.js                           60.16 kB  (gzip 22.27 kB)
+      fk build in 49ms: run it with bun dist/server.js
+
+      $ PORT=8080 HOST=127.0.0.1 bun dist/server.js   # 3000 and 0.0.0.0 by default
+    `}</Code>
+    <p>
+      What to ship is <code>dist/</code> and the app's <code>.env</code> or its variables: the server bundles the app and its packages, so
+      the machine needs Bun and nothing else installed (a package with native code, a <code>.node</code> file, still needs its{" "}
+      <code>node_modules</code> beside it). A container:
+    </p>
+    <Code title="Dockerfile">{`
+      FROM oven/bun:1.4 AS build
+      WORKDIR /app
+      COPY . .
+      RUN bun install --frozen-lockfile && bunx fk build
+
+      FROM oven/bun:1.4
+      WORKDIR /app
+      COPY --from=build /app/dist ./dist
+      ENV NODE_ENV=production PORT=3000
+      EXPOSE 3000
+      CMD ["bun", "dist/server.js"]
+    `}</Code>
     <p>
       <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, <code>--client</code> (the client entry,
       default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are. CSS imported from code
@@ -3476,6 +3776,40 @@ const Hot = () => (
       A module that exports anything but components (a store, a helper) takes its update through the modules that import it, up to a reload:
       keep stores in their own files.
     </p>
+    <table>
+      <thead>
+        <tr>
+          <th>you save</th>
+          <th>what happens</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>a component's markup or code</td>
+          <td>each of its instances renders the new code in place; state made outside it kept, its own signals start again</td>
+        </tr>
+        <tr>
+          <td>a page's <code>load</code></td>
+          <td>its data loaded again and shown, the page's state kept</td>
+        </tr>
+        <tr>
+          <td>a CSS file or module</td>
+          <td>the styles replaced, nothing rendered again</td>
+        </tr>
+        <tr>
+          <td>a store or a helper</td>
+          <td>the components that import it update; a module nobody can take it up to: the page reloads</td>
+        </tr>
+        <tr>
+          <td>a file added or removed in <code>routes/</code></td>
+          <td>the routes written again, the server started again, the page reloaded</td>
+        </tr>
+        <tr>
+          <td>a module with an error</td>
+          <td>the error shown, the last good code still serving until the next save</td>
+        </tr>
+      </tbody>
+    </table>
   </>
 );
 
