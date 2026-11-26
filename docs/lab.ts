@@ -2910,4 +2910,106 @@ const posts = await getPosts.orThrow();`,
       },
     ],
   },
+  {
+    slug: "static-export",
+    title: "A site with no server (GitHub Pages, any static host)",
+    question: "How does an app of routes/ whose pages are all known at build time become a folder of files any static host serves (GitHub Pages, Netlify, S3, a CDN), navigations and all, with no Bun process running?",
+    status: "studying",
+    criteria: [
+      { key: "hosts", label: "Hosts", hint: "where the result can go: a static host, or only a server running Bun" },
+      { key: "honest", label: "No silent loss", hint: "what cannot work without a server is said at build time, not found broken in production" },
+    ],
+    notes: [
+      "Today: `prerender()` writes each listed page's HTML and its loads' data, but as numbered files (`0.html`, `1.json`) with a `manifest.json` that only fk's server reads; a navigation asks for the next page's data at the page's own URL with an `x-fk-data` header (src/routes.ts `ask`). A static host ignores headers and answers the HTML: on GitHub Pages the first page shows, and the first click breaks. An app with `index.html` and no routes/ already works there (`fk build index.html`: files only).",
+      "What a static host can do: send a file for a path (`/about` finds `about.html` or `about/index.html` on GitHub Pages), a `404.html` for any other path, and nothing else: no headers set per response, no cookies, no code before the file. What needs a server, so cannot be in such a site: server functions and endpoints, middleware that decides per request (a session, a guard), pages rendered per request (no `prerender`, or outside their list), the root sending a reader to their language (Accept-Language), and onResponse's headers.",
+      "A project site lives under a path (`https://user.github.io/repo/`): every URL fk writes (its scripts, styles, links, data) needs that base, or the site loads nothing. The router's `base` exists; the build's assets and the static pages' links would follow it.",
+      "The experiments that decide: the docs site built as a static folder and served by a plain file server (Bun.serve of the folder, no fk), clicked through in Edge: every navigation, the back button, a 404; the cost of a data request by path for apps with a server (one URL form for both, or two); how many of an app's features the build can tell are server-only (server(), endpoints, middleware, sessions, i18n's redirect) and name in an error.",
+    ],
+    frameworks: [
+      {
+        name: "Next.js (output: \"export\")",
+        code: `// next.config.js
+module.exports = { output: "export", basePath: "/repo", trailingSlash: true };
+// dynamic routes list their params: generateStaticParams()`,
+        complaints: [
+          "Many features unsupported in export (middleware, cookies, image optimization, ISR, route handlers beyond GET); some found at build, some at run time",
+          "basePath and trailingSlash set by hand for GitHub Pages; assets break without them",
+        ],
+      },
+      {
+        name: "SvelteKit (adapter-static)",
+        code: `// svelte.config.js: adapter: adapter({ fallback: "404.html" }), paths: { base: "/repo" }
+// src/routes/+layout.ts
+export const prerender = true;
+// navigation data: /path/__data.json, the same URL form with a server or without`,
+        complaints: ["Every route must opt in to prerendering (the root layout's prerender = true)", "A route that cannot be prerendered fails the build: the message names it"],
+      },
+      {
+        name: "Nuxt (nuxi generate)",
+        code: `// NITRO_PRESET=github_pages nuxi generate: .nojekyll and 404.html written
+// app.baseURL: "/repo/"; each page's data as _payload.json beside it`,
+        complaints: ["A preset per host to know about", "Server routes silently missing from the generated site"],
+      },
+      {
+        name: "Astro",
+        code: `// static by default; for a project site:
+// astro.config: site: "https://user.github.io", base: "/repo"
+// .github/workflows: withastro/action builds and deploys`,
+        complaints: ["Static by default, a server an adapter away: the opposite default of a full-stack app"],
+      },
+    ],
+    options: [
+      {
+        id: "data-by-path-and-static-build",
+        name: "Data by path for every app, and fk build --static",
+        summary: "A navigation asks for a route's data at a path of its own (`/posts/x/__fk/1.json`: the page's path, the route's id), not with a header: fk's server answers it as today, and a static host finds a file there. `fk build --static` writes a folder any static host serves: each page at its path (`posts/x.html`), each data file at the path the router asks, the error page as `404.html`, `--base /repo/` for a project site. What needs a server is a build error naming it and the fix: a server function, an endpoint, a middleware that answers per request, a page without `prerender` (or with a list that is not `only`). One URL form for data, with a server or without.",
+        code: `$ fk build --static --base /fk/
+  dist/index.html, dist/docs/reactivity.html, … (32 pages)
+  dist/docs/reactivity/__fk/2.json, …
+  dist/404.html
+fk build --static: 34 pages, a folder for any static host
+
+# .github/workflows/pages.yml: bunx fk build --static --base /fk/, then upload dist/`,
+        pros: [
+          "These docs, and any content site, on GitHub Pages, Netlify, S3 or a CDN",
+          "One way to ask for data: a path, the same with a server (a CDN can keep it by URL too)",
+          "Nothing lost in silence: each server-only feature named at build",
+        ],
+        cons: ["Changes the data request's URL for every app (no users yet)", "A flag to know (`--static`), as SvelteKit's adapter or Next's output"],
+        cost: "Estimate: ~0 B in the browser (a URL built instead of a header set); the build's static step already renders the pages",
+        scores: { dx: 5, performance: 5, size: 5, effort: 3, familiar: 4, hosts: 5, honest: 5 },
+        recommended: true,
+      },
+      {
+        id: "static-build-only",
+        name: "fk build --static, the header kept for apps with a server",
+        summary: "The same folder, but only a static build's router asks for data by path; an app with a server keeps the `x-fk-data` header.",
+        code: `// the router: if (process.env.FK_STATIC) fetch(dataPath) else fetch(path, { headers: { "x-fk-data": id } })`,
+        pros: ["Nothing changes for apps with a server"],
+        cons: ["Two ways to ask for data, two to test", "A CDN in front of a server still cannot keep data by URL"],
+        cost: "Estimate: ~20 B more in a static build's bundle",
+        scores: { dx: 4, performance: 5, size: 5, effort: 3, familiar: 4, hosts: 5, honest: 5 },
+      },
+      {
+        id: "spa-fallback",
+        name: "A single-page fallback (no prerendered data)",
+        summary: "The static folder has the pages' HTML, and a navigation renders the next page in the browser, its data fetched from wherever the app says; `404.html` boots the app for any path.",
+        code: `// 404.html = the app's shell; every path renders in the browser`,
+        pros: ["Any route, listed or not"],
+        cons: ["Loads run where? A load is the server's: here it would have to become a fetch to some API", "Search engines and first paint lose the HTML of every page not prerendered"],
+        cost: "Estimate: the loads rewritten as browser fetches",
+        scores: { dx: 2, performance: 3, size: 4, effort: 2, familiar: 3, hosts: 5, honest: 2 },
+      },
+      {
+        id: "guide-only",
+        name: "A guide: deploy where Bun runs",
+        summary: "No static output: the guide shows a Dockerfile and a host that runs Bun (Fly.io, Railway, Render, a VPS); GitHub Pages only for apps with index.html.",
+        code: `FROM oven/bun:1.4 … CMD ["bun", "dist/server.js"]`,
+        pros: ["Nothing to build", "Every feature works, server functions and sessions"],
+        cons: ["A content site pays for a server it does not need", "These docs cannot live on GitHub Pages"],
+        cost: "0",
+        scores: { dx: 3, performance: 5, size: 5, effort: 5, familiar: 4, hosts: 2, honest: 5 },
+      },
+    ],
+  },
 ];
