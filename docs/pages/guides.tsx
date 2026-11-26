@@ -1,7 +1,7 @@
 // The guides: each a page of the docs, listed in order (the sidebar and the
 // routes come from GUIDES).
 import { Code } from "../code";
-import { NavigationFlow, ServerFunctionFlow, SignalFlow } from "./diagrams";
+import { AnimationDemo, NavigationFlow, ServerFunctionFlow, SignalFlow } from "./diagrams";
 
 const Intro = () => (
   <>
@@ -1089,6 +1089,10 @@ const FileRouting = () => (
         </tr>
       </tbody>
     </table>
+    <Code title="routes/docs/[...path].tsx">{`
+      // /docs/guides/install: path is "guides/install", the rest of the path as one string
+      export const load = ({ params }: LoadArgs<"/docs/[...path]">) => docs.page(params.path.split("/"));
+    `}</Code>
     <p>
       A page or a layout may export <code>load</code>. It runs on the server only: the browser's build drops it, with what only it imports (a
       database, a secret). Its result is the component's <code>data</code>.
@@ -1164,6 +1168,51 @@ const FileRouting = () => (
         return account;
       };
     `}</Code>
+    <h2>Layouts</h2>
+    <p>
+      A <code>layout.tsx</code> wraps every page of its folder and the folders below, around its <code>children</code>: the site's frame in{" "}
+      <code>routes/</code>, a section's in a folder. Layouts nest; navigating between two pages of a folder keeps its layout as it is (its
+      state, its scroll), only the page changes.
+    </p>
+    <Code title="routes/layout.tsx">{`
+      import "./global.css";
+
+      export default (p: PageProps) => (
+        <>
+          <header><a href="/">Blog</a> <a href="/posts">Posts</a></header>
+          <main>{p.children}</main>
+        </>
+      );
+    `}</Code>
+    <Code title="routes/posts/layout.tsx">{`
+      // the section's frame and data: loaded once while the reader stays under /posts
+      export const load = () => db.categories();
+
+      export default (p: PageProps<typeof load>) => (
+        <div class="with-aside">
+          <aside>
+            {p.data.map((c) => <a href={\`/posts?category=\${c.slug}\`}>{c.name}</a>)}
+          </aside>
+          {p.children}
+        </div>
+      );
+    `}</Code>
+    <Code title="routes/posts/[slug].tsx">{`
+      import { layoutData, redirect, type LoadArgs, type PageProps } from "fk/routes";
+
+      export const load = async ({ params, parent }: LoadArgs<"/posts/[slug]">) => {
+        const post = await db.post(params.slug);
+        if (post?.movedTo) return redirect(\`/posts/\${post.movedTo}\`);  // returned: the answer, typed
+        const categories = await parent("/posts/layout");                // the layout's data: its load ran once
+        return { post, category: categories.find((c) => c.slug === post?.category) };
+      };
+
+      // any component under the layout, however deep: the same data, no request
+      const Breadcrumb = () => {
+        const categories = layoutData("/posts/layout");
+        return <nav>{categories.value.length} categories</nav>;
+      };
+    `}</Code>
     <h2 id="where-a-pages-data-goes">Where a page's data goes</h2>
     <p>
       The data a page needs to show itself goes in its <code>load</code>. What it fetches after it shows (a search as you type, more items,
@@ -1207,6 +1256,23 @@ const FileRouting = () => (
         </tr>
       </tbody>
     </table>
+    <Code title="routes/search.tsx">{`
+      import { resource, signal } from "fk";
+      import { search } from "../lib/search"; // a server function
+
+      export const load = () => db.popularQueries(); // what the page needs to show: before the click
+
+      export default (p: PageProps<typeof load>) => {
+        const query = signal("");
+        const results = resource(() => query.value, (q) => (q ? search(q) : [])); // after it shows: as the reader types
+        return (
+          <>
+            <input placeholder={p.data[0]} onInput={(e) => (query.value = e.currentTarget.value)} />
+            {results.loading ? <p>Searching…</p> : <ul>{results.value?.map((r) => <li>{r.title}</li>)}</ul>}
+          </>
+        );
+      };
+    `}</Code>
     <p>
       In <code>fk dev</code>, a server function called while a page renders on the server, not from a load, is said once in the terminal:
       if it is the page's own data, move the call into the <code>load</code>.
@@ -1283,6 +1349,18 @@ const ErrorPages = () => (
         message that says where the status goes (it is for <a href="/docs/own-server">your own server</a>).
       </li>
     </ul>
+    <Code title="routes/admin/error.tsx">{`
+      import { layoutData, type ErrorProps } from "fk/routes";
+
+      // under /admin, inside its layout: the admin's menu stays, the failure takes the page's place
+      export default ({ status, body }: ErrorProps<{ message: string }>) => {
+        const admin = layoutData("/admin/layout");                   // the layout's data: it ran
+        if (status === 403) return <p>{admin.value.name}, your role cannot open this page.</p>;
+        if (status === 404) return <p>{body?.message ?? "No such page under /admin."}</p>;
+        return <p>Something failed. It is in the server's log; try again in a moment.</p>; // a 500: no message shown
+      };
+      // a 401 from routes/admin/middleware.ts never gets here: the layout did not run, routes/error.tsx shows it
+    `}</Code>
     <p>
       An app without <code>error.tsx</code> carries none of its code. An <code>ErrorBoundary</code> inside a page still catches what
       fails in a part of it (a chart, a widget), as in any component: see <a href="/docs/control-flow">Control flow</a>.
@@ -1488,6 +1566,28 @@ const StaticPages = () => (
         <code>stale-while-revalidate</code>), or build again when it changes (a CMS's webhook).
       </li>
     </ul>
+    <Code title="routes/[lang]/about.tsx">{`
+      // a closed set: these three and no other (/fr/about is a 404, not a render)
+      export const paths = prerender<"/[lang]/about">([{ lang: "en" }, { lang: "pt" }, { lang: "es" }], { only: true });
+    `}</Code>
+    <Code title="routes/posts/[slug].tsx">{`
+      // static, and still live where it must be: the likes fetched in the browser, on each visit
+      export default (p: PageProps<typeof load>) => {
+        const likes = resource(() => p.data.slug, (slug) => countLikes(slug)); // a server function
+        return (
+          <article>
+            <h1>{p.data.title}</h1>
+            <p>{likes.value ?? "…"} likes</p>
+          </article>
+        );
+      };
+    `}</Code>
+    <Code title="routes/posts/middleware.ts">{`
+      // rendered on each request instead, kept by a CDN for 5 minutes and served stale while it renews
+      export default ({ onResponse }: MiddlewareArgs<"/posts/middleware">) => {
+        onResponse((response) => response.headers.set("cache-control", "public, s-maxage=300, stale-while-revalidate=3600"));
+      };
+    `}</Code>
   </>
 );
 
@@ -1781,6 +1881,22 @@ const TypedRoutes = () => (
         are untyped.
       </li>
     </ul>
+    <Code title="routes/api/likes.ts">{`
+      export const POST = async ({ request }: HandlerArgs<"/api/likes">) => {
+        const user = session().value;
+        if (!user) return error({ login: "/login" }, 401);
+        const { slug } = await request.json();
+        if (!(await db.post(slug))) return error({ message: "No such post" }, 404);
+        return { likes: await db.like(slug, user.userId) }; // data, not a Response: sent as JSON, and typed
+      };
+    `}</Code>
+    <Code title="a component">{`
+      const res = await api.post("/api/likes", { json: { slug } });
+      if (res.status === 401) location.href = (await res.json()).login;     // { login: string }
+      else if (res.status === 404) alert((await res.json()).message);       // { message: string }
+      else likes.value = (await res.json()).likes;                         // the rest: { likes: number }
+      // res.status === 409: a type error, a status the endpoint never answers
+    `}</Code>
   </>
 );
 
@@ -1881,6 +1997,78 @@ const Navigation = () => (
         </tr>
       </tbody>
     </table>
+    <h2>The query string as state</h2>
+    <p>
+      Filters, a tab, a page number: kept in the URL, they survive a reload and can be shared. <code>search()</code> reads them as a signal,{" "}
+      <code>setSearch()</code> changes some keys and keeps the others (<code>null</code> or <code>false</code> removes one), and{" "}
+      <code>replace</code> keeps the back button for real pages, not every keystroke.
+    </p>
+    <Code title="routes/products.tsx">{`
+      import { search, setSearch } from "fk/router";
+
+      export default () => {
+        const q = search<"q" | "sort" | "page">();   // /products?q=chair&sort=price
+        return (
+          <>
+            <input value={q.value.q ?? ""} onInput={(e) => setSearch({ q: e.currentTarget.value || null, page: null }, { replace: true })} />
+            <select value={q.value.sort ?? "new"} onChange={(e) => setSearch({ sort: e.currentTarget.value })}>
+              <option value="new">Newest</option>
+              <option value="price">Price</option>
+            </select>
+            <button onClick={() => setSearch({ page: Number(q.value.page ?? 1) + 1 })}>Next page</button>
+          </>
+        );
+      };
+    `}</Code>
+    <h2>Navigating from code</h2>
+    <p>
+      <code>navigate()</code> after an action (a saved form, a deleted item): to a path, or a page's key with its parameters, typed.{" "}
+      <code>state</code> travels with the history entry, not in the URL; <code>scroll: false</code> stays where the reader is.
+    </p>
+    <Code>{`
+      import { navigate, url } from "fk/router";
+
+      const saved = await save(draft);
+      navigate("/posts/[slug]", { params: { slug: saved.slug }, state: { justSaved: true } });
+
+      // on the post's page: the state of the entry it was reached with
+      const justSaved = () => (url().value.state as { justSaved?: boolean } | undefined)?.justSaved;
+      {justSaved() && <p class="notice">Saved.</p>}
+
+      navigate("/inbox", { replace: true });          // a redirect the back button skips
+      navigate("?tab=2", { scroll: false });          // the same page, the scroll kept
+    `}</Code>
+    <p>
+      <code>&lt;Navigate href&gt;</code> does the same when it renders, replacing the history entry unless <code>replace={"{false}"}</code>: a
+      branch that sends the reader elsewhere. With file routing, a
+      redirect a page always needs belongs in its load (<code>return redirect("/login")</code>), so the server answers with it too.
+    </p>
+    <Code>{`
+      {cart.value.length === 0 ? <Navigate href="/shop" /> : <Checkout />}  // replaces the entry: back does not return here
+    `}</Code>
+    <h2>Where the reader is</h2>
+    <p>
+      <code>match(path)</code> is the parameters while the location matches, else <code>null</code>; <code>end: false</code> matches the pages
+      under it too. <code>navigating()</code> is true while the next page loads: a progress bar for slow ones.
+    </p>
+    <Code title="routes/layout.tsx">{`
+      import { match, navigating } from "fk/router";
+
+      export default (p: PageProps) => {
+        const post = match("/posts/[slug]");        // { slug } on a post, null elsewhere
+        const loading = navigating();
+        return (
+          <>
+            <div class={{ progress: true, on: loading.value }} />
+            <header>
+              <a href="/posts" class={{ active: match("/posts", false).value !== null }}>Posts</a>
+              {post.value && <span>Reading: {post.value.slug}</span>}
+            </header>
+            {p.children}
+          </>
+        );
+      };
+    `}</Code>
     <h2 id="page-transitions">Page transitions</h2>
     <p>
       The platform's rule for a page load's view transitions turns them on for the router's navigations too: with it in the app's CSS, each
@@ -2558,6 +2746,7 @@ const Animations = () => (
         </For>
       );
     `}</Code>
+    <AnimationDemo />
     <ul class="points">
       <li>
         <b>The presets</b>: <code>fade</code>, <code>fly</code> (<code>x</code>, <code>y</code>), <code>scale</code> (<code>start</code>
@@ -2570,6 +2759,14 @@ const Animations = () => (
         promise, an <code>Animation</code> or a library's tween.
       </li>
     </ul>
+    <Code>{`
+      import { fade, fly, scale, slide } from "fk/animate";
+
+      {open.value && <div class="panel" enter={slide} leave={slide}>…</div>}                    // an accordion: its height
+      {dialog.value && <dialog open enter={scale({ start: 0.95, duration: 150 })} leave={fade}>…</dialog>}
+      <li enter={fly({ x: -16, delay: i.value * 30 })}>…</li>                                    // rows one after another
+      {saved.value ? <p enter={fade({ duration: 300 })}>Saved</p> : <p>Saving…</p>}            // a branch: each side its own
+    `}</Code>
     <Code>{`
       <div enter={(el) => gsap.from(el, { opacity: 0, y: 8 })} leave={(el) => gsap.to(el, { opacity: 0 })}>…</div>
       <div leave={(el) => el.animate([{ opacity: 1 }, { opacity: 0 }], 200)}>…</div>
@@ -2645,6 +2842,24 @@ const Styles = () => (
       or another), and <code>:global(…)</code> names a class as it is. A class's name comes from its file's path: the same on the server and in
       the browser, in <code>fk dev</code> and in the build.
     </p>
+    <h2>Classes and values that change</h2>
+    <p>
+      A module's class is a string like any other: an object of classes turns them on and off, live. A value the CSS needs from a signal goes
+      through a custom property in <code>style</code>, the rule itself staying in the CSS.
+    </p>
+    <Code>{`
+      /* components/progress.module.css */
+      .bar { width: calc(var(--done) * 100%); transition: width 0.2s }
+      .bar.late { background: var(--warning) }
+    `}</Code>
+    <Code>{`
+      import s from "./progress.module.css";
+
+      export const Progress = (p: { done: number; late: boolean }) => (
+        <div class={{ [s.bar]: true, [s.late]: p.late }} style={{ "--done": p.done }} />
+      );
+      // p.done 0.4 → 0.7: one property set; the width animates in CSS
+    `}</Code>
     <h2>Global CSS</h2>
     <p>
       Any other <code>.css</code> file is global, as written: import it once, from the root layout (<code>routes/layout.tsx</code>) or the

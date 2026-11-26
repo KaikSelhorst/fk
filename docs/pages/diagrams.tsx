@@ -2,7 +2,8 @@
 // for a while, and labeled packets moving between them. Everything a frame
 // shows is computed from the clock, so pausing, restarting or stepping is
 // only setting it; each SVG attribute that reads it is all that updates.
-import { effect, onCleanup, signal, type Signal } from "fk";
+import { effect, For, onCleanup, signal, type Signal } from "fk";
+import { fade, fly, slide } from "fk/animate";
 
 export interface Clock {
   /** seconds since the start, 0 to `duration`, looping */
@@ -279,5 +280,62 @@ export const ServerFunctionFlow = () => {
       <Packet clock={c} start={1.95} span={0.4} from={[422, 55]} to={[470, 55]} label="call" />
       <Packet clock={c} start={2.7} span={0.9} from={[470, 100]} to={[180, 100]} label="{ likes: 13 }" kind="data" bend={0} />
     </Diagram>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Live demos: the real thing, in the page
+// ---------------------------------------------------------------------------
+
+/** Animations: toasts that fly in and fade out, and a section that slides open; fk/animate's presets as an app uses them. */
+export const AnimationDemo = () => {
+  let next = 1;
+  const toasts = signal<{ id: number; text: string }[]>([]);
+  const open = signal(false);
+  const add = () => {
+    const id = next++;
+    toasts.value = [...toasts.value, { id, text: `Saved draft #${id}` }];
+  };
+  const remove = (id: number) => (toasts.value = toasts.value.filter((t) => t.id !== id));
+  return (
+    <figure class="demo">
+      <div class="demo-stage">
+        <div class="demo-toasts">
+          <For each={toasts.value} fallback={<p class="demo-empty">No toasts: add one.</p>}>
+            {(t: { id: number; text: string }) => (
+              <div class="demo-toast" enter={fly({ y: 10 })} leave={fade}>
+                {t.text}
+                <button type="button" aria-label="Dismiss" onClick={() => remove(t.id)}>
+                  ✕
+                </button>
+              </div>
+            )}
+          </For>
+        </div>
+        <section class="demo-accordion">
+          <button type="button" aria-expanded={open.value} onClick={() => (open.value = !open.value)}>
+            {open.value ? "▾" : "▸"} Shipping details
+          </button>
+          {open.value && (
+            <div class="demo-panel" enter={slide} leave={slide}>
+              <p>Ships in 2 days. Free over $50. Returns within 30 days.</p>
+            </div>
+          )}
+        </section>
+      </div>
+      <figcaption>
+        <p class="diagram-step">
+          A live demo: <code>enter={"{fly({ y: 10 })}"}</code> and <code>leave={"{fade}"}</code> on each toast, <code>slide</code> on the panel.
+        </p>
+        <div class="diagram-controls">
+          <button type="button" onClick={add}>
+            Add a toast
+          </button>
+          <button type="button" onClick={() => toasts.value.length > 0 && remove(toasts.value[0]!.id)}>
+            Remove one
+          </button>
+        </div>
+      </figcaption>
+    </figure>
   );
 };
