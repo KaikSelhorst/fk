@@ -259,18 +259,18 @@ export const ServerFunctionFlow = () => {
       clock={c}
       width={680}
       height={150}
-      label="A call to a server function becomes a POST request; the folder's middleware runs, then the function, and its result comes back as the call's value"
+      label="A call to a server function becomes a POST request; the folder's middleware runs, then the function, and its result comes back as the call's { data }"
       steps={[
         { at: 0, text: "In the browser, like(slug) is a call like any other. fk's plugin left only its id there: none of its code." },
-        { at: 0.4, text: "It goes as a POST to /__fk/fn/…, its arguments as JSON (a FormData as a form's body)." },
+        { at: 0.4, text: "It goes as a POST to /__fk/fn/…, its arguments as JSON (a File beside them, a FormData as a form's body)." },
         { at: 1.3, text: "On the server, the middleware of its file's folder runs first: who is calling (locals())." },
-        { at: 2.0, text: "Then the function itself, with the arguments as they came: check them, it is a public endpoint." },
-        { at: 2.7, text: "Its result comes back as JSON, and the call resolves with it." },
+        { at: 2.0, text: "Then the function itself: its schema, if it has one, checked its input first (a public endpoint: anything can arrive)." },
+        { at: 2.7, text: "Its result comes back as JSON: the call resolves { data }, or { error, status } for an error() it gave." },
       ]}
     >
       <Wire from={[180, 55]} to={[292, 55]} bend={0} />
       <Wire from={[422, 55]} to={[470, 55]} bend={0} />
-      <Box clock={c} x={14} y={32} w={166} label="await like(slug)" sub={(t) => (t < 3.2 ? "pending…" : "→ { likes: 13 }")} kind="dom" lit={[[0, 0.5], [3.2, 4.4]]} />
+      <Box clock={c} x={14} y={32} w={166} label="await like(slug)" sub={(t) => (t < 3.2 ? "pending…" : "→ { data: { likes: 13 } }")} kind="dom" lit={[[0, 0.5], [3.2, 4.4]]} />
       <Box clock={c} x={292} y={32} w={130} label="middleware.ts" sub="locals()" lit={[[1.3, 2.0]]} />
       <Box clock={c} x={470} y={32} w={196} label="like(slug) on the server" sub="db.like(slug)" kind="code" lit={[[2.0, 2.7]]} />
       <text x={236} y={20} text-anchor="middle" class="d-path">

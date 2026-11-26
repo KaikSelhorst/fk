@@ -57,9 +57,6 @@ export default (p: { children?: any }) => {
       <script innerHTML={THEME} />
       <link rel="stylesheet" href="/style.css" />
       <header class="top">
-        <a href="/" class="logo">
-          fk
-        </a>
         <nav>
           <a href="/docs/introduction" class={{ active: docs.value }}>Docs</a>
           <a href="/architecture">Architecture</a>

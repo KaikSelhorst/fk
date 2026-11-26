@@ -6,8 +6,70 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Server functions take a schema: `server(schema, fn)` (Zod, Valibot,
+  ArkType or any Standard Schema; fk adds no package) checks the input
+  before `fn` runs, `fn` getting the schema's output, typed by it; a call
+  that does not match gets `{ error: { issues }, status: 422 }`, each issue
+  with its message and path. A form posted to it becomes the schema's
+  object by four rules (dots nested, `[]` or repeated a list, empty absent,
+  the rest as sent): one function for a form without JavaScript, an
+  `onSubmit` and any form library. 0 B in the browser.
+- Files in a server function's call: a `File` or `Blob` anywhere in its
+  arguments goes as it is (multipart), the function getting it in its
+  place. A form's body is read as it comes: a file past 1 MB on disk while
+  it arrives, deleted once the call has answered (a 100 MB upload: ~27 MB
+  of memory, not 222 MB). A limit per function, `server(fn, { maxSize })`,
+  10 MB by default: a larger body a 413 naming the function and the option.
+- `progress(fn)`: how much of a call's body has gone up, as a signal
+  (`{ loaded, total }`), sent by XMLHttpRequest only for a function a page
+  watches.
+- `error(body, status, { headers })`: a `retry-after` with a 503.
+- `fk dev` and `fk build` say when a `<form method="post">` has a file
+  input and no `enctype` (the browser would send the file's name only).
+
+- A site with no server: `fk build --static` writes the app as a folder any
+  static host serves (GitHub Pages, Netlify, S3): every page a file
+  (`docs/x.html`; a page with parameters, its `prerender()` list), each
+  route's data the file a navigation asks for, the error page as
+  `404.html`, `.nojekyll` for GitHub Pages' Jekyll. What needs a server
+  (server functions, endpoints, WebSockets, sessions, a guard) stops the
+  build, naming it; headers the app sets are a warning. A load's
+  `redirect()` is a file that sends the reader on (opened, or followed from
+  a link in the app). The docs, 56 pages and a redirect,
+  in ~310 ms.
+- `--base /repo/` (fk build, with `--static` or a server): the path the
+  site is served under. Every absolute URL the app writes gets it, in the
+  JSX (at compile time) or set later, the head's `<link>` too; `href()`,
+  `navigate()`, `redirect()` and server functions' calls too. 0 B for an
+  app without a base.
+
+### Changed
+
+- A server function's call resolves `{ data }`, or `{ error, status }` for
+  an `error()` it returned or threw, typed by those it returns: no
+  try/catch for what it expects (`const { data, error } = await like(slug)`).
+  A bug (500), the network and any other Response reject, as before; a
+  redirect still navigates. Called on the server (a load), the same.
+  `formResult()` and the call give one shape. +146 B gzip for a page that
+  calls one (the result and files in a call).
+
+- A navigation asks for a route's data at a path of its own
+  (`/posts/x/__fk/2.json`), not with a header: fk's server answers it, a
+  static host finds a file there, a CDN can keep it by URL. +88 B gzip for
+  an app with routes/; the server's throughput the same (a page 9,244/s
+  against 9,130, a data request 25,834/s against 26,277: noise).
+
 ### Fixed
 
+- A layout's data was asked for again on every navigation in its folder
+  under a router's base (a locale's prefix): its key was the path with the
+  base in one place, without in another (+76 B gzip).
+- Under a locale's prefix, the server did not mark the link to the page
+  shown (`aria-current`): the router got the URL without the prefix.
+- A static page's hreflang links named `http://localhost` (the build's
+  host): written from the site's root.
 - A context's value was read once, when its provider rendered:
   `<Theme value={theme.value}>` kept the first theme, unlike every other
   JSX expression. Its readers now follow it (+41 B gzip for an app that

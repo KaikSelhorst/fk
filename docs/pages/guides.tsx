@@ -1094,7 +1094,7 @@ const Data = () => (
         return (
           <article>
             <h1>{p.data.title}</h1>
-            <button onClick={async () => (likes.value = (await like(p.data.slug)).likes)}>♥ {likes.value}</button>
+            <button onClick={async () => { const { data } = await like(p.data.slug); if (data) likes.value = data.likes; }}>♥ {likes.value}</button>
             <ul>{thread.value?.map((c) => <li>{c.text}</li>)}</ul>
             <button onClick={() => page.value++}>More comments</button>
           </article>
@@ -1165,7 +1165,7 @@ const Async = () => (
       before the server answers: an optimistic update, which the load in flight (or the next) replaces with the truth.
     </p>
     <Code>{`
-      const todos = resource(() => getTodos());     // a server function
+      const todos = resource(async () => (await getTodos()).data); // a server function: its { data }
 
       const add = async (text: string) => {
         todos.mutate([...(todos.value ?? []), { text, done: false }]); // shown at once
@@ -1781,7 +1781,8 @@ const StaticPages = () => (
       some. The build renders each path as a request would (its middleware, its loads, its resources) and writes its HTML and its loads'
       data, compressed; the server then sends the file in place of rendering it, twice as many requests per second for a page of 300 items
       (10,456/s against 5,084), 0.9 kB on the wire in place of 19, and a 304 when the browser has it (its ETag). Nothing changes them until
-      the next build: 1,000 such pages build in 0.7 s.
+      the next build: 1,000 such pages build in 0.7 s. With <code>fk build --static</code>, every page is one, for a host with no server: see{" "}
+      <a href="/docs/cli">CLI</a>.
     </p>
     <Code title="routes/posts/[slug].tsx">{`
       import { error, prerender, type LoadArgs, type PageProps } from "fk/routes";
@@ -1876,21 +1877,34 @@ const ServerFunctions = () => (
         if (!user) return error({ code: "AUTH" }, 401);
         return { slug, likes: await db.like(slug, user.id) };
       });
-
-      export const unlike = server(async (slug: string) => {
-        await db.unlike(slug, locals().user.id);
-      });
     `}</Code>
     <Code title="routes/posts/[slug].tsx">{`
       import { like } from "../../lib/posts";
 
       export default (p: PageProps<typeof load>) => {
         const likes = signal(p.data.likes);
-        return <button onClick={async () => (likes.value = (await like(p.data.slug)).likes)}>♥ {likes.value}</button>;
+        const problem = signal("");
+        const click = async () => {
+          const { data, error } = await like(p.data.slug);
+          if (error) problem.value = error.code === "AUTH" ? "Sign in to like" : "Try again";
+          else likes.value = data.likes;
+        };
+        return <button onClick={click}>♥ {likes.value} {problem.value}</button>;
       };
     `}</Code>
     <ServerFunctionFlow />
     <ul class="points">
+      <li>
+        <b>A call resolves <code>{"{ data }"}</code> or <code>{"{ error, status }"}</code>:</b> <code>data</code>, what the function
+        returned (through JSON: a <code>Date</code> is a <code>string</code>, nothing returned is <code>undefined</code>);{" "}
+        <code>error</code>, the body of an <code>error()</code> it returned or threw, typed by those it returns (<code>error.code</code>{" "}
+        is <code>"AUTH"</code> above). Check <code>error</code> first: <code>data</code> is then typed. No <code>try/catch</code> for
+        what the function expects.
+      </li>
+      <li>
+        <b>What it does not expect rejects:</b> an <code>Error</code> it throws (a 500, logged by the server), the network. And{" "}
+        <code>redirect("/login")</code> sends the browser there (in the app, with the router); the call never resolves.
+      </li>
       <li>
         <b>Anywhere, several per module, imported from anywhere:</b> a page's file, a <code>_name.ts</code> beside the pages, or a module
         outside <code>routes/</code>. Each is <code>const name = server(…)</code> at the top level, <code>server</code> imported by name:{" "}
@@ -1899,51 +1913,69 @@ const ServerFunctions = () => (
         browser).
       </li>
       <li>
-        <b>Its types are the function's:</b> its arguments as written, its result as JSON gives it back (a <code>Date</code> is a{" "}
-        <code>string</code>, nothing returned is <code>undefined</code>). An argument JSON cannot carry (a <code>Date</code>, a{" "}
-        <code>Map</code>, a function) is a type error.
+        <b>Its arguments are the function's:</b> typed as written. One JSON cannot carry (a <code>Date</code>, a <code>Map</code>, a
+        function) is a type error; a <code>File</code> or a <code>Blob</code> anywhere in them is sent as it is (see{" "}
+        <a href="#files">Files</a>).
       </li>
       <li>
         <b>Nothing happens by itself after it:</b> nothing is cached, no page's data is loaded again. Use what it returns, or ask again.
       </li>
       <li>
-        <b>Errors are Responses,</b> as in an endpoint: <code>error(body, status)</code> thrown or returned rejects the call with that{" "}
-        <code>Response</code>; <code>redirect("/login")</code> sends the browser there (in the app, with the router). An{" "}
-        <code>Error</code> is a 500, logged by the server.
-      </li>
-      <li>
-        <b>Called on the server too,</b> by a <code>load</code>, an endpoint or another server function, it gives what the browser gets
-        (its result through JSON, as its type says); a Response it returns is thrown, the answer of what called it. Its{" "}
-        <code>locals()</code> are the request's.
+        <b>Called on the server too,</b> by a <code>load</code>, an endpoint or another server function, it gives what the browser gets:{" "}
+        <code>{"{ data }"}</code> or <code>{"{ error, status }"}</code>, the same checks; a redirect is thrown, the answer of what called
+        it. Its <code>locals()</code> are the request's.
       </li>
     </ul>
-    <Code title="lib/cart.ts">{`
-      import { error, locals, redirect, server } from "fk/routes";
-
-      export const addToCart = server(async (sku: string, qty: number) => {
-        if (!locals().user) return redirect("/login");                  // the browser goes there; the call never resolves
-        if (!Number.isInteger(qty) || qty < 1) return error({ message: "A whole quantity" }, 400);
-        const stock = await db.stock(sku);
-        if (stock < qty) return error({ message: \`Only \${stock} left\` }, 409);
-        return { items: await db.addToCart(locals().user!.id, sku, qty) };
-      });
-    `}</Code>
-    <Code title="a component">{`
-      try {
-        const { items } = await addToCart(sku, qty.value);
-        count.value = items;
-      } catch (e) {
-        if (e instanceof Response) problem.value = (await e.json()).message; // the 400's or the 409's body
-        else throw e;                                                        // the network: not the function's answer
-      }
-    `}</Code>
     <Code title="routes/cart.tsx">{`
       import { getCart } from "../lib/cart"; // export const getCart = server(async () => db.cart(locals().user!.id))
 
-      // on the server, the page's load calls it as the browser would: the same checks, its result through JSON;
-      // the page's buttons call it again after a change
-      export const load = () => getCart();
+      // on the server, the page's load calls it as the browser would; the page's buttons call it again after a change
+      export const load = async () => (await getCart()).data;
     `}</Code>
+    <h2>Its input, checked: a schema</h2>
+    <p>
+      Each server function is a public endpoint: anything can arrive. Give it a schema first, <code>server(schema, fn)</code>, and its
+      argument is checked before the function runs: the function gets the schema's output (coerced, defaulted), typed by it, and a call
+      that does not match gets <code>{"{ error: { issues }, status: 422 }"}</code>, each issue with its message and its path; the function
+      is not called. Zod, Valibot, ArkType or any library that implements{" "}
+      <a href="https://standardschema.dev" rel="external">
+        Standard Schema
+      </a>
+      : fk adds no package.
+    </p>
+    <Code title="lib/auth.ts">{`
+      import { cookies, error, redirect, server } from "fk/routes";
+      import { z } from "zod";
+
+      const SignIn = z.object({ email: z.email("Invalid e-mail"), password: z.string().min(8, "8 characters or more") });
+
+      export const signIn = server(SignIn, async ({ email, password }) => {
+        const r = await auth.signIn(email, password);
+        if (r === "busy") return error({ tag: "BUSY" }, 503, { headers: { "retry-after": "5" } });
+        if (r === null) return error({ tag: "WRONG" }, 401);
+        cookies().set("session", r.session);
+        return redirect("/");
+      });
+    `}</Code>
+    <Code title="any form library's onSubmit (TanStack Form, React Hook Form, your own)">{`
+      const { error } = await signIn(values);        // the form's values, an object
+      if (error?.tag === "BUSY") busy.start();       // typed: "BUSY" | "WRONG", or the schema's issues
+      else if (error?.tag === "WRONG") form.setError("password", "Wrong e-mail or password");
+      else if (error && "issues" in error) for (const i of error.issues) form.setError(i.path.join("."), i.message);
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>The schema is the function's,</b> not a form's: what it takes (a DTO). A form library keeps its own state and its own schema for
+        the fields, if it has one; fk owns no form state.
+      </li>
+      <li>
+        <b>The same function for a form posted without JavaScript</b> (below): its fields become the schema's object first.
+      </li>
+      <li>
+        <b>Its types cost nothing more</b> than the library's own: tsc over 500 functions takes the same time with the input inferred as
+        written by hand in Zod and Valibot (ArkType's types +17%).
+      </li>
+    </ul>
     <h2>Cookies</h2>
     <p>
       <code>cookies()</code> reads the request's and sets them on the answer, the call's or the form's (its 303 too): a sign-in that works
@@ -1964,61 +1996,93 @@ const ServerFunctions = () => (
     `}</Code>
     <h2>Forms, with or without JavaScript</h2>
     <p>
-      A function that takes a <code>FormData</code> is a form's action: <code>like.url</code> is where it is called. The browser posts the
-      form itself, before the page is hydrated or with JavaScript off, and shows the page again after it (a <code>303</code> to the page it
-      came from, so its <code>load</code> runs again), or goes to the <code>redirect()</code> the function gave. A{" "}
-      <code>FormData</code> goes alone: a function that takes one takes nothing else.
+      <code>signIn.url</code> is where a function is called: a form's action. The browser posts the form itself, before the page is hydrated
+      or with JavaScript off, and shows the page again after it (a <code>303</code> to the page it came from, so its <code>load</code>{" "}
+      runs again), or goes to the <code>redirect()</code> the function gave.
     </p>
-    <Code title="routes/news.tsx">{`
-      const subscribe = server(async (form: FormData) => {
-        await db.subscribe(String(form.get("email")));
+    <Code title="routes/signup.tsx">{`
+      const SignUp = z.object({
+        name: z.string().min(2, "Too short"),
+        age: z.coerce.number().int().min(18, "18 or more"),       // a form's fields are text: coerced
+        address: z.object({ city: z.string() }),
+        tags: z.array(z.string()).default([]),
+        terms: z.stringbool().default(false),                     // a checkbox: "on", or absent
       });
+      export const signUp = server(SignUp, async (input) => db.signUp(input));
 
       export default () => (
-        <form method="post" action={subscribe.url}>
-          <input name="email" type="email" required />
-          <button>Subscribe</button>
+        <form method="post" action={signUp.url}>
+          <input name="name" />
+          <input name="age" type="number" />
+          <input name="address.city" />                            {/* nested: { address: { city } } */}
+          <input type="checkbox" name="tags[]" value="news" />     {/* a list, even of one */}
+          <input type="checkbox" name="terms" />
+          <button>Sign up</button>
         </form>
       );
     `}</Code>
+    <p>A form's fields become the schema's object by four rules, the same with or without JavaScript:</p>
+    <ul class="points">
+      <li>
+        <b>A name with dots is nested:</b> <code>address.city</code>; a number is an index: <code>items.0.name</code>.
+      </li>
+      <li>
+        <b>A name sent twice, or ending in <code>[]</code>, is a list:</b> <code>tags[]</code> with one box checked is{" "}
+        <code>["news"]</code>, not <code>"news"</code>.
+      </li>
+      <li>
+        <b>An empty field is absent:</b> a required one says so, an optional one passes; an empty number field is not <code>0</code> (
+        <code>z.coerce.number()</code> of <code>""</code> would be).
+      </li>
+      <li>
+        <b>The rest as the browser sent it:</b> text and files; converting them is the schema's (<code>z.coerce</code>,{" "}
+        <code>v.toNumber()</code>, <code>string.numeric.parse</code>). Checked with Zod, Valibot and ArkType.
+      </li>
+    </ul>
     <p>
-      To stay on the page instead, call it from the form's submit: <code>{"onSubmit={(e) => { e.preventDefault(); subscribe(new FormData(e.currentTarget)); }}"}</code>.
-      Without JavaScript the same form still posts.
+      Without a schema, a function that takes a <code>FormData</code> gets the form as it came: <code>{"server(async (form: FormData) => …)"}</code>.
+      To stay on the page, call the function from the form's submit, with the form's values or a <code>FormData</code>:{" "}
+      <code>{"onSubmit={(e) => { e.preventDefault(); signUp(new FormData(e.currentTarget)); }}"}</code>. Without JavaScript the same form
+      still posts.
     </p>
     <h2>Its result on the page</h2>
     <p>
-      <code>formResult(fn)</code> is what the function last gave this page, as a signal: <code>{"{ data }"}</code>, what it returned;{" "}
-      <code>{"{ error, status }"}</code>, an <code>error()</code> it returned or threw, typed by those it returns; or{" "}
-      <code>undefined</code>. Send back what was typed with the error, and the fields show it again: the browser keeps nothing of a form it
-      posted.
+      <code>formResult(fn)</code> is what the function last gave this page, as a signal: what a call resolves (<code>{"{ data }"}</code>{" "}
+      or <code>{"{ error, status }"}</code>, the schema's issues among them), or <code>undefined</code>. The same signal for a form the
+      browser posted and a call from code on the page.
     </p>
     <Code title="routes/signup.tsx">{`
       import { error, formResult, redirect, server } from "fk/routes";
 
-      export const signUp = server(async (form: FormData) => {
-        const values = { name: String(form.get("name")), email: String(form.get("email")) };
-        const fields: { name?: string; email?: string } = {};
-        if (values.name.length < 2) fields.name = "Too short";
-        if (!values.email.includes("@")) fields.email = "Invalid e-mail";
-        if (fields.name || fields.email) return error({ fields, values }, 422);
-        await db.signUp(values);
+      const SignUp = z.object({ name: z.string().min(2, "Too short"), email: z.email("Invalid e-mail") });
+
+      export const signUp = server(SignUp, async (input) => {
+        if (await db.taken(input.email)) return error({ tag: "TAKEN", email: input.email }, 409);
+        await db.signUp(input);
         return redirect("/welcome");
       });
 
       export default function SignUp() {
         const r = formResult(signUp);
-        const e = () => r.value?.error;
+        const error = () => r.value?.error;
+        // the schema's message for a field (its 422), if any
+        const issue = (field: string) => error()?.issues?.find((i) => i.path[0] === field)?.message;
         return (
           <form method="post" action={signUp.url}>
-            <input name="name" value={e()?.values.name ?? ""} />
-            {e()?.fields.name && <small>{e()!.fields.name}</small>}
-            <input name="email" value={e()?.values.email ?? ""} />
-            {e()?.fields.email && <small>{e()!.fields.email}</small>}
+            <input name="name" />
+            {issue("name") && <small>{issue("name")}</small>}
+            <input name="email" />
+            {issue("email") && <small>{issue("email")}</small>}
+            {error()?.tag === "TAKEN" && <p>{error()!.email} has an account: sign in</p>}
             <button>Sign up</button>
           </form>
         );
       }
     `}</Code>
+    <p>
+      The browser keeps nothing of a form it posted: to show the values again after a post without JavaScript, the function sends back
+      what it wants shown, in its own <code>error()</code> (never a password: it would travel in a cookie).
+    </p>
     <ul class="points">
       <li>
         <b>Posted without JavaScript</b>, what it gave goes back with the <code>303</code>, in a cookie for that page alone (
@@ -2067,25 +2131,70 @@ const ServerFunctions = () => (
         function, for its call's start.
       </li>
     </ul>
+    <h2 id="files">Files</h2>
     <p>
-      fk has no validation of its own: a schema library does it in the function, and its errors go in the <code>error()</code>. With Zod:
+      A <code>File</code> or a <code>Blob</code> anywhere in a call's arguments is sent as it is (multipart, beside the JSON), and the
+      function gets it in its place: the same object, a <code>File</code> with its name, type and bytes. A form with a file input does the
+      same, posted by the browser (with <code>enctype="multipart/form-data"</code>: without it the browser sends the file's name only,
+      and <code>fk dev</code> and <code>fk build</code> say so) or sent from code.
     </p>
-    <Code title="routes/signup.tsx">{`
-      import { z } from "zod";
+    <Code title="lib/profile.ts">{`
+      import { locals, server } from "fk/routes";
 
-      const SignUp = z.object({ name: z.string().min(2, "Too short"), email: z.email("Invalid e-mail") });
+      const Profile = z.object({ name: z.string(), avatar: z.instanceof(File) });
 
-      export const signUp = server(async (form: FormData) => {
-        const values = Object.fromEntries(form) as Record<string, string>;
-        const parsed = SignUp.safeParse(values);
-        if (!parsed.success) return error({ fields: z.flattenError(parsed.error).fieldErrors, values }, 422);
-        await db.signUp(parsed.data);
-        return redirect("/welcome");
-      });
-
-      // in the page, as above: each field's first message
-      {e()?.fields.email?.[0] && <small>{e()!.fields.email![0]}</small>}
+      export const saveProfile = server(
+        Profile,
+        async ({ name, avatar }) => {
+          // the file's bytes, as they came
+          await Bun.write(\`avatars/\${locals().user!.id}.png\`, avatar);
+          return { name, size: avatar.size };
+        },
+        // its call's body, at most (bytes)
+        { maxSize: 5 * 1024 * 1024 },
+      );
     `}</Code>
+    <Code title="routes/profile.tsx">{`
+      import { progress } from "fk/routes";
+      import { saveProfile } from "../lib/profile";
+
+      export default () => {
+        const up = progress(saveProfile); // { loaded, total } while its body goes up
+        const send = (e: SubmitEvent) => {
+          e.preventDefault();
+          const form = new FormData(e.currentTarget as HTMLFormElement);
+          saveProfile({ name: String(form.get("name")), avatar: form.get("avatar") as File });
+        };
+        return (
+          <form method="post" action={saveProfile.url} enctype="multipart/form-data" onSubmit={send}>
+            <input name="name" />
+            <input name="avatar" type="file" accept="image/*" />
+            <button>Save</button>
+            {up.value && <progress value={up.value.loaded} max={up.value.total} />}
+          </form>
+        );
+      };
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>A limit per function:</b> a call's body (its arguments, a form and its files) is 10 MB at most, or the function's{" "}
+        <code>maxSize</code>. A larger one is refused as it comes (413), its message naming the function and the option, before the
+        function runs. Bun's server takes 128 MB at most.
+      </li>
+      <li>
+        <b>Read as it comes:</b> a file past 1 MB goes to a temporary file while it arrives, never whole in memory; the function gets a{" "}
+        <code>File</code> either way, and the temporary file is deleted once the call has answered (to keep it, write it somewhere:{" "}
+        <code>Bun.write</code>). A 100 MB upload takes ~27 MB of the server's memory, not 222 MB.
+      </li>
+      <li>
+        <b>
+          <code>progress(fn)</code>
+        </b>{" "}
+        is how much of a call's body has gone up, as a signal: <code>{"{ loaded, total }"}</code> in bytes, <code>undefined</code> before
+        and once the call has answered. <code>fetch</code> tells nothing of an upload, so a function a page watches is sent by{" "}
+        <code>XMLHttpRequest</code>: that code is only in a page that calls <code>progress()</code>.
+      </li>
+    </ul>
     <h2>Each one is a public endpoint</h2>
     <p>
       Anyone can call it with any arguments, as an API route: check them (a schema, or plain code) and who is calling. What stands in front
@@ -2323,8 +2432,8 @@ const Navigation = () => (
     <Code>{`
       import { navigate, url } from "fk/router";
 
-      const saved = await save(draft);
-      navigate("/posts/[slug]", { params: { slug: saved.slug }, state: { justSaved: true } });
+      const { data, error } = await save(draft);
+      if (error === undefined) navigate("/posts/[slug]", { params: { slug: data.slug }, state: { justSaved: true } });
 
       // on the post's page: the state of the entry it was reached with
       const justSaved = () => (url().value.state as { justSaved?: boolean } | undefined)?.justSaved;
@@ -3685,6 +3794,70 @@ const Cli = () => (
         </tr>
       </tbody>
     </table>
+    <h2>A site with no server (GitHub Pages)</h2>
+    <p>
+      <code>fk build --static</code> writes the app as a folder of files any static host serves (GitHub Pages, Netlify, Cloudflare Pages,
+      S3): every page a file, each route's data the file a navigation asks for, the error page as <code>404.html</code>. No server runs:
+      navigations, the back button and every link work from the files. <code>--base /repo/</code> is the path the site is served under (a
+      project's GitHub Pages site, <code>https://user.github.io/repo/</code>): every absolute URL the app writes gets it, the ones written
+      by hand too.
+    </p>
+    <Code title="terminal">{`
+      $ fk build --static --base /fk/
+        dist/  56 pages, 53 data files, 1 redirect, 404.html
+      fk build --static in 310ms: dist/ for any static host, served under /fk/
+    `}</Code>
+    <Code title=".github/workflows/pages.yml">{`
+      name: Pages
+      on:
+        push:
+          branches: [main]
+      permissions:
+        contents: read
+        pages: write
+        id-token: write
+      jobs:
+        deploy:
+          runs-on: ubuntu-latest
+          environment: github-pages
+          steps:
+            - uses: actions/checkout@v4
+            - uses: oven-sh/setup-bun@v2
+            - run: bun install --frozen-lockfile
+            - run: bunx fk build --static --base /\${{ github.event.repository.name }}/
+            - uses: actions/upload-pages-artifact@v3
+              with:
+                path: dist
+            - uses: actions/deploy-pages@v4
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Every page is a file.</b> A page without parameters needs nothing; one with parameters lists its paths (
+        <code>{"export const paths = prerender(() => …)"}</code>, see <a href="/docs/static-pages">Static pages</a>), or the build stops and
+        says so. Each is <code>docs/x.html</code>, served at <code>/docs/x</code> with no redirect; on S3, set the host to serve{" "}
+        <code>.html</code> for a path without one.
+      </li>
+      <li>
+        <b>What needs a server stops the build</b>, naming it: a server function, an endpoint, WebSockets, sessions, a middleware that
+        answers (a guard). A header the app sets on the pages (<code>onResponse</code>) is a warning: a static host sends none of them.
+        With locales, each locale's pages are files under its prefix, and the root shows the default one.
+      </li>
+      <li>
+        <b>The base.</b> Links, <code>&lt;link&gt;</code>, <code>&lt;img&gt;</code>, <code>&lt;script&gt;</code> and a form's{" "}
+        <code>action</code> get it, written in the JSX or set later; <code>href()</code>, <code>navigate()</code> and{" "}
+        <code>redirect()</code> too. A URL the app's code builds for <code>fetch</code> or a <code>WebSocket</code> is its own: build it with{" "}
+        <code>href()</code>. <code>--base</code> works for a server as well (<code>fk build --base /app/</code>, behind a proxy that serves
+        the app under a path).
+      </li>
+      <li>
+        A <code>redirect()</code> in a load is a file that sends the reader on (a static host sends no 302): opened, or followed from a
+        link in the app.
+      </li>
+      <li>
+        A <code>.nojekyll</code> file is written: GitHub Pages' Jekyll would leave out the data's <code>__fk/</code> folders. No brotli or
+        gzip copies: the host compresses.
+      </li>
+    </ul>
     <h2>From a folder to production</h2>
     <Code title="terminal">{`
       $ fk dev
