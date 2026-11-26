@@ -2923,7 +2923,8 @@ const posts = await getPosts.orThrow();`,
       "Today: `prerender()` writes each listed page's HTML and its loads' data, but as numbered files (`0.html`, `1.json`) with a `manifest.json` that only fk's server reads; a navigation asks for the next page's data at the page's own URL with an `x-fk-data` header (src/routes.ts `ask`). A static host ignores headers and answers the HTML: on GitHub Pages the first page shows, and the first click breaks. An app with `index.html` and no routes/ already works there (`fk build index.html`: files only).",
       "What a static host can do: send a file for a path (`/about` finds `about.html` or `about/index.html` on GitHub Pages), a `404.html` for any other path, and nothing else: no headers set per response, no cookies, no code before the file. What needs a server, so cannot be in such a site: server functions and endpoints, middleware that decides per request (a session, a guard), pages rendered per request (no `prerender`, or outside their list), the root sending a reader to their language (Accept-Language), and onResponse's headers.",
       "A project site lives under a path (`https://user.github.io/repo/`): every URL fk writes (its scripts, styles, links, data) needs that base, or the site loads nothing. The router's `base` exists; the build's assets and the static pages' links would follow it.",
-      "The experiments that decide: the docs site built as a static folder and served by a plain file server (Bun.serve of the folder, no fk), clicked through in Edge: every navigation, the back button, a 404; the cost of a data request by path for apps with a server (one URL form for both, or two); how many of an app's features the build can tell are server-only (server(), endpoints, middleware, sessions, i18n's redirect) and name in an error.",
+      "Reviewed for its DX before building, five gaps in the first recommendation: (1) a link written by hand ignores the base: the router adds it in href() and navigate() only, and treats `<a href=\"/docs/x\">` under the base `/fk` as another app's (src/router.ts), so every hand-written link of a project site points at the domain's root, these docs' hundreds of them; (2) `prerender()` in every page file, even without parameters, is SvelteKit's `prerender = true`, file by file; (3) the file form depends on the host: `posts/x.html` serves `/posts/x` on GitHub Pages, Netlify and Cloudflare, not on S3, and `posts/x/index.html` makes GitHub Pages redirect `/posts/x` to `/posts/x/`, a round trip on each first visit; (4) brotli and gzip copies are of no use on a host that compresses itself; (5) the build cannot tell a header onResponse sets (lost in silence) from a guard (the site broken): only the second is an error.",
+      "The experiments that decide: the docs site built as a static folder and served by a plain file server (Bun.serve of the folder, no fk), under a base (`/fk/`), clicked through in Edge: every navigation, a hand-written link, the back button, a 404; the cost of a data request by path for apps with a server (the path recognized on each request); how many of an app's features the build can tell are server-only (server(), endpoints, middleware that answers, sessions, i18n's redirect) and name in an error, and which only warn (onResponse's headers).",
     ],
     frameworks: [
       {
@@ -2962,7 +2963,7 @@ export const prerender = true;
       {
         id: "data-by-path-and-static-build",
         name: "Data by path for every app, and fk build --static",
-        summary: "A navigation asks for a route's data at a path of its own (`/posts/x/__fk/1.json`: the page's path, the route's id), not with a header: fk's server answers it as today, and a static host finds a file there. `fk build --static` writes a folder any static host serves: each page at its path (`posts/x.html`), each data file at the path the router asks, the error page as `404.html`, `--base /repo/` for a project site. What needs a server is a build error naming it and the fix: a server function, an endpoint, a middleware that answers per request, a page without `prerender` (or with a list that is not `only`). One URL form for data, with a server or without.",
+        summary: "A navigation asks for a route's data at a path of its own (`/posts/x/__fk/1.json`: the page's path, the route's id, under the prefix fk already keeps), not with a header: fk's server answers it as today, and a static host finds a file there. `fk build --static` writes a folder any static host serves: every page is static by the flag itself (a page without parameters writes nothing more; one with parameters lists its paths, or the build names it and asks), each page as `posts/x.html` (no redirect on GitHub Pages, Netlify, Cloudflare; S3 told in the guide), each data file at the path the router asks, the error page as `404.html`, no brotli or gzip copies (the host compresses). `--base /repo/` for a project site, and inside the app an absolute path is the app's own: `<a href=\"/docs/x\">` gets the base as it renders, on the server and in the browser, as navigate() already does, so the app's code does not know where it is published (another app on the same origin is a full URL). What needs a server is a build error naming it and the fix (a server function, an endpoint, a middleware that answers when the build renders, sessions); what would be lost in silence is a warning (onResponse's headers, with the host's way to set them).",
         code: `$ fk build --static --base /fk/
   dist/index.html, dist/docs/reactivity.html, … (32 pages)
   dist/docs/reactivity/__fk/2.json, …
@@ -2973,9 +2974,15 @@ fk build --static: 34 pages, a folder for any static host
         pros: [
           "These docs, and any content site, on GitHub Pages, Netlify, S3 or a CDN",
           "One way to ask for data: a path, the same with a server (a CDN can keep it by URL too)",
-          "Nothing lost in silence: each server-only feature named at build",
+          "No file to write per page: the flag makes them static, only a page with parameters lists them",
+          "The app's links the same at a domain's root or under /repo/",
+          "Nothing lost in silence: server-only features an error, lost headers a warning",
         ],
-        cons: ["Changes the data request's URL for every app (no users yet)", "A flag to know (`--static`), as SvelteKit's adapter or Next's output"],
+        cons: [
+          "Changes the data request's URL for every app (no users yet)",
+          "Changes what an absolute link means under a base for every app: another app on the same origin needs its full URL",
+          "A flag to know (`--static`), as SvelteKit's adapter or Next's output",
+        ],
         cost: "Estimate: ~0 B in the browser (a URL built instead of a header set); the build's static step already renders the pages",
         scores: { dx: 5, performance: 5, size: 5, effort: 3, familiar: 4, hosts: 5, honest: 5 },
         recommended: true,
