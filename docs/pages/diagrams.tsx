@@ -339,3 +339,40 @@ export const AnimationDemo = () => {
     </figure>
   );
 };
+
+/** Server rendering: the page is sent as soon as its shell is ready; a Suspense's content follows in the same response. */
+export const StreamingFlow = () => {
+  const c = clock(8, 3.4);
+  return (
+    <Diagram
+      clock={c}
+      width={680}
+      height={240}
+      label="The server sends the page with the Suspense fallback first; when the slow data is ready, its HTML follows in the same response and takes the fallback's place; then the browser hydrates"
+      steps={[
+        { at: 0, text: "A request for /posts/x. The page's load is fast; the comments, inside a Suspense, are slow." },
+        { at: 0.5, text: "The load done, the page goes at once: header, post, and the Suspense's fallback where the comments will be." },
+        { at: 1.5, text: "The reader already sees the post. The response is still open: the comments' query runs on the server." },
+        { at: 3.0, text: "Their HTML follows in the same response, with a small script that puts it in the fallback's place." },
+        { at: 4.0, text: "Then the browser hydrates: it takes over the server's nodes, makes none again, and the page responds to clicks." },
+      ]}
+    >
+      <Box clock={c} x={14} y={24} w={210} h={196} label="" />
+      <text x={30} y={46} class="d-caption">
+        the server
+      </text>
+      <Box clock={c} x={30} y={60} w={178} label="load()" sub="the post: 20 ms" kind="code" lit={[[0.1, 0.5]]} />
+      <Box clock={c} x={30} y={140} w={178} label="<Suspense>" sub={(t) => (t < 1.0 ? "" : t < 3.0 ? "comments: 1.4 s…" : "comments ready")} lit={[[1.0, 3.0]]} />
+      <Box clock={c} x={456} y={24} w={210} h={196} label="" />
+      <text x={472} y={46} class="d-caption">
+        the browser
+      </text>
+      <Box clock={c} x={472} y={60} w={178} label="the post" sub={(t) => (t < 1.0 ? "" : t < 4.0 ? "shown" : "hydrated")} kind="dom" lit={[[1.0, 1.6], [4.0, 4.8]]} />
+      <Box clock={c} x={472} y={140} w={178} label="comments" sub={(t) => (t < 1.0 ? "" : t < 3.5 ? "Loading comments…" : "12 comments")} kind="dom" lit={[[3.5, 4.1], [4.0, 4.8]]} />
+      <Wire from={[208, 83]} to={[472, 83]} bend={0} />
+      <Wire from={[208, 163]} to={[472, 163]} bend={0} />
+      <Packet clock={c} start={0.5} span={0.6} from={[208, 83]} to={[472, 83]} label="HTML: page + fallback" kind="code" width={150} />
+      <Packet clock={c} start={3.0} span={0.6} from={[208, 163]} to={[472, 163]} label="HTML: comments + script" kind="data" width={160} />
+    </Diagram>
+  );
+};

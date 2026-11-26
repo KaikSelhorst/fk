@@ -1,7 +1,7 @@
 // The guides: each a page of the docs, listed in order (the sidebar and the
 // routes come from GUIDES).
 import { Code } from "../code";
-import { AnimationDemo, NavigationFlow, ServerFunctionFlow, SignalFlow } from "./diagrams";
+import { AnimationDemo, NavigationFlow, ServerFunctionFlow, SignalFlow, StreamingFlow } from "./diagrams";
 
 const Intro = () => (
   <>
@@ -983,6 +983,40 @@ const Data = () => (
       <code>load</code> calls the database directly. How <code>load</code> and a resource differ on a navigation:{" "}
       <a href="/docs/file-routing#where-a-pages-data-goes">File routing</a>. Nothing of it is cached unless you say so.
     </p>
+    <p>The four in one page, each for its own part:</p>
+    <Code title="lib/posts.ts">{`
+      import { server } from "fk/routes";
+
+      // what the UI asks after the page shows: a click
+      export const like = server(async (slug: string) => ({ likes: await db.like(slug) }));
+      export const comments = server(async (slug: string, page: number) => db.comments(slug, page));
+    `}</Code>
+    <Code title="routes/posts/[slug].tsx">{`
+      import { resource, signal } from "fk";
+      import type { LoadArgs, PageProps } from "fk/routes";
+      import { comments, like } from "../../lib/posts";
+
+      // what the page needs to show itself: before the click, its 404 the page's
+      export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => (await db.post(params.slug)) ?? error({ message: "No such post" }, 404);
+
+      export default (p: PageProps<typeof load>) => {
+        const likes = signal(p.data.likes);
+        const page = signal(1);
+        const thread = resource(() => page.value, (n) => comments(p.data.slug, n)); // after it shows, page by page
+        return (
+          <article>
+            <h1>{p.data.title}</h1>
+            <button onClick={async () => (likes.value = (await like(p.data.slug)).likes)}>♥ {likes.value}</button>
+            <ul>{thread.value?.map((c) => <li>{c.text}</li>)}</ul>
+            <button onClick={() => page.value++}>More comments</button>
+          </article>
+        );
+      };
+    `}</Code>
+    <Code title="routes/api/posts/[slug].ts">{`
+      // the same post for any other client (a mobile app, a partner, curl): a path and a method
+      export const GET = ({ params }: HandlerArgs<"/api/posts/[slug]">) => db.post(params.slug);
+    `}</Code>
   </>
 );
 
@@ -991,8 +1025,8 @@ const Async = () => (
     <h1>Async data</h1>
     <p>
       A <b>resource</b> is async data as a signal. It loads when created and again when its source changes; <code>loading</code> and{" "}
-      <code>error</code> are signals too. A <code>Suspense</code> around shows its fallback while a resource read inside waits for its first
-      value.
+      <code>error</code> are live too (read as they are, without <code>.value</code>). A <code>Suspense</code> around shows its fallback while
+      a resource read inside waits for its first value.
     </p>
     <Code>{`
       import { resource, Suspense } from "fk";
@@ -1005,6 +1039,62 @@ const Async = () => (
       <Suspense fallback={<p>Loading…</p>}>
         <User id={id.value} />
       </Suspense>
+    `}</Code>
+    <h2>Loading and failing</h2>
+    <p>
+      Without a <code>Suspense</code>, the component shows its own states: <code>loading</code> is true while a load is in flight (the
+      first, or one after a change), and <code>error</code> is what the last one threw, cleared by the next that succeeds. The value stays
+      the last good one meanwhile: a search keeps its results while it looks again.
+    </p>
+    <Code>{`
+      const results = resource(() => query.value, (q, { signal }) => search(q, { signal }));
+
+      <>
+        {results.loading && <span class="spinner" />}
+        {results.error ? <p class="error">Search failed: {(results.error as Error).message}</p> : null}
+        <ul>{results.value?.map((r) => <li>{r.title}</li>)}</ul>
+      </>
+    `}</Code>
+    <h2>Its source</h2>
+    <p>
+      The source is what it loads for: a signal, a getter or a value. A new one starts a new load, and the one in flight is aborted (its{" "}
+      <code>signal</code>): an answer for an old query never lands after the new one. <code>null</code>, <code>undefined</code> or{" "}
+      <code>false</code> loads nothing and keeps the last value: a resource that waits for something to be chosen.
+    </p>
+    <Code>{`
+      // nothing loads until a user is picked; picking another aborts the previous fetch
+      const profile = resource(
+        () => selectedId.value,                       // null until a row is clicked
+        (id, { signal }) => fetch(\`/api/users/\${id}\`, { signal }).then((r) => r.json()),
+      );
+
+      // no source: loads once
+      const me = resource(() => fetch("/api/me").then((r) => r.json()));
+    `}</Code>
+    <h2>Again, and before the server answers</h2>
+    <p>
+      <code>refetch()</code> loads again with the same source (a refresh button, a poll). <code>mutate(value)</code> sets the value now,
+      before the server answers: an optimistic update, which the load in flight (or the next) replaces with the truth.
+    </p>
+    <Code>{`
+      const todos = resource(() => getTodos());     // a server function
+
+      const add = async (text: string) => {
+        todos.mutate([...(todos.value ?? []), { text, done: false }]); // shown at once
+        await addTodo(text);                                            // the server
+        todos.refetch();                                                // then its answer
+      };
+
+      setInterval(() => todos.refetch(), 30_000);   // a poll (in a component: clear it with onCleanup)
+    `}</Code>
+    <h2>A first value</h2>
+    <p>
+      <code>initial</code> is the value until the first load ends: the component renders with it at once, and a resource with one does not
+      suspend. The fetcher's <code>value</code> is the one it has now, for a load that builds on the last (more items).
+    </p>
+    <Code>{`
+      const feed = resource(() => page.value, async (page, { value }) => [...(value ?? []), ...(await getFeed(page))], { initial: [] });
+      // feed.value is [] at once, then grows by a page each time page changes
     `}</Code>
     <p>
       Components loaded on first use (<code>lazy</code>) wait in a <code>Suspense</code> too: see{" "}
@@ -1434,6 +1524,50 @@ const Middleware = () => (
         request once the middleware has let it through.
       </li>
     </ul>
+    <h2>Nested, with parameters</h2>
+    <p>
+      A middleware in a folder with parameters gets them, and the <code>locals</code> of the ones above: the root's finds the user, the
+      team's checks that user is in that team, and every page and endpoint under <code>/teams/[team]</code> gets both.
+    </p>
+    <Code title="routes/teams/[team]/middleware.ts">{`
+      import { error, redirect, type MiddlewareArgs } from "fk/routes";
+
+      export default async ({ params, locals, url }: MiddlewareArgs<"/teams/[team]/middleware">) => {
+        if (!locals.user) return redirect(\`/login?next=\${encodeURIComponent(url.pathname)}\`); // user: from routes/middleware.ts
+        const team = await db.team(params.team);
+        if (!team) return error({ message: "No such team" }, 404);
+        if (!team.members.includes(locals.user.id)) return error({ message: "Not a member" }, 403);
+        return { team };                                       // locals below: { user, team }
+      };
+    `}</Code>
+    <Code title="routes/teams/[team]/settings.tsx">{`
+      export const load = ({ locals }: LoadArgs<"/teams/[team]/settings">) => db.settings(locals.team.id); // team: Team, checked
+    `}</Code>
+    <h2>Cookies</h2>
+    <Code title="routes/middleware.ts">{`
+      import { cookies } from "fk/routes";
+
+      export default () => {
+        // an A/B test: chosen once, kept a month; read by any load below as a cookie or a local
+        let variant = cookies().get("variant");
+        if (variant !== "a" && variant !== "b") {
+          variant = Math.random() < 0.5 ? "a" : "b";
+          cookies().set("variant", variant, { maxAge: 60 * 60 * 24 * 30 });  // HttpOnly, Lax, Path=/, Secure: the defaults
+        }
+        cookies().set("theme-seen", "1", { httpOnly: false, sameSite: "strict" }); // read by the page's script too
+        return { variant };
+      };
+    `}</Code>
+    <h2>On the way out</h2>
+    <Code title="routes/middleware.ts">{`
+      export default ({ onResponse, url }: MiddlewareArgs<"/middleware">) => {
+        onResponse((response) => {
+          response.headers.set("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'");
+          // a page gone for good: another answer in its place
+          if (response.status === 404 && url.pathname.startsWith("/blog/")) return Response.redirect(new URL(url.pathname.slice(5), url), 301);
+        });
+      };
+    `}</Code>
     <p>
       Every load and endpoint under the folder gets the <code>locals</code>; their types come from the files, see{" "}
       <a href="/docs/typed-routes">Typed routes</a>.
@@ -1483,7 +1617,7 @@ const ApiRoutes = () => (
       <li>
         <b>Errors are Responses:</b> <code>return error({"{ code: \"AUTH\" }"}, 401)</code> is <code>Response.json</code> with a status, its
         body typed for the caller (<a href="/docs/typed-routes">Typed routes</a>); <code>redirect("/login")</code> is a 302. Returned
-        in the handler, thrown from a helper it calls (<a href="/docs/data#return-or-throw">Returned, or thrown</a>): thrown, either is
+        in the handler, thrown from a helper it calls (<a href="/docs/file-routing#return-or-throw">Returned, or thrown</a>): thrown, either is
         sent too, but untyped.
       </li>
       <li>
@@ -1496,6 +1630,52 @@ const ApiRoutes = () => (
         file of its own.
       </li>
     </ul>
+    <h2>A resource, every method</h2>
+    <Code title="routes/api/notes/[id].ts">{`
+      import { error, type HandlerArgs } from "fk/routes";
+
+      type Args = HandlerArgs<"/api/notes/[id]">;
+
+      // GET /api/notes/7?fields=title: data returned is JSON
+      export const GET = async ({ params, url }: Args) => {
+        const note = await db.note(params.id);
+        if (!note) return error({ message: "No such note" }, 404);
+        return url.searchParams.get("fields") === "title" ? { title: note.title } : note;
+      };
+
+      export const PUT = async ({ params, request, locals }: Args) => {
+        const body = await request.json();
+        if (typeof body?.text !== "string") return error({ message: "text: a string" }, 400); // check what comes in
+        return db.updateNote(params.id, locals.user.id, body.text);
+      };
+
+      export const DELETE = async ({ params, locals }: Args) => {
+        await db.deleteNote(params.id, locals.user.id);  // undefined returned: 204 No Content
+      };
+      // PATCH /api/notes/7: 405, Allow: GET, HEAD, PUT, DELETE, OPTIONS
+    `}</Code>
+    <h2>A webhook</h2>
+    <p>
+      A service calling the app (a payment, a deploy) sends no <code>Origin</code>, so the write passes; the endpoint checks who it is
+      itself, here by the signature over the raw body. A page of another site that may write (a widget on a partner's site) is named in{" "}
+      <code>origins</code>.
+    </p>
+    <Code title="routes/api/webhooks/payments.ts">{`
+      import { timingSafeEqual } from "node:crypto";
+      import { error, type HandlerArgs } from "fk/routes";
+
+      export const POST = async ({ request }: HandlerArgs<"/api/webhooks/payments">) => {
+        const raw = await request.text();                        // the body as sent: the signature is over these bytes
+        const sig = Buffer.from(request.headers.get("x-signature") ?? "", "hex");
+        const expected = new Bun.CryptoHasher("sha256", process.env.WEBHOOK_SECRET!).update(raw).digest(); // an HMAC
+        if (sig.length !== expected.length || !timingSafeEqual(sig, expected)) return error({ message: "bad signature" }, 401);
+        await db.markPaid(JSON.parse(raw).orderId);
+      };
+    `}</Code>
+    <Code title="routes/api/subscribe.ts">{`
+      export const origins = ["https://partner.example"]; // their page may POST here from the browser; any other site gets 403
+      export const POST = async ({ request }: HandlerArgs<"/api/subscribe">) => db.subscribe((await request.formData()).get("email"));
+    `}</Code>
     <p>
       What fk guards on the server (a write or a call from another site, a folder's middleware, redirects) and what is left to the app
       (input from the network, who is calling):{" "}
@@ -1649,6 +1829,33 @@ const ServerFunctions = () => (
         <code>locals()</code> are the request's.
       </li>
     </ul>
+    <Code title="lib/cart.ts">{`
+      import { error, locals, redirect, server } from "fk/routes";
+
+      export const addToCart = server(async (sku: string, qty: number) => {
+        if (!locals().user) return redirect("/login");                  // the browser goes there; the call never resolves
+        if (!Number.isInteger(qty) || qty < 1) return error({ message: "A whole quantity" }, 400);
+        const stock = await db.stock(sku);
+        if (stock < qty) return error({ message: \`Only \${stock} left\` }, 409);
+        return { items: await db.addToCart(locals().user!.id, sku, qty) };
+      });
+    `}</Code>
+    <Code title="a component">{`
+      try {
+        const { items } = await addToCart(sku, qty.value);
+        count.value = items;
+      } catch (e) {
+        if (e instanceof Response) problem.value = (await e.json()).message; // the 400's or the 409's body
+        else throw e;                                                        // the network: not the function's answer
+      }
+    `}</Code>
+    <Code title="routes/cart.tsx">{`
+      import { getCart } from "../lib/cart"; // export const getCart = server(async () => db.cart(locals().user!.id))
+
+      // on the server, the page's load calls it as the browser would: the same checks, its result through JSON;
+      // the page's buttons call it again after a change
+      export const load = () => getCart();
+    `}</Code>
     <h2>Cookies</h2>
     <p>
       <code>cookies()</code> reads the request's and sets them on the answer, the call's or the form's (its 303 too): a sign-in that works
@@ -2215,6 +2422,32 @@ const Server = () => (
         <b>Mismatches.</b> In development, what the browser renders differently from the server is reported in the console.
       </li>
     </ul>
+    <StreamingFlow />
+    <Code title="routes/posts/[slug].tsx">{`
+      import { resource, Suspense } from "fk";
+      import { comments } from "../../lib/posts"; // a server function
+
+      export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug); // fast: in the first bytes
+
+      const Comments = (p: { slug: string }) => {
+        const list = resource(() => p.slug, comments);                // slow: streamed after
+        return <ul>{list.value?.map((c) => <li>{c.text}</li>)}</ul>;
+      };
+
+      export default (p: PageProps<typeof load>) => (
+        <article>
+          <h1>{p.data.title}</h1>
+          <div innerHTML={p.data.html} />
+          <Suspense fallback={<p>Loading comments…</p>}>
+            <Comments slug={p.data.slug} />
+          </Suspense>
+        </article>
+      );
+    `}</Code>
+    <p>
+      Without the <code>Suspense</code>, the page would wait for the comments before sending a byte. With it, the reader sees the post after
+      the load's 20 ms, not the comments' 1.4 s; a crawler still gets everything, in the same response.
+    </p>
     <Code>{`
       const Clock = () => {
         const now = signal(""); // the server sends it empty
@@ -2515,6 +2748,23 @@ const Env = () => (
         built it had.
       </li>
     </ul>
+    <p>The mistake and what <code>fk build</code> says about it:</p>
+    <Code title="routes/index.tsx">{`
+      export default () => <p>{process.env.DATABASE_URL}</p>; // a secret, in code the browser gets
+    `}</Code>
+    <Code title="terminal">{`
+      $ fk build
+      error: routes/index.tsx:1: process.env.DATABASE_URL in code that runs in the browser. fk expected only
+      PUBLIC_ variables there: they are written into the browser's bundle when it is built, so a secret would
+      be public. Read DATABASE_URL on the server, in the page's load or a server() function, and pass the page
+      what it needs; or name it PUBLIC_DATABASE_URL if its value may be public.
+    `}</Code>
+    <p>The fix, the secret staying on the server:</p>
+    <Code title="routes/index.tsx">{`
+      export const load = async () => ({ posts: await db.posts() }); // db reads DATABASE_URL, on the server
+
+      export default (p: PageProps<typeof load>) => <ul>{p.data.posts.map((post) => <li>{post.title}</li>)}</ul>;
+    `}</Code>
   </>
 );
 
@@ -2565,6 +2815,55 @@ const WebSockets = () => (
         a handshake answers 426.
       </li>
     </ul>
+    <h2>A chat, both sides</h2>
+    <Code title="routes/chat/[room]/socket.ts">{`
+      import type { Socket } from "fk/routes";
+
+      const topic = (room: string) => \`chat:\${room}\`;
+
+      export const socket: Socket<"/chat/[room]/socket"> = {
+        open(ws) {
+          ws.subscribe(topic(ws.data.params.room));
+          ws.publish(topic(ws.data.params.room), JSON.stringify({ kind: "joined", user: ws.data.locals.user.name }));
+        },
+        message(ws, raw) {
+          const text = String(raw).slice(0, 500);                       // what a browser sends: check it
+          const msg = JSON.stringify({ kind: "message", user: ws.data.locals.user.name, text });
+          ws.publish(topic(ws.data.params.room), msg);                  // the others
+          ws.send(msg);                                                 // and the sender
+        },
+        close(ws) {
+          ws.publish(topic(ws.data.params.room), JSON.stringify({ kind: "left", user: ws.data.locals.user.name }));
+        },
+      };
+    `}</Code>
+    <Code title="routes/chat/[room]/index.tsx">{`
+      import { onCleanup, onMount, signal } from "fk";
+      import { params } from "fk/router";
+
+      type Line = { kind: "joined" | "left" | "message"; user: string; text?: string };
+
+      export default () => {
+        const room = params<"/chat/[room]">();
+        const lines = signal<Line[]>([]);
+        const draft = signal("");
+        let ws: WebSocket | undefined;
+        onMount(() => {
+          ws = new WebSocket(\`/chat/\${room.value.room}/socket\`);     // the page's own origin, ws: or wss:
+          ws.onmessage = (e) => (lines.value = [...lines.value, JSON.parse(e.data)]);
+          onCleanup(() => ws?.close());                                  // the page left: the connection closed
+        });
+        return (
+          <>
+            <ul>{lines.value.map((l) => <li>{l.kind === "message" ? \`\${l.user}: \${l.text}\` : \`\${l.user} \${l.kind}\`}</li>)}</ul>
+            <form onSubmit={(e) => { e.preventDefault(); ws?.send(draft.value); draft.value = ""; }}>
+              <input value={draft.value} onInput={(e) => (draft.value = e.currentTarget.value)} />
+            </form>
+          </>
+        );
+      };
+    `}</Code>
+    <h2>From the rest of the server</h2>
     <Code title="routes/chat/[room]/index.tsx">{`
       import { publish, type LoadArgs } from "fk/routes";
 
