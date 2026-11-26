@@ -961,6 +961,11 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
 }
 
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
+  // enter and leave are the compiler's (see $enter, $leave): here, JSX it did not compile
+  if (process.env.NODE_ENV !== "production" && (key === "enter" || key === "leave")) {
+    console.warn(`fk: <${el.localName} ${key}> went through the JSX runtime, not the compiler: its animation does not run. Build the module with fk's plugin (fk dev, fk build; in tests, its preload)`);
+    return;
+  }
   // events: onClick, onInput, on:custom-event
   if (key.charCodeAt(0) === 111 && key.charCodeAt(1) === 110) {
     // only a function: a string would become an attribute the browser runs

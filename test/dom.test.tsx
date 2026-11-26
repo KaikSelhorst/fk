@@ -157,7 +157,8 @@ describe("dom", () => {
     expect(root.innerHTML).toBe("<div><span>default</span><p><span>injected</span></p></div>");
   });
 
-  test("a provider's value stays live, nested ones the nearest", () => {
+  // (live through the compiler: the JSX runtime reads a prop once)
+  test.skipIf(process.env.FK_COMPILE === "0")("a provider's value stays live, nested ones the nearest", () => {
     const root = container();
     const Theme = context("light");
     const theme = signal("dark");

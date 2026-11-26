@@ -21,7 +21,7 @@
 import { baseUrl } from "./elements";
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent, type Component } from "./dom";
 import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
-import { resource, shared, type Resource } from "./resource";
+import { resource, shared, type Called, type Resource } from "./resource";
 import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
 import { errors, FILE, FN, limits, loading, MAX_SIZE, senders, serverFns } from "./fn";
@@ -1541,7 +1541,9 @@ export type ServerFn<A extends unknown[], R, E = Failure<R>> = ((...args: Args<A
 /** A server function's arguments as the browser sends them: JSON's (see Wire), or a FormData alone, a form's body. */
 type Args<A extends unknown[]> = A extends [infer X] ? (FormData extends X ? [Wire<Exclude<X, FormData>> | FormData] : [Wire<X>]) : { [I in keyof A]: Wire<A[I]> };
 /** What a call resolves: `{ data }`, or `{ error, status }` for an error() it gave (check `error` first: `data` is then undefined). */
-export type CallResult<R, E> = { data: Answer<Exclude<Awaited<R>, Response>>; error?: undefined; status?: undefined } | Exclusive<E>;
+export type CallResult<R, E> = Outcome<Answer<Exclude<Awaited<R>, Response>>, E> & Called<Answer<Exclude<Awaited<R>, Response>>>;
+/** A call's `{ data }` or `{ error, status }`, as formResult gives it (without the mark a resource reads). */
+type Outcome<D, E> = { data: D; error?: undefined; status?: undefined } | Exclusive<E>;
 
 /** Each error's body with the others' keys as `?: undefined`: `error?.tag` reads across them all, and narrows. */
 type Exclusive<E> = Bodies<E> extends infer B ? (E extends { error: infer X; status: infer S } ? { error: Fill<X, KeysOf<B>>; status: S; data?: undefined } : E) : never;
@@ -1625,13 +1627,17 @@ interface Jar {
 }
 
 /**
- * Whether a request is for this machine itself (its cookies not Secure: no
- * HTTPS there): by the host the browser asked for, and not when a proxy
- * says the browser came by HTTPS (one on this machine asks for
+ * Whether a request's cookies go without Secure (no HTTPS there): one for
+ * this machine itself, by the host the browser asked for; under fk dev, any
+ * plain HTTP request (the app opened by the machine's IP, from a phone: the
+ * browser would drop a Secure cookie, a sign-in lost without a word). Never
+ * when the browser came by HTTPS (a proxy on this machine asks for
  * http://localhost, the site's cookies still Secure).
  */
 const isLocal = (request: Request) =>
-  /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(askedHost(request)) && request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() !== "https";
+  request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() !== "https" &&
+  !request.url.startsWith("https:") &&
+  (process.env.FK_DEV === "1" || /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(askedHost(request)));
 
 /** What a cookie's path or domain cannot have. */
 const ATTR = /[;\x00-\x1f\x7f]/;
@@ -1709,7 +1715,7 @@ function jarOf(request: Request): Jar {
  */
 export function cookies(): Cookies {
   const s = scope?.getStore();
-  if (s === undefined) throw new Error("cookies(): called outside a request's middleware, server function, load or endpoint");
+  if (s === undefined) throw new Error("cookies(): fk expected a request to read them from (a middleware, a server function, a load or an endpoint, while it runs), and found none: call it inside one of those, not at a module's top level nor after an await outside it");
   return jarFor(s.request).api;
 }
 
@@ -2399,7 +2405,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
  */
 export function session(): Session<SessionData> {
   const s = scope?.getStore();
-  if (s === undefined) throw new Error("session(): called outside a request's middleware, server function, load or endpoint");
+  if (s === undefined) throw new Error("session(): fk expected a request to read it from (a middleware, a server function, a load or an endpoint, while it runs), and found none: call it inside one of those, not at a module's top level nor after an await outside it");
   const c = (sess ??= (configureSessions(), sess!));
   const st = stateOf(s.request, c);
   // not opened before the request's code ran (no routes/session.ts): its cookie, now
@@ -2427,7 +2433,7 @@ async function sessionWrites(request: Request): Promise<void> {
  */
 export function locals<F extends FolderKey = "/">(): FolderLocals<F> {
   const s = scope?.getStore();
-  if (s === undefined) throw new Error("locals(): called outside a request's server function, load or endpoint (it is what the middleware returned for the request)");
+  if (s === undefined) throw new Error("locals(): fk expected a request whose middleware ran (a server function, a load or an endpoint, while it runs), and found none: call it inside one of those; it is what the middleware returned for that request");
   return s.locals as FolderLocals<F>;
 }
 
@@ -2800,7 +2806,7 @@ export type SchemaFailure<R> = [Typed<Awaited<R>>] extends [never] ? Invalid : T
 type Typed<R> = R extends TypedResponse<infer B, infer S> ? (number extends S ? never : { error: Wired<B>; status: S; data?: undefined }) : never;
 
 /** What formResult(fn) gives: `{ data }` or `{ error, status }`, the other fields undefined (`r.value?.error?.email`). */
-export type FormResult<F> = F extends (...args: never) => Promise<infer O> ? O : never;
+export type FormResult<F> = F extends ((...args: never) => Promise<Called<infer D>>) & { readonly [failures]?: infer E } ? Outcome<D, E> : never;
 
 /** The route files that render `path`: its page and the layouts around it (outermost first). */
 export function chainOf(routes: RouteEntry[], page: RouteEntry): RouteEntry[] {
@@ -2978,7 +2984,7 @@ async function listPaths(e: RouteEntry, p: Prerender): Promise<string[]> {
     return [key];
   }
   const items = await p.list();
-  if (!Array.isArray(items)) throw new Error(`routes${key}: prerender()'s list gave ${typeof items}, not an array of parameters`);
+  if (!Array.isArray(items)) throw new Error(`routes${key}: prerender()'s list: fk expected an array of parameters ([{ slug: "a" }, …]) and found ${items === null ? "null" : typeof items}: return the array from its function (prerender(() => [{ … }]))`);
   const paths = new Set<string>();
   items.forEach((item, i) => {
     const got = typeof item === "object" && item !== null ? Object.keys(item) : [];
@@ -3086,7 +3092,7 @@ export async function prerenderPages(
     const key = keyOf(e);
     // (its locale read, as fk's server does: localize)
     const asked = localize(ask(path, { accept: "text/html" }));
-    if (asked instanceof Response) throw new Error(`routes${key}: ${path} redirected when rendered for the build (${asked.headers.get("location")})`);
+    if (asked instanceof Response) throw new Error(`routes${key}: ${path}: fk expected a page to write, and found a redirect to ${asked.headers.get("location")} (a locale's prefix on the default locale): take the path out of prerender()'s list, or list it as it is served`);
     const request = asked;
     const stop = await middlewareResponse(routes, request);
     if (stop !== null) {

@@ -2,7 +2,7 @@
 // follows what the server answers for it (test/routes.test.ts is the server).
 import { container, fire, history, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { ErrorBoundary, render } from "fk";
+import { ErrorBoundary, render, resource } from "fk";
 import { navigate } from "fk/router";
 import { errorPages, FileRouter, formResult, pending, progress, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
 import { remote } from "../src/fn";
@@ -452,3 +452,32 @@ describe("pending in the browser", () => {
   });
 });
 
+
+describe("a resource fetching a server function", () => {
+  test("holds its data; its error() the resource's error (a Response with its status and body); a fetcher's own value as it is", async () => {
+    let reply = () => Response.json({ likes: 3 });
+    globalThis.fetch = (async () => reply()) as unknown as typeof fetch;
+    const count = remote("/__fk/fn/lib%2Fposts.ts%23count") as unknown as ServerFn<[string], { likes: number }>;
+    const likes = resource(() => "a", (slug) => count(slug));
+    await tick();
+    expect(likes.value).toEqual({ likes: 3 });
+    // written as async, the same
+    const again = resource(async () => count("a"));
+    await tick();
+    expect(again.value).toEqual({ likes: 3 });
+    // what the fetcher makes of the result is its own: not unwrapped
+    const own = resource(async () => (await count("a")).data!.likes + 1);
+    await tick();
+    expect(own.value).toBe(4);
+    // an error() it gave: the resource's error, as the call rejected with before
+    reply = () => Response.json({ code: "GONE" }, { status: 410, headers: { "x-fk-error": "1" } });
+    const gone = resource(() => count("b"));
+    await tick();
+    await tick();
+    expect(gone.value).toBeUndefined();
+    expect(gone.error).toBeInstanceOf(Response);
+    expect([(gone.error as Response).status, await (gone.error as Response).json()]).toEqual([410, { code: "GONE" }]);
+    // a call from code keeps its { data, error }
+    expect(await count("b")).toEqual({ error: { code: "GONE" }, status: 410 });
+  });
+});

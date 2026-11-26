@@ -2,7 +2,6 @@
 // the code fk writes from routes/ import, at fk/internal/routes).
 export {
   server,
-  href,
   layoutData,
   error,
   redirect,

@@ -56,7 +56,10 @@ const controlled = () => {
   return { fn, calls, ends };
 };
 
-describe("leave", () => {
+// enter and leave are the compiler's (the JSX runtime warns and skips them): compiled only
+const compiled = process.env.FK_COMPILE !== "0";
+
+describe.skipIf(!compiled)("leave", () => {
   test("a branch's element stays, marked data-leaving, until its animation ends; the new one goes in beside it at once", async () => {
     const show = signal(true);
     const out = controlled();
@@ -158,7 +161,7 @@ describe("leave", () => {
   });
 });
 
-describe("enter", () => {
+describe.skipIf(!compiled)("enter", () => {
   test("runs once the element is in the page, with leaving false", async () => {
     const show = signal(false);
     const calls: [boolean, boolean][] = [];
@@ -168,5 +171,20 @@ describe("enter", () => {
     await tick();
     expect(calls).toEqual([[true, false]]);
     expect(html(root)).toBe("<div><p>x</p></div>");
+  });
+});
+
+describe.skipIf(compiled)("enter and leave through the JSX runtime", () => {
+  test("not run, and said in development: the element's tag, the prop, the fix", () => {
+    const said: string[] = [];
+    const warn = console.warn;
+    console.warn = (m: string) => said.push(m);
+    try {
+      const root = mount(() => <p leave={() => null}>x</p>);
+      expect(html(root)).toBe("<p>x</p>");
+    } finally {
+      console.warn = warn;
+    }
+    expect(said).toEqual(["fk: <p leave> went through the JSX runtime, not the compiler: its animation does not run. Build the module with fk's plugin (fk dev, fk build; in tests, its preload)"]);
   });
 });

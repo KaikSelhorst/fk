@@ -80,7 +80,9 @@ describe("cli", () => {
       }
       const r = Bun.spawnSync([process.execPath, CLI, "dev", "app.html"], { cwd: dir });
       expect(r.exitCode).toBe(1);
-      expect(r.stderr.toString()).toContain("no such file or folder: app.html");
+      expect(r.stderr.toString()).toContain("app.html: fk expected a folder holding routes/, an index.html or a server's .tsx, and found nothing there");
+      // not the command written wrong: no usage after it
+      expect(r.stderr.toString()).not.toContain("usage:");
       // a folder given without routes/ in it
       const s = Bun.spawnSync([process.execPath, CLI, "dev", "./src/"], { cwd: dir });
       expect(s.exitCode).toBe(1);
@@ -1613,7 +1615,7 @@ export const thing = server(async (n: number) => ({ n }));
 `;
     files["routes/res.tsx"] = `import { resource } from "fk";
 import { thing } from "../lib/things";
-export default () => { const t = resource(() => thing(1)); return <p>{t.value?.data?.n}</p>; };
+export default () => { const t = resource(() => thing(1)); return <p>{t.value?.n}</p>; };
 `;
     files["routes/loaded.tsx"] = `import type { PageProps } from "fk/routes";
 import { thing } from "../lib/things";
@@ -2078,7 +2080,7 @@ describe("locales", () => {
     // a static page: written once per locale
     "app/routes/about.tsx": 'import { prerender } from "fk/routes";\nimport { messages } from "fk/i18n";\nexport const paths = prerender();\nexport default () => <h1 id="about">{messages().about()}</h1>;\n',
     "app/routes/index.tsx":
-      'import { href } from "fk/routes";\nimport { alternate, format, locale, messages } from "fk/i18n";\n' +
+      'import { href } from "fk/router";\nimport { alternate, format, locale, messages } from "fk/i18n";\n' +
       "export default () => {\n  const t = messages();\n  const other = locale() === \"en\" ? \"pt\" : \"en\";\n" +
       '  return (\n    <main>\n      <p id="hello">{t.hello("Ada")}</p>\n      <p id="items">{t.items(2)}</p>\n      <p id="date">{format.date(new Date(0), { dateStyle: "long" })}</p>\n      <a id="post" href={href("/posts/[slug]", { params: { slug: "x" } })}>post</a>\n      <a id="switch" href={alternate(other)} hreflang={other}>switch</a>\n    </main>\n  );\n};\n',
     "app/routes/posts/[slug].tsx":
@@ -2378,6 +2380,12 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
       const run = (...a: string[]) => Bun.spawnSync([process.execPath, CLI, ...a], { cwd: dir, stdout: "pipe", stderr: "pipe" }).stderr.toString();
       expect(run("dev", "--static")).toContain("--static is for fk build: fk expected fk build [folder] --static, and found fk dev");
       expect(run("build", "--base", "repo")).toContain("--base repo: fk expected a path from the site's root");
+      // a folder in the way, not the command written wrong: the problem and its fix, no usage
+      mkdirSync(join(dir, "out"));
+      writeFileSync(join(dir, "out/mine.txt"), "x");
+      const outdir = run("build", "--outdir", "out");
+      expect(outdir).toContain("--outdir out has files fk build did not write (mine.txt)");
+      expect(outdir).not.toContain("usage:");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -3,6 +3,7 @@
 // else may be. test/cli.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import type { JSX } from "fk";
+import { resource } from "fk";
 import { href, Navigate, navigate, params } from "fk/router";
 import "./lib/global.css";
 import card from "./lib/card.module.css";
@@ -267,4 +268,20 @@ export async function errorsRead() {
   // formResult: each field read across the errors, no narrowing needed
   const r = formResult(signIn);
   is<Equal<NonNullable<NonNullable<typeof r.value>["error"]>["issues"], Issue[] | undefined>>();
+}
+
+// a resource fetching a server function holds its data, in every way the fetcher is written
+export function resources() {
+  const a = resource(() => "x", (slug) => refuse(slug));
+  is<Equal<typeof a.value, { slug: string } | undefined>>();
+  const b = resource(() => "x", async (slug) => refuse(slug));
+  is<Equal<typeof b.value, { slug: string } | undefined>>();
+  const c = resource(() => like("x", 1));
+  is<Equal<typeof c.value, { slug: string; times: number; at: string } | undefined>>();
+  // what the fetcher makes of it is its own
+  const d = resource(() => "x", async (slug) => (await refuse(slug)).data?.slug.length);
+  is<Equal<typeof d.value, number | undefined>>();
+  // anything else as before
+  const e = resource(() => Promise.resolve({ n: 1 }));
+  is<Equal<typeof e.value, { n: number } | undefined>>();
 }

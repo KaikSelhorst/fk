@@ -31,7 +31,15 @@ export interface FetchInfo<T> {
   readonly value: T | undefined;
 }
 
-export type Fetcher<S, T> = (source: S, info: FetchInfo<T>) => T | PromiseLike<T>;
+export type Fetcher<S, T> = (source: S, info: FetchInfo<Value<T>>) => T | PromiseLike<T>;
+
+declare const called: unique symbol;
+/** A server function's call result (types only): a resource fetching it holds its data. */
+export interface Called<D> {
+  readonly [called]?: D;
+}
+/** What a resource holds for what its fetcher gives: a server function's call, its data; anything else, itself (its mark, absent: unknown). */
+export type Value<T> = T extends Called<infer D> ? (unknown extends D ? T : D) : T;
 
 export interface ResourceOptions<T> {
   /** the value before the first load finishes; a resource with one does not suspend */
@@ -91,6 +99,8 @@ const same = (a: unknown, b: unknown) => a === b;
  * again (it is never sent to the browser).
  */
 export const shared: {
+  /** a server function's call result to the resource's value or error (fk/internal/fn sets it: an app with none pays nothing) */
+  c?: (p: unknown) => unknown;
   data: Record<string, unknown> | null;
   failed: Record<string, unknown> | null;
   i: number;
@@ -257,6 +267,8 @@ function load(r: Node) {
   let p: unknown;
   try {
     p = r.fetcher(s, info);
+    // a server function's call: its data the value, its error() the resource's error
+    if (shared.c !== undefined) p = shared.c(p);
   } catch (err) {
     batchCall(fail, r, err);
     return;
@@ -332,7 +344,7 @@ function track(this: Computation<unknown>): unknown {
 }
 
 /** Loads once: `resource(() => fetch("/me").then((r) => r.json()))`. */
-export function resource<T>(fetcher: (source: true, info: FetchInfo<T>) => T | PromiseLike<T>, options?: ResourceOptions<T>): Resource<T>;
+export function resource<T>(fetcher: (source: true, info: FetchInfo<Value<T>>) => T | PromiseLike<T>, options?: ResourceOptions<Value<T>>): Resource<Value<T>>;
 /**
  * Loads whenever `source` changes: `resource(id, (id, { signal }) => …)`.
  * A `null`, `undefined` or `false` source loads nothing.
@@ -340,8 +352,8 @@ export function resource<T>(fetcher: (source: true, info: FetchInfo<T>) => T | P
 export function resource<S, T>(
   source: S | ReadonlySignal<S> | (() => S),
   fetcher: Fetcher<NonNullable<Exclude<S, false>>, T>,
-  options?: ResourceOptions<T>,
-): Resource<T>;
+  options?: ResourceOptions<Value<T>>,
+): Resource<Value<T>>;
 export function resource(a: unknown, b?: unknown, c?: ResourceOptions<unknown>): Resource<unknown> {
   const sourced = typeof b === "function";
   const source = sourced ? a : true;

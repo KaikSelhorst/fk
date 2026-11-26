@@ -44,6 +44,8 @@ const USAGE = `usage:
 const VALUE_FLAGS = new Set(["--port", "--outdir", "--client", "--base"]);
 const BOOLEAN_FLAGS = new Set(["--host", "--static"]);
 const [command, ...args] = Bun.argv.slice(2);
+// the app's server knows it runs under fk dev (its cookies over plain HTTP: see isLocal in fk/routes)
+if (command === "dev") process.env.FK_DEV = "1";
 // fk messages export | import <file>: its own arguments (see messagesCommand)
 if (command === "messages") {
   messagesCommand(args);
@@ -76,15 +78,15 @@ const entry = given ?? "index.html";
 // nothing to run: say what fk looks for, not a module resolution error
 if ((command === "dev" || command === "build") && routesRoot === null && given !== undefined && existsSync(given) && statSync(given).isDirectory()) {
   const pages = existsSync(join(given, "pages")) ? `\n  (${join(given, "pages")}/ found: fk's pages go in ${join(given, "routes")}/)` : "";
-  fail(`${given} has no routes/ folder: fk ${command} <folder> runs the pages in <folder>/routes/${pages}\n`);
+  stop(`${given} has no routes/ folder: fk ${command} <folder> runs the pages in <folder>/routes/${pages}`);
 }
 if ((command === "dev" || command === "build") && routesRoot === null && !existsSync(entry)) {
-  if (given !== undefined) fail(`no such file or folder: ${given}`);
+  if (given !== undefined) stop(`${given}: fk expected a folder holding routes/, an index.html or a server's .tsx, and found nothing there`);
   const near = ["src/routes", "pages", "src/pages", "app", "src/app"].find((d) => existsSync(d) && statSync(d).isDirectory());
-  fail(
+  stop(
     `nothing to run in ${process.cwd()}: fk ${command} looks for a routes/ folder or an index.html here` +
       (near !== undefined ? `\n  (${near}/ found: fk's pages go in routes/ at the app's root, or run fk ${command} <folder> with the folder holding routes/)` : "") +
-      `\n  or give the entry: fk ${command} index.html, fk ${command} server.tsx, fk ${command} <folder>\n`,
+      `\n  or give the entry: fk ${command} index.html, fk ${command} server.tsx, fk ${command} <folder>`,
   );
 }
 const flag = (name: string, fallback: string) => {
@@ -99,18 +101,19 @@ const givenBase = flags.get("--base");
 if ((staticBuild || givenBase !== undefined) && command !== "build")
   fail(`${staticBuild ? "--static" : "--base"} is for fk build: fk expected fk build [folder] ${staticBuild ? "--static" : "--base /repo"}, and found fk ${command}`);
 if ((staticBuild || givenBase !== undefined) && routesRoot === null)
-  fail(`${staticBuild ? "--static" : "--base"} builds an app of routes/: fk expected a routes/ folder${given !== undefined ? ` in ${given}` : " here"}, and found ${given ?? "index.html"}`);
+  stop(`${staticBuild ? "--static" : "--base"} builds an app of routes/: fk expected a routes/ folder${given !== undefined ? ` in ${given}` : " here"}, and found ${given ?? "index.html"}`);
 if (typeof givenBase === "string" && (!givenBase.startsWith("/") || /[?#\\]|\/\.\.?(\/|$)/.test(givenBase)))
-  fail(`--base ${givenBase}: fk expected a path from the site's root, as the app's URL starts (--base /repo, for https://user.github.io/repo/)`);
+  stop(`--base ${givenBase}: fk expected a path from the site's root, as the app's URL starts (--base /repo, for https://user.github.io/repo/)`);
 /** The deploy base: "/repo" (its trailing slash off); "" without one. */
 const deployBase = typeof givenBase === "string" ? givenBase.replace(/\/+$/, "") : "";
 
+/** A command written wrong (an unknown option, a value missing): what is wrong, then how fk is used. */
 function fail(message: string): never {
   console.error(`\x1b[31mfk\x1b[0m ${message}\n${USAGE}`);
   process.exit(1);
 }
 
-/** A build that cannot go on: what fk found and the fix, without the usage (the command was right). */
+/** Anything else that stops fk (a folder, a file, a config, the build): what fk expected, what it found and the fix, without the usage (the command was right). */
 function stop(message: string): never {
   console.error(`\x1b[31mfk\x1b[0m ${message}`);
   process.exit(1);
@@ -124,14 +127,14 @@ function stop(message: string): never {
 function clientOf(server: string): string {
   const given = flags.get("--client");
   if (typeof given === "string") {
-    if (!existsSync(given)) fail(`no client entry ${given}`);
+    if (!existsSync(given)) stop(`no client entry ${given}`);
     return resolve(given);
   }
   for (const ext of ["tsx", "ts", "jsx", "js"]) {
     const f = join(dirname(resolve(server)), `client.${ext}`);
     if (existsSync(f)) return f;
   }
-  fail(`no client entry next to ${server} (client.tsx), nor --client`);
+  stop(`no client entry next to ${server} (client.tsx), nor --client`);
 }
 
 /** The app's own CSS files, to import: the .css files outside public/, its packages, its builds and hidden folders. */
@@ -149,11 +152,11 @@ function appPluginPaths(root: string): string[] {
   try {
     list = (Bun.TOML.parse(readFileSync(file, "utf8")) as { serve?: { static?: { plugins?: unknown } } }).serve?.static?.plugins;
   } catch (e) {
-    fail(`bunfig.toml: ${(e as Error).message}`);
+    stop(`bunfig.toml: ${(e as Error).message}`);
   }
   if (list === undefined) return [];
   if (!Array.isArray(list) || list.some((x) => typeof x !== "string"))
-    fail(`bunfig.toml: [serve.static] plugins: fk expected a list of module names (["bun-plugin-tailwind"]) and found ${JSON.stringify(list)}`);
+    stop(`bunfig.toml: [serve.static] plugins: fk expected a list of module names (["bun-plugin-tailwind"]) and found ${JSON.stringify(list)}`);
   const own = new Set([PLUGIN, resolve(import.meta.dir, "../src/plugin.ts")]);
   const out: string[] = [];
   for (const name of list as string[]) {
@@ -161,7 +164,7 @@ function appPluginPaths(root: string): string[] {
     try {
       path = Bun.resolveSync(name, root);
     } catch {
-      fail(`bunfig.toml: [serve.static] plugins: fk expected "${name}" installed in ${relative(process.cwd(), root) || "."} and found it nowhere. Install it: bun add -d ${name}`);
+      stop(`bunfig.toml: [serve.static] plugins: fk expected "${name}" installed in ${relative(process.cwd(), root) || "."} and found it nowhere. Install it: bun add -d ${name}`);
     }
     if (!own.has(path) && !/^fk\/(dev-)?plugin$/.test(name)) out.push(path);
   }
@@ -179,7 +182,7 @@ async function appPlugins(root: string, check = false): Promise<Bun.BunPlugin[]>
       paths.map(async (p) => {
         const m = (await import(p)) as { default?: unknown };
         const plugin = (m.default ?? m) as Bun.BunPlugin;
-        if (typeof plugin?.setup !== "function") fail(`bunfig.toml: [serve.static] plugins: fk expected ${relative(root, p)} to export a Bun plugin (a { name, setup } object) and found ${typeof plugin}`);
+        if (typeof plugin?.setup !== "function") stop(`bunfig.toml: [serve.static] plugins: fk expected ${relative(root, p)} to export a Bun plugin (a { name, setup } object) and found ${typeof plugin}`);
         return plugin;
       }),
     );
@@ -203,7 +206,7 @@ function checkTailwind(root: string, plugins: string[], strict: boolean) {
   const using = cssFiles(root).find((f) => TAILWIND.test(readFileSync(f, "utf8")));
   if (using === undefined) return;
   const message = `${relative(process.cwd(), using)} imports Tailwind, but no plugin makes its classes: fk expected bun-plugin-tailwind in bunfig.toml's [serve.static] plugins and found ${existsSync(join(root, "bunfig.toml")) ? "it missing" : "no bunfig.toml"}; without it the page has none of the classes it uses. Add it: bun add -d bun-plugin-tailwind, then in bunfig.toml:\n  [serve.static]\n  plugins = ["bun-plugin-tailwind"]`;
-  if (strict) fail(message);
+  if (strict) stop(message);
   console.warn(`\x1b[33mfk\x1b[0m ${message}`);
 }
 
@@ -238,7 +241,7 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
   };
   const c = load(config).default?.config as { default?: string; others?: string[]; fallback?: Record<string, string> } | undefined;
   if (c === undefined || typeof c.default !== "string" || !Array.isArray(c.others))
-    fail(`routes/i18n.ts: fk expected its default export to be locales({ default: "en", others: ["pt"] }), and found ${c === undefined ? "none" : "another value"}`);
+    stop(`routes/i18n.ts: fk expected its default export to be locales({ default: "en", others: ["pt"] }), and found ${c === undefined ? "none" : "another value"}`);
   const files: Record<string, string> = {};
   const problems: string[] = [];
   for (const l of [c.default, ...c.others]) {
@@ -250,14 +253,14 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
   const exportsOf = (l: string) => {
     const m = load(files[l]!) as Record<string, unknown>;
     if ("default" in m)
-      fail(
+      stop(
         `${relative(root, files[l]!)}: fk expected each message as an export of its own (\`export const hello = (name: string) => …\`) and found a default export: a page's bundle keeps only the messages it reads, and a bundler cannot take some of an object's properties`,
       );
     return m;
   };
   const all = [c.default, ...c.others];
   for (const [from, to] of Object.entries(c.fallback ?? {}))
-    if (!all.includes(from) || !all.includes(to)) fail(`routes/i18n.ts: fallback { "${from}": "${to}" }: fk expected locales it names (${all.join(", ")})`);
+    if (!all.includes(from) || !all.includes(to)) stop(`routes/i18n.ts: fallback { "${from}": "${to}" }: fk expected locales it names (${all.join(", ")})`);
   /** a locale's chain: itself, then its fallback's, as far as it goes */
   const chain = (l: string) => {
     const out = [l];
@@ -285,7 +288,7 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
       for (const k of Object.keys(m)) if (!(k in def)) problems.push(`${name}: \`${k}\` is not in ${relative(root, files[c.default]!)}: the default locale's messages name every key (a typo?)`);
     }
   if (problems.length > 0) {
-    if (strict) fail(problems.join("\n"));
+    if (strict) stop(problems.join("\n"));
     for (const p of problems) console.warn(`\x1b[33mfk\x1b[0m ${p}`);
   }
   // the file a locale's message comes from: its own, or the chain's first that has it
@@ -338,7 +341,7 @@ function asTemplate(text: string, names: string[]): string {
 function messagesCommand(a: string[]) {
   const root = process.cwd();
   const config = appFile(join(root, "routes"), "i18n");
-  if (config === null) fail("fk messages: fk expected routes/i18n.ts in this folder (the app's locales: run it in the app's folder) and found none");
+  if (config === null) stop("fk messages: fk expected routes/i18n.ts in this folder (the app's locales: run it in the app's folder) and found none");
   const loc = readLocales(root, config, false);
   const def = declaredMessages(loc.files[loc.def]!);
   const [what, file] = a;
@@ -358,7 +361,7 @@ function messagesCommand(a: string[]) {
   }
   if (what === "import" && file !== undefined) {
     const l = basename(file).replace(/\.json$/, "");
-    if (!(l in loc.files) && !existsSync(join(root, "messages"))) fail(`fk messages import: "${l}" (its file's name) is not a locale of routes/i18n.ts`);
+    if (!(l in loc.files) && !existsSync(join(root, "messages"))) stop(`fk messages import: "${l}" (its file's name) is not a locale of routes/i18n.ts`);
     const target = loc.files[l] ?? join(root, "messages", `${l}.ts`);
     const texts = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
     let code = existsSync(target) ? readFileSync(target, "utf8") : "";
@@ -719,7 +722,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const load = async () => {
     const mod = await import(resolve(server));
     const h = mod.default;
-    if (typeof h !== "function") fail(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
+    if (typeof h !== "function") stop(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
     sockets = mod.websocket;
     serving = mod.serving;
     // (once serving: after a save, the new module's)
@@ -854,7 +857,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       // (with its hot module replacement). They name the bundle's version:
       // once the client's code changes, older tags make Bun's client reload
       // the page, again and again
-      if (request.method === "GET" && !request.headers.has("x-fk-data")) {
+      // (a page: not a navigation's data, a call, the reload's stream, all under /__fk/)
+      if (request.method === "GET" && !request.url.includes("/__fk/")) {
         // (from this server itself: the request's URL has the host its sender wrote)
         const shell = await (await fetch(`http://localhost:${s!.port}/__fk/shell`)).text();
         process.env.FK_CLIENT_HTML = (shell.match(/<script[\s\S]*?<\/script>/g) ?? []).join("");
@@ -965,13 +969,13 @@ function checkOutdir(outdir: string, root: string) {
   for (const name of ["public", "routes"]) {
     const dir = join(resolve(root), name);
     if (out === dir || out.startsWith(dir + "/") || out.startsWith(dir + "\\"))
-      fail(`--outdir ${outdir} is inside ${name}/: ${name === "public" ? "public/ is copied into the build" : "its files would be taken for routes"}; give a folder outside it (default: dist)`);
+      stop(`--outdir ${outdir} is inside ${name}/: ${name === "public" ? "public/ is copied into the build" : "its files would be taken for routes"}; give a folder outside it (default: dist)`);
   }
   if (!existsSync(outdir)) return;
-  if (!statSync(outdir).isDirectory()) fail(`--outdir ${outdir}: a file, not a folder`);
+  if (!statSync(outdir).isDirectory()) stop(`--outdir ${outdir}: a file, not a folder`);
   const other = readdirSync(outdir).filter((n) => !BUILT.has(n));
   if (other.length > 0)
-    fail(
+    stop(
       `--outdir ${outdir} has files fk build did not write (${other.slice(0, 5).join(", ")}${other.length > 5 ? ", …" : ""}); ` +
         `fk build empties its folder first: give it a new or empty folder, or one it built (server.js, client/)`,
     );

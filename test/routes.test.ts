@@ -824,7 +824,7 @@ describe("server functions", () => {
   });
 
   test("locals() outside a call is an error that says so; server() without its id, too", () => {
-    expect(() => locals()).toThrow("locals(): called outside a request's server function, load or endpoint");
+    expect(() => locals()).toThrow("locals(): fk expected a request whose middleware ran (a server function, a load or an endpoint, while it runs), and found none: call it inside one of those");
     expect(() => (server as any)(async () => 1)).toThrow("server(): fk's plugin did not give this server function its id");
   });
 });
@@ -916,6 +916,22 @@ describe("cookies()", () => {
     expect(await secure("http://[::1]:3000", {})).toBe(false);
     // a host that only starts as it
     expect(await secure("http://localhost.evil.test", {})).toBe(true);
+    // opened by the machine's IP (a phone on the network): Secure, outside fk dev
+    expect(await secure("http://192.168.0.10:3000", { host: "192.168.0.10:3000" })).toBe(true);
+  });
+
+  test("under fk dev: plain HTTP by any host not Secure (the app opened from a phone keeps its sign-in); HTTPS still Secure", async () => {
+    const login = (url: string, headers: Record<string, string>) =>
+      fnResponse(routes, at(url + "/__fk/fn/" + encodeURIComponent("lib/auth.ts#login"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-fk-call": "1", ...headers }, body: "password=ok" }));
+    const secure = async (url: string, headers: Record<string, string>) => (await login(url, headers))!.headers.getSetCookie()[0]!.includes("; Secure");
+    process.env.FK_DEV = "1";
+    try {
+      expect(await secure("http://192.168.0.10:3000", { host: "192.168.0.10:3000" })).toBe(false);
+      expect(await secure("http://192.168.0.10:3000", { host: "192.168.0.10:3000", "x-forwarded-proto": "https" })).toBe(true);
+      expect(await secure("https://dev.test", { host: "dev.test" })).toBe(true);
+    } finally {
+      delete process.env.FK_DEV;
+    }
   });
 
   test("a Response the app shares between requests never keeps one user's cookies", async () => {
@@ -936,7 +952,7 @@ describe("cookies()", () => {
     // a load under Suspense, after: the request's scope, its answer gone
     const after: RouteEntry = { id: "late", kind: "page", dir: [], seg: "late", load: true, mod: { load: () => late() } };
     await expect(Promise.resolve(serverLoad([after], after, {}, new URL(request.url), request))).rejects.toThrow('cookies().set("late"): the answer\'s headers are sent');
-    expect(() => cookies()).toThrow("cookies(): called outside a request's middleware, server function, load or endpoint");
+    expect(() => cookies()).toThrow("cookies(): fk expected a request to read them from (a middleware, a server function, a load or an endpoint, while it runs), and found none: call it inside one of those");
   });
 });
 
@@ -1050,5 +1066,18 @@ describe("a server function with a schema; a form's fields; files in a call", ()
     raw.append("0", a);
     expect((await call("lib/files.ts#upload", { headers: { "x-fk-files": "1" }, body: raw }))!.status).toBe(200);
     expect(Object.getPrototypeOf((got as [object])[0])).toBe(Object.prototype);
+  });
+});
+
+describe("a resource on the server fetching a server function (a direct call)", () => {
+  test("its data; its error() the resource's error, as in the browser", async () => {
+    const { resource } = await import("../src/resource");
+    const reg = server as unknown as (id: string, fn: (...a: any[]) => unknown) => (...a: any[]) => Promise<unknown>;
+    const count = reg("lib/direct.ts#count", async (slug: string) => (slug === "gone" ? error({ code: "GONE" }, 410) : { likes: 3 }));
+    const ok = resource(() => "a", (slug) => count(slug));
+    const gone = resource(() => "gone", (slug) => count(slug));
+    await new Promise((r) => setTimeout(r));
+    expect(ok.value).toEqual({ likes: 3 });
+    expect([(gone.error as Response).status, await (gone.error as Response).json()]).toEqual([410, { code: "GONE" }]);
   });
 });

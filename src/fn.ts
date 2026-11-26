@@ -6,6 +6,18 @@
 import type { SchemaFailure, SchemaInput, SchemaOutput, ServerFn, StandardSchema } from "./routes";
 import { shared } from "./resource";
 
+/** The results of server functions' calls (callServer's, direct's): a resource holds their data (see unwrap). */
+const calls = new WeakSet<object>();
+/** A call's result, marked: what a resource unwraps. */
+const mark = <T extends object>(out: T): T => (calls.add(out), out);
+/** A call's result as a resource holds it: its data, or its error() as the Response the resource fails with (status and body, as an error page reads it). */
+const held = (v: any) => (!calls.has(v) ? v : v.error === undefined ? v.data : Promise.reject(Response.json(v.error, { status: v.status })));
+/**
+ * In a resource, what its fetcher gave (a call is always a promise): set once
+ * a page has a server function (resource.ts calls it), an app with none never has it.
+ */
+const unwrap = (p: unknown) => (p instanceof Promise ? p.then(held) : p);
+
 /**
  * A server function: `fn` runs on the server, the browser calls it over the
  * network. `const like = server(async (slug: string) => …)` at a module's
@@ -39,6 +51,7 @@ export function server(id: unknown, a?: unknown, b?: unknown, c?: unknown): unkn
     throw new Error("server(): fk's plugin did not give this server function its id. Write it as `const name = server(…)` at a module's top level, built by fk (fk dev, fk build, or the plugin)");
   // in the browser: a call to the server (fk's plugin calls remote() there)
   if (a === undefined) return remote(FN + encodeURIComponent(id));
+  shared.c = unwrap;
   const schema = typeof a === "function" ? null : (a as StandardSchema);
   const fn = (schema === null ? a : b) as (...args: unknown[]) => unknown;
   const options = (schema === null ? b : c) as ServerOptions | undefined;
@@ -75,10 +88,10 @@ export function server(id: unknown, a?: unknown, b?: unknown, c?: unknown): unkn
       out = e;
     }
     if (out instanceof Response) {
-      if (errors.has(out)) return { error: JSON.parse(JSON.stringify(errors.get(out) ?? null)), status: out.status };
+      if (errors.has(out)) return mark({ error: JSON.parse(JSON.stringify(errors.get(out) ?? null)), status: out.status });
       throw out;
     }
-    return { data: out === undefined ? undefined : JSON.parse(JSON.stringify(out)) };
+    return mark({ data: out === undefined ? undefined : JSON.parse(JSON.stringify(out)) });
   };
   direct.url = FN + encodeURIComponent(id);
   return direct;
@@ -186,6 +199,7 @@ export const remote = (path: string) => {
   // (under the deploy base, fk build --base: the call's URL and a form's action)
   // (written so the build drops it without a base: "" is falsy)
   const url = process.env.FK_BASE ? process.env.FK_BASE + path : path;
+  shared.c = unwrap;
   const call = (...args: unknown[]) => callServer(url, args);
   call.url = url;
   return call;
@@ -241,5 +255,5 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
   const out = r.ok ? { data: r.status !== 204 ? await r.json() : undefined } : r.headers.has("x-fk-error") ? { error: await r.json(), status: r.status } : undefined;
   tell([url, out]);
   if (out === undefined) throw r;
-  return out;
+  return mark(out);
 }
