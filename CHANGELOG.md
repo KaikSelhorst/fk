@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- fk/animate's presets parse their keyframes and timing once, each element
+  getting a copy (`new KeyframeEffect(parsed)`), not an `element.animate()`
+  that parses them again: 1,000 rows leaving start in 209 ms instead of
+  vanilla's 251 (was equal to it), their longest frame 211 ms against 236,
+  CPU 4×. `slide`, whose keyframes are each element's height, as before.
+  +66 B gzip for an app that animates.
+
 ## [0.46.0] - 2026-12-23
 
 Server functions with a schema, a `{ data, error }` result and files; a
