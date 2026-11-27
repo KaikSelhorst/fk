@@ -1,6 +1,7 @@
 {
   "env": {
     "name": "v0.45.0",
+    "date": "2026-12-22",
     "bun": "1.4.4",
     "browser": "Edg/158.0.4370.33"
   },
@@ -1153,18 +1154,6 @@
             "react": 1.68,
             "svelte": 1.45,
             "vue": 2.16
-          }
-        },
-        {
-          "label": "garbage collection: create 1,000 rows",
-          "unit": "ms",
-          "values": {
-            "vanilla": 1.53,
-            "fk": 0,
-            "solid": 0,
-            "react": 0,
-            "svelte": 0,
-            "vue": 0
           }
         }
       ]

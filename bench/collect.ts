@@ -327,7 +327,8 @@ if (Object.keys(memory).length > 0 || gc) {
   if (gc) {
     const first = Object.keys(Object.values(gc.results as Record<string, Record<string, unknown>>)[0]!)[0]!;
     rows.push(row(`allocated: ${first}`, "MB", each(gc.results, (x: any) => x[first].allocated)));
-    rows.push(row(`garbage collection: ${first}`, "ms", each(gc.results, (x: any) => x[first].gc)));
+    // (not its GC pauses: as on the dashboard, they come when V8 chooses to collect, not as each
+    // app's garbage asks; 0 ms for every framework, one pause for vanilla, says nothing of any)
   }
   sections.push({
     id: "memory",
@@ -351,7 +352,11 @@ if (core) {
   });
 }
 
-const env = { name, bun: meta?.bun ?? core?.bun ?? Bun.version, browser: (await read("table-4x.json"))?.version ?? null };
+// the day the results were measured: when they were committed, else when their files were written
+const committed = Bun.spawnSync(["git", "log", "-1", "--format=%cs", "--", R], { cwd: import.meta.dir }).stdout.toString().trim();
+const written = readdirSync(R).reduce((t, f) => Math.max(t, Bun.file(join(R, f)).lastModified), 0);
+const date = committed || new Date(written).toISOString().slice(0, 10);
+const env = { name, date, bun: meta?.bun ?? core?.bun ?? Bun.version, browser: (await read("table-4x.json"))?.version ?? null };
 const out = join(import.meta.dir, "../docs/benchmarks.json");
 await Bun.write(out, JSON.stringify({ env, sections }, null, 2) + "\n");
 console.log(`${sections.length} sections → docs/benchmarks.json`);
