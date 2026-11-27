@@ -39,6 +39,7 @@ export const GUIDES: Guide[] = [
   { slug: "router", title: "Router", section: "Without routes/" },
   { slug: "own-server", title: "Your own server", section: "Without routes/" },
   { slug: "cli", title: "CLI", section: "Tools" },
+  { slug: "deploy", title: "Deploy", section: "Tools" },
   { slug: "hot-components", title: "Hot components", section: "Tools" },
   { slug: "compiler", title: "Compiler", section: "Going further" },
   { slug: "security", title: "Security", section: "Going further" },

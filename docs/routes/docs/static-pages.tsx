@@ -121,7 +121,7 @@ const StaticPages = () => (
       };
     `}</Code>
     <p>
-      With <code>fk build --static</code>, every page is static and no server runs: see <a href="/docs/cli">CLI</a>.
+      With <code>fk build --static</code>, every page is static and no server runs: see <a href="/docs/deploy">Deploy</a>.
     </p>
   </>
 );

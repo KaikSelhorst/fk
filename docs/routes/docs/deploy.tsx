@@ -1,0 +1,252 @@
+// /docs/deploy: the Deploy guide (see docs/guides.ts for the list and its order).
+import { prerender } from "fk/routes";
+import { Code } from "../../code";
+import { GuidePage } from "../../pages/guide";
+
+// a static file at the build (fk build, and --static for a static host)
+export const paths = prerender();
+
+export default () => <GuidePage slug="deploy" Page={Deploy} />;
+
+const Deploy = () => (
+  <>
+    <h1>Deploy</h1>
+    <p>
+      An fk app ships one of two ways. <code>fk build</code> makes a server, for a machine that runs Bun.{" "}
+      <code>fk build --static</code> makes a folder of files, for any static host, when every page is known when it builds.
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>where</th>
+          <th>build</th>
+          <th>what it runs</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Fly.io, Railway, Render, any machine with Bun</td>
+          <td>
+            <code>fk build</code>
+          </td>
+          <td>
+            the server, <code>bun dist/server.js</code>: every feature
+          </td>
+        </tr>
+        <tr>
+          <td>GitHub Pages, Vercel, Cloudflare</td>
+          <td>
+            <code>fk build --static</code>
+          </td>
+          <td>files only: no server functions, endpoints, WebSockets or sessions</td>
+        </tr>
+      </tbody>
+    </table>
+    <h2>With a server</h2>
+    <p>
+      Ship <code>dist/</code> and the app's <code>.env</code> (or set its variables). The server bundles the app and its packages, so the
+      machine needs Bun and nothing else. The exception is a package with native code (a <code>.node</code> file): it still needs its{" "}
+      <code>node_modules</code> beside it. Any host that runs a container runs this one.
+    </p>
+    <Code title="Dockerfile">{`
+      FROM oven/bun:1.4 AS build
+      WORKDIR /app
+      COPY . .
+      RUN bun install --frozen-lockfile && bunx fk build
+
+      FROM oven/bun:1.4
+      WORKDIR /app
+      COPY --from=build /app/dist ./dist
+      ENV NODE_ENV=production PORT=3000
+      EXPOSE 3000
+      CMD ["bun", "dist/server.js"]
+    `}</Code>
+    <p>
+      The server listens on <code>PORT</code> (3000 by default) on every interface. Hosts that choose the port set <code>PORT</code>{" "}
+      themselves, and fk follows it, with nothing to configure.
+    </p>
+    <h2>Fly.io</h2>
+    <p>
+      <code>fly launch</code> reads the Dockerfile and writes <code>fly.toml</code>; <code>fly deploy</code> ships each new version. Set
+      the <code>.env</code> variables with <code>fly secrets set</code>.
+    </p>
+    <Code title="fly.toml">{`
+      app = "my-app"
+      primary_region = "gru"
+
+      [http_service]
+        internal_port = 3000        # the PORT the Dockerfile sets
+        force_https = true
+        auto_stop_machines = "stop"
+        auto_start_machines = true
+        min_machines_running = 0
+    `}</Code>
+    <Code title="terminal">{`
+      $ fly launch
+      $ fly secrets set SESSION_SECRET=…
+      $ fly deploy
+    `}</Code>
+    <p>
+      With <code>min_machines_running = 0</code>, an idle app stops and starts again on the next request, which waits for it.{" "}
+      <code>1</code> keeps one running.
+    </p>
+    <h2>Railway</h2>
+    <p>
+      Create a project from the repository: Railway builds the Dockerfile at its root and runs its <code>CMD</code>, at each push. No
+      file to add. Railway sets <code>PORT</code>, and the server listens on it. Then:
+    </p>
+    <ul class="points">
+      <li>
+        <b>A public address:</b> in the service's settings, under Networking, Generate Domain.
+      </li>
+      <li>
+        <b>The <code>.env</code> variables</b> go in the service's Variables.
+      </li>
+      <li>
+        <b>From the terminal</b> instead of a repository: <code>railway up</code> ships the folder.
+      </li>
+    </ul>
+    <h2>Render</h2>
+    <p>
+      A web service with the Docker runtime. With this file at the repository's root, New → Blueprint creates it, and each push deploys.
+      Render sets <code>PORT</code> (10000), and the server listens on it.
+    </p>
+    <Code title="render.yaml">{`
+      services:
+        - type: web
+          name: my-app
+          runtime: docker
+          plan: free
+          envVars:
+            - key: SESSION_SECRET
+              sync: false           # asked for when the Blueprint is created, never in the file
+    `}</Code>
+    <p>On the free plan, an idle service sleeps, and the next request waits for it to start.</p>
+    <p class="note">
+      Cloudflare Workers run JavaScript, not Bun, so an fk server does not run there. Vercel runs Bun in its functions (in beta); fk's
+      server has not been tested there. On both, a static build works.
+    </p>
+    <h2>A site with no server</h2>
+    <p>
+      <code>fk build --static</code> writes the app as a folder of files that any static host serves: GitHub Pages, Vercel,
+      Cloudflare, Netlify, S3. Every page is a file, each route's data is the file a navigation asks for, and the error page is <code>404.html</code>. No
+      server runs: navigations, the back button and every link work from the files.
+    </p>
+    <Code title="terminal">{`
+      $ fk build --static
+        dist/  56 pages, 53 data files, 1 redirect, 404.html
+      fk build --static in 310ms: dist/ for any static host
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Every page is a file,</b> such as <code>docs/x.html</code>, served at <code>/docs/x</code> with no redirect. A page with
+        parameters lists its paths (<code>{"export const paths = prerender(() => …)"}</code>, see{" "}
+        <a href="/docs/static-pages">Static pages</a>); without the list, the build stops and says so. On S3, set the host to serve{" "}
+        <code>.html</code> for a path without one.
+      </li>
+      <li>
+        <b>What needs a server stops the build,</b> and the error names it: a server function, an endpoint, WebSockets, sessions, or a
+        middleware that answers (a guard).
+      </li>
+      <li>
+        <b>Headers the app sets</b> (<code>onResponse</code>) are a warning: a static host sends none of them.
+      </li>
+      <li>
+        <b>With locales,</b> each locale's pages are files under its prefix, and the root shows the default locale.
+      </li>
+      <li>
+        <b>A <code>redirect()</code> in a load</b> becomes a file that sends the reader on, since a static host sends no 302. It works when
+        opened and when followed from a link in the app.
+      </li>
+      <li>
+        <b>
+          <code>.nojekyll</code>
+        </b>{" "}
+        is written, because GitHub Pages' Jekyll would leave out the data's <code>__fk/</code> folders. There are no brotli or gzip copies:
+        the host compresses.
+      </li>
+    </ul>
+    <h2>GitHub Pages</h2>
+    <p>
+      A project's site is served under its repository's name (<code>https://user.github.io/repo/</code>), so the build takes{" "}
+      <code>--base /repo/</code>: the path every absolute URL the app writes gets, including the ones written by hand (see{" "}
+      <a href="#the-base">The base</a>). In the repository's settings, under Pages, set the source to GitHub Actions; this workflow then
+      publishes each push to <code>main</code>.
+    </p>
+    <Code title=".github/workflows/pages.yml">{`
+      name: Pages
+      on:
+        push:
+          branches: [main]
+      permissions:
+        contents: read
+        pages: write
+        id-token: write
+      jobs:
+        deploy:
+          runs-on: ubuntu-latest
+          environment: github-pages
+          steps:
+            - uses: actions/checkout@v4
+            - uses: oven-sh/setup-bun@v2
+            - run: bun install --frozen-lockfile
+            - run: bunx fk build --static --base /\${{ github.event.repository.name }}/
+            - uses: actions/upload-pages-artifact@v3
+              with:
+                path: dist
+            - uses: actions/deploy-pages@v4
+    `}</Code>
+    <h2>Vercel</h2>
+    <p>
+      Import the repository in Vercel; with this file at its root, each push builds and publishes. Vercel sees <code>bun.lock</code> and
+      installs with Bun. <code>cleanUrls</code> serves <code>docs/x.html</code> at <code>/docs/x</code>, the URL the app links to;{" "}
+      <code>404.html</code> answers any other path.
+    </p>
+    <Code title="vercel.json">{`
+      {
+        "buildCommand": "bunx fk build --static",
+        "outputDirectory": "dist",
+        "cleanUrls": true
+      }
+    `}</Code>
+    <h2>Cloudflare</h2>
+    <p>
+      The site is a Worker of static assets only, with no code of its own. Cloudflare serves <code>docs/x.html</code> at{" "}
+      <code>/docs/x</code> by default; <code>not_found_handling</code> answers any other path with <code>404.html</code>.
+    </p>
+    <Code title="wrangler.jsonc">{`
+      {
+        "name": "my-app",
+        "compatibility_date": "2026-11-01",
+        "assets": {
+          "directory": "./dist",
+          "not_found_handling": "404-page"
+        }
+      }
+    `}</Code>
+    <Code title="terminal">{`
+      $ bunx fk build --static && bunx wrangler deploy
+    `}</Code>
+    <p>
+      To publish each push instead, connect the repository in the Worker's settings (Builds), with <code>bunx fk build --static</code> as
+      the build command and <code>bunx wrangler deploy</code> as the deploy command.
+    </p>
+    <h2 id="the-base">The base</h2>
+    <p>
+      <b>The base reaches</b> links, <code>&lt;link&gt;</code>, <code>&lt;img&gt;</code>, <code>&lt;script&gt;</code> and a form's{" "}
+      <code>action</code>, written in the JSX or set later, and also <code>href()</code>, <code>navigate()</code> and{" "}
+      <code>redirect()</code>. A URL your own code builds does not: call an endpoint with <code>api</code> from <code>fk/api</code>, which
+      adds it, and build any other URL with <code>href</code>.
+    </p>
+    <Code>{`
+      import { api } from "fk/api";
+      import { href } from "fk/router";
+
+      await api.get("/api/likes");                 // fetches /fk/api/likes under --base /fk/
+      new WebSocket(href<string>("/live"));        // /fk/live (href's types know pages only: <string> takes any path)
+    `}</Code>
+    <p>
+      <code>--base</code> also works with a server: <code>fk build --base /app/</code>, behind a proxy that serves the app under a path.
+    </p>
+  </>
+);
