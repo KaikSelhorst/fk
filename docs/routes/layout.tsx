@@ -1,6 +1,7 @@
 // The site's frame, around every page.
-import { onMount, signal } from "fk";
+import { For, onMount, signal } from "fk";
 import { match } from "fk/router";
+import { LOGO_PATHS, LOGO_VIEW_BOX } from "../logo/shape";
 import { cue, sound, startSound, toggleSound } from "../sound";
 
 /**
@@ -51,6 +52,35 @@ const SoundButton = () => {
   );
 };
 
+/**
+ * fk's monogram: Geist's own f and k, the f descending (its top turned 180°), its crossbar run into the k,
+ * slanted 12° (made by docs/logo/build.ts). One shape in the text's color; on hover a band of light sweeps across it,
+ * a little over half the logo's width, from its left edge.
+ */
+const [LOGO_X, LOGO_Y, LOGO_W, LOGO_H] = LOGO_VIEW_BOX.split(" ").map(Number) as [number, number, number, number];
+const Logo = () => (
+  <a href="/docs/introduction" class="logo" aria-label="fk: the docs">
+    <svg viewBox={LOGO_VIEW_BOX} aria-hidden="true">
+      <defs>
+        <clipPath id="fk-logo-shape">
+          <For each={LOGO_PATHS}>{(d: string) => <path d={d} />}</For>
+        </clipPath>
+        <linearGradient id="fk-logo-shine" gradientTransform="rotate(12)">
+          <stop offset="0" stop-color="var(--logo-shine)" stop-opacity="0" />
+          <stop offset="0.5" stop-color="var(--logo-shine)" />
+          <stop offset="1" stop-color="var(--logo-shine)" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <g fill="currentColor">
+        <For each={LOGO_PATHS}>{(d: string) => <path d={d} />}</For>
+      </g>
+      <g clip-path="url(#fk-logo-shape)">
+        <rect class="shine" x={LOGO_X} y={LOGO_Y} width={LOGO_W * 0.55} height={LOGO_H} fill="url(#fk-logo-shine)" />
+      </g>
+    </svg>
+  </a>
+);
+
 /** Light or dark: the button shows the other one; the choice kept for the next visit. */
 const ThemeButton = () => {
   const dark = signal(false);
@@ -81,10 +111,12 @@ export default (p: { children?: any }) => {
   return (
     <div class="site">
       <script innerHTML={THEME} />
+      <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
       <link rel="preload" as="font" type="font/woff2" href="/fonts/geist.woff2" crossorigin="" />
       <link rel="preload" as="font" type="font/woff2" href="/fonts/geist-mono.woff2" crossorigin="" />
       <link rel="stylesheet" href="/style.css" />
       <header class="top">
+        <Logo />
         <nav>
           <a href="/docs/introduction" class={{ active: docs.value }}>Docs</a>
           <a href="/benchmarks">Benchmarks</a>
