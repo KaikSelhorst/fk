@@ -15,6 +15,7 @@
 //                    `fetch` (a router's, mounted: every request under its path)
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
+import { mask } from "./server-fns";
 
 export interface ScannedRoute {
   id: string;
@@ -62,7 +63,9 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       for (const reserved of ["layout", "middleware", "error"])
         if (base !== reserved && new RegExp(`^${reserved}s?$`, "i").test(base))
           warn(`${relative(root, path)}: ${reserved === "error" ? "an error page" : "a " + reserved} is \`${reserved}\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
-      const code = readFileSync(path, "utf8");
+      // its exports read from its code, not from its strings and comments: a page that shows
+      // `export const load` in an example (a docs page) has no load
+      const code = mask(readFileSync(path, "utf8"), /\.(tsx|jsx)$/.test(name));
       const handlers = HANDLERS.test(code);
       const page = DEFAULT.test(code);
       // prerender() under another name: the build would write nothing, and say nothing

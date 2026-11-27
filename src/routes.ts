@@ -2968,11 +2968,14 @@ const prerenderOf = (e: RouteEntry): Prerender | null => {
 /** A route file's key, as written in messages ("/posts/[slug]"; an index, its folder's). */
 const keyOf = (e: RouteEntry) => "/" + [...e.dir, e.seg].filter(Boolean).join("/");
 
-/** The paths a page's prerender() lists, checked against its parameters (once per prerender(), the list run once). */
-const listed = new WeakMap<Prerender, Promise<string[]>>();
+/** The paths a page's prerender() lists, checked against its parameters: once per route and prerender() (the list run once for each). */
+const listed = new WeakMap<Prerender, Map<RouteEntry, Promise<string[]>>>();
 export function pathsOf(e: RouteEntry, p: Prerender): Promise<string[]> {
-  let out = listed.get(p);
-  if (out === undefined) listed.set(p, (out = listPaths(e, p)));
+  // by the route too: the paths are its own (its key), and two routes may export one prerender() (a re-export)
+  let byRoute = listed.get(p);
+  if (byRoute === undefined) listed.set(p, (byRoute = new Map()));
+  let out = byRoute.get(e);
+  if (out === undefined) byRoute.set(e, (out = listPaths(e, p)));
   return out;
 }
 

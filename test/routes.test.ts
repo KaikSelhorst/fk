@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, locals, middlewareResponse, redirect, respond, server, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { chainOf, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, locals, middlewareResponse, pathsOf, prerender, redirect, respond, server, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
@@ -81,6 +81,34 @@ describe("scanning routes/", () => {
       const routes = scanRoutes(root);
       expect(manifest(routes, "server")).toContain(`import * as m0 from ${JSON.stringify(join(root, "index.tsx"))};`);
       expect(manifest(routes, "client")).toContain(`mod: () => import(${JSON.stringify(join(root, "index.tsx"))})`);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("scanning routes/: exports read from code, not from strings and comments", () => {
+  test("a page showing `export const load` or `export const GET` in an example has no load, and is no endpoint", () => {
+    const root = folder({
+      // a docs page: its examples in a template, a string, JSX text and a comment
+      "guide.tsx":
+        'const example = `export const load = () => db.posts();\nexport const GET = () => ({ ok: true });`;\n' +
+        'const other = "export const POST = 1; export const paths = prerender();";\n' +
+        "// export const socket = { open() {} };\n" +
+        "export default () => <pre>{example}{other} export const load = 1</pre>;\n",
+      // the real ones still found
+      "posts.tsx": "export const load = () => 1;\n" + page,
+      "api/likes.ts": "export const POST = () => ({ n: 1 });\n",
+    });
+    try {
+      const routes = scanRoutes(root, () => {});
+      const at = (seg: string) => routes.find((r) => r.seg === seg)!;
+      expect([at("guide").kind, at("guide").load, at("guide").paths]).toEqual(["page", false, false]);
+      expect([at("posts").kind, at("posts").load]).toEqual(["page", true]);
+      expect(at("likes").kind).toBe("endpoint");
+      const warned: string[] = [];
+      scanRoutes(root, (m) => warned.push(m));
+      expect(warned).toEqual([]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1079,5 +1107,17 @@ describe("a resource on the server fetching a server function (a direct call)", 
     await new Promise((r) => setTimeout(r));
     expect(ok.value).toEqual({ likes: 3 });
     expect([(gone.error as Response).status, await (gone.error as Response).json()]).toEqual([410, { code: "GONE" }]);
+  });
+});
+
+describe("prerender()'s paths, by route", () => {
+  test("one prerender() exported by two routes (a re-export): each gets its own path", async () => {
+    const shared = prerender();
+    const index: RouteEntry = { id: "1", kind: "page", dir: ["docs"], seg: "", load: false, mod: {} };
+    const intro: RouteEntry = { id: "2", kind: "page", dir: ["docs"], seg: "intro", load: false, mod: {} };
+    expect(await pathsOf(index, shared as never)).toEqual(["/docs"]);
+    expect(await pathsOf(intro, shared as never)).toEqual(["/docs/intro"]);
+    // asked again: the same, once each
+    expect(await pathsOf(index, shared as never)).toEqual(["/docs"]);
   });
 });
