@@ -1,6 +1,23 @@
 /* fk's site: neutral surfaces and text (zinc), fk's lime only where it means something
    (focus, what is active), light and dark. Each role is one variable, set per theme;
    the rest of this file reads roles, never colors. */
+/* Geist and Geist Mono (SIL Open Font License: fonts/geist-LICENSE.txt), served with the site: the same text for every reader, no outside request */
+@font-face {
+  font-family: Geist;
+  src: url("fonts/geist.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Geist Mono";
+  src: url("fonts/geist-mono.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+/* code as it is typed: Geist Mono's ligatures off (=> stays =>, not ⇒) */
+code, pre, kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
 :root {
   color-scheme: light;
   /* surfaces */
@@ -66,8 +83,8 @@
 }
 :root {
   --radius: 8px;
-  --font: Inter, "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font: Geist, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --header: 3.5rem;
 }
 
@@ -92,18 +109,18 @@
   .sidebar:hover, .code pre:hover { scrollbar-color: var(--border-strong) transparent; }
 }
 html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header) + 1.5rem); }
-body { margin: 0; background: var(--background); color: var(--prose); font: 16px/1.7 var(--font); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body { margin: 0; background: var(--background); color: var(--prose); font: 15px/1.65 var(--font); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
 h1, h2, h3, h4 { color: var(--foreground); font-weight: 600; line-height: 1.25; letter-spacing: -0.02em; }
-h1 { font-size: 2.25rem; margin: 0 0 1rem; letter-spacing: -0.03em; }
-h2 { font-size: 1.5rem; margin: 3rem 0 0.75rem; }
-h3 { font-size: 1.15rem; margin: 2rem 0 0.5rem; }
+h1 { font-size: 1.875rem; margin: 0 0 1rem; letter-spacing: -0.03em; }
+h2 { font-size: 1.25rem; margin: 2.5rem 0 0.75rem; }
+h3 { font-size: 1rem; margin: 1.75rem 0 0.5rem; }
 p { margin: 0.9rem 0; }
 b, strong { color: var(--foreground); font-weight: 600; }
 a { color: var(--foreground); text-decoration: none; }
 /* links in text: the text's own color, underlined, the line gone on hover */
 .content :is(p, li, td, dd) a, .lead a, .notes a { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; text-decoration-thickness: 1px; transition: text-decoration-color 0.15s; }
 .content :is(p, li, td, dd) a:hover, .lead a:hover, .notes a:hover { text-decoration-color: transparent; }
-.lead { font-size: 1.125rem; color: var(--muted-fg); max-width: 46rem; }
+.lead { font-size: 1rem; color: var(--muted-fg); max-width: 46rem; }
 /* a measurement beside the explanation: read after it, not in its way */
 .note { font-size: 0.875rem; color: var(--muted-fg); border-left: 2px solid var(--border-strong); padding-left: 0.85rem; margin: 1rem 0; }
 .muted { color: var(--muted-fg); font-size: 0.875rem; }
@@ -305,36 +322,6 @@ a.card:hover { border-color: var(--border-strong); background: var(--background)
 .verdict { margin: 0.6rem 0 0; font: 0.75rem var(--mono); color: var(--warning); }
 .verdict.first { color: var(--brand-text); }
 
-/* architecture */
-.arch { max-width: 56rem; }
-.arch-head { margin-bottom: 2rem; }
-.arch-flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; margin: 0 0 3rem; }
-.arch-lane { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.9rem 1rem 1rem; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
-.arch-lane-name { font: 0.7rem var(--mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted-fg); margin-bottom: 0.2rem; }
-.arch-lane a { position: relative; padding: 0.4rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--muted-bg); color: var(--foreground); font-size: 0.875rem; }
-.arch-lane a:hover { border-color: var(--brand-ring); color: var(--brand-text); }
-.arch-lane a + a::before { content: ""; position: absolute; left: 1.1rem; top: calc(-0.4rem - 1px); width: 1px; height: 0.4rem; background: var(--border-strong); }
-.arch-step { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: 1.25rem; padding: 0.5rem 0 1.5rem; scroll-margin-top: 4.5rem; }
-.arch-num { position: relative; display: flex; justify-content: center; }
-.arch-num { font: 600 0.9rem var(--mono); color: var(--brand-text); }
-.arch-step .arch-num { align-items: flex-start; padding-top: 0.15rem; }
-.arch-step .arch-num::after { content: ""; position: absolute; top: 2rem; bottom: -1.5rem; left: 50%; width: 1px; background: var(--border); }
-.arch-step:last-of-type .arch-num::after { display: none; }
-.arch-body { min-width: 0; }
-.arch-body .eyebrow { margin: 0; font-size: 0.72rem; }
-.arch-body h2 { margin: 0.2rem 0 0.75rem; }
-.arch-ol { padding-left: 1.3rem; }
-.arch-ol ul { padding-left: 1.1rem; margin: 0.4rem 0; }
-.arch-demo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1px; margin: 1.25rem 0; background: var(--border); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.arch-demo-app, .arch-demo-log { margin: 0; padding: 1.1rem 1.25rem; background: var(--card); }
-.arch-demo-app .counter { display: flex; align-items: center; gap: 1rem; }
-.arch-demo-app p { margin: 0; color: var(--foreground); }
-.arch-demo-log { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.35rem 1rem; align-content: center; font-size: 0.85rem; }
-.arch-demo-log dt { color: var(--muted-fg); }
-.arch-demo-log dd { margin: 0; font-family: var(--mono); color: var(--brand-text); overflow-wrap: anywhere; }
-.arch-more { margin-top: 2rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
-.arch-more h2 { margin-top: 0; }
-
 @media (max-width: 1180px) {
   .docs { grid-template-columns: 15rem minmax(0, 1fr); }
   .toc { display: none; }
@@ -352,8 +339,6 @@ a.card:hover { border-color: var(--border-strong); background: var(--background)
   .options { grid-template-columns: 1fr; }
   .matrix { grid-template-columns: 8rem repeat(var(--cols), minmax(5.5rem, 1fr)); font-size: 0.8rem; }
   .bench-grid { grid-template-columns: 1fr; }
-  .arch-flow, .arch-demo { grid-template-columns: 1fr; }
-  .arch-step { grid-template-columns: 1.75rem minmax(0, 1fr); gap: 0.75rem; }
   .top { gap: 0.75rem; padding: 0 0.75rem 0 1rem; }
   .top nav { gap: 0; overflow-x: auto; scrollbar-width: none; }
   .top nav::-webkit-scrollbar { display: none; }
@@ -371,11 +356,12 @@ a.card:hover { border-color: var(--border-strong); background: var(--background)
 ::view-transition-old(*), ::view-transition-new(*) { animation-duration: 150ms; }
 /* into or out of the guides (the router's transition has the type `layout`: the sidebar comes or goes): the old
    page fades out, then the new one fades in; never both at once, so one page's sidebar line is never drawn across
-   the other's text */
+   the other's text. The old one goes fast and at once (ease-out): eased in, it stayed nearly whole while the bar
+   already named the new page */
 html:active-view-transition-type(layout)::view-transition-old(root),
-html:active-view-transition-type(layout)::view-transition-old(sidebar) { animation: 120ms ease-in both vt-out; }
+html:active-view-transition-type(layout)::view-transition-old(sidebar) { animation: 80ms ease-out both vt-out; }
 html:active-view-transition-type(layout)::view-transition-new(root),
-html:active-view-transition-type(layout)::view-transition-new(sidebar) { animation: 160ms ease-out 120ms both vt-in; }
+html:active-view-transition-type(layout)::view-transition-new(sidebar) { animation: 150ms ease-out 80ms both vt-in; }
 @keyframes vt-out { to { opacity: 0; } }
 @keyframes vt-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {

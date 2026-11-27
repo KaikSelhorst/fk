@@ -55,11 +55,12 @@ export default (p: { children?: any }) => {
   return (
     <div class="site">
       <script innerHTML={THEME} />
+      <link rel="preload" as="font" type="font/woff2" href="/fonts/geist.woff2" crossorigin="" />
+      <link rel="preload" as="font" type="font/woff2" href="/fonts/geist-mono.woff2" crossorigin="" />
       <link rel="stylesheet" href="/style.css" />
       <header class="top">
         <nav>
           <a href="/docs/introduction" class={{ active: docs.value }}>Docs</a>
-          <a href="/architecture">Architecture</a>
           <a href="/benchmarks">Benchmarks</a>
           <a href="/lab" class={{ active: lab.value }}>Lab</a>
         </nav>
