@@ -166,6 +166,15 @@ code, pre { font-family: var(--mono); }
 /* inline code a little under the text; blocks at a fixed, readable size */
 :not(pre) > code { font-size: 0.85em; color: var(--foreground); background: var(--muted-bg); border: 1px solid var(--border); border-radius: 5px; padding: 0.12em 0.38em; }
 .code { margin: 1.5rem 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--code-bg); overflow: hidden; }
+.code { position: relative; }
+/* copy: at the block's top right, on its title's line when it has one */
+.code .copy { position: absolute; top: 0.32rem; right: 0.4rem; z-index: 1; padding: 0.15rem 0.55rem; font: 0.72rem var(--mono); color: var(--muted-fg); background: var(--code-bg); border-color: var(--border); opacity: 0; box-shadow: -0.6rem 0 0.6rem var(--code-bg); transition: opacity 0.15s, color 0.15s; }
+/* copy shows to copy: the pointer over the block, or the keyboard on the button; on the block's own background, so over
+   the code's first line only then. A screen with no hover (a phone) keeps it shown */
+.code:hover .copy, .code .copy:focus-visible { opacity: 1; }
+@media (hover: none) { .code .copy { opacity: 1; } }
+.code .copy:hover { color: var(--foreground); }
+.code.titled .copy { background: var(--card); box-shadow: -0.6rem 0 0.6rem var(--card); }
 .code figcaption { padding: 0.5rem 1rem; font: 0.76rem var(--mono); color: var(--muted-fg); border-bottom: 1px solid var(--border); background: var(--card); }
 .code pre { margin: 0; padding: 1rem 1.25rem; overflow-x: auto; font-size: 0.85rem; line-height: 1.75; color: var(--variable); }
 .tok-keyword { color: var(--keyword); }

@@ -1,5 +1,8 @@
 // A code block with syntax colors (GitHub's light and dark pair, style.css): tokenized the
 // same way on the server and in the browser, so hydration takes it over.
+import { signal } from "fk";
+import { cue } from "./sound";
+
 const TSX =
   /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(import|from|export|default|const|let|var|function|return|async|await|new|if|else|for|of|in|true|false|null|undefined|type|interface|extends|as)\b|(<\/?[A-Za-z][\w.:-]*|\/?>)|\b(\d+(?:\.\d+)?)\b|([A-Za-z_$][\w$]*)(?=\s*\()/g;
 const SH = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'[^'\n]*')|^(\s*)(bun|fk|cd|npm)\b/gm;
@@ -37,11 +40,28 @@ function tokens(code: string, lang: string): any[] {
 
 /** `<Code>{`…`}</Code>`: the text's common indentation and blank ends removed. */
 export function Code(p: { children: string; lang?: "tsx" | "sh"; title?: string }) {
+  const text = dedent(p.children);
+  const copied = signal(false);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      return;
+    }
+    cue("copy");
+    copied.value = true;
+    clearTimeout(timer);
+    timer = setTimeout(() => (copied.value = false), 1500);
+  };
   return (
-    <figure class="code">
+    <figure class={{ code: true, titled: !!p.title }}>
       {p.title ? <figcaption>{p.title}</figcaption> : null}
+      <button type="button" class="copy" onClick={copy} aria-label={copied.value ? "Copied" : "Copy the code"}>
+        {copied.value ? "Copied" : "Copy"}
+      </button>
       <pre>
-        <code>{tokens(dedent(p.children), p.lang ?? "tsx")}</code>
+        <code>{tokens(text, p.lang ?? "tsx")}</code>
       </pre>
     </figure>
   );
