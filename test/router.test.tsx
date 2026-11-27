@@ -225,12 +225,13 @@ describe("Router", () => {
     navigate("other?x=1");
     expect(window.location.pathname).toBe("/dir/other");
     expect(url().value.search).toBe("?x=1");
-    expect(window.scrolledTo).toEqual([0, 0]);
+    // to the top at once, as a page load does: an app's `scroll-behavior: smooth` would slide it during the transition
+    expect([window.scrolledTo, window.scrollBehavior]).toEqual([[0, 0], "instant"]);
     const target = document.createElement("h2");
     target.setAttribute("id", "part 2");
     document.body.appendChild(target);
     navigate("#part%202");
-    expect(window.scrolledTo).toBe(target);
+    expect([window.scrolledTo, window.scrollBehavior]).toEqual([target, "instant"]);
     document.body.removeChild(target);
     window.scrolledTo = null;
     navigate("/c", { scroll: false });

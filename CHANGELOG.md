@@ -79,6 +79,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A navigation scrolled the new page with the app's `scroll-behavior`: with
+  `smooth` (common, for anchors), the page appeared where the old one was
+  and slid up during its view transition. The router scrolls at once now,
+  as a page load does; a link within the page keeps its smooth scroll.
+
 - Under `fk dev` opened by the machine's IP (a phone on the network), every
   cookie went out `Secure` over plain HTTP and the browser dropped it: a
   sign-in, a session, a form's result lost without a word. Under `fk dev`,

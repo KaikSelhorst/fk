@@ -202,8 +202,9 @@ class MElement extends MNode {
   hasAttribute(k: string) {
     return this.attributes.has(k);
   }
-  scrollIntoView() {
+  scrollIntoView(options?: { behavior?: string }) {
     (globalThis as any).window.scrolledTo = this;
+    (globalThis as any).window.scrollBehavior = options?.behavior;
   }
   removeAttribute(k: string) {
     this.attributes.delete(k);
@@ -396,8 +397,10 @@ export const window: any = {
   addEventListener(type: string, fn: Function) {
     (winListeners[type] ??= []).push(fn);
   },
-  scrollTo(x: number, y: number) {
-    window.scrolledTo = [x, y];
+  scrollBehavior: undefined as string | undefined,
+  scrollTo(x: number | { top?: number; left?: number; behavior?: string }, y?: number) {
+    window.scrolledTo = typeof x === "object" ? [x.left ?? 0, x.top ?? 0] : [x, y];
+    window.scrollBehavior = typeof x === "object" ? x.behavior : undefined;
   },
   location: {
     get href() {

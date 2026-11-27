@@ -308,10 +308,12 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
   s.url = url;
   s.loc.value = at(url, s.base, state, url.hash);
   if (options.scroll !== false) {
+    // at once, as a page load scrolls: an app's `scroll-behavior: smooth` (for its anchors) would
+    // otherwise slide the new page up from where the old one was, during its transition
     const scroll = () => {
       const target = url.hash !== "" ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : null;
-      if (target !== null) target.scrollIntoView();
-      else window.scrollTo(0, 0);
+      if (target !== null) target.scrollIntoView({ behavior: "instant" });
+      else window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     };
     // a page shown in a view transition: scrolled with it, once the old one is captured
     swapping ? (afterSwap = scroll) : scroll();
