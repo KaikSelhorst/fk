@@ -47,6 +47,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `href` is imported from `fk/router` only (with `navigate`, `params`,
+  `match`): `fk/routes` exported the same function too, and the docs
+  imported it from each.
+- The CLI prints its usage only for a command written wrong (an unknown
+  option, a value missing); a folder, a file, a config or a build that
+  stops fk says what it expected, what it found and the fix, without 40
+  lines of usage after it. `cookies()`, `session()`, `locals()` called
+  outside a request, a static page that redirects and a `prerender()` list
+  that is no array say the fix too.
+
 - A server function's call resolves `{ data }`, or `{ error, status }` for
   an `error()` it returned or threw, typed by those it returns: no
   try/catch for what it expects (`const { data, error } = await like(slug)`).
@@ -54,6 +64,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   redirect still navigates. Called on the server (a load), the same.
   `formResult()` and the call give one shape. +146 B gzip for a page that
   calls one (the result and files in a call).
+- A resource fetching a server function (`resource(() => slug, countLikes)`)
+  holds the call's data, and an `error()` the function gives is the
+  resource's error (a Response with its status and body: ErrorBoundary and
+  the error page read it), as before the call resolved `{ data, error }`.
+  +10 B for an app with a resource; +119 B for a page that calls a server
+  function (see the Lab: a resource fetching a server function).
 
 - A navigation asks for a route's data at a path of its own
   (`/posts/x/__fk/2.json`), not with a header: fk's server answers it, a
@@ -62,6 +78,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
   against 9,130, a data request 25,834/s against 26,277: noise).
 
 ### Fixed
+
+- Under `fk dev` opened by the machine's IP (a phone on the network), every
+  cookie went out `Secure` over plain HTTP and the browser dropped it: a
+  sign-in, a session, a form's result lost without a word. Under `fk dev`,
+  plain HTTP is local; HTTPS (or a proxy saying so) still `Secure`;
+  production unchanged.
+- `fk dev` fetched the page's shell again for each navigation's data, since
+  the data is asked for by path.
+- `enter` and `leave` through the JSX runtime (a module not compiled) were
+  set as attributes (`leave="[object Object]"`): in development, a warning
+  naming the element and the fix; 0 B in production.
 
 - A layout's data was asked for again on every navigation in its folder
   under a router's base (a locale's prefix): its key was the path with the

@@ -104,6 +104,8 @@ a { color: var(--foreground); text-decoration: none; }
 .content :is(p, li, td, dd) a, .lead a, .notes a { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; text-decoration-thickness: 1px; transition: text-decoration-color 0.15s; }
 .content :is(p, li, td, dd) a:hover, .lead a:hover, .notes a:hover { text-decoration-color: transparent; }
 .lead { font-size: 1.125rem; color: var(--muted-fg); max-width: 46rem; }
+/* a measurement beside the explanation: read after it, not in its way */
+.note { font-size: 0.875rem; color: var(--muted-fg); border-left: 2px solid var(--border-strong); padding-left: 0.85rem; margin: 1rem 0; }
 .muted { color: var(--muted-fg); font-size: 0.875rem; }
 
 /* the frame */

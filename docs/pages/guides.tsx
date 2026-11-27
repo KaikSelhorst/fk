@@ -48,7 +48,7 @@ const Intro = () => (
       </li>
       <li>
         <b>A site with pages and data:</b> <a href="/docs/file-routing">File routing</a>,{" "}
-        <a href="/docs/server-functions">Server functions</a>, <a href="/docs/middleware">Middleware</a>,{" "}
+        <a href="/docs/server-functions">Server functions</a>, <a href="/docs/forms">Forms</a>, <a href="/docs/middleware">Middleware</a>,{" "}
         <a href="/docs/sessions">Sessions</a>.
       </li>
       <li>
@@ -455,7 +455,7 @@ const Components = () => (
     `}</Code>
     <h2>Props</h2>
     <p>
-      A default goes where the prop is destructured, and stays live: the default while the parent passes nothing, the parent's value once
+      A default goes where the prop is destructured. It stays live: the default while the parent passes nothing, the parent's value once
       it does. <code>...rest</code> keeps the props not named, still live, to spread on an element or another component.
     </p>
     <Code title="Field.tsx">{`
@@ -478,9 +478,9 @@ const Components = () => (
     `}</Code>
     <h2>Context</h2>
     <p>
-      A context passes a value down without props. <code>context(defaultValue)</code> makes one: as a component it gives its{" "}
-      <code>value</code> to what is inside, and its <code>.value</code> reads the nearest one around (the default outside any). The value is
-      live, as any JSX expression: a signal passed in, its readers follow it.
+      A context passes a value down without props. <code>context(defaultValue)</code> makes one. As a component, it gives its{" "}
+      <code>value</code> to what is inside. <code>.value</code> reads the nearest one around, or the default outside any. The value is live:
+      pass a signal's value, and its readers follow it.
     </p>
     <Code>{`
       import { context, signal } from "fk";
@@ -501,8 +501,8 @@ const Components = () => (
     `}</Code>
     <h2>When it comes and goes</h2>
     <p>
-      <code>onMount</code> runs once the component is in the page (not on the server); <code>onCleanup</code> runs when it leaves it (a
-      branch switched, a row removed, a page left): what the component started, it stops there.
+      <code>onMount</code> runs once the component is in the page; it does not run on the server. <code>onCleanup</code> runs when the
+      component leaves the page: a branch switched, a row removed, a page left. What the component started, it stops there.
     </p>
     <Code>{`
       import { onCleanup, onMount, signal } from "fk";
@@ -517,39 +517,87 @@ const Components = () => (
 
       {open.value ? <Clock /> : null}                  // closed: its interval is cleared
     `}</Code>
-    <h2>Elements</h2>
+    <h2>Events</h2>
     <p>
-      Events are <code>onClick</code>, <code>onInput</code>, <code>onFocus</code>…: fk delegates the ones that bubble (one listener per type
-      on the document) and adds the others to the element. <code>on:</code> is only for a custom event <code>onX</code> cannot spell (
-      <code>on:my-event</code>); a listener that must run before the document's goes through <code>ref</code> and{" "}
-      <code>addEventListener</code>. A handler's event is typed by its name, with the element as <code>currentTarget</code>:{" "}
-      <code>{"onInput={(e) => e.currentTarget.value}"}</code>. <code>class</code> takes a string or an object of classes (<code>{"{ active: on.value }"}</code>), and <code>style</code> a string or an object of properties, both live per key. HTML's names are the only ones: <code>class</code> and <code>for</code>, not <code>className</code> or <code>htmlFor</code>. <code>ref</code> gets the
-      element, <code>onMount</code> runs once the component is in the page (not on the server).
+      Events are <code>onClick</code>, <code>onInput</code>, <code>onFocus</code>, and so on. A handler's event is typed by its name, with
+      the element as <code>currentTarget</code>.
     </p>
     <Code>{`
-      import { onCleanup, onMount } from "fk";
+      <input onInput={(e) => (query.value = e.currentTarget.value)} onFocus={() => (focused.value = true)} />
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Events that bubble are delegated:</b> one listener per type, on the document. The others go on the element.
+      </li>
+      <li>
+        <b>
+          <code>on:</code>
+        </b>{" "}
+        is only for a custom event whose name <code>onX</code> cannot spell: <code>on:my-event</code> (typed in{" "}
+        <a href="#types">Types</a>).
+      </li>
+      <li>
+        <b>A listener that must run before the delegated ones</b> (to stop a click from reaching them, or on the capture phase) goes on the
+        element itself, through <code>ref</code>:
+      </li>
+    </ul>
+    <Code>{`
+      const Menu = () => (
+        <nav
+          ref={(el) => {
+            const outside = (e: PointerEvent) => !el.contains(e.target as Node) && (open.value = false);
+            document.addEventListener("pointerdown", outside, { capture: true });
+            onCleanup(() => document.removeEventListener("pointerdown", outside, { capture: true }));
+          }}
+        >
+          …
+        </nav>
+      );
+    `}</Code>
+    <h2>class and style</h2>
+    <p>
+      <code>class</code> takes a string or an object of classes. <code>style</code> takes a string or an object of properties. In an
+      object, each key is live on its own.
+    </p>
+    <Code>{`
+      <input class={{ search: true, empty: query.value === "" }} style={{ color: color.value }} />
+    `}</Code>
+    <p>
+      Attributes have HTML's names only: <code>class</code> and <code>for</code>, not <code>className</code> or <code>htmlFor</code>.
+    </p>
+    <h2>ref</h2>
+    <p>
+      <code>ref</code> gets the element when it is created. Use it with <code>onMount</code> for what needs the element in the page, such
+      as focus.
+    </p>
+    <Code>{`
+      import { onMount } from "fk";
 
       const Search = () => {
         let input!: HTMLInputElement;
         onMount(() => input.focus());
-        return (
-          <input
-            ref={(el) => (input = el)}
-            class={{ search: true, empty: query.value === "" }}
-            style={{ color: color.value }}
-            onInput={(e) => (query.value = e.currentTarget.value)}
-            onFocus={() => (focused.value = true)}
-          />
-        );
+        return <input ref={(el) => (input = el)} />;
       };
     `}</Code>
-    <h2>Types</h2>
+    <h2 id="types">Types</h2>
     <p>
-      Each tag takes its own attributes, typed from the DOM, under HTML's names: <code>{"<input maxlength={3} readonly />"}</code> type-checks,
-      a misspelled attribute or another tag's does not. <code>data-*</code> and <code>aria-*</code> go on any element; SVG and custom elements
-      (<code>my-widget</code>) take any attribute. A tag gives a <code>JSX.Element</code>; a component types what it shows with{" "}
-      <code>Children</code>, and the events an app fires itself with <code>CustomEvents</code>:
+      Each tag takes its own attributes, typed from the DOM, under HTML's names. <code>{"<input maxlength={3} readonly />"}</code>{" "}
+      type-checks; a misspelled attribute, or another tag's, does not.
     </p>
+    <ul class="points">
+      <li>
+        <code>data-*</code> and <code>aria-*</code> go on any element.
+      </li>
+      <li>
+        SVG elements and custom elements (<code>my-widget</code>) take any attribute.
+      </li>
+      <li>
+        A tag gives a <code>JSX.Element</code>. A component types what it shows with <code>Children</code>.
+      </li>
+      <li>
+        The events an app fires itself are typed with <code>CustomEvents</code>.
+      </li>
+    </ul>
     <Code>{`
       import type { Children } from "fk";
 
@@ -568,28 +616,11 @@ const Components = () => (
 
       <div on:cart-add={(e) => console.log(e.detail.id)} />;
     `}</Code>
-    <p>
-      A listener that must run before the document's delegated ones (to stop a click from reaching them, or on the capture phase) goes on
-      the element itself, through <code>ref</code>:
-    </p>
-    <Code>{`
-      const Menu = () => (
-        <nav
-          ref={(el) => {
-            const outside = (e: PointerEvent) => !el.contains(e.target as Node) && (open.value = false);
-            document.addEventListener("pointerdown", outside, { capture: true });
-            onCleanup(() => document.removeEventListener("pointerdown", outside, { capture: true }));
-          }}
-        >
-          …
-        </nav>
-      );
-    `}</Code>
     <h2>Outside JSX</h2>
     <p>
-      <code>insert(parent, value, before?)</code> puts anything JSX can show (nodes, text, signals, arrays, components) into a node, live;{" "}
-      <code>resolve(value)</code> turns it into DOM nodes right away, as a <code>DocumentFragment</code>: for code that is handed a node (a
-      dialog filled by other code, a third-party widget).
+      For code that is handed a node, such as a dialog filled by other code or a third-party widget.{" "}
+      <code>insert(parent, value, before?)</code> puts anything JSX can show into a node, live: nodes, text, signals, arrays, components.{" "}
+      <code>resolve(value)</code> turns it into DOM nodes right away, as a <code>DocumentFragment</code>.
     </p>
     <Code>{`
       import { insert, resolve } from "fk";
@@ -605,9 +636,9 @@ const ControlFlow = () => (
     <h1>Control flow</h1>
     <p>
       A ternary or <code>&&</code> shows a branch. Only the branch that shows is created, and it is kept while the condition stays truthy
-      (or falsy): a new <code>user.value</code> updates the name in place, it does not make the paragraph again. The same holds for one an
-      arrow function returns (a row of <code>For</code> or <code>.map()</code>, a fallback, even from a block with <code>return</code>), and
-      for one a component returns: <code>{"const Gate = () => (session.value ? <App /> : <Login />)"}</code> follows the session.
+      (or falsy): a new <code>user.value</code> updates the name in place, it does not make the paragraph again. The same holds inside an
+      arrow function (a row of <code>For</code> or <code>.map()</code>, a fallback, even a block with <code>return</code>), and for what a
+      component returns: <code>{"const Gate = () => (session.value ? <App /> : <Login />)"}</code> follows the session.
     </p>
     <Code>{`
       {user.value ? <p>Signed in as {user.value.name}</p> : <SignIn />}
@@ -712,8 +743,8 @@ const Lists = () => (
     <h1>Lists</h1>
     <p>
       A list is a <code>.map()</code>. Over something live (a signal's <code>.value</code>, or props), the compiler makes it a{" "}
-      <code>For</code>: one row per item, moved instead of made again when the list changes (a keyed diff with the fewest moves), so rows
-      keep their state. Over a fixed array it stays a plain <code>.map()</code>, and costs nothing.
+      <code>For</code>: one row per item. When the list changes, rows are moved instead of made again, with the fewest moves, so they keep
+      their state. Over a fixed array it stays a plain <code>.map()</code>, and costs nothing.
     </p>
     <Code>{`
       <ul>{todos.value.map((todo) => <Todo todo={todo} />)}</ul>
@@ -910,10 +941,19 @@ const Store = () => (
     `}</Code>
     <h2>A store or signals</h2>
     <p>
-      Signals stay the fastest way to write fk, and the clearest for separate values (a count, a selected id, an open menu). A store is the
-      simplest for nested data you change in place (a form, a document, a list of objects with their own fields); it is only bundled when an
-      app imports it.
+      Signals are the clearest for separate values: a count, a selected id, an open menu. A store is the simplest for nested data you change
+      in place: a form, a document, a list of objects with their own fields. A store is only bundled when an app imports it.
     </p>
+    <Code>{`
+      // separate values: a signal each
+      const open = signal(false);
+      const selected = signal<string | null>(null);
+
+      // nested data changed in place: a store
+      const order = store({ customer: { name: "", email: "" }, items: [] as { sku: string; qty: number }[] });
+      order.customer.email = "ada@site.test";   // only what reads the e-mail updates
+      order.items.push({ sku: "pen", qty: 2 });
+    `}</Code>
   </>
 );
 
@@ -1130,9 +1170,9 @@ const Async = () => (
     `}</Code>
     <h2>Loading and failing</h2>
     <p>
-      Without a <code>Suspense</code>, the component shows its own states: <code>loading</code> is true while a load is in flight (the
-      first, or one after a change), and <code>error</code> is what the last one threw, cleared by the next that succeeds. The value stays
-      the last good one meanwhile: a search keeps its results while it looks again.
+      Without a <code>Suspense</code>, the component shows its own states. <code>loading</code> is true while a load is in flight, the
+      first or one after a change. <code>error</code> is what the last load threw, cleared by the next that succeeds. Meanwhile, the value
+      stays the last good one: a search keeps its results while it looks again.
     </p>
     <Code>{`
       const results = resource(() => query.value, (q, { signal }) => search(q, { signal }));
@@ -1145,8 +1185,8 @@ const Async = () => (
     `}</Code>
     <h2>Its source</h2>
     <p>
-      The source is what it loads for: a signal, a getter or a value. A new one starts a new load, and the one in flight is aborted (its{" "}
-      <code>signal</code>): an answer for an old query never lands after the new one. <code>null</code>, <code>undefined</code> or{" "}
+      The source is what it loads for: a signal, a getter or a value. A new source starts a new load and aborts the one in flight (through
+      its <code>signal</code>), so an answer for an old query never lands after the new one. <code>null</code>, <code>undefined</code> or{" "}
       <code>false</code> loads nothing and keeps the last value: a resource that waits for something to be chosen.
     </p>
     <Code>{`
@@ -1165,7 +1205,7 @@ const Async = () => (
       before the server answers: an optimistic update, which the load in flight (or the next) replaces with the truth.
     </p>
     <Code>{`
-      const todos = resource(async () => (await getTodos()).data); // a server function: its { data }
+      const todos = resource(() => getTodos());     // a server function: the resource holds its data
 
       const add = async (text: string) => {
         todos.mutate([...(todos.value ?? []), { text, done: false }]); // shown at once
@@ -1181,12 +1221,32 @@ const Async = () => (
       suspend. The fetcher's <code>value</code> is the one it has now, for a load that builds on the last (more items).
     </p>
     <Code>{`
+      // getFeed(page): the page's items, an array
       const feed = resource(() => page.value, async (page, { value }) => [...(value ?? []), ...(await getFeed(page))], { initial: [] });
       // feed.value is [] at once, then grows by a page each time page changes
     `}</Code>
     <p>
       Components loaded on first use (<code>lazy</code>) wait in a <code>Suspense</code> too: see{" "}
       <a href="/docs/control-flow#code-splitting">Control flow</a>.
+    </p>
+    <h2>From a server function</h2>
+    <p>
+      A resource whose fetcher calls a <a href="/docs/server-functions">server function</a> holds the call's data, not its{" "}
+      <code>{"{ data }"}</code>. An <code>error()</code> the function gives is the resource's error: an <code>ErrorBoundary</code>{" "}
+      around it and the error page get it, with its status and body, as an endpoint's.
+    </p>
+    <Code title="routes/posts/[slug].tsx">{`
+      import { resource } from "fk";
+      import { countLikes } from "../../lib/posts"; // export const countLikes = server(async (slug: string) => …)
+
+      export default (p: PageProps<typeof load>) => {
+        const likes = resource(() => p.data.slug, countLikes); // a number: the call's data
+        return <p>{likes.value ?? "…"} likes</p>;
+      };
+    `}</Code>
+    <p>
+      What the fetcher makes of the call is its own: <code>{"async (slug) => (await countLikes(slug)).data ?? 0"}</code> holds that value,
+      and handles the error itself. Called from code (a click), the call is <code>{"{ data, error }"}</code>, as always.
     </p>
   </>
 );
@@ -1295,8 +1355,9 @@ const FileRouting = () => (
       </li>
       <li>
         <b>A navigation</b> fetches the next route's data and code, and keeps the page it leaves until both are there: one request per route
-        and visit. The pointer over a link loads the route's code; the mouse staying over it (65 ms) or pressing it asks for the data, ahead of the
-        click (on a slow 4G network, click to page shown 77 → 16 ms), and an answer no click takes within 3 s is dropped: nothing is kept for later.
+        and visit. The pointer over a link loads the route's code. The mouse resting on it (65 ms), or pressing it, asks for the data
+        before the click: on a slow 4G network, click to page shown goes from 77 to 16 ms. An answer no click takes within 3 s is dropped:
+        nothing is kept for later.
       </li>
     </ul>
     <NavigationFlow />
@@ -1305,9 +1366,10 @@ const FileRouting = () => (
         <b>A layout's load</b> runs again only when its folder's part of the path changes (the site's root layout: once).
       </li>
       <li>
-        <b>A layout's data below it</b>, by the layout file's key: <code>layoutData("/posts/layout")</code> in any component of a page
-        under it (a signal of the same data, no second request), and <code>await parent("/posts/layout")</code> in a page's load (the
-        layout's load runs once for the request; a redirect it gives is the page's too). Both typed by the layout's load.
+        <b>A layout's data, below it,</b> by the layout file's key. In any component of a page under it,{" "}
+        <code>layoutData("/posts/layout")</code> is a signal of the same data, with no second request. In a page's load,{" "}
+        <code>await parent("/posts/layout")</code> gives it: the layout's load runs once for the request, and a redirect it gives is the
+        page's too. Both are typed by the layout's load.
       </li>
       <li>
         <b>A layout's load does not guard the pages under it.</b> A navigation asks for each route's data on its own, as Remix and
@@ -1319,10 +1381,10 @@ const FileRouting = () => (
         is opened, and in a navigation the router goes there.
       </li>
       <li>
-        <b>A failure shows the nearest error page</b>: <code>return error({"{ message: \"No such post\" }"}, 404)</code> answers with that
-        status and the folder's <code>error.tsx</code> in the layouts around it, when the page is opened and in a navigation alike; an{" "}
-        <code>Error</code> thrown is a 500, its message in the server's log. The same when the page never reads <code>data</code>: a load
-        that failed fails its page. See <a href="/docs/error-pages">Error pages</a>.
+        <b>A failure shows the nearest error page.</b> <code>return error({"{ message: \"No such post\" }"}, 404)</code> answers with that
+        status, and the folder's <code>error.tsx</code> shows inside the layouts around it. It works the same when the page is opened and
+        in a navigation. An <code>Error</code> thrown is a 500, with its message in the server's log. A load that failed fails its page,
+        even if the page never reads <code>data</code>. See <a href="/docs/error-pages">Error pages</a>.
       </li>
       <li id="return-or-throw">
         <b>Returned, or thrown from a helper.</b> <code>redirect()</code> and <code>error()</code> are <code>Response</code>s: in the
@@ -1475,10 +1537,19 @@ const ErrorPages = () => (
   <>
     <h1>Error pages</h1>
     <p>
-      <code>error.tsx</code> in a folder is what it shows when a route below fails: a load's <code>error(body, status)</code>, an{" "}
-      <code>Error</code> thrown (a 500), or a path no page takes (a 404). It renders in the place of what failed, inside the layouts around
-      it, with the response's status: when the page is opened and in a navigation alike.
+      An <code>error.tsx</code> in a folder is what shows when a route below it fails. It renders in place of what failed, inside the
+      layouts around it, with the response's status. It works the same when the page is opened and in a navigation.
     </p>
+    <h2>What counts as a failure</h2>
+    <ul class="points">
+      <li>
+        A load that returns or throws <code>error(body, status)</code>.
+      </li>
+      <li>
+        An <code>Error</code> thrown: a 500, with its message in the server's log.
+      </li>
+      <li>A path that no page takes: a 404.</li>
+    </ul>
     <Code title="routes/posts/[slug].tsx">{`
       import { error, type LoadArgs, type PageProps } from "fk/routes";
 
@@ -1490,6 +1561,12 @@ const ErrorPages = () => (
 
       export default (p: PageProps<typeof load>) => <h1>{p.data.title}</h1>;
     `}</Code>
+    <h2>The error page</h2>
+    <p>
+      Its props are <code>status</code> and <code>body</code>, what <code>error()</code> was given. <code>body</code> is{" "}
+      <code>undefined</code> for a path's 404 and for an <code>Error</code>. An error page has no load of its own, but it can read its
+      layouts' data with <code>layoutData</code>.
+    </p>
     <Code title="routes/error.tsx">{`
       import type { ErrorProps } from "fk/routes";
 
@@ -1500,48 +1577,48 @@ const ErrorPages = () => (
         </>
       );
     `}</Code>
-    <ul class="points">
-      <li>
-        <b>The nearest one shows it.</b> <code>routes/admin/error.tsx</code> shows what fails under <code>/admin</code>, inside its
-        layout; the rest of the site, <code>routes/error.tsx</code>.
-      </li>
-      <li>
-        <b>Inside the layouts that ran.</b> A layout whose load failed is not rendered, nor any below it: the error page above it shows
-        the failure. A middleware that refuses the request (a 401) guards its folder's layout too: the error page above the folder shows it,
-        so the layout's data never reaches the page.
-      </li>
-      <li>
-        <b>Its props:</b> <code>status</code>, and <code>body</code>, what <code>error()</code> was given (<code>undefined</code> for a 404
-        of a path, or an <code>Error</code>, whose message stays in the server's log). It has no load of its own; it can read its layouts'
-        data (<code>layoutData</code>).
-      </li>
-      <li>
-        <b>A navigation away</b> renders the page there, once its data and code are in: the error page goes as any page does.
-      </li>
-      <li>
-        <b>No error page</b> above what failed: the server answers a plain page with the status, and a navigation loads it. Never the
-        load's JSON.
-      </li>
-      <li>
-        <b>One way to set a page's status:</b> from its load. A <code>&lt;Status&gt;</code> in <code>routes/</code> answers 500 with a
-        message that says where the status goes (it is for <a href="/docs/own-server">your own server</a>).
-      </li>
-    </ul>
+    <h2>Which one shows</h2>
+    <p>
+      The nearest one above what failed. <code>routes/admin/error.tsx</code> shows what fails under <code>/admin</code>, inside the admin
+      layout. The rest of the site gets <code>routes/error.tsx</code>.
+    </p>
     <Code title="routes/admin/error.tsx">{`
       import { layoutData, type ErrorProps } from "fk/routes";
 
       // under /admin, inside its layout: the admin's menu stays, the failure takes the page's place
       export default ({ status, body }: ErrorProps<{ message: string }>) => {
-        const admin = layoutData("/admin/layout");                   // the layout's data: it ran
+        const admin = layoutData("/admin/layout"); // the layout's data: it ran
         if (status === 403) return <p>{admin.value.name}, your role cannot open this page.</p>;
         if (status === 404) return <p>{body?.message ?? "No such page under /admin."}</p>;
         return <p>Something failed. It is in the server's log; try again in a moment.</p>; // a 500: no message shown
       };
-      // a 401 from routes/admin/middleware.ts never gets here: the layout did not run, routes/error.tsx shows it
     `}</Code>
+    <ul class="points">
+      <li>
+        <b>Only inside layouts that ran.</b> When a layout's load fails, that layout is not rendered, nor any below it. The error page
+        above it shows the failure.
+      </li>
+      <li>
+        <b>A middleware that refuses the request</b> (a 401) guards its folder's layout too. The error page above the folder shows it, so
+        the layout's data never reaches the page.
+      </li>
+      <li>
+        <b>No error page</b> above what failed: the server answers a plain page with the status, and a navigation loads it. It never shows
+        the load's JSON.
+      </li>
+      <li>
+        <b>A navigation away</b> renders the next page as usual, once its data and code are in.
+      </li>
+    </ul>
+    <h2>Setting a page's status</h2>
     <p>
-      An app without <code>error.tsx</code> carries none of its code. An <code>ErrorBoundary</code> inside a page still catches what
-      fails in a part of it (a chart, a widget), as in any component: see <a href="/docs/control-flow">Control flow</a>.
+      A page's status comes from its load, and only from there. A <code>&lt;Status&gt;</code> component inside <code>routes/</code> answers
+      500, with a message that says where the status goes. <code>&lt;Status&gt;</code> is for{" "}
+      <a href="/docs/own-server">your own server</a>.
+    </p>
+    <p>
+      An app without <code>error.tsx</code> carries none of its code. Inside a page, an <code>ErrorBoundary</code> still catches what fails
+      in one part of it (a chart, a widget): see <a href="/docs/control-flow">Control flow</a>.
     </p>
   </>
 );
@@ -1581,9 +1658,9 @@ const Middleware = () => (
     `}</Code>
     <ul class="points">
       <li>
-        <b>A Response it throws or returns</b> is the answer: a redirect is a 302 when the page is opened, and the router goes there in a
-        navigation; <code>error(body, 401)</code> is its endpoints' answer as it is, and for a page the{" "}
-        <a href="/docs/error-pages">error page</a> above its folder (its layout is behind it). Nothing under it runs.
+        <b>A Response it throws or returns</b> is the answer, and nothing under it runs. A redirect is a 302 when the page is opened; in a
+        navigation, the router goes there. <code>error(body, 401)</code> is its endpoints' answer as it is. For a page, the{" "}
+        <a href="/docs/error-pages">error page</a> above its folder shows it, since the folder's layout is behind the middleware.
       </li>
       <li>
         <b>An object it returns</b> is in <code>locals</code>: every load, endpoint and middleware below gets it, typed by what the
@@ -1776,14 +1853,19 @@ const StaticPages = () => (
   <>
     <h1>Static pages</h1>
     <p>
-      A page whose content changes with a deploy, not with each visitor (a post, an about page, the docs), can be written to files by{" "}
-      <code>fk build</code>: <code>export const paths = prerender()</code> in its route file, with the list of its parameters when it has
-      some. The build renders each path as a request would (its middleware, its loads, its resources) and writes its HTML and its loads'
-      data, compressed; the server then sends the file in place of rendering it, twice as many requests per second for a page of 300 items
-      (10,456/s against 5,084), 0.9 kB on the wire in place of 19, and a 304 when the browser has it (its ETag). Nothing changes them until
-      the next build: 1,000 such pages build in 0.7 s. With <code>fk build --static</code>, every page is one, for a host with no server: see{" "}
-      <a href="/docs/cli">CLI</a>.
+      Some pages change with a deploy, not with each visitor: a post, an about page, the docs. <code>fk build</code> can render them once
+      and write them to files. The server then sends the file instead of rendering the page on each request.
     </p>
+    <h2>Making a page static</h2>
+    <p>
+      Export <code>paths = prerender()</code> from the route file. A page with parameters gives the list of its parameters.
+    </p>
+    <Code title="routes/about.tsx">{`
+      import { prerender } from "fk/routes";
+
+      export const paths = prerender(); // a page without parameters: its one path
+      export default () => <h1>About</h1>;
+    `}</Code>
     <Code title="routes/posts/[slug].tsx">{`
       import { error, prerender, type LoadArgs, type PageProps } from "fk/routes";
 
@@ -1797,52 +1879,49 @@ const StaticPages = () => (
 
       export default (p: PageProps<typeof load>) => <h1>{p.data.title}</h1>;
     `}</Code>
-    <Code title="routes/about.tsx">{`
-      import { prerender } from "fk/routes";
-
-      export const paths = prerender(); // a page without parameters: its one path
-      export default () => <h1>About</h1>;
-    `}</Code>
     <ul class="points">
       <li>
-        <b>Its list is typed</b> by the file's key (<code>{"prerender<\"/posts/[slug]\">"}</code>: each item <code>{"{ slug: string }"}</code>
-        ), and checked by the build: an item without the page's parameters is an error with its place in the list. It is exported as{" "}
-        <code>paths</code>: under another name the build would write nothing, and fk says so.
+        <b>The list is typed</b> by the file's key: with <code>{"prerender<\"/posts/[slug]\">"}</code>, each item is{" "}
+        <code>{"{ slug: string }"}</code>. The build checks it too, and an item without the page's parameters is an error.
       </li>
       <li>
-        <b>A path outside the list</b> is rendered on each request, as any page: a post published after the build is there before the next
-        one, and a slug that does not exist is the load's 404. <code>{"prerender(list, { only: true })"}</code> makes the list all the
-        paths there are (languages, a closed set): any other is a 404. <code>fk dev</code> renders every page, and says once which path is
-        outside a list.
+        <b>The export is named <code>paths</code>.</b> Under another name the build would write nothing, and fk says so.
       </li>
       <li>
-        <b>Its middleware still runs</b>: fk's server sends a static page after the middleware of its folders, so its{" "}
-        <code>onResponse</code> headers and its guards hold as for a rendered one. A page behind a guard cannot be static: the build renders
-        with no user, and a middleware that answers then (a redirect to the login, a 401) is a build error, not a page anyone could get.
-      </li>
-      <li>
-        <b>Rendered once, at build time</b>: what <code>load</code> and <code>resource()</code> fetch is in the file;{" "}
-        <code>onMount</code> and <code>effect()</code> run in the browser, on each visit (a count of likes kept live). The build has no
-        request of a user: no cookies, no query string.
-      </li>
-      <li>
-        <b>Navigations read its data as it was written</b>, from the same request as before: the browser's bundle is the same. A form's
-        result (<code>formResult</code>) renders the page again for that visitor.
-      </li>
-      <li>
-        <b>No regeneration with a time</b>: nothing is kept nor renewed by fk once built. For data that changes more often, render the page
-        on each request, and let a CDN keep it with a <code>Cache-Control</code> your middleware sets (<code>s-maxage</code>,{" "}
-        <code>stale-while-revalidate</code>), or build again when it changes (a CMS's webhook).
+        <b>The build renders each path as a request would:</b> its middleware, its loads and its resources. It writes the HTML and the loads'
+        data.
       </li>
     </ul>
+    <p class="note">
+      Measured: a page of 300 items serves twice the requests per second (10,456/s against 5,084), and sends 0.9 kB instead of 19. A
+      browser that has the page gets a 304. 1,000 static pages build in 0.7 s.
+    </p>
+    <h2>Paths outside the list</h2>
+    <p>
+      A path that is not in the list is rendered on each request, like any page. A post published after the build is there before the next
+      one, and a slug that does not exist is the load's 404. <code>fk dev</code> renders every page, and says once which path is outside a
+      list.
+    </p>
+    <p>
+      For a closed set, <code>{"{ only: true }"}</code> makes the list every path there is: any other is a 404.
+    </p>
     <Code title="routes/[lang]/about.tsx">{`
-      // a closed set: these three and no other (/fr/about is a 404, not a render)
+      // these three and no other: /fr/about is a 404, not a render
       export const paths = prerender<"/[lang]/about">([{ lang: "en" }, { lang: "pt" }, { lang: "es" }], { only: true });
     `}</Code>
+    <h2>What runs when</h2>
+    <p>
+      The build renders the page once. What <code>load</code> and <code>resource()</code> fetch is in the file, the same for everyone. The
+      build has no visitor: no cookies and no query string.
+    </p>
+    <p>
+      <code>onMount</code>, <code>effect()</code> and a resource created in the browser run on each visit. That is how a static page keeps
+      something live:
+    </p>
     <Code title="routes/posts/[slug].tsx">{`
-      // static, and still live where it must be: the likes fetched in the browser, on each visit
       export default (p: PageProps<typeof load>) => {
-        const likes = resource(() => p.data.slug, (slug) => countLikes(slug)); // a server function
+        // the likes, fetched in the browser on each visit (a server function)
+        const likes = resource(() => p.data.slug, countLikes);
         return (
           <article>
             <h1>{p.data.title}</h1>
@@ -1851,12 +1930,40 @@ const StaticPages = () => (
         );
       };
     `}</Code>
+    <p>
+      A navigation reads the page's data from the file the build wrote, with the same request as before. A form's result (
+      <a href="/docs/forms">
+        <code>formResult</code>
+      </a>
+      ) renders the page again for that visitor.
+    </p>
+    <h2>Middleware and guards</h2>
+    <p>
+      The server sends a static page after the middleware of its folders, so <code>onResponse</code> headers and guards still hold. A page
+      behind a guard cannot be static: the build renders it with no user, and a middleware that answers then (a redirect to the login, a
+      401) stops the build. Otherwise the file would be a page anyone could get.
+    </p>
+    <h2>When the data changes</h2>
+    <p>
+      fk never renews a static page by itself: there is no regeneration on a timer. For data that changes more often, choose one:
+    </p>
+    <ul class="points">
+      <li>
+        <b>Build again</b> when it changes, from a CMS's webhook.
+      </li>
+      <li>
+        <b>Render it on each request,</b> and let a CDN keep it with a <code>Cache-Control</code> header that a middleware sets:
+      </li>
+    </ul>
     <Code title="routes/posts/middleware.ts">{`
-      // rendered on each request instead, kept by a CDN for 5 minutes and served stale while it renews
+      // kept by a CDN for 5 minutes, then served stale while it renews
       export default ({ onResponse }: MiddlewareArgs<"/posts/middleware">) => {
         onResponse((response) => response.headers.set("cache-control", "public, s-maxage=300, stale-while-revalidate=3600"));
       };
     `}</Code>
+    <p>
+      With <code>fk build --static</code>, every page is static and no server runs: see <a href="/docs/cli">CLI</a>.
+    </p>
   </>
 );
 
@@ -1893,51 +2000,150 @@ const ServerFunctions = () => (
       };
     `}</Code>
     <ServerFunctionFlow />
+    <h2>What a call gives</h2>
     <ul class="points">
       <li>
-        <b>A call resolves <code>{"{ data }"}</code> or <code>{"{ error, status }"}</code>:</b> <code>data</code>, what the function
-        returned (through JSON: a <code>Date</code> is a <code>string</code>, nothing returned is <code>undefined</code>);{" "}
-        <code>error</code>, the body of an <code>error()</code> it returned or threw, typed by those it returns (<code>error.code</code>{" "}
-        is <code>"AUTH"</code> above). Check <code>error</code> first: <code>data</code> is then typed. No <code>try/catch</code> for
-        what the function expects.
+        <b>
+          <code>{"{ data }"}</code> or <code>{"{ error, status }"}</code>.
+        </b>{" "}
+        <code>data</code> is what the function returned, through JSON: a <code>Date</code> arrives as a <code>string</code>, and nothing
+        returned is <code>undefined</code>. <code>error</code> is the body of an <code>error()</code> it returned or threw, typed by those it
+        returns (<code>error.code</code> is <code>"AUTH"</code> above).
       </li>
       <li>
-        <b>What it does not expect rejects:</b> an <code>Error</code> it throws (a 500, logged by the server), the network. And{" "}
-        <code>redirect("/login")</code> sends the browser there (in the app, with the router); the call never resolves.
+        <b>Check <code>error</code> first,</b> and <code>data</code> is typed. What the function expects needs no <code>try/catch</code>.
       </li>
       <li>
-        <b>Anywhere, several per module, imported from anywhere:</b> a page's file, a <code>_name.ts</code> beside the pages, or a module
-        outside <code>routes/</code>. Each is <code>const name = server(…)</code> at the top level, <code>server</code> imported by name:{" "}
-        <code>fk dev</code> and <code>fk build</code> refuse one inside a function or an expression, or <code>server</code> under another
-        name or through <code>import * as</code>, saying where (it would close over a component's variables, or its code would reach the
-        browser).
+        <b>What it does not expect rejects:</b> an <code>Error</code> it throws (a 500, logged by the server) and a network failure.
       </li>
       <li>
-        <b>Its arguments are the function's:</b> typed as written. One JSON cannot carry (a <code>Date</code>, a <code>Map</code>, a
-        function) is a type error; a <code>File</code> or a <code>Blob</code> anywhere in them is sent as it is (see{" "}
-        <a href="#files">Files</a>).
+        <b>
+          <code>redirect("/login")</code>
+        </b>{" "}
+        sends the browser there, through the router; the call never resolves.
       </li>
       <li>
-        <b>Nothing happens by itself after it:</b> nothing is cached, no page's data is loaded again. Use what it returns, or ask again.
+        <b>Nothing happens by itself after it:</b> nothing is cached and no page's data loads again. Use what it returns, or ask again.
       </li>
       <li>
-        <b>Called on the server too,</b> by a <code>load</code>, an endpoint or another server function, it gives what the browser gets:{" "}
-        <code>{"{ data }"}</code> or <code>{"{ error, status }"}</code>, the same checks; a redirect is thrown, the answer of what called
-        it. Its <code>locals()</code> are the request's.
+        <b>In a resource,</b> <code>resource(() =&gt; slug, countLikes)</code> holds the call's data, and an <code>error()</code> is the
+        resource's error: see <a href="/docs/async">Async data</a>.
       </li>
     </ul>
+    <h2>Where it is written</h2>
+    <p>
+      Anywhere: a page's file, a <code>_name.ts</code> beside the pages, or a module outside <code>routes/</code>. A module can have several,
+      and any file can import them. Each is a <code>const</code> at the module's top level, with <code>server</code> imported by name.
+    </p>
+    <Code title="lib/posts.ts">{`
+      import { server } from "fk/routes";
+
+      export const like = server(async (slug: string) => …);   // ✓ a const at the top level
+
+      export function makeLike() {
+        return server(async () => …);                           // ✗ fk dev and fk build stop here
+      }
+    `}</Code>
+    <p>
+      A <code>server()</code> inside a function would close over its variables, and one under another name could not be found: its code
+      would reach the browser. The build stops at both and says where.
+    </p>
+    <p>
+      Its arguments are typed as written. One that JSON cannot carry (a <code>Date</code>, a <code>Map</code>, a function) is a type error.
+      A <code>File</code> or a <code>Blob</code> goes as it is: see <a href="/docs/uploads">File uploads</a>.
+    </p>
+    <h2>Called on the server</h2>
+    <p>
+      A <code>load</code>, an endpoint or another server function can call it too. It gives what the browser would get:{" "}
+      <code>{"{ data }"}</code> or <code>{"{ error, status }"}</code>, after the same checks. A redirect is thrown, so it becomes the answer
+      of what called it. Its <code>locals()</code> are the request's.
+    </p>
     <Code title="routes/cart.tsx">{`
       import { getCart } from "../lib/cart"; // export const getCart = server(async () => db.cart(locals().user!.id))
 
-      // on the server, the page's load calls it as the browser would; the page's buttons call it again after a change
+      // the page's load calls it as the browser would; the page's buttons call it again after a change
       export const load = async () => (await getCart()).data;
     `}</Code>
+    <h2>Cookies</h2>
+    <p>
+      <code>cookies()</code> reads the request's and sets them on the answer, the call's or the form's (its 303 too): a sign-in that works
+      without JavaScript. Safe by default: HttpOnly, <code>SameSite=Lax</code>, <code>Path=/</code>, Secure but on localhost. The
+      middleware reads them on the next request.
+    </p>
+    <Code title="lib/auth.ts">{`
+      import { cookies, error, server } from "fk/routes";
+
+      export const login = server(async (form: FormData) => {
+        const user = await db.check(String(form.get("email")), String(form.get("password")));
+        if (!user) return error({ code: "WRONG" }, 401);
+        cookies().set("session", await sessions.create(user.id), { maxAge: 60 * 60 * 24 * 30 });
+        return { name: user.name };
+      });
+
+      export const logout = server(async () => cookies().delete("session"));
+    `}</Code>
+    <h2>Each one is a public endpoint</h2>
+    <p>
+      Anyone can call it, with any arguments, as they would an API route. Check what it takes (a schema: see{" "}
+      <a href="/docs/forms">Forms and validation</a>) and who is calling.
+    </p>
+    <Code title="routes/admin/_actions.ts">{`
+      import { error, locals, server } from "fk/routes";
+
+      // routes/admin/middleware.ts runs first: it returns { user } or redirects to the login
+      export const removePost = server(async (id: string) => {
+        const { user } = locals<"/admin">();              // typed by that middleware
+        if (user.role !== "editor") return error({ code: "FORBIDDEN" }, 403);
+        await db.posts.remove(id);
+      });
+    `}</Code>
+    <p>What stands in front of it:</p>
+    <ul class="points">
+      <li>
+        <b>The middleware of its file's folder runs first,</b> with that of the folders above. A function in{" "}
+        <code>routes/admin/_actions.ts</code>, or in a page under <code>routes/admin/</code>, is guarded by{" "}
+        <code>routes/admin/middleware.ts</code>, and <code>locals&lt;"/admin"&gt;()</code> is typed by it. The build checks that the folder
+        is the file's own, or one above. A module outside <code>routes/</code> gets the root's middleware only: <code>locals()</code>.
+      </li>
+      <li>
+        <b>A folder with parameters</b> (<code>routes/posts/[slug]/</code>): its middleware gets them from the page the call comes from (a
+        form's, its <code>Referer</code>). From a page outside the folder, the call gets 400.
+      </li>
+      <li>
+        <b>A call from another site</b> (its <code>Origin</code>) gets 403, a form posted from it too.
+      </li>
+      <li>
+        <b>Only <code>server()</code> functions</b> can be called, by their id (their file and their name): no other export of a module, no
+        other file. Every one of them, whether a page calls it or not: one only a <code>load</code> uses is public too.
+      </li>
+    </ul>
+    <p>
+      With a <a href="/docs/own-server">server of your own</a> (no <code>routes/</code>), <code>renderToResponse</code> answers the calls:
+      nothing to add, and no middleware. With <code>renderToString</code> or <code>renderToStream</code>, answer them first:{" "}
+      <code>{"(await fnResponse([], request)) ?? …"}</code>. For an API that other clients call (a mobile app, a webhook), with its own
+      paths and methods, see <a href="/docs/api-routes">API routes</a>.
+    </p>
+    <p>
+      What fk guards on the server (a write or a call from another site, a folder's middleware, redirects) and what is left to the app
+      (input from the network, who is calling):{" "}
+      <a href="/docs/security">Security</a>.
+    </p>
+  </>
+);
+
+const Forms = () => (
+  <>
+    <h1>Forms and validation</h1>
+    <p>
+      A <a href="/docs/server-functions">server function</a> receives a form the same way with or without JavaScript, from a native{" "}
+      <code>{"<form>"}</code>, an <code>onSubmit</code> or any form library. A schema checks what it takes, and the page shows what it gave.
+    </p>
     <h2>Its input, checked: a schema</h2>
     <p>
       Each server function is a public endpoint: anything can arrive. Give it a schema first, <code>server(schema, fn)</code>, and its
-      argument is checked before the function runs: the function gets the schema's output (coerced, defaulted), typed by it, and a call
-      that does not match gets <code>{"{ error: { issues }, status: 422 }"}</code>, each issue with its message and its path; the function
-      is not called. Zod, Valibot, ArkType or any library that implements{" "}
+      argument is checked before the function runs. The function gets the schema's output (coerced, with defaults), typed by it. A call
+      that does not match gets <code>{"{ error: { issues }, status: 422 }"}</code>, each issue with its message and its path, and the
+      function is not called. Zod, Valibot, ArkType or any library that implements{" "}
       <a href="https://standardschema.dev" rel="external">
         Standard Schema
       </a>
@@ -1976,29 +2182,11 @@ const ServerFunctions = () => (
         written by hand in Zod and Valibot (ArkType's types +17%).
       </li>
     </ul>
-    <h2>Cookies</h2>
-    <p>
-      <code>cookies()</code> reads the request's and sets them on the answer, the call's or the form's (its 303 too): a sign-in that works
-      without JavaScript. Safe by default: HttpOnly, <code>SameSite=Lax</code>, <code>Path=/</code>, Secure but on localhost. The
-      middleware reads them on the next request.
-    </p>
-    <Code title="lib/auth.ts">{`
-      import { cookies, error, server } from "fk/routes";
-
-      export const login = server(async (form: FormData) => {
-        const user = await db.check(String(form.get("email")), String(form.get("password")));
-        if (!user) return error({ code: "WRONG" }, 401);
-        cookies().set("session", await sessions.create(user.id), { maxAge: 60 * 60 * 24 * 30 });
-        return { name: user.name };
-      });
-
-      export const logout = server(async () => cookies().delete("session"));
-    `}</Code>
     <h2>Forms, with or without JavaScript</h2>
     <p>
-      <code>signIn.url</code> is where a function is called: a form's action. The browser posts the form itself, before the page is hydrated
-      or with JavaScript off, and shows the page again after it (a <code>303</code> to the page it came from, so its <code>load</code>{" "}
-      runs again), or goes to the <code>redirect()</code> the function gave.
+      <code>signIn.url</code> is where a function is called: a form's action. The browser posts the form itself, before the page is
+      hydrated or with JavaScript off. After it, the browser shows the page again (a <code>303</code> to the page it came from, so its{" "}
+      <code>load</code> runs again), or goes to the <code>redirect()</code> the function gave.
     </p>
     <Code title="routes/signup.tsx">{`
       const SignUp = z.object({
@@ -2080,14 +2268,14 @@ const ServerFunctions = () => (
       }
     `}</Code>
     <p>
-      The browser keeps nothing of a form it posted: to show the values again after a post without JavaScript, the function sends back
-      what it wants shown, in its own <code>error()</code> (never a password: it would travel in a cookie).
+      The browser keeps nothing of a form it posted. To show the values again after a post without JavaScript, the function sends back
+      what it wants shown, in its own <code>error()</code>. Never a password: it would travel in a cookie.
     </p>
     <ul class="points">
       <li>
-        <b>Posted without JavaScript</b>, what it gave goes back with the <code>303</code>, in a cookie for that page alone (
-        <code>HttpOnly</code>, a minute at most), read and deleted when the page is rendered: a refresh or the back button shows the page,
-        posts nothing again. A function that returns nothing sets no cookie.
+        <b>Posted without JavaScript,</b> the result goes back with the <code>303</code>, in a cookie for that page alone (
+        <code>HttpOnly</code>, a minute at most). The page reads and deletes it when it renders, so a refresh or the back button shows the
+        page without posting again. A function that returns nothing sets no cookie.
       </li>
       <li>
         <b>A cookie holds 4 kB</b>, a browser's limit (it drops a larger one without a word): an error and a few fields fit, a long text
@@ -2101,9 +2289,10 @@ const ServerFunctions = () => (
         <b>Nothing kept</b>: another visit of the page starts with none.
       </li>
     </ul>
+    <h2>While it is on its way</h2>
     <p>
-      <code>pending(fn)</code> says whether a call is on its way, as a signal: true from the call, or from the submit of a form whose action
-      is the function's (the browser posts it, and the page stays until the next one shows), to its answer.
+      <code>pending(fn)</code> says whether a call is on its way, as a signal. It is true from the call until its answer. A form whose
+      action is the function counts too: from its submit until the next page shows.
     </p>
     <Code title="routes/news.tsx">{`
       import { pending, server } from "fk/routes";
@@ -2131,104 +2320,102 @@ const ServerFunctions = () => (
         function, for its call's start.
       </li>
     </ul>
-    <h2 id="files">Files</h2>
+  </>
+);
+
+const Uploads = () => (
+  <>
+    <h1>File uploads</h1>
     <p>
-      A <code>File</code> or a <code>Blob</code> anywhere in a call's arguments is sent as it is (multipart, beside the JSON), and the
-      function gets it in its place: the same object, a <code>File</code> with its name, type and bytes. A form with a file input does the
-      same, posted by the browser (with <code>enctype="multipart/form-data"</code>: without it the browser sends the file's name only,
-      and <code>fk dev</code> and <code>fk build</code> say so) or sent from code.
+      A <a href="/docs/server-functions">server function</a> takes files as it takes anything else: in its arguments, or in a form. The
+      function gets a <code>File</code>, with its name, its type and its bytes.
+    </p>
+    <h2>In a call</h2>
+    <p>
+      A <code>File</code> or a <code>Blob</code> can be anywhere in a call's arguments. fk sends it as it is, beside the JSON, and the
+      function finds it in the same place. A schema checks it like any other field.
     </p>
     <Code title="lib/profile.ts">{`
       import { locals, server } from "fk/routes";
+      import { z } from "zod";
 
       const Profile = z.object({ name: z.string(), avatar: z.instanceof(File) });
 
-      export const saveProfile = server(
-        Profile,
-        async ({ name, avatar }) => {
-          // the file's bytes, as they came
-          await Bun.write(\`avatars/\${locals().user!.id}.png\`, avatar);
-          return { name, size: avatar.size };
-        },
-        // its call's body, at most (bytes)
-        { maxSize: 5 * 1024 * 1024 },
-      );
+      export const saveProfile = server(Profile, async ({ name, avatar }) => {
+        // the file's bytes, as they came
+        await Bun.write(\`avatars/\${locals().user!.id}.png\`, avatar);
+        return { name, size: avatar.size };
+      });
     `}</Code>
     <Code title="routes/profile.tsx">{`
-      import { progress } from "fk/routes";
       import { saveProfile } from "../lib/profile";
 
       export default () => {
-        const up = progress(saveProfile); // { loaded, total } while its body goes up
-        const send = (e: SubmitEvent) => {
+        const send = async (e: SubmitEvent) => {
           e.preventDefault();
           const form = new FormData(e.currentTarget as HTMLFormElement);
-          saveProfile({ name: String(form.get("name")), avatar: form.get("avatar") as File });
+          await saveProfile({ name: String(form.get("name")), avatar: form.get("avatar") as File });
         };
         return (
-          <form method="post" action={saveProfile.url} enctype="multipart/form-data" onSubmit={send}>
+          <form onSubmit={send}>
             <input name="name" />
             <input name="avatar" type="file" accept="image/*" />
             <button>Save</button>
-            {up.value && <progress value={up.value.loaded} max={up.value.total} />}
           </form>
         );
       };
     `}</Code>
-    <ul class="points">
-      <li>
-        <b>A limit per function:</b> a call's body (its arguments, a form and its files) is 10 MB at most, or the function's{" "}
-        <code>maxSize</code>. A larger one is refused as it comes (413), its message naming the function and the option, before the
-        function runs. Bun's server takes 128 MB at most.
-      </li>
-      <li>
-        <b>Read as it comes:</b> a file past 1 MB goes to a temporary file while it arrives, never whole in memory; the function gets a{" "}
-        <code>File</code> either way, and the temporary file is deleted once the call has answered (to keep it, write it somewhere:{" "}
-        <code>Bun.write</code>). A 100 MB upload takes ~27 MB of the server's memory, not 222 MB.
-      </li>
-      <li>
-        <b>
-          <code>progress(fn)</code>
-        </b>{" "}
-        is how much of a call's body has gone up, as a signal: <code>{"{ loaded, total }"}</code> in bytes, <code>undefined</code> before
-        and once the call has answered. <code>fetch</code> tells nothing of an upload, so a function a page watches is sent by{" "}
-        <code>XMLHttpRequest</code>: that code is only in a page that calls <code>progress()</code>.
-      </li>
-    </ul>
-    <h2>Each one is a public endpoint</h2>
+    <h2>In a form</h2>
     <p>
-      Anyone can call it with any arguments, as an API route: check them (a schema, or plain code) and who is calling. What stands in front
-      of it:
+      A form the browser posts itself needs <code>enctype="multipart/form-data"</code>. Without it, the browser sends the file's name and
+      not its bytes. <code>fk dev</code> and <code>fk build</code> warn about a form like that.
     </p>
-    <ul class="points">
-      <li>
-        <b>The middleware of its file's folder</b> runs first, with that of the folders above: a function in{" "}
-        <code>routes/admin/_actions.ts</code> or in a page under <code>routes/admin/</code> is guarded by{" "}
-        <code>routes/admin/middleware.ts</code>, and <code>locals&lt;"/admin"&gt;()</code> is typed by it (the build checks that the folder is the file's, or one above). A module
-        outside <code>routes/</code> gets the root's middleware only: <code>locals()</code>.
-      </li>
-      <li>
-        <b>A folder with parameters</b> (<code>routes/posts/[slug]/</code>): its middleware gets them from the page the call comes from (a
-        form's, its <code>Referer</code>). From a page outside the folder, the call gets 400.
-      </li>
-      <li>
-        <b>A call from another site</b> (its <code>Origin</code>) gets 403, a form posted from it too.
-      </li>
-      <li>
-        <b>Only <code>server()</code> functions</b> can be called, by their id (their file and their name): no other export of a module, no
-        other file. Every one of them, whether a page calls it or not: one only a <code>load</code> uses is public too.
-      </li>
-    </ul>
+    <Code title="routes/profile.tsx">{`
+      <form method="post" action={saveProfile.url} enctype="multipart/form-data">
+        <input name="name" />
+        <input name="avatar" type="file" />
+        <button>Save</button>
+      </form>
+    `}</Code>
+    <h2>The size limit</h2>
     <p>
-      With a <a href="/docs/own-server">server of your own</a> (no <code>routes/</code>), <code>renderToResponse</code> answers the calls:
-      nothing to add, and no middleware. With <code>renderToString</code> or <code>renderToStream</code>, answer them first:{" "}
-      <code>{"(await fnResponse([], request)) ?? …"}</code>. For an API that other clients call (a mobile app, a webhook), with its own
-      paths and methods, see <a href="/docs/api-routes">API routes</a>.
+      A call's body is 10 MB at most: its arguments, its form and its files together. <code>maxSize</code> sets another limit, in bytes.
+      A larger body is refused with a 413 as it arrives, before the function runs, and the message names the function and the option.
+      Bun's server takes 128 MB at most.
     </p>
+    <Code title="lib/videos.ts">{`
+      export const upload = server(
+        async (video: File) => { await Bun.write(\`videos/\${video.name}\`, video); },
+        { maxSize: 100 * 1024 * 1024 }, // 100 MB
+      );
+    `}</Code>
     <p>
-      What fk guards on the server (a write or a call from another site, a folder's middleware, redirects) and what is left to the app
-      (input from the network, who is calling):{" "}
-      <a href="/docs/security">Security</a>.
+      The body is read as it arrives. A file over 1 MB goes to a temporary file, never whole in memory: a 100 MB upload takes about 27 MB of
+      the server's memory. The function gets a <code>File</code> either way. The temporary file is deleted once the call has answered, so
+      write it somewhere to keep it (<code>Bun.write</code>, as above).
+    </p>
+    <h2>Its progress</h2>
+    <p>
+      <code>progress(fn)</code> is how much of a call's body has gone up, as a signal: <code>{"{ loaded, total }"}</code> in bytes while
+      it uploads, and <code>undefined</code> before and after.
+    </p>
+    <Code title="routes/videos.tsx">{`
+      import { progress } from "fk/routes";
+      import { upload } from "../lib/videos";
+
+      export default () => {
+        const up = progress(upload);
+        return (
+          <>
+            <input type="file" onChange={(e) => upload(e.currentTarget.files![0]!)} />
+            {up.value && <progress value={up.value.loaded} max={up.value.total} />}
+          </>
+        );
+      };
+    `}</Code>
+    <p>
+      <code>fetch</code> reports nothing about an upload, so fk sends the calls of a function a page watches with{" "}
+      <code>XMLHttpRequest</code>. That code is only in the pages that call <code>progress()</code>.
     </p>
   </>
 );
@@ -2237,54 +2424,53 @@ const TypedRoutes = () => (
   <>
     <h1>Typed routes</h1>
     <p>
-      Each file in <code>routes/</code> has a key, its path without the extension: <code>"/posts/[slug]"</code>, <code>"/api/likes"</code>,{" "}
-      <code>"/"</code> for the index. <code>fk dev</code> and <code>fk build</code> write the files' keys, kinds and modules into{" "}
-      <code>.fk/routes.d.ts</code>; <code>fk-env.d.ts</code>, next to <code>routes/</code>, brings them into TypeScript (commit it). Then
-      links, <code>navigate</code>, loads and calls are checked against the files: rename one, change a parameter or what an endpoint
-      returns, and every place that depends on it is an error, wherever it is.
+      Links, <code>navigate</code>, loads and API calls are checked against the files in <code>routes/</code>. Rename a file, change a
+      parameter or what an endpoint returns, and every place that depends on it becomes a type error.
+    </p>
+    <h2>How it works</h2>
+    <p>
+      Each file in <code>routes/</code> has a key: its path without the extension. <code>"/posts/[slug]"</code>, <code>"/api/likes"</code>,
+      and <code>"/"</code> for the index.
+    </p>
+    <p>
+      <code>fk dev</code> and <code>fk build</code> write the keys, kinds and modules into <code>.fk/routes.d.ts</code>. The file{" "}
+      <code>fk-env.d.ts</code>, next to <code>routes/</code>, brings them into TypeScript: commit it.
     </p>
     <Code title="routes/posts/[slug].tsx">{`
       export const load = ({ params }: LoadArgs<"/posts/[slug]">) => db.post(params.slug); // slug: string
     `}</Code>
+    <h2>Links and navigation</h2>
     <Code title="anywhere">{`
       import { href, Navigate, navigate, params } from "fk/router";
-      import { api } from "fk/api";
       import { layoutData } from "fk/routes";
 
       <a href={href("/posts/[slug]", { params: { slug } })}>read</a>; // "/posts/signals"
       navigate("/posts/[slug]", { params: { slug } });
-      <Navigate href="/login" />; // a redirect when rendered, in the browser (on the server: return redirect() from the load)
-      params<"/posts/[slug]">(); // in any component of the page: { slug: string }
-      layoutData("/posts/layout").value; // routes/posts/layout.tsx's load, below it: typed by it
-      // in a page's load: await parent("/posts/layout"), the layout's load run once for the request
-
-      const res = await api.get("/api/posts/[slug]", { params: { slug } });
-      const post = await res.json(); // what GET returns, as JSON: a Date is a string
+      <Navigate href="/login" />;          // in the browser (on the server: return redirect() from the load)
+      params<"/posts/[slug]">();           // in any component of the page: { slug: string }
+      layoutData("/posts/layout").value;   // the layout's load, typed by it
 
       // routes/posts/[slug].tsx renamed to [id].tsx:
       // error TS2322: Type '"/posts/[slug]"' is not assignable to type '"/" | "/posts/[id]" | …'
     `}</Code>
     <ul class="points">
       <li>
-        <b>Paths too:</b> <code>{'href("/posts/signals")'}</code> and <code>{"navigate(`/posts/${slug}`)"}</code> are checked against the
-        pages' patterns, as is a URL's own form (<code>"?tab=2"</code>, <code>"https://…"</code>); a string built at runtime is not. A key no file has, a parameter
-        missing or misnamed, a method an endpoint does not export: errors. An <code>&lt;a href&gt;</code> takes any URL, and the editor offers
-        the app's pages for it.
+        <b>Paths are checked too.</b> <code>{'href("/posts/signals")'}</code> and <code>{"navigate(`/posts/${slug}`)"}</code> are matched
+        against the pages' patterns. So are a URL's own forms (<code>"?tab=2"</code>, <code>"https://…"</code>). A string built at runtime is
+        not.
       </li>
       <li>
-        <b>Each status typed:</b> an endpoint's <code>return error(body, status)</code> types that status's body for{" "}
-        <code>api</code>: <code>if (res.status === 401)</code> narrows <code>res.json()</code> to it. A plain <code>Response</code> returned is
-        untyped, and so is what is thrown.
+        <b>These are errors:</b> a key no file has, a parameter missing or misnamed, a method an endpoint does not export.
       </li>
       <li>
-        <b>A call is a fetch:</b> <code>api.get(key, {"{ params, headers… }"})</code>, <code>api.post(key, {"{ params, json }"})</code> give the
-        Response, whatever its status; nothing is thrown or cached for you. <code>fk/api</code> is its own entry point (0.4 kB).
-      </li>
-      <li>
-        <b>In CI</b> the types come from the build: <code>fk build && tsc --noEmit</code>. Without them, any key is accepted and parameters
-        are untyped.
+        <b>An <code>&lt;a href&gt;</code> takes any URL,</b> and the editor suggests the app's pages for it.
       </li>
     </ul>
+    <h2>API calls</h2>
+    <p>
+      <code>api</code> from <code>fk/api</code> calls an endpoint by its key. Each status an endpoint returns with <code>error()</code> is
+      typed: checking <code>res.status</code> narrows <code>res.json()</code> to that status's body.
+    </p>
     <Code title="routes/api/likes.ts">{`
       export const POST = async ({ request }: HandlerArgs<"/api/likes">) => {
         const user = session().value;
@@ -2295,12 +2481,30 @@ const TypedRoutes = () => (
       };
     `}</Code>
     <Code title="a component">{`
+      import { api } from "fk/api";
+
       const res = await api.post("/api/likes", { json: { slug } });
       if (res.status === 401) location.href = (await res.json()).login;     // { login: string }
       else if (res.status === 404) alert((await res.json()).message);       // { message: string }
       else likes.value = (await res.json()).likes;                         // the rest: { likes: number }
       // res.status === 409: a type error, a status the endpoint never answers
     `}</Code>
+    <ul class="points">
+      <li>
+        <b>A call is a fetch.</b> It gives the <code>Response</code> whatever its status: nothing is thrown or cached for you.
+      </li>
+      <li>
+        <b>What is not typed:</b> a plain <code>Response</code> the endpoint returns, and anything thrown.
+      </li>
+      <li>
+        <code>fk/api</code> is its own entry point: 0.4 kB.
+      </li>
+    </ul>
+    <h2>In CI</h2>
+    <p>
+      The types come from the build, so run it first: <code>fk build && tsc --noEmit</code>. Without them, any key is accepted and
+      parameters are untyped.
+    </p>
   </>
 );
 
@@ -2332,9 +2536,9 @@ const Navigation = () => (
     `}</Code>
     <ul class="points">
       <li>
-        <b>Links.</b> A link is an <code>&lt;a href&gt;</code>: it navigates without a page load. A page's key with its parameters goes through{" "}
-        <code>{'href("/posts/[slug]", { params: { slug } })'}</code>, checked by the <a href="/docs/typed-routes">routes' types</a>, with the
-        router's base added (a link outside the Router writes the base out, as its real URL).
+        <b>Links.</b> A link is an <code>&lt;a href&gt;</code>: it navigates without a page load. For a page's key with its parameters, use{" "}
+        <code>{'href("/posts/[slug]", { params: { slug } })'}</code>. It is checked by the <a href="/docs/typed-routes">routes' types</a> and
+        adds the router's base. A link outside the Router writes the base out, as its real URL.
       </li>
       <li>
         <b>The current page.</b> The router gives the link to the page shown <code>aria-current="page"</code>, on the server too: style it
@@ -2403,9 +2607,9 @@ const Navigation = () => (
     </table>
     <h2>The query string as state</h2>
     <p>
-      Filters, a tab, a page number: kept in the URL, they survive a reload and can be shared. <code>search()</code> reads them as a signal,{" "}
-      <code>setSearch()</code> changes some keys and keeps the others (<code>null</code> or <code>false</code> removes one), and{" "}
-      <code>replace</code> keeps the back button for real pages, not every keystroke.
+      Filters, a tab, a page number: kept in the URL, they survive a reload and can be shared. <code>search()</code> reads them as a
+      signal. <code>setSearch()</code> changes some keys and keeps the others; <code>null</code> or <code>false</code> removes one. With{" "}
+      <code>replace</code>, the back button goes through real pages, not every keystroke.
     </p>
     <Code title="routes/products.tsx">{`
       import { search, setSearch } from "fk/router";
@@ -2516,16 +2720,19 @@ const Navigation = () => (
         <b>The scroll</b> goes with the new page, inside the transition: the old one is captured where it was.
       </li>
       <li>
-        <b>Another layout.</b> When the page has other layouts around it than the one it leaves (a guide with a sidebar, the home page
-        without), the transition has the type <code>layout</code>: the CSS can animate that change apart, with{" "}
+        <b>Another layout.</b> When the new page has other layouts around it than the one it leaves (a guide with a sidebar, a Lab page
+        without), the transition has the type <code>layout</code>. The CSS can animate that change apart, with{" "}
         <code>:active-view-transition-type(layout)</code>. These docs fade one page out before the other comes in there, so a sidebar is
         never drawn across the other page's text.
       </li>
       <li>
-        <b>What it costs.</b> <code>fk build</code> and <code>fk dev</code> look for the rule in the app's CSS (imported, or in{" "}
-        <code>public/</code>): only an app with it carries the code (~120 B gzip), and the
-        layouts' comparison only one whose CSS reads the type <code>layout</code> (~65 B more). These docs have it: follow a link in the sidebar. Where the browser has no view transitions, a page shows at once, as without the rule. With{" "}
-        <code>routes/</code>; a <a href="/docs/router">router of your own</a> shows its pages at once.
+        <b>What it costs.</b> <code>fk build</code> and <code>fk dev</code> look for the rule in the app's CSS, imported or in{" "}
+        <code>public/</code>. Only an app with the rule carries the code (~120 B gzip). The layouts' comparison is only in an app whose CSS
+        reads the type <code>layout</code> (~65 B more). These docs have both: follow a link in the sidebar.
+      </li>
+      <li>
+        <b>Where it works.</b> With <code>routes/</code> and with <a href="/docs/router">fk/router</a>. A browser without view transitions
+        shows the page at once, as without the rule.
       </li>
     </ul>
   </>
@@ -2693,16 +2900,20 @@ const Sessions = () => (
   <>
     <h1>Sessions</h1>
     <p>
-      <code>session()</code> is who a request is, kept between requests: in a middleware, a load, an endpoint or a server function,
-      as <code>cookies()</code>. Its data is read before any of them runs, and what it sets is written as the request answers: nothing to
-      commit. <code>routes/session.ts</code> says what a session holds, and every <code>session()</code> is typed by it, as{" "}
-      <code>locals</code> by their middleware: nothing declared by hand.
+      <code>session()</code> is who a request is, kept between requests. It works like <code>cookies()</code>: in a middleware, a load, an
+      endpoint or a server function. Its data is read before any of them runs, and what they set is written as the request answers. There
+      is nothing to save by hand.
+    </p>
+    <h2>Defining a session</h2>
+    <p>
+      <code>routes/session.ts</code> says what a session holds. Every <code>session()</code> in the app is typed by it.
     </p>
     <Code title="routes/session.ts">{`
       import { sessions } from "fk/routes";
 
       export default sessions<{ userId: string; theme?: "light" | "dark" }>();
     `}</Code>
+    <h2>Reading and writing</h2>
     <Code title="routes/login.ts">{`
       import { error, redirect, session } from "fk/routes";
 
@@ -2720,52 +2931,81 @@ const Sessions = () => (
       session().update({ theme: "dark" });     // a field changed, the others kept
       session().clear();                       // signed out
     `}</Code>
+    <h2>Where it is kept</h2>
+    <p>
+      By default, in the cookie, encrypted with AES-GCM: unreadable, and a cookie changed by hand no longer opens. The cookie is HttpOnly
+      and SameSite=Lax, and Secure except on localhost.
+    </p>
     <ul class="points">
       <li>
-        <b>In the cookie, encrypted</b> by default: its data sealed with AES-GCM (unreadable, and changed by hand it opens no more),
-        HttpOnly, SameSite=Lax, Secure but on localhost. A new seal at each <code>set</code>: a sign-in never keeps the session the
-        request came with.
+        <b>Each <code>set</code> seals it anew,</b> so a sign-in never keeps the session the request came with.
       </li>
       <li>
-        <b>It lasts while it is used</b>: 7 days, and a session past half its lifetime is renewed for all of it by the next request that
-        reads it (one write per half-life, not one per request). <code>rolling: false</code> ends it 7 days after <code>set</code>, used
-        or not.
-      </li>
-      <li>
-        <b>Its secret</b> is <code>SESSION_SECRET</code>, a long random string the same on every server (<code>openssl rand -base64 32</code>).
-        Without it, in development one is made for the run (sessions end when the server restarts); in production the built server does
-        not start, and says what to set (with no <code>routes/session.ts</code>, the first session set is that error).
-      </li>
-      <li>
-        <b>~4 kB at most</b> in a cookie: more is an error at <code>set</code>, not a session a browser drops. Keep an id, and the rest in the
-        database, or a store (below).
+        <b>A cookie holds about 4 kB.</b> More is an error at <code>set</code>, not a session the browser silently drops. Keep an id there,
+        and the rest in your database or in a <a href="#store">store</a>.
       </li>
     </ul>
-    <h2 id="config">What routes/session.ts sets</h2>
+    <h2>How long it lasts</h2>
+    <p>
+      7 days, renewed while it is used. A session past half its lifetime is renewed for all of it by the next request that reads it: one
+      write per half-life, not one per request. With <code>rolling: false</code>, it ends 7 days after <code>set</code>, used or not.
+    </p>
+    <h2>The secret</h2>
+    <p>
+      <code>SESSION_SECRET</code> seals the cookie: a long random string, the same on every server (
+      <code>openssl rand -base64 32</code>).
+    </p>
+    <ul class="points">
+      <li>
+        <b>In development,</b> without it, fk makes one for the run: sessions end when the server restarts.
+      </li>
+      <li>
+        <b>In production,</b> the built server does not start without it, and says what to set.
+      </li>
+    </ul>
+    <h2 id="config">Options</h2>
     <Code title="routes/session.ts">{`
       export default sessions<{ userId: string }>({
         secret: [process.env.SESSION_KEY, process.env.SESSION_KEY_OLD], // the first seals, each opens: rotation
-        maxAge: 60 * 60 * 24, // a day, unless set says otherwise
-        cookie: { name: "sid", domain: ".example.com" }, // app. and admin. share it
-        store: "sessions.sqlite", // the data on the server
+        maxAge: 60 * 60 * 24,                                          // a day, unless set says otherwise
+        cookie: { name: "sid", domain: ".example.com" },               // app. and admin. share it
+        store: "sessions.sqlite",                                      // the data on the server
       });
     `}</Code>
+    <h2 id="store">A store</h2>
+    <p>
+      With a store, the data stays on the server and the cookie holds a random id. That changes three things:
+    </p>
     <ul class="points">
       <li>
-        <b>A store</b> keeps the data on the server, the cookie a random id: <code>clear()</code> ends that session at once (its cookie,
-        replayed from anywhere, opens nothing: a stolen one is worth nothing; the user's sessions on other devices go on), no size limit,
-        and no secret needed (given, the id is sealed too). A path is SQLite's file (Bun's own), on this server, relative to where it
-        runs; for several servers, the app's own store: <code>{"{ get(id), set(id, value, expires), delete(id) }"}</code>, async or not
-        (Redis, Postgres).
+        <b><code>clear()</code> ends the session at once.</b> Its cookie, replayed from anywhere, opens nothing, so a stolen one is worth
+        nothing. The user's sessions on other devices go on.
       </li>
       <li>
-        <b>
-          <code>data</code>
-        </b>{" "}
-        checks what is read, for sessions kept across deploys that changed their fields: it returns the data (its type then the
-        session's), or throws to drop it.
+        <b>No size limit.</b>
+      </li>
+      <li>
+        <b>No secret needed.</b> If one is given, the id is sealed too.
       </li>
     </ul>
+    <p>
+      A path is a SQLite file (Bun's own), on this server, relative to where it runs. For several servers, give the app's own store, sync
+      or async (Redis, Postgres):
+    </p>
+    <Code title="routes/session.ts">{`
+      export default sessions<{ userId: string }>({
+        store: {
+          // the session as a string (fk serializes it), and when it expires (a Date)
+          get: (id) => redis.get(\`session:\${id}\`),
+          set: (id, value, expires) => redis.set(\`session:\${id}\`, value, "PXAT", expires.getTime()),
+          delete: (id) => redis.del(\`session:\${id}\`),
+        },
+      });
+    `}</Code>
+    <h2>Fields that changed between deploys</h2>
+    <p>
+      <code>data</code> checks what is read from older sessions. It returns the data, typed as the session, or throws to drop the session.
+    </p>
     <Code>{`
       export default sessions({
         data: (stored) => ({ userId: String((stored as { userId: unknown }).userId) }),
@@ -2773,9 +3013,9 @@ const Sessions = () => (
     `}</Code>
     <h2 id="external">A sign-in made elsewhere</h2>
     <p>
-      An API of its own signs users in and answers with its <code>Set-Cookie</code>: fk's server signs in on the user's behalf and keeps
-      that cookie in its session; each call to the API carries it, and the browser only ever holds fk's. With a store, the API's cookie
-      never leaves the server, and fk needs no secret of its own.
+      When your own API signs users in, it answers with its <code>Set-Cookie</code>. fk's server signs in on the user's behalf and keeps
+      that cookie in its session. Each call to the API carries it, and the browser only ever holds fk's cookie. With a store, the API's
+      cookie never leaves the server, and fk needs no secret.
     </p>
     <Code title="routes/login.ts">{`
       // routes/session.ts: export default sessions<{ apiCookie: string }>({ store: "sessions.sqlite" });
@@ -2794,21 +3034,11 @@ const Sessions = () => (
         return res;
       };
     `}</Code>
-    <ul class="points">
-      <li>
-        <b>A WebSocket</b> is opened with the session its handshake had (its middleware reads it and passes it on in{" "}
-        <code>locals</code>), and keeps it: a sign-out does not reach a connection already open. To end those too, the sign-out
-        publishes to the user's topic, and the socket closes its connection on it.
-      </li>
-      <li>
-        <b>Not a session's job</b>: signing in itself (passwords, OAuth), a token for a mobile app or an API (<code>Authorization</code>,
-        not a cookie), a static page (built before anyone visits).
-      </li>
-      <li>
-        <b>What it costs</b>: nothing in the browser; on the server, a request with no session cookie a header read, with one ~1 µs to
-        open it (AES-GCM) or the store's read.
-      </li>
-    </ul>
+    <h2>WebSockets</h2>
+    <p>
+      A WebSocket keeps the session its handshake had: its middleware reads it and passes it on in <code>locals</code>. A sign-out does
+      not reach a connection already open. To end those too, the sign-out publishes to the user's topic, and the socket closes on it.
+    </p>
     <Code title="the sign-out reaching open WebSockets">{`
       // routes/logout.ts
       export const POST = () => {
@@ -2818,10 +3048,20 @@ const Sessions = () => (
       };
       // routes/live/socket.ts: open(ws) { ws.subscribe(\`user:\${ws.data.locals.userId}\`) }; in the browser, on "signed-out": ws.close()
     `}</Code>
+    <h2>What a session is not for</h2>
+    <ul class="points">
+      <li>Signing in itself: passwords, OAuth.</li>
+      <li>
+        A token for a mobile app or an API: that is an <code>Authorization</code> header, not a cookie.
+      </li>
+      <li>A static page: it is built before anyone visits.</li>
+    </ul>
+    <p class="note">
+      Cost: nothing in the browser. On the server, a request without a session cookie reads one header; with one, ~1 µs to open it
+      (AES-GCM), or the store's read.
+    </p>
     <p>
-      What fk guards on the server (a write or a call from another site, a folder's middleware, redirects) and what is left to the app
-      (input from the network, who is calling):{" "}
-      <a href="/docs/security">Security</a>.
+      What fk guards on the server and what is left to the app: <a href="/docs/security">Security</a>.
     </p>
   </>
 );
@@ -2854,7 +3094,7 @@ const I18n = () => (
       export const terms = (link: (text: string) => JSX.Element) => <>Aceito os {link("termos")}</>;
     `}</Code>
     <Code title="a component">{`
-      import { href } from "fk/routes";
+      import { href } from "fk/router";
       import { alternate, format, messages } from "fk/i18n";
 
       const t = messages(); // the page's locale's, typed by messages/en.ts
@@ -2867,16 +3107,15 @@ const I18n = () => (
       <li>
         <b>Messages are functions</b>, each an export of its own: a parameter typed, a plural through <code>plural()</code> (
         <code>Intl.PluralRules</code>: the forms each language has), a link or bold inside a sentence as JSX. The default locale's file
-        types every <code>messages()</code>; the
-        build compares each other locale's with it, and a key missing, added or with other parameters stops it, naming the key and the
-        file (in <code>fk dev</code>, a warning: a translation under way).
+        types every <code>messages()</code>. The build compares each other locale's file with it: a key missing, added or with other
+        parameters stops the build, naming the key and the file. In <code>fk dev</code> it is a warning, for a translation under way.
       </li>
       <li>
         <b>
           <code>format.number</code> and <code>format.date</code>
         </b>{" "}
-        are <code>Intl</code>'s, in the page's locale, each formatter made once; dates in the app's <code>timeZone</code>, so the server
-        and the browser write the same text (formatted in each one's own, hydration would show a mismatch).
+        are <code>Intl</code>'s, in the page's locale, each formatter made once. Dates use the app's <code>timeZone</code>, so the server
+        and the browser write the same text; in each one's own time zone, hydration would show a mismatch.
       </li>
       <li>
         <b>The reader's language.</b> The root (<code>/</code>) sends them to theirs: the one they chose last (a page in a locale is
@@ -2884,9 +3123,9 @@ const I18n = () => (
         redirects to the page without it. Every page's head has its hreflang links, and <code>&lt;html lang&gt;</code> its locale.
       </li>
       <li>
-        <b>Switching language</b> is a link to <code>alternate(locale)</code>: the router knows the app's locales, so a link to another
-        one's page is a full load, with its messages (<code>hreflang</code> on it is for search engines and screen readers, not needed for
-        it to work). A path is the same in every locale (<code>/pt/posts/x</code>); a slug per locale is the app's data.
+        <b>Switching language</b> is a link to <code>alternate(locale)</code>. The router knows the app's locales, so a link to another
+        locale's page loads it whole, with its messages. <code>hreflang</code> on the link is for search engines and screen readers; the link
+        works without it. A path is the same in every locale (<code>/pt/posts/x</code>); a slug per locale is the app's data.
       </li>
       <li>
         <code>locale()</code> and <code>messages()</code> work in components, loads, endpoints, server functions and middleware: a call or
@@ -2901,17 +3140,17 @@ const I18n = () => (
         <b>Static pages</b> (<code>prerender()</code>) are written once per locale: <code>/about</code> and <code>/pt/about</code>.
       </li>
       <li>
-        <b>Variants</b> (<code>pt-BR</code>, <code>pt-PT</code>): <code>fallback: {"{ \"pt-PT\": \"pt-BR\" }"}</code> in{" "}
-        <code>routes/i18n.ts</code>, and <code>messages/pt-PT.ts</code> holds only what differs; the rest comes from the chain's first
-        locale that has it, in the build's check and in each page's messages.
+        <b>Variants</b> (<code>pt-BR</code>, <code>pt-PT</code>): set <code>fallback: {"{ \"pt-PT\": \"pt-BR\" }"}</code> in{" "}
+        <code>routes/i18n.ts</code>, and <code>messages/pt-PT.ts</code> holds only what differs. The rest comes from the first locale in
+        the chain that has it, both in the build's check and in each page's messages.
       </li>
       <li>
         <b>Typed</b>: <code>locale()</code> is one of the names in <code>routes/i18n.ts</code>, and <code>alternate("br")</code> a type
         error. A language written right to left (Arabic, Hebrew) gets <code>&lt;html dir="rtl"&gt;</code>.
       </li>
       <li>
-        <b>Translators</b>: <code>fk messages export</code> writes <code>translations/&lt;locale&gt;.json</code>, each locale's messages
-        as text (<code>"Olá, {"{name}"}"</code>, "" for one not yet translated), the flat JSON translation tools read;{" "}
+        <b>Translators.</b> <code>fk messages export</code> writes <code>translations/&lt;locale&gt;.json</code>: each locale's messages
+        as text (<code>"Olá, {"{name}"}"</code>, and "" for one not yet translated), the flat JSON that translation tools read.{" "}
         <code>fk messages import translations/pt.json</code> writes a translator's texts back into <code>messages/pt.ts</code>, with the
         default locale's parameters, and checks the locales as the build does. A message with logic (a <code>plural()</code>, JSX) is
         listed, to edit in its file.
@@ -2993,9 +3232,9 @@ const Env = () => (
   <>
     <h1>Environment variables</h1>
     <p>
-      Read with <code>process.env</code>, as in any Bun program: Bun loads the <code>.env</code> file of the folder a command runs in (
-      <code>fk dev</code>, <code>fk build</code>, the built server). What reaches the browser is decided by the name: only a variable named{" "}
-      <code>PUBLIC_…</code> does.
+      Read them with <code>process.env</code>, as in any Bun program. Bun loads the <code>.env</code> file of the folder a command runs in:{" "}
+      <code>fk dev</code>, <code>fk build</code> or the built server. The name decides what reaches the browser: only variables named{" "}
+      <code>PUBLIC_…</code>.
     </p>
     <Code title=".env">{`
       PUBLIC_SITE_NAME=My blog
@@ -3013,29 +3252,28 @@ const Env = () => (
         </>
       );
     `}</Code>
-    <ul class="points">
-      <li>
-        <b>On the server</b> (a page's <code>load</code>, a <code>server()</code> function, an endpoint, middleware) every variable is read when
-        the server runs: the same build moves from one machine to another with its secrets.
-      </li>
-      <li>
-        <b>In the browser</b> only <code>process.env.PUBLIC_NAME</code>, written out, is there: <code>fk build</code> and <code>fk dev</code>{" "}
-        write its value into the bundle when they build it (a variable not set is <code>undefined</code>). The server built with it has the same
-        value, so a page and its hydration agree: changing one means building again.
-      </li>
-      <li>
-        <b>A mistake is a build error.</b> Any other variable read by code that reaches the browser (a component, a module it imports) stops the
-        build, with the file, the line and the fix: read it on the server and pass the page what it needs, or name it <code>PUBLIC_</code> if
-        its value may be public. So are <code>process.env</code> read whole (<code>{"const { A } = process.env"}</code>, <code>process.env[name]</code>
-        ), <code>import.meta.env</code> and <code>Bun.env</code>: one way, written out. A page's <code>load</code> and a{" "}
-        <code>server()</code> function's body are not in the browser's code, so what they read is not checked.
-      </li>
-      <li>
-        <code>process.env.NODE_ENV</code> is <code>"production"</code> in a build, on the server and in the browser, whatever the shell that
-        built it had.
-      </li>
-    </ul>
-    <p>The mistake and what <code>fk build</code> says about it:</p>
+    <h2>On the server</h2>
+    <p>
+      A page's <code>load</code>, a <code>server()</code> function, an endpoint and a middleware read every variable. They read them when
+      the server runs, so the same build moves between machines with its secrets.
+    </p>
+    <h2>In the browser</h2>
+    <p>
+      Only <code>process.env.PUBLIC_NAME</code>, written out in full. <code>fk build</code> and <code>fk dev</code> write its value into
+      the bundle when they build it; a variable that is not set is <code>undefined</code>.
+    </p>
+    <p>
+      The server built alongside has the same value, so a page and its hydration agree. Changing the value means building again.
+    </p>
+    <p>
+      <code>process.env.NODE_ENV</code> is <code>"production"</code> in a build, on the server and in the browser, whatever the shell
+      had.
+    </p>
+    <h2>A mistake stops the build</h2>
+    <p>
+      Code that reaches the browser (a component, or a module it imports) can only read <code>PUBLIC_</code> variables. Any other stops
+      the build, with the file, the line and the fix.
+    </p>
     <Code title="routes/index.tsx">{`
       export default () => <p>{process.env.DATABASE_URL}</p>; // a secret, in code the browser gets
     `}</Code>
@@ -3046,12 +3284,21 @@ const Env = () => (
       be public. Read DATABASE_URL on the server, in the page's load or a server() function, and pass the page
       what it needs; or name it PUBLIC_DATABASE_URL if its value may be public.
     `}</Code>
-    <p>The fix, the secret staying on the server:</p>
+    <p>The fix keeps the secret on the server:</p>
     <Code title="routes/index.tsx">{`
       export const load = async () => ({ posts: await db.posts() }); // db reads DATABASE_URL, on the server
 
       export default (p: PageProps<typeof load>) => <ul>{p.data.posts.map((post) => <li>{post.title}</li>)}</ul>;
     `}</Code>
+    <ul class="points">
+      <li>
+        <b>One way, written out.</b> The build also stops at <code>process.env</code> read whole (<code>{"const { A } = process.env"}</code>
+        , <code>process.env[name]</code>), at <code>import.meta.env</code> and at <code>Bun.env</code> in browser code.
+      </li>
+      <li>
+        <b>Not checked:</b> a page's <code>load</code> and a <code>server()</code> function's body. They are not in the browser's code.
+      </li>
+    </ul>
   </>
 );
 
@@ -3094,8 +3341,8 @@ const WebSockets = () => (
       </li>
       <li>
         <b>From anywhere on the server</b> (a <code>load</code>, an endpoint, a <code>server()</code> function, a middleware),{" "}
-        <code>publish(topic, message)</code> from <code>fk/routes</code> is Bun's <code>server.publish</code>: the browsers on the topic get it
-        (a socket's <code>message</code> runs only for what a browser sends).
+        <code>publish(topic, message)</code> from <code>fk/routes</code> sends to the browsers on a topic. It is Bun's{" "}
+        <code>server.publish</code>. A socket's <code>message</code> runs only for what a browser sends.
       </li>
       <li>
         A file can export <code>socket</code> beside <code>GET</code>, <code>POST</code>…; with <code>socket</code> only, its path asked without
@@ -3199,9 +3446,9 @@ const OwnServer = () => (
       export default (request: Request) => renderToResponse(() => <App url={request.url} />, { request });
     `}</Code>
     <p>
-      <code>renderToResponse</code> writes the whole document, the client's script and <a href="/docs/styles">stylesheet</a> in it;{" "}
-      <code>stream: false</code>, <code>head</code>, <code>lang</code>, <code>headers</code>, <code>client</code>, <code>styles</code>, or{" "}
-      <code>prefix</code>/<code>suffix</code> change it. <code>renderToString</code> and{" "}
+      <code>renderToResponse</code> writes the whole document, with the client's script and <a href="/docs/styles">stylesheet</a> in it.
+      Its options change that: <code>stream: false</code>, <code>head</code>, <code>lang</code>, <code>headers</code>, <code>client</code>,{" "}
+      <code>styles</code>, <code>prefix</code> and <code>suffix</code>. <code>renderToString</code> and{" "}
       <code>renderToStream</code> give the app's markup alone, to place yourself. <code>renderToResponse</code> also answers the calls
       to <a href="/docs/server-functions">server functions</a>.
     </p>
@@ -3349,10 +3596,25 @@ const Head = () => (
     `}</Code>
     <h2>Status</h2>
     <p>
-      <code>&lt;Status code&gt;</code> sets the response's status in <a href="/docs/own-server">your own server</a>. With{" "}
-      <code>routes/</code> the status comes from the load, <code>return error(body, 404)</code>, and the folder's{" "}
-      <a href="/docs/error-pages">error page</a> shows it: a <code>&lt;Status&gt;</code> there is an error that says so.
+      With <code>routes/</code>, a page's status comes from its load, and the folder's <a href="/docs/error-pages">error page</a> shows it.
+      A <code>&lt;Status&gt;</code> there is an error that says so.
     </p>
+    <Code title="routes/posts/[slug].tsx">{`
+      export const load = async ({ params }: LoadArgs<"/posts/[slug]">) => (await db.post(params.slug)) ?? error({ message: "No such post" }, 404);
+    `}</Code>
+    <p>
+      In <a href="/docs/own-server">your own server</a>, <code>&lt;Status code&gt;</code> sets the response's status from the page:
+    </p>
+    <Code>{`
+      import { Status } from "fk";
+
+      const NotFound = () => (
+        <>
+          <Status code={404} />
+          <h1>Not found</h1>
+        </>
+      );
+    `}</Code>
   </>
 );
 
@@ -3506,10 +3768,10 @@ const Styles = () => (
     <ul class="points">
       <li>
         <b>With <code>routes/</code>, built:</b> each page's head has its own CSS and its layouts' (<code>&lt;style&gt;</code>), and nothing
-        else: it arrives with the HTML, so the page paints with no round trip for CSS (the blog of the benchmarks, on a slow 4G network: 200 ms,
-        Nuxt 240, Next.js 364). No page gets the CSS of the others: each route file's CSS is its own file, named by its content, fetched
-        with the page's code and data when a link to it is pointed at or followed, and applied as the page shows. Static pages have it as the
-        others.
+        else. It arrives with the HTML, so the page paints without waiting for a stylesheet. No page gets the CSS of the others. A route
+        file's CSS is its own file, named by its content: a navigation fetches it with the page's code and data, and applies it as the page
+        shows. Static pages work the same.
+        <p class="note">On a slow 4G network, the benchmarks' blog paints at 200 ms; Nuxt at 240, Next.js at 364.</p>
       </li>
       <li>
         <b>The cascade:</b> a CSS module's classes are the page's alone, in any order. Global CSS imported by a page (not by a layout) is
@@ -3549,9 +3811,9 @@ const Styles = () => (
     `}</Code>
     <h2>Tailwind</h2>
     <p>
-      Tailwind's classes come from its Bun plugin, which reads the app's files. fk runs the plugins listed in the app's{" "}
-      <code>bunfig.toml</code>, Bun's place for them (<code>bun ./index.html</code> reads it too), after its own, in <code>fk build</code>{" "}
-      and <code>fk dev</code>:
+      Tailwind's classes come from its Bun plugin, which reads the app's files. <code>fk build</code> and <code>fk dev</code> run the
+      plugins listed in the app's <code>bunfig.toml</code>, after fk's own. That file is Bun's place for plugins (<code>bun ./index.html</code>{" "}
+      reads it too):
     </p>
     <Code title="terminal">{`
       bun add -d tailwindcss bun-plugin-tailwind
@@ -3595,27 +3857,28 @@ const Security = () => (
     <ul class="points">
       <li>
         <b>Text and attribute values</b> are always text: <code>{"<p title={x}>{x}</p>"}</code> never becomes markup, on the server or in the
-        browser. So are <code>&lt;title&gt;</code> and <code>&lt;meta&gt;</code> values.
+        browser. The same goes for <code>&lt;title&gt;</code> and <code>&lt;meta&gt;</code> values.
       </li>
       <li>
-        <b>Data sent with the page</b> (loads, resources) cannot close its script: <code>&lt;</code> and line separators are escaped.
+        <b>Data sent with the page</b> (loads, resources) cannot close its script tag: <code>&lt;</code> and line separators are escaped.
       </li>
       <li>
-        <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>): a key that is no attribute name is left out of the server's HTML,
-        and an event prop that is not a function (<code>onclick: "…"</code>) is ignored, never an inline handler. Both warn in development.
+        <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>). A key that is not an attribute name is left out of the
+        server's HTML. An event prop that is not a function (<code>onclick: "…"</code>) is ignored, never an inline handler. Both warn in
+        development.
       </li>
       <li>
         <b>
           <code>innerHTML</code>
         </b>{" "}
-        is the one way to insert markup, and it inserts it as it is: never pass it what a user wrote without a sanitizer.
+        is the one way to insert markup, and it inserts it as it is. Never pass it what a user wrote without a sanitizer.
       </li>
     </ul>
     <h2>URLs are not checked</h2>
     <p>
-      A link's <code>href</code> (or a <code>src</code>, a form's <code>action</code>) is escaped, not checked: a{" "}
-      <code>javascript:</code> URL from a user runs their code when the link is clicked. fk does what Solid, Svelte and Vue do and leaves it as
-      written (React 19 and Angular block it). Check URLs that come from users, best when they are saved:
+      A link's <code>href</code> (or a <code>src</code>, or a form's <code>action</code>) is escaped, not checked. A{" "}
+      <code>javascript:</code> URL from a user runs their code when the link is clicked. fk leaves it as written, as Solid, Svelte and Vue do
+      (React 19 and Angular block it). Check URLs that come from users, best when they are saved:
     </p>
     <Code>{`
       // allows http(s), mailto and paths; anything else becomes "#"
@@ -3630,74 +3893,105 @@ const Security = () => (
 
       <a href={safeUrl(user.website)}>{user.name}</a>;
     `}</Code>
-    <h2>On the server</h2>
+    <h2>Secrets</h2>
+    <p>
+      Only <code>PUBLIC_</code> environment variables reach the browser's bundle. Any other, read by code the browser gets, is a build
+      error: see <a href="/docs/environment">Environment variables</a>.
+    </p>
+    <h2>Guarding pages</h2>
+    <p>
+      Guard a folder with its middleware, not with a layout's load. A navigation asks for each route's data on its own, so a page's data
+      request does not run its layout's load. A folder's <code>middleware.ts</code> runs for the page, for its data and for its endpoints:
+      see <a href="/docs/middleware">Middleware</a>.
+    </p>
+    <h2>Input from the network</h2>
+    <p>
+      A load's <code>params</code> and query, an endpoint's body and a server function's arguments all come from the network. Check them
+      before they reach a database. A function typed <code>(slug: string)</code> gets whatever was posted: a number, an object, a{" "}
+      <code>FormData</code>. Then check that the caller may touch what they ask for.
+    </p>
+    <Code title="lib/notes.ts">{`
+      import { error, locals, server } from "fk/routes";
+      import { z } from "zod";
+
+      const Rename = z.object({ id: z.string(), title: z.string().max(200) });
+
+      // a server function is a public endpoint: its input checked by the schema, the caller checked here
+      export const renameNote = server(Rename, async ({ id, title }) => {
+        const user = locals().user;
+        if (!user) return error({ message: "Sign in" }, 401);
+        const note = await db.note(id);
+        if (note?.ownerId !== user.id) return error({ message: "Not yours" }, 404); // 404, not 403: do not say it exists
+        return db.renameNote(id, title);
+      });
+    `}</Code>
     <ul class="points">
       <li>
-        <b>Secrets stay on the server.</b> Only <code>PUBLIC_</code> environment variables reach the browser's bundle; any other read by code
-        the browser gets is a build error: see <a href="/docs/environment">Environment variables</a>.
+        <b>Endpoints refuse writes from another site.</b> A <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or{" "}
+        <code>DELETE</code> whose <code>Origin</code> is another host gets 403, unless the file lists it (<code>export const origins</code>).
+        Each endpoint still checks who is calling: see <a href="/docs/api-routes">API routes</a>.
       </li>
       <li>
-        <b>Guard a folder with its middleware, not with a layout's load.</b> A navigation asks for each route's data on its own, so a page's
-        data request does not run its layout's load; a folder's <code>middleware.ts</code> runs for the page, its data and its endpoints:
-        see <a href="/docs/middleware">Middleware</a>.
+        <b>A server function is a public endpoint too.</b> The middleware of its file's folder guards it; a module outside{" "}
+        <code>routes/</code> gets the root's only. A call from another site gets 403. Only <code>server()</code> functions can be called,
+        and every one can, whether a page calls it or not. See <a href="/docs/server-functions">Server functions</a>.
       </li>
       <li>
-        <b>Endpoints refuse writes from another site</b>: a <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or <code>DELETE</code>{" "}
-        whose <code>Origin</code> is another host gets 403, unless the file lists it (<code>export const origins</code>). Each endpoint still
-        checks who is calling: see <a href="/docs/api-routes">API routes</a>.
+        <b>A server function's body is 10 MB at most,</b> or its <code>maxSize</code>: see{" "}
+        <a href="/docs/uploads">File uploads</a>.
       </li>
-      <li>
-        <b>A server function is a public endpoint</b> too: the middleware of its file's folder guards it (a module outside{" "}
-        <code>routes/</code> gets the root's only), a call from another site gets 403, and only <code>server()</code> functions can be called
-        (every one, whether a page calls it or not). See <a href="/docs/server-functions">Server functions</a>.
-      </li>
-      <li>
-        <b>A load's, an endpoint's and a server function's input</b> (<code>params</code>, the query, the body, the arguments) comes from the
-        network: check it before it reaches a database. A function typed <code>(slug: string)</code> gets whatever was posted: a number, an
-        object, a <code>FormData</code>.
-      </li>
-      <li>
-        <b>A redirect leaves the app only for a page</b>: <code>navigate()</code>, a load's or a server function's{" "}
-        <code>redirect()</code> followed in the browser go to <code>http(s)</code> URLs; a <code>javascript:</code> or{" "}
-        <code>data:</code> one (a <code>?next=</code> from a user) goes nowhere. Another site's URL is still followed: check a{" "}
-        <code>next</code> you did not write (keep it a path: it starts with one <code>/</code>, not two).
-      </li>
-      <li>
-        <b>A form's result is shown, not trusted</b>: <code>formResult()</code> reads a cookie the browser sends back, which a page on a
-        sibling subdomain can also set. fk escapes it as any text, and its page is <code>no-store</code>; do not grant anything on what it
-        says (a "paid", a role): read that from your own data.
-      </li>
+    </ul>
+    <h2>Redirects</h2>
+    <p>
+      A redirect leaves the app only for a page. <code>navigate()</code>, and a load's or a server function's <code>redirect()</code>{" "}
+      followed in the browser, go to <code>http(s)</code> URLs only. A <code>javascript:</code> or <code>data:</code> URL, such as a{" "}
+      <code>?next=</code> from a user, goes nowhere.
+    </p>
+    <p>
+      Another site's URL is still followed. Check a <code>next</code> you did not write, and keep it a path: one that starts with one{" "}
+      <code>/</code>, not two.
+    </p>
+    <Code title="routes/login.ts">{`
+      // after the sign-in, back where the reader was: a path of this site, never another site's URL
+      const safeNext = (next: string | null) => (next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\\\") ? next : "/");
+
+      export const POST = async ({ request, url }: HandlerArgs<"/login">) => {
+        // … the password checked, session().set({ userId })
+        return redirect(safeNext(url.searchParams.get("next")));
+      };
+    `}</Code>
+    <h2>Cookies</h2>
+    <ul class="points">
       <li>
         <b>
           <code>cookies().set</code>
         </b>{" "}
-        refuses a <code>path</code> or a <code>domain</code> with a <code>;</code>: one taken from a request cannot add attributes. For a
+        refuses a <code>path</code> or a <code>domain</code> with a <code>;</code>, so one taken from a request cannot add attributes. For a
         session, a name that starts with <code>__Host-</code> keeps other subdomains from setting it.
       </li>
       <li>
-        <b>Behind a proxy</b>, have it pass the site's host on (<code>Host</code> or <code>X-Forwarded-Host</code>) and{" "}
-        <code>X-Forwarded-Proto</code>: fk reads them to tell the site's own forms from another's, and to set cookies{" "}
-        <code>Secure</code>. A request that looks local (<code>localhost</code>, no such header) gets cookies without it, as in
+        <b>A form's result is shown, not trusted.</b> <a href="/docs/forms"><code>formResult()</code></a> reads a cookie the browser sends
+        back, and a page on a sibling subdomain can set that cookie too. fk escapes it as any text, and its page is <code>no-store</code>.
+        Grant nothing on what it says (a "paid", a role): read that from your own data.
+      </li>
+      <li>
+        <b>Behind a proxy,</b> have it pass on the site's host (<code>Host</code> or <code>X-Forwarded-Host</code>) and{" "}
+        <code>X-Forwarded-Proto</code>. fk reads them to tell the site's own forms from another site's, and to set cookies{" "}
+        <code>Secure</code>. A request that looks local (<code>localhost</code>, and no such header) gets cookies without it, as in
         development; <code>{"{ secure: true }"}</code> forces it.
       </li>
-      <li>
-        <b>A build never shows an error's details</b>: <code>dist/server.js</code> answers a bare 500 whatever <code>NODE_ENV</code> is; the
-        stack is in the server's log. <code>fk dev</code> shows it, and listens on this machine only unless given <code>--host</code>.
-      </li>
     </ul>
+    <h2>Errors</h2>
+    <p>
+      A build never shows an error's details. <code>dist/server.js</code> answers a bare 500 whatever <code>NODE_ENV</code> is, and the
+      stack goes to the server's log. <code>fk dev</code> shows it, and listens on this machine only unless given <code>--host</code>.
+    </p>
     <h2>Left to the app</h2>
-    <ul class="points">
-      <li>
-        <b>Security headers</b> (<code>Content-Security-Policy</code>, <code>X-Content-Type-Options</code>,{" "}
-        <code>X-Frame-Options</code>, <code>Strict-Transport-Security</code>): fk sets none. The root's <code>middleware.ts</code> adds
-        them to every answer with <code>onResponse</code>.
-      </li>
-      <li>
-        <b>Limits</b>: how large a body is (Bun takes 128 MB by default) and how often one client may call are a proxy's or the app's to
-        set.
-      </li>
-    </ul>
-    <h2>In practice</h2>
+    <p>
+      <b>Security headers</b> (<code>Content-Security-Policy</code>, <code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>,{" "}
+      <code>Strict-Transport-Security</code>): fk sets none. The root's <code>middleware.ts</code> adds them to every answer with{" "}
+      <code>onResponse</code>:
+    </p>
     <Code title="routes/middleware.ts">{`
       // the headers fk does not set, on every answer
       export default ({ onResponse }: MiddlewareArgs<"/middleware">) => {
@@ -3710,26 +4004,10 @@ const Security = () => (
         });
       };
     `}</Code>
-    <Code title="lib/notes.ts">{`
-      // a server function is a public endpoint: check what comes in, and that the caller may touch it
-      export const renameNote = server(async (id: unknown, title: unknown) => {
-        if (typeof id !== "string" || typeof title !== "string" || title.length > 200) return error({ message: "Bad input" }, 400);
-        const user = locals().user;
-        if (!user) return error({ message: "Sign in" }, 401);
-        const note = await db.note(id);
-        if (note?.ownerId !== user.id) return error({ message: "Not yours" }, 404); // 404, not 403: do not say it exists
-        return db.renameNote(id, title);
-      });
-    `}</Code>
-    <Code title="routes/login.ts">{`
-      // after the sign-in, back where the reader was: a path of this site, never another site's URL
-      const safeNext = (next: string | null) => (next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\\\") ? next : "/");
-
-      export const POST = async ({ request, url }: HandlerArgs<"/login">) => {
-        // … the password checked, session().set({ userId })
-        return redirect(safeNext(url.searchParams.get("next")));
-      };
-    `}</Code>
+    <p>
+      <b>Limits</b> other than a server function's body are a proxy's or the app's to set: how large an endpoint's body is (Bun takes
+      128 MB by default), and how often one client may call.
+    </p>
   </>
 );
 
@@ -3794,13 +4072,73 @@ const Cli = () => (
         </tr>
       </tbody>
     </table>
+    <h2>Running and building</h2>
+    <Code title="terminal">{`
+      $ fk dev
+      fk dev → http://localhost:3000/ (server rendering .fk/server.ts, hydrating .fk/client.ts, hot components)
+
+      $ fk dev --port 4000 --host          # another port, reachable from a phone on the same network
+
+      $ fk build
+        dist/client/client-zg8bmwwz.js           24.17 kB  (gzip 8.97 kB)
+        dist/client/[slug]-dbd15w54.js            0.44 kB  (gzip 0.33 kB)
+        dist/client/layout-xkekgvvd.js            0.55 kB  (gzip 0.38 kB)
+        …
+        dist/server.js                           60.16 kB  (gzip 22.27 kB)
+      fk build in 49ms: run it with bun dist/server.js
+
+      $ PORT=8080 HOST=127.0.0.1 bun dist/server.js   # 3000 and 0.0.0.0 by default
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Options:</b> <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, and{" "}
+        <code>--client</code> for a server entry's client (by default, <code>client.tsx</code> next to it).
+      </li>
+      <li>
+        <b>
+          <code>public/</code>
+        </b>{" "}
+        is served as it is. CSS imported from code becomes one stylesheet that each page links (see <a href="/docs/styles">Styles</a>).
+      </li>
+      <li>
+        <b>
+          <code>fk build</code> empties its output folder first.
+        </b>{" "}
+        It takes a new or empty folder, or one it built before. Never the app's folder, <code>routes/</code> or <code>public/</code>.
+      </li>
+      <li>
+        <b>Types:</b> with <code>routes/</code>, both commands write the routes' types into <code>.fk/routes.d.ts</code>.{" "}
+        <code>fk-env.d.ts</code> brings them into TypeScript: commit it. In CI, run <code>fk build && tsc --noEmit</code>.
+      </li>
+    </ul>
+    <h2>Deploying</h2>
+    <p>
+      Ship <code>dist/</code> and the app's <code>.env</code> (or set its variables). The server bundles the app and its packages, so the
+      machine needs Bun and nothing else. The exception is a package with native code (a <code>.node</code> file): it still needs its{" "}
+      <code>node_modules</code> beside it.
+    </p>
+    <Code title="Dockerfile">{`
+      FROM oven/bun:1.4 AS build
+      WORKDIR /app
+      COPY . .
+      RUN bun install --frozen-lockfile && bunx fk build
+
+      FROM oven/bun:1.4
+      WORKDIR /app
+      COPY --from=build /app/dist ./dist
+      ENV NODE_ENV=production PORT=3000
+      EXPOSE 3000
+      CMD ["bun", "dist/server.js"]
+    `}</Code>
     <h2>A site with no server (GitHub Pages)</h2>
     <p>
-      <code>fk build --static</code> writes the app as a folder of files any static host serves (GitHub Pages, Netlify, Cloudflare Pages,
-      S3): every page a file, each route's data the file a navigation asks for, the error page as <code>404.html</code>. No server runs:
-      navigations, the back button and every link work from the files. <code>--base /repo/</code> is the path the site is served under (a
-      project's GitHub Pages site, <code>https://user.github.io/repo/</code>): every absolute URL the app writes gets it, the ones written
-      by hand too.
+      <code>fk build --static</code> writes the app as a folder of files that any static host serves: GitHub Pages, Netlify, Cloudflare
+      Pages, S3. Every page is a file, each route's data is the file a navigation asks for, and the error page is <code>404.html</code>. No
+      server runs: navigations, the back button and every link work from the files.
+    </p>
+    <p>
+      <code>--base /repo/</code> is the path the site is served under, as in a project's GitHub Pages site (
+      <code>https://user.github.io/repo/</code>). Every absolute URL the app writes gets it, including the ones written by hand.
     </p>
     <Code title="terminal">{`
       $ fk build --static --base /fk/
@@ -3832,98 +4170,76 @@ const Cli = () => (
     `}</Code>
     <ul class="points">
       <li>
-        <b>Every page is a file.</b> A page without parameters needs nothing; one with parameters lists its paths (
-        <code>{"export const paths = prerender(() => …)"}</code>, see <a href="/docs/static-pages">Static pages</a>), or the build stops and
-        says so. Each is <code>docs/x.html</code>, served at <code>/docs/x</code> with no redirect; on S3, set the host to serve{" "}
+        <b>Every page is a file,</b> such as <code>docs/x.html</code>, served at <code>/docs/x</code> with no redirect. A page with
+        parameters lists its paths (<code>{"export const paths = prerender(() => …)"}</code>, see{" "}
+        <a href="/docs/static-pages">Static pages</a>); without the list, the build stops and says so. On S3, set the host to serve{" "}
         <code>.html</code> for a path without one.
       </li>
       <li>
-        <b>What needs a server stops the build</b>, naming it: a server function, an endpoint, WebSockets, sessions, a middleware that
-        answers (a guard). A header the app sets on the pages (<code>onResponse</code>) is a warning: a static host sends none of them.
-        With locales, each locale's pages are files under its prefix, and the root shows the default one.
+        <b>What needs a server stops the build,</b> and the error names it: a server function, an endpoint, WebSockets, sessions, or a
+        middleware that answers (a guard).
       </li>
       <li>
-        <b>The base.</b> Links, <code>&lt;link&gt;</code>, <code>&lt;img&gt;</code>, <code>&lt;script&gt;</code> and a form's{" "}
-        <code>action</code> get it, written in the JSX or set later; <code>href()</code>, <code>navigate()</code> and{" "}
-        <code>redirect()</code> too. A URL the app's code builds for <code>fetch</code> or a <code>WebSocket</code> is its own: build it with{" "}
-        <code>href()</code>. <code>--base</code> works for a server as well (<code>fk build --base /app/</code>, behind a proxy that serves
-        the app under a path).
+        <b>Headers the app sets</b> (<code>onResponse</code>) are a warning: a static host sends none of them.
       </li>
       <li>
-        A <code>redirect()</code> in a load is a file that sends the reader on (a static host sends no 302): opened, or followed from a
-        link in the app.
+        <b>With locales,</b> each locale's pages are files under its prefix, and the root shows the default locale.
       </li>
       <li>
-        A <code>.nojekyll</code> file is written: GitHub Pages' Jekyll would leave out the data's <code>__fk/</code> folders. No brotli or
-        gzip copies: the host compresses.
+        <b>A <code>redirect()</code> in a load</b> becomes a file that sends the reader on, since a static host sends no 302. It works when
+        opened and when followed from a link in the app.
+      </li>
+      <li>
+        <b>
+          <code>.nojekyll</code>
+        </b>{" "}
+        is written, because GitHub Pages' Jekyll would leave out the data's <code>__fk/</code> folders. There are no brotli or gzip copies:
+        the host compresses.
       </li>
     </ul>
-    <h2>From a folder to production</h2>
-    <Code title="terminal">{`
-      $ fk dev
-      fk dev → http://localhost:3000/ (server rendering .fk/server.ts, hydrating .fk/client.ts, hot components)
+    <p>
+      <b>The base reaches</b> links, <code>&lt;link&gt;</code>, <code>&lt;img&gt;</code>, <code>&lt;script&gt;</code> and a form's{" "}
+      <code>action</code>, written in the JSX or set later, and also <code>href()</code>, <code>navigate()</code> and{" "}
+      <code>redirect()</code>. A URL your own code builds does not: call an endpoint with <code>api</code> from <code>fk/api</code>, which
+      adds it, and build any other URL with <code>href</code>.
+    </p>
+    <Code>{`
+      import { api } from "fk/api";
+      import { href } from "fk/router";
 
-      $ fk dev --port 4000 --host          # another port, reachable from a phone on the same network
-
-      $ fk build
-        dist/client/client-zg8bmwwz.js           24.17 kB  (gzip 8.97 kB)
-        dist/client/[slug]-dbd15w54.js            0.44 kB  (gzip 0.33 kB)
-        dist/client/layout-xkekgvvd.js            0.55 kB  (gzip 0.38 kB)
-        …
-        dist/server.js                           60.16 kB  (gzip 22.27 kB)
-      fk build in 49ms: run it with bun dist/server.js
-
-      $ PORT=8080 HOST=127.0.0.1 bun dist/server.js   # 3000 and 0.0.0.0 by default
+      await api.get("/api/likes");                 // fetches /fk/api/likes under --base /fk/
+      new WebSocket(href<string>("/live"));        // /fk/live (href's types know pages only: <string> takes any path)
     `}</Code>
     <p>
-      What to ship is <code>dist/</code> and the app's <code>.env</code> or its variables: the server bundles the app and its packages, so
-      the machine needs Bun and nothing else installed (a package with native code, a <code>.node</code> file, still needs its{" "}
-      <code>node_modules</code> beside it). A container:
+      <code>--base</code> also works with a server: <code>fk build --base /app/</code>, behind a proxy that serves the app under a path.
     </p>
-    <Code title="Dockerfile">{`
-      FROM oven/bun:1.4 AS build
-      WORKDIR /app
-      COPY . .
-      RUN bun install --frozen-lockfile && bunx fk build
-
-      FROM oven/bun:1.4
-      WORKDIR /app
-      COPY --from=build /app/dist ./dist
-      ENV NODE_ENV=production PORT=3000
-      EXPOSE 3000
-      CMD ["bun", "dist/server.js"]
-    `}</Code>
-    <p>
-      <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, <code>--client</code> (the client entry,
-      default <code>client.tsx</code> next to the server's). Files in <code>public/</code> are served as they are. CSS imported from code
-      (<a href="/docs/styles">styles</a>) becomes one stylesheet, which each page links. <code>fk build</code>{" "}
-      empties its folder first, so it takes only a new or empty one, or one it built: never the app's, <code>routes/</code> or{" "}
-      <code>public/</code>.
-    </p>
-    <p>
-      <b>Caching, in production:</b> the files <code>fk build</code> makes are named by their content (<code>client-k0jt0544.js</code>) and sent
-      as immutable, so a second visit downloads no JavaScript (the blog's home: 37 kB → 1.5 kB, the HTML alone). Files in{" "}
-      <code>public/</code> keep their names: the browser asks again with an <code>ETag</code> and gets a 304 when nothing changed, and so do
-      static pages (<code>prerender()</code>), whose tag changes with each build. Pages rendered per request and data are never cached.
-    </p>
-    <p>
-      <b>Compression:</b> scripts, styles and other text files are compressed when you build (brotli and gzip), and each browser gets the one
-      it accepts: the blog's home downloads 16.5 kB instead of 37.6 kB (gzip; brotli, over HTTPS, less), and loads in 583 ms instead of 684 on a slow
-      mobile network. Static pages too: a page of 19 kB is 0.9 kB in brotli. A page rendered per request is gzipped as it is sent (level 1:
-      on a slow network as quick to paint as brotli, for half the CPU) when it is more than a packet (1,400 bytes): a page that streams,
-      each part as it is rendered. Its start, the same on every request (the head with its CSS), is compressed once per route and the rest
-      per request: a page of 13 kB is 2.5 kB, for ~14 µs of the server's time.
-    </p>
-    <p>
-      <b>Scripts:</b> each page names in its head the scripts it will run (<code>&lt;link rel="preload" as="script"&gt;</code>): the
-      client's, and with <code>routes/</code> its layouts' and its own. The browser fetches them side by side, not each once the one
-      importing it has arrived, and a streamed page's before its end: on a slow 4G network, the blog's last script arrives at 444 ms instead
-      of 803. A preload, not a <code>modulepreload</code>: that one compiles each script as it arrives, and on a fast network before the
-      first paint (8 ms later at CPU 4× slower); fetched alone, the first paint is as soon as without.
-    </p>
-    <p>
-      With <code>routes/</code>, both write the routes' types into <code>.fk/routes.d.ts</code> and <code>fk-env.d.ts</code>, which brings them
-      into TypeScript (commit it). In CI, <code>fk build && tsc --noEmit</code>: the build writes the types the check reads.
+    <h2>What the build does for speed</h2>
+    <p>Nothing to configure: each of these is on in every build.</p>
+    <ul class="points">
+      <li>
+        <b>Caching.</b> The files <code>fk build</code> makes are named by their content (<code>client-k0jt0544.js</code>) and sent as
+        immutable, so a second visit downloads no JavaScript. Files in <code>public/</code> keep their names: the browser asks again with an{" "}
+        <code>ETag</code> and gets a 304 when nothing changed. Static pages do the same, with a tag that changes at each build. Pages
+        rendered per request, and their data, are never cached.
+      </li>
+      <li>
+        <b>Compression.</b> Scripts, styles and other text files are compressed at build time, in brotli and gzip, and each browser gets the
+        one it accepts. A page rendered per request is gzipped as it is sent, once it is larger than a network packet (1,400 bytes). Its
+        start, the same on every request (the head with its CSS), is compressed once per route.
+      </li>
+      <li>
+        <b>Scripts.</b> Each page names the scripts it will run in its head (<code>&lt;link rel="preload" as="script"&gt;</code>): the
+        client's, and with <code>routes/</code> its layouts' and its own. The browser fetches them side by side, instead of each one after
+        the one that imports it, and before a streamed page ends. It is a preload and not a <code>modulepreload</code>, which would compile
+        each script as it arrives and delay the first paint on a fast network.
+      </li>
+    </ul>
+    <p class="note">
+      Measured on the benchmarks' blog. Caching: a second visit to the home page downloads 1.5 kB instead of 37 kB. Compression: the home
+      downloads 16.5 kB instead of 37.6 kB, and loads in 583 ms instead of 684 on a slow mobile network. A static page of 19 kB is 0.9 kB.
+      A rendered page of 13 kB is 2.5 kB, for ~14 µs of the server's time; gzip at level 1 paints as fast as brotli there, for half the
+      CPU. Scripts: on a slow 4G network, the last script arrives at 444 ms instead of 803. A <code>modulepreload</code> would paint 8 ms
+      later at CPU 4× slower.
     </p>
   </>
 );
@@ -4013,6 +4329,8 @@ export const GUIDES: Guide[] = [
   { slug: "async", title: "Async data", section: "Data", Page: Async },
   { slug: "data", title: "Loading data", section: "Data", Page: Data },
   { slug: "server-functions", title: "Server functions", section: "Data", Page: ServerFunctions },
+  { slug: "forms", title: "Forms and validation", section: "Data", Page: Forms },
+  { slug: "uploads", title: "File uploads", section: "Data", Page: Uploads },
   { slug: "server", title: "Server rendering", section: "Server", Page: Server },
   { slug: "middleware", title: "Middleware", section: "Server", Page: Middleware },
   { slug: "sessions", title: "Sessions", section: "Server", Page: Sessions },
