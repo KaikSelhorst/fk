@@ -1400,8 +1400,9 @@ const FileRouting = () => (
         if (!user) throw redirect("/login");
         return user;
       };
-
-      // routes/account.tsx: the load returns its own answers, the helper's are thrown
+    `}</Code>
+    <Code title="routes/account.tsx">{`
+      // the load returns its own answers, the helper's are thrown
       export const load = async () => {
         const account = await db.account(requireUser().id);
         if (!account) return error({ message: "No account" }, 404);
@@ -3017,8 +3018,10 @@ const Sessions = () => (
       that cookie in its session. Each call to the API carries it, and the browser only ever holds fk's cookie. With a store, the API's
       cookie never leaves the server, and fk needs no secret.
     </p>
+    <Code title="routes/session.ts">{`
+      export default sessions<{ apiCookie: string }>({ store: "sessions.sqlite" });
+    `}</Code>
     <Code title="routes/login.ts">{`
-      // routes/session.ts: export default sessions<{ apiCookie: string }>({ store: "sessions.sqlite" });
       export const POST = async ({ request }) => {
         const res = await fetch("https://api.example.com/login", { method: "POST", body: await request.formData() });
         if (!res.ok) return error({ message: "Wrong e-mail or password" }, 401);
@@ -3026,8 +3029,8 @@ const Sessions = () => (
         session().set({ apiCookie: \`\${c.name}=\${c.value}\` }, { maxAge: c.maxAge });
         return redirect("/");
       };
-
-      // lib/api.ts
+    `}</Code>
+    <Code title="lib/api.ts">{`
       export const api = async (path: string) => {
         const res = await fetch("https://api.example.com" + path, { headers: { cookie: session().value?.apiCookie ?? "" } });
         if (res.status === 401) session().clear(); // the API ended it first
@@ -3039,14 +3042,25 @@ const Sessions = () => (
       A WebSocket keeps the session its handshake had: its middleware reads it and passes it on in <code>locals</code>. A sign-out does
       not reach a connection already open. To end those too, the sign-out publishes to the user's topic, and the socket closes on it.
     </p>
-    <Code title="the sign-out reaching open WebSockets">{`
-      // routes/logout.ts
+    <Code title="routes/logout.ts">{`
       export const POST = () => {
         publish(\`user:\${session().value?.userId}\`, "signed-out");
         session().clear();
         return redirect("/");
       };
-      // routes/live/socket.ts: open(ws) { ws.subscribe(\`user:\${ws.data.locals.userId}\`) }; in the browser, on "signed-out": ws.close()
+    `}</Code>
+    <Code title="routes/live/socket.ts">{`
+      export const socket: Socket<"/live/socket"> = {
+        // each connection on its user's topic (its middleware passed the session's user in locals)
+        open(ws) {
+          ws.subscribe(\`user:\${ws.data.locals.userId}\`);
+        },
+      };
+    `}</Code>
+    <Code title="in the browser">{`
+      ws.addEventListener("message", (e) => {
+        if (e.data === "signed-out") ws.close();
+      });
     `}</Code>
     <h2>What a session is not for</h2>
     <ul class="points">
@@ -3712,14 +3726,12 @@ const Styles = () => (
       A component imports its CSS. A file named <code>*.module.css</code> is a CSS module: its classes get names unique to the file, so two
       components can both have a <code>.title</code>.
     </p>
-    <Code>{`
-      /* components/card.module.css */
+    <Code title="components/card.module.css">{`
       .card { padding: 1rem; border-radius: 8px }
       .title { composes: heading from "./type.module.css"; color: var(--accent) }
       :global(.dark) .card { background: #222 }
     `}</Code>
-    <Code>{`
-      // components/card.tsx
+    <Code title="components/card.tsx">{`
       import s from "./card.module.css";
 
       export const Card = (p: { title: string; children?: unknown }) => (
@@ -3740,12 +3752,11 @@ const Styles = () => (
       A module's class is a string like any other: an object of classes turns them on and off, live. A value the CSS needs from a signal goes
       through a custom property in <code>style</code>, the rule itself staying in the CSS.
     </p>
-    <Code>{`
-      /* components/progress.module.css */
+    <Code title="components/progress.module.css">{`
       .bar { width: calc(var(--done) * 100%); transition: width 0.2s }
       .bar.late { background: var(--warning) }
     `}</Code>
-    <Code>{`
+    <Code title="components/progress.tsx">{`
       import s from "./progress.module.css";
 
       export const Progress = (p: { done: number; late: boolean }) => (
@@ -3758,8 +3769,7 @@ const Styles = () => (
       Any other <code>.css</code> file is global, as written: import it once, from the root layout (<code>routes/layout.tsx</code>) or the
       client's entry.
     </p>
-    <Code>{`
-      // routes/layout.tsx
+    <Code title="routes/layout.tsx">{`
       import "./global.css";
 
       export default (p: { children?: unknown }) => <main>{p.children}</main>;
@@ -4254,11 +4264,12 @@ const Hot = () => (
       same process, and only them: its packages and fk stay loaded, so a save costs what the app's own code costs. A changed{" "}
       <code>load</code> shows at once, the page keeps its state; a module with an error leaves the last good code serving until it is fixed. Nothing of it is in a production build.
     </p>
-    <Code>{`
-      // store.ts: keeps its value across saves of Counter.tsx
+    <Code title="store.ts">{`
+      // keeps its value across saves of Counter.tsx
       export const count = signal(0);
-
-      // Counter.tsx: save it, every <Counter /> shows the new markup
+    `}</Code>
+    <Code title="Counter.tsx">{`
+      // save it: every <Counter /> shows the new markup, the count stays
       export const Counter = () => <button onClick={() => count.value++}>clicked {count.value}</button>;
     `}</Code>
     <p>
