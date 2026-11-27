@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.46.0] - 2026-12-23
+
+Server functions with a schema, a `{ data, error }` result and files; a
+site with no server, for GitHub Pages and any static host; Tailwind and
+any Bun plugin. No benchmark measured for this release: the latest are
+v0.45.0's.
+
 ### Added
 
 - Server functions take a schema: `server(schema, fn)` (Zod, Valibot,
@@ -28,7 +35,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `error(body, status, { headers })`: a `retry-after` with a 503.
 - `fk dev` and `fk build` say when a `<form method="post">` has a file
   input and no `enctype` (the browser would send the file's name only).
-
 - A site with no server: `fk build --static` writes the app as a folder any
   static host serves (GitHub Pages, Netlify, S3): every page a file
   (`docs/x.html`; a page with parameters, its `prerender()` list), each
@@ -44,6 +50,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   JSX (at compile time) or set later, the head's `<link>` too; `href()`,
   `navigate()`, `redirect()` and server functions' calls too. 0 B for an
   app without a base.
+- Tailwind, and any Bun plugin: `fk build` and `fk dev` run the plugins in
+  the app's `bunfig.toml` (`[serve.static] plugins`, Bun's place for them,
+  as Tailwind's docs show: `["bun-plugin-tailwind"]`) after fk's own. CSS
+  importing Tailwind with no plugin to make its classes (the page unstyled,
+  nothing said) stops `fk build` and warns in `fk dev`, saying what to
+  add; a plugin not installed, or not a plugin, is the build's error. With
+  `index.html` and its own `bunfig.toml`, `fk dev` warns when `fk/plugin`
+  is not listed (Tailwind's alone left JSX uncompiled).
 
 ### Changed
 
@@ -56,7 +70,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
   lines of usage after it. `cookies()`, `session()`, `locals()` called
   outside a request, a static page that redirects and a `prerender()` list
   that is no array say the fix too.
-
 - A server function's call resolves `{ data }`, or `{ error, status }` for
   an `error()` it returned or threw, typed by those it returns: no
   try/catch for what it expects (`const { data, error } = await like(slug)`).
@@ -70,7 +83,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the error page read it), as before the call resolved `{ data, error }`.
   +10 B for an app with a resource; +119 B for a page that calls a server
   function (see the Lab: a resource fetching a server function).
-
 - A navigation asks for a route's data at a path of its own
   (`/posts/x/__fk/2.json`), not with a header: fk's server answers it, a
   static host finds a file there, a CDN can keep it by URL. +88 B gzip for
@@ -83,7 +95,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `smooth` (common, for anchors), the page appeared where the old one was
   and slid up during its view transition. The router scrolls at once now,
   as a page load does; a link within the page keeps its smooth scroll.
-
 - Under `fk dev` opened by the machine's IP (a phone on the network), every
   cookie went out `Secure` over plain HTTP and the browser dropped it: a
   sign-in, a session, a form's result lost without a word. Under `fk dev`,
@@ -94,7 +105,6 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `enter` and `leave` through the JSX runtime (a module not compiled) were
   set as attributes (`leave="[object Object]"`): in development, a warning
   naming the element and the fix; 0 B in production.
-
 - A layout's data was asked for again on every navigation in its folder
   under a router's base (a locale's prefix): its key was the path with the
   base in one place, without in another (+76 B gzip).
@@ -106,22 +116,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `<Theme value={theme.value}>` kept the first theme, unlike every other
   JSX expression. Its readers now follow it (+41 B gzip for an app that
   uses `context()`).
+- A route's exports were found in its whole text, strings too: a guide
+  showing `export const paths = prerender()` in a code sample was taken
+  for a static route. The scanner reads the code only. And one
+  `prerender()` exported by two routes (re-exported) gave both the first
+  one's paths: each route gets its own.
 - In `fk dev`, a page whose browser code read one of fk's own variables (a
   `<script>` going through the JSX runtime, an app with locales) threw
   `process is not defined` as it hydrated: Bun's dev server takes no
   `define`. The plugin writes them into fk's modules for the browser, as
   `fk build` does.
-
-### Added
-
-- Tailwind, and any Bun plugin: `fk build` and `fk dev` run the plugins in
-  the app's `bunfig.toml` (`[serve.static] plugins`, Bun's place for them,
-  as Tailwind's docs show: `["bun-plugin-tailwind"]`) after fk's own. CSS
-  importing Tailwind with no plugin to make its classes (the page unstyled,
-  nothing said) stops `fk build` and warns in `fk dev`, saying what to
-  add; a plugin not installed, or not a plugin, is the build's error. With
-  `index.html` and its own `bunfig.toml`, `fk dev` warns when `fk/plugin`
-  is not listed (Tailwind's alone left JSX uncompiled).
 
 ## [0.45.0] - 2026-12-22
 
@@ -2146,7 +2150,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.45.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.46.0...HEAD
+[0.46.0]: https://github.com/KaikSelhorst/fk/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/KaikSelhorst/fk/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/KaikSelhorst/fk/compare/v0.43.0...v0.44.0
 [0.43.0]: https://github.com/KaikSelhorst/fk/compare/v0.42.0...v0.43.0
