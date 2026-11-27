@@ -1,6 +1,7 @@
 // The site's frame, around every page.
 import { onMount, signal } from "fk";
 import { match } from "fk/router";
+import { cue, sound, startSound, toggleSound } from "../sound";
 
 /**
  * The reader's theme, before the page is painted: their choice (kept in
@@ -26,6 +27,30 @@ const GitHub = () => (
   </svg>
 );
 
+const Speaker = (p: { on: boolean }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+    {p.on ? <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /> : <path d="m16 9 6 6M22 9l-6 6" />}
+  </svg>
+);
+
+/** The site's sounds, off by default: its icon shows the state, the choice kept for the next visit (see sound.ts). */
+const SoundButton = () => {
+  onMount(startSound);
+  return (
+    <button
+      class="icon-button"
+      type="button"
+      aria-pressed={sound.value ? "true" : "false"}
+      aria-label={sound.value ? "Sound on: turn it off" : "Sound off: turn it on"}
+      title={sound.value ? "Sound on" : "Sound off"}
+      onClick={toggleSound}
+    >
+      <Speaker on={sound.value} />
+    </button>
+  );
+};
+
 /** Light or dark: the button shows the other one; the choice kept for the next visit. */
 const ThemeButton = () => {
   const dark = signal(false);
@@ -36,6 +61,7 @@ const ThemeButton = () => {
   const toggle = () => {
     const next = !dark.value;
     dark.value = next;
+    cue(next ? "dark" : "light");
     document.documentElement.dataset.theme = next ? "dark" : "light";
     try {
       localStorage.setItem("theme", next ? "dark" : "light");
@@ -68,6 +94,7 @@ export default (p: { children?: any }) => {
           <a class="icon-button" href="https://github.com/KaikSelhorst/fk" rel="external" aria-label="GitHub">
             <GitHub />
           </a>
+          <SoundButton />
           <ThemeButton />
         </div>
       </header>

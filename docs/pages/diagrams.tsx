@@ -4,6 +4,7 @@
 // only setting it; each SVG attribute that reads it is all that updates.
 import { effect, For, onCleanup, signal, type Signal } from "fk";
 import { fade, fly, slide } from "fk/animate";
+import { cue, sound, type Cue } from "../sound";
 
 export interface Clock {
   /** seconds since the start, 0 to `duration`, looping */
@@ -72,6 +73,28 @@ export const progress = (t: number, start: number, span: number) => {
 /** Whether the clock is inside [from, to). */
 const within = (t: number, from: number, to: number) => t >= from && t < to;
 
+/**
+ * Plays `what` each time the clock, playing, passes `at` (a loop's wrap too;
+ * not a jump: a restart, a step by hand). With sound off it watches nothing:
+ * no work on each frame.
+ */
+const onPass = (c: Clock, at: number, what: Cue) => {
+  let before: number | undefined;
+  effect(() => {
+    if (!sound.value) {
+      before = undefined;
+      return;
+    }
+    const t = c.time.value;
+    if (before !== undefined && c.playing.peek()) {
+      // forward within the loop, or past its end (it wraps from near the end, not from a jump back)
+      const passed = t >= before ? before < at && at <= t : before > c.duration - 0.25 && (at > before || at <= t);
+      if (passed) cue(what);
+    }
+    before = t;
+  });
+};
+
 export interface Step {
   at: number;
   text: string;
@@ -89,6 +112,7 @@ export const Diagram = (p: { clock: Clock; width: number; height: number; label:
     return s;
   };
   const next = () => {
+    cue("toggle");
     const t = c.time.peek();
     const after = p.steps.find((s) => s.at > t + 0.01);
     c.playing.value = false;
@@ -104,10 +128,10 @@ export const Diagram = (p: { clock: Clock; width: number; height: number; label:
           {current().text}
         </p>
         <div class="diagram-controls">
-          <button type="button" onClick={() => ((c.time.value = 0), (c.playing.value = true))} aria-label="Restart">
+          <button type="button" onClick={() => ((c.time.value = 0), (c.playing.value = true), cue("restart"))} aria-label="Restart">
             ↻
           </button>
-          <button type="button" class="play" onClick={() => (c.playing.value = !c.playing.value)}>
+          <button type="button" class="play" onClick={() => ((c.playing.value = !c.playing.value), cue("toggle"))}>
             {c.playing.value ? "Pause" : "Play"}
           </button>
           <button type="button" onClick={next}>
@@ -160,6 +184,9 @@ export const Packet = (p: { clock: Clock; start: number; span: number; from: [nu
     const y = (1 - t) ** 3 * y1 + 3 * (1 - t) ** 2 * t * y1 + 3 * (1 - t) * t * t * y2 + t ** 3 * y2;
     return `translate(${x.toFixed(1)} ${y.toFixed(1)})`;
   };
+  // its sounds: a tick as it leaves, a note as it arrives
+  onPass(p.clock, p.start, "send");
+  onPass(p.clock, p.start + p.span, "arrive");
   const opacity = () => {
     const t = (p.clock.time.value - p.start) / p.span;
     return Math.max(0, Math.min(1, t * 8 + 0.0001, (1 - t) * 8)).toFixed(2);
@@ -383,7 +410,11 @@ export const CounterDemo = () => {
   const runs = signal(0);
   const Counter = () => {
     runs.value = runs.peek() + 1; // this function's own runs: 1
-    return <button type="button" class="demo-counter" onClick={() => count.value++}>clicked {count.value} times</button>;
+    return (
+      <button type="button" class="demo-counter" onClick={() => (count.value++, cue("toggle"))}>
+        clicked {count.value} times
+      </button>
+    );
   };
   return (
     <figure class="demo">
