@@ -973,11 +973,13 @@ function checkOutdir(outdir: string, root: string) {
   }
   if (!existsSync(outdir)) return;
   if (!statSync(outdir).isDirectory()) stop(`--outdir ${outdir}: a file, not a folder`);
+  // a static site fk built, or began to (fk build --static writes .nojekyll first)
+  if (existsSync(join(outdir, ".nojekyll"))) return;
   const other = readdirSync(outdir).filter((n) => !BUILT.has(n));
   if (other.length > 0)
     stop(
       `--outdir ${outdir} has files fk build did not write (${other.slice(0, 5).join(", ")}${other.length > 5 ? ", …" : ""}); ` +
-        `fk build empties its folder first: give it a new or empty folder, or one it built (server.js, client/)`,
+        `fk build empties its folder first: give it a new or empty folder, or one it built (server.js and client/, or a static site's .nojekyll)`,
     );
 }
 
@@ -1020,6 +1022,9 @@ const write = (path: string, body: string) => {
 // what fk's own answer has; any other header is the app's, which a static host drops
 const OWN = new Set(["content-type", "content-length", "vary", "cache-control", "etag", "set-cookie"]);
 try {
+  // GitHub Pages' Jekyll leaves out folders that begin with _ (__fk/): off. Written first, it also
+  // marks the folder as fk's, so the next build empties it even if this one stops
+  write(".nojekyll", "");
   const pages = await prerenderPages(routes, answer, true);
   let data = 0;
   let redirects = 0;
@@ -1036,8 +1041,6 @@ try {
   // any other path: the error page (a 404), as GitHub Pages and Netlify send it
   const missing = await answer(new Request("http://localhost/__fk/not-found", { headers: { host: "localhost", accept: "text/html" } }));
   write("404.html", await missing.text());
-  // GitHub Pages' Jekyll leaves out folders that begin with _ (__fk/): off
-  write(".nojekyll", "");
   console.log(JSON.stringify({ pages: pages.length - redirects, redirects, data, headers: [...headers] }));
   process.exit(0);
 } catch (e) {
