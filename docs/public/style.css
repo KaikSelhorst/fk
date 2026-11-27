@@ -216,7 +216,10 @@ code, pre { font-family: var(--mono); }
 .demo figcaption { display: flex; align-items: center; gap: 1rem; padding: 0.7rem 1rem; border-top: 1px solid var(--border); background: var(--background); }
 .demo-stage { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; padding: 1.25rem; min-height: 12rem; align-items: start; }
 .demo-one { grid-template-columns: 1fr; min-height: 0; justify-items: center; padding: 2rem 1.25rem; }
-.demo-counter { font-size: 1rem; padding: 0.6rem 1.2rem; }
+/* the demo to click: the page's one primary button (filled in the text's color), its count steady as it grows */
+.demo-counter { font-size: 0.85rem; font-weight: 500; padding: 0.45rem 0.95rem; border-radius: var(--radius); color: var(--background); background: var(--foreground); border-color: var(--foreground); font-variant-numeric: tabular-nums; box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 15%, transparent); transition: transform 0.08s ease-out, opacity 0.15s; }
+.demo-counter:hover { color: var(--background); background: var(--foreground); opacity: 0.88; }
+.demo-counter:active { transform: scale(0.96); }
 .demo-toasts { display: flex; flex-direction: column; gap: 0.5rem; }
 .demo-empty { margin: 0; color: var(--subtle); font-size: 0.85rem; }
 .demo-toast { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.55rem 0.55rem 0.55rem 0.85rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--background); font-size: 0.85rem; color: var(--foreground); box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 6%, transparent); }
