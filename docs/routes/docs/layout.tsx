@@ -1,7 +1,7 @@
 // The guides: their sections, the guide, and its own headings ("On this page").
 import { effect, For, onCleanup, onMount, signal } from "fk";
 import { url } from "fk/router";
-import { GUIDES, type Guide } from "../../pages/guides";
+import { GUIDES, type Guide } from "../../guides";
 
 const SECTIONS = [...new Set(GUIDES.map((g) => g.section))];
 

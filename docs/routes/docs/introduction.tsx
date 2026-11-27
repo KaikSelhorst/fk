@@ -1,0 +1,66 @@
+// /docs/introduction: the Introduction guide (see docs/guides.ts for the list and its order).
+import { prerender } from "fk/routes";
+import { Code } from "../../code";
+import { CounterDemo } from "../../pages/diagrams";
+import { GuidePage } from "../../pages/guide";
+
+// a static file at the build (fk build, and --static for a static host)
+export const paths = prerender();
+
+export default () => <GuidePage slug="introduction" Page={Intro} />;
+
+const Intro = () => (
+  <>
+    <h1>Introduction</h1>
+    <p class="lead">
+      fk is a reactive web framework for Bun. Components run once; every expression in their JSX keeps up with the signals it reads, and only
+      that text, attribute or branch changes. There is no virtual DOM to diff.
+    </p>
+    <p>It aims at three things at once, each measured against Solid, Svelte, Vue and React:</p>
+    <ul class="points">
+      <li>
+        <b>Light.</b> A whole app of 1,000 rows is 8 kB gzip, framework included. What an app does not use is not in its bundle: the router, the
+        server, stores and head tags are each paid only when used.
+      </li>
+      <li>
+        <b>Fast.</b> The fastest in most of what we measure: lists, signals, async data, routing, rendering on the server and hydrating.
+      </li>
+      <li>
+        <b>Simple.</b> Plain JSX, plain HTML tags (a <code>&lt;title&gt;</code> anywhere goes to the head), one CLI with nothing to configure.
+      </li>
+    </ul>
+    <Code>{`
+      import { render, signal } from "fk";
+
+      const count = signal(0);
+
+      render(
+        <button onClick={() => count.value++}>clicked {count.value} times</button>,
+        document.getElementById("app")!,
+      );
+    `}</Code>
+    <p>
+      The component above never runs again: a click writes the signal, and fk updates the one text node that shows it. Here it is, live:
+    </p>
+    <CounterDemo />
+    <h2>Where to go</h2>
+    <ul class="points">
+      <li>
+        <b>Start an app:</b> <a href="/docs/installation">Installation</a>, then the <a href="/docs/quick-start">Quick start</a>.
+      </li>
+      <li>
+        <b>How components work:</b> <a href="/docs/reactivity">Reactivity</a>, <a href="/docs/components">Components</a>,{" "}
+        <a href="/docs/control-flow">Control flow</a>, <a href="/docs/lists">Lists</a>.
+      </li>
+      <li>
+        <b>A site with pages and data:</b> <a href="/docs/file-routing">File routing</a>,{" "}
+        <a href="/docs/server-functions">Server functions</a>, <a href="/docs/forms">Forms</a>, <a href="/docs/middleware">Middleware</a>,{" "}
+        <a href="/docs/sessions">Sessions</a>.
+      </li>
+      <li>
+        <b>How it compares:</b> the <a href="/benchmarks">benchmarks</a>, every number measured in the repository; and what is being
+        designed next, in the <a href="/lab">Lab</a>.
+      </li>
+    </ul>
+  </>
+);

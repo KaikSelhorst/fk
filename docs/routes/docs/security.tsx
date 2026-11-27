@@ -1,0 +1,171 @@
+// /docs/security: the Security guide (see docs/guides.ts for the list and its order).
+import { prerender } from "fk/routes";
+import { Code } from "../../code";
+import { GuidePage } from "../../pages/guide";
+
+// a static file at the build (fk build, and --static for a static host)
+export const paths = prerender();
+
+export default () => <GuidePage slug="security" Page={Security} />;
+
+const Security = () => (
+  <>
+    <h1>Security</h1>
+    <p>What fk does with values an attacker may control, and what is left to the app.</p>
+    <h2>Escaped for you</h2>
+    <ul class="points">
+      <li>
+        <b>Text and attribute values</b> are always text: <code>{"<p title={x}>{x}</p>"}</code> never becomes markup, on the server or in the
+        browser. The same goes for <code>&lt;title&gt;</code> and <code>&lt;meta&gt;</code> values.
+      </li>
+      <li>
+        <b>Data sent with the page</b> (loads, resources) cannot close its script tag: <code>&lt;</code> and line separators are escaped.
+      </li>
+      <li>
+        <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>). A key that is not an attribute name is left out of the
+        server's HTML. An event prop that is not a function (<code>onclick: "…"</code>) is ignored, never an inline handler. Both warn in
+        development.
+      </li>
+      <li>
+        <b>
+          <code>innerHTML</code>
+        </b>{" "}
+        is the one way to insert markup, and it inserts it as it is. Never pass it what a user wrote without a sanitizer.
+      </li>
+    </ul>
+    <h2>URLs are not checked</h2>
+    <p>
+      A link's <code>href</code> (or a <code>src</code>, or a form's <code>action</code>) is escaped, not checked. A{" "}
+      <code>javascript:</code> URL from a user runs their code when the link is clicked. fk leaves it as written, as Solid, Svelte and Vue do
+      (React 19 and Angular block it). Check URLs that come from users, best when they are saved:
+    </p>
+    <Code>{`
+      // allows http(s), mailto and paths; anything else becomes "#"
+      const safeUrl = (url: string) => {
+        try {
+          const { protocol } = new URL(url, "https://x.invalid");
+          return ["http:", "https:", "mailto:"].includes(protocol) ? url : "#";
+        } catch {
+          return "#";
+        }
+      };
+
+      <a href={safeUrl(user.website)}>{user.name}</a>;
+    `}</Code>
+    <h2>Secrets</h2>
+    <p>
+      Only <code>PUBLIC_</code> environment variables reach the browser's bundle. Any other, read by code the browser gets, is a build
+      error: see <a href="/docs/environment">Environment variables</a>.
+    </p>
+    <h2>Guarding pages</h2>
+    <p>
+      Guard a folder with its middleware, not with a layout's load. A navigation asks for each route's data on its own, so a page's data
+      request does not run its layout's load. A folder's <code>middleware.ts</code> runs for the page, for its data and for its endpoints:
+      see <a href="/docs/middleware">Middleware</a>.
+    </p>
+    <h2>Input from the network</h2>
+    <p>
+      A load's <code>params</code> and query, an endpoint's body and a server function's arguments all come from the network. Check them
+      before they reach a database. A function typed <code>(slug: string)</code> gets whatever was posted: a number, an object, a{" "}
+      <code>FormData</code>. Then check that the caller may touch what they ask for.
+    </p>
+    <Code title="lib/notes.ts">{`
+      import { error, locals, server } from "fk/routes";
+      import { z } from "zod";
+
+      const Rename = z.object({ id: z.string(), title: z.string().max(200) });
+
+      // a server function is a public endpoint: its input checked by the schema, the caller checked here
+      export const renameNote = server(Rename, async ({ id, title }) => {
+        const user = locals().user;
+        if (!user) return error({ message: "Sign in" }, 401);
+        const note = await db.note(id);
+        if (note?.ownerId !== user.id) return error({ message: "Not yours" }, 404); // 404, not 403: do not say it exists
+        return db.renameNote(id, title);
+      });
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Endpoints refuse writes from another site.</b> A <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or{" "}
+        <code>DELETE</code> whose <code>Origin</code> is another host gets 403, unless the file lists it (<code>export const origins</code>).
+        Each endpoint still checks who is calling: see <a href="/docs/api-routes">API routes</a>.
+      </li>
+      <li>
+        <b>A server function is a public endpoint too.</b> The middleware of its file's folder guards it; a module outside{" "}
+        <code>routes/</code> gets the root's only. A call from another site gets 403. Only <code>server()</code> functions can be called,
+        and every one can, whether a page calls it or not. See <a href="/docs/server-functions">Server functions</a>.
+      </li>
+      <li>
+        <b>A server function's body is 10 MB at most,</b> or its <code>maxSize</code>: see{" "}
+        <a href="/docs/uploads">File uploads</a>.
+      </li>
+    </ul>
+    <h2>Redirects</h2>
+    <p>
+      A redirect leaves the app only for a page. <code>navigate()</code>, and a load's or a server function's <code>redirect()</code>{" "}
+      followed in the browser, go to <code>http(s)</code> URLs only. A <code>javascript:</code> or <code>data:</code> URL, such as a{" "}
+      <code>?next=</code> from a user, goes nowhere.
+    </p>
+    <p>
+      Another site's URL is still followed. Check a <code>next</code> you did not write, and keep it a path: one that starts with one{" "}
+      <code>/</code>, not two.
+    </p>
+    <Code title="routes/login.ts">{`
+      // after the sign-in, back where the reader was: a path of this site, never another site's URL
+      const safeNext = (next: string | null) => (next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\\\") ? next : "/");
+
+      export const POST = async ({ request, url }: HandlerArgs<"/login">) => {
+        // … the password checked, session().set({ userId })
+        return redirect(safeNext(url.searchParams.get("next")));
+      };
+    `}</Code>
+    <h2>Cookies</h2>
+    <ul class="points">
+      <li>
+        <b>
+          <code>cookies().set</code>
+        </b>{" "}
+        refuses a <code>path</code> or a <code>domain</code> with a <code>;</code>, so one taken from a request cannot add attributes. For a
+        session, a name that starts with <code>__Host-</code> keeps other subdomains from setting it.
+      </li>
+      <li>
+        <b>A form's result is shown, not trusted.</b> <a href="/docs/forms"><code>formResult()</code></a> reads a cookie the browser sends
+        back, and a page on a sibling subdomain can set that cookie too. fk escapes it as any text, and its page is <code>no-store</code>.
+        Grant nothing on what it says (a "paid", a role): read that from your own data.
+      </li>
+      <li>
+        <b>Behind a proxy,</b> have it pass on the site's host (<code>Host</code> or <code>X-Forwarded-Host</code>) and{" "}
+        <code>X-Forwarded-Proto</code>. fk reads them to tell the site's own forms from another site's, and to set cookies{" "}
+        <code>Secure</code>. A request that looks local (<code>localhost</code>, and no such header) gets cookies without it, as in
+        development; <code>{"{ secure: true }"}</code> forces it.
+      </li>
+    </ul>
+    <h2>Errors</h2>
+    <p>
+      A build never shows an error's details. <code>dist/server.js</code> answers a bare 500 whatever <code>NODE_ENV</code> is, and the
+      stack goes to the server's log. <code>fk dev</code> shows it, and listens on this machine only unless given <code>--host</code>.
+    </p>
+    <h2>Left to the app</h2>
+    <p>
+      <b>Security headers</b> (<code>Content-Security-Policy</code>, <code>X-Content-Type-Options</code>, <code>X-Frame-Options</code>,{" "}
+      <code>Strict-Transport-Security</code>): fk sets none. The root's <code>middleware.ts</code> adds them to every answer with{" "}
+      <code>onResponse</code>:
+    </p>
+    <Code title="routes/middleware.ts">{`
+      // the headers fk does not set, on every answer
+      export default ({ onResponse }: MiddlewareArgs<"/middleware">) => {
+        onResponse((response) => {
+          const h = response.headers;
+          h.set("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'");
+          h.set("x-content-type-options", "nosniff");
+          h.set("referrer-policy", "strict-origin-when-cross-origin");
+          h.set("strict-transport-security", "max-age=63072000; includeSubDomains");
+        });
+      };
+    `}</Code>
+    <p>
+      <b>Limits</b> other than a server function's body are a proxy's or the app's to set: how large an endpoint's body is (Bun takes
+      128 MB by default), and how often one client may call.
+    </p>
+  </>
+);

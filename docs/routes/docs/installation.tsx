@@ -1,0 +1,117 @@
+// /docs/installation: the Installation guide (see docs/guides.ts for the list and its order).
+import { prerender } from "fk/routes";
+import { Code } from "../../code";
+import { GuidePage } from "../../pages/guide";
+
+// a static file at the build (fk build, and --static for a static host)
+export const paths = prerender();
+
+export default () => <GuidePage slug="installation" Page={Install} />;
+
+const Install = () => (
+  <>
+    <h1>Installation</h1>
+    <p>
+      fk runs on <a href="https://bun.sh">Bun</a> (tested with 1.4.4), and on Bun only: its dev server, its builds and its production
+      server are Bun's. That is where its numbers come from (a build in ~50 ms, a save in 56 ms) and why it has no other dependency: Bun
+      transpiles, serves and bundles the app. Node, Deno and other bundlers are not supported. It is not on npm (the name <code>fk</code> there is another package): add it from its Git repository, at a release tag.
+    </p>
+    <Code lang="sh">{`
+      bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.45.0
+    `}</Code>
+    <p>
+      To upgrade, add it again with the new tag. The <code>fk</code> command comes with it: <code>bunx fk</code>, or from the
+      project's scripts.
+    </p>
+    <h2>TypeScript</h2>
+    <p>
+      JSX goes through fk's runtime and types, and fk's sources use the DOM's types (the <code>tsconfig.json</code> of{" "}
+      <code>bun init</code> has only <code>ESNext</code>):
+    </p>
+    <Code title="tsconfig.json">{`
+      {
+        "compilerOptions": {
+          "lib": ["ESNext", "DOM", "DOM.Iterable"],
+          "jsx": "react-jsx",
+          "jsxImportSource": "fk",
+          "module": "Preserve",
+          "moduleResolution": "bundler",
+          "types": ["bun"]
+        }
+      }
+    `}</Code>
+    <h2>A first page</h2>
+    <Code title="index.html">{`
+      <!doctype html>
+      <html>
+        <head><meta charset="utf-8" /><title>App</title></head>
+        <body>
+          <div id="app"></div>
+          <script type="module" src="./main.tsx"></script>
+        </body>
+      </html>
+    `}</Code>
+    <Code title="main.tsx">{`
+      import { render, signal } from "fk";
+
+      const count = signal(0);
+
+      render(<button onClick={() => count.value++}>clicked {count.value} times</button>, document.getElementById("app")!);
+    `}</Code>
+    <Code title="package.json">{`
+      "scripts": {
+        "dev": "fk dev index.html",
+        "build": "fk build index.html"
+      }
+    `}</Code>
+    <p>
+      <code>bun run dev</code> serves it with hot components; <code>bun run build</code> writes the minified app to <code>dist/</code>. With no
+      entry, <code>fk dev</code> and <code>fk build</code> look for a <code>routes/</code> folder or an <code>index.html</code> in the current
+      folder. For pages rendered on the server (a <code>routes/</code> folder at the app's root, each file a page), see the{" "}
+      <a href="/docs/quick-start">Quick start</a>.
+    </p>
+    <h2>Tests</h2>
+    <p>
+      <code>bun test</code> compiles JSX with fk's compiler, as <code>fk dev</code> and <code>fk build</code> do, once the plugin is
+      loaded first. With no DOM in the tests, load the server's: the logic runs as it does anywhere, and a component is tested by the HTML
+      the server writes for it.
+    </p>
+    <Code title="bunfig.toml">{`
+      [test]
+      preload = ["fk/ssr-plugin"]
+    `}</Code>
+    <Code title="cart.test.tsx">{`
+      import { expect, test } from "bun:test";
+      import { memo, signal } from "fk";
+      import { renderToString } from "fk/server";
+      import { Price } from "./Price";
+
+      test("the total follows the items", () => {
+        const items = signal([{ cents: 250 }, { cents: 199 }]);
+        const total = memo(() => items.value.reduce((sum, i) => sum + i.cents, 0));
+        expect(total.value).toBe(449);
+        items.value = [...items.value, { cents: 1 }];
+        expect(total.value).toBe(450);
+      });
+
+      test("Price renders its markup", async () => {
+        expect(await renderToString(() => <Price cents={1999} />)).toContain('<b class="price">19.99</b>');
+      });
+    `}</Code>
+    <Code lang="sh">{`
+      $ bun test
+       2 pass
+       0 fail
+    `}</Code>
+    <p>
+      Tests that click and type need a DOM, which Bun has not: with a DOM library of the app's choice loaded first, load the browser's
+      plugin instead (one or the other: both at once compile a module twice).
+    </p>
+    <Code title="fk-preload.ts">{`
+      import { plugin } from "bun";
+      import { fk } from "fk/plugin";
+
+      plugin(fk()); // bunfig.toml: [test] preload = ["<the DOM library's setup>", "./fk-preload.ts"]
+    `}</Code>
+  </>
+);
