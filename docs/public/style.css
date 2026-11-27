@@ -48,16 +48,16 @@ code, pre, kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, 
   --diagram-dom: #8250df;
   --diagram-data: #3f6212;
   --diagram-write: #cf222e;
-  /* code: fk's own palette (pink keywords, lime functions, green strings, lavender names), its hues darkened to read on white */
-  --code-bg: #fafafa;
-  --keyword: #b5179e;
-  --function: #5c7a00;
-  --string: #2f7a10;
-  --property: #5b52d6;
-  --type: #c2185b;
-  --variable: #3b3970;
-  --number: #4a7a2e;
-  --comment: #696e66;
+  --code-bg: var(--background);
+  /* code: GitHub's light palette (Primer), on the page's own background */
+  --keyword: #cf222e;
+  --function: #8250df;
+  --string: #0a3069;
+  --property: #0550ae;
+  --type: #953800;
+  --variable: #1f2328;
+  --number: #0550ae;
+  --comment: #59636e;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -68,7 +68,7 @@ code, pre, kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, 
     --info: #58a6ff; --success: #3fb950; --warning: #d29922; --error: #f85149; --selection: #365314;
     --diagram-code: #58a6ff; --diagram-dom: #bc8cff; --diagram-data: #a8ff53; --diagram-write: #ff7b72;
     /* code: fk's own palette, as the site first had it */
-    --code-bg: #0d0e12; --keyword: #e888f8; --function: #d9f07c; --string: #afec73; --property: #9c9af2; --type: #f770c6; --variable: #cccbff; --number: #b5cea8; --comment: #6f736d;
+    --code-bg: var(--background); --keyword: #ff7b72; --function: #d2a8ff; --string: #a5d6ff; --property: #79c0ff; --type: #ffa657; --variable: #e6edf3; --number: #79c0ff; --comment: #9198a1;
   }
 }
 :root[data-theme="dark"] {
@@ -79,7 +79,7 @@ code, pre, kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, 
   --info: #58a6ff; --success: #3fb950; --warning: #d29922; --error: #f85149; --selection: #365314;
   --diagram-code: #58a6ff; --diagram-dom: #bc8cff; --diagram-data: #a8ff53; --diagram-write: #ff7b72;
   /* code: fk's own palette, as the site first had it */
-  --code-bg: #0d0e12; --keyword: #e888f8; --function: #d9f07c; --string: #afec73; --property: #9c9af2; --type: #f770c6; --variable: #cccbff; --number: #b5cea8; --comment: #6f736d;
+  --code-bg: var(--background); --keyword: #ff7b72; --function: #d2a8ff; --string: #a5d6ff; --property: #79c0ff; --type: #ffa657; --variable: #e6edf3; --number: #79c0ff; --comment: #9198a1;
 }
 :root {
   --radius: 8px;

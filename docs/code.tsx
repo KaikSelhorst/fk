@@ -1,4 +1,4 @@
-// A code block with syntax colors (the Trigger.dark palette): tokenized the
+// A code block with syntax colors (GitHub's light and dark pair, style.css): tokenized the
 // same way on the server and in the browser, so hydration takes it over.
 const TSX =
   /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(import|from|export|default|const|let|var|function|return|async|await|new|if|else|for|of|in|true|false|null|undefined|type|interface|extends|as)\b|(<\/?[A-Za-z][\w.:-]*|\/?>)|\b(\d+(?:\.\d+)?)\b|([A-Za-z_$][\w$]*)(?=\s*\()/g;
