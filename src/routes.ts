@@ -3329,8 +3329,8 @@ type CheckedEntry<E> = E extends string ? SitemapPath<E> : E extends { path: inf
 const XML_SPECIAL = /[&<>"']/;
 /** What a URL cannot hold as is (RFC 3986): beyond ASCII, a space, `"<>\\^\`{|}`, a `%` that starts no escape. */
 const UNENCODED = /[^\x21-\x7e]|["<>\\^`{|}]|%(?![0-9a-fA-F]{2})/gu;
-/** Whether a path needs either: encoding, or XML's escapes (`&`, `'`) */
-const RAW = /[^\x21-\x7e]|["<>\\^`{|}&']|%(?![0-9a-fA-F]{2})/;
+/** Whether a path may need either, encoding or XML's escapes: a character outside the ones a URL takes as they are, `%` included (its escape kept by UNENCODED) */
+const RAW = /[^!#$()*+,\-./0-9:;=?@A-Z[\]_a-z~]/;
 /** W3C Datetime, as sitemaps take it: "2026", "2026-12", "2026-12-01", or with a time and its zone. */
 const W3C_DATE = /^\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?)?)?$/;
 /** A sitemap past the protocol's limits: one message for both. */
@@ -3380,11 +3380,13 @@ export async function sitemap<const U extends readonly SitemapEntry[] = SitemapE
       tail = path.replace(UNENCODED, (c) => encodeURIComponent(c));
       if (XML_SPECIAL.test(tail)) tail = Bun.escapeHTML(tail);
     }
-    const when = typeof u === "string" || u.lastmod === undefined ? "" : `<lastmod>${lastmodOf(u.lastmod, path)}</lastmod>`;
+    // (each entry one template, its date inside: no string nested in another for the Response to flatten)
+    const lastmod = typeof u === "string" || u.lastmod === undefined ? null : lastmodOf(u.lastmod, path);
     if (def === -1) {
-      xml += `<url><loc>${heads[0]}${tail}</loc>${when}</url>\n`;
+      xml += lastmod === null ? `<url><loc>${heads[0]}${tail}</loc></url>\n` : `<url><loc>${heads[0]}${tail}</loc><lastmod>${lastmod}</lastmod></url>\n`;
       continue;
     }
+    const when = lastmod === null ? "" : `<lastmod>${lastmod}</lastmod>`;
     let other = "";
     for (let i = 0; i < locales.length; i++) {
       locs[i] = heads[i] + (prefixed[i] && path === "/" ? "" : tail);
@@ -3397,5 +3399,8 @@ export async function sitemap<const U extends readonly SitemapEntry[] = SitemapE
   // (ASCII only: every URL percent-encoded, so its length is its bytes)
   if (xml.length > 50 * 1024 * 1024)
     throw tooBig(`${(xml.length / 1024 / 1024).toFixed(1)} MB`);
-  return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8" } });
+  const res = new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8" } });
+  // its body at hand, as a page rendered whole: fk's server gzips it without reading a stream (5 MB to ~150 kB for a crawler)
+  (res as unknown as Record<symbol, string>)[PAGE] = xml;
+  return res;
 }

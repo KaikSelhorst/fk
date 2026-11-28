@@ -1387,10 +1387,10 @@ function gzipped(page, start) {
 // route's JSON, a small page) stays off a promise, Bun's faster path
 function compressed(request, res) {
   const body = res.body;
-  if (body === null || res.headers.has("content-encoding") || !(res.headers.get("content-type") ?? "").startsWith("text/html")) return res;
-  if (!(request.headers.get("accept-encoding") ?? "").includes("gzip")) return res;
-  // a page renderToResponse rendered whole: its body at hand
+  // a page renderToResponse rendered whole, or a sitemap(): its body at hand, whatever its type
   const page = res[PAGE];
+  if (body === null || res.headers.has("content-encoding") || (page === undefined && !(res.headers.get("content-type") ?? "").startsWith("text/html"))) return res;
+  if (!(request.headers.get("accept-encoding") ?? "").includes("gzip")) return res;
   if (page !== undefined) {
     if (page.length < SMALL) return res;
     const h = new Headers(res.headers);

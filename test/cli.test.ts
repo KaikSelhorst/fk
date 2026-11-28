@@ -1064,6 +1064,10 @@ export const POST = () => new Response("posted");
 `,
         "routes/api/now.ts": `export const GET = () => ({ at: process.env.FK_STAMP || "server" });
 `,
+        // a sitemap made on each request, of many pages: gzipped as a page is
+        "routes/all.xml.ts": `import { sitemap } from "fk/routes";
+export const GET = () => sitemap("https://acme.com", Array.from({ length: 500 }, (_, i) => "/posts/p" + i));
+`,
       });
       const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, env: { ...process.env, FK_STAMP: "build" }, stdout: "pipe", stderr: "pipe" });
       expect(b.stderr.toString()).toBe("");
@@ -1091,6 +1095,10 @@ export const POST = () => new Response("posted");
       expect((await fetch(`${base}/api/other`)).status).toBe(404);
       expect(await (await fetch(`${base}/api/hello`, { method: "POST", headers: { origin: base } })).text()).toBe("posted");
       expect(await (await fetch(`${base}/api/now`)).json()).toEqual({ at: "server" });
+      const all = await fetch(`${base}/all.xml`, { headers: { "accept-encoding": "gzip" }, decompress: false } as RequestInit);
+      expect([all.headers.get("content-encoding"), all.headers.get("content-type")]).toEqual(["gzip", "application/xml; charset=utf-8"]);
+      expect(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await all.arrayBuffer())))).toContain("<loc>https://acme.com/posts/p499</loc>");
+      expect((await (await fetch(`${base}/all.xml`, { headers: { "accept-encoding": "identity" } })).text()).length).toBeGreaterThan(20000);
     } finally {
       server?.kill();
       await server?.exited;
