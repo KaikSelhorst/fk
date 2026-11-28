@@ -38,7 +38,7 @@ const Deploy = () => (
           <td>
             <code>fk build --static</code>
           </td>
-          <td>files only: no server functions, endpoints, WebSockets or sessions</td>
+          <td>files only: no server functions, WebSockets or sessions; an endpoint's GET is a file</td>
         </tr>
       </tbody>
     </table>
@@ -145,8 +145,12 @@ const Deploy = () => (
         <code>.html</code> for a path without one.
       </li>
       <li>
-        <b>What needs a server stops the build,</b> and the error names it: a server function, an endpoint, WebSockets, sessions, or a
-        middleware that answers (a guard).
+        <b>Each endpoint's GET is a file</b> at its path (<code>routes/sitemap.xml.ts</code> is <code>sitemap.xml</code>, served by
+        the host with the type its extension gives), written after the pages. One with parameters lists its paths, as a page does.
+      </li>
+      <li>
+        <b>What needs a server stops the build,</b> and the error names it: a server function, an endpoint that answers only a POST (or
+        anything but a 200 to its GET), WebSockets, sessions, or a middleware that answers (a guard).
       </li>
       <li>
         <b>Headers the app sets</b> (<code>onResponse</code>) are a warning: a static host sends none of them.

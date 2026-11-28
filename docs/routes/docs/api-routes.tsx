@@ -110,6 +110,10 @@ const ApiRoutes = () => (
       export const POST = async ({ request }: HandlerArgs<"/api/subscribe">) => db.subscribe((await request.formData()).get("email"));
     `}</Code>
     <p>
+      An endpoint whose answer changes only with a deploy, such as a sitemap or a feed, can be written once at the build and sent as a file:
+      see <a href="/docs/static-pages#sitemap">Static pages</a>.
+    </p>
+    <p>
       What fk guards on the server (a write or a call from another site, a folder's middleware, redirects) and what is left to the app
       (input from the network, who is calling):{" "}
       <a href="/docs/security">Security</a>.
