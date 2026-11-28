@@ -147,6 +147,10 @@ const StaticPages = () => (
         <code>{"export const load = () => redirect(\"/new\")"}</code>).
       </li>
       <li>
+        <b>Pages behind a guard are left out.</b> fk runs a page's middleware once per path, as a search engine would ask (a GET with no
+        cookie). If it answers, with a redirect to the login or a 401, the page is not listed. A static build already refuses such a page.
+      </li>
+      <li>
         <b>What fk cannot read in the page's file is checked.</b> If the meta comes from a layout or a component, or the redirect depends on
         the request, a static build that lists the page stops and says how to fix it, and <code>fk dev</code> warns about a listed page that
         redirected.
@@ -158,7 +162,7 @@ const StaticPages = () => (
     </ul>
     <p class="note">
       Measured: 50,000 URLs in 3.4–4.1 ms, against 5.4–6.1 ms for Next's own sitemap code, which does not escape <code>&amp;</code>. It
-      adds 0 B to the browser, and 1,171 B gzip to a server that uses it.
+      adds 0 B to the browser, and 1.2 kB gzip to a server that uses it.
     </p>
     <h2>Middleware and guards</h2>
     <p>

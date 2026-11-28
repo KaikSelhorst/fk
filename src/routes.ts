@@ -3275,8 +3275,10 @@ const NOINDEX = /<meta\b(?=[^>]*\bname=["']?robots["'\s>])(?=[^>]*\bcontent=["']
  * app's: add them). A page whose own code asks not to be indexed (`<meta
  * name="robots" content="noindex">` in its JSX) or whose load only redirects
  * (`load = () => redirect(…)`) is left out, read from its file: the same list
- * with a server and as a static site. Called while a request is answered (a
- * sitemap's GET, a load).
+ * with a server and as a static site. A page behind a middleware is asked
+ * for as a search engine would (a GET, no cookie), its middleware run once
+ * per path: one that answers (a guard) leaves it out. Called while a
+ * request is answered (a sitemap's GET, a load).
  */
 export async function pages(): Promise<string[]> {
   if (known === undefined)
@@ -3285,7 +3287,20 @@ export async function pages(): Promise<string[]> {
   for (const e of known) {
     if (e.kind !== "page") continue;
     const p = prerenderOf(e) ?? (keyOf(e).includes("[") ? null : ONE);
-    if (p !== null && e.noindex !== true) out.push(...(await pathsOf(e, p)));
+    if (p === null || e.noindex === true) continue;
+    const paths = await pathsOf(e, p);
+    const mws = middlewareOf(known, e);
+    if (mws.length === 0) {
+      out.push(...paths);
+      continue;
+    }
+    // behind a middleware: asked as a search engine would (a GET, no cookie), once; one that answers (a guard's
+    // redirect to the login, a 401) keeps the page out, as a static build refuses it
+    for (const path of paths) {
+      const url = new URL("http://localhost" + path);
+      const params = matchPattern(patternOf(e), segments(url.pathname), false) ?? {};
+      if ((await stopped(mws, params, url, new Request(url, { headers: { host: "localhost", accept: "text/html" } }))) === null) out.push(path);
+    }
   }
   return out;
 }

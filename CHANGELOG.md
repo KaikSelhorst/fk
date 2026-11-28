@@ -15,10 +15,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   path or `{ path, lastmod }`. A page whose own file asks not to be indexed
   (`<meta name="robots" content="noindex">` in its JSX) or whose load only
   redirects is left out, the same with a server and without; what its file
-  does not say is a static build's error and a warning in fk dev. 50,000
+  does not say is a static build's error and a warning in fk dev. A page
+  behind a guard is left out: its middleware run once per path as a search
+  engine asks (a GET, no cookie), and one that answers keeps it out. 50,000
   URLs in 3.4–4.1 ms (Next's own: 5.4–6.1 ms, `&` unescaped). Paths
   percent-encoded, a lastmod checked as a W3C date, 50 MB at most. 0 B in
-  the browser, +1,171 B gzip for a server that uses it.
+  the browser, +1,248 B gzip for a server that uses it.
 - An endpoint written once: `export const paths = prerender()` in it, and
   `fk build` runs its GET per path and the server sends the file with the
   headers it answered, after its middleware, with an ETag; `{ only: true }`

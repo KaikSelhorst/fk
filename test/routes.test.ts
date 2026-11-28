@@ -1226,6 +1226,29 @@ describe("pages() and sitemap()", () => {
     expect(locs).toEqual(["https://acme.com/posts/ol%C3%A1%20mundo", "https://acme.com/a%20b", "https://acme.com/100%25", "https://acme.com/q%22%3Cx%3E", "https://acme.com/about", "https://acme.com/about"]);
   });
 
+  test("pages(): a page behind a middleware that answers a visitor with no cookie (a guard) is left out; one that only gives locals stays", async () => {
+    const asked: string[] = [];
+    const tree: RouteEntry[] = [
+      page("p0", [], "about"),
+      { id: "m1", kind: "middleware", dir: ["admin"], seg: "", load: false, mod: { default: (({ url, request }: MiddlewareArgs) => {
+        asked.push(url.pathname);
+        if (!request.headers.get("cookie")) throw redirect("/login");
+        return { user: "ada" };
+      }) as never } },
+      page("p1", ["admin"], ""),
+      page("p2", ["admin"], "users"),
+      { id: "m2", kind: "middleware", dir: ["blog"], seg: "", load: false, mod: { default: (() => ({ theme: "dark" })) as never } },
+      page("p3", ["blog"], ""),
+      { id: "e", kind: "endpoint", dir: [], seg: "sitemap.xml", load: false, mod: { GET: () => sitemap("https://acme.com") } as RouteModule },
+    ];
+    const xml = await (await endpointResponse(tree, new Request("http://localhost/sitemap.xml")))!.text();
+    expect([...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual(["https://acme.com/about", "https://acme.com/blog"]);
+    asked.length = 0;
+    expect(await pages()).toEqual(["/about", "/blog"]);
+    // each guarded path asked once per call, as a search engine would
+    expect(asked).toEqual(["/admin", "/admin/users"]);
+  });
+
   test("sitemap(): a lastmod that is no W3C date, or an invalid Date, is an error with the format", async () => {
     await expect(sitemap("https://acme.com", [{ path: "/x", lastmod: "yesterday" }])).rejects.toThrow('sitemap(): /x\'s lastmod: fk expected a Date or a W3C date ("2026-12-01", "2026-12-01T10:00:00Z"), and found "yesterday"');
     await expect(sitemap("https://acme.com", [{ path: "/x", lastmod: new Date("nope") }])).rejects.toThrow("and found an invalid Date");
