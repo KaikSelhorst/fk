@@ -94,10 +94,18 @@ export const study: Feature = {
       "run: \"has files fk build did not write\"), since v0.46.0. The static build writes `.nojekyll` first now, " +
       "and a folder holding it is fk's to empty, even after a build that stopped. Seen and not explained: four " +
       "builds of " +
-      "the docs in a row whose /benchmarks answered 500, then none in eleven, with and without these changes.",
-    "Left: with a server, an endpoint's `paths = prerender()` written once at the build and served as a file (today " +
-      "it answers each request: 20 ms for 50,000 URLs); prerender()'s parameters typed for an endpoint's key (typed " +
-      "for pages only); a guide's section (API routes, Static pages).",
+      "the docs in a row whose /benchmarks answered 500, then none in eleven, with and without these changes. " +
+      "Looked for again: eight server builds of the docs and three static ones, /benchmarks 200 in every one; its " +
+      "page reads nothing at request time (benchmarks.json is bundled), so nothing there can differ between runs. " +
+      "Not reproduced: closed until it is seen again.",
+    "Done after it (the three left): with a server, an endpoint's `paths = prerender()` is written once by fk " +
+      "build (dist/static, with the headers its GET answered: its content type, a Cache-Control of its own) and " +
+      "sent as a file after its middleware, with an ETag (a 304), brotli and gzip copies; `{ only: true }` a 404 " +
+      "outside the list, its other methods run, fk dev runs it on each request. Its code is in the server only " +
+      "when an endpoint exports `paths` (FK_ENDPOINT_FILES, set by the build): an app without one, byte-identical " +
+      "(67,544 B before and after, test/routes-app). prerender()'s list typed by an endpoint's key as by a page's " +
+      "(a layout's key an error). The guide: Static pages (Endpoints written once, A sitemap), Deploy (an " +
+      "endpoint's GET a file with --static), API routes (a link to it).",
     "The experiments that decide: the docs' sitemap generated from what fk knows, compared with their 60 pages (none " +
       "missing, none extra: no 404, no redirect, no Lab draft that should stay out); the XML checked against the " +
       "protocol's schema; an endpoint prerendered by `fk build --static` and served by a plain file server with " +

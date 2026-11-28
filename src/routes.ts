@@ -1485,6 +1485,22 @@ export async function endpointResponse(routes: RouteEntry[], request: Request, s
       if (err instanceof Response) return err;
       throw err;
     }
+  // an endpoint written once (paths = prerender()): its file, after its middleware
+  // (a build with none: FK_ENDPOINT_FILES "0", and this is not in the server; fk dev: unset, here)
+  if (process.env.FK_ENDPOINT_FILES !== "0" && (method === "GET" || method === "HEAD") && m.GET !== undefined) {
+    const p = prerenderOf(found.e);
+    if (p !== null) {
+      const path = from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q);
+      const s = staticFiles();
+      const file = s?.files?.get(path);
+      if (file !== undefined) {
+        const res = s!.send(file[0], request, file[1]);
+        return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
+      }
+      // outside its list: with `only`, a 404 (built: every listed path has its file); else run, as a page is
+      if (p.only && (s?.files !== undefined || !(await pathsOf(found.e, p)).includes(path))) return new Response("Not Found", { status: 404 });
+    }
+  }
   const handler = m[method as Method] ?? (method === "HEAD" ? m.GET : undefined);
   // a socket's path asked without a handshake (a link, a fetch): it takes WebSockets
   if (handler === undefined && m.socket !== undefined && method === "GET") return new Response("expected a WebSocket handshake", { status: 426, headers: { upgrade: "websocket" } });
@@ -2948,10 +2964,10 @@ export async function preloadRoutes(routes: RouteEntry[], at?: string, path: str
 
 const PRERENDER = /* @__PURE__ */ Symbol.for("fk.prerender");
 
-/** What `prerender()` gives: a page's static paths (see prerender). */
+/** What `prerender()` gives: a page's or an endpoint's static paths (see prerender). */
 export interface Prerender<P extends Params = Params> {
   readonly [PRERENDER]: true;
-  /** its parameters' list; null: a page without parameters */
+  /** its parameters' list; null: a route without parameters */
   readonly list: (() => P[] | Promise<P[]>) | null;
   /** a path outside the list is a 404 (else rendered on each request) */
   readonly only: boolean;
@@ -2968,9 +2984,11 @@ export interface Prerender<P extends Params = Params> {
  * navigation reads the data the same way. A path outside the list is
  * rendered on each request, as any page (`{ only: true }`: a 404). Nothing
  * changes them until the next build. The browser's build drops it, as it
- * drops `load`.
+ * drops `load`. In an endpoint (`routes/sitemap.xml.ts`, a feed), the same:
+ * its GET run once per path at the build, written with the headers it
+ * answered, and sent as a file after its middleware; its other methods run.
  */
-export function prerender<K extends RouteKey<"page"> = never>(
+export function prerender<K extends RouteKey<"page" | "endpoint"> = never>(
   list?: () => ParamsOf<K>[] | Promise<ParamsOf<K>[]>,
   options?: { only?: boolean },
 ): Prerender<ParamsOf<K>> {
@@ -3026,8 +3044,10 @@ interface StaticFiles {
   pages: Map<string, string>;
   /** a route's data ("<id> <key>") → its JSON's file */
   data: Map<string, string>;
-  /** a file's answer to `request`: compressed as the browser takes it, a page's with its ETag (a 304 when the browser has it) */
-  send(file: string, request: Request): Response;
+  /** an endpoint's path (prerender()) → its file and the headers it answered with */
+  files?: Map<string, [string, Record<string, string>]>;
+  /** a file's answer to `request`: compressed as the browser takes it, a page's and an endpoint's with an ETag (a 304 when the browser has it) */
+  send(file: string, request: Request, headers?: Record<string, string>): Response;
 }
 const staticFiles = (): StaticFiles | undefined => (globalThis as { [k: symbol]: StaticFiles | undefined })[Symbol.for("fk.static")];
 
@@ -3165,26 +3185,41 @@ export async function prerenderPages(
 const ONE = /* @__PURE__ */ prerender() as Prerender;
 
 /**
- * fk build --static: each endpoint's GET written as a file at its path
- * (`routes/sitemap.xml.ts`: `sitemap.xml`), as every page is, after the pages
- * (a sitemap's pages() then knows which ones they left out). One with
- * parameters lists its paths (`paths = prerender(() => …)`). An endpoint that
- * has no GET, or answers another status, needs a server: an error naming it.
+ * An endpoint's GET written once, after the pages (a sitemap's pages() then
+ * knows which ones they left out). fk build --static (`all`): every
+ * endpoint, a file at its path (`routes/sitemap.xml.ts`: `sitemap.xml`), as
+ * every page is; one with parameters lists its paths (`paths = prerender(() =>
+ * …)`), and one that has no GET, or answers another status, needs a server:
+ * an error naming it. fk build: those that export `paths = prerender(…)`,
+ * which the built server then sends as files (see endpointResponse), with
+ * the headers they answered (their content type).
  */
-export async function prerenderEndpoints(routes: RouteEntry[], answer: (request: Request) => Promise<Response>): Promise<{ path: string; body: Uint8Array }[]> {
-  const out: { path: string; body: Uint8Array }[] = [];
+export async function prerenderEndpoints(
+  routes: RouteEntry[],
+  answer: (request: Request) => Promise<Response>,
+  all = true,
+): Promise<{ route: string; path: string; body: Uint8Array; headers: [string, string][] }[]> {
+  const out: { route: string; path: string; body: Uint8Array; headers: [string, string][] }[] = [];
   for (const e of routes) {
     if (e.kind !== "endpoint") continue;
     const key = keyOf(e);
-    const p = prerenderOf(e) ?? (key.includes("[") ? null : ONE);
+    const listed = prerenderOf(e);
+    if (!all && listed === null) continue;
+    const p = listed ?? (key.includes("[") ? null : ONE);
     if (p === null) throw new Error(`routes${key}: an endpoint with parameters, and fk build --static writes each endpoint's GET as a file: fk expected its paths and found none. List them: export const paths = prerender(() => [/* { … } */])`);
     for (const path of await pathsOf(e, p)) {
       const res = await answer(new Request("http://localhost" + path, { headers: { host: "localhost" } }));
       if (res.status !== 200)
-        throw new Error(`routes${key}: ${path} answered ${res.status} to the build's GET: a static site writes each endpoint's GET as a file, and has no server to answer anything else (a POST, an error); build it for a server (fk build)`);
+        throw new Error(
+          all
+            ? `routes${key}: ${path} answered ${res.status} to the build's GET: a static site writes each endpoint's GET as a file, and has no server to answer anything else (a POST, an error); build it for a server (fk build)`
+            : `routes${key}: ${path} answered ${res.status} when its GET ran for the build: an endpoint written once answers 200 (take the path out of prerender()'s list)`,
+        );
       const body = new Uint8Array(await res.arrayBuffer());
       if (built.size > 0) unindexed(key, body);
-      out.push({ path, body });
+      // what its file is sent with: the endpoint's own headers, not a request's (its length, a cookie, a date)
+      const headers = [...res.headers].filter(([h]) => !["content-length", "content-encoding", "set-cookie", "date", "etag"].includes(h));
+      out.push({ route: key, path, body, headers });
     }
   }
   return out;

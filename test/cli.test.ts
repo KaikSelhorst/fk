@@ -1046,6 +1046,58 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
     }
   }, 60000);
 
+  test("fk build writes an endpoint with paths = prerender() once: the server sends its file with its headers, after its middleware; its other methods and the other endpoints run", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
+    let server: ReturnType<typeof Bun.spawn> | null = null;
+    try {
+      write(top, {
+        ...BLOG,
+        "routes/sitemap.xml.ts": `import { prerender, sitemap } from "fk/routes";
+export const paths = prerender();
+export const GET = () => sitemap("https://acme.com");
+`,
+        "routes/api/[slug].ts": `import { prerender } from "fk/routes";
+export const paths = prerender(() => [{ slug: "hello" }], { only: true });
+export const GET = ({ params }: { params: { slug: string } }) =>
+  new Response(JSON.stringify({ slug: params.slug, at: process.env.FK_STAMP || "server" }), { headers: { "content-type": "application/json", "cache-control": "public, max-age=60" } });
+export const POST = () => new Response("posted");
+`,
+        "routes/api/now.ts": `export const GET = () => ({ at: process.env.FK_STAMP || "server" });
+`,
+      });
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, env: { ...process.env, FK_STAMP: "build" }, stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      expect(b.stdout.toString()).toMatch(/dist\/static routes\/sitemap\.xml +[\d.]+ kB  \(br [\d.]+ kB\)  1 file\n/);
+      const m = JSON.parse(readFileSync(join(top, "dist/static/manifest.json"), "utf8"));
+      expect(Object.keys(m.files).sort()).toEqual(["/api/hello", "/sitemap.xml"]);
+      const port = freePort();
+      server = Bun.spawn([process.execPath, "dist/server.js"], { cwd: top, env: { ...process.env, PORT: String(port), FK_STAMP: "" }, stdout: "pipe", stderr: "pipe" });
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+      // the file, as the build's GET answered it: its content type, the middleware's onResponse, a tag (a 304)
+      const map = await fetch(`${base}/sitemap.xml`);
+      expect([map.status, map.headers.get("content-type"), map.headers.get("x-site"), map.headers.get("cache-control")]).toEqual([200, "application/xml; charset=utf-8", "blog", "no-cache"]);
+      const xml = await map.text();
+      expect(xml).toContain("<loc>https://acme.com/posts/hello</loc>");
+      expect(xml).toContain("<loc>https://acme.com/about</loc>");
+      expect((await fetch(`${base}/sitemap.xml`, { headers: { "if-none-match": map.headers.get("etag")! } })).status).toBe(304);
+      const head = await fetch(`${base}/sitemap.xml`, { method: "HEAD" });
+      expect([head.status, head.headers.get("content-type"), await head.text()]).toEqual([200, "application/xml; charset=utf-8", ""]);
+      // its own cache-control kept; written at the build
+      const hello = await fetch(`${base}/api/hello`);
+      expect([hello.headers.get("cache-control"), await hello.json()]).toEqual(["public, max-age=60", { slug: "hello", at: "build" }]);
+      // outside the list with only: a 404; its POST runs; an endpoint without paths runs on each request
+      expect((await fetch(`${base}/api/other`)).status).toBe(404);
+      expect(await (await fetch(`${base}/api/hello`, { method: "POST", headers: { origin: base } })).text()).toBe("posted");
+      expect(await (await fetch(`${base}/api/now`)).json()).toEqual({ at: "server" });
+    } finally {
+      server?.kill();
+      await server?.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("fk dev: every page rendered, a path outside the list warned about once, or a 404 with only", async () => {
     const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
     const port = freePort();

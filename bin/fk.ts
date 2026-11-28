@@ -666,7 +666,7 @@ async function compress(dir: string): Promise<Map<string, number>> {
  */
 function compressPages(dir: string) {
   for (const name of readdirSync(dir)) {
-    if (!/\.(html|json)$/.test(name)) continue;
+    if (!/\.(html|json|res)$/.test(name)) continue;
     const file = join(dir, name);
     const data = readFileSync(file);
     if (data.length < 1024) continue;
@@ -1109,14 +1109,14 @@ async function prerenderBuild(server: string, out: string, names: Record<string,
     entry,
     `// written by fk build (do not edit): the static pages, rendered once
 import { answer, routes } from "./server.ts";
-import { prerenderPages } from "fk/internal/routes";
+import { prerenderEndpoints, prerenderPages } from "fk/internal/routes";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const out = process.env.FK_STATIC!;
 try {
   const pages = await prerenderPages(routes, answer);
   mkdirSync(out, { recursive: true });
-  const m: { pages: Record<string, string>; data: Record<string, string> } = { pages: {}, data: {} };
+  const m: { pages: Record<string, string>; data: Record<string, string>; files: Record<string, [string, Record<string, string>]> } = { pages: {}, data: {}, files: {} };
   // each route's pages, for the build's summary
   const byRoute: Record<string, string[]> = {};
   let n = 0;
@@ -1125,6 +1125,13 @@ try {
     (byRoute[p.route] ??= []).push(m.pages[p.path]!);
     // a layout's data is the same for the pages under its folder: once
     for (const [key, json] of p.data) if (m.data[key] === undefined) writeFileSync(join(out, (m.data[key] = n++ + ".json")), json);
+  }
+  // the endpoints written once (paths = prerender()), after the pages: a sitemap's pages() knows them
+  for (const f of await prerenderEndpoints(routes, answer, false)) {
+    const file = n++ + ".res";
+    writeFileSync(join(out, file), f.body);
+    m.files[f.path] = [file, Object.fromEntries(f.headers)];
+    (byRoute[f.route] ??= []).push(file);
   }
   writeFileSync(join(out, "manifest.json"), JSON.stringify(m));
   console.log(JSON.stringify(byRoute));
@@ -1214,8 +1221,11 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   // (the URLs a page names: under the deploy base; the files' own names, for the server to find them, without)
   const at = (u: string) => deployBase + u;
   const atAll = <T extends string | string[]>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Array.isArray(v) ? v.map(at) : at(v as string)]));
+  // an endpoint written once (paths = prerender()): its file sent by the server; none, and that code is not in it
+  const endpointFiles = routesRoot !== null && scanRoutes(join(routesRoot, "routes"), () => {}).some((r) => r.kind === "endpoint" && r.paths);
   const names = {
     "process.env.FK_BASE": JSON.stringify(deployBase),
+    "process.env.FK_ENDPOINT_FILES": endpointFiles ? '"1"' : '"0"',
     "process.env.FK_CLIENT": JSON.stringify(at(entryURL)),
     "process.env.FK_CLIENT_CSS": JSON.stringify(css === null ? "" : at(css)),
     "process.env.FK_ROUTE_CSS": JSON.stringify(JSON.stringify(byRoute)),
@@ -1272,13 +1282,26 @@ if (existsSync(join(statics, "manifest.json"))) {
   globalThis[Symbol.for("fk.static")] = {
     pages: new Map(Object.entries(m.pages)),
     data: new Map(Object.entries(m.data)),
-    send(f, request) {
+${
+      endpointFiles
+        ? `    files: new Map(Object.entries(m.files)),
+    send(f, request, own) {
+      const h = head(f);
+      // a page: kept by the browser, asked again (a 304 while the build is
+      // the same); a navigation's data: never kept, as a rendered page's;
+      // an endpoint's: the headers it answered with (a cache-control of its own kept), and a tag
+      const tagged = h.page || own !== undefined;
+      const headers = h.page ? { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", etag: h.tag } : own !== undefined ? { "cache-control": "no-cache", ...own, etag: h.tag } : { "content-type": "application/json", "cache-control": "no-store" };
+      if (h.encodings.length > 0) headers.vary = own?.vary ? own.vary + ", accept-encoding" : "accept-encoding";
+      if (tagged && request.headers.get("if-none-match") === h.tag) return new Response(null, { status: 304, headers });`
+        : `    send(f, request) {
       const h = head(f);
       // a page: kept by the browser, asked again (a 304 while the build is
       // the same); a navigation's data: never kept, as a rendered page's
       const headers = h.page ? { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", etag: h.tag } : { "content-type": "application/json", "cache-control": "no-store" };
       if (h.encodings.length > 0) headers.vary = "accept-encoding";
-      if (h.page && request.headers.get("if-none-match") === h.tag) return new Response(null, { status: 304, headers });
+      if (h.page && request.headers.get("if-none-match") === h.tag) return new Response(null, { status: 304, headers });`
+    }
       const accept = request.headers.get("accept-encoding") ?? "";
       const enc = h.encodings.includes("br") && accept.includes("br") ? "br" : h.encodings.includes("gzip") && accept.includes("gzip") ? "gzip" : null;
       if (enc !== null) headers["content-encoding"] = enc;
@@ -1510,7 +1533,7 @@ console.log("fk → " + server.url);
     const raw = files.reduce((sum, f) => sum + statSync(at(f)).size, 0) / files.length;
     const br = files.reduce((sum, f) => sum + statSync(existsSync(at(f) + ".br") ? at(f) + ".br" : at(f)).size, 0) / files.length;
     const label = `${relative(process.cwd(), join(outdir, "static"))} routes${key === "/" ? "/index" : key}`;
-    console.log(`  ${label.padEnd(40)} ${(raw / 1024).toFixed(2)} kB  (br ${(br / 1024).toFixed(2)} kB)  ${files.length} page${files.length === 1 ? "" : "s"}${files.length > 1 ? ", each" : ""}`);
+    console.log(`  ${label.padEnd(40)} ${(raw / 1024).toFixed(2)} kB  (br ${(br / 1024).toFixed(2)} kB)  ${files.length} ${files[0]!.endsWith(".res") ? "file" : "page"}${files.length === 1 ? "" : "s"}${files.length > 1 ? ", each" : ""}`);
   }
   console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${relative(process.cwd(), join(outdir, "server.js"))}`);
 }

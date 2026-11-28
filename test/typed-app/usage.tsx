@@ -224,12 +224,15 @@ export const fnLocals = () => {
   locals<"/api">();
 };
 
-// prerender(): its list typed by the page's key
+// prerender(): its list typed by the page's or the endpoint's key (an endpoint written once)
 export const staticPosts = prerender<"/posts/[slug]">(() => [{ slug: "hello" }]);
 // @ts-expect-error a parameter the page does not have
 export const wrongParam = prerender<"/posts/[slug]">(() => [{ id: "1" }]);
-// @ts-expect-error an endpoint's key is no page
-export const notPage = prerender<"/api/posts/[slug]">(() => []);
+export const endpointPaths = prerender<"/api/posts/[slug]">(() => [{ slug: "hello" }]);
+// @ts-expect-error a parameter the endpoint does not have
+export const endpointWrong = prerender<"/api/posts/[slug]">(() => [{ id: "1" }]);
+// @ts-expect-error a layout's key is neither
+export const notRoute = prerender<"/posts/layout">(() => []);
 export const listedAsync = prerender<"/posts/[slug]">(async () => [{ slug: "a" }], { only: true });
 export const noParams = prerender();
 

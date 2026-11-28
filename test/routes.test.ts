@@ -1167,6 +1167,12 @@ describe("pages() and sitemap()", () => {
     expect([...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual(["https://acme.com/", "https://acme.com/about", "https://acme.com/posts/a%20b", "https://acme.com/posts/c"]);
   });
 
+  test("an endpoint with paths = prerender() and no files (fk dev): run on each request; outside its list with only, a 404", async () => {
+    const api: RouteEntry = { id: "a", kind: "endpoint", dir: ["api"], seg: "[slug]", load: false, mod: { GET: ({ params }: { params: { slug: string } }) => ({ slug: params.slug }), paths: prerender(() => [{ slug: "x" }], { only: true }) } as unknown as RouteModule };
+    expect(await (await endpointResponse([api], new Request("http://localhost/api/x")))!.json()).toEqual({ slug: "x" });
+    expect((await endpointResponse([api], new Request("http://localhost/api/y")))!.status).toBe(404);
+  });
+
   test("sitemap(): the app's own entries, lastmod as given or a Date's; escaped", async () => {
     const xml = await (await sitemap("https://acme.com", ["/x?a&b", { path: "/y", lastmod: new Date("2026-12-01T00:00:00Z") }, { path: "/z", lastmod: "2026-12" }])).text();
     expect(xml).toContain("<url><loc>https://acme.com/x?a&amp;b</loc></url>");

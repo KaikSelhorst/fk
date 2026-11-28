@@ -6,6 +6,31 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `sitemap(site, urls?)` and `pages()` from fk/routes: the XML search
+  engines read, from the pages fk already knows (each page without
+  parameters, each `prerender()` list's path), absolute under the deploy
+  base, escaped, each page once per locale with its alternates; an entry a
+  path or `{ path, lastmod }`. A page whose own file asks not to be indexed
+  (`<meta name="robots" content="noindex">` in its JSX) or whose load only
+  redirects is left out, the same with a server and without; what its file
+  does not say is a static build's error and a warning in fk dev. 50,000
+  URLs in 4.9–7.2 ms (Next's own: 6.7–9.6 ms, `&` unescaped). 0 B in the
+  browser, +879 B gzip for a server that uses it.
+- An endpoint written once: `export const paths = prerender()` in it, and
+  `fk build` runs its GET per path and the server sends the file with the
+  headers it answered, after its middleware, with an ETag; `{ only: true }`
+  as for a page. `fk build --static` writes every endpoint's GET as a file at
+  its path (`routes/sitemap.xml.ts`: `sitemap.xml`): feeds, sitemaps and
+  JSON for a site with no server. `prerender()`'s list typed by an
+  endpoint's key. 0 B for an app without one.
+
+### Fixed
+
+- `fk build --static` builds again into the folder it built (refused since
+  0.46.0: "has files fk build did not write").
+
 ### Changed
 
 - fk/animate's presets parse their keyframes and timing once, each element

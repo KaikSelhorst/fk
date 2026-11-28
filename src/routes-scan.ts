@@ -23,7 +23,7 @@ export interface ScannedRoute {
   dir: string[];
   seg: string;
   load: boolean;
-  /** whether it exports `paths` (prerender(): a static page) */
+  /** whether it exports `paths` (prerender(): a static page, an endpoint written once) */
   paths: boolean;
   /** a page that is no sitemap's (pages()): its own JSX asks not to be indexed, or its load only redirects */
   noindex: boolean;
@@ -102,7 +102,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         dir: segs,
         seg: kind === "layout" || kind === "middleware" || kind === "error" || base === "index" ? "" : base,
         load: (kind === "page" || kind === "layout") && LOAD.test(code),
-        paths: kind === "page" && PATHS.test(code),
+        paths: (kind === "page" || kind === "endpoint") && PATHS.test(code),
         noindex: kind === "page" && (REDIRECTS.test(code) || noindexed(source)),
         socket: kind === "endpoint" && SOCKETS.test(code),
         file: path,
