@@ -57,10 +57,14 @@ describe("scanning routes/", () => {
       "f.tsx": 'const code = `<meta name="robots" content="noindex">`;\n// <meta name="robots" content="noindex">\nexport default () => <pre>{code}</pre>;\n',
       "g.tsx": meta('name="robots" content="index"'),
       "h.tsx": 'export const load = ({ url }) => (url.search ? redirect("/a") : 1);\n' + page,
+      // marked: "none" is noindex too; not: a meta under a condition (the page's only sometimes)
+      "i.tsx": meta('name="robots" content="none"'),
+      "j.tsx": 'export default (p: { draft: boolean }) => <>{p.draft && <meta name="robots" content="noindex" />}<p /></>;\n',
+      "k.tsx": 'export default (p: { draft: boolean }) => <>{p.draft ? (\n  <meta name="robots" content="noindex" />\n) : null}</>;\n',
     });
     try {
       const routes = scanRoutes(root, () => {});
-      expect(routes.filter((r) => r.noindex).map((r) => r.seg)).toEqual(["a", "b", "c", "d", "e"]);
+      expect(routes.filter((r) => r.noindex).map((r) => r.seg)).toEqual(["a", "b", "c", "d", "e", "i"]);
       expect(manifest(routes, "server")).toContain('seg: "a", load: false, noindex: true, mod: m0 },');
       expect(manifest(routes, "server")).toContain('seg: "f", load: false, mod: m5 },');
     } finally {
@@ -1216,10 +1220,22 @@ describe("pages() and sitemap()", () => {
     );
   });
 
+  test("sitemap(): a path percent-encoded as the protocol takes it (an escape kept)", async () => {
+    const xml = await (await sitemap("https://acme.com", ["/posts/olá mundo", "/a%20b", "/100%", "/q\"<x>", "/about", { path: "/about", lastmod: "2026" }])).text();
+    const locs = [...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+    expect(locs).toEqual(["https://acme.com/posts/ol%C3%A1%20mundo", "https://acme.com/a%20b", "https://acme.com/100%25", "https://acme.com/q%22%3Cx%3E", "https://acme.com/about", "https://acme.com/about"]);
+  });
+
+  test("sitemap(): a lastmod that is no W3C date, or an invalid Date, is an error with the format", async () => {
+    await expect(sitemap("https://acme.com", [{ path: "/x", lastmod: "yesterday" }])).rejects.toThrow('sitemap(): /x\'s lastmod: fk expected a Date or a W3C date ("2026-12-01", "2026-12-01T10:00:00Z"), and found "yesterday"');
+    await expect(sitemap("https://acme.com", [{ path: "/x", lastmod: new Date("nope") }])).rejects.toThrow("and found an invalid Date");
+    expect(await (await sitemap("https://acme.com", [{ path: "/x", lastmod: "2026-12-01T10:00:00-03:00" }])).text()).toContain("<lastmod>2026-12-01T10:00:00-03:00</lastmod>");
+  });
+
   test("sitemap(): the site's origin only, an entry a path, at most 50,000: each an error with the fix", async () => {
     await expect(sitemap("acme.com", [])).rejects.toThrow('sitemap(): fk expected the site\'s origin, as "https://acme.com", and found "acme.com"');
     await expect(sitemap("https://acme.com/blog", [])).rejects.toThrow("a path after it is the deploy base, which fk adds (fk build --base)");
     await expect(sitemap("https://acme.com", ["about"])).rejects.toThrow('fk expected each entry a page\'s path ("/posts/x") or { path, lastmod }, and found "about"');
-    await expect(sitemap("https://acme.com", Array.from({ length: 50001 }, (_, i) => `/${i}`))).rejects.toThrow("50001 URLs, and a sitemap holds 50,000 at most");
+    await expect(sitemap("https://acme.com", Array.from({ length: 50001 }, (_, i) => `/${i}`))).rejects.toThrow("sitemap(): 50001 URLs, and a sitemap holds 50,000 URLs and 50 MB at most: split the list");
   });
 });

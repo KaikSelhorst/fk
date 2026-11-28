@@ -46,7 +46,7 @@ const HANDLERS = exports("GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|fetch|socket");
 /** a WebSocket handler: a socket's, or a router's `websocket` (its server then takes them, see generate) */
 const SOCKETS = exports("socket|websocket");
 /** `<meta name="robots" content="… noindex …">` in a page's JSX, its attributes in any order (see noindexed) */
-const NOINDEX = /<meta\b(?=[^>]*\bname=["']robots["'])(?=[^>]*\bcontent=["'][^"']*\bnoindex)[^>]*>/gi;
+const NOINDEX = /<meta\b(?=[^>]*\bname=["']robots["'])(?=[^>]*\bcontent=["'][^"']*\b(?:noindex|none)\b)[^>]*>/gi;
 /** a load that only redirects: `load = (…) => redirect(`, `load(…) { return redirect(` (in the masked code: its strings blanked) */
 const REDIRECTS =
   /export\s+(?:const\s+load\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*(?::[^=]+?)?=>\s*(?:\{\s*return\s+)?redirect\s*\(|(?:async\s+)?function\s+load\s*\([^)]*\)\s*(?::[^{]+)?\{\s*return\s+redirect\s*\()/;
@@ -55,7 +55,9 @@ const noindexed = (source: string) => {
   const matches = [...source.matchAll(NOINDEX)];
   if (matches.length === 0) return false;
   const code = mask(source, false);
-  return matches.some((m) => code.startsWith("<meta", m.index));
+  // as code, and always rendered: after a condition (`draft && <meta …>`, `a ? <meta …> : …`) it is not the page's
+  // mark (listed, and a static build that renders it says so), never left out on a guess
+  return matches.some((m) => code.startsWith("<meta", m.index) && !/(?:&&|\|\||\?\?|\?|:)[\s(]*$/.test(code.slice(Math.max(0, m.index! - 200), m.index)));
 };
 const DEFAULT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b[^}]*\}/;
 

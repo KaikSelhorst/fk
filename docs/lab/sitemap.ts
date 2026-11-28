@@ -98,6 +98,18 @@ export const study: Feature = {
       "Looked for again: eight server builds of the docs and three static ones, /benchmarks 200 in every one; its " +
       "page reads nothing at request time (benchmarks.json is bundled), so nothing there can differ between runs. " +
       "Not reproduced: closed until it is seen again.",
+    "Bugs found by trying its edges, fixed: a path the app wrote with an accent or a space (`/posts/olá mundo`) " +
+      "went out as is, which the protocol forbids: now percent-encoded (an escape kept, a lone `%` encoded); a " +
+      "lastmod that is no W3C date (`\"yesterday\"`, an invalid Date) went out as is: an error with the format; " +
+      "`content=\"none\"` (noindex and nofollow) was not read as noindex; a noindex meta under a condition " +
+      "(`draft && <meta …>`) marked the page for good, leaving it out when it was no draft: a meta after `&&`, " +
+      "`||`, `??`, `?` or `:` is no longer the page's mark (listed; a static build that renders it says so); the " +
+      "50 MB limit was not checked (20 locales and 2,500 paths: 109 MB): an error, one message with the URLs' " +
+      "limit; fk dev's redirect warning compared a path with its base and locale's prefix, so never fired there. " +
+      "Duplicates kept (valid in the protocol, a search engine ignores them): a Set to drop them cost 1.5 ms in " +
+      "50,000. One test now tells a path that needs nothing (the common one) from one to encode or escape: " +
+      "50,000 URLs 3.4–4.1 ms, Next 5.4–6.1 ms (five alternating rounds). +292 B gzip with a sitemap (1,171 B), " +
+      "mostly the new errors' text.",
     "Done after it (the three left): with a server, an endpoint's `paths = prerender()` is written once by fk " +
       "build (dist/static, with the headers its GET answered: its content type, a Cache-Control of its own) and " +
       "sent as a file after its middleware, with an ETag (a 304), brotli and gzip copies; `{ only: true }` a 404 " +
@@ -229,7 +241,7 @@ export const GET = async () => {
         "The site's origin written in the file (or read from a PUBLIC_ variable): one more line than a server that " +
           "would take it from the request, but the same line for a static site",
       ],
-      cost: "Measured: 0 B in the browser; the built server +879 B gzip with a sitemap, +14 B without. The build: " +
+      cost: "Measured: 0 B in the browser; the built server +1,171 B gzip with a sitemap, +14 B without. The build: " +
         "one GET per endpoint path, after the pages.",
       scores: { dx: 5, performance: 5, size: 5, effort: 3, familiar: 4, static: 5, complete: 5 },
       recommended: true,

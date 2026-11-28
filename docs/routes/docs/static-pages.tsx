@@ -157,8 +157,8 @@ const StaticPages = () => (
       </li>
     </ul>
     <p class="note">
-      Measured: 50,000 URLs in 4.9–7.2 ms, against 6.7–9.6 ms for Next's own sitemap code, which does not escape <code>&amp;</code>. It
-      adds 0 B to the browser, and 879 B gzip to a server that uses it.
+      Measured: 50,000 URLs in 3.4–4.1 ms, against 5.4–6.1 ms for Next's own sitemap code, which does not escape <code>&amp;</code>. It
+      adds 0 B to the browser, and 1,171 B gzip to a server that uses it.
     </p>
     <h2>Middleware and guards</h2>
     <p>

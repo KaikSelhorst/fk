@@ -542,7 +542,10 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
 
 /** fk dev: a page's path that answered a redirect, for sitemap()'s warning (a sitemap lists pages to index). */
 function seenRedirect(request: Request, res: Response): void {
-  const path = new URL(request.url).pathname;
+  // as pages() writes it: no base, no locale's prefix
+  let path = new URL(request.url).pathname;
+  if (BASE !== "" && path.startsWith(BASE)) path = path.slice(BASE.length) || "/";
+  if (i18n !== undefined) path = underLocale(path)[1];
   seen.set(path, `${path} answered a redirect (to ${res.headers.get("location")}) in fk dev`);
 }
 
@@ -3263,7 +3266,7 @@ const built = new Map<string, string>();
 /** fk dev's: the pages that answered a redirect (see seenRedirect), a warning in sitemap(). */
 const seen = new Map<string, string>();
 /** A page asking search engines not to index it: `<meta name="robots" content="noindex">`, its attributes in any order. */
-const NOINDEX = /<meta\b(?=[^>]*\bname=["']?robots["'\s>])(?=[^>]*\bcontent=["'][^"']*\bnoindex)[^>]*>/i;
+const NOINDEX = /<meta\b(?=[^>]*\bname=["']?robots["'\s>])(?=[^>]*\bcontent=["'][^"']*\b(?:noindex|none)\b)[^>]*>/i;
 
 /**
  * The paths of the app's pages, as links write them (no base, no locale's
@@ -3292,6 +3295,19 @@ export type SitemapEntry = string | { path: string; lastmod?: Date | string };
 
 /** What XML escapes in a URL: most paths have none (the router's paths are percent-encoded). */
 const XML_SPECIAL = /[&<>"']/;
+/** What a URL cannot hold as is (RFC 3986): beyond ASCII, a space, `"<>\\^\`{|}`, a `%` that starts no escape. */
+const UNENCODED = /[^\x21-\x7e]|["<>\\^`{|}]|%(?![0-9a-fA-F]{2})/gu;
+/** Whether a path needs either: encoding, or XML's escapes (`&`, `'`) */
+const RAW = /[^\x21-\x7e]|["<>\\^`{|}&']|%(?![0-9a-fA-F]{2})/;
+/** W3C Datetime, as sitemaps take it: "2026", "2026-12", "2026-12-01", or with a time and its zone. */
+const W3C_DATE = /^\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?)?)?$/;
+/** A sitemap past the protocol's limits: one message for both. */
+const tooBig = (found: string) => new Error(`sitemap(): ${found}, and a sitemap holds 50,000 URLs and 50 MB at most: split the list across several endpoints (each a part of it) and list them in robots.txt`);
+const lastmodOf = (d: Date | string, path: string) => {
+  if (d instanceof Date && !Number.isNaN(d.getTime())) return d.toISOString();
+  if (typeof d === "string" && W3C_DATE.test(d)) return d;
+  throw new Error(`sitemap(): ${path}'s lastmod: fk expected a Date or a W3C date ("2026-12-01", "2026-12-01T10:00:00Z"), and found ${d instanceof Date ? "an invalid Date" : JSON.stringify(d)}`);
+};
 
 /**
  * A sitemap (sitemaps.org) as an endpoint's answer: `urls` (by default every
@@ -3306,7 +3322,7 @@ export async function sitemap(site: string, urls?: SitemapEntry[]): Promise<Resp
   const list = urls ?? (await pages());
   const locales = i18n?.all ?? [""];
   if (list.length * locales.length > 50000)
-    throw new Error(`sitemap(): ${list.length * locales.length} URLs, and a sitemap holds 50,000 at most: split the list across several endpoints (each a part of it) and list them in robots.txt`);
+    throw tooBig(`${list.length * locales.length} URLs`);
   // each locale's start of a URL (the origin, the base, its prefix), escaped once; a path escaped only when it needs it
   const origin = site.replace(/\/$/, "") + BASE;
   const heads = locales.map((l) => Bun.escapeHTML(origin + prefixOf(l)));
@@ -3325,8 +3341,14 @@ export async function sitemap(site: string, urls?: SitemapEntry[]): Promise<Resp
         console.warn(`\x1b[33mfk\x1b[0m sitemap(): ${why}, and a sitemap lists pages for search engines to index: have its load return redirect() at once (export const load = () => redirect(…)), which fk reads in the page's code and leaves out of pages(), or leave the path out of sitemap()'s list`);
       }
     }
-    const tail = XML_SPECIAL.test(path) ? Bun.escapeHTML(path) : path;
-    const when = typeof u === "string" || u.lastmod === undefined ? "" : `<lastmod>${u.lastmod instanceof Date ? u.lastmod.toISOString() : Bun.escapeHTML(u.lastmod)}</lastmod>`;
+    // a URL as the protocol takes it: percent-encoded (a path the app wrote as "/posts/olá" too), then XML-escaped
+    // (one test for the common path, which needs neither)
+    let tail = path;
+    if (RAW.test(path)) {
+      tail = path.replace(UNENCODED, (c) => encodeURIComponent(c));
+      if (XML_SPECIAL.test(tail)) tail = Bun.escapeHTML(tail);
+    }
+    const when = typeof u === "string" || u.lastmod === undefined ? "" : `<lastmod>${lastmodOf(u.lastmod, path)}</lastmod>`;
     if (def === -1) {
       xml += `<url><loc>${heads[0]}${tail}</loc>${when}</url>\n`;
       continue;
@@ -3339,5 +3361,9 @@ export async function sitemap(site: string, urls?: SitemapEntry[]): Promise<Resp
     other += `<xhtml:link rel="alternate" hreflang="x-default" href="${locs[def]}"/>`;
     for (let i = 0; i < locales.length; i++) xml += `<url><loc>${locs[i]}</loc>${when}${other}</url>\n`;
   }
-  return new Response(xml + "</urlset>\n", { headers: { "content-type": "application/xml; charset=utf-8" } });
+  xml += "</urlset>\n";
+  // (ASCII only: every URL percent-encoded, so its length is its bytes)
+  if (xml.length > 50 * 1024 * 1024)
+    throw tooBig(`${(xml.length / 1024 / 1024).toFixed(1)} MB`);
+  return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8" } });
 }
