@@ -7,7 +7,7 @@ import { resource } from "fk";
 import { href, Navigate, navigate, params } from "fk/router";
 import "./lib/global.css";
 import card from "./lib/card.module.css";
-import { error, formResult, locals, prerender, server, layoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs, type StandardSchema } from "fk/routes";
+import { error, formResult, locals, pages, prerender, server, sitemap, layoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs, type StandardSchema } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -235,6 +235,18 @@ export const endpointWrong = prerender<"/api/posts/[slug]">(() => [{ id: "1" }])
 export const notRoute = prerender<"/posts/layout">(() => []);
 export const listedAsync = prerender<"/posts/[slug]">(async () => [{ slug: "a" }], { only: true });
 export const noParams = prerender();
+
+// sitemap(): each path checked against the pages; one built at runtime goes
+export const sitemaps = async (slug: string, fromDb: string) => [
+  await sitemap("https://acme.com", ["/", "/dashboard", "/posts/hello", `/posts/${slug}`, "/login?next=1", fromDb]),
+  await sitemap("https://acme.com", [...(await pages()), { path: "/posts/a", lastmod: "2026-12-01" }, { path: fromDb, lastmod: new Date() }]),
+  // @ts-expect-error a path no page matches
+  await sitemap("https://acme.com", ["/abuot"]),
+  // @ts-expect-error a key is no path
+  await sitemap("https://acme.com", [{ path: "/posts/[slug]" }]),
+  // @ts-expect-error in an entry too, among others
+  await sitemap("https://acme.com", [...(await pages()), { path: "/dashbaord", lastmod: "2026-12-01" }]),
+];
 
 // CSS imported from code (fk-env.d.ts): a CSS module's classes as strings, read-only
 export const cardClass: string | undefined = card.card;

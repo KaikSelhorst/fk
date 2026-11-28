@@ -61,7 +61,7 @@ type KeySplit<P extends string> = P extends `${infer A}/${infer B}` ? KeySegment
 export type ParamsOf<K extends string> = [K] extends [never] ? Params : string extends K ? Params : { [N in keyof KeySplit<K>]: string };
 
 /** A key as the paths it matches: "/posts/[slug]" is `/posts/${string}`. */
-type Pattern<K extends string> = K extends `${infer A}[${string}]${infer B}` ? `${A}${string}${Pattern<B>}` : K;
+export type Pattern<K extends string> = K extends `${infer A}[${string}]${infer B}` ? `${A}${string}${Pattern<B>}` : K;
 
 /**
  * Where a link, `navigate` or `redirect` may go: a page's key (with its

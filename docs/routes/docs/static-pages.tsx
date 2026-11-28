@@ -142,6 +142,10 @@ const StaticPages = () => (
     `}</Code>
     <ul class="points">
       <li>
+        <b>Each path is typed</b> by the app's pages: <code>"/abuot"</code> or a key such as <code>"/posts/[slug]"</code> is a type error
+        that lists the pages, and <code>{"`/posts/${slug}`"}</code> or a string read from a database goes.
+      </li>
+      <li>
         <b>Pages that should not be indexed are left out,</b> read from their own file, the same with a server and without: a page whose
         JSX has <code>{'<meta name="robots" content="noindex" />'}</code>, and a page whose load only redirects (
         <code>{"export const load = () => redirect(\"/new\")"}</code>).

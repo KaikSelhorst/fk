@@ -12,7 +12,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   engines read, from the pages fk already knows (each page without
   parameters, each `prerender()` list's path), absolute under the deploy
   base, escaped, each page once per locale with its alternates; an entry a
-  path or `{ path, lastmod }`. A page whose own file asks not to be indexed
+  path or `{ path, lastmod }`, typed by the app's pages (`"/abuot"` a type
+  error, a string built at runtime accepted). A page whose own file asks not to be indexed
   (`<meta name="robots" content="noindex">` in its JSX) or whose load only
   redirects is left out, the same with a server and without; what its file
   does not say is a static build's error and a warning in fk dev. A page

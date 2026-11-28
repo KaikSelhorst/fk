@@ -22,7 +22,7 @@ import { baseUrl } from "./elements";
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent, type Component } from "./dom";
 import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Called, type Resource } from "./resource";
-import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type Pattern, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
 import { errors, FILE, FN, limits, loading, MAX_SIZE, senders, serverFns } from "./fn";
 import { BadBody, formBody, jsonBody, TooLarge } from "./form-body";
@@ -3306,7 +3306,24 @@ export async function pages(): Promise<string[]> {
 }
 
 /** A sitemap's entry: a page's path, or with the day it last changed (`lastmod`: a Date, or "2026-12-23"). */
-export type SitemapEntry = string | { path: string; lastmod?: Date | string };
+export type SitemapEntry<P extends string = string> = P | { path: P; lastmod?: Date | string };
+
+/**
+ * A sitemap's path, checked against the app's pages (fk's types): one a page
+ * matches ("/about", `/posts/${slug}`, with a query), or a string built at
+ * runtime (a database's); a literal no page matches ("/abuot") or a key
+ * ("/posts/[slug]", not a path) is an error offering the pages' paths.
+ */
+export type SitemapPath<P extends string> = string extends P
+  ? P
+  : P extends `${string}[${string}]${string}`
+    ? Exclude<RouteKey<"page">, `${string}[${string}`>
+    : P extends Pattern<RouteKey<"page">> | `${Pattern<RouteKey<"page">>}?${string}`
+      ? P
+      : Exclude<RouteKey<"page">, `${string}[${string}`>;
+
+/** Each entry of a sitemap's list, its path checked (SitemapPath). */
+type CheckedEntry<E> = E extends string ? SitemapPath<E> : E extends { path: infer P extends string } ? Omit<E, "path"> & { path: SitemapPath<P> } : E;
 
 /** What XML escapes in a URL: most paths have none (the router's paths are percent-encoded). */
 const XML_SPECIAL = /[&<>"']/;
@@ -3331,10 +3348,10 @@ const lastmodOf = (d: Date | string, path: string) => {
  * (hreflang). `export const GET = () => sitemap("https://acme.com")` in
  * routes/sitemap.xml.ts; a static build writes it as a file.
  */
-export async function sitemap(site: string, urls?: SitemapEntry[]): Promise<Response> {
+export async function sitemap<const U extends readonly SitemapEntry[] = SitemapEntry[]>(site: string, urls?: { [I in keyof U]: CheckedEntry<U[I]> }): Promise<Response> {
   if (!/^https?:\/\/[^/?#]+\/?$/.test(site))
     throw new Error(`sitemap(): fk expected the site's origin, as "https://acme.com", and found ${JSON.stringify(site)}${/^https?:\/\/[^/?#]+\/./.test(site) ? ": a path after it is the deploy base, which fk adds (fk build --base)" : ""}`);
-  const list = urls ?? (await pages());
+  const list = (urls as readonly SitemapEntry[] | undefined) ?? (await pages());
   const locales = i18n?.all ?? [""];
   if (list.length * locales.length > 50000)
     throw tooBig(`${list.length * locales.length} URLs`);
