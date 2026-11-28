@@ -237,6 +237,8 @@ export interface RouteEntry {
   seg: string;
   /** whether it exports load */
   load: boolean;
+  /** a page left out of pages() (a sitemap): its own JSX asks not to be indexed, or its load only redirects (read from its code, see routes-scan.ts) */
+  noindex?: boolean;
   /** the module (the server imports them all), or its import (the browser loads it when needed) */
   mod: RouteModule | (() => Promise<RouteModule>);
 }
@@ -485,7 +487,10 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
           // a redirect and a status are the load's: redirect() and error(), not a
           // <Navigate> or a <Status> rendered (fk/server's, for a server of one's own)
           const navigates = navigated.has(res!);
-          if (redirects(res) && !navigates) return res!;
+          if (redirects(res) && !navigates) {
+            if (process.env.NODE_ENV !== "production") seenRedirect(request, res!);
+            return res!;
+          }
           fail = [navigates ? navigateError(found.page, res!) : new Error(`routes${keyOf(found.page)}: <Status code={${res!.status}} /> in routes/ is not read: give the status from the page's load, \`return error(body, ${res!.status})\`, and its folder's error.tsx shows it`), found.page];
         } else {
           const f = failedOn.get(request)!;
@@ -494,7 +499,10 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
       }
     }
   }
-  if (fail !== null && redirects(fail[0])) return fail[0] as Response;
+  if (fail !== null && redirects(fail[0])) {
+    if (process.env.NODE_ENV !== "production" && found !== null) seenRedirect(request, fail[0] as Response);
+    return fail[0] as Response;
+  }
   const error = fail?.[0] ?? null;
   if (error !== null && !(error instanceof Response)) console.error(error);
   const props: ErrorProps = error === null ? { status: 404, body: undefined } : error instanceof Response ? { status: error.status, body: parsed(await error.text()) } : { status: 500, body: undefined };
@@ -532,15 +540,21 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
   }
 }
 
+/** fk dev: a page's path that answered a redirect, for sitemap()'s warning (a sitemap lists pages to index). */
+function seenRedirect(request: Request, res: Response): void {
+  const path = new URL(request.url).pathname;
+  seen.set(path, `${path} answered a redirect (to ${res.headers.get("location")}) in fk dev`);
+}
+
 /** The page that answers a request (its path read without parsing the whole URL), found once for it (pageResponse, routeHead). */
-const pages = new WeakMap<Request, { page: RouteEntry; params: Params } | null>();
+const pageFound = new WeakMap<Request, { page: RouteEntry; params: Params } | null>();
 function pageOf(routes: RouteEntry[], request: Request): { page: RouteEntry; params: Params } | null {
-  let found = pages.get(request);
+  let found = pageFound.get(request);
   if (found === undefined) {
     const href = request.url;
     const start = href.indexOf("/", href.indexOf("//") + 2);
     const end = href.indexOf("?", start);
-    pages.set(request, (found = findPage(routes, start === -1 ? "/" : end === -1 ? href.slice(start) : href.slice(start, end))));
+    pageFound.set(request, (found = findPage(routes, start === -1 ? "/" : end === -1 ? href.slice(start) : href.slice(start, end))));
   }
   return found;
 }
@@ -1434,6 +1448,8 @@ export const handshakes = {
  * null otherwise (a page answers it).
  */
 export async function endpointResponse(routes: RouteEntry[], request: Request, server?: Bun.Server<any>, ws?: typeof handshakes): Promise<Response | null> {
+  // (what pages() lists: the routes fk serves, known from the first request; a page's too, which comes through here)
+  known = routes;
   // an app of pages only has nothing here
   let has = apis.get(routes);
   if (has === undefined) apis.set(routes, (has = routes.some((e) => e.kind === "endpoint")));
@@ -2450,6 +2466,7 @@ const fnFolders = new WeakMap<RouteEntry[], Map<string, { pattern: Segment[] | n
  * 303 to where it came from, or to the redirect the function gave.
  */
 export async function fnResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
+  known = routes;
   if (request.method !== "POST") return null;
   const href = request.url;
   const from = href.indexOf("/", href.indexOf("//") + 2);
@@ -2863,6 +2880,7 @@ export function routeHead(routes: RouteEntry[], request: Request, failure?: Rout
  * `x-fk-data` names the route file), or null for any other request.
  */
 export async function dataResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
+  known = routes;
   const id = request.headers.get("x-fk-data");
   if (id === null) return null;
   const url = new URL(request.url);
@@ -3079,7 +3097,7 @@ export async function prerenderPages(
   // every page of every list, then rendered several at once: a load that
   // waits on a database overlaps the others' (16: a pool of connections,
   // not a thousand at once); written in the lists' order
-  const jobs: [RouteEntry, string][] = [];
+  const jobs: [RouteEntry, string, string][] = [];
   for (const e of routes) {
     let p = e.kind === "page" ? prerenderOf(e) : null;
     // the whole site: a page without parameters is its one path; with some, its list is needed
@@ -3088,10 +3106,10 @@ export async function prerenderPages(
       p = prerender() as Prerender;
     }
     // with locales, each page once per locale, under its prefix
-    if (p !== null) for (const path of await pathsOf(e, p)) for (const l of i18n?.all ?? [""]) jobs.push([e, (l === "" ? "" : prefixOf(l)) + (prefixOf(l) !== "" && path === "/" ? "" : path)]);
+    if (p !== null) for (const path of await pathsOf(e, p)) for (const l of i18n?.all ?? [""]) jobs.push([e, (l === "" ? "" : prefixOf(l)) + (prefixOf(l) !== "" && path === "/" ? "" : path), path]);
   }
   const out: { route: string; path: string; html: string; data: [string, string][]; headers: [string, string][]; redirect?: string }[] = new Array(jobs.length);
-  const render = async (e: RouteEntry, path: string) => {
+  const render = async (e: RouteEntry, path: string, written: string) => {
     const key = keyOf(e);
     // (its locale read, as fk's server does: localize)
     const asked = localize(ask(path, { accept: "text/html" }));
@@ -3110,10 +3128,13 @@ export async function prerenderPages(
     if (all && to !== null && res.status >= 300 && res.status < 400) {
       const at = Bun.escapeHTML(to);
       const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${at}"><link rel="canonical" href="${at}"><meta name="robots" content="noindex"></head><body><a href="${at}">${at}</a></body></html>`;
+      built.set(written, `routes${key}: ${written} redirects (to ${to})`);
       return { route: key, path, html, data: [], headers: [], redirect: to };
     }
     if (res.status !== 200) throw new Error(`routes${key}: ${path} answered ${res.status} when rendered for the build: a static page answers 200 (take it out of prerender()'s list)`);
     const html = await res.text();
+    // a page that asks not to be indexed is no sitemap's: checked by sitemap() (its mark is in its code, see pages())
+    if (NOINDEX.test(html)) built.set(written, `routes${key}: ${written} renders <meta name="robots" content="noindex">`);
     // its loads' data: what the render's loads gave (each ran once for the
     // request), as a navigation's data request answers it; else asked for
     const done = runs(request);
@@ -3138,4 +3159,150 @@ export async function prerenderPages(
     }),
   );
   return out;
+}
+
+/** prerender() with no list: a route without parameters, its one path. */
+const ONE = /* @__PURE__ */ prerender() as Prerender;
+
+/**
+ * fk build --static: each endpoint's GET written as a file at its path
+ * (`routes/sitemap.xml.ts`: `sitemap.xml`), as every page is, after the pages
+ * (a sitemap's pages() then knows which ones they left out). One with
+ * parameters lists its paths (`paths = prerender(() => …)`). An endpoint that
+ * has no GET, or answers another status, needs a server: an error naming it.
+ */
+export async function prerenderEndpoints(routes: RouteEntry[], answer: (request: Request) => Promise<Response>): Promise<{ path: string; body: Uint8Array }[]> {
+  const out: { path: string; body: Uint8Array }[] = [];
+  for (const e of routes) {
+    if (e.kind !== "endpoint") continue;
+    const key = keyOf(e);
+    const p = prerenderOf(e) ?? (key.includes("[") ? null : ONE);
+    if (p === null) throw new Error(`routes${key}: an endpoint with parameters, and fk build --static writes each endpoint's GET as a file: fk expected its paths and found none. List them: export const paths = prerender(() => [/* { … } */])`);
+    for (const path of await pathsOf(e, p)) {
+      const res = await answer(new Request("http://localhost" + path, { headers: { host: "localhost" } }));
+      if (res.status !== 200)
+        throw new Error(`routes${key}: ${path} answered ${res.status} to the build's GET: a static site writes each endpoint's GET as a file, and has no server to answer anything else (a POST, an error); build it for a server (fk build)`);
+      const body = new Uint8Array(await res.arrayBuffer());
+      if (built.size > 0) unindexed(key, body);
+      out.push({ path, body });
+    }
+  }
+  return out;
+}
+
+/**
+ * A sitemap a static build wrote (`<urlset>`), checked against the pages it
+ * wrote: one that redirects or asks not to be indexed, listed, is an error
+ * with the fix (pages() leaves out only what a page's code says). Here, not
+ * in sitemap(): the built server never has these to check, so it carries none of it.
+ */
+function unindexed(key: string, body: Uint8Array) {
+  const xml = new TextDecoder().decode(body);
+  if (!xml.includes("<urlset")) return;
+  for (const m of xml.matchAll(/<loc>([^<]*)<\/loc>/g)) {
+    let path = new URL(m[1]!.replace(/&(amp|lt|gt|quot|#39|apos);/g, (_, e) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'" })[e as string]!)).pathname;
+    if (BASE !== "" && path.startsWith(BASE)) path = path.slice(BASE.length) || "/";
+    if (i18n !== undefined) path = underLocale(path)[1];
+    const why = built.get(path);
+    if (why === undefined) continue;
+    const fix = why.includes("redirect")
+      ? "have its load return redirect() at once (export const load = () => redirect(…)), which fk reads in the page's code and leaves out of pages(), or leave the path out of sitemap()'s list"
+      : "write the meta in the page's own file (not a layout's or a component's), which fk reads and leaves out of pages(), or leave the path out of sitemap()'s list";
+    throw new Error(`routes${key}: its sitemap lists ${path}, and ${why}: a sitemap lists pages for search engines to index: ${fix}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// pages() and sitemap(): the app's pages, and the list search engines read
+// ---------------------------------------------------------------------------
+
+/** The routes fk's server answers with, set by the first request (every one passes an endpoint's, a data's or a server function's check): what pages() lists. */
+let known: RouteEntry[] | undefined;
+/**
+ * The paths a static build wrote that no sitemap should list (a redirect, a
+ * page asking not to be indexed), with why. pages() leaves out what a page's
+ * code says (its noindex mark), the same with a server and without: these are
+ * only checked (unindexed), so a sitemap never differs by where it runs.
+ */
+const built = new Map<string, string>();
+/** fk dev's: the pages that answered a redirect (see seenRedirect), a warning in sitemap(). */
+const seen = new Map<string, string>();
+/** A page asking search engines not to index it: `<meta name="robots" content="noindex">`, its attributes in any order. */
+const NOINDEX = /<meta\b(?=[^>]*\bname=["']?robots["'\s>])(?=[^>]*\bcontent=["'][^"']*\bnoindex)[^>]*>/i;
+
+/**
+ * The paths of the app's pages, as links write them (no base, no locale's
+ * prefix): each page without parameters, and each path its prerender()
+ * lists. A page with parameters and no list is not there (its paths are the
+ * app's: add them). A page whose own code asks not to be indexed (`<meta
+ * name="robots" content="noindex">` in its JSX) or whose load only redirects
+ * (`load = () => redirect(…)`) is left out, read from its file: the same list
+ * with a server and as a static site. Called while a request is answered (a
+ * sitemap's GET, a load).
+ */
+export async function pages(): Promise<string[]> {
+  if (known === undefined)
+    throw new Error(process.env.NODE_ENV !== "production" ? "pages(): fk expected it called while a request is answered (an endpoint such as routes/sitemap.xml.ts, a load, a server function), and found none yet: it lists the routes fk serves" : "pages(): outside an endpoint");
+  const out: string[] = [];
+  for (const e of known) {
+    if (e.kind !== "page") continue;
+    const p = prerenderOf(e) ?? (keyOf(e).includes("[") ? null : ONE);
+    if (p !== null && e.noindex !== true) out.push(...(await pathsOf(e, p)));
+  }
+  return out;
+}
+
+/** A sitemap's entry: a page's path, or with the day it last changed (`lastmod`: a Date, or "2026-12-23"). */
+export type SitemapEntry = string | { path: string; lastmod?: Date | string };
+
+/** What XML escapes in a URL: most paths have none (the router's paths are percent-encoded). */
+const XML_SPECIAL = /[&<>"']/;
+
+/**
+ * A sitemap (sitemaps.org) as an endpoint's answer: `urls` (by default every
+ * page, see pages()) as absolute URLs of `site` (its origin, "https://acme.com":
+ * fk adds the deploy base), escaped, each with its other locales' versions
+ * (hreflang). `export const GET = () => sitemap("https://acme.com")` in
+ * routes/sitemap.xml.ts; a static build writes it as a file.
+ */
+export async function sitemap(site: string, urls?: SitemapEntry[]): Promise<Response> {
+  if (!/^https?:\/\/[^/?#]+\/?$/.test(site))
+    throw new Error(`sitemap(): fk expected the site's origin, as "https://acme.com", and found ${JSON.stringify(site)}${/^https?:\/\/[^/?#]+\/./.test(site) ? ": a path after it is the deploy base, which fk adds (fk build --base)" : ""}`);
+  const list = urls ?? (await pages());
+  const locales = i18n?.all ?? [""];
+  if (list.length * locales.length > 50000)
+    throw new Error(`sitemap(): ${list.length * locales.length} URLs, and a sitemap holds 50,000 at most: split the list across several endpoints (each a part of it) and list them in robots.txt`);
+  // each locale's start of a URL (the origin, the base, its prefix), escaped once; a path escaped only when it needs it
+  const origin = site.replace(/\/$/, "") + BASE;
+  const heads = locales.map((l) => Bun.escapeHTML(origin + prefixOf(l)));
+  const prefixed = locales.map((l) => prefixOf(l) !== "");
+  const def = i18n === undefined ? -1 : locales.indexOf(i18n.def);
+  const locs: string[] = new Array(locales.length);
+  let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${i18n ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : ""}>\n`;
+  for (const u of list) {
+    const path = typeof u === "string" ? u : u.path;
+    if (typeof path !== "string" || path[0] !== "/") throw new Error(`sitemap(): fk expected each entry a page's path ("/posts/x") or { path, lastmod }, and found ${JSON.stringify(u)}`);
+    // fk dev: a page it saw redirect, listed (a static build's are checked where it writes the file: unindexed)
+    if (process.env.NODE_ENV !== "production" && seen.size > 0) {
+      const why = seen.get(path);
+      if (why !== undefined) {
+        seen.delete(path);
+        console.warn(`\x1b[33mfk\x1b[0m sitemap(): ${why}, and a sitemap lists pages for search engines to index: have its load return redirect() at once (export const load = () => redirect(…)), which fk reads in the page's code and leaves out of pages(), or leave the path out of sitemap()'s list`);
+      }
+    }
+    const tail = XML_SPECIAL.test(path) ? Bun.escapeHTML(path) : path;
+    const when = typeof u === "string" || u.lastmod === undefined ? "" : `<lastmod>${u.lastmod instanceof Date ? u.lastmod.toISOString() : Bun.escapeHTML(u.lastmod)}</lastmod>`;
+    if (def === -1) {
+      xml += `<url><loc>${heads[0]}${tail}</loc>${when}</url>\n`;
+      continue;
+    }
+    let other = "";
+    for (let i = 0; i < locales.length; i++) {
+      locs[i] = heads[i] + (prefixed[i] && path === "/" ? "" : tail);
+      other += `<xhtml:link rel="alternate" hreflang="${locales[i]}" href="${locs[i]}"/>`;
+    }
+    other += `<xhtml:link rel="alternate" hreflang="x-default" href="${locs[def]}"/>`;
+    for (let i = 0; i < locales.length; i++) xml += `<url><loc>${locs[i]}</loc>${when}${other}</url>\n`;
+  }
+  return new Response(xml + "</urlset>\n", { headers: { "content-type": "application/xml; charset=utf-8" } });
 }

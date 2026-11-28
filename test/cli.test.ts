@@ -2352,10 +2352,15 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
   }, 60000);
 
   test("--static: what needs a server stops the build, naming it and the fix", async () => {
-    await site({ ...APP, "routes/api/likes.ts": "export const GET = () => ({ n: 1 });\n" }, ["--static"], (_dir, _out, b) => {
+    // an endpoint's GET is a file; one that answers only a POST needs a server
+    await site({ ...APP, "routes/api/likes.ts": 'export const POST = () => new Response("ok");\n' }, ["--static"], (_dir, _out, b) => {
       expect(b.exitCode).not.toBe(0);
-      expect(b.stderr).toContain("routes/api/likes.ts: an endpoint answers requests, and a static site has no server to run it");
-      expect(b.stderr).toContain("build it for a server instead (fk build, then bun dist/server.js)");
+      expect(b.stderr).toContain("routes/api/likes: /api/likes answered 405 to the build's GET: a static site writes each endpoint's GET as a file, and has no server to answer anything else");
+      expect(b.stderr).toContain("build it for a server (fk build)");
+    });
+    await site({ ...APP, "routes/api/[id].ts": 'export const GET = () => new Response("x");\n' }, ["--static"], (_dir, _out, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain("routes/api/[id]: an endpoint with parameters, and fk build --static writes each endpoint's GET as a file: fk expected its paths and found none");
     });
     await site(
       { ...APP, "lib/like.ts": 'import { server } from "fk/routes";\nexport const like = server(async () => 1);\n', "routes/index.tsx": 'import { like } from "../lib/like";\nexport default () => <button onClick={() => like()}>like</button>;\n' },
@@ -2369,6 +2374,58 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
     await site(noList, ["--static"], (_dir, _out, b) => {
       expect(b.exitCode).not.toBe(0);
       expect(b.stderr).toContain('routes/posts/[slug]: a page with parameters, and fk build --static writes every page as a file: fk expected its paths and found none. List them: export const paths = prerender<"/posts/[slug]">');
+    });
+  }, 90000);
+
+  test("--static: an endpoint's GET as a file; a sitemap of the pages fk knows, noindex pages and redirects left out, under the base", async () => {
+    const files = {
+      ...APP,
+      "routes/old.tsx": 'import { redirect } from "fk/routes";\nexport const load = () => redirect("/about");\nexport default () => null;\n',
+      "routes/private.tsx": 'export default () => (\n  <>\n    <meta name="robots" content="noindex" />\n    <p>private</p>\n  </>\n);\n',
+      "routes/feed.json.ts": "export const GET = () => ({ items: 2 });\n",
+      "routes/sitemap.xml.ts":
+        'import { pages, sitemap } from "fk/routes";\nexport const GET = async () => sitemap("https://acme.com", [...(await pages()), { path: "/from/db?a&b", lastmod: "2026-12-01" }]);\n',
+    };
+    await site(files, ["--static", "--base", "/repo/"], async (dir, out, b) => {
+      expect(b.stderr).toBe("");
+      expect(b.exitCode).toBe(0);
+      expect(JSON.parse(read(join(out, "feed.json")))).toEqual({ items: 2 });
+      const xml = read(join(out, "sitemap.xml"));
+      const locs = [...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1]);
+      // the pages fk wrote, under the base, but the noindex one and the redirect; the app's own, escaped
+      expect(locs.sort()).toEqual(
+        ["/", "/about", "/posts/a", "/posts/b"].map((p) => "https://acme.com/repo" + p).concat("https://acme.com/repo/from/db?a&amp;b").sort(),
+      );
+      expect(xml).toContain("<lastmod>2026-12-01</lastmod>");
+      expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">')).toBe(true);
+      // served as GitHub Pages does: XML by its extension
+      const h = host(out, "/repo");
+      try {
+        expect((await fetch(`${h.base}/repo/sitemap.xml`)).headers.get("content-type")).toContain("xml");
+      } finally {
+        h.stop();
+      }
+      // built again into the same folder: fk's, emptied (it was refused, a static site's files not known)
+      const again = Bun.spawnSync([process.execPath, CLI, "build", "--static", "--base", "/repo/"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      expect(again.stderr.toString()).toBe("");
+      expect(again.exitCode).toBe(0);
+    });
+  }, 90000);
+
+  test("--static: a page left out of the sitemap only by what fk cannot read in its code is an error with the fix, so a sitemap is the same with a server", async () => {
+    const SITEMAP = 'import { sitemap } from "fk/routes";\nexport const GET = () => sitemap("https://acme.com");\n';
+    // noindex from a component: fk dev and a server would list it
+    const meta = { "routes/_robots.tsx": 'export const NoIndex = () => <meta name="robots" content="noindex" />;\n', "routes/hidden.tsx": 'import { NoIndex } from "./_robots";\nexport default () => <NoIndex />;\n' };
+    // (under a base: the sitemap's URLs read back to the pages' paths)
+    await site({ ...APP, ...meta, "routes/sitemap.xml.ts": SITEMAP }, ["--static", "--base", "/repo/"], (_dir, _out, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain('routes/sitemap.xml: its sitemap lists /hidden, and routes/hidden: /hidden renders <meta name="robots" content="noindex">: a sitemap lists pages for search engines to index: write the meta in the page\'s own file');
+    });
+    // a load whose redirect depends on something
+    const moved = { "routes/moved.tsx": 'import { redirect } from "fk/routes";\nexport const load = () => (Date.now() > 0 ? redirect("/about") : 1);\nexport default () => null;\n' };
+    await site({ ...APP, ...moved, "routes/sitemap.xml.ts": SITEMAP }, ["--static"], (_dir, _out, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain("routes/sitemap.xml: its sitemap lists /moved, and routes/moved: /moved redirects (to /about): a sitemap lists pages for search engines to index: have its load return redirect() at once");
     });
   }, 90000);
 

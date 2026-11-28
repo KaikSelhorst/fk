@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, locals, middlewareResponse, pathsOf, prerender, redirect, respond, server, serverLoad, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { chainOf, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
@@ -40,6 +40,29 @@ describe("scanning routes/", () => {
       const routes = scanRoutes(root, () => {});
       const shown = routes.map((r) => `${r.kind} /${[...r.dir, r.seg].join("/")} ${r.load ? "load" : ""}`.trim());
       expect(shown).toEqual(["page /[...rest]", "page /about load", "page /", "page /layout/", "layout / load", "page /posts/[slug] load", "layout /posts/"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a page whose own code asks not to be indexed, or whose load only redirects, is marked noindex (the manifest's), read from its code", () => {
+    const meta = (attrs: string) => `export default () => <>\n  <meta ${attrs} />\n  <p>don't</p>\n</>;\n`;
+    const root = folder({
+      "a.tsx": meta('name="robots" content="noindex"'),
+      "b.tsx": meta("content='noindex, follow' name='robots'"),
+      "c.tsx": 'import { redirect } from "fk/routes";\nexport const load = () => redirect("/a");\n' + page,
+      "d.tsx": 'export const load = async ({ params }: { params: {} }): Promise<Response> => { return redirect("/a") };\n' + page,
+      "e.tsx": 'export async function load() {\n  return redirect("/a");\n}\n' + page,
+      // not: shown in an example, in a comment, another meta, a redirect that depends
+      "f.tsx": 'const code = `<meta name="robots" content="noindex">`;\n// <meta name="robots" content="noindex">\nexport default () => <pre>{code}</pre>;\n',
+      "g.tsx": meta('name="robots" content="index"'),
+      "h.tsx": 'export const load = ({ url }) => (url.search ? redirect("/a") : 1);\n' + page,
+    });
+    try {
+      const routes = scanRoutes(root, () => {});
+      expect(routes.filter((r) => r.noindex).map((r) => r.seg)).toEqual(["a", "b", "c", "d", "e"]);
+      expect(manifest(routes, "server")).toContain('seg: "a", load: false, noindex: true, mod: m0 },');
+      expect(manifest(routes, "server")).toContain('seg: "f", load: false, mod: m5 },');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1119,5 +1142,78 @@ describe("prerender()'s paths, by route", () => {
     expect(await pathsOf(intro, shared as never)).toEqual(["/docs/intro"]);
     // asked again: the same, once each
     expect(await pathsOf(index, shared as never)).toEqual(["/docs"]);
+  });
+});
+
+describe("pages() and sitemap()", () => {
+  const page = (id: string, dir: string[], seg: string, mod: RouteModule = { default: () => null }): RouteEntry => ({ id, kind: "page", dir, seg, load: false, mod });
+  const routes: RouteEntry[] = [
+    page("0", [], ""),
+    page("1", [], "about"),
+    // with parameters: its list's paths; without a list, none (its paths are the app's)
+    page("2", ["posts"], "[slug]", { default: () => null, paths: prerender(() => [{ slug: "a b" }, { slug: "c" }]) } as RouteModule),
+    page("3", ["users"], "[id]"),
+    // its own code asks not to be indexed (routes-scan's mark): left out, with a server and without
+    { ...page("6", [], "private"), noindex: true },
+    { id: "4", kind: "endpoint", dir: [], seg: "sitemap.xml", load: false, mod: { GET: () => sitemap("https://acme.com/") } as RouteModule },
+    { id: "5", kind: "layout", dir: [], seg: "", load: false, mod: { default: () => null } },
+  ];
+
+  test("pages(): each page without parameters, each listed path; a sitemap of them, absolute and escaped", async () => {
+    const res = (await endpointResponse(routes, new Request("http://localhost/sitemap.xml")))!;
+    expect(res.headers.get("content-type")).toBe("application/xml; charset=utf-8");
+    expect(await pages()).toEqual(["/", "/about", "/posts/a%20b", "/posts/c"]);
+    const xml = await res.text();
+    expect([...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual(["https://acme.com/", "https://acme.com/about", "https://acme.com/posts/a%20b", "https://acme.com/posts/c"]);
+  });
+
+  test("sitemap(): the app's own entries, lastmod as given or a Date's; escaped", async () => {
+    const xml = await (await sitemap("https://acme.com", ["/x?a&b", { path: "/y", lastmod: new Date("2026-12-01T00:00:00Z") }, { path: "/z", lastmod: "2026-12" }])).text();
+    expect(xml).toContain("<url><loc>https://acme.com/x?a&amp;b</loc></url>");
+    expect(xml).toContain("<url><loc>https://acme.com/y</loc><lastmod>2026-12-01T00:00:00.000Z</lastmod></url>");
+    expect(xml).toContain("<lastmod>2026-12</lastmod>");
+  });
+
+  test("fk dev: a listed page that answered a redirect fk could not read in its code is a warning, once", async () => {
+    const moved = page("7", [], "moved");
+    const res = await pageResponse([moved], new Request("http://localhost/moved"), async () => redirect("/about"));
+    expect(res.status).toBe(302);
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (m: string) => warned.push(m);
+    try {
+      await sitemap("https://acme.com", ["/moved", "/about"]);
+      await sitemap("https://acme.com", ["/moved"]);
+    } finally {
+      console.warn = warn;
+    }
+    expect(warned.length).toBe(1);
+    expect(warned[0]).toContain("sitemap(): /moved answered a redirect (to /about) in fk dev, and a sitemap lists pages for search engines to index: have its load return redirect() at once");
+  });
+
+  test("sitemap() with locales: each page once per locale, under its prefix, each with every locale's version and x-default", () => {
+    // a process of its own: routes/i18n.ts is the server's, once
+    const script = `
+      const { configureLocales, locales, sitemap } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      configureLocales(locales({ default: "en", others: ["pt"] }));
+      console.log(await (await sitemap("https://acme.com/", ["/", "/a&b"])).text());
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    const alt = (en: string, pt: string) =>
+      `<xhtml:link rel="alternate" hreflang="en" href="${en}"/><xhtml:link rel="alternate" hreflang="pt" href="${pt}"/><xhtml:link rel="alternate" hreflang="x-default" href="${en}"/>`;
+    const home = alt("https://acme.com/", "https://acme.com/pt");
+    const ab = alt("https://acme.com/a&amp;b", "https://acme.com/pt/a&amp;b");
+    expect(r.stdout.toString()).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n' +
+        `<url><loc>https://acme.com/</loc>${home}</url>\n<url><loc>https://acme.com/pt</loc>${home}</url>\n` +
+        `<url><loc>https://acme.com/a&amp;b</loc>${ab}</url>\n<url><loc>https://acme.com/pt/a&amp;b</loc>${ab}</url>\n</urlset>\n\n`,
+    );
+  });
+
+  test("sitemap(): the site's origin only, an entry a path, at most 50,000: each an error with the fix", async () => {
+    await expect(sitemap("acme.com", [])).rejects.toThrow('sitemap(): fk expected the site\'s origin, as "https://acme.com", and found "acme.com"');
+    await expect(sitemap("https://acme.com/blog", [])).rejects.toThrow("a path after it is the deploy base, which fk adds (fk build --base)");
+    await expect(sitemap("https://acme.com", ["about"])).rejects.toThrow('fk expected each entry a page\'s path ("/posts/x") or { path, lastmod }, and found "about"');
+    await expect(sitemap("https://acme.com", Array.from({ length: 50001 }, (_, i) => `/${i}`))).rejects.toThrow("50001 URLs, and a sitemap holds 50,000 at most");
   });
 });

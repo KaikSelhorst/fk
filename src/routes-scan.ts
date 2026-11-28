@@ -25,6 +25,8 @@ export interface ScannedRoute {
   load: boolean;
   /** whether it exports `paths` (prerender(): a static page) */
   paths: boolean;
+  /** a page that is no sitemap's (pages()): its own JSX asks not to be indexed, or its load only redirects */
+  noindex: boolean;
   /** whether it exports `socket` or a router's `websocket` (an endpoint) */
   socket: boolean;
   /** its file, absolute */
@@ -43,6 +45,18 @@ const PRERENDERED = /export\s+const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*preren
 const HANDLERS = exports("GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|fetch|socket");
 /** a WebSocket handler: a socket's, or a router's `websocket` (its server then takes them, see generate) */
 const SOCKETS = exports("socket|websocket");
+/** `<meta name="robots" content="… noindex …">` in a page's JSX, its attributes in any order (see noindexed) */
+const NOINDEX = /<meta\b(?=[^>]*\bname=["']robots["'])(?=[^>]*\bcontent=["'][^"']*\bnoindex)[^>]*>/gi;
+/** a load that only redirects: `load = (…) => redirect(`, `load(…) { return redirect(` (in the masked code: its strings blanked) */
+const REDIRECTS =
+  /export\s+(?:const\s+load\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*(?::[^=]+?)?=>\s*(?:\{\s*return\s+)?redirect\s*\(|(?:async\s+)?function\s+load\s*\([^)]*\)\s*(?::[^{]+)?\{\s*return\s+redirect\s*\()/;
+/** whether a page's JSX holds that meta as code, not in a string or a comment (a docs page's example): masked as plain code, which keeps its tags */
+const noindexed = (source: string) => {
+  const matches = [...source.matchAll(NOINDEX)];
+  if (matches.length === 0) return false;
+  const code = mask(source, false);
+  return matches.some((m) => code.startsWith("<meta", m.index));
+};
 const DEFAULT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b[^}]*\}/;
 
 /** The route files under `root`, in a stable order; `warn` gets names that look like a mistake. */
@@ -65,7 +79,8 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
           warn(`${relative(root, path)}: ${reserved === "error" ? "an error page" : "a " + reserved} is \`${reserved}\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
       // its exports read from its code, not from its strings and comments: a page that shows
       // `export const load` in an example (a docs page) has no load
-      const code = mask(readFileSync(path, "utf8"), /\.(tsx|jsx)$/.test(name));
+      const source = readFileSync(path, "utf8");
+      const code = mask(source, /\.(tsx|jsx)$/.test(name));
       const handlers = HANDLERS.test(code);
       const page = DEFAULT.test(code);
       // prerender() under another name: the build would write nothing, and say nothing
@@ -88,6 +103,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         seg: kind === "layout" || kind === "middleware" || kind === "error" || base === "index" ? "" : base,
         load: (kind === "page" || kind === "layout") && LOAD.test(code),
         paths: kind === "page" && PATHS.test(code),
+        noindex: kind === "page" && (REDIRECTS.test(code) || noindexed(source)),
         socket: kind === "endpoint" && SOCKETS.test(code),
         file: path,
       });
@@ -193,7 +209,7 @@ export function manifest(routes: ScannedRoute[], side: "server" | "client", wrap
     // (the browser's: its import, wrapped by `wrap` when given: a route's messages with it)
     const load = `() => import(${JSON.stringify(r.file)})`;
     const mod = side === "server" ? `m${r.id}` : wrap === undefined ? load : wrap(r, load);
-    return `  { id: ${JSON.stringify(r.id)}, kind: ${JSON.stringify(r.kind)}, dir: ${JSON.stringify(r.dir)}, seg: ${JSON.stringify(r.seg)}, load: ${r.load}, mod: ${mod} },`;
+    return `  { id: ${JSON.stringify(r.id)}, kind: ${JSON.stringify(r.kind)}, dir: ${JSON.stringify(r.dir)}, seg: ${JSON.stringify(r.seg)}, load: ${r.load}${r.noindex ? ", noindex: true" : ""}, mod: ${mod} },`;
   });
   const imports = side === "server" ? routes.map((r) => `import * as m${r.id} from ${JSON.stringify(r.file)};`).join("\n") + "\n" : "";
   return `${imports}export const routes = [\n${entries.join("\n")}\n];\n`;

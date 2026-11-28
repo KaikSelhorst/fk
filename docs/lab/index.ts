@@ -21,6 +21,7 @@ import { study as sessions } from "./sessions";
 import { study as i18n } from "./i18n";
 import { study as serverFunctionInput } from "./server-function-input";
 import { study as staticExport } from "./static-export";
+import { study as sitemap } from "./sitemap";
 
 export * from "./types";
 import type { Feature } from "./types";
@@ -48,4 +49,5 @@ export const FEATURES: Feature[] = [
   i18n,
   serverFunctionInput,
   staticExport,
+  sitemap,
 ];

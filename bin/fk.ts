@@ -997,8 +997,9 @@ async function staticSite(server: string, out: string, names: Record<string, str
   const routes = scanRoutes(root, () => {});
   const at = (f: string) => relative(process.cwd(), f);
   const problems: string[] = [];
-  for (const r of routes.filter((r) => r.kind === "endpoint"))
-    problems.push(`${at(r.file)}: ${r.socket ? "WebSockets" : "an endpoint"} answers requests, and a static site has no server to run it`);
+  // an endpoint's GET is written as a file (prerenderEndpoints); WebSockets need a server
+  for (const r of routes.filter((r) => r.kind === "endpoint" && r.socket))
+    problems.push(`${at(r.file)}: WebSockets answer requests, and a static site has no server to run them`);
   for (const f of serverFiles().keys()) problems.push(`${f}: server functions run on a server, and a static site has none: call an API of your own, or deploy where Bun runs (fk build, then bun dist/server.js)`);
   const session = sessionFile(root);
   if (session !== null) problems.push(`${at(session)}: sessions are kept by a server, and a static site has none`);
@@ -1011,11 +1012,11 @@ async function staticSite(server: string, out: string, names: Record<string, str
     entry,
     `// written by fk build --static (do not edit): every page and its data, as files
 import { answer, routes } from "./server.ts";
-import { prerenderPages } from "fk/internal/routes";
+import { prerenderEndpoints, prerenderPages } from "fk/internal/routes";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 const out = process.env.FK_SITE!;
-const write = (path: string, body: string) => {
+const write = (path: string, body: string | Uint8Array) => {
   mkdirSync(dirname(join(out, path)), { recursive: true });
   writeFileSync(join(out, path), body);
 };
@@ -1038,10 +1039,13 @@ try {
     }
     for (const [h] of p.headers) if (!OWN.has(h) && !h.startsWith("x-fk-")) headers.add(h);
   }
+  // each endpoint's GET a file at its path (a sitemap's pages() knows the pages by now)
+  const files = await prerenderEndpoints(routes, answer);
+  for (const f of files) write(f.path.slice(1), f.body);
   // any other path: the error page (a 404), as GitHub Pages and Netlify send it
   const missing = await answer(new Request("http://localhost/__fk/not-found", { headers: { host: "localhost", accept: "text/html" } }));
   write("404.html", await missing.text());
-  console.log(JSON.stringify({ pages: pages.length - redirects, redirects, data, headers: [...headers] }));
+  console.log(JSON.stringify({ pages: pages.length - redirects, redirects, data, files: files.map((f) => f.path.slice(1)), headers: [...headers] }));
   process.exit(0);
 } catch (e) {
   console.error(e instanceof Error ? e.message : e);
@@ -1071,8 +1075,8 @@ try {
       stdout: "pipe",
       stderr: "pipe",
     });
-    if (run.exitCode !== 0) stop(`fk build --static: a page could not be written: ${run.stderr.toString().trim()}`);
-    const made = JSON.parse(run.stdout.toString().trim().split("\n").pop()!) as { pages: number; redirects: number; data: number; headers: string[] };
+    if (run.exitCode !== 0) stop(`fk build --static: the site could not be written: ${run.stderr.toString().trim()}`);
+    const made = JSON.parse(run.stdout.toString().trim().split("\n").pop()!) as { pages: number; redirects: number; data: number; files: string[]; headers: string[] };
     if (made.headers.length > 0)
       console.warn(`\x1b[33mfk\x1b[0m fk build --static: the pages' answers have headers of the app's (${made.headers.join(", ")}): a static host sends none of them (Netlify and Cloudflare Pages take a _headers file; GitHub Pages, none)`);
     // the client's files and public/'s, as they are: the host compresses them
@@ -1083,7 +1087,7 @@ try {
       mkdirSync(dirname(to), { recursive: true });
       cpSync(from, to);
     }
-    console.log(`  ${at(out)}/  ${made.pages} page${made.pages === 1 ? "" : "s"}, ${made.data} data file${made.data === 1 ? "" : "s"}${made.redirects > 0 ? `, ${made.redirects} redirect${made.redirects === 1 ? "" : "s"}` : ""}, 404.html`);
+    console.log(`  ${at(out)}/  ${made.pages} page${made.pages === 1 ? "" : "s"}, ${made.data} data file${made.data === 1 ? "" : "s"}${made.redirects > 0 ? `, ${made.redirects} redirect${made.redirects === 1 ? "" : "s"}` : ""}${made.files.length > 0 ? `, ${made.files.join(", ")}` : ""}, 404.html`);
     console.log(`\x1b[36mfk\x1b[0m build --static in ${(performance.now() - t0).toFixed(0)}ms: ${at(out)}/ for any static host${deployBase === "" ? "" : `, served under ${deployBase}/`}`);
   } finally {
     rmSync(temp, { recursive: true, force: true });
