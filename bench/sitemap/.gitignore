@@ -1,0 +1,9 @@
+node_modules
+.next
+.nuxt
+.output
+dist
+.fk
+next-env.d.ts
+# each app's copy of ../data.ts, written by run.ts
+*/data.ts

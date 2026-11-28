@@ -371,6 +371,106 @@
       ]
     },
     {
+      "id": "meta-sitemap",
+      "group": "Meta-frameworks",
+      "title": "A sitemap, in production",
+      "source": "bench/sitemap/run.ts: the same site (/, /about, /posts/[slug] with each post's day) and its sitemap in each framework's documented way, built for production and served by Bun: fk sitemap() from pages() and the posts; Next.js app/sitemap.ts; Nuxt @nuxtjs/sitemap with a source for the posts. Each request: fk's endpoint as written, Next.js with dynamic = \"force-dynamic\", Nuxt with its cache off. Built once: fk paths = prerender(), Next.js as it is (static by default), Nuxt zeroRuntime. 1,000 and 50,000 URLs (the protocol's limit; fk refuses one more, Next.js and Nuxt write it), each answer checked first. 64 requests in flight for 8 s, the client asking for gzip. SvelteKit and SolidStart have none built in",
+      "rows": [
+        {
+          "label": "1,000 URLs, made on each request: requests per second",
+          "unit": "req/s",
+          "lower": false,
+          "values": {
+            "fk": 1662,
+            "next": 916,
+            "nuxt": 88,
+            "sveltekit": null,
+            "solidstart": null
+          }
+        },
+        {
+          "label": "1,000 URLs, made on each request: latency p99",
+          "unit": "ms",
+          "values": {
+            "fk": 75.7,
+            "next": 137,
+            "nuxt": 799,
+            "sveltekit": null,
+            "solidstart": null
+          }
+        },
+        {
+          "label": "1,000 URLs, built once: requests per second",
+          "unit": "req/s",
+          "lower": false,
+          "values": {
+            "fk": 11437,
+            "next": 1461,
+            "nuxt": 5537,
+            "sveltekit": null,
+            "solidstart": null
+          }
+        },
+        {
+          "label": "1,000 URLs, built once: latency p99",
+          "unit": "ms",
+          "values": {
+            "fk": 11.7,
+            "next": 86.1,
+            "nuxt": 24.6,
+            "sveltekit": null,
+            "solidstart": null
+          }
+        },
+        {
+          "label": "50,000 URLs, made on each request: requests per second",
+          "unit": "req/s",
+          "lower": false,
+          "values": {
+            "fk": 44,
+            "next": 40,
+            "nuxt": 8,
+            "sveltekit": null,
+            "solidstart": null
+          }
+        },
+        {
+          "label": "50,000 URLs, made on each request: latency p99",
+          "unit": "ms",
+          "values": {
+            "fk": 2810,
+            "next": 2501,
+            "nuxt": 37019,
+            "sveltekit": null,
+            "solidstart": null
+          }
+        },
+        {
+          "label": "50,000 URLs, built once: requests per second",
+          "unit": "req/s",
+          "lower": false,
+          "values": {
+            "fk": 524,
+            "next": 96.1,
+            "nuxt": 403,
+            "sveltekit": null,
+            "solidstart": null
+          }
+        },
+        {
+          "label": "50,000 URLs, built once: latency p99",
+          "unit": "ms",
+          "values": {
+            "fk": 189,
+            "next": 867,
+            "nuxt": 308,
+            "sveltekit": null,
+            "solidstart": null
+          }
+        }
+      ]
+    },
+    {
       "id": "meta-css",
       "group": "Meta-frameworks",
       "title": "CSS modules, in production",

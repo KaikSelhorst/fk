@@ -131,6 +131,19 @@ if (i18n) {
 }
 
 // ---------------------------------------------------------------- server functions
+const sitemapRun = await read("sitemap.json");
+if (sitemapRun) {
+  const r = sitemapRun.results as Record<string, Record<string, number>>;
+  const [small, large] = sitemapRun.urls as number[];
+  const at = (k: string) => ({ ...each(r, (x) => x[k]), sveltekit: null, solidstart: null });
+  const rows: Row[] = [];
+  for (const [n, label] of [[small, "1,000 URLs"], [large, "50,000 URLs"]] as const)
+    for (const [c, how] of [["each", "made on each request"], ["once", "built once"]] as const) {
+      rows.push(row(`${label}, ${how}: requests per second`, "req/s", at(`${n} ${c} rps`), false));
+      rows.push(row(`${label}, ${how}: latency p99`, "ms", at(`${n} ${c} p99`)));
+    }
+  sections.push({ id: "meta-sitemap", group: "Meta-frameworks", title: "A sitemap, in production", source: "bench/sitemap/run.ts: the same site (/, /about, /posts/[slug] with each post's day) and its sitemap in each framework's documented way, built for production and served by Bun: fk sitemap() from pages() and the posts; Next.js app/sitemap.ts; Nuxt @nuxtjs/sitemap with a source for the posts. Each request: fk's endpoint as written, Next.js with dynamic = \"force-dynamic\", Nuxt with its cache off. Built once: fk paths = prerender(), Next.js as it is (static by default), Nuxt zeroRuntime. 1,000 and 50,000 URLs (the protocol's limit; fk refuses one more, Next.js and Nuxt write it), each answer checked first. 64 requests in flight for 8 s, the client asking for gzip. SvelteKit and SolidStart have none built in", rows });
+}
 const fn = await read("fn.json");
 if (fn) {
   const pick = (k: string) => each(fn.results as Record<string, Record<string, number>>, (x) => x[k]);

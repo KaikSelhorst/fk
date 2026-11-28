@@ -2536,6 +2536,40 @@ for the control-flow operations).
   425 → 244; inline options and two alternating as before (481 / 505,
   1,400 / 1,416 ns).
 
+#### 32.5 Sitemaps measured against Next.js and Nuxt · ✅
+- **The benchmark** (`bench/sitemap/run.ts`, apps of their own so the
+  module Nuxt needs leaves the other benchmarks' Nuxt as it was): the same
+  site (`/`, `/about`, `/posts/[slug]` with each post's day) and its
+  sitemap in each framework's documented way, built for production and
+  served by Bun, 64 requests in flight for 8 s, the client asking for gzip.
+  Made on each request (fk's endpoint as written, Next.js `force-dynamic`,
+  Nuxt's cache off) and built once (fk `paths = prerender()`, Next.js as it
+  is, Nuxt `zeroRuntime`: the module takes `/sitemap.xml` out of
+  `nitro.prerender.routes`, so that does nothing). SvelteKit and SolidStart
+  have none built in.
+- **Found by it:** with 50,000 URLs made on each request, fk answered 24
+  req/s against Next.js's 40. Its server gzipped only HTML: 5.3 MB of XML
+  went out as it was to each crawler. `sitemap()` now marks its Response
+  with its body (as `renderToResponse` does a page) and the server gzips it
+  on the same path, no stream read: 24 → 30. Then the loop, profiled in one
+  process (fk 23 ms against Next.js's 19 with a Date per post): each entry
+  one template with its date inside (a date in a string of its own, then in
+  the entry's, made ropes the Response flattened: 27% of the time in
+  `Response`), and the test of a path that needs no encoding a character
+  class (1.5 → 0.9 ms on 50,000: the lookahead went to the slow path).
+  Tried and dropped: a date formatter keeping each day's part (45% faster
+  alone, 5% in the loop: not its bytes), a body converted to bytes once
+  (slower: a Response copies them), a Set dropping duplicates (1.5 ms;
+  valid in the protocol).
+- **Measured** (req/s, more is better): 1,000 URLs on each request fk 1,662,
+  Next.js 916, Nuxt 88; built once fk 11,437, Next.js 1,461, Nuxt 5,537.
+  50,000 URLs on each request fk 44, Next.js 40, Nuxt 8; built once fk 524,
+  Next.js 96, Nuxt 403. fk first in all four; its p99 at 50,000 on each
+  request 2.8 s against Next.js's 2.5. With 50,002 URLs fk stops (the
+  protocol's limit), Next.js and Nuxt write the file.
+- **Cost:** +1,321 B gzip for a server with a sitemap; a server without one
+  +8 B raw (the compressor's check), the same gzip.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0
