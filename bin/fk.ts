@@ -1062,7 +1062,7 @@ try {
       outdir: temp,
       target: "bun",
       naming: "static.[ext]",
-      define: { "process.env.NODE_ENV": '"production"', ...names },
+      define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
       env: "PUBLIC_*",
       plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
     });
@@ -1149,7 +1149,7 @@ try {
       outdir: temp,
       target: "bun",
       naming: "prerender.[ext]",
-      define: { "process.env.NODE_ENV": '"production"', ...names },
+      define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
       env: "PUBLIC_*",
       plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
     });
@@ -1226,6 +1226,10 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   const names = {
     "process.env.FK_BASE": JSON.stringify(deployBase),
     "process.env.FK_ENDPOINT_FILES": endpointFiles ? '"1"' : '"0"',
+    // no routes/i18n.ts: the code for locales is not in the server (sitemap()'s alternates)
+    "process.env.FK_LOCALES": routesRoot !== null && appFile(join(routesRoot, "routes"), "i18n") !== null ? '"1"' : '"0"',
+    // the server's (the builds that render it set "1"): an error a developer reads in full in fk dev and in a build, short in a server
+    "process.env.FK_BUILD": '"0"',
     "process.env.FK_CLIENT": JSON.stringify(at(entryURL)),
     "process.env.FK_CLIENT_CSS": JSON.stringify(css === null ? "" : at(css)),
     "process.env.FK_ROUTE_CSS": JSON.stringify(JSON.stringify(byRoute)),

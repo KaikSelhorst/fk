@@ -166,7 +166,7 @@ const StaticPages = () => (
     </ul>
     <p class="note">
       Measured: 50,000 URLs in 3.4–4.1 ms, against 5.4–6.1 ms for Next's own sitemap code, which does not escape <code>&amp;</code>. It
-      adds 0 B to the browser, and 1.3 kB gzip to a server that uses it. In production, fk answers more sitemap requests than Next.js and Nuxt
+      adds 0 B to the browser, and 1 kB gzip to a server that uses it. In production, fk answers more sitemap requests than Next.js and Nuxt
       in every case measured (see <a href="/benchmarks">Benchmarks</a>).
     </p>
     <h2>Middleware and guards</h2>

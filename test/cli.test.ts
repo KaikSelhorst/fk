@@ -2472,6 +2472,31 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
     });
   }, 90000);
 
+  test("--static: sitemap()'s errors in full, though the build runs in production (FK_BUILD)", async () => {
+    await site({ ...APP, "routes/sitemap.xml.ts": 'import { sitemap } from "fk/routes";\nexport const GET = () => sitemap("acme.com");\n' }, ["--static"], (_dir, _out, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain('sitemap(): fk expected the site\'s origin, as "https://acme.com", and found "acme.com"');
+    });
+  }, 90000);
+
+  test("--static with locales: the sitemap lists each page once per locale, with its alternates (the build's FK_LOCALES)", async () => {
+    const files = {
+      ...APP,
+      "routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"] });\n',
+      "messages/en.ts": 'export const hi = "Hi";\n',
+      "messages/pt.ts": 'export const hi = "Oi";\n',
+      "routes/sitemap.xml.ts": 'import { sitemap } from "fk/routes";\nexport const GET = () => sitemap("https://acme.com", ["/about"]);\n',
+    };
+    await site(files, ["--static"], (_dir, out, b) => {
+      // (the warning a static site with locales gets, alone)
+      expect(b.stderr).not.toContain("sitemap");
+      expect(b.exitCode).toBe(0);
+      const xml = read(join(out, "sitemap.xml"));
+      expect([...xml.matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1])).toEqual(["https://acme.com/about", "https://acme.com/pt/about"]);
+      expect(xml).toContain('<xhtml:link rel="alternate" hreflang="pt" href="https://acme.com/pt/about"/><xhtml:link rel="alternate" hreflang="x-default" href="https://acme.com/about"/>');
+    });
+  }, 90000);
+
   test("--static: a page left out of the sitemap only by what fk cannot read in its code is an error with the fix, so a sitemap is the same with a server", async () => {
     const SITEMAP = 'import { sitemap } from "fk/routes";\nexport const GET = () => sitemap("https://acme.com");\n';
     // noindex from a component: fk dev and a server would list it

@@ -2567,8 +2567,10 @@ for the control-flow operations).
   Next.js 96, Nuxt 403. fk first in all four; its p99 at 50,000 on each
   request 2.8 s against Next.js's 2.5. With 50,002 URLs fk stops (the
   protocol's limit), Next.js and Nuxt write the file.
-- **Cost:** +1,321 B gzip for a server with a sitemap; a server without one
-  +8 B raw (the compressor's check), the same gzip.
+- **Cost:** +987 B gzip for a server with a sitemap (+1,321 before the
+  alternates' code went behind FK_LOCALES and the errors' full text behind
+  FK_BUILD: in full in fk dev and in the builds, short in a server); a
+  server without one +8 B raw (the compressor's check), the same gzip.
 
 ### Priority 4: lists (`For`)
 

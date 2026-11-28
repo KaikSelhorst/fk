@@ -120,6 +120,13 @@ export const study: Feature = {
       "req/s, Next.js 40, Nuxt 8; built once: 524, 96, 403). On the way: fk's server gzipped only HTML, so a " +
       "sitemap went out as 5.3 MB of XML; now sitemap()'s Response is gzipped on a page's path. +1,321 B gzip " +
       "with a sitemap.",
+    "Its bytes, reviewed again (+1,321 B gzip with a sitemap): the alternates' code (each locale's prefix, " +
+      "hreflang) was in every server, with locales or not: the build now says whether routes/i18n.ts exists " +
+      "(FK_LOCALES) and the bundler drops it without; its four errors' text was in the server in full, where no " +
+      "developer reads it: in full in fk dev and in the builds that render (FK_BUILD, set by the static and the " +
+      "prerender builds, which run in production), short in a server, as pages()'s is. +987 B (-25%). Tried and " +
+      "kept as it was: prerender() pulled in by pages()'s one-path constant (an object written in its place " +
+      "put the prerender symbol in the browser's bundle).",
     "Done after it (the three left): with a server, an endpoint's `paths = prerender()` is written once by fk " +
       "build (dist/static, with the headers its GET answered: its content type, a Cache-Control of its own) and " +
       "sent as a file after its middleware, with an ETag (a 304), brotli and gzip copies; `{ only: true }` a 404 " +
@@ -251,7 +258,7 @@ export const GET = async () => {
         "The site's origin written in the file (or read from a PUBLIC_ variable): one more line than a server that " +
           "would take it from the request, but the same line for a static site",
       ],
-      cost: "Measured: 0 B in the browser; the built server +1,321 B gzip with a sitemap, +14 B without. The build: " +
+      cost: "Measured: 0 B in the browser; the built server +987 B gzip with a sitemap, +14 B without. The build: " +
         "one GET per endpoint path, after the pages.",
       scores: { dx: 5, performance: 5, size: 5, effort: 3, familiar: 4, static: 5, complete: 5 },
       recommended: true,

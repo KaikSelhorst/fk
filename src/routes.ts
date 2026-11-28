@@ -3334,11 +3334,11 @@ const RAW = /[^!#$()*+,\-./0-9:;=?@A-Z[\]_a-z~]/;
 /** W3C Datetime, as sitemaps take it: "2026", "2026-12", "2026-12-01", or with a time and its zone. */
 const W3C_DATE = /^\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?)?)?$/;
 /** A sitemap past the protocol's limits: one message for both. */
-const tooBig = (found: string) => new Error(`sitemap(): ${found}, and a sitemap holds 50,000 URLs and 50 MB at most: split the list across several endpoints (each a part of it) and list them in robots.txt`);
+const tooBig = (found: string) => new Error((process.env.NODE_ENV !== "production" || process.env.FK_BUILD !== "0") ? `sitemap(): ${found}, and a sitemap holds 50,000 URLs and 50 MB at most: split the list across several endpoints (each a part of it) and list them in robots.txt` : `sitemap(): ${found}, over 50,000 URLs or 50 MB`);
 const lastmodOf = (d: Date | string, path: string) => {
   if (d instanceof Date && !Number.isNaN(d.getTime())) return d.toISOString();
   if (typeof d === "string" && W3C_DATE.test(d)) return d;
-  throw new Error(`sitemap(): ${path}'s lastmod: fk expected a Date or a W3C date ("2026-12-01", "2026-12-01T10:00:00Z"), and found ${d instanceof Date ? "an invalid Date" : JSON.stringify(d)}`);
+  throw new Error((process.env.NODE_ENV !== "production" || process.env.FK_BUILD !== "0") ? `sitemap(): ${path}'s lastmod: fk expected a Date or a W3C date ("2026-12-01", "2026-12-01T10:00:00Z"), and found ${d instanceof Date ? "an invalid Date" : JSON.stringify(d)}` : `sitemap(): ${path}: lastmod not a W3C date`);
 };
 
 /**
@@ -3350,21 +3350,24 @@ const lastmodOf = (d: Date | string, path: string) => {
  */
 export async function sitemap<const U extends readonly SitemapEntry[] = SitemapEntry[]>(site: string, urls?: { [I in keyof U]: CheckedEntry<U[I]> }): Promise<Response> {
   if (!/^https?:\/\/[^/?#]+\/?$/.test(site))
-    throw new Error(`sitemap(): fk expected the site's origin, as "https://acme.com", and found ${JSON.stringify(site)}${/^https?:\/\/[^/?#]+\/./.test(site) ? ": a path after it is the deploy base, which fk adds (fk build --base)" : ""}`);
+    throw new Error((process.env.NODE_ENV !== "production" || process.env.FK_BUILD !== "0") ? `sitemap(): fk expected the site's origin, as "https://acme.com", and found ${JSON.stringify(site)}${/^https?:\/\/[^/?#]+\/./.test(site) ? ": a path after it is the deploy base, which fk adds (fk build --base)" : ""}` : `sitemap(): ${site} not an origin`);
   const list = (urls as readonly SitemapEntry[] | undefined) ?? (await pages());
-  const locales = i18n?.all ?? [""];
+  // (a build with no routes/i18n.ts: FK_LOCALES "0", and the alternates' code is not in the server)
+  const loc = process.env.FK_LOCALES === "0" ? undefined : i18n;
+  const locales = loc?.all ?? [""];
   if (list.length * locales.length > 50000)
     throw tooBig(`${list.length * locales.length} URLs`);
   // each locale's start of a URL (the origin, the base, its prefix), escaped once; a path escaped only when it needs it
   const origin = site.replace(/\/$/, "") + BASE;
-  const heads = locales.map((l) => Bun.escapeHTML(origin + prefixOf(l)));
-  const prefixed = locales.map((l) => prefixOf(l) !== "");
-  const def = i18n === undefined ? -1 : locales.indexOf(i18n.def);
+  const heads = process.env.FK_LOCALES === "0" ? [Bun.escapeHTML(origin)] : locales.map((l) => Bun.escapeHTML(origin + prefixOf(l)));
+  const def = process.env.FK_LOCALES === "0" || loc === undefined ? -1 : locales.indexOf(loc.def);
+  const prefixed = def === -1 ? [] : locales.map((l) => prefixOf(l) !== "");
   const locs: string[] = new Array(locales.length);
-  let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${i18n ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : ""}>\n`;
+  let xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${loc ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : ""}>\n`;
   for (const u of list) {
     const path = typeof u === "string" ? u : u.path;
-    if (typeof path !== "string" || path[0] !== "/") throw new Error(`sitemap(): fk expected each entry a page's path ("/posts/x") or { path, lastmod }, and found ${JSON.stringify(u)}`);
+    if (typeof path !== "string" || path[0] !== "/")
+      throw new Error((process.env.NODE_ENV !== "production" || process.env.FK_BUILD !== "0") ? `sitemap(): fk expected each entry a page's path ("/posts/x") or { path, lastmod }, and found ${JSON.stringify(u)}` : `sitemap(): ${JSON.stringify(u)} not a path`);
     // fk dev: a page it saw redirect, listed (a static build's are checked where it writes the file: unindexed)
     if (process.env.NODE_ENV !== "production" && seen.size > 0) {
       const why = seen.get(path);
@@ -3382,7 +3385,8 @@ export async function sitemap<const U extends readonly SitemapEntry[] = SitemapE
     }
     // (each entry one template, its date inside: no string nested in another for the Response to flatten)
     const lastmod = typeof u === "string" || u.lastmod === undefined ? null : lastmodOf(u.lastmod, path);
-    if (def === -1) {
+    // (written so the bundler drops what follows when FK_LOCALES is "0")
+    if (process.env.FK_LOCALES === "0" || def === -1) {
       xml += lastmod === null ? `<url><loc>${heads[0]}${tail}</loc></url>\n` : `<url><loc>${heads[0]}${tail}</loc><lastmod>${lastmod}</lastmod></url>\n`;
       continue;
     }
