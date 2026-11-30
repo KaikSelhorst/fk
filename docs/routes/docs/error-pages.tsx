@@ -91,6 +91,24 @@ const ErrorPages = () => (
       500, with a message that says where the status goes. <code>&lt;Status&gt;</code> is for{" "}
       <a href="/docs/own-server">your own server</a>.
     </p>
+    <h2 id="in-development">In fk dev</h2>
+    <p>
+      When the server fails in <code>fk dev</code>, the browser shows why, over the page: fk's message, the file and line, the code around it,
+      and the stack with the app's own frames first. It covers a page's load or render, a middleware, a navigation's data, a server
+      function, an endpoint the page fetched, and a file saved with an error (the last code that loaded keeps answering until a save loads).
+      Esc closes it, and the next save that loads takes it away. The error page still renders under it, as it will in production.
+    </p>
+    <Code title="routes/posts/[slug].tsx">{`
+      export const load = () => {
+        throw new Error("the database is down");
+      };
+      // fk dev: "Server error · GET /posts/x", the message,
+      // routes/posts/[slug].tsx:2 with its lines, the stack
+    `}</Code>
+    <p>
+      Errors in the browser (an effect, an event handler) and a file the browser's bundle cannot build show Bun's own overlay. None of it is
+      in a build: <code>fk build</code>'s server and pages carry 0 B of it.
+    </p>
     <p>
       An app without <code>error.tsx</code> carries none of its code. Inside a page, an <code>ErrorBoundary</code> still catches what fails
       in one part of it (a chart, a widget): see <a href="/docs/control-flow">Control flow</a>.

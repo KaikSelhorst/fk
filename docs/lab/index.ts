@@ -22,6 +22,7 @@ import { study as i18n } from "./i18n";
 import { study as serverFunctionInput } from "./server-function-input";
 import { study as staticExport } from "./static-export";
 import { study as sitemap } from "./sitemap";
+import { study as errorOverlay } from "./error-overlay";
 
 export * from "./types";
 import type { Feature } from "./types";
@@ -50,4 +51,5 @@ export const FEATURES: Feature[] = [
   serverFunctionInput,
   staticExport,
   sitemap,
+  errorOverlay,
 ];

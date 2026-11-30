@@ -8,6 +8,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- An error overlay in `fk dev`: when the server fails (a page's load or
+  render, a middleware, a navigation's data, a server function, an
+  endpoint, a file saved with an error), the browser shows fk's message, the
+  file and line, the code around it and the app's frames, over the page.
+  Esc closes it; a save that loads takes it away. Errors in the browser keep
+  Bun's overlay. 0 B in a build; on screen 8 ms after a click whose data
+  fails, 11 ms after a broken save.
+
 - `sitemap(site, urls?)` and `pages()` from fk/routes: the XML search
   engines read, from the pages fk already knows (each page without
   parameters, each `prerender()` list's path), absolute under the deploy
@@ -38,6 +46,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `fk dev` no longer stays down when a route file is added with an error:
+  it starts with the error on every page, and the save that fixes it serves
+  the app (before, it had to be started again by hand).
 - `fk build --static` builds again into the folder it built (refused since
   0.46.0: "has files fk build did not write").
 

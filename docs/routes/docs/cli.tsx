@@ -88,6 +88,10 @@ const Cli = () => (
     `}</Code>
     <ul class="points">
       <li>
+        <b>When the server fails</b> in <code>fk dev</code>, the page shows the error over it: see{" "}
+        <a href="/docs/error-pages#in-development">Error pages</a>.
+      </li>
+      <li>
         <b>Options:</b> <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, and{" "}
         <code>--client</code> for a server entry's client (by default, <code>client.tsx</code> next to it).
       </li>

@@ -337,6 +337,12 @@ const after = (done: Map<string, unknown>) => {
  * Response), and replaced by a Response one returns. An error thrown is
  * given as a 500 with the error; it goes on unless a callback replaced it.
  */
+/** fk dev: an error caught while a request is answered, for its overlay (bin/fk.ts sets the hook; none elsewhere). */
+function devError(error: unknown): void {
+  const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")];
+  if (typeof hook === "function") hook(error);
+}
+
 export async function respond(request: Request, out: Promise<Response>): Promise<Response> {
   let res: Response;
   let error: unknown;
@@ -348,6 +354,7 @@ export async function respond(request: Request, out: Promise<Response>): Promise
     else {
       failed = true;
       error = e;
+      if (process.env.NODE_ENV !== "production") devError(e);
       res = new Response("Internal Server Error", { status: 500 });
     }
   }
@@ -505,7 +512,10 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
     return fail[0] as Response;
   }
   const error = fail?.[0] ?? null;
-  if (error !== null && !(error instanceof Response)) console.error(error);
+  if (error !== null && !(error instanceof Response)) {
+    console.error(error);
+    if (process.env.NODE_ENV !== "production") devError(error);
+  }
   const props: ErrorProps = error === null ? { status: 404, body: undefined } : error instanceof Response ? { status: error.status, body: parsed(await error.text()) } : { status: 500, body: undefined };
   // the folders whose layouts are not rendered (a failed one's, a failed middleware's), the error pages tried
   const blocked: string[][] = [];
@@ -521,7 +531,10 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
       const g = await guard(middlewareOf(routes, at.e), at.params, url(), request);
       if (g !== null) {
         if (redirects(g[0])) return g[0] as Response;
-        if (!(g[0] instanceof Response)) console.error(g[0]);
+        if (!(g[0] instanceof Response)) {
+          console.error(g[0]);
+          if (process.env.NODE_ENV !== "production") devError(g[0]);
+        }
         Object.assign(props, g[0] instanceof Response ? { status: g[0].status, body: parsed(await g[0].text()) } : { status: 500, body: undefined });
         blocked.push(g[1].dir);
         continue;
@@ -530,12 +543,14 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
     const res = await rendered(request, () => render({ at: at.e.id, ...props }));
     const f = failedOn.get(request);
     if (f === undefined && navigated.has(res!)) {
+      if (process.env.NODE_ENV !== "production") devError(navigateError(at.e, res!));
       console.error(navigateError(at.e, res!));
       return plainError(props.status);
     }
     if (f === undefined) return res!;
     if (redirects(f.error)) return f.error as Response;
     console.error(f.error);
+    if (process.env.NODE_ENV !== "production") devError(f.error);
     // a layout above it failed: the next error page up
     if (f.route !== null) blocked.push(f.route.dir);
   }

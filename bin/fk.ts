@@ -12,6 +12,8 @@ import { fk } from "../src/plugin";
 import { serverFiles } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
+import { overlay, type DevError } from "../src/dev-overlay";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 // in development: the plugin with hot components (see src/hot.ts)
 const PLUGIN = resolve(import.meta.dir, "../src/dev-plugin.ts");
@@ -686,7 +688,64 @@ const clientURL = (client: string) => `/${basename(client).replace(/\.[jt]sx?$/,
  * server's modules were loaded again (routes load their data again).
  */
 const LIVE =
-  '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=(m)=>{if(m.data==="css")for(const l of document.querySelectorAll("link[rel=stylesheet]")){const u=new URL(l.href);if(u.origin===location.origin){u.searchParams.set("fk",Date.now());l.href=u.href}}else if(m.data==="reload")location.reload();else dispatchEvent(new Event("fk:data"))};s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
+  '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=(m)=>{if(m.data==="css")for(const l of document.querySelectorAll("link[rel=stylesheet]")){const u=new URL(l.href);if(u.origin===location.origin){u.searchParams.set("fk",Date.now());l.href=u.href}}else if(m.data==="reload")location.reload();else if(m.data.startsWith("error "))dispatchEvent(new CustomEvent("fk:error",{detail:JSON.parse(m.data.slice(6))}));else if(m.data==="ok")dispatchEvent(new Event("fk:loaded"));else{dispatchEvent(new Event("fk:server"));dispatchEvent(new Event("fk:data"))}};s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
+
+/** fk dev's error overlay (src/dev-overlay.ts), its source as a script each page ends with. */
+const OVERLAY = `<script>(${overlay.toString()})()</script>`;
+
+/** The app's frames in a stack (not fk's, not a package's): fk dev's overlay opens them. */
+const STACK_LINE = /^\s*at (?:(.*?) \()?(.+?):(\d+):(\d+)\)?$/;
+
+/**
+ * An error as fk dev's overlay shows it: fk's message, the first frame in the
+ * app's files with the lines around it, the stack with the app's frames
+ * marked. A Bun build error (a save that does not parse) gives its own
+ * position.
+ */
+function devErrorOf(error: unknown, kind: DevError["kind"], where: string, root: string, isApp: (file: string) => boolean): DevError {
+  const out: DevError = { kind, title: kind === "load" ? "The server's code failed to load" : "Server error", where, message: "" };
+  // Bun's build errors: one (BuildMessage, ResolveMessage) or several (AggregateError)
+  const first = (error as { errors?: unknown[] })?.errors?.[0] ?? error;
+  const pos = (first as { position?: { file: string; line: number; column: number } } | null)?.position;
+  if (error instanceof Error || (typeof error === "object" && error !== null && "message" in error)) {
+    const e = error as Error;
+    out.message = e.message || String(first);
+    if (pos?.file) out.message = String((first as { message?: string }).message ?? out.message);
+    const cause = (e as { cause?: unknown }).cause;
+    if (cause !== undefined) out.cause = cause instanceof Error ? cause.message : String(cause);
+  } else out.message = String(error);
+  const stack: NonNullable<DevError["stack"]> = [];
+  for (const l of (error instanceof Error ? (error.stack ?? "") : "").split("\n")) {
+    const m = STACK_LINE.exec(l);
+    if (m === null) continue;
+    const file = m[2]!;
+    stack.push({ fn: m[1] ?? "", file: file.startsWith(root + sep) ? relative(root, file) : file, line: Number(m[3]), column: Number(m[4]), app: isApp(file) });
+  }
+  if (stack.length > 0) out.stack = stack;
+  const at = pos?.file ? { file: resolve(root, pos.file), line: pos.line, column: pos.column } : (() => {
+    const f = stack.find((x) => x.app);
+    return f === undefined ? null : { file: resolve(root, f.file), line: f.line, column: f.column };
+  })();
+  if (at !== null) {
+    out.file = relative(root, at.file);
+    out.line = at.line;
+    out.column = at.column;
+    try {
+      const lines = readFileSync(at.file, "utf8").split("\n");
+      // a position the file does not have (compiled JSX maps loosely): its file only, never the wrong lines
+      if (at.line > lines.length || at.column > lines[at.line - 1]!.length + 1) {
+        delete out.line;
+        delete out.column;
+        throw 0;
+      }
+      const from = Math.max(1, at.line - 2);
+      const to = Math.min(lines.length, at.line + 2);
+      out.frame = [];
+      for (let n = from; n <= to; n++) out.frame.push({ n, text: lines[n - 1]!.slice(0, 200), ...(n === at.line ? { at: true } : {}) });
+    } catch {}
+  }
+  return out;
+}
 
 /**
  * The development server for a server entry (in the child). On a save, the
@@ -714,6 +773,18 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   mkdirSync(dir, { recursive: true });
   // the server's modules compiled for the server
   Bun.plugin(fk({ ssr: true, hot: true, root }));
+  // the overlay's errors: those fk/routes catches while a request is answered
+  // (a load, a render, a middleware, a server function, an endpoint), kept for
+  // the request's page or sent to the open pages; the server's code failing to
+  // load after a save, shown on every page until a save that loads
+  const answering = new AsyncLocalStorage<{ request: Request; errors: unknown[] }>();
+  let broken: DevError | null = null;
+  const where = (r: Request) => `${r.method} ${new URL(r.url).pathname}`;
+  (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")] = (error: unknown) => {
+    const store = answering.getStore();
+    if (store !== undefined) store.errors.push(error);
+    else tell("error " + JSON.stringify(devErrorOf(error, "request", "outside a request", root, ours)));
+  };
   /** The dev server, once started. */
   let s: Bun.Server<any> | undefined;
   /** The server module's WebSocket handler (an app with sockets: see generate) and the server it publishes through. */
@@ -758,7 +829,17 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     for (const key of Object.keys(require.cache)) if (ours(key)) known.add(key);
     watchOutside();
   };
-  let handler = await load();
+  // the server's code failing to load as it starts (a route file added with an error restarts it): it
+  // still serves, a 500 with the overlay on every page, and the next save that loads takes over
+  const notLoaded = async () => new Response("<!doctype html><title>500 Internal Server Error</title><h1>500 Internal Server Error</h1>", { status: 500, headers: { "content-type": "text/html; charset=utf-8" } });
+  let handler: (request: Request, server?: Bun.Server<any>) => Promise<Response>;
+  try {
+    handler = await load();
+  } catch (e) {
+    console.error(e);
+    broken = devErrorOf(e, "load", "starting (no code has loaded yet: the next save that loads serves it)", root, ours);
+    handler = notLoaded;
+  }
   seen();
   /** The app's modules evaluated again (the routes written again first), the pages told: they load their routes' data again. */
   const update = async () => {
@@ -776,10 +857,13 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     try {
       handler = await load();
       seen();
+      broken = null;
       tell("server");
     } catch (e) {
-      // the last good code keeps serving until the next save
+      // the last good code keeps serving until the next save; the pages show why
       console.error(e);
+      broken = devErrorOf(e, "load", "a save (the last code that loaded still answers)", root, ours);
+      tell("error " + JSON.stringify(broken));
     }
   };
   // saves while one is loading: one more update after it, with all of them
@@ -815,7 +899,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const shell = (await import(shellPath)).default;
   const pub = join(appRoot(server), "public");
   const enc = new TextEncoder();
-  const live = enc.encode(LIVE);
+  const live = enc.encode(LIVE + OVERLAY);
   const options = {
     port: Number(flag("port", "3000")),
     hostname: flags.has("--host") ? "0.0.0.0" : "localhost",
@@ -839,7 +923,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
               new ReadableStream({
                 start: (c) => {
                   pages.add(c);
-                  c.enqueue(enc.encode(": live\n\n"));
+                  // the server's code as it is now: a page that (re)connects after a save hears whether it loaded
+                  c.enqueue(enc.encode(broken === null ? "data: ok\n\n" : `data: error ${JSON.stringify(broken)}\n\n`));
                 },
                 cancel: () => {
                   for (const c of pages) if (c.desiredSize === null) pages.delete(c);
@@ -865,10 +950,28 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         // and its CSS (the CSS the client's modules import), for the head
         process.env.FK_CLIENT_HEAD = (shell.match(/<link rel="stylesheet"[^>]*>/g) ?? []).join("");
       }
-      const res: Response = await handler(request, srv);
-      // a page: the reload's script at its end
-      if (res.body === null || !res.headers.get("content-type")?.includes("text/html")) return res;
-      const body = res.body.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(live) }));
+      const store = { request, errors: [] as unknown[] };
+      let res: Response;
+      try {
+        res = await answering.run(store, () => handler(request, srv));
+      } catch (e) {
+        // thrown past fk/routes (respond gives it back after its callbacks): a 500, its page the overlay's
+        console.error(e);
+        store.errors.push(e);
+        // a page asked by the browser: one the overlay shows on; a navigation's data, a call, a fetch: a 500 as a server sends it
+        const page = request.method === "GET" && !request.headers.has("x-fk-data") && !request.url.includes("/__fk/") && (request.headers.get("accept") ?? "").includes("text/html");
+        res = page ? await notLoaded() : new Response("Internal Server Error", { status: 500 });
+      }
+      const html = res.body !== null && !!res.headers.get("content-type")?.includes("text/html");
+      // what failed while answering: on this page when it is one, else on the open pages (a navigation's data, a call, a fetch)
+      const failed = store.errors.length > 0 ? devErrorOf(store.errors[0], "request", where(request), root, ours) : broken;
+      if (!html) {
+        if (store.errors.length > 0) tell("error " + JSON.stringify(failed));
+        return res;
+      }
+      // a page: the reload's script and the overlay at its end, and what failed for it
+      const tail = failed === null ? live : enc.encode(`<script type="application/json" id="fk-error">${JSON.stringify(failed).replace(/</g, "\\u003c")}</script>${LIVE}${OVERLAY}`);
+      const body = res.body!.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(tail) }));
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     },
   };
