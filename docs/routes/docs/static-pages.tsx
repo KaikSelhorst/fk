@@ -122,11 +122,15 @@ const StaticPages = () => (
       URL, and with locales lists each page once per locale, with the others as its alternates.
     </p>
     <Code title="routes/sitemap.xml.ts">{`
-      import { prerender, sitemap } from "fk/routes";
+      import { sitemap } from "fk/routes";
 
-      export const paths = prerender(); // written once at the build (with --static, it is a file anyway)
       export const GET = () => sitemap("https://acme.com");
     `}</Code>
+    <p>
+      With <code>fk build --static</code>, it is written as <code>sitemap.xml</code>. With a server, it is made on each request, so a new
+      page is in it at once. To write it once at the build instead, as an endpoint above, add <code>export const paths = prerender()</code>:
+      it changes only with the next build.
+    </p>
     <p>
       For pages only the app knows, such as posts read from a database on each request, add them to <code>pages()</code>, the list
       <code>sitemap()</code> uses by default. An entry is a path, or <code>{"{ path, lastmod }"}</code>:
