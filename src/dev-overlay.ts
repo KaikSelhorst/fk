@@ -33,6 +33,10 @@ export interface DevError {
 }
 
 export function overlay(): void {
+  // once a page: fk dev's own, and a page that shows it too (the docs' demo)
+  const once = Symbol.for("fk.overlay");
+  if ((window as unknown as Record<symbol, boolean>)[once]) return;
+  (window as unknown as Record<symbol, boolean>)[once] = true;
   const css = `
 :host { all: initial; position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: flex-start; justify-content: center;
   padding: 6vh 16px; overflow: auto; background: rgb(0 0 0 / .45); font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;
@@ -49,7 +53,8 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.55
 .message { margin: 14px 0 0; font-size: 15px; font-weight: 500; }
 .cause { margin-top: 6px; color: var(--mute); }
 .file { margin: 18px 0 6px; color: var(--mute); font: 12px/1.4 ui-monospace, monospace; }
-.frame { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 8px 0; overflow-x: auto; }
+.frame { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 8px 0; overflow-x: auto;
+  font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .frame div { padding: 0 12px; white-space: pre; }
 .frame .at { background: var(--mark); }
 .frame .n { display: inline-block; min-width: 3ch; margin-right: 12px; color: var(--mute); text-align: right; user-select: none; }
