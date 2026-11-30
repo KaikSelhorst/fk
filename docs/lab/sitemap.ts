@@ -7,7 +7,7 @@ export const study: Feature = {
   question: "How does an app give search engines the list of its pages (/sitemap.xml), with a server and as a " +
     "static site, without writing by hand what fk already knows (its routes, their prerender() lists, its " +
     "locales), and still able to add pages only the app knows (a database's posts)?",
-  status: "decided",
+  status: "built",
   chosen: "pages-and-prerendered-endpoints",
   criteria: [
     { key: "static", label: "Static sites", hint: "works with fk build --static, where most sitemaps are needed" },
