@@ -33,10 +33,6 @@ export interface DevError {
 }
 
 export function overlay(): void {
-  // once a page: fk dev's own, and a page that shows it too (the docs' demo)
-  const once = Symbol.for("fk.overlay");
-  if ((window as unknown as Record<symbol, boolean>)[once]) return;
-  (window as unknown as Record<symbol, boolean>)[once] = true;
   const css = `
 :host { all: initial; position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: flex-start; justify-content: center;
   padding: 6vh 16px; overflow: auto; background: rgb(0 0 0 / .45); font: 14px/1.5 ui-sans-serif, system-ui, sans-serif;

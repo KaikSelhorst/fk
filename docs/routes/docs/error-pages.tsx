@@ -2,7 +2,6 @@
 import { prerender } from "fk/routes";
 import { Code } from "../../code";
 import { GuidePage } from "../../pages/guide";
-import { ErrorOverlayDemo } from "../../pages/overlay-demo";
 
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
@@ -106,7 +105,6 @@ const ErrorPages = () => (
       // fk dev: "Server error · GET /posts/x", the message,
       // routes/posts/[slug].tsx:2 with its lines, the stack
     `}</Code>
-    <ErrorOverlayDemo />
     <p>
       Errors in the browser (an effect, an event handler) and a file the browser's bundle cannot build show Bun's own overlay. None of it is
       in a build: <code>fk build</code>'s server and pages carry 0 B of it.
