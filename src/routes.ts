@@ -2512,6 +2512,9 @@ export function locals<F extends FolderKey = "/">(): FolderLocals<F> {
 /** A server function's folder in routes/ (by its id's file): its pattern and the middleware there and above; outside routes/, none and the root's. */
 const fnFolders = new WeakMap<RouteEntry[], Map<string, { pattern: Segment[] | null; mws: RouteEntry[] }>>();
 
+/** A body with no temporary files to delete (see fnResponse). */
+const noDone = () => {};
+
 /**
  * On the server: answers a server function's call (`POST /__fk/fn/<id>`),
  * or null for any other request. fk's server calls it, and renderToResponse
@@ -2547,10 +2550,20 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   // its body as it comes, within its limit (a form's large files on disk, deleted once it has answered)
   const limit = limits().get(id) ?? MAX_SIZE;
   let args: unknown;
-  let done = () => {};
+  let done = noDone;
   try {
-    if (type.startsWith("application/json")) args = await jsonBody(request, limit);
-    else if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) {
+    if (type.startsWith("application/json")) {
+      // its size declared and within the limit (a browser's call): parsed at once by Bun; else counted as it comes
+      const declared = Number(h.get("content-length") ?? NaN);
+      // (not request.body: reading it makes a stream, and json() then reads through it, slower)
+      if (declared >= 0 && declared <= limit)
+        try {
+          args = await request.json();
+        } catch {
+          args = null;
+        }
+      else args = await jsonBody(request, limit);
+    } else if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) {
       const read = await formBody(request, limit);
       done = read.done;
       const form = read.value as FormData;
@@ -2573,12 +2586,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
     if (e instanceof BadBody) return new Response(`server function ${id}: ${e.message}`, { status: 400 });
     throw e;
   }
+  // (its temporary files, if any, deleted once it has answered; none: a no-op)
   try {
-    return await called();
-  } finally {
-    done();
-  }
-  async function called(): Promise<Response> {
     if (!Array.isArray(args)) return new Response("a server function's arguments are a JSON array", { status: 400 });
     // the page it was called from: fk's call says, a form's browser gives its
     // Referer (the site's own; the page it is shown again)
@@ -2651,6 +2660,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
       return answer(out);
     }
     return answer(out === undefined ? new Response(null, { status: 204, headers: { "cache-control": "no-store" } }) : Response.json(out, { headers: { "cache-control": "no-store" } }));
+  } finally {
+    done();
   }
 }
 
