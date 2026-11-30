@@ -613,10 +613,12 @@ export class Scanner {
         attrs.push({ kind: "string", name: attr, raw, value: decodeEntities(raw.slice(1, -1)), ws });
       } else if (q === "{") {
         this.i++;
+        const at = this.i;
         const code = this.expression(null, true);
         this.expect("}");
         if (code.trim() === "") throw new ParseError("empty attribute expression");
-        attrs.push({ kind: "expr", name: attr, code, ws });
+        attrs.push({ kind: "expr", name: attr, code, ws, at });
+        this.codegen.at(code, at);
       } else throw new ParseError("unsupported attribute value");
     }
   }
@@ -657,7 +659,10 @@ export class Scanner {
         if (bare === "") children.push({ kind: "empty", raw: s.slice(start, this.i) });
         // `{...items}`: an array shows its items, so it is the same as `{items}`
         else if (bare.startsWith("...")) children.push({ kind: "expr", code: bare.slice(3) });
-        else children.push({ kind: "expr", code });
+        else {
+          children.push({ kind: "expr", code, at: start + 1 });
+          this.codegen.at(code, start + 1);
+        }
       } else {
         const start = this.i;
         while (this.i < s.length && s[this.i] !== "<" && s[this.i] !== "{") this.i++;

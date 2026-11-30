@@ -3,14 +3,14 @@
 
 export type Attr =
   | { kind: "string"; name: string; raw: string; value: string; ws: string }
-  | { kind: "expr"; name: string; code: string; ws: string }
+  | { kind: "expr"; name: string; code: string; ws: string; at?: number }
   | { kind: "bool"; name: string; ws: string }
   | { kind: "spread"; code: string; ws: string };
 
 export type Child =
   | { kind: "text"; raw: string }
   | { kind: "empty"; raw: string }
-  | { kind: "expr"; code: string }
+  | { kind: "expr"; code: string; at?: number }
   | JSXNode;
 
 export interface ElementNode {

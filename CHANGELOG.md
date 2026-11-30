@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- An error in a JSX expression names its own line and column, in the
+  terminal and in fk dev's overlay: the compiler writes each expression
+  where it is in the source (a multi-line JSX's expressions all went on its
+  first line, so `{p.data.author.name}` on line 9 was reported on line 5;
+  Bun takes no source map from a plugin, so lines and columns are kept
+  instead). The first expression on a line is at its column; a later one on
+  the same line, on its line. 0 B in a build (spaces and comments the
+  minifier drops), compiling about 20 µs more per file.
+
 ## [0.47.0] - 2026-12-23
 
 A sitemap from the pages fk knows, endpoints written once at the build, an

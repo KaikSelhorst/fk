@@ -112,8 +112,41 @@ describe("compiler", () => {
     expect(body(kids)).toBe('const el = _$c(Title, { text: "a", big: true, get children() { return ([n.value, " items"]); } });');
   });
 
+  test("each JSX expression at its line and column in the source, the code after at its own lines (a stack names them: Bun takes no source map from a plugin)", () => {
+    const src = `const user: any = undefined;
+export default () => (
+  <main>
+    <h1 class="title">
+      Hello
+    </h1>
+    <p title={user.title}>{user.name}</p>
+    <Card label={user.label}>
+      {user.bio}
+    </Card>
+  </main>
+);
+export const after = 1;
+`;
+    for (const ssr of [false, true]) {
+      const lines = compile(src, { ssr }).split("\n");
+      const at = (text: string) => {
+        const n = lines.findIndex((l) => l.includes(text));
+        return [n + 1, lines[n]!.indexOf(text)];
+      };
+      const source = src.split("\n");
+      const want = (text: string) => {
+        const n = source.findIndex((l) => l.includes(text));
+        return [n + 1, source[n]!.indexOf(text)];
+      };
+      // the first on its line at its column too; a later one on the same line, its line (the code before it may be longer)
+      for (const x of ["user.title", "user.label", "user.bio", "export const after"]) expect(at(x)).toEqual(want(x));
+      expect(at("user.name")[0]).toBe(want("user.name")[0]);
+    }
+  });
+
   test("fragments are their children; live ones become getters", () => {
-    expect(body(compile(`const el = <>{a}{n.value}</>;`))).toBe("const el = [a, () => (n.value)];");
+    // (`a` at its column in the source: see "each JSX expression at its line")
+    expect(body(compile(`const el = <>{a}{n.value}</>;`))).toBe("const el = [  a, () => (n.value)];");
     expect(body(compile(`const el = <>{n.value}</>;`))).toBe("const el = (() => (n.value));");
   });
 

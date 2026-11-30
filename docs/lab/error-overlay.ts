@@ -26,9 +26,12 @@ export const study: Feature = {
       "started; the save that fixed the file changed no route's name, so nothing restarted it: fk dev was down until " +
       "it was started again by hand. It now starts with the error (every page a 500 with the overlay) and the next " +
       "save that loads serves the app.",
-    "A position the compiled JSX maps loosely (a render's error: line 1, column 46 of a 28-character line) shows the " +
-      "file without the lines: never the wrong code marked. The compiler's source maps for templates are a study of " +
-      "their own.",
+    "A position the compiled JSX maps loosely shows the file without the lines: never the wrong code marked. The " +
+      "first render error tried (line 1, column 46 of a 28-character line) had two causes: Bun inlined a constant " +
+      "and pointed at its declaration (Bun's, not fk's), and the compiler wrote a multi-line JSX's expressions on its " +
+      "first line. Bun takes no source map from a plugin (tried: an inline map changes nothing), so the compiler now " +
+      "writes each expression at its line and column instead: `{p.data.author.name}` on line 9 is reported at " +
+      "9:18, its `.name`, and the overlay marks that line.",
     "Measured in Edge (median of 7): a page opened whose load fails, the overlay 28 ms after the navigation " +
       "started; a client navigation whose data fails, 8 ms from the click; a server-only file saved broken, 11 ms " +
       "from the save. The overlay's script: 4.8 kB (1.9 kB gzip) on each page fk dev serves, none in a build: the " +

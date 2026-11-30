@@ -43,7 +43,7 @@ const propKey = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON
  * between spreads one object literal (live ones as getters). `extra` (the
  * children) goes in the last literal, after every spread, as JSX children win.
  */
-function propSources(attrs: Attr[], extra: string | null, thunks: string[] | null): { code: string; spread: boolean }[] {
+function propSources(attrs: Attr[], extra: string | null, thunks: string[] | null, pos: (code: string) => string = () => ""): { code: string; spread: boolean }[] {
   const out: { code: string; spread: boolean }[] = [];
   let group: string[] = [];
   const flush = () => {
@@ -59,9 +59,9 @@ function propSources(attrs: Attr[], extra: string | null, thunks: string[] | nul
     if (a.name === "key") continue;
     if (a.kind === "bool") group.push(`${propKey(a.name)}: true`);
     else if (a.kind === "string") group.push(`${propKey(a.name)}: ${JSON.stringify(a.value)}`);
-    else if (!classify(a.code).live) group.push(`${propKey(a.name)}: (${a.code})`);
-    else if (thunks !== null) thunks.push(`${propKey(a.name)}: () => (${a.code})`);
-    else group.push(`get ${propKey(a.name)}() { return (${a.code}); }`);
+    else if (!classify(a.code).live) group.push(`${propKey(a.name)}: (${pos(a.code)}${a.code})`);
+    else if (thunks !== null) thunks.push(`${propKey(a.name)}: () => (${pos(a.code)}${a.code})`);
+    else group.push(`get ${propKey(a.name)}() { return (${pos(a.code)}${a.code}); }`);
   }
   if (extra !== null) group.push(extra);
   if (thunks !== null && thunks.length > 0) group.push(`$$: { ${thunks.join(", ")} }`);
@@ -111,6 +111,19 @@ export class Codegen {
   private thunked: Map<string, string>;
   /** the elements around the JSX being compiled, within a template (a head tag inside <head> or <svg> stays) */
   private ancestors: string[] = [];
+  /**
+   * Where each JSX expression is in the source, in the order read: its code
+   * placed back at its line and column as the outermost JSX is written (see
+   * place), so a stack names the expression's own line. Bun takes no source
+   * map from a plugin: lines and columns are kept instead.
+   */
+  private positions: { code: string; at: number; used: boolean }[] = [];
+  /** the same, by code: its next unused position first (rebuilt after a reset) */
+  private byCode = new Map<string, { code: string; at: number; used: boolean }[]>();
+  /** how deep nodeCode is: positions are placed, and lines padded, at the outermost */
+  private depth = 0;
+  /** where lineCol last stopped: positions are asked for mostly in order, so it goes on from there */
+  private cursor = { offset: 0, line: 1, lineStart: 0 };
 
   constructor(
     private src: string,
@@ -142,14 +155,96 @@ export class Codegen {
   }
 
   /** A point to roll back to (see reset), when the JSX being compiled turns out not to be compilable. */
-  mark(): { hoisted: number; templates: number; id: number } {
-    return { hoisted: this.hoisted.length, templates: this.templates.length, id: this.id };
+  mark(): { hoisted: number; templates: number; id: number; positions: number } {
+    return { hoisted: this.hoisted.length, templates: this.templates.length, id: this.id, positions: this.positions.length };
   }
 
-  reset(m: { hoisted: number; templates: number; id: number }) {
+  reset(m: { hoisted: number; templates: number; id: number; positions: number }) {
     this.hoisted.length = m.hoisted;
     this.templates.length = m.templates;
     this.id = m.id;
+    if (this.positions.length !== m.positions) {
+      this.positions.length = m.positions;
+      this.byCode.clear();
+      for (const p of this.positions) if (!p.used) this.queue(p);
+    }
+    this.depth = 0;
+  }
+
+  /** An expression read at `offset` (the scanner, as it parses JSX). */
+  at(code: string, offset: number) {
+    const p = { code, at: offset, used: false };
+    this.positions.push(p);
+    this.queue(p);
+  }
+
+  private queue(p: { code: string; at: number; used: boolean }) {
+    const q = this.byCode.get(p.code);
+    if (q === undefined) this.byCode.set(p.code, [p]);
+    else q.push(p);
+  }
+
+  /** A position mark for `code`, written before it: its line and column in the source (once each; none if unknown). */
+  private pos = (code: string): string => {
+    const p = this.byCode.get(code)?.shift();
+    if (p === undefined) return "";
+    p.used = true;
+    const [line, col] = this.lineCol(p.at);
+    return `/*@${line}:${col}*/`;
+  };
+
+  private lineCol(offset: number): [number, number] {
+    let c = this.cursor;
+    if (offset < c.offset) c = this.cursor = { offset: 0, line: 1, lineStart: 0 };
+    for (let k = this.src.indexOf("\n", c.offset); k !== -1 && k < offset; k = this.src.indexOf("\n", k + 1)) {
+      c.line++;
+      c.lineStart = k + 1;
+    }
+    c.offset = offset;
+    return [c.line, offset - c.lineStart];
+  }
+
+  /**
+   * The marks in the outermost JSX's code replaced: each expression moved to
+   * its line (new lines before it) and column (spaces), where the code
+   * written so far allows (it never goes back); then the JSX's remaining
+   * lines after it, so the code after keeps its numbers.
+   */
+  private place(code: string, node: { start: number; end: number }): string {
+    const lines = countNewlines(this.src.slice(node.start, node.end));
+    let out = code;
+    // (no expression in it: nothing to place)
+    if (code.includes("/*@")) {
+      let [line, col] = this.lineCol(node.start);
+      out = "";
+      let last = 0;
+      for (let k = code.indexOf("/*@"); k !== -1; k = code.indexOf("/*@", last)) {
+        const close = code.indexOf("*/", k);
+        const sep = code.indexOf(":", k);
+        const text = code.slice(last, k);
+        out += text;
+        const nl = text.lastIndexOf("\n");
+        if (nl === -1) col += text.length;
+        else {
+          line += countNewlines(text);
+          col = text.length - nl - 1;
+        }
+        const L = Number(code.slice(k + 3, sep));
+        const C = Number(code.slice(sep + 1, close));
+        if (L > line) {
+          out += "\n".repeat(L - line) + " ".repeat(C);
+          line = L;
+          col = C;
+        } else if (L === line && col < C) {
+          out += " ".repeat(C - col);
+          col = C;
+        }
+        last = close + 2;
+      }
+      out += code.slice(last);
+    }
+    const missing = lines - countNewlines(out);
+    return missing > 0 ? out + "\n".repeat(missing) : out;
   }
 
   /**
@@ -186,6 +281,18 @@ export class Codegen {
 
   /** Compiled code for a node, and whether it is still JSX (left to Bun's JSX runtime). */
   private nodeCode(node: JSXNode): { code: string; jsx: boolean } {
+    this.depth++;
+    let r: { code: string; jsx: boolean };
+    try {
+      r = this.nodeCodeIn(node);
+    } finally {
+      this.depth--;
+    }
+    // the outermost JSX: its expressions at their lines and columns, its line count kept
+    return this.depth === 0 && !r.jsx ? { code: this.place(r.code, node), jsx: false } : r;
+  }
+
+  private nodeCodeIn(node: JSXNode): { code: string; jsx: boolean } {
     let code: string;
     if (node.kind === "fragment") code = this.fragment(node);
     // a <title>, <meta> or <link> outside <head> and <svg>: the head's (written where it is, rendered there)
@@ -197,9 +304,8 @@ export class Codegen {
       // rows matched by position: the list by index, its own (smaller, faster) code
       code = this.component({ ...node, attrs: node.attrs.filter((a) => a.kind === "spread" || a.name !== "by") }, "_$Index");
     } else code = this.component(node);
-    // keep the line count of the original JSX so later lines keep their numbers
-    const missing = countNewlines(this.src.slice(node.start, node.end)) - countNewlines(code);
-    return { code: missing > 0 ? code + "\n".repeat(missing) : code, jsx: false };
+    // (its line count kept by nodeCode, at the outermost JSX)
+    return { code, jsx: false };
   }
 
   /** Re-emits a node as JSX (anything not compiled), compiling its children. */
@@ -236,7 +342,7 @@ export class Codegen {
       if (c.kind === "text") {
         const t = jsxText(c.raw);
         if (t !== null) out.push({ code: JSON.stringify(t), live: false });
-      } else if (c.kind === "expr") out.push({ code: c.code, live: classify(c.code).live });
+      } else if (c.kind === "expr") out.push({ code: this.pos(c.code) + c.code, live: classify(c.code).live });
       else out.push({ code: this.emit(c), live: false });
     }
     return out;
@@ -261,7 +367,7 @@ export class Codegen {
       thunks.push(`children: () => (${kids.length === 1 ? kids[0]!.code : `[${kids.map((k) => k.code).join(", ")}]`})`);
       children = null;
     }
-    const sources = propSources(node.attrs, children, thunks);
+    const sources = propSources(node.attrs, children, thunks, this.pos);
     // with spreads, one object that keeps every source's getters (see $merge)
     const props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
     return `_$c(${type}, ${props})`;
@@ -509,12 +615,11 @@ export class Codegen {
     if (this.suspending.size > 0) for (let k = 0; k < values.length; k++) values[k] = this.hoist(values[k]!, n, args);
     // the parameter must not shadow anything the expressions use
     const last = values.length - 1;
-    const getter = `(_$i) => ${values.map((c, k) => (k < last ? `_$i === ${k} ? (${c}) : ` : `(${c})`)).join("")}`;
+    const getter = `(_$i) => ${values.map((c, k) => (k < last ? `_$i === ${k} ? (${this.pos(c)}${c}) : ` : `(${this.pos(c)}${c})`)).join("")}`;
     let code = `_$tpl(_tmpl$${n}, ${wire}, ${values.length ? getter : "null"})`;
     if (args.length > 0) code = `((${args.map((_, k) => `_$a${n}_${k}`).join(", ")}) => ${code})(${args.join(", ")})`;
-    // keep the line count of the original JSX so later lines keep their numbers
-    const missing = countNewlines(this.src.slice(root.start, root.end)) - countNewlines(code);
-    return missing > 0 ? code + "\n".repeat(missing) : code;
+    // (its line count kept by nodeCode, at the outermost JSX)
+    return code;
   }
 
   /**
