@@ -160,8 +160,8 @@ const StaticPages = () => (
       </li>
       <li>
         <b>What fk cannot read in the page's file is checked.</b> If the meta comes from a layout or a component, or the redirect depends on
-        the request, a static build that lists the page stops and says how to fix it, and <code>fk dev</code> warns about a listed page that
-        redirected.
+        the request, a static build that lists the page stops and says how to fix it. With a server, <code>fk dev</code> warns about a listed
+        page it rendered with that meta or saw redirect, naming the page's file.
       </li>
       <li>
         <b>A sitemap holds 50,000 URLs at most.</b> Past that, <code>sitemap()</code> is an error: split the list across several endpoints.

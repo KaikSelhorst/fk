@@ -488,7 +488,8 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
           // <Navigate> or a <Status> rendered (fk/server's, for a server of one's own)
           const navigates = navigated.has(res!);
           if (redirects(res) && !navigates) {
-            if (process.env.NODE_ENV !== "production") seenRedirect(request, res!);
+            // fk dev: what a sitemap listing this page should hear (a redirect; a noindex from outside the page's file)
+            if (process.env.NODE_ENV !== "production") devSeen(request, res!, found.page);
             return res!;
           }
           fail = [navigates ? navigateError(found.page, res!) : new Error(`routes${keyOf(found.page)}: <Status code={${res!.status}} /> in routes/ is not read: give the status from the page's load, \`return error(body, ${res!.status})\`, and its folder's error.tsx shows it`), found.page];
@@ -500,7 +501,7 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
     }
   }
   if (fail !== null && redirects(fail[0])) {
-    if (process.env.NODE_ENV !== "production" && found !== null) seenRedirect(request, fail[0] as Response);
+    if (process.env.NODE_ENV !== "production" && found !== null) devSeen(request, fail[0] as Response, found.page);
     return fail[0] as Response;
   }
   const error = fail?.[0] ?? null;
@@ -540,13 +541,34 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
   }
 }
 
-/** fk dev: a page's path that answered a redirect, for sitemap()'s warning (a sitemap lists pages to index). */
-function seenRedirect(request: Request, res: Response): void {
+/**
+ * fk dev: a page's answer a sitemap should not list, though fk could not read
+ * it in the page's file: a redirect, or a noindex meta from a layout or a
+ * component (in a page rendered whole). Warned about at once if a sitemap
+ * already listed the path, else when one does (sitemap()).
+ */
+function devSeen(request: Request, res: Response, page: RouteEntry): void {
+  let why: string;
+  let fix: string;
+  if (res.status >= 300 && res.status < 400) {
+    why = `answered a redirect (to ${res.headers.get("location")})`;
+    fix = "have its load return redirect() at once (export const load = () => redirect(…)), which fk reads in the page's code and leaves out of pages()";
+  } else {
+    // (a page rendered whole: its body under fk.page, a string or its bytes; one still streaming its Suspense, not read)
+    const body = (res as unknown as Record<symbol, unknown>)[PAGE];
+    if (page.noindex === true || body === undefined) return;
+    const html = typeof body === "string" ? body : body instanceof Uint8Array ? new TextDecoder().decode(body) : "";
+    if (!NOINDEX.test(html)) return;
+    why = 'renders <meta name="robots" content="noindex"> from outside its file (a layout, a component)';
+    fix = `write the meta in routes${keyOf(page)}'s own file, which fk reads and leaves out of pages()`;
+  }
   // as pages() writes it: no base, no locale's prefix
   let path = new URL(request.url).pathname;
   if (BASE !== "" && path.startsWith(BASE)) path = path.slice(BASE.length) || "/";
   if (i18n !== undefined) path = underLocale(path)[1];
-  seen.set(path, `${path} answered a redirect (to ${res.headers.get("location")}) in fk dev`);
+  const message = `\x1b[33mfk\x1b[0m sitemap(): ${path} ${why} in fk dev, and a sitemap lists pages for search engines to index: ${fix}, or leave the path out of sitemap()'s list`;
+  if (sitemapped.has(path)) console.warn(message);
+  else seen.set(path, message);
 }
 
 /** The page that answers a request (its path read without parsing the whole URL), found once for it (pageResponse, routeHead). */
@@ -3263,8 +3285,9 @@ let known: RouteEntry[] | undefined;
  * only checked (unindexed), so a sitemap never differs by where it runs.
  */
 const built = new Map<string, string>();
-/** fk dev's: the pages that answered a redirect (see seenRedirect), a warning in sitemap(). */
+/** fk dev's: the pages a sitemap should not list (see devSeen), each one's warning for sitemap(); the paths a sitemap listed. */
 const seen = new Map<string, string>();
+const sitemapped = new Set<string>();
 /** A page asking search engines not to index it: `<meta name="robots" content="noindex">`, its attributes in any order. */
 const NOINDEX = /<meta\b(?=[^>]*\bname=["']?robots["'\s>])(?=[^>]*\bcontent=["'][^"']*\b(?:noindex|none)\b)[^>]*>/i;
 
@@ -3368,12 +3391,13 @@ export async function sitemap<const U extends readonly SitemapEntry[] = SitemapE
     const path = typeof u === "string" ? u : u.path;
     if (typeof path !== "string" || path[0] !== "/")
       throw new Error((process.env.NODE_ENV !== "production" || process.env.FK_BUILD !== "0") ? `sitemap(): fk expected each entry a page's path ("/posts/x") or { path, lastmod }, and found ${JSON.stringify(u)}` : `sitemap(): ${JSON.stringify(u)} not a path`);
-    // fk dev: a page it saw redirect, listed (a static build's are checked where it writes the file: unindexed)
-    if (process.env.NODE_ENV !== "production" && seen.size > 0) {
-      const why = seen.get(path);
-      if (why !== undefined) {
+    // fk dev: a page it saw redirect or render a noindex, listed (a static build's are checked where it writes the file: unindexed)
+    if (process.env.NODE_ENV !== "production") {
+      sitemapped.add(path);
+      const message = seen.get(path);
+      if (message !== undefined) {
         seen.delete(path);
-        console.warn(`\x1b[33mfk\x1b[0m sitemap(): ${why}, and a sitemap lists pages for search engines to index: have its load return redirect() at once (export const load = () => redirect(…)), which fk reads in the page's code and leaves out of pages(), or leave the path out of sitemap()'s list`);
+        console.warn(message);
       }
     }
     // a URL as the protocol takes it: percent-encoded (a path the app wrote as "/posts/olá" too), then XML-escaped

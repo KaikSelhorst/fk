@@ -1106,6 +1106,33 @@ export const GET = () => sitemap("https://acme.com", Array.from({ length: 500 },
     }
   }, 60000);
 
+  test("fk dev: a sitemap listing a page whose noindex meta comes from a component is a warning naming the page's file", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
+    const port = freePort();
+    write(top, {
+      "routes/index.tsx": "export default () => <h1>Home</h1>;\n",
+      "routes/_robots.tsx": 'export const NoIndex = () => <meta name="robots" content="noindex" />;\n',
+      "routes/hidden.tsx": 'import { NoIndex } from "./_robots";\nexport default () => <><NoIndex /><h1>Hidden</h1></>;\n',
+      "routes/sitemap.xml.ts": 'import { sitemap } from "fk/routes";\nexport const GET = () => sitemap("https://acme.com");\n',
+    });
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: top, stdout: "pipe", stderr: "pipe" });
+    try {
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 200 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+      await (await fetch(`${base}/hidden`)).text();
+      await (await fetch(`${base}/sitemap.xml`)).text();
+      await Bun.sleep(200);
+      proc.kill();
+      const out = (await new Response(proc.stdout).text()) + (await new Response(proc.stderr).text());
+      expect(out).toContain('sitemap(): /hidden renders <meta name="robots" content="noindex"> from outside its file (a layout, a component) in fk dev');
+      expect(out).toContain("write the meta in routes/hidden's own file");
+    } finally {
+      proc.kill();
+      await proc.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("fk dev: every page rendered, a path outside the list warned about once, or a 404 with only", async () => {
     const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
     const port = freePort();

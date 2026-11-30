@@ -16,7 +16,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   error, a string built at runtime accepted). A page whose own file asks not to be indexed
   (`<meta name="robots" content="noindex">` in its JSX) or whose load only
   redirects is left out, the same with a server and without; what its file
-  does not say is a static build's error and a warning in fk dev. A page
+  does not say (a meta from a layout or a component, a redirect that
+  depends) is a static build's error and, with a server, a warning in fk dev
+  when it renders the page. A page
   behind a guard is left out: its middleware run once per path as a search
   engine asks (a GET, no cookie), and one that answers keeps it out. 50,000
   URLs in 3.4–4.1 ms (Next's own: 5.4–6.1 ms, `&` unescaped). Paths

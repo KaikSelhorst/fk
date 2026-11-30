@@ -1255,6 +1255,44 @@ describe("pages() and sitemap()", () => {
     expect(await (await sitemap("https://acme.com", [{ path: "/x", lastmod: "2026-12-01T10:00:00-03:00" }])).text()).toContain("<lastmod>2026-12-01T10:00:00-03:00</lastmod>");
   });
 
+  test("fk dev: a listed page that renders a noindex from outside its file is a warning, in either order; a page that answers 200 is none", async () => {
+    // as renderToResponse gives a page rendered whole: its HTML under fk.page
+    const html = (body: string) => {
+      const res = new Response(body, { headers: { "content-type": "text/html" } });
+      (res as unknown as Record<symbol, string>)[Symbol.for("fk.page")] = body;
+      return res;
+    };
+    const NOINDEX = '<html><head><meta name="robots" content="noindex"></head><body>x</body></html>';
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (m: string) => warned.push(m);
+    try {
+      // a page that answers 200 (no noindex): nothing to say
+      await pageResponse([page("d1", [], "fine")], new Request("http://localhost/fine"), async () => html("<html><body>ok</body></html>"));
+      await sitemap("https://acme.com", ["/fine"]);
+      expect(warned).toEqual([]);
+      // rendered, then listed (its body as bytes, as a page read from its stream)
+      await pageResponse([page("d2", [], "hidden")], new Request("http://localhost/hidden"), async () => {
+        const bytes = new TextEncoder().encode(NOINDEX);
+        const res = new Response(bytes, { headers: { "content-type": "text/html" } });
+        (res as unknown as Record<symbol, Uint8Array>)[Symbol.for("fk.page")] = bytes;
+        return res;
+      });
+      await sitemap("https://acme.com", ["/hidden"]);
+      // listed, then rendered
+      await sitemap("https://acme.com", ["/later"]);
+      await pageResponse([page("d3", [], "later")], new Request("http://localhost/later"), async () => html(NOINDEX));
+      // marked in its own file (left out of pages()): not this warning's
+      await pageResponse([{ ...page("d4", [], "marked"), noindex: true }], new Request("http://localhost/marked"), async () => html(NOINDEX));
+      await sitemap("https://acme.com", ["/marked"]);
+    } finally {
+      console.warn = warn;
+    }
+    expect(warned.length).toBe(2);
+    expect(warned[0]).toContain('sitemap(): /hidden renders <meta name="robots" content="noindex"> from outside its file (a layout, a component) in fk dev, and a sitemap lists pages for search engines to index: write the meta in routes/hidden\'s own file');
+    expect(warned[1]).toContain("sitemap(): /later renders");
+  });
+
   test("sitemap(): the site's origin only, an entry a path, at most 50,000: each an error with the fix", async () => {
     await expect(sitemap("acme.com", [])).rejects.toThrow('sitemap(): fk expected the site\'s origin, as "https://acme.com", and found "acme.com"');
     await expect(sitemap("https://acme.com/blog", [])).rejects.toThrow("a path after it is the deploy base, which fk adds (fk build --base)");

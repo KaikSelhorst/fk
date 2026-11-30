@@ -127,6 +127,12 @@ export const study: Feature = {
       "prerender builds, which run in production), short in a server, as pages()'s is. +987 B (-25%). Tried and " +
       "kept as it was: prerender() pulled in by pages()'s one-path constant (an object written in its place " +
       "put the prerender symbol in the browser's bundle).",
+    "The last difference closed: a noindex meta from a layout or a component was seen only by a static build. fk " +
+      "dev now reads each page it renders whole (its body under fk.page, a string or its bytes) and warns when a " +
+      "sitemap lists one with that meta and no mark in its file, in either order (rendered first, or listed " +
+      "first), naming the file to write it in. On the way: fk dev took every page it rendered for a redirect " +
+      "(redirects() is any status under 400), so a sitemap would have warned about a 200; only 3xx now. 0 B in " +
+      "production (dev-only code at its calls).",
     "Done after it (the three left): with a server, an endpoint's `paths = prerender()` is written once by fk " +
       "build (dist/static, with the headers its GET answered: its content type, a Cache-Control of its own) and " +
       "sent as a file after its middleware, with an ETag (a 304), brotli and gzip copies; `{ only: true }` a 404 " +
