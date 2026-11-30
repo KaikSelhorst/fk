@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.47.0] - 2026-12-23
+
+A sitemap from the pages fk knows, endpoints written once at the build, an
+error overlay in `fk dev`, and server functions back to their speed. Every
+benchmark measured again (`bench/results/v0.47.0/`): fk first in 104 of
+111 metrics.
+
 ### Added
 
 - An error overlay in `fk dev`: when the server fails (a page's load or
@@ -46,6 +53,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Server functions answer at their speed again: v0.46.0 read every call's
+  body through its stream (to count it against `maxSize`), which halved
+  them (23,554 → 11,123 calls a second; Nuxt's API route 21,035). A body
+  whose size is declared and within the limit (a browser's call) is now
+  read at once, without touching `request.body` (reading it made a stream
+  the JSON was then read through); only a body sent in chunks is counted as
+  it comes. 24,397 calls a second (Nuxt 23,434), p99 5.33 ms (6.81).
 - `fk dev` no longer stays down when a route file is added with an error:
   it starts with the error on every page, and the save that fixes it serves
   the app (before, it had to be started again by hand).
