@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { VOID, URL_ATTRS, baseUrl } from "../elements";
+import { NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -166,7 +166,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
   return "children" in props ? content(props.children) : "";
 }
 
-const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText"]);
+const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText", ...NO_ATTRIBUTE]);
 
 /**
  * A name HTML reads as one attribute: no space, quote, `>`, `/`, `=` or

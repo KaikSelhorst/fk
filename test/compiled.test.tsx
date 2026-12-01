@@ -26,6 +26,36 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(html(root)).toBe('<section class="a" data-x="1"><label for="i" class="l">Name & age</label><input id="i" disabled></input></section>');
   });
 
+  test("a media element's volume, rates, pitch and time are set as properties (HTML has no attribute for them)", () => {
+    const root = container();
+    const volume = signal<number | null>(0.3);
+    const rate = signal<number | null>(1.5);
+    const time = signal<number | null>(2);
+    render(
+      <>
+        <audio src="/a.mp3" volume={() => volume.value} playbackRate={() => rate.value} defaultPlaybackRate={2} preservesPitch={false} currentTime={() => time.value} />
+        <video {...{ volume: 0.5, playbackRate: 0.5 }} />
+      </>,
+      root,
+    );
+    const [a, v] = [...root.childNodes].filter((n: any) => n.nodeType === 1) as any[];
+    expect([a.volume, a.playbackRate, a.defaultPlaybackRate, a.preservesPitch, a.currentTime]).toEqual([0.3, 1.5, 2, false, 2]);
+    expect([v.volume, v.playbackRate]).toEqual([0.5, 0.5]);
+    for (const n of ["volume", "playbackrate", "defaultplaybackrate", "preservespitch", "currenttime"]) {
+      expect(a.hasAttribute(n)).toBe(false);
+      expect(v.hasAttribute(n)).toBe(false);
+    }
+    volume.value = 0.8;
+    rate.value = 0.5;
+    time.value = 7;
+    expect([a.volume, a.playbackRate, a.currentTime]).toEqual([0.8, 0.5, 7]);
+    // null: as the element starts (volume and rate 1), and no seek
+    volume.value = null;
+    rate.value = null;
+    time.value = null;
+    expect([a.volume, a.playbackRate, a.currentTime]).toEqual([1, 1, 7]);
+  });
+
   test("dynamic attributes, text and siblings stay reactive", () => {
     const root = container();
     const n = signal(1);

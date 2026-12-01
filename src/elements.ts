@@ -17,7 +17,16 @@ export const PROPERTIES = new Set([
   "textContent",
   "innerText",
   "srcObject",
+  // a media element's, which HTML has no attribute for (an attribute `volume` would do nothing)
+  "volume",
+  "playbackRate",
+  "defaultPlaybackRate",
+  "preservesPitch",
+  "currentTime",
 ]);
+
+/** Of PROPERTIES, those with no attribute: the server writes nothing for them (a spread's `srcObject`, `volume`). */
+export const NO_ATTRIBUTE = new Set(["indeterminate", "srcObject", "volume", "playbackRate", "defaultPlaybackRate", "preservesPitch", "currentTime"]);
 
 /**
  * Attributes whose value is a URL an app writes. Under a deploy base (fk

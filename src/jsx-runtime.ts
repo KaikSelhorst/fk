@@ -69,7 +69,7 @@ type EventProps<E> = { [N in Camel as `on${N}`]?: Handler<E, EventOf<Lowercase<N
 } & { [name: `on:${string}`]: Handler<E, any> | `use on${string}` | undefined };
 
 /** Props fk always sets as DOM properties, under their DOM names (see PROPERTIES in elements.ts). */
-type Kept = "value" | "checked" | "selected" | "muted" | "indeterminate" | "defaultValue" | "defaultChecked" | "innerHTML" | "textContent" | "innerText" | "srcObject";
+type Kept = "value" | "checked" | "selected" | "muted" | "indeterminate" | "defaultValue" | "defaultChecked" | "innerHTML" | "textContent" | "innerText" | "srcObject" | "volume" | "playbackRate" | "defaultPlaybackRate" | "preservesPitch" | "currentTime";
 /** DOM properties that are no attribute (a node's, scrolling, ARIA's camel-case reflections: written `aria-*`). */
 type NotAttribute = keyof Node | "scrollTop" | "scrollLeft" | "outerHTML" | "outerText" | "className" | "htmlFor" | `aria${string}`;
 /** Whether property K of O can be written (not `readonly`). */

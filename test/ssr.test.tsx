@@ -62,6 +62,12 @@ function takeOver(markup: string, code: () => any): HTMLElement {
 }
 
 describe("server rendering and hydration", () => {
+  test("a media element's properties with no attribute write none (written, or spread from data)", async () => {
+    expect(await serverRender("media", (app) => app.Written())).toBe('<audio src="/a.mp3" muted="" loop=""></audio>');
+    const spread = await serverRender("media", (app) => app.Spread({ props: { src: "/v.mp4", volume: 0.5, playbackRate: 2, currentTime: 3, srcObject: {}, preservesPitch: true } }));
+    expect(spread).toBe('<video src="/v.mp4"></video>');
+  });
+
   test("templates, holes, a branch, a list and a component: taken over, then live", async () => {
     const markup = await serverRender("basic", (app) => app.Basic({ title: "fk & co" }));
     // escaped as the browser would read it

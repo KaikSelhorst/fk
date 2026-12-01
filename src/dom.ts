@@ -1372,7 +1372,12 @@ function updateProperty(this: Binding<Record<string, unknown>>) {
 }
 
 function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
-  el[key] = value ?? "";
+  // null: the property as the element starts (a media element's volume and rates 1, its pitch kept; its time not sought)
+  if (value == null) {
+    if (key === "currentTime") return;
+    value = key === "preservesPitch" ? true : key === "volume" || key.endsWith("aybackRate") ? 1 : "";
+  }
+  el[key] = value;
   // a <select>'s value set before the option exists (its options come after
   // it, or load later): kept, and set again when its children change
   if (key === "value" && el.nodeName === "SELECT") el.$$value = el[key] === String(value ?? "") ? undefined : value;

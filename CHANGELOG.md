@@ -42,6 +42,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A media element's `volume`, `playbackRate`, `defaultPlaybackRate`,
+  `preservesPitch` and `currentTime` in JSX are set as properties: they
+  were attributes HTML does not have (`<audio volume={0.3}>` played at
+  volume 1, saying nothing). Typed under those names; `null` gives the
+  element's start (volume and rates 1), and `currentTime` is a seek, not
+  sought again by `null`. The server writes no attribute for them, nor for
+  a spread's `srcObject`. 0 B gzip in the browser.
 - An image a stylesheet names, up to 128 kB, was written into the CSS as
   base64 by Bun (a third larger, in a stylesheet that holds the first paint
   back, cached with it only): past 4 kB (Vite's default) it is a file of

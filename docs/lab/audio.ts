@@ -26,7 +26,8 @@ export const study: Feature = {
       "surprises\": they must be set as properties, as `muted` and `srcObject` already are (`PROPERTIES` in " +
       "src/elements.ts), with `defaultPlaybackRate` and `preservesPitch`. `currentTime` is a seek, not a state: " +
       "set from a signal it seeks each time the signal changes, and playback does not write it back; the docs must " +
-      "say so (read it with `onTimeUpdate`). A few bytes in the runtime, for every app.",
+      "say so (read it with `onTimeUpdate`). Fixed since: set as properties, typed under those names, none written " +
+      "by the server; 0 B gzip in the browser.",
     "Latency, measured in Edge (a 200 ms WAV, 15 plays each, the file in the HTTP cache): the obvious code, " +
       "`new Audio(url).play()` on each click, 10.8 ms until it plays; one `<audio>` rewound and played again, " +
       "0.4 ms, but a second click cuts the first (one element plays one sound at a time); Web Audio, the file " +
