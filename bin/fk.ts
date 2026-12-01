@@ -13,7 +13,7 @@ import { serverFiles } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
-import { covers, fitFonts, rangeOf } from "../src/fonts";
+import { covers, cssImages, fitFonts, rangeOf } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // in development: the plugin with hot components (see src/hot.ts)
@@ -631,7 +631,7 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
 }
 
 /**
- * The built stylesheets' fonts as files of their own (after every plugin,
+ * The built stylesheets' fonts, and images past 4 kB, as files of their own (after every plugin,
  * Tailwind's too: see fonts.ts), all of them at once (a family declared in
  * one is fitted in the others'): each font written to `dir`/_fk/font/,
  * named by its content (sent as immutable), each family's fallbacks fitted;
@@ -654,7 +654,15 @@ function builtFonts(outputs: { path: string; kind: string }[], dir: string, base
       written.add("/_fk/font/" + name);
     },
   );
-  after.forEach((css, i) => css !== before[i] && writeFileSync(sheets[i]!, css));
+  // and its images past 4 kB (Bun writes any up to 128 kB into the CSS, as base64): files of their own too
+  after.forEach((css, i) => {
+    const done = cssImages(css, base, (name, bytes) => {
+      mkdirSync(join(dir, "_fk", "asset"), { recursive: true });
+      writeFileSync(join(dir, "_fk", "asset", name), bytes);
+      written.add("/_fk/asset/" + name);
+    });
+    if (done !== before[i]) writeFileSync(sheets[i]!, done);
+  });
   for (const f of fonts)
     console.log(`  font ${JSON.stringify(f.family)} → _fk/font/${f.file}, fallback ${f.fallbacks.map((x) => `${x.local}${x.size === null ? " (no width: its lines fitted)" : " " + x.size}`).join(", ")}`);
   return [...written];

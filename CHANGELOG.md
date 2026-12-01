@@ -42,6 +42,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An image a stylesheet names, up to 128 kB, was written into the CSS as
+  base64 by Bun (a third larger, in a stylesheet that holds the first paint
+  back, cached with it only): past 4 kB (Vite's default) it is a file of
+  its own (`/_fk/asset/image-<hash>.jpg`, kept for good); a smaller one
+  stays, saving a request. A page with a 100 kB background: 516 B of HTML.
 - An image (any file) a route's CSS names was not found from a page out of
   the root: the CSS is written in the page, where its relative URL
   (`url(./hero-1a2b.jpg)`, as Bun writes it) is read from the page's

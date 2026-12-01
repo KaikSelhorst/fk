@@ -1265,16 +1265,24 @@ export default () => <h1 class={s.post}>posts</h1>;
       rmSync(top, { recursive: true, force: true });
     }
   }
-  test("fk build: an image a route's CSS names is found from any page (its URL absolute in the CSS written in the page)", async () => {
+  test("fk build: an image a route's CSS names is found from any page (its URL absolute in the CSS written in the page), and one under Bun's 128 kB a file of its own", async () => {
     // (large enough for Bun to write it as a file: up to 128 kB it writes it into the CSS, as a data: URL)
     const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(140 * 1024, 7)]);
     await built(
-      { "app/routes/global.css": '.hero { background-image: url("./hero.png") }\n', "app/routes/hero.png": png as unknown as string, "app/routes/blog/post.tsx": 'export default () => <div class="hero">post</div>;\n' },
+      {
+        "app/routes/global.css": '.hero { background-image: url("./hero.png") }\n.card-bg { background-image: url("./card.jpg") }\n',
+        "app/routes/hero.png": png as unknown as string,
+        "app/routes/card.jpg": Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(100 * 1024, 9)]) as unknown as string, "app/routes/blog/post.tsx": 'export default () => <div class="hero">post</div>;\n' },
       async ({ base, page }) => {
         const post = await page("/blog/post");
         const url = /background-image:url\(([^)]+)\)/.exec(post)?.[1]?.replace(/["']/g, "");
         // (relative, a page at /blog/post would have asked for /blog/hero-….png)
         expect(url).toMatch(/^\/hero-[a-z0-9]+\.png$/);
+        // an image Bun wrote into the CSS (under 128 kB): taken out, a file of its own, not in the page
+        expect(post).not.toContain("data:image/jpeg");
+        const card = /\.card-bg\{background-image:url\("?([^")]+)"?\)/.exec(post)?.[1];
+        expect(card).toMatch(/^\/_fk\/asset\/image-[a-z0-9]+\.jpg$/);
+        expect((await fetch(base + card)).headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
         const res = await fetch(base + url);
         expect(res.status).toBe(200);
         expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array(png));

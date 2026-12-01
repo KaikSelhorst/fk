@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { covers, fallbackFace, fitFonts, fontCss, fontMetrics, tablesOf } from "../src/fonts";
+import { covers, cssImages, fallbackFace, fitFonts, fontCss, fontMetrics, tablesOf } from "../src/fonts";
 
 const geist = new Uint8Array(readFileSync(join(import.meta.dir, "../docs/public/fonts/geist.woff2")));
 const mono = new Uint8Array(readFileSync(join(import.meta.dir, "../docs/public/fonts/geist-mono.woff2")));
@@ -127,5 +127,16 @@ describe("fonts: a fallback fitted from a font file's metrics", () => {
     expect(sheets[0]!.match(/font-family:"My Sans fallback"/g)?.length).toBe(1);
     expect(sheets[1]).not.toContain("@font-face");
     expect(fonts).toEqual([{ family: "My Sans", file: expect.stringMatching(/^my-sans-/), fallbacks: [{ local: "Arial", size: "102.84%" }, { local: "Roboto", size: "103.02%" }] }]);
+  });
+
+  test("a built stylesheet's images past 4 kB taken out of it (Bun writes up to 128 kB in, as base64); a small one stays", () => {
+    const big = Buffer.alloc(10_000, 3);
+    const written: string[] = [];
+    const out = cssImages(`.a{background:url(data:image/png;base64,${big.toString("base64")})}.b{background:url("data:image/svg+xml;base64,${Buffer.from("<svg/>").toString("base64")}")}`, "/repo", (name, bytes) => {
+      written.push(name);
+      expect(bytes.length).toBe(10_000);
+    });
+    expect(written).toEqual([expect.stringMatching(/^image-[a-z0-9]+\.png$/)]);
+    expect(out).toBe(`.a{background:url("/repo/_fk/asset/${written[0]}")}.b{background:url("data:image/svg+xml;base64,${Buffer.from("<svg/>").toString("base64")}")}`);
   });
 });

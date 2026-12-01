@@ -552,3 +552,27 @@ export function fitFonts(
 export function fontCss(css: string, base: string, file: (url: string) => Uint8Array | null, write: (name: string, bytes: Uint8Array) => void): string {
   return fitFonts([css], base, file, write).sheets[0]!;
 }
+
+/** An image's file kind, by its data: URL's type. */
+const IMAGES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/avif": "avif", "image/gif": "gif", "image/svg+xml": "svg" };
+
+/**
+ * A built stylesheet's images that Bun wrote into it as base64 (any file up
+ * to 128 kB: a background, an icon) taken out into files of their own when
+ * larger than `limit` bytes (4 kB, Vite's default): named by their content,
+ * their URL `base` + "/_fk/asset/<name>" (kept by the browser for good, not
+ * in a stylesheet that holds the first paint back, a third larger as
+ * base64). A small one stays, saving a request.
+ */
+export function cssImages(css: string, base: string, write: (name: string, bytes: Uint8Array) => void, limit = 4096): string {
+  if (!css.includes("data:image/")) return css;
+  return css.replace(/url\(\s*(["']?)data:(image\/[\w+.-]+)(;base64)?,([^"')]*)\1\s*\)/gi, (whole, _q, type: string, b64: string | undefined, data: string) => {
+    const kind = IMAGES[type.toLowerCase()];
+    if (kind === undefined) return whole;
+    const bytes = b64 ? new Uint8Array(Buffer.from(data, "base64")) : new TextEncoder().encode(decodeURIComponent(data));
+    if (bytes.length <= limit) return whole;
+    const name = `image-${Bun.hash(bytes).toString(36).slice(0, 8)}.${kind}`;
+    write(name, bytes);
+    return `url("${base}/_fk/asset/${name}")`;
+  });
+}
