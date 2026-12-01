@@ -20,6 +20,17 @@ export const study: Feature = {
       "and the head's and the other shared files.",
     "The layout here is interactive (the theme, the sound, the menu, the search), as most sites' are: a page with no " +
       "JavaScript at all would lose them. What would help these docs is the JavaScript of those parts alone, not none.",
+    "A smaller runtime, measured first (the option with no new concept): the benchmark's blog home loads 15.7 kB " +
+      "gzip (37.8 kB minified), the least of the meta-frameworks (SolidStart 34.8, SvelteKit 35.4, Nuxt 76.9, " +
+      "Next.js 137). By source, from the build's source maps: dom.ts 35%, reactive.ts 20%, router.ts 17%, routes.ts " +
+      "16%, resource.ts 7%, the app's own code 2%. Every large part is used by that page: the posts' For and its keyed " +
+      "diff, hydration, the router (links, aria-current, navigation), a route's data and its resource, the head (its " +
+      "<title>), the prefetch on hover. What it loads unused: For's fallback (~320 B minified, ~150 B gzip), referenced " +
+      "by every For; a list's reordering (~760 B) is needed by any list that changes order, which no build can rule " +
+      "out. At most ~1 kB gzip (~6%), and the one clean cut (~150 B) would take a second For or the compiler choosing " +
+      "between two (GUIDELINES rule 1). Not done: the runtime has little to lose without losing features. These " +
+      "docs' 35.6 kB is ~15 kB of it and ~20 kB of the docs' own code (the sound, the animated diagrams, the layout). " +
+      "Loading much less means hydrating less: the islands.",
     "To measure before choosing: an islands prototype on these docs (the layout's buttons the islands, the guide's " +
       "text plain HTML), its JavaScript and the time to interactive against today's, on the benchmark's slow phone " +
       "(CPU 4×); and how much of the 35.6 kB a plain cut of the runtime (no islands) could take off.",
