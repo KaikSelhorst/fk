@@ -38,6 +38,7 @@ try fn "bun meta/fn.ts --skip-build && cp meta/fn.json $R/fn.json"
 try css "timeout 1200 bun meta/css.ts --runs 10 && cp meta/css.json $R/css.json"
 try i18n "bun i18n/size.ts && cp i18n/size.json $R/i18n.json"
 try latency "timeout 900 bun dev/latency.ts && cp dev/latency.json $R/latency.json"
+try sound "cd sound && bun install --ignore-scripts && bun run.ts && cp sound.json $R/sound.json"
 try sitemap "timeout 2400 bun sitemap/run.ts --urls 998,49998 && cp sitemap/results.json $R/sitemap.json"
 # (builds fk's app and Nuxt's with its WebSockets, then Nuxt again as the others have it)
 try ws "bun meta/ws.ts && cp meta/ws.json $R/ws.json"

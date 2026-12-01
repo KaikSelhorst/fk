@@ -1204,6 +1204,68 @@
       ]
     },
     {
+      "id": "sound",
+      "group": "In the browser",
+      "title": "A UI's sounds (CPU 4×)",
+      "source": "bench/sound/run.ts: the same cue in each library, its documented way. Notes: a note of a scale (fk/sound; Tone.js as Effect's site plays its cues, a PolySynth through a volume; Web Audio by hand, the floor). A file: a 100 ms WAV (fk/sound's file(); Howler.js; use-sound, React's hook over Howler). JS: what each adds to a page of its framework (gzip; fk's against a page with its runtime, use-sound's against a React page). Edge, CPU 4×: the first sound asked 1 s after the page loaded, until it can be heard (its source started, its context running; Howler fetches its files as the page loads, use-sound loads Howler once mounted, fk/sound fetches a set's files with its first sound); a call after it, until a task later, median of 30. Median of 10 page loads",
+      "rows": [
+        {
+          "label": "notes: JS (gzip)",
+          "unit": "B",
+          "values": {
+            "fk": 1200,
+            "tone": 62894,
+            "vanilla": 218
+          }
+        },
+        {
+          "label": "notes: first sound",
+          "unit": "ms",
+          "values": {
+            "fk": 15.3,
+            "tone": 40.2,
+            "vanilla": 15.3
+          }
+        },
+        {
+          "label": "notes: a call",
+          "unit": "ms",
+          "values": {
+            "fk": 0.8,
+            "tone": 3.5,
+            "vanilla": 0.8
+          }
+        },
+        {
+          "label": "a file: JS (gzip)",
+          "unit": "B",
+          "values": {
+            "fk": 1382,
+            "howler": 10151,
+            "use-sound": 10573
+          }
+        },
+        {
+          "label": "a file: first sound",
+          "unit": "ms",
+          "values": {
+            "fk": 17.4,
+            "howler": 9.7,
+            "use-sound": 9.3
+          }
+        },
+        {
+          "label": "a file: a call",
+          "unit": "ms",
+          "values": {
+            "fk": 0.8,
+            "howler": 0.9,
+            "use-sound": 0.8
+          }
+        }
+      ]
+    },
+    {
       "id": "startup",
       "group": "Size and memory",
       "title": "Startup and size",

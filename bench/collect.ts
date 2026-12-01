@@ -315,6 +315,29 @@ if (anim) {
   });
 }
 
+// ---------------------------------------------------------------- a UI's sounds
+const snd = await read("sound.json");
+if (snd) {
+  const r = snd.results as Record<string, { first: number; call: number }>;
+  const z = snd.sizes as Record<string, number>;
+  const notes = (f: (x: string) => number) => ({ fk: f("fk"), tone: f("tone"), vanilla: f("vanilla") });
+  const files = (f: (x: string) => number) => ({ fk: f("fk-file"), howler: f("howler"), "use-sound": f("use-sound") });
+  sections.push({
+    id: "sound",
+    group: "In the browser",
+    title: "A UI's sounds (CPU 4×)",
+    source: `bench/sound/run.ts: the same cue in each library, its documented way. Notes: a note of a scale (fk/sound; Tone.js as Effect's site plays its cues, a PolySynth through a volume; Web Audio by hand, the floor). A file: a 100 ms WAV (fk/sound's file(); Howler.js; use-sound, React's hook over Howler). JS: what each adds to a page of its framework (gzip; fk's against a page with its runtime, use-sound's against a React page). Edge, CPU 4×: the first sound asked 1 s after the page loaded, until it can be heard (its source started, its context running; Howler fetches its files as the page loads, use-sound loads Howler once mounted, fk/sound fetches a set's files with its first sound); a call after it, until a task later, median of 30. Median of ${snd.runs} page loads`,
+    rows: [
+      row("notes: JS (gzip)", "B", notes((x) => z[x]!)),
+      row("notes: first sound", "ms", notes((x) => r[x]!.first)),
+      row("notes: a call", "ms", notes((x) => r[x]!.call)),
+      row("a file: JS (gzip)", "B", files((x) => z[x]!)),
+      row("a file: first sound", "ms", files((x) => r[x]!.first)),
+      row("a file: a call", "ms", files((x) => r[x]!.call)),
+    ],
+  });
+}
+
 // ---------------------------------------------------------------- startup, memory, size
 const startup = await read("startup.json");
 if (startup) {
