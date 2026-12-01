@@ -178,7 +178,16 @@ function browser(): RouterState {
   if (typeof window === "undefined") throw new Error("fk/router: on the server, render inside a <Router url>");
   const s: RouterState = (page = fresh(null!, null!, "", null));
   s.loc = signal(read(s), { equals: false });
-  window.addEventListener("popstate", () => (s.loc.value = read(s)));
+  window.addEventListener("popstate", () => {
+    // back or forward: the browser puts the page where it was at once, as a page load does, not
+    // sliding it from the top as an app's `scroll-behavior: smooth` (for its anchors) would
+    const root = document.documentElement.style;
+    if (!root.scrollBehavior) {
+      root.scrollBehavior = "auto";
+      setTimeout(() => (root.scrollBehavior = ""), 300);
+    }
+    s.loc.value = read(s);
+  });
   // on window: a click reaches it after every handler of the page (fk's
   // delegated ones are on document), which may have prevented it
   window.addEventListener("click", onClick);

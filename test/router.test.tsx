@@ -208,6 +208,28 @@ describe("Router", () => {
     expect(html(root)).toBe("<p>about</p>");
   });
 
+  test("back puts the page where it was at once: an app's smooth scrolling is held while the browser restores it", async () => {
+    mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    const style = (document as any).documentElement.style;
+    navigate("/");
+    navigate("/about");
+    history.back();
+    // instant while the browser restores the scroll, the app's own after
+    expect(style.scrollBehavior).toBe("auto");
+    await new Promise((r) => setTimeout(r, 320));
+    expect(style.scrollBehavior || "").toBe("");
+    // an app's own inline scroll-behavior is left as it is
+    style.scrollBehavior = "smooth";
+    history.forward();
+    expect(style.scrollBehavior).toBe("smooth");
+    style.scrollBehavior = "";
+  });
+
   test("navigate: replace, state, the same URL adds no entry, relative paths, scrolling", () => {
     const root = mount(
       <Router>

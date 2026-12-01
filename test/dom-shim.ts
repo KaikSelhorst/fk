@@ -282,6 +282,8 @@ function parseHTML(html: string, root: MNode, svg: boolean) {
 
 class MDocument extends MNode {
   listeners: Record<string, Function[]> = {};
+  /** the <html> element: its inline style is what the router reads and sets (scroll-behavior) */
+  documentElement = new MElement("html");
   head = new MElement("head");
   body = new MElement("body");
   title = "";
