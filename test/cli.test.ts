@@ -1303,7 +1303,7 @@ h1 { font: 700 2rem/1.2 Geist, sans-serif; }
       // the page carries no font: its CSS names the files
       expect(home).not.toContain("data:font");
       const cyr = readFileSync(join(dir, "..", "..", "routes", "fonts", "geist-cyrillic.woff2"));
-      const all = readdirSync(join(dir, "_fk/font")).sort();
+      const all = readdirSync(join(dir, "_fk/font")).filter((f) => f.endsWith(".woff2")).sort();
       expect(all.length).toBe(3);
       // (the Cyrillic slice: written, never preloaded)
       const cyrFile = all.find((f) => new Uint8Array(readFileSync(join(dir, "_fk/font", f))).length === cyr.length)!;
@@ -1317,6 +1317,14 @@ h1 { font: 700 2rem/1.2 Geist, sans-serif; }
       expect(home).toContain('font-family:Geist,"Geist fallback","Geist fallback android",system-ui');
       expect(home).toContain('--mono:"Geist Mono","Geist Mono fallback",monospace');
       expect(home).toMatch(/font:700 2rem\/1\.2 Geist,"Geist fallback","Geist fallback android",sans-serif/);
+      // the Cyrillic slice's face (another script's) not in the head: in a stylesheet at the body's end, not holding
+      // the first paint back; the Latin faces and the fallbacks in the head
+      const head = home.slice(0, home.indexOf("</head>"));
+      expect(head).not.toContain(cyrFile);
+      const late = /<link rel="stylesheet" href="(\/_fk\/font\/late-[a-z0-9]+\.css)"><\/body>/.exec(home)?.[1];
+      expect(late).toBeDefined();
+      expect(readFileSync(join(dir, late!.slice(1)), "utf8")).toContain(cyrFile);
+      expect((await fetch(base + late)).headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
       // the regular faces preloaded (the italic one not, the Cyrillic slice not), each once
       const preloads = [...home.matchAll(/<link rel="preload" as="font" type="font\/woff2" crossorigin href="([^"]+)">/g)].map((m) => m[1]);
       expect(preloads).toEqual([`/_fk/font/${files[0]}`, `/_fk/font/${files[1]}`]);

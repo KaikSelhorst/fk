@@ -64,6 +64,22 @@ export const study: Feature = {
       "The HTML 0.76 kB; the next page's first paint 504 → 216 ms, the first visit's 1,024 → 1,100 ms (the " +
       "stylesheet's round trip). Found on the way: the fallback faces went to the first stylesheet that declared " +
       "their family, which could be fk build's entry sheet (every rule, on no page): now in each one that does.",
+    "Then: the 61 kB of @font-face rules, linked in the head, held the first paint back (a stylesheet there " +
+      "blocks it). Measured on a page of Chinese text with Fontsource's Noto Sans SC (103 faces), its HTML served " +
+      "five ways (Edge, a slow 4G, no cache, 7 loads each, alternated): as today (every face in a stylesheet in " +
+      "the head) the first paint 1,344 ms, the text in its font at 2,710 ms, CLS 0; the faces the page's 90 " +
+      "characters use in the head (11, 5.1 kB gzip) and the others in a stylesheet at the body's end: 364 ms, " +
+      "2,436 ms, CLS 0; the same with those faces preloaded: 368 ms, 2,375 ms (the preload adds nothing); every " +
+      "face at the body's end: 296 ms, 2,704 ms, CLS 0.0136 (the Latin face late: the line's height changes); the " +
+      "Latin face and the fallbacks in the head, the other scripts' faces at the body's end, known at the build " +
+      "with no text read: 300 ms, 2,714 ms, CLS 0, the HTML 1.6 kB. Choosing faces by the page's text costs 13 µs " +
+      "a page (31 µs for 14 kB, ranges sorted once), but the head is written before the page renders (and sent " +
+      "first when it streams): it would wait for the whole page, for ideographs in their font 280 ms sooner. " +
+      "Built the last (chosen): fk build splits a route's CSS, its faces for other scripts a stylesheet of their own " +
+      "linked at the body's end, the rest as before (written, or past 4 kB linked in the head); a route file's own " +
+      "CSS file keeps every face, for a navigation to its page. Measured with fk's real build against the one " +
+      "before: first paint 820 → 300 ms, the text's fonts at 2,066 ms (2,070), CLS 0. An app without such fonts: " +
+      "its server byte-identical.",
     "A preload costs the network when a page does not use the font; the fallback costs nothing but its CSS. A font " +
       "on another host (Google Fonts' URL) is not fetched by fk (no hidden network): the app's own files only.",
   ],

@@ -23,6 +23,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A font's faces for other scripts (unicode-range without Latin letters: a
+  Chinese font's hundred slices) are a stylesheet at the end of the page's
+  body, no longer in its head where they held the first paint back; the
+  Latin face and the fallbacks stay in the head (the line's height from the
+  start: no shift). A page of Chinese text (Noto Sans SC, Edge, slow 4G):
+  first paint 820 → 300 ms, its text in its font as soon as before, CLS 0.
+  Choosing the faces by the page's text was measured too (13 µs a page) and
+  left out: its head would wait for the whole page (no streaming), for
+  ideographs 280 ms sooner. 0 B for an app without such fonts.
 - A route file's CSS larger than 4 kB gzip is linked to its file instead of
   written into each page, as an app without `routes/` already had it: a
   font with a hundred `@font-face` slices (Noto Sans SC: 61 kB gzip) went

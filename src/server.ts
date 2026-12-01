@@ -13,7 +13,7 @@
 // `ssr: true` (fk/ssr-plugin as a preload, or in Bun.build). It writes each
 // template as a string and loads the server's DOM layer (src/server/dom.ts).
 import { createRoot } from "./reactive";
-import { fnResponse } from "./routes";
+import { fnResponse, routeTail } from "./routes";
 import { shared } from "./resource";
 import { collected, escAttr, markup, streaming, type Later } from "./server/dom";
 
@@ -293,7 +293,8 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   const doc: RenderOptions = {
     passes: options.passes,
     prefix: options.prefix ?? `${lead}${options.head ?? ""}</head><body><div id="app">`,
-    suffix: options.suffix ?? `</div>${scripts.join("")}</body></html>`,
+    // (a page's fonts for other scripts, at its end: fk build's FK_ROUTE_LATE, see routeHead; none, and this is not in it)
+    suffix: options.suffix ?? `</div>${scripts.join("")}${process.env.FK_ROUTE_LATE && options.request !== undefined ? routeTail(options.request) : ""}</body></html>`,
   };
   const crawler = CRAWLER.test(options.request?.headers.get("user-agent") ?? "");
   if (options.stream === false || crawler) {

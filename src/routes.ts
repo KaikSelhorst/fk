@@ -2915,6 +2915,11 @@ let cssMap: string | undefined;
  * links the next page's (`process.env.FK_ROUTE_CSS_FILE`, see sheetOf), so
  * no page gets the CSS of the others. "" in fk dev.
  */
+/** A page's stylesheet for the end of its body (its fonts' faces for other scripts: see routeHead), by its request. */
+const tails = new WeakMap<Request, string>();
+/** What a page has at its body's end, routeHead's (fk/server writes it before </body>). */
+export const routeTail = (request: Request): string => tails.get(request) ?? "";
+
 export function routeHead(routes: RouteEntry[], request: Request, failure?: RouteFailure): string {
   routeCss ??= JSON.parse(process.env.FK_ROUTE_CSS || "{}") as Record<string, string>;
   routeJs ??= JSON.parse(process.env.FK_ROUTE_JS || "{}") as Record<string, string[]>;
@@ -2927,6 +2932,13 @@ export function routeHead(routes: RouteEntry[], request: Request, failure?: Rout
   const l = i18n === undefined ? undefined : requestLocale(request);
   const key = (found?.page.id ?? "") + (l === undefined ? "" : " " + l);
   let head = pageHeads.get(key);
+  // its fonts' faces for other scripts, at its body's end (a build with none: FK_ROUTE_LATE "", and this is not in the server)
+  if (process.env.FK_ROUTE_LATE) {
+    const late = JSON.parse(process.env.FK_ROUTE_LATE) as Record<string, string>;
+    const chain = found !== null ? chainOf(routes, found.page) : routes.filter((e) => e.kind === "layout" && e.dir.length === 0);
+    const tail = chain.map((e) => (late[e.id] === undefined ? "" : `<link rel="stylesheet" href="${late[e.id]}">`)).join("");
+    if (tail !== "") tails.set(request, tail);
+  }
   if (head === undefined) {
     const chain = found !== null ? chainOf(routes, found.page) : routes.filter((e) => e.kind === "layout" && e.dir.length === 0);
     const css = chain.map((e) => routeCss![e.id] ?? "").join("");

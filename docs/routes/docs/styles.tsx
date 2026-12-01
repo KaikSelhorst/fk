@@ -179,6 +179,12 @@ const Styles = () => (
         <code>unicode-range</code> (a package's: one face per script) preloads its Latin face alone; a Chinese font's hundred slices are
         fetched by the browser as the text needs them.
       </li>
+      <li>
+        <b>Its faces for other scripts do not hold the page back.</b> The Latin face and the fallbacks stay in the page's head; the faces
+        for other scripts (a Chinese font's slices) are a stylesheet at the end of the body, so the first paint does not wait for hundreds
+        of <code>@font-face</code> rules. Measured on a page of Chinese text (Edge, a slow 4G): its first paint 820 → 300 ms, the text in its
+        font as soon as before, no shift.
+      </li>
     </ul>
     <p class="note">
       Measured on a page with two fonts (Edge, a slow 4G): the page went from 60.9 kB to 0.8 kB on the wire, its first paint from 560 to
