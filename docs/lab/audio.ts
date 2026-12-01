@@ -9,7 +9,8 @@ export const study: Feature = {
     "diagrams: short notes when something starts, succeeds, fails or is clicked, in tune with each other, quiet " +
     "unless the reader wants them. How does an fk app write that in a few lines, with no package, and pay nothing " +
     "when it plays no sound?",
-  status: "studying",
+  status: "built",
+  chosen: "sound-cues",
   criteria: [{ key: "reach", label: "Reach", hint: "the jobs it serves: a UI's cues, a file's sound, a player" }],
   notes: [
     "What Effect's site does (its source, apps/web/src/features/visual-effect): a SoundManager over Tone.js " +
@@ -36,6 +37,18 @@ export const study: Feature = {
     "Found and fixed on the way (12d1ce1): `<audio volume={0.3}>`, `playbackRate`, `currentTime` were set as " +
       "attributes HTML does not have, and did nothing; they are properties now, typed, none written by the " +
       "server, 0 B gzip in the browser. A player is the platform's `<audio>`, whatever is chosen here.",
+    "Built (the option chosen), after a review of the prototype: its volume was the whole page's (two sets set " +
+      "each other's), each set has its own now; the setting starts `off` (Effect's `system` plays to readers who " +
+      "did not ask: GUIDELINES' no surprises); a call takes a volume; files are `file(url)`, a cue of their own " +
+      "(214 B gzip an app without files no longer carries), fetched with the set's first sound; any other sound is " +
+      "a function of the context; a note's name is checked as the set is made. The audio is suspended after 30 s " +
+      "of silence, as Howler does: measured in Edge, a running, silent context cost no CPU above the browser's own " +
+      "noise (10–18% of a core either way), and resuming takes ~19 ms (7 runs, 18.0–23.0), which a click every few " +
+      "seconds would pay with a 1 s wait. A call costs 0.03 ms (0.15 at CPU 4×). Found while building the demo: " +
+      "the dedupe was per cue, so three packets landing within 60 ms on one `chord` cue made no chord (these docs " +
+      "had it too); a chord cue is not deduped now, its notes three at most. 1.06 kB gzip with notes, 1.25 kB with " +
+      "`file()`. These docs' sounds moved to it, the same 17 notes for the same 14 cues (Edge, each oscillator's " +
+      "pitch and wave compared): their page +554 B gzip, the suspension, the set's own volume and the checks.",
     "Not fk's job: a music engine (sequencing, instruments: Tone.js is the tool), spatial audio for games, and " +
       "where the preference is kept (localStorage, a cookie, the account): `sound` is a signal, the app saves it " +
       "in one effect.",
@@ -74,17 +87,17 @@ running.triggerAttackRelease(getNextNote(), "32n", Tone.now(), 0.25);`,
         "note of the chord of those within 100 ms, or notes written) or a file; it gives a function per cue. " +
         "Played only when sound is on, after the reader's first click, not twice within 60 ms, nothing on the " +
         "server. `sound` is the preference (`system`, `on`, `off`). As fk/animate is to Web Animations.",
-      code: `import { sounds, sound } from "fk/sound";
+      code: `import { file, sounds, soundSetting } from "fk/sound";
 
 export const ui = sounds({
   send: { notes: "scale", octave: 5, length: 0.09 },
   arrive: { notes: "chord", wave: "triangle", length: 0.55 },
   reset: { notes: ["G4", "C4"], gap: 0.09 },
-  done: "/sounds/done.mp3",
+  done: file("/sounds/done.mp3"),
 });
 
 <button onClick={() => { ui.send(); like(); }}>Like</button>
-<button onClick={() => (sound.value = sound.value === "off" ? "on" : "off")}>Sound</button>`,
+<button onClick={() => (soundSetting.value = soundSetting.value === "on" ? "off" : "on")}>Sound</button>`,
       pros: [
         "What Effect's site and these docs each wrote in hundreds of lines, in an object of cues",
         "Measured: 979 B gzip against Tone's 63,642; 0 B for an app without it; tested in Edge",
@@ -92,9 +105,9 @@ export const ui = sounds({
       ],
       cons: [
         "Synthesized cues are a taste (soft notes and chords): an app wanting another sound writes Web Audio, or a file",
-        "The 'system' default plays sound to readers who did not ask (Effect's choice): the docs must say how to start `off`",
+        "Off as it starts: an app gives the reader a toggle, and keeps their choice itself (the guide shows both)",
       ],
-      cost: "measured: 979 B gzip (prototype), only in apps that import it",
+      cost: "measured: 1.06 kB gzip (1.25 kB with file()), only in apps that import it",
       scores: { dx: 5, performance: 5, size: 4, effort: 3, familiar: 3, reach: 4 },
       recommended: true,
     },

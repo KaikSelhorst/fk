@@ -4,7 +4,8 @@
 // only setting it; each SVG attribute that reads it is all that updates.
 import { effect, For, onCleanup, signal, type Signal } from "fk";
 import { fade, fly, slide } from "fk/animate";
-import { cue, sound, type Cue } from "../sound";
+import { sounds } from "fk/sound";
+import { cue, sound, toggleSound, type Cue } from "../sound";
 
 export interface Clock {
   /** seconds since the start, 0 to `duration`, looping */
@@ -411,6 +412,48 @@ export const AnimationDemo = () => {
     </figure>
   );
 };
+
+/** The Sound guide's demo: the guide's own cues, played by its buttons (sound turned on from the header, or here). */
+const demo = sounds(
+  {
+    like: { notes: "scale", length: 0.09 },
+    land: { notes: "chord", octave: 4, wave: "triangle", length: 0.55 },
+    reset: { notes: ["G4", "C4"], gap: 0.09, length: 0.18 },
+    failed: { notes: ["C3"], wave: "sawtooth", length: 0.3, volume: 0.5 },
+  },
+  { echo: true },
+);
+
+export const SoundDemo = () => (
+  <figure class="demo">
+    <div class="demo-stage demo-sounds">
+      <button type="button" class="demo-counter" onClick={() => demo.like()}>
+        Like
+      </button>
+      <button type="button" onClick={() => [0, 30, 60].forEach((ms) => setTimeout(() => demo.land(), ms))}>
+        Three packets land
+      </button>
+      <button type="button" onClick={() => demo.reset()}>
+        Reset
+      </button>
+      <button type="button" onClick={() => demo.failed()}>
+        Failed
+      </button>
+    </div>
+    <figcaption>
+      <p class="diagram-step">
+        {sound.value
+          ? "Sound is on. Like walks up the scale, the three landings sound as one chord."
+          : "Sound is off, as it starts: these buttons play nothing until it is on."}
+      </p>
+      <div class="diagram-controls">
+        <button type="button" aria-pressed={sound.value ? "true" : "false"} onClick={toggleSound}>
+          {sound.value ? "Turn sound off" : "Turn sound on"}
+        </button>
+      </div>
+    </figcaption>
+  </figure>
+);
 
 /** Server rendering: the page is sent as soon as its shell is ready; a Suspense's content follows in the same response. */
 export const StreamingFlow = () => {

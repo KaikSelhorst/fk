@@ -20,6 +20,7 @@ export const GUIDES: Guide[] = [
   { slug: "styles", title: "Styles", section: "Styling" },
   { slug: "fonts", title: "Fonts", section: "Styling" },
   { slug: "animations", title: "Animations", section: "Styling" },
+  { slug: "sound", title: "Sound", section: "Styling" },
   { slug: "file-routing", title: "File routing", section: "Routing" },
   { slug: "navigation", title: "Navigation", section: "Routing" },
   { slug: "typed-routes", title: "Typed routes", section: "Routing" },

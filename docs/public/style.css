@@ -747,6 +747,15 @@ code, pre {
   min-height: 12rem;
   align-items: start;
 }
+.demo-sounds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 0;
+  padding: 2rem 1.25rem;
+}
 .demo-one {
   grid-template-columns: 1fr;
   min-height: 0;
