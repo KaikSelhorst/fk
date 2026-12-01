@@ -25,6 +25,7 @@ import { study as sitemap } from "./sitemap";
 import { study as errorOverlay } from "./error-overlay";
 import { study as lessJavascript } from "./less-javascript";
 import { study as fonts } from "./fonts";
+import { study as audio } from "./audio";
 
 export * from "./types";
 import type { Feature } from "./types";
@@ -56,4 +57,5 @@ export const FEATURES: Feature[] = [
   errorOverlay,
   lessJavascript,
   fonts,
+  audio,
 ];
