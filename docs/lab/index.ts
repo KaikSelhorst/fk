@@ -23,6 +23,7 @@ import { study as serverFunctionInput } from "./server-function-input";
 import { study as staticExport } from "./static-export";
 import { study as sitemap } from "./sitemap";
 import { study as errorOverlay } from "./error-overlay";
+import { study as lessJavascript } from "./less-javascript";
 
 export * from "./types";
 import type { Feature } from "./types";
@@ -52,4 +53,5 @@ export const FEATURES: Feature[] = [
   staticExport,
   sitemap,
   errorOverlay,
+  lessJavascript,
 ];
