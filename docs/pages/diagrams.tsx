@@ -278,6 +278,51 @@ export const NavigationFlow = () => {
   );
 };
 
+/** Styles: a page's CSS arrives with its HTML; a large stylesheet and a font's files once, kept; a navigation fetches a route's CSS with its code. */
+export const CssFlow = () => {
+  const c = clock(9, 1.4);
+  return (
+    <Diagram
+      clock={c}
+      width={680}
+      height={270}
+      label="A page's CSS arrives in its HTML and it paints; a large stylesheet and the font come once and are kept; a click fetches the next route's CSS with its code, and its page shows styled"
+      steps={[
+        { at: 0, text: "The browser asks for /blog/post." },
+        { at: 0.4, text: "Its HTML has the page's CSS and its layouts' written in a <style>: it paints with that first answer, no stylesheet to wait for." },
+        { at: 1.5, text: "A route file's CSS past 4 kB (a large Tailwind) is a file of its own, linked: fetched once, kept for every page." },
+        { at: 2.6, text: "The font comes as the head asked, preloaded, while the page shows its fitted fallback: the text does not move when it arrives." },
+        { at: 4.2, text: "A click to /about: the router fetches the route's code and its CSS file together, and shows the page with its style." },
+        { at: 6.0, text: "The next pages ask for none of it again: the stylesheet and the font are kept by the browser." },
+      ]}
+    >
+      <Wire from={[230, 70]} to={[450, 70]} bend={0} />
+      <Wire from={[230, 130]} to={[450, 130]} bend={0} />
+      <Wire from={[230, 190]} to={[450, 190]} bend={0} />
+      <Box clock={c} x={14} y={24} w={190} h={226} label="" />
+      <text x={30} y={46} class="d-caption">
+        the browser
+      </text>
+      <Box clock={c} x={30} y={60} w={160} label="the page" sub={(t) => (t < 0.9 ? "/blog/post: …" : t < 4.9 ? "/blog/post, painted" : "/about, painted")} kind="dom" lit={[[0.9, 1.6], [4.9, 6.0]]} />
+      <Box clock={c} x={30} y={130} w={160} label="kept" sub={(t) => (t < 2.1 ? "nothing yet" : t < 3.2 ? "layout.css" : "layout.css, geist.woff2")} lit={[[2.1, 2.5], [3.2, 3.6], [6.0, 7.5]]} />
+      <Box clock={c} x={30} y={190} w={160} label="text" sub={(t) => (t < 0.9 ? "" : t < 3.2 ? '"Geist fallback"' : "Geist")} lit={[[3.2, 3.8]]} />
+      <Box clock={c} x={450} y={24} w={216} h={226} label="" />
+      <text x={466} y={46} class="d-caption">
+        the server
+      </text>
+      <Box clock={c} x={466} y={56} w={184} label="the page's HTML" sub="<style> its CSS </style>" kind="code" lit={[[0.3, 0.8]]} />
+      <Box clock={c} x={466} y={116} w={184} label="files, named by content" sub="layout.css · geist.woff2" kind="code" lit={[[1.6, 2.1], [2.7, 3.2]]} />
+      <Box clock={c} x={466} y={176} w={184} label="/about's route" sub="about.js · about.css" kind="data" lit={[[4.3, 4.8]]} />
+      <Packet clock={c} start={0.1} span={0.35} from={[230, 70]} to={[450, 70]} label="GET /blog/post" kind="data" />
+      <Packet clock={c} start={0.45} span={0.45} from={[450, 70]} to={[230, 70]} label="HTML + <style>" kind="code" />
+      <Packet clock={c} start={1.55} span={0.55} from={[450, 130]} to={[230, 130]} label="layout.css" kind="code" />
+      <Packet clock={c} start={2.65} span={0.55} from={[450, 130]} to={[230, 130]} label="geist.woff2" kind="code" />
+      <Packet clock={c} start={4.2} span={0.35} from={[230, 190]} to={[450, 190]} label="GET code" kind="data" />
+      <Packet clock={c} start={4.55} span={0.4} from={[450, 190]} to={[230, 190]} label="js + css" kind="code" />
+    </Diagram>
+  );
+};
+
 /** A server function: the call goes as a request, the middleware runs first, the result comes back. */
 export const ServerFunctionFlow = () => {
   const c = clock(7, 3.1);
