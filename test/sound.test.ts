@@ -7,7 +7,11 @@ interface Note {
   type: string;
   start: number;
   peak: number;
+  /** when its peak is reached, from its start */
+  attack?: number;
 }
+/** The timbres made (createPeriodicWave): each its harmonics' amplitudes. */
+const timbres: number[][] = [];
 const notes: Note[] = [];
 const buffers: { duration: number; start: number; volume: number }[] = [];
 const gains: { value: number }[] = [];
@@ -21,8 +25,10 @@ class FakeParam {
   value = 0;
   peak = 0;
   setValueAtTime() {}
-  linearRampToValueAtTime(v: number) {
+  peakAt = 0;
+  linearRampToValueAtTime(v: number, at: number) {
     this.peak = v;
+    this.peakAt = at;
   }
   exponentialRampToValueAtTime() {}
 }
@@ -62,7 +68,9 @@ class FakeContext {
       frequency: new FakeParam(),
       gain: undefined as FakeParam | undefined,
       connect: (g: any) => ((osc.gain = g.gain), g),
-      start: (at: number) => notes.push({ freq: Math.round(osc.frequency.value), type: osc.type, start: +(at - 10).toFixed(3), peak: +osc.gain!.peak.toFixed(4) }),
+      setPeriodicWave: (w: { real: number[] }) => (osc.type = "custom:" + w.real.join(",")),
+      start: (at: number) =>
+        notes.push({ freq: Math.round(osc.frequency.value), type: osc.type, start: +(at - 10).toFixed(3), peak: +osc.gain!.peak.toFixed(4), attack: +(osc.gain!.peakAt - at).toFixed(3) }),
       stop() {},
     });
     return osc;
@@ -76,12 +84,17 @@ class FakeContext {
     });
     return s;
   }
+  createPeriodicWave(real: Float32Array) {
+    const amplitudes = [...real].slice(1).map((x) => +x.toFixed(2));
+    timbres.push(amplitudes);
+    return { real: amplitudes };
+  }
   decodeAudioData(data: ArrayBuffer) {
     return Promise.resolve({ duration: data.byteLength / 100 });
   }
 }
-/** What sounded since the last call. */
-const played = () => notes.splice(0);
+/** What sounded since the last call (its pitch, wave, start and peak). */
+const played = () => notes.splice(0).map(({ attack: _, ...n }) => n);
 const allPlayed = played;
 
 const g = globalThis as any;
@@ -305,6 +318,21 @@ describe("fk/sound", () => {
     d.w();
     expect(played().map((n) => n.freq)).toEqual([262, 262]);
     expect(() => sounds({ s: {} }, { key: "H" })).toThrow('"H0" is not a note');
+  });
+
+  test("a timbre of harmonics, made once for its cue; an attack of its own", async () => {
+    timbres.length = 0;
+    const ui = sounds({ wood: { notes: ["F4"], wave: [1, 0, 0, 0.4], attack: 0.02 } });
+    ui.wood();
+    await wait();
+    ui.wood();
+    const n = notes.splice(0);
+    expect(n.map((x) => x.type)).toEqual(["custom:1,0,0,0.4", "custom:1,0,0,0.4"]);
+    expect(timbres).toEqual([[1, 0, 0, 0.4]]);
+    expect(n[0]!.attack).toBe(0.02);
+    // the default: a tap
+    sounds({ tap: {} }).tap();
+    expect(notes.splice(0)[0]!.attack).toBe(0.006);
   });
 
   test("an echo only when asked", () => {

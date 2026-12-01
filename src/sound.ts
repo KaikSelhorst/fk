@@ -24,8 +24,13 @@ export interface Synth {
   notes?: "scale" | "chord" | readonly Note[];
   /** the octave of `"scale"` and `"chord"`; 5 by default */
   octave?: number;
-  /** the wave; `"sine"` by default */
-  wave?: OscillatorType;
+  /**
+   * the wave: `"sine"` (the default), `"triangle"`, `"square"`, `"sawtooth"`, or a timbre of its own, the
+   * amplitude of each harmonic from the note's own (`[1, 0, 0.4]`: the note and its third harmonic, hollow)
+   */
+  wave?: Exclude<OscillatorType, "custom"> | readonly number[];
+  /** seconds to the note's peak; 0.006 by default (a tap: longer is softer) */
+  attack?: number;
   /** each note's length, seconds; 0.1 by default */
   length?: number;
   /** seconds between the notes; 0.07 by default */
@@ -214,6 +219,8 @@ export function sounds<const C extends Record<string, Cue>>(cues: C, options: So
       throw new Error(`fk/sound: the cue "${key}" is a string: a file's sound is file(${JSON.stringify(cue)}), imported from fk/sound with sounds`);
     // notes written: read once, here (a wrong one throws as the set is made, not when it first plays)
     const written = typeof synth?.notes === "object" ? synth.notes.map(midi) : undefined;
+    /** Its timbre of harmonics, made once with the context. */
+    let timbre: PeriodicWave | undefined;
     set[key] = (o?: PlayOptions) => {
       if (!allowed()) return;
       const now = performance.now();
@@ -251,11 +258,14 @@ export function sounds<const C extends Record<string, Cue>>(cues: C, options: So
           const at = t + i * gap;
           const osc = a.createOscillator();
           const gain = a.createGain();
-          osc.type = cue.wave ?? "sine";
+          const wave = cue.wave ?? "sine";
+          if (typeof wave === "string") osc.type = wave;
+          // (the harmonics' amplitudes, their phases 0: the browser normalizes the wave's peak)
+          else osc.setPeriodicWave((timbre ??= a.createPeriodicWave(new Float32Array([0, ...wave]), new Float32Array(wave.length + 1))));
           osc.frequency.value = 440 * 2 ** ((notes[i]! - 69) / 12);
           // a fast attack, then a decay to silence: a note, not a click
           gain.gain.setValueAtTime(0, at);
-          gain.gain.linearRampToValueAtTime(peak, at + 0.006);
+          gain.gain.linearRampToValueAtTime(peak, at + (cue.attack ?? 0.006));
           gain.gain.exponentialRampToValueAtTime(1e-4, at + length);
           osc.connect(gain).connect(to);
           osc.start(at);
