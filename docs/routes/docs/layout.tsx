@@ -67,21 +67,27 @@ const OnThisPage = () => {
     active.value = current;
   };
   onMount(() => {
-    let frame = 0;
-    const later = (f: () => void) => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(f);
-    };
+    // a frame each: a scroll (a navigation's, back to the top) must not cancel the headings' reading
+    // (the last guide's list stayed after its own link had scrolled the page)
+    let reading = 0;
+    let spying = 0;
     collect();
     const article = document.querySelector(".content");
-    const watch = new MutationObserver(() => later(collect));
+    const watch = new MutationObserver(() => {
+      cancelAnimationFrame(reading);
+      reading = requestAnimationFrame(collect);
+    });
     if (article !== null) watch.observe(article, { childList: true, subtree: true });
-    const scrolled = () => later(spy);
+    const scrolled = () => {
+      cancelAnimationFrame(spying);
+      spying = requestAnimationFrame(spy);
+    };
     addEventListener("scroll", scrolled, { passive: true });
     onCleanup(() => {
       watch.disconnect();
       removeEventListener("scroll", scrolled);
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(reading);
+      cancelAnimationFrame(spying);
     });
   });
   return (
