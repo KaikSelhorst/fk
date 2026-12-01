@@ -145,5 +145,40 @@ const Styles = () => (
         <code>bunfig.toml</code> as it is, and <code>fk dev</code> warns when it is missing.
       </li>
     </ul>
+    <h2 id="fonts">Fonts</h2>
+    <p>
+      A font is CSS's own <code>@font-face</code>, in a stylesheet the app imports. Write it as usual: <code>fk build</code> does the rest, so
+      the text does not jump when the font arrives.
+    </p>
+    <Code title="routes/app.css">{`
+      @font-face {
+        font-family: Geist;
+        src: url("./fonts/geist.woff2") format("woff2");
+        font-weight: 100 900;
+        font-display: swap;
+      }
+      body { font-family: Geist, system-ui, sans-serif; }
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>The font is a file of its own,</b> <code>/_fk/font/geist-1a2b3c4d.woff2</code>, named by its content and kept by the browser
+        for good. Bun alone would write it into the CSS as base64, and fk puts a route's CSS in its page's head, so every page would carry
+        it again.
+      </li>
+      <li>
+        <b>A fallback fitted to it</b> is shown until it arrives: <code>"Geist fallback"</code>, Arial (Courier New for a monospaced font)
+        with the font's own width, ascent and descent, read from the file, kerning included. fk names it after the font wherever the CSS
+        lists fonts: <code>font-family: Geist, "Geist fallback", system-ui, sans-serif</code>.
+      </li>
+      <li>
+        <b>Its regular face is preloaded</b> by each page whose CSS uses it, not its italic or its other weights.
+      </li>
+    </ul>
+    <p class="note">
+      Measured on a page with two fonts (Edge, a slow 4G): the page went from 60.9 kB to 0.8 kB on the wire, its first paint from 560 to
+      296 ms, and its layout shift to 0. The fallback alone, with no preload, takes a page's shift from 0.0090 to 0.0001. A font on another
+      host (Google Fonts) is left as it is: fk fetches nothing the app did not ask for. In <code>fk dev</code>, Bun's dev server keeps the
+      font in the CSS, as it arrives with it there is nothing to fit.
+    </p>
   </>
 );

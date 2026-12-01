@@ -2937,6 +2937,12 @@ export function routeHead(routes: RouteEntry[], request: Request, failure?: Rout
     const inline = JSON.stringify(chain.filter((e) => routeCss![e.id] !== undefined).map((e) => e.id));
     const files = cssMap === "" ? "" : `<script type="application/json" id="fk-css">${`[${cssMap},${inline}]`.replace(/</g, "\\u003c")}</script>`;
     head = (css === "" ? "" : `<style>${css}</style>`) + files + [...js].map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("");
+    // the fonts its routes' CSS uses (a build with none: FK_ROUTE_FONTS "", and this is not in the server)
+    // (read once per page: its head is kept)
+    if (process.env.FK_ROUTE_FONTS) {
+      const fonts = JSON.parse(process.env.FK_ROUTE_FONTS) as Record<string, string>;
+      head = [...new Set(chain.map((e) => fonts[e.id] ?? ""))].join("") + head;
+    }
     pageHeads.set(key, head);
   }
   return head;

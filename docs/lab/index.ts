@@ -24,6 +24,7 @@ import { study as staticExport } from "./static-export";
 import { study as sitemap } from "./sitemap";
 import { study as errorOverlay } from "./error-overlay";
 import { study as lessJavascript } from "./less-javascript";
+import { study as fonts } from "./fonts";
 
 export * from "./types";
 import type { Feature } from "./types";
@@ -54,4 +55,5 @@ export const FEATURES: Feature[] = [
   sitemap,
   errorOverlay,
   lessJavascript,
+  fonts,
 ];

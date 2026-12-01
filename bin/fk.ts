@@ -13,6 +13,7 @@ import { serverFiles } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
+import { fontCss } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // in development: the plugin with hot components (see src/hot.ts)
@@ -627,6 +628,53 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
     }
   }
   return { entry: [...entry].map(url), css, cssFile, js, locales };
+}
+
+/**
+ * The built stylesheets' fonts as files of their own (after every plugin,
+ * Tailwind's too: see fonts.ts): each written to `dir`/_fk/font/, named by
+ * its content (sent as immutable), each family's fallback fitted. Gives the
+ * fonts' URLs.
+ */
+function builtFonts(outputs: { path: string; kind: string }[], dir: string, base: string): string[] {
+  const written = new Set<string>();
+  for (const o of outputs) {
+    if (!o.path.endsWith(".css")) continue;
+    const css = readFileSync(o.path, "utf8");
+    const done = fontCss(
+      css,
+      base,
+      (url) => {
+        const f = resolve(dirname(o.path), url.replace(/[?#].*$/, ""));
+        return existsSync(f) ? new Uint8Array(readFileSync(f)) : null;
+      },
+      (name, bytes) => {
+        mkdirSync(join(dir, "_fk", "font"), { recursive: true });
+        writeFileSync(join(dir, "_fk", "font", name), bytes);
+        written.add("/_fk/font/" + name);
+      },
+    );
+    if (done !== css) writeFileSync(o.path, done);
+  }
+  return [...written];
+}
+
+/**
+ * The preload links for the fonts a stylesheet's regular faces use (not
+ * italic, their weight 400 or a range holding it): what a page shows first,
+ * fetched with the page instead of after its CSS is read. woff2 only (every
+ * browser that preloads reads it).
+ */
+function fontPreloads(css: string): string {
+  let out = "";
+  for (const face of css.match(/@font-face\s*\{[^}]*\}/g) ?? []) {
+    if (/font-style\s*:\s*(italic|oblique)/i.test(face)) continue;
+    const w = /font-weight\s*:\s*([^;}]+)/i.exec(face)?.[1]?.trim().split(/\s+/).map((x) => (x === "normal" ? 400 : x === "bold" ? 700 : Number(x)));
+    if (w !== undefined && !(w.length === 2 ? w[0]! <= 400 && 400 <= w[1]! : w[0] === 400)) continue;
+    const url = /url\(\s*["']?([^"')]*\/_fk\/font\/[^"')]+\.woff2)["']?\s*\)/i.exec(face)?.[1];
+    if (url !== undefined && !out.includes(url)) out += `<link rel="preload" as="font" type="font/woff2" crossorigin href="${url}">`;
+  }
+  return out;
 }
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
@@ -1294,6 +1342,8 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     process.exit(1);
   }
   const clientDir = join(outdir, "client");
+  // its stylesheets' fonts as files, each family's fallback fitted (before the pages read their CSS)
+  const fonts = builtFonts(built.outputs, clientDir, deployBase);
   // the CSS the pages get. With routes/: each page's head has its own and
   // its layouts' (each route file's chunk has its CSS: written in the page,
   // see routeHead); a navigation fetches the next page's file with its code
@@ -1317,7 +1367,10 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   });
   // the built files, each named by its content (the entry too): the server
   // sends them as immutable; public/'s, named by you, are revalidated
-  const hashed = outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/"));
+  const hashed = [...outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/")), ...fonts];
+  // each page's fonts, fetched with it: its routes' CSS's (or the app's, without routes/)
+  const routeFonts = Object.fromEntries(Object.entries(byRoute).map(([id, text]) => [id, fontPreloads(text)]).filter(([, l]) => l !== ""));
+  const appFonts = routed ? "" : fontPreloads(inline ?? (css === null ? "" : readFileSync(join(clientDir, css), "utf8")));
   // the entry's script (a CSS file imported by the client is an entry too)
   const entryURL = hashed[outputs.findIndex((o) => o.kind === "entry-point" && o.path.endsWith(".js"))]!;
   // what the server's pages name: the client's script, and its CSS (none: the page links none)
@@ -1338,7 +1391,9 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     "process.env.FK_ROUTE_CSS": JSON.stringify(JSON.stringify(byRoute)),
     "process.env.FK_ROUTE_CSS_FILE": JSON.stringify(JSON.stringify(routed ? atAll(assets.cssFile) : {})),
     // the scripts each page fetches side by side: the entry's, and its routes' (routeHead)
-    "process.env.FK_CLIENT_PRELOAD": JSON.stringify(assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${at(u)}">`).join("")),
+    "process.env.FK_CLIENT_PRELOAD": JSON.stringify(appFonts + assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${at(u)}">`).join("")),
+    // each route's fonts' preloads, by its id; none: "" (and routeHead has no code for them)
+    "process.env.FK_ROUTE_FONTS": JSON.stringify(Object.keys(routeFonts).length > 0 ? JSON.stringify(routeFonts) : ""),
     "process.env.FK_ROUTE_JS": JSON.stringify(JSON.stringify(atAll(assets.js))),
     // each locale's messages' scripts: a page fetches its own with the entry, not after it
     "process.env.FK_LOCALE_JS": JSON.stringify(JSON.stringify(atAll(assets.locales))),
@@ -1736,6 +1791,8 @@ switch (command) {
       for (const log of result.logs) console.error(log);
       process.exit(1);
     }
+    // the fonts its stylesheets carry, files beside it (any static host serves them)
+    builtFonts(result.outputs, outdir, "");
     for (const out of result.outputs) {
       if (out.kind === "sourcemap") continue;
       const size = out.size;

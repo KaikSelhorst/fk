@@ -1265,6 +1265,38 @@ export default () => <h1 class={s.post}>posts</h1>;
       rmSync(top, { recursive: true, force: true });
     }
   }
+  test("fk build: an @font-face's font a file of its own (not base64 in every page), its fallback fitted from its metrics, its regular face preloaded", async () => {
+    const geist = readFileSync(join(import.meta.dir, "../docs/public/fonts/geist.woff2"));
+    const mono = readFileSync(join(import.meta.dir, "../docs/public/fonts/geist-mono.woff2"));
+    const css = `@font-face { font-family: Geist; src: url("./fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Geist Mono"; src: url("./fonts/geist-mono.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: Geist; src: url("./fonts/geist.woff2") format("woff2"); font-style: italic; }
+:root { --mono: "Geist Mono", monospace; }
+body { font-family: Geist, system-ui, sans-serif; }
+h1 { font: 700 2rem/1.2 Geist, sans-serif; }
+`;
+    await built({ "app/routes/global.css": css, "app/routes/fonts/geist.woff2": geist as unknown as string, "app/routes/fonts/geist-mono.woff2": mono as unknown as string }, async ({ dir, base, page }) => {
+      const home = await page("/");
+      // the page carries no font: its CSS names the files
+      expect(home).not.toContain("data:font");
+      const files = readdirSync(join(dir, "_fk/font")).sort();
+      expect(files).toEqual([expect.stringMatching(/^geist-[a-z0-9]+\.woff2$/), expect.stringMatching(/^geist-mono-[a-z0-9]+\.woff2$/)]);
+      // each family's fallback, fitted (Geist 2.8% wider than Arial, Geist Mono as wide as Courier New), after it in each list
+      expect(home).toMatch(/font-family:"Geist fallback";src:local\("Arial"\);size-adjust:102\.\d\d%;ascent-override:97\.\d\d%;descent-override:28\.\d\d%;line-gap-override:0\.00%/);
+      expect(home).toContain('font-family:"Geist Mono fallback";src:local("Courier New")');
+      expect(home).toContain('font-family:Geist,"Geist fallback",system-ui');
+      expect(home).toContain('--mono:"Geist Mono","Geist Mono fallback",monospace');
+      expect(home).toMatch(/font:700 2rem\/1\.2 Geist,"Geist fallback",sans-serif/);
+      // the regular faces preloaded (the italic one not), each once
+      const preloads = [...home.matchAll(/<link rel="preload" as="font" type="font\/woff2" crossorigin href="([^"]+)">/g)].map((m) => m[1]);
+      expect(preloads).toEqual([`/_fk/font/${files[0]}`, `/_fk/font/${files[1]}`]);
+      // sent as a built file: kept by the browser for good
+      const res = await fetch(base + preloads[0]);
+      expect([res.status, res.headers.get("cache-control"), res.headers.get("content-type")]).toEqual([200, "public, max-age=31536000, immutable", "font/woff2"]);
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array(geist));
+    });
+  }, 60000);
+
   test("fk build with routes/: CSS with `@view-transition { navigation: auto }` gets the router's navigations their view transitions", async () => {
     await built({ "app/routes/global.css": "body { font-family: sans-serif }\n@view-transition {\n  navigation: auto;\n}\n" }, async ({ dir, page }) => {
       expect(readFileSync(join(dir, "../../.fk/client.ts"), "utf8")).toContain("viewTransitions();");

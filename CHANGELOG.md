@@ -6,7 +6,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Fonts from the app's own `@font-face`, nothing new to write: `fk build`
+  makes each font a file of its own (`/_fk/font/<family>-<hash>.woff2`,
+  kept for good), writes a fallback fitted to it (Arial or Courier New with
+  the font's width, kerning included, ascent and descent, read from the
+  file: woff2, woff, ttf, otf) named after it in the CSS's font lists, and
+  preloads its regular face in each page that uses it. A page with two
+  fonts: 60.9 kB → 0.8 kB on the wire, first paint 560 → 296 ms, layout
+  shift 0. 0 B for an app without fonts.
+
 ### Fixed
+
+- A font an app's CSS named was written into the CSS as base64, and so into
+  every page's head (a route's CSS is inlined): each page carried it again,
+  uncached.
 
 - An error in a JSX expression names its own line and column, in the
   terminal and in fk dev's overlay: the compiler writes each expression

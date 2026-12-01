@@ -1,0 +1,112 @@
+// The Lab's study of "Fonts": /lab/fonts (see index.ts for the list and its order).
+import type { Feature } from "./types";
+
+export const study: Feature = {
+  slug: "fonts",
+  title: "Fonts",
+  question:
+    "An app serves its own fonts with `@font-face`. How does its text not jump when the font arrives (the fallback " +
+    "it showed first has other metrics), and how does the font arrive in time, without the app writing what fk can " +
+    "read in its CSS?",
+  status: "built",
+  chosen: "from-css",
+  criteria: [{ key: "shift", label: "No shift", hint: "the text does not move when the font arrives" }],
+  notes: [
+    "Measured on these docs' introduction (Edge, a slow 4G: 150 ms, 1.6 Mbps, no cache; 5 loads, the same each time): " +
+      "`@font-face` with `font-display: swap` alone, what an app writes, a CLS of 0.0090, two shifts, both the fonts " +
+      "swapping in. With `<link rel=\"preload\" as=\"font\">` for each font (these docs write them by hand in their " +
+      "layout): 0.0000, the fonts there before the first paint. With a fallback face fitted to each font, and no " +
+      "preload: 0.0001.",
+    "The fitted fallback, as Next.js and Nuxt make it: a face of its own over a font every system has " +
+      "(`local(\"Arial\")`, `local(\"Courier New\")`) with `size-adjust` (the font's width against it: Geist 102.6%, " +
+      "Geist Mono 100%, measured in the browser on a paragraph) and `ascent-override` / `descent-override` / " +
+      "`line-gap-override` from the font's own metrics, named right after the font in its `font-family` lists.",
+    "The metrics, read without a package (tried): a woff2's table directory, its tables decompressed by Bun's " +
+      "Brotli; head, hhea and OS/2 are never transformed. Geist: 1000 units per em, ascender 1005, descender −295. " +
+      "OS/2's average width counts every glyph (Geist: 132% against Arial, against the 102.6% the browser measures): " +
+      "the width must come from the letters a text uses (cmap and hmtx), as the tools Next.js and Nuxt rely on do.",
+    "Built (the option chosen): found on the way, Bun writes a stylesheet's font into the CSS as base64 (a `loader` " +
+      "option does not change it, tried), and fk puts a route's CSS in its page's head: an app with two fonts sent " +
+      "60.9 kB with every page, uncached. The fonts are now taken out of the built CSS (fk build, after every " +
+      "plugin: an onLoad of fk's would have kept Tailwind's from running, as Bun runs the first plugin that takes a " +
+      "file) into files under /_fk/font/, named by their family and content, sent as immutable; each family's " +
+      "fallback written, its regular face's preload in each page whose CSS uses it. The width needed the font's " +
+      "kerning (GPOS pair adjustment over English's frequent letter pairs): without it Geist measured 104.9%, the " +
+      "fallback's text wrapped elsewhere and the shift stayed (0.0060); with it 102.8% (Edge: 102.6%), 0.0001. " +
+      "Measured on that app (Edge, a slow 4G): the page 60.9 → 0.8 kB on the wire, its first paint 560 → 296 ms, " +
+      "its shift 0.0002 → 0. An app without fonts: its server byte-identical (67,782 B, test/routes-app). In fk dev " +
+      "Bun's dev server keeps fonts in the CSS (they arrive with it: nothing to fit).",
+    "A preload costs the network when a page does not use the font; the fallback costs nothing but its CSS. A font " +
+      "on another host (Google Fonts' URL) is not fetched by fk (no hidden network): the app's own files only.",
+  ],
+  frameworks: [
+    {
+      name: "Next.js (next/font)",
+      code: `import localFont from "next/font/local";
+const geist = localFont({ src: "./Geist.woff2" });
+export default function Layout({ children }) {
+  return <html className={geist.className}>{children}</html>;
+}`,
+      complaints: [
+        "A function to import and a class to put on the page, instead of the CSS everyone knows",
+        "Google fonts downloaded at the build, which fails offline",
+      ],
+    },
+    {
+      name: "Nuxt (@nuxt/fonts, a module)",
+      code: `// nuxt.config.ts: modules: ["@nuxt/fonts"]
+// CSS as written: font-family: Geist; the module finds and serves it`,
+      complaints: ["A module, and providers (Google, Bunny…) fetched behind the CSS"],
+    },
+    {
+      name: "SvelteKit, SolidStart, Astro",
+      code: `/* by hand: @font-face, a <link rel="preload">, a fallback written with its numbers */`,
+      complaints: ["The fallback's numbers computed by hand, or a package (fontaine, capsize)"],
+    },
+  ],
+  options: [
+    {
+      id: "from-css",
+      name: "From the app's own @font-face",
+      summary:
+        "Nothing new to write: fk reads the `@font-face` rules of the CSS the app imports, and for each font file of " +
+        "the app's (woff2, woff, ttf, otf) writes its fitted fallback face and names it after the font in that CSS's " +
+        "`font-family` lists; a page's CSS that uses it gets its preload.",
+      code: `/* app.css, as written */
+@font-face { font-family: Geist; src: url("./fonts/geist.woff2") format("woff2"); font-display: swap; }
+body { font-family: Geist, system-ui, sans-serif; }
+/* fk build: + @font-face { font-family: "Geist fallback"; src: local("Arial"); size-adjust: 102.6%; … }
+   body { font-family: Geist, "Geist fallback", system-ui, sans-serif; } and the page's preload */`,
+      pros: [
+        "The platform's CSS as written (rule 2), and the obvious code is the one that does not shift (rule 3)",
+        "Measured: CLS 0.0090 → 0.0001 with the fallback, 0 with the preload",
+      ],
+      cons: ["fk rewrites `font-family` lists: what it adds must be said (a comment, the docs)"],
+      cost: "0 B of JavaScript; a few lines of CSS per font; the build reads each font once",
+      scores: { dx: 5, performance: 5, size: 5, effort: 2, familiar: 5, shift: 5 },
+      recommended: true,
+    },
+    {
+      id: "font-function",
+      name: "A font() to import",
+      summary: "`const geist = font(\"./fonts/geist.woff2\")` gives a class (and a CSS variable) to put on the page.",
+      code: `import { font } from "fk/font";
+const geist = font("./fonts/geist.woff2");
+export default (p) => <body class={geist.class}>{p.children}</body>;`,
+      pros: ["Explicit: the import says it", "Close to Next.js's"],
+      cons: ["A second way to declare a font beside the CSS's `@font-face` (rule 1)", "A class to carry by hand"],
+      cost: "the same CSS; a few bytes of JavaScript for the class",
+      scores: { dx: 3, performance: 5, size: 4, effort: 3, familiar: 4, shift: 5 },
+    },
+    {
+      id: "preload-only",
+      name: "The preload only",
+      summary: "fk adds `<link rel=\"preload\" as=\"font\">` for the fonts a page's CSS uses; no fallback.",
+      code: `/* app.css as written; fk adds the page's <link rel="preload" as="font"> */`,
+      pros: ["Small to build", "Measured: CLS 0 on these docs"],
+      cons: ["On a slower network the font still comes after the first paint, and the text jumps"],
+      cost: "the network for the font, earlier",
+      scores: { dx: 5, performance: 4, size: 5, effort: 4, familiar: 5, shift: 3 },
+    },
+  ],
+};
