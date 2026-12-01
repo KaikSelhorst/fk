@@ -189,6 +189,14 @@ if (dev || hmr) {
   const d = (dev ?? {}) as Record<string, Record<string, number | null>>;
   const rows: Row[] = [];
   if (hmr) rows.push(row("save → page updated in the browser", "ms", each(hmr as Record<string, any>, (x) => x.save)));
+  // a page in development against production (bench/dev/latency.ts): the first once the dev server listens, then each one
+  const latency = await read("latency.json");
+  if (latency) {
+    const l = latency.results as Record<string, { prod: number; first: number; dev: number }>;
+    rows.push(row("dev: first page once listening", "ms", each(l, (x) => x.first)));
+    rows.push(row("dev: a page, each after", "ms", each(l, (x) => x.dev)));
+    rows.push(row("dev: a page, × production's", "×", each(l, (x) => x.dev / x.prod)));
+  }
   if (dev) {
     rows.push(row("dev server start, no cache", "ms", each(d, (x) => x.cold)));
     rows.push(row("dev server start, with its cache", "ms", each(d, (x) => x.warm)));
@@ -199,7 +207,7 @@ if (dev || hmr) {
     id: "dev",
     group: "Meta-frameworks",
     title: "Development",
-    source: "bench/dev: the same blog; a save changes the home's heading (median of 3 to 5); hot updates measured in the page, without a reload in any",
+    source: "bench/dev: the same blog; a save changes the home's heading (median of 3 to 5); hot updates measured in the page, without a reload in any. A page in development (bench/dev/latency.ts): its home asked for once the dev server listens (what it compiles on demand), then 30 times, against the same page built and served (data at once in both)",
     rows,
   });
 }

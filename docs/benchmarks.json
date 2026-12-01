@@ -537,7 +537,7 @@
       "id": "dev",
       "group": "Meta-frameworks",
       "title": "Development",
-      "source": "bench/dev: the same blog; a save changes the home's heading (median of 3 to 5); hot updates measured in the page, without a reload in any",
+      "source": "bench/dev: the same blog; a save changes the home's heading (median of 3 to 5); hot updates measured in the page, without a reload in any. A page in development (bench/dev/latency.ts): its home asked for once the dev server listens (what it compiles on demand), then 30 times, against the same page built and served (data at once in both)",
       "rows": [
         {
           "label": "save → page updated in the browser",
@@ -548,6 +548,39 @@
             "sveltekit": 18,
             "nuxt": 24,
             "solidstart": 59
+          }
+        },
+        {
+          "label": "dev: first page once listening",
+          "unit": "ms",
+          "values": {
+            "fk": 27,
+            "next": 1128,
+            "sveltekit": 498,
+            "nuxt": 753,
+            "solidstart": 2081
+          }
+        },
+        {
+          "label": "dev: a page, each after",
+          "unit": "ms",
+          "values": {
+            "fk": 0.793,
+            "next": 29.7,
+            "sveltekit": 2.43,
+            "nuxt": 8.61,
+            "solidstart": 8.5
+          }
+        },
+        {
+          "label": "dev: a page, × production's",
+          "unit": "×",
+          "values": {
+            "fk": 1.55,
+            "next": 4.38,
+            "sveltekit": 2.85,
+            "nuxt": 2.84,
+            "solidstart": 4.38
           }
         },
         {

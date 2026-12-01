@@ -9,3 +9,4 @@ dist
 next-env.d.ts
 results.json
 hmr.json
+latency.json
