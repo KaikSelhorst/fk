@@ -13,7 +13,7 @@ import { serverFiles } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
-import { fitFonts } from "../src/fonts";
+import { covers, fitFonts, rangeOf } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // in development: the plugin with hot components (see src/hot.ts)
@@ -662,7 +662,8 @@ function builtFonts(outputs: { path: string; kind: string }[], dir: string, base
 
 /**
  * The preload links for the fonts a stylesheet's regular faces use (not
- * italic, their weight 400 or a range holding it): what a page shows first,
+ * italic, their weight 400 or a range holding it, for Latin text: no
+ * unicode-range, or one with its letters): what a page shows first,
  * fetched with the page instead of after its CSS is read. woff2 only (every
  * browser that preloads reads it).
  */
@@ -670,6 +671,8 @@ function fontPreloads(css: string): string {
   let out = "";
   for (const face of css.match(/@font-face\s*\{[^}]*\}/g) ?? []) {
     if (/font-style\s*:\s*(italic|oblique)/i.test(face)) continue;
+    // a family split by unicode-range: its Latin face alone (a Chinese font's hundred slices are fetched as the text needs them)
+    if (!covers(rangeOf(face), 0x61)) continue;
     const w = /font-weight\s*:\s*([^;}]+)/i.exec(face)?.[1]?.trim().split(/\s+/).map((x) => (x === "normal" ? 400 : x === "bold" ? 700 : Number(x)));
     if (w !== undefined && !(w.length === 2 ? w[0]! <= 400 && 400 <= w[1]! : w[0] === 400)) continue;
     const url = /url\(\s*["']?([^"')]*\/_fk\/font\/[^"')]+\.woff2)["']?\s*\)/i.exec(face)?.[1];

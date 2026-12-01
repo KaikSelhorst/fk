@@ -1271,15 +1271,23 @@ export default () => <h1 class={s.post}>posts</h1>;
     const css = `@font-face { font-family: Geist; src: url("./fonts/geist.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Geist Mono"; src: url("./fonts/geist-mono.woff2") format("woff2"); font-display: swap; }
 @font-face { font-family: Geist; src: url("./fonts/geist.woff2") format("woff2"); font-style: italic; }
+@font-face { font-family: Geist; src: url("./fonts/geist-cyrillic.woff2") format("woff2"); font-weight: 100 900; unicode-range: U+0400-045F; }
 :root { --mono: "Geist Mono", monospace; }
 body { font-family: Geist, system-ui, sans-serif; }
 h1 { font: 700 2rem/1.2 Geist, sans-serif; }
 `;
-    await built({ "app/routes/global.css": css, "app/routes/fonts/geist.woff2": geist as unknown as string, "app/routes/fonts/geist-mono.woff2": mono as unknown as string }, async ({ dir, base, page }) => {
+    // (a script's slice of it, another file: as a family split by unicode-range has)
+    const cyrillic = Buffer.concat([geist, Buffer.from([0])]);
+    await built({ "app/routes/global.css": css, "app/routes/fonts/geist.woff2": geist as unknown as string, "app/routes/fonts/geist-mono.woff2": mono as unknown as string, "app/routes/fonts/geist-cyrillic.woff2": cyrillic as unknown as string }, async ({ dir, base, page }) => {
       const home = await page("/");
       // the page carries no font: its CSS names the files
       expect(home).not.toContain("data:font");
-      const files = readdirSync(join(dir, "_fk/font")).sort();
+      const cyr = readFileSync(join(dir, "..", "..", "routes", "fonts", "geist-cyrillic.woff2"));
+      const all = readdirSync(join(dir, "_fk/font")).sort();
+      expect(all.length).toBe(3);
+      // (the Cyrillic slice: written, never preloaded)
+      const cyrFile = all.find((f) => new Uint8Array(readFileSync(join(dir, "_fk/font", f))).length === cyr.length)!;
+      const files = all.filter((f) => f !== cyrFile);
       expect(files).toEqual([expect.stringMatching(/^geist-[a-z0-9]+\.woff2$/), expect.stringMatching(/^geist-mono-[a-z0-9]+\.woff2$/)]);
       // each family's fallbacks, fitted (Geist 2.8% wider than Arial and its twins, then Roboto's for Android; Geist Mono as
       // wide as Courier New), after it in each list
@@ -1289,7 +1297,7 @@ h1 { font: 700 2rem/1.2 Geist, sans-serif; }
       expect(home).toContain('font-family:Geist,"Geist fallback","Geist fallback android",system-ui');
       expect(home).toContain('--mono:"Geist Mono","Geist Mono fallback",monospace');
       expect(home).toMatch(/font:700 2rem\/1\.2 Geist,"Geist fallback","Geist fallback android",sans-serif/);
-      // the regular faces preloaded (the italic one not), each once
+      // the regular faces preloaded (the italic one not, the Cyrillic slice not), each once
       const preloads = [...home.matchAll(/<link rel="preload" as="font" type="font\/woff2" crossorigin href="([^"]+)">/g)].map((m) => m[1]);
       expect(preloads).toEqual([`/_fk/font/${files[0]}`, `/_fk/font/${files[1]}`]);
       // sent as a built file: kept by the browser for good

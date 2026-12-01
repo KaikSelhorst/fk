@@ -405,6 +405,26 @@ export function fallbackFace(family: string, m: FontMetrics): string {
 /** The fallback families' names for `family`, as its lists name them after it. */
 export const fallbackNames = (family: string, m: FontMetrics): string[] => fallbacksOf(family, m).map(([n]) => n);
 
+/**
+ * Whether a face's `unicode-range` (its declaration's value; none: every
+ * character) holds `code`: ranges (`U+0000-00FF`), single points, and
+ * wildcards (`U+4??`).
+ */
+export function covers(range: string | undefined, code: number): boolean {
+  if (range === undefined) return true;
+  for (const part of range.split(",")) {
+    const m = /^\s*u\+([0-9a-f?]+)(?:-([0-9a-f]+))?\s*$/i.exec(part);
+    if (m === null) continue;
+    const lo = parseInt(m[1]!.replace(/\?/g, "0"), 16);
+    const hi = m[2] !== undefined ? parseInt(m[2], 16) : parseInt(m[1]!.replace(/\?/g, "f"), 16);
+    if (code >= lo && code <= hi) return true;
+  }
+  return false;
+}
+
+/** A face's `unicode-range`, if it has one. */
+export const rangeOf = (face: string) => /unicode-range\s*:\s*([^;}]+)/i.exec(face)?.[1];
+
 /** A CSS name's own text: `"Geist Mono"`, `'Geist'` or `Geist`, as it is compared. */
 const bare = (name: string) => name.trim().replace(/^(["'])(.*)\1$/, "$2").toLowerCase();
 
@@ -468,7 +488,9 @@ export function fitFonts(
       if (family !== undefined && first !== null && !/font-style\s*:\s*(italic|oblique)/i.test(face)) {
         const key = bare(family);
         const p = pending.get(key) ?? { sheet: i, candidates: [] };
-        p.candidates.push(first);
+        // (a face for Latin text first: a family split by unicode-range has one per script)
+        if (covers(rangeOf(face), 0x61)) p.candidates.unshift(first);
+        else p.candidates.push(first);
         pending.set(key, p);
       }
       return done;

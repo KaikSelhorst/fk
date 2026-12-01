@@ -15,7 +15,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   plus Roboto for Android; with the font's width, kerning included, ascent
   and descent, read from the file: woff2, woff, ttf, otf) named after it in
   every built stylesheet's font lists, and preloads its regular face in
-  each page that uses it; `fk build` prints each font and its fallbacks. A page with two
+  each page that uses it (a font split by unicode-range, as a package's: its
+  Latin face alone; a Fontsource Inter preloaded 7 files, now 1); `fk build`
+  prints each font and its fallbacks. A page with two
   fonts: 60.9 kB → 0.8 kB on the wire, first paint 560 → 296 ms, layout
   shift 0. 0 B for an app without fonts.
 

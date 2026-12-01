@@ -47,6 +47,11 @@ export const study: Feature = {
       "read whole, and fk build prints each font with its fallbacks' sizes. Left as it is: fk dev, whose CSS Bun's " +
       "dev server writes and hot-updates by its own link (rewriting it would risk the CSS's hot updates), keeps " +
       "fonts in the CSS; a font named in a style attribute gets no fallback.",
+    "Tried the way most apps install a font, a package (`bun add @fontsource-variable/inter`, `import` in the " +
+      "layout): it works as written (Bun writes the package's fonts into the CSS, fk takes them out), but its seven " +
+      "faces, one per script (unicode-range), were all preloaded. A Chinese font's hundred slices would have been. " +
+      "A face is now preloaded only with no unicode-range or one holding Latin letters (read as the browser does: " +
+      "ranges, points, `U+4??` wildcards), and the fallback is fitted from that face first: Inter, 1 preload.",
     "A preload costs the network when a page does not use the font; the fallback costs nothing but its CSS. A font " +
       "on another host (Google Fonts' URL) is not fetched by fk (no hidden network): the app's own files only.",
   ],

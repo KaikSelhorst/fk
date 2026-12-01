@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { fallbackFace, fitFonts, fontCss, fontMetrics, tablesOf } from "../src/fonts";
+import { covers, fallbackFace, fitFonts, fontCss, fontMetrics, tablesOf } from "../src/fonts";
 
 const geist = new Uint8Array(readFileSync(join(import.meta.dir, "../docs/public/fonts/geist.woff2")));
 const mono = new Uint8Array(readFileSync(join(import.meta.dir, "../docs/public/fonts/geist-mono.woff2")));
@@ -99,6 +99,14 @@ describe("fonts: a fallback fitted from a font file's metrics", () => {
     expect(out).toContain("p{font-family:Inter}");
     // (a stylesheet with no @font-face: as it is)
     expect(fontCss("body{color:red}", "", () => null, () => {})).toBe("body{color:red}");
+  });
+
+  test("unicode-range read as the browser does: ranges, single points, wildcards; none is every character", () => {
+    const latin = "U+??,U+131,U+152-153,U+2000-206f";
+    expect([covers(latin, 0x61), covers(latin, 0x131), covers(latin, 0x2014), covers(latin, 0x0416)]).toEqual([true, true, true, false]);
+    // (U+4?? is U+0400-04FF; U+4??? is U+4000-4FFF, CJK)
+    expect([covers("U+4??", 0x416), covers("U+4??", 0x4e2d), covers("U+4???", 0x4e2d), covers(" u+0400-04ff ", 0x416)]).toEqual([true, false, true, true]);
+    expect(covers(undefined, 0x4e2d)).toBe(true);
   });
 
   test("a family declared in one stylesheet is fitted in another's lists (a CSS module's); split by unicode-range, from its face with Latin letters", () => {

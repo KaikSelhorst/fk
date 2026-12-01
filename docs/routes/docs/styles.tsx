@@ -174,7 +174,9 @@ const Styles = () => (
         each: <code>font "Geist" → _fk/font/geist-26db91hy.woff2, fallback Arial 102.84%, Roboto 103.02%</code>.
       </li>
       <li>
-        <b>Its regular face is preloaded</b> by each page whose CSS uses it, not its italic or its other weights.
+        <b>Its regular face is preloaded</b> by each page whose CSS uses it, not its italic or its other weights. A font split by{" "}
+        <code>unicode-range</code> (a package's: one face per script) preloads its Latin face alone; a Chinese font's hundred slices are
+        fetched by the browser as the text needs them.
       </li>
     </ul>
     <p class="note">
