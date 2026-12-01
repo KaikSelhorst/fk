@@ -1,0 +1,238 @@
+// fk/sound: a UI's sounds (Web Audio). An app names its cues once, each
+// synthesized (notes of one scale, so any of them together sound right), a
+// file (`file(url)`) or a sound of its own, and plays one by calling it: `ui.send()`. Nothing plays while the
+// reader's setting is off (the default), before their first click or key on
+// the page (the browser would refuse), or on the server. The audio is
+// suspended after 30 s of silence (a phone's audio output not kept open), and
+// runs again with the next sound (~19 ms later, measured in Edge).
+// Only what an app imports is in its bundle.
+import { signal } from "./reactive";
+
+/**
+ * Whether the app's sounds play: `"off"` (the default), `"on"`, or `"system"`,
+ * on unless the reader asked their system for less motion. A signal: a toggle
+ * sets it; keeping it (localStorage, a cookie, the account) is the app's.
+ */
+export const soundSetting = signal<"off" | "on" | "system">("off");
+
+/** A note: a name and its octave (`"C5"`, `"F#4"`, `"Bb3"`), or a MIDI number (60 is C4). */
+export type Note = string | number;
+
+/** A sound made from notes. */
+export interface Synth {
+  /** the notes, one after the other, `gap` apart; `"scale"` (the default): the next note of a pentatonic scale each time; `"chord"`: a note of the chord of the cues played within 100 ms (its root, third and fifth; a fourth within them is not played) */
+  notes?: "scale" | "chord" | readonly Note[];
+  /** the octave of `"scale"` and `"chord"`; 5 by default */
+  octave?: number;
+  /** the wave; `"sine"` by default */
+  wave?: OscillatorType;
+  /** each note's length, seconds; 0.1 by default */
+  length?: number;
+  /** seconds between the notes; 0.07 by default */
+  gap?: number;
+  /** 0–1, against the set's; 1 by default */
+  volume?: number;
+}
+
+/**
+ * A sound of the app's own, in Web Audio: given the context, the set's output (connect to it) and the call's
+ * volume, it plays, and gives when it ends (the context's time: the audio is suspended 30 s after). `file(url)` is one.
+ */
+export type Play = ((audio: AudioContext, out: AudioNode, volume: number) => number | void | Promise<number | void>) & {
+  /** fetches what it plays, with the set's first sound */
+  load?: (audio: AudioContext) => unknown;
+};
+
+/** A cue: a sound made from notes, or one of the app's own (`file(url)`). */
+export type Cue = (Synth & object) | Play;
+
+/** A set's options. */
+export interface SoundsOptions {
+  /** 0–1; 0.25 by default */
+  volume?: number;
+  /** an echo after each sound, for some space; none by default */
+  echo?: boolean;
+}
+
+/** A cue's options when played. */
+export interface PlayOptions {
+  /** 0–1, against the cue's; 1 by default */
+  volume?: number;
+}
+
+/** C D E G A: semitones above C. */
+const PENTATONIC = [0, 2, 4, 7, 9];
+const LETTERS: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+/** A note's MIDI number. */
+const midi = (n: Note): number => {
+  if (typeof n === "number") return n;
+  const m = /^([A-G])([#b]?)(-?\d)$/.exec(n);
+  if (m === null) throw new Error(process.env.NODE_ENV !== "production" ? `fk/sound: "${n}" is not a note: a letter, # or b, an octave ("C5", "F#4", "Bb3"), or a MIDI number` : `fk/sound: ${n}`);
+  return 12 * (+m[3]! + 1) + LETTERS[m[1]!]! + (m[2] === "#" ? 1 : m[2] === "b" ? -1 : 0);
+};
+
+let ctx: AudioContext | undefined;
+/** When the last sound scheduled ends (the context's time), and the timer that suspends the context after it. */
+let until = 0;
+let idle: ReturnType<typeof setTimeout> | undefined;
+/** The reader's motion setting, asked when first playing: the browser keeps its answer current. */
+let reduce: MediaQueryList | undefined;
+/** The scale's next note, and the chord being played (when it started, its root, its next note). */
+let step = 0;
+let chordAt = -1e9;
+let root = 0;
+let nth = 0;
+
+/** Whether a sound plays now: the setting, the reader's first click or key, a browser. */
+const allowed = () => {
+  const s = soundSetting.peek();
+  return (
+    typeof window !== "undefined" &&
+    (s === "on" || (s === "system" && !(reduce ??= matchMedia("(prefers-reduced-motion: reduce)")).matches)) &&
+    navigator.userActivation?.hasBeenActive !== false
+  );
+};
+
+/** The context, made on the first sound and running again if it was suspended. */
+const audio = (): AudioContext => {
+  ctx ??= new AudioContext();
+  if (ctx.state !== "running") void ctx.resume();
+  return ctx;
+};
+
+/**
+ * Suspends the context once nothing has sounded for 30 s, as Howler does: running and silent it cost no
+ * measurable CPU on a desktop (Edge), but resuming takes ~19 ms, which a click every few seconds would pay
+ * each time with a shorter wait.
+ */
+const rest = (a: AudioContext, end: number) => {
+  until = Math.max(until, end);
+  clearTimeout(idle);
+  idle = setTimeout(() => void (a.currentTime >= until && a.suspend()), (until - a.currentTime + 30) * 1000);
+};
+
+/** The files decoded, by URL: each fetched once. */
+const decoded = new Map<string, Promise<AudioBuffer | undefined>>();
+
+/** A file's sound (mp3, ogg, wav…): fetched and decoded with its set's first sound, then played at once, as many at a time as asked. */
+export const file = (url: string): Play => {
+  const load = (a: AudioContext) => {
+    let b = decoded.get(url);
+    if (b === undefined)
+      decoded.set(
+        url,
+        (b = fetch(url)
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`${r.status}`))))
+          .then((data) => a.decodeAudioData(data))
+          .catch((e) => {
+            console.warn(`fk/sound: ${url}`, e);
+            return undefined;
+          })),
+      );
+    return b;
+  };
+  const play: Play = (a, out, volume) =>
+    load(a).then((buffer) => {
+      if (buffer === undefined) return;
+      const source = a.createBufferSource();
+      const gain = a.createGain();
+      source.buffer = buffer;
+      gain.gain.value = volume;
+      source.connect(gain).connect(out);
+      source.start();
+      return a.currentTime + buffer.duration;
+    });
+  play.load = load;
+  return play;
+};
+
+/**
+ * Names a UI's sounds; each is a function that plays it.
+ *
+ * ```ts
+ * const ui = sounds({ send: { notes: "scale" }, done: { notes: ["E5", "A5"] }, click: file("/sounds/click.mp3") });
+ * <button onClick={() => { ui.send(); like(); }}>Like</button>
+ * ```
+ */
+export function sounds<const C extends Record<string, Cue>>(cues: C, options: SoundsOptions = {}): { readonly [K in keyof C]: (options?: PlayOptions) => void } {
+  /** The set's output (its volume, and its echo), made with its first sound. */
+  let out: GainNode | undefined;
+  /** When each cue last played: the same within 60 ms is not played again (a burst of the same event). */
+  const played: Record<string, number> = {};
+  const output = (a: AudioContext) => {
+    if (out === undefined) {
+      out = a.createGain();
+      out.gain.value = options.volume ?? 0.25;
+      out.connect(a.destination);
+      if (options.echo) {
+        const delay = a.createDelay();
+        const back = a.createGain();
+        const wet = a.createGain();
+        delay.delayTime.value = 0.11;
+        back.gain.value = 0.22;
+        wet.gain.value = 0.3;
+        out.connect(delay).connect(back).connect(delay).connect(wet).connect(a.destination);
+      }
+      // its files fetched now, not each when it first plays
+      for (const k in cues) (cues[k] as Play).load?.(a);
+    }
+    return out;
+  };
+  const set = {} as Record<string, (o?: PlayOptions) => void>;
+  for (const key in cues) {
+    const cue = cues[key] as Cue;
+    if (process.env.NODE_ENV !== "production" && typeof cue === "string")
+      throw new Error(`fk/sound: the cue "${key}" is a string: a file's sound is file(${JSON.stringify(cue)}), imported from fk/sound with sounds`);
+    // notes written: read once, here (a wrong one throws as the set is made, not when it first plays)
+    const written = typeof cue !== "function" && typeof cue.notes === "object" ? cue.notes.map(midi) : undefined;
+    set[key] = (o?: PlayOptions) => {
+      if (!allowed()) return;
+      const now = performance.now();
+      const chord = typeof cue !== "function" && cue.notes === "chord";
+      if (chord) {
+        // the cues within 100 ms are one chord, of three notes at most (more would only be louder)
+        if (now - chordAt > 100) {
+          chordAt = now;
+          root = PENTATONIC[step % 5]!;
+          nth = 0;
+        } else if (nth > 2) return;
+      } else {
+        // the same cue within 60 ms is a burst of one event: played once
+        if (now - (played[key] ?? -1e9) < 60) return;
+        played[key] = now;
+      }
+      const a = audio();
+      const to = output(a);
+      const volume = o?.volume ?? 1;
+      if (typeof cue === "function") {
+        void Promise.resolve(cue(a, to, volume)).then((end) => end !== undefined && rest(a, end));
+        return;
+      }
+      const base = 12 * ((cue.octave ?? 5) + 1);
+      let notes: number[];
+      if (chord) notes = [base + root + [0, 4, 7][nth++]!];
+      else if (cue.notes === undefined || cue.notes === "scale") notes = [base + PENTATONIC[step++ % 5]!];
+      else notes = written!;
+      const length = cue.length ?? 0.1;
+      const gap = cue.gap ?? 0.07;
+      const peak = (cue.volume ?? 1) * volume;
+      const t = a.currentTime;
+      for (let i = 0; i < notes.length; i++) {
+        const at = t + i * gap;
+        const osc = a.createOscillator();
+        const gain = a.createGain();
+        osc.type = cue.wave ?? "sine";
+        osc.frequency.value = 440 * 2 ** ((notes[i]! - 69) / 12);
+        // a fast attack, then a decay to silence: a note, not a click
+        gain.gain.setValueAtTime(0, at);
+        gain.gain.linearRampToValueAtTime(peak, at + 0.006);
+        gain.gain.exponentialRampToValueAtTime(1e-4, at + length);
+        osc.connect(gain).connect(to);
+        osc.start(at);
+        osc.stop(at + length + 0.05);
+      }
+      rest(a, t + (notes.length - 1) * gap + length + 0.05);
+    };
+  }
+  return set as { readonly [K in keyof C]: (options?: PlayOptions) => void };
+}

@@ -21,6 +21,7 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "fk/sound": ["./src/sound.ts"],
       "fk": ["./src/index.ts"],
       "fk/router": ["./src/public/router.ts"],
       "fk/routes": ["./src/public/routes.ts"],

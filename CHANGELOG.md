@@ -20,6 +20,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
   prints each font and its fallbacks. A page with two
   fonts: 60.9 kB → 0.8 kB on the wire, first paint 560 → 296 ms, layout
   shift 0. 0 B for an app without fonts.
+- `fk/sound`: a UI's sounds, named once as data (`sounds({ like: { notes:
+  "scale" }, land: { notes: "chord" }, sent: file("/sent.mp3") })`), each
+  played by calling it (`ui.like()`). Notes of one pentatonic scale, so any
+  together sound right; `"chord"` makes one chord of the cues within 100 ms;
+  the same cue twice within 60 ms plays once. `soundSetting` (`"off"` as it
+  starts, `"on"`, `"system"`: on unless the reader asked for less motion).
+  Nothing before the reader's first click or key, nor on the server; the
+  audio suspended after 30 s of silence. A sound of the app's own is a
+  function of the Web Audio context. Web Audio, no package: 1.06 kB gzip
+  (1.25 kB with `file()`), 0 B for an app without it; Effect's site makes
+  the same cues with Tone.js, 63.6 kB. These docs' sounds use it.
 
 ### Changed
 
