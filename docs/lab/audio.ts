@@ -63,6 +63,12 @@ export const study: Feature = {
       "40.2, 3.5. A file, fk/sound with file() 1,386 B, 17.4 ms, 0.8; Howler.js 10,151 B, 9.7, 0.9; use-sound " +
       "10,573 B, 9.3, 0.8. Howler is heard sooner the first time because it fetches its files as the page loads, " +
       "for every reader, sound on or not; fk/sound fetches a set's files with its first sound (no hidden network).",
+    "A sound of the docs' own, no longer Effect's (a sine's pentatonic in C): timbres written as harmonics " +
+      "(`wave: [1, 0, 0, 0.42, …]`, the platform's PeriodicWave, made once per cue) and an `attack`, +72 B gzip " +
+      "(1.26 kB). The docs in F (fk's), wood (the 1st, 4th and 10th harmonics, a marimba's) for taps, glass (odd " +
+      "harmonics fading) for what lands or turns on; the link's tap without the 10th, ~14 kHz in its octave. " +
+      "Rendered offline in Edge: none clipping, all eleven together peaking at 0.30, from −51 dB (a link) to " +
+      "−34 dB (a chord).",
     "Not fk's job: a music engine (sequencing, instruments: Tone.js is the tool), spatial audio for games, and " +
       "where the preference is kept (localStorage, a cookie, the account): `soundSetting` is a signal, the app saves it " +
       "in one effect.",
@@ -114,14 +120,14 @@ export const ui = sounds({
 <button onClick={() => (soundSetting.value = soundSetting.value === "on" ? "off" : "on")}>Sound</button>`,
       pros: [
         "What Effect's site and these docs each wrote in hundreds of lines, in an object of cues",
-        "Measured: 1.19 kB gzip against Tone's 62.9 kB, as fast as Web Audio by hand; 0 B for an app without it",
+        "Measured: 1.26 kB gzip against Tone's 62.9 kB, as fast as Web Audio by hand; 0 B for an app without it",
         "A preset's options are data: typed, each cue's function named by its key",
       ],
       cons: [
         "Synthesized cues are a taste (soft notes and chords): an app wanting another sound writes Web Audio, or a file",
         "Off as it starts: an app gives the reader a toggle, and keeps their choice itself (the guide shows both)",
       ],
-      cost: "measured: 1.19 kB gzip (1.39 kB with file()), only in apps that import it",
+      cost: "measured: 1.26 kB gzip (1.46 kB with file()), only in apps that import it",
       scores: { dx: 5, performance: 5, size: 4, effort: 3, familiar: 3, reach: 4 },
       recommended: true,
     },

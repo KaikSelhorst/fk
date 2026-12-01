@@ -55,13 +55,35 @@ const Sound = () => (
       </li>
     </ul>
     <p>
-      Each cue takes a <code>wave</code> (<code>"sine"</code>, <code>"triangle"</code>, <code>"square"</code>, <code>"sawtooth"</code>),
-      a <code>length</code> in seconds, an <code>octave</code> for <code>"scale"</code> and <code>"chord"</code>, and a{" "}
+      Each cue takes a <code>wave</code> (<code>"sine"</code>, <code>"triangle"</code>, <code>"square"</code>, <code>"sawtooth"</code>, or
+      a timbre of its own, below), an <code>attack</code> and a <code>length</code> in seconds, an <code>octave</code> for <code>"scale"</code> and <code>"chord"</code>, and a{" "}
       <code>volume</code>; the set, a <code>volume</code> of its own, an <code>echo</code>, and a <code>key</code> for its scale and
       chords (<code>"C"</code> by default: <code>{'{ key: "D" }'}</code>, <code>"F#"</code>, <code>"Bb"</code>); a call, a{" "}
       <code>volume</code> against them: <code>{"ui.like({ volume: 0.5 })"}</code>. The same cue twice within 60 ms (a burst of one
       event) plays once.
     </p>
+
+    <h2>A timbre of your own</h2>
+    <p>
+      A <code>wave</code> written as harmonics is a timbre: the amplitude of the note itself, then of each multiple of its pitch. These
+      docs' sounds are two: wood, the note with its 4th and 10th harmonics (a marimba's), for taps; glass, odd harmonics fading (hollow),
+      for what lands. A longer <code>attack</code> softens a note's start.
+    </p>
+    <Code title="lib/sounds.ts">{`
+      import { sounds } from "fk/sound";
+
+      const wood = [1, 0, 0, 0.42, 0, 0, 0, 0, 0, 0.1];
+      const glass = [1, 0, 0.2, 0, 0.07, 0, 0.03];
+
+      export const ui = sounds(
+        {
+          send: { notes: "scale", wave: wood, length: 0.13 },
+          arrive: { notes: "chord", octave: 4, wave: glass, attack: 0.012, length: 0.9 },
+          on: { notes: ["F4", "C5", "F5"], wave: glass, gap: 0.06, length: 0.4 },
+        },
+        { echo: true, key: "F" },
+      );
+    `}</Code>
 
     <h2>The reader's setting</h2>
     <p>
@@ -158,7 +180,7 @@ const Sound = () => (
              onInput={(e) => (volume.value = +e.currentTarget.value)} />
     `}</Code>
     <p class="note">
-      1.19 kB gzip for an app with <code>fk/sound</code>'s notes, 1.39 kB with <code>file()</code>; nothing for one without it. Effect's site
+      1.26 kB gzip for an app with <code>fk/sound</code>'s notes, 1.46 kB with <code>file()</code>; nothing for one without it. Effect's site
       makes the same cues with Tone.js, 62.9 kB gzip; Howler.js, files only, 10.2 kB (see the <a href="/benchmarks#sound">benchmarks</a>).
     </p>
   </>

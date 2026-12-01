@@ -29,13 +29,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   Nothing before the reader's first click or key, nor on the server; the
   audio suspended after 30 s of silence (a sound asked for while a browser
   will not run it again, outside a click, is dropped, not played late). A
-  `key` for a set's scale and chords; a sound of the app's own is a
-  function of the Web Audio context. Web Audio, no package: 1.19 kB gzip
-  (1.39 kB with `file()`), 0 B for an app without it. Against Tone.js as
+  `key` for a set's scale and chords; a timbre of the app's own, written
+  as harmonics (`wave: [1, 0, 0, 0.42]`), and an `attack`; a sound of the
+  app's own is a function of the Web Audio context. Web Audio, no package:
+  1.26 kB gzip (1.46 kB with `file()`), 0 B for an app without it. Against Tone.js as
   Effect's site uses it (62.9 kB): the first sound 15.3 ms against 40.2, a
   call 0.8 ms against 3.5 (Edge, CPU 4×; Web Audio by hand: 15.3, 0.8;
   bench/sound). Rendered offline, no cue clicks or clips. These docs'
-  sounds use it.
+  sounds use it, a sound of their own: in F, wood for taps and glass for
+  what lands.
 
 ### Changed
 
