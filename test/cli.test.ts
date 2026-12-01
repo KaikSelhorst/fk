@@ -1265,6 +1265,23 @@ export default () => <h1 class={s.post}>posts</h1>;
       rmSync(top, { recursive: true, force: true });
     }
   }
+  test("fk build: an image a route's CSS names is found from any page (its URL absolute in the CSS written in the page)", async () => {
+    // (large enough for Bun to write it as a file: up to 128 kB it writes it into the CSS, as a data: URL)
+    const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), Buffer.alloc(140 * 1024, 7)]);
+    await built(
+      { "app/routes/global.css": '.hero { background-image: url("./hero.png") }\n', "app/routes/hero.png": png as unknown as string, "app/routes/blog/post.tsx": 'export default () => <div class="hero">post</div>;\n' },
+      async ({ base, page }) => {
+        const post = await page("/blog/post");
+        const url = /background-image:url\(([^)]+)\)/.exec(post)?.[1]?.replace(/["']/g, "");
+        // (relative, a page at /blog/post would have asked for /blog/hero-….png)
+        expect(url).toMatch(/^\/hero-[a-z0-9]+\.png$/);
+        const res = await fetch(base + url);
+        expect(res.status).toBe(200);
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array(png));
+      },
+    );
+  }, 60000);
+
   test("fk build: a route's CSS past 4 kB gzip is linked to its file (kept by the browser for every page), in the chain's order; the router counts it on the page", async () => {
     // (a large stylesheet: a font's hundreds of @font-face, a large Tailwind; here 400 distinct rules)
     const big = Array.from({ length: 400 }, (_, i) => `.r${i} { margin: ${i}px ${(i * 7) % 13}px; color: #${((i * 2654435761) >>> 8).toString(16).padStart(6, "0").slice(0, 6)}; }`).join("\n");

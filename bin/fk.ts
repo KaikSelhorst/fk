@@ -681,6 +681,16 @@ function fontPreloads(css: string): string {
   return out;
 }
 
+/**
+ * A built stylesheet's relative URLs made absolute (an image, a cursor: a
+ * file Bun wrote beside it, `url(./hero-1a2b.jpg)`), for CSS written in a
+ * page: there a relative URL is read from the page's address, so a page at
+ * /blog/post would ask for /blog/hero-1a2b.jpg. `base`: the deploy base.
+ */
+function absoluteUrls(css: string, base: string): string {
+  return css.replace(/url\(\s*(["']?)(?![a-z][\w+.-]*:|\/|#)([^"')]+)\1\s*\)/gi, (_, q: string, url: string) => `url(${q}${base}/${url.replace(/^\.\//, "")}${q})`);
+}
+
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
 const COMPRESSIBLE = /\.(js|mjs|css|html|json|svg|txt|xml|wasm|ico)$/;
 
@@ -1394,6 +1404,8 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     for (const f of late) critical = critical.replace(f, "");
     byRoute[id] = critical;
   }
+  // (what a page will have written in it: its relative URLs made absolute, read from its own address otherwise)
+  for (const [id, text] of Object.entries(byRoute)) byRoute[id] = absoluteUrls(text, deployBase);
   const routeLinks: Record<string, string> = {};
   for (const [id, text] of Object.entries(byRoute))
     if (assets.cssFile[id] !== undefined && Bun.gzipSync(text).length > INLINE_CSS) {
@@ -1439,7 +1451,7 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     // each locale's messages' scripts: a page fetches its own with the entry, not after it
     "process.env.FK_LOCALE_JS": JSON.stringify(JSON.stringify(atAll(assets.locales))),
     // (a "</style" in it would end the element: escaped, as CSS reads it the same)
-    "process.env.FK_CLIENT_STYLE": JSON.stringify(inline?.replace(/<\/style/gi, "<\\/style") ?? ""),
+    "process.env.FK_CLIENT_STYLE": JSON.stringify(inline === null ? "" : absoluteUrls(inline, deployBase).replace(/<\/style/gi, "<\\/style")),
   };
   const pub = join(appRoot(server), "public");
   if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true });

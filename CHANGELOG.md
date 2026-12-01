@@ -42,6 +42,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An image (any file) a route's CSS names was not found from a page out of
+  the root: the CSS is written in the page, where its relative URL
+  (`url(./hero-1a2b.jpg)`, as Bun writes it) is read from the page's
+  address (/blog/post asked for /blog/hero-1a2b.jpg, a 404). Its URLs are
+  now absolute there, under the deploy base.
 - A font an app's CSS named was written into the CSS as base64, and so into
   every page's head (a route's CSS is inlined): each page carried it again,
   uncached.
