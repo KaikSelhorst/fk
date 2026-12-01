@@ -20,12 +20,15 @@ const Sound = () => (
     <Code title="lib/sounds.ts">{`
       import { sounds } from "fk/sound";
 
-      export const ui = sounds({
-        like: { notes: "scale", length: 0.09 },
-        land: { notes: "chord", octave: 4, wave: "triangle", length: 0.55 },
-        reset: { notes: ["G4", "C4"], gap: 0.09, length: 0.18 },
-        failed: { notes: ["C3"], wave: "sawtooth", length: 0.3, volume: 0.5 },
-      }, { echo: true });
+      export const ui = sounds(
+        {
+          like: { notes: "scale", length: 0.09 },
+          land: { notes: "chord", octave: 4, wave: "triangle", length: 0.55 },
+          reset: { notes: ["G4", "C4"], gap: 0.09, length: 0.18 },
+          failed: { notes: ["C3"], wave: "sawtooth", length: 0.3, volume: 0.5 },
+        },
+        { echo: true },
+      );
     `}</Code>
     <Code title="components/like.tsx">{`
       import { ui } from "../lib/sounds";
@@ -54,8 +57,10 @@ const Sound = () => (
     <p>
       Each cue takes a <code>wave</code> (<code>"sine"</code>, <code>"triangle"</code>, <code>"square"</code>, <code>"sawtooth"</code>),
       a <code>length</code> in seconds, an <code>octave</code> for <code>"scale"</code> and <code>"chord"</code>, and a{" "}
-      <code>volume</code>; the set, a <code>volume</code> of its own and an <code>echo</code>; a call, a <code>volume</code> against
-      them: <code>{"ui.like({ volume: 0.5 })"}</code>. The same cue twice within 60 ms (a burst of one event) plays once.
+      <code>volume</code>; the set, a <code>volume</code> of its own, an <code>echo</code>, and a <code>key</code> for its scale and
+      chords (<code>"C"</code> by default: <code>{'{ key: "D" }'}</code>, <code>"F#"</code>, <code>"Bb"</code>); a call, a{" "}
+      <code>volume</code> against them: <code>{"ui.like({ volume: 0.5 })"}</code>. The same cue twice within 60 ms (a burst of one
+      event) plays once.
     </p>
 
     <h2>The reader's setting</h2>
@@ -86,14 +91,15 @@ const Sound = () => (
     <ul class="points">
       <li>
         <b>Not before the reader's first click or key</b> on the page: the browser would refuse to play, and warn. A cue called before is
-        silent.
+        silent. Where the browser does not say whether the reader has clicked, <code>fk/sound</code> sees the first click or key itself.
       </li>
       <li>
         <b>Nothing on the server</b>: a cue called while a page renders does nothing.
       </li>
       <li>
         <b>The audio is suspended after 30 s of silence</b>, as Howler does, and runs again with the next sound, ~19 ms later (measured in
-        Edge): a phone's audio output is not kept open by a tab left alone.
+        Edge): a phone's audio output is not kept open by a tab left alone. A browser that runs it again only in a click (Safari) drops a
+        sound asked for outside one, rather than playing it late with the next.
       </li>
     </ul>
 
@@ -152,8 +158,8 @@ const Sound = () => (
              onInput={(e) => (volume.value = +e.currentTarget.value)} />
     `}</Code>
     <p class="note">
-      1.06 kB gzip for an app with <code>fk/sound</code>'s notes, 1.25 kB with <code>file()</code>; nothing for one without it. Effect's site
-      makes the same cues with Tone.js, 63.6 kB gzip; Howler.js, files only, is 7.9 kB.
+      1.19 kB gzip for an app with <code>fk/sound</code>'s notes, 1.39 kB with <code>file()</code>; nothing for one without it. Effect's site
+      makes the same cues with Tone.js, 62.9 kB gzip; Howler.js, files only, 10.2 kB (see the <a href="/benchmarks#sound">benchmarks</a>).
     </p>
   </>
 );

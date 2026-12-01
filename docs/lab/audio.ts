@@ -49,8 +49,22 @@ export const study: Feature = {
       "had it too); a chord cue is not deduped now, its notes three at most. 1.06 kB gzip with notes, 1.25 kB with " +
       "`file()`. These docs' sounds moved to it, the same 17 notes for the same 14 cues (Edge, each oscillator's " +
       "pitch and wave compared): their page +554 B gzip, the suspension, the set's own volume and the checks.",
+    "Reviewed again for quality. Heard, not only counted: every docs cue rendered by an OfflineAudioContext in " +
+      "Edge, none silent, none clicking (the largest step between two samples 0.34–1.03× a clean sine's of its " +
+      "pitch: no jump), none clipping, all eleven together with the echo peaking at 0.21; their levels from " +
+      "−48 dB (a link followed, the lightest) to −35 dB (a chord). Browsers not tested here, made safe: a context " +
+      "resumed outside a click stays suspended in Safari, and the notes scheduled on its stopped clock would all " +
+      "sound at the next click: a sound now waits for the context to run and is dropped if that takes 150 ms; " +
+      "where navigator.userActivation is missing, fk/sound sees the first click or key itself instead of " +
+      "assuming one. A `key` for a set (`{ key: \"D\" }`), so not every site sounds in C. The idle timer set " +
+      "once, not cleared and set again by every sound. Measured against the others (bench/sound, Edge, CPU 4×, " +
+      "the first sound asked 1 s after load, until it can be heard; a call until a task later): notes, fk/sound " +
+      "1,187 B gzip, first sound 15.3 ms, a call 0.8 ms; Web Audio by hand 218 B, 15.3, 0.8; Tone.js 62,894 B, " +
+      "40.2, 3.5. A file, fk/sound with file() 1,386 B, 17.4 ms, 0.8; Howler.js 10,151 B, 9.7, 0.9; use-sound " +
+      "10,573 B, 9.3, 0.8. Howler is heard sooner the first time because it fetches its files as the page loads, " +
+      "for every reader, sound on or not; fk/sound fetches a set's files with its first sound (no hidden network).",
     "Not fk's job: a music engine (sequencing, instruments: Tone.js is the tool), spatial audio for games, and " +
-      "where the preference is kept (localStorage, a cookie, the account): `sound` is a signal, the app saves it " +
+      "where the preference is kept (localStorage, a cookie, the account): `soundSetting` is a signal, the app saves it " +
       "in one effect.",
   ],
   frameworks: [
@@ -86,7 +100,7 @@ running.triggerAttackRelease(getNextNote(), "32n", Tone.now(), 0.25);`,
         "`sounds({ … })` names an app's cues, each synthesized (a wave, notes: the next of a pentatonic scale, a " +
         "note of the chord of those within 100 ms, or notes written) or a file; it gives a function per cue. " +
         "Played only when sound is on, after the reader's first click, not twice within 60 ms, nothing on the " +
-        "server. `sound` is the preference (`system`, `on`, `off`). As fk/animate is to Web Animations.",
+        "server. `soundSetting` is the preference (`off` as it starts, `on`, `system`). As fk/animate is to Web Animations.",
       code: `import { file, sounds, soundSetting } from "fk/sound";
 
 export const ui = sounds({
@@ -100,14 +114,14 @@ export const ui = sounds({
 <button onClick={() => (soundSetting.value = soundSetting.value === "on" ? "off" : "on")}>Sound</button>`,
       pros: [
         "What Effect's site and these docs each wrote in hundreds of lines, in an object of cues",
-        "Measured: 979 B gzip against Tone's 63,642; 0 B for an app without it; tested in Edge",
+        "Measured: 1.19 kB gzip against Tone's 62.9 kB, as fast as Web Audio by hand; 0 B for an app without it",
         "A preset's options are data: typed, each cue's function named by its key",
       ],
       cons: [
         "Synthesized cues are a taste (soft notes and chords): an app wanting another sound writes Web Audio, or a file",
         "Off as it starts: an app gives the reader a toggle, and keeps their choice itself (the guide shows both)",
       ],
-      cost: "measured: 1.06 kB gzip (1.25 kB with file()), only in apps that import it",
+      cost: "measured: 1.19 kB gzip (1.39 kB with file()), only in apps that import it",
       scores: { dx: 5, performance: 5, size: 4, effort: 3, familiar: 3, reach: 4 },
       recommended: true,
     },
