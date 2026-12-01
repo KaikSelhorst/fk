@@ -459,8 +459,8 @@ export function fitFonts(
   file: (url: string, sheet: number) => Uint8Array | null,
   write: (name: string, bytes: Uint8Array) => void,
 ): { sheets: string[]; fonts: FittedFont[] } {
-  // each family: where it is first declared, its names after it, its faces, the file its fallback came from
-  const families = new Map<string, { sheet: number; names: string[]; faces: string; file: string; metrics: FontMetrics }>();
+  // each family: its names after it, its fallback faces, the file its fallback came from
+  const families = new Map<string, { names: string[]; faces: string; file: string; metrics: FontMetrics }>();
   const pending = new Map<string, { sheet: number; candidates: { bytes: Uint8Array; name: string }[] }>();
   const out = sheets.map((css, i) => {
     if (!css.includes("@font-face")) return css;
@@ -507,10 +507,14 @@ export function fitFonts(
     }
     if (chosen === null) continue;
     const display = sheets[p.sheet]!.match(new RegExp(`font-family\\s*:\\s*(["']?)(${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\1`, "i"))?.[2] ?? key;
-    families.set(key, { sheet: p.sheet, names: fallbackNames(display, chosen.metrics), faces: fallbackFace(display, chosen.metrics), file: chosen.name, metrics: chosen.metrics });
+    families.set(key, { names: fallbackNames(display, chosen.metrics), faces: fallbackFace(display, chosen.metrics), file: chosen.name, metrics: chosen.metrics });
   }
   if (families.size === 0) return { sheets: out, fonts: [] };
   const done = out.map((css, i) => {
+    // the families this sheet declares: their fallback faces go in it, in each that does (fk build's entry sheet holds every
+    // rule, a route's its own: the faces wherever the family is, never only in a sheet no page has)
+    const needs = new Set<string>();
+    for (const m of css.matchAll(/@font-face\s*\{[^}]*font-family\s*:\s*([^;}]+)/gi)) if (families.has(bare(m[1]!))) needs.add(bare(m[1]!));
     // the fallbacks named after their family, where a stylesheet lists fonts (not in the @font-face rules themselves)
     let next = css.replace(/(@font-face\s*\{[^}]*\})|([{;]\s*)(font-family|font|--[\w-]+)(\s*:\s*)([^;{}]*)/gi, (whole, face, lead, prop, colon, value: string) => {
       if (face !== undefined) return whole;
@@ -530,7 +534,7 @@ export function fitFonts(
       }
       return changed ? `${lead}${prop}${colon}${items.join(",")}` : whole;
     });
-    for (const f of families.values()) if (f.sheet === i) next += f.faces;
+    for (const key of needs) next += families.get(key)!.faces;
     return next;
   });
   const fonts = [...families.entries()].map(([, f]) => {

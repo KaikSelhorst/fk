@@ -69,7 +69,8 @@ const Styles = () => (
         <b>With <code>routes/</code>, built:</b> each page's head has its own CSS and its layouts' (<code>&lt;style&gt;</code>), and nothing
         else. It arrives with the HTML, so the page paints without waiting for a stylesheet. No page gets the CSS of the others. A route
         file's CSS is its own file, named by its content: a navigation fetches it with the page's code and data, and applies it as the page
-        shows. Static pages work the same.
+        shows. Static pages work the same. A route file's CSS larger than 4 kB gzip (a font's hundreds of <code>@font-face</code>, a large
+        Tailwind) is linked to that file instead of written: kept by the browser, the next pages do not carry it again.
         <p class="note">On a slow 4G network, the benchmarks' blog paints at 200 ms; Nuxt at 240, Next.js at 364.</p>
       </li>
       <li>

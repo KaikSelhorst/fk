@@ -52,6 +52,18 @@ export const study: Feature = {
       "faces, one per script (unicode-range), were all preloaded. A Chinese font's hundred slices would have been. " +
       "A face is now preloaded only with no unicode-range or one holding Latin letters (read as the browser does: " +
       "ranges, points, `U+4??` wildcards), and the fallback is fitted from that face first: Inter, 1 preload.",
+    "Other scripts, measured (Fontsource's Noto Sans SC, Noto Sans KR and Noto Naskh Arabic, a page of text in " +
+      "each; Edge, a slow 4G, no cache, 3 loads each): CLS 0 in all three, with a line height set and with " +
+      "`normal`, and 0 again with fk's fallbacks taken out. Why: the font's Latin slice is preloaded and is there " +
+      "before the first paint, so it is the line's first font from the start (the line's height is its metrics); " +
+      "the CJK slices that come later swap ideographs of the same width (1 em). A fallback per script (over YaHei, " +
+      "PingFang, Malgun Gothic) has nothing to fix there: not built. What these fonts did cost: 236 @font-face " +
+      "rules (181 kB, 61 kB gzip: their unicode-range lists), written into every page's head with its route's CSS " +
+      "(the HTML 58.5 kB gzip, its first paint at 1.2 s). Fixed with the rule an app without routes/ already had: " +
+      "a route file's CSS past 4 kB gzip is linked to its file (kept by the browser) instead of written in the page. " +
+      "The HTML 0.76 kB; the next page's first paint 504 → 216 ms, the first visit's 1,024 → 1,100 ms (the " +
+      "stylesheet's round trip). Found on the way: the fallback faces went to the first stylesheet that declared " +
+      "their family, which could be fk build's entry sheet (every rule, on no page): now in each one that does.",
     "A preload costs the network when a page does not use the font; the fallback costs nothing but its CSS. A font " +
       "on another host (Google Fonts' URL) is not fetched by fk (no hidden network): the app's own files only.",
   ],

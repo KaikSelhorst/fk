@@ -1265,6 +1265,26 @@ export default () => <h1 class={s.post}>posts</h1>;
       rmSync(top, { recursive: true, force: true });
     }
   }
+  test("fk build: a route's CSS past 4 kB gzip is linked to its file (kept by the browser for every page), in the chain's order; the router counts it on the page", async () => {
+    // (a large stylesheet: a font's hundreds of @font-face, a large Tailwind; here 400 distinct rules)
+    const big = Array.from({ length: 400 }, (_, i) => `.r${i} { margin: ${i}px ${(i * 7) % 13}px; color: #${((i * 2654435761) >>> 8).toString(16).padStart(6, "0").slice(0, 6)}; }`).join("\n");
+    await built({ "app/routes/global.css": "body { font-family: sans-serif }\n" + big }, async ({ dir, base, page }) => {
+      const home = await page("/");
+      const link = /<link rel="stylesheet" href="([^"]+\.css)">/.exec(home)?.[1];
+      expect(link).toBeDefined();
+      // linked before the page's own (small) CSS, written after it
+      expect(home.indexOf(link!)).toBeLessThan(home.indexOf("<style>"));
+      expect(home).not.toContain(".r399");
+      expect(readFileSync(join(dir, link!.slice(1)), "utf8")).toContain(".r399");
+      const res = await fetch(base + link);
+      expect([res.status, res.headers.get("cache-control")]).toEqual([200, "public, max-age=31536000, immutable"]);
+      // the router: the layout's CSS on the page, as a written one is (a navigation does not fetch it again)
+      const [files, present] = JSON.parse(/<script type="application\/json" id="fk-css">([^<]*)<\/script>/.exec(home)![1]!) as [Record<string, string>, string[]];
+      const layoutId = Object.entries(files).find(([, f]) => f === link)![0];
+      expect(present).toContain(layoutId);
+    });
+  }, 60000);
+
   test("fk build: an @font-face's font a file of its own (not base64 in every page), its fallback fitted from its metrics, its regular face preloaded", async () => {
     const geist = readFileSync(join(import.meta.dir, "../docs/public/fonts/geist.woff2"));
     const mono = readFileSync(join(import.meta.dir, "../docs/public/fonts/geist-mono.woff2"));

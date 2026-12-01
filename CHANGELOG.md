@@ -21,6 +21,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   fonts: 60.9 kB → 0.8 kB on the wire, first paint 560 → 296 ms, layout
   shift 0. 0 B for an app without fonts.
 
+### Changed
+
+- A route file's CSS larger than 4 kB gzip is linked to its file instead of
+  written into each page, as an app without `routes/` already had it: a
+  font with a hundred `@font-face` slices (Noto Sans SC: 61 kB gzip) went
+  into every page's HTML. Measured with a Chinese font (Edge, slow 4G): a
+  page's HTML 58.5 → 0.76 kB, the next page's first paint 504 → 216 ms, the
+  first visit's 1,024 → 1,100 ms (its stylesheet's round trip). 0 B for an
+  app whose CSS is small.
+
 ### Fixed
 
 - A font an app's CSS named was written into the CSS as base64, and so into

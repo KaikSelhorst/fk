@@ -2937,6 +2937,25 @@ export function routeHead(routes: RouteEntry[], request: Request, failure?: Rout
     const inline = JSON.stringify(chain.filter((e) => routeCss![e.id] !== undefined).map((e) => e.id));
     const files = cssMap === "" ? "" : `<script type="application/json" id="fk-css">${`[${cssMap},${inline}]`.replace(/</g, "\\u003c")}</script>`;
     head = (css === "" ? "" : `<style>${css}</style>`) + files + [...js].map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("");
+    // a route file's CSS past fk build's INLINE_CSS: its file linked, in the chain's order, and on the page for the
+    // router as a written one is (a build with none: FK_ROUTE_CSS_LINK "", and this is not in the server)
+    if (process.env.FK_ROUTE_CSS_LINK) {
+      const links = JSON.parse(process.env.FK_ROUTE_CSS_LINK) as Record<string, string>;
+      let styles = "";
+      let run = "";
+      for (const e of chain) {
+        const href = links[e.id];
+        if (href === undefined) run += routeCss![e.id] ?? "";
+        else {
+          if (run !== "") styles += `<style>${run}</style>`;
+          run = "";
+          styles += `<link rel="stylesheet" href="${href}">`;
+        }
+      }
+      if (run !== "") styles += `<style>${run}</style>`;
+      const present = JSON.stringify(chain.filter((e) => routeCss![e.id] !== undefined || links[e.id] !== undefined).map((e) => e.id));
+      head = styles + (cssMap === "" ? "" : `<script type="application/json" id="fk-css">${`[${cssMap},${present}]`.replace(/</g, "\\u003c")}</script>`) + [...js].map((u) => `<link rel="preload" as="script" crossorigin href="${u}">`).join("");
+    }
     // the fonts its routes' CSS uses (a build with none: FK_ROUTE_FONTS "", and this is not in the server)
     // (read once per page: its head is kept)
     if (process.env.FK_ROUTE_FONTS) {

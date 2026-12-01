@@ -1374,6 +1374,14 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   const hashed = [...outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/")), ...fonts];
   // each page's fonts, fetched with it: its routes' CSS's (or the app's, without routes/)
   const routeFonts = Object.fromEntries(Object.entries(byRoute).map(([id, text]) => [id, fontPreloads(text)]).filter(([, l]) => l !== ""));
+  // a route file's CSS past INLINE_CSS (a font's hundreds of @font-face, a large Tailwind): linked to its file, kept by the
+  // browser for every page, as an app without routes/ links its own; the smaller written in the page as before
+  const routeLinks: Record<string, string> = {};
+  for (const [id, text] of Object.entries(byRoute))
+    if (assets.cssFile[id] !== undefined && Bun.gzipSync(text).length > INLINE_CSS) {
+      routeLinks[id] = deployBase + assets.cssFile[id]!;
+      delete byRoute[id];
+    }
   const appFonts = routed ? "" : fontPreloads(inline ?? (css === null ? "" : readFileSync(join(clientDir, css), "utf8")));
   // the entry's script (a CSS file imported by the client is an entry too)
   const entryURL = hashed[outputs.findIndex((o) => o.kind === "entry-point" && o.path.endsWith(".js"))]!;
@@ -1396,6 +1404,8 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     "process.env.FK_ROUTE_CSS_FILE": JSON.stringify(JSON.stringify(routed ? atAll(assets.cssFile) : {})),
     // the scripts each page fetches side by side: the entry's, and its routes' (routeHead)
     "process.env.FK_CLIENT_PRELOAD": JSON.stringify(appFonts + assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${at(u)}">`).join("")),
+    // each route's stylesheet linked, by its id (its CSS past INLINE_CSS); none: "" (and routeHead has no code for them)
+    "process.env.FK_ROUTE_CSS_LINK": JSON.stringify(Object.keys(routeLinks).length > 0 ? JSON.stringify(routeLinks) : ""),
     // each route's fonts' preloads, by its id; none: "" (and routeHead has no code for them)
     "process.env.FK_ROUTE_FONTS": JSON.stringify(Object.keys(routeFonts).length > 0 ? JSON.stringify(routeFonts) : ""),
     "process.env.FK_ROUTE_JS": JSON.stringify(JSON.stringify(atAll(assets.js))),
