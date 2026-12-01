@@ -36,6 +36,17 @@ export const study: Feature = {
       "Measured on that app (Edge, a slow 4G): the page 60.9 → 0.8 kB on the wire, its first paint 560 → 296 ms, " +
       "its shift 0.0002 → 0. An app without fonts: its server byte-identical (67,782 B, test/routes-app). In fk dev " +
       "Bun's dev server keeps fonts in the CSS (they arrive with it: nothing to fit).",
+    "Reviewed after it (compatibility first): the fallback named Arial only, which Linux does not have (Liberation " +
+      "Sans, Arimo) nor Android (Roboto): there the face did not load and the text was the next font's, unfitted. " +
+      "Each fallback now names its system font's metric twins (Arial, Helvetica, Liberation Sans, Arimo; Courier New, " +
+      "Courier, Liberation Mono, Cousine; Times New Roman, Times, Liberation Serif, Tinos: the same widths, their " +
+      "tables read from Windows' own files), a serif font (its PANOSE) is fitted over Times New Roman, and a sans " +
+      "gets a second fallback over Roboto (its widths read from Google Fonts' Roboto 3; an older Android's Roboto 2 " +
+      "is close, not the same). A family declared in one stylesheet is fitted in every built one's lists (a CSS " +
+      "module's), a family split by unicode-range from its face with Latin letters, `font: 700 2rem \"My Sans\"` " +
+      "read whole, and fk build prints each font with its fallbacks' sizes. Left as it is: fk dev, whose CSS Bun's " +
+      "dev server writes and hot-updates by its own link (rewriting it would risk the CSS's hot updates), keeps " +
+      "fonts in the CSS; a font named in a style attribute gets no fallback.",
     "A preload costs the network when a page does not use the font; the fallback costs nothing but its CSS. A font " +
       "on another host (Google Fonts' URL) is not fetched by fk (no hidden network): the app's own files only.",
   ],

@@ -166,9 +166,12 @@ const Styles = () => (
         it again.
       </li>
       <li>
-        <b>A fallback fitted to it</b> is shown until it arrives: <code>"Geist fallback"</code>, Arial (Courier New for a monospaced font)
-        with the font's own width, ascent and descent, read from the file, kerning included. fk names it after the font wherever the CSS
-        lists fonts: <code>font-family: Geist, "Geist fallback", system-ui, sans-serif</code>.
+        <b>A fallback fitted to it</b> is shown until it arrives: <code>"Geist fallback"</code>, a system font of its kind (Arial for a
+        sans, Times New Roman for a serif, Courier New for a monospaced font, or their metric twins on Linux) with the font's own width,
+        ascent and descent, read from the file, kerning included; for a sans, a second over Roboto, where Arial is not (Android). fk names
+        them after the font wherever the CSS lists fonts, a CSS module's lists too:{" "}
+        <code>font-family: Geist, "Geist fallback", "Geist fallback android", system-ui, sans-serif</code>. <code>fk build</code> prints
+        each: <code>font "Geist" → _fk/font/geist-26db91hy.woff2, fallback Arial 102.84%, Roboto 103.02%</code>.
       </li>
       <li>
         <b>Its regular face is preloaded</b> by each page whose CSS uses it, not its italic or its other weights.
@@ -177,8 +180,9 @@ const Styles = () => (
     <p class="note">
       Measured on a page with two fonts (Edge, a slow 4G): the page went from 60.9 kB to 0.8 kB on the wire, its first paint from 560 to
       296 ms, and its layout shift to 0. The fallback alone, with no preload, takes a page's shift from 0.0090 to 0.0001. A font on another
-      host (Google Fonts) is left as it is: fk fetches nothing the app did not ask for. In <code>fk dev</code>, Bun's dev server keeps the
-      font in the CSS, as it arrives with it there is nothing to fit.
+      host (Google Fonts) is left as it is: fk fetches nothing the app did not ask for. A font named in a <code>style</code> attribute (
+      <code>{"style={{ fontFamily: \"Geist\" }}"}</code>) gets no fallback: fk fits CSS. In <code>fk dev</code>, Bun's dev server keeps the
+      font in the CSS, and as it arrives with it there is nothing to fit.
     </p>
   </>
 );

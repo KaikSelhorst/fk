@@ -17,6 +17,8 @@ export interface FontMetrics {
   /** the average advance of English text's letters and spaces, by their frequency (units) */
   width: number | null;
   mono: boolean;
+  /** serifed, by its PANOSE (a Latin text face whose serif style is not sans) */
+  serif: boolean;
 }
 
 // woff2's known tables, by their index in its directory
@@ -40,7 +42,7 @@ const FREQ: Record<string, number> = {
   ",": 10, ".": 9, "-": 2, "'": 2, '"': 1, "(": 0.5, ")": 0.5, ":": 0.5,
   "0": 0.6, "1": 0.6, "2": 0.5, "3": 0.4, "4": 0.4, "5": 0.4, "6": 0.3, "7": 0.3, "8": 0.3, "9": 0.4,
 };
-/** Arial's advances for those characters, per 1000 units (Helvetica's metrics, which Arial keeps). */
+/** Arial's advances for those characters, per 1000 units (read from Windows' arial.ttf: Helvetica's metrics, which Arial keeps). */
 const ARIAL: Record<string, number> = {
   " ": 278, a: 556, b: 556, c: 500, d: 556, e: 556, f: 278, g: 556, h: 556, i: 222, j: 222, k: 500, l: 222, m: 833, n: 556, o: 556,
   p: 556, q: 556, r: 333, s: 500, t: 278, u: 556, v: 500, w: 722, x: 500, y: 500, z: 500,
@@ -48,6 +50,24 @@ const ARIAL: Record<string, number> = {
   Q: 778, R: 722, S: 667, T: 611, U: 722, V: 667, W: 944, X: 667, Y: 667, Z: 611,
   ",": 278, ".": 278, "-": 333, "'": 191, '"': 355, "(": 333, ")": 333, ":": 278,
   "0": 556, "1": 556, "2": 556, "3": 556, "4": 556, "5": 556, "6": 556, "7": 556, "8": 556, "9": 556,
+};
+/** Times New Roman's (read from Windows' times.ttf). */
+const TIMES: Record<string, number> = {
+  " ": 250, a: 444, b: 500, c: 444, d: 500, e: 444, f: 333, g: 500, h: 500, i: 278, j: 278, k: 500, l: 278, m: 778, n: 500, o: 500,
+  p: 500, q: 500, r: 333, s: 389, t: 278, u: 500, v: 500, w: 722, x: 500, y: 500, z: 444,
+  A: 722, B: 667, C: 667, D: 722, E: 611, F: 556, G: 722, H: 722, I: 333, J: 389, K: 722, L: 611, M: 889, N: 722, O: 722, P: 556,
+  Q: 722, R: 667, S: 556, T: 611, U: 722, V: 722, W: 944, X: 722, Y: 722, Z: 611,
+  ",": 250, ".": 250, "-": 333, "'": 180, '"': 408, "(": 333, ")": 333, ":": 278,
+  "0": 500, "1": 500, "2": 500, "3": 500, "4": 500, "5": 500, "6": 500, "7": 500, "8": 500, "9": 500,
+};
+/** Roboto's (Google Fonts' Roboto 3, its 400): Android's system font, where Arial is not. */
+const ROBOTO: Record<string, number> = {
+  " ": 248, a: 544, b: 562, c: 523, d: 564, e: 530, f: 348, g: 562, h: 551, i: 243, j: 239, k: 507, l: 243, m: 877, n: 552, o: 570,
+  p: 562, q: 568, r: 339, s: 516, t: 327, u: 551, v: 484, w: 751, x: 496, y: 473, z: 496,
+  A: 652, B: 623, C: 651, D: 656, E: 568, F: 553, G: 681, H: 713, I: 272, J: 552, K: 627, L: 539, M: 873, N: 713, O: 688, P: 631,
+  Q: 688, R: 616, S: 594, T: 597, U: 648, V: 637, W: 887, X: 627, Y: 601, Z: 599,
+  ",": 197, ".": 264, "-": 276, "'": 175, '"': 320, "(": 342, ")": 348, ":": 242,
+  "0": 562, "1": 562, "2": 562, "3": 562, "4": 562, "5": 562, "6": 562, "7": 562, "8": 562, "9": 562,
 };
 const weighted = (width: (c: string) => number | null): number | null => {
   let sum = 0;
@@ -60,9 +80,19 @@ const weighted = (width: (c: string) => number | null): number | null => {
   }
   return sum / total;
 };
-const ARIAL_AVG = weighted((c) => ARIAL[c]!)! / 1000;
-/** Courier New: every character 1229 of 2048. */
-const COURIER_AVG = 1229 / 2048;
+
+/**
+ * What a fallback is drawn with: system fonts of the same widths (each the
+ * metric twin of the first: a Linux has Liberation or the Chrome OS fonts,
+ * not Arial), their average width over English text.
+ */
+const REFERENCES = {
+  sans: { local: ["Arial", "Helvetica", "Liberation Sans", "Arimo"], avg: weighted((c) => ARIAL[c]!)! / 1000 },
+  serif: { local: ["Times New Roman", "Times", "Liberation Serif", "Tinos"], avg: weighted((c) => TIMES[c]!)! / 1000 },
+  mono: { local: ["Courier New", "Courier", "Liberation Mono", "Cousine"], avg: 0.6 },
+  // (where none of the sans ones is: Android)
+  android: { local: ["Roboto"], avg: weighted((c) => ROBOTO[c]!)! / 1000 },
+};
 
 /** A font file's tables, by tag (null: not a font fk reads). */
 export function tablesOf(buf: Uint8Array): Map<string, DataView> | null {
@@ -136,7 +166,7 @@ export function tablesOf(buf: Uint8Array): Map<string, DataView> | null {
 }
 
 /** A character's glyph, from a cmap's format 4 or 12 subtable (Unicode, BMP or full). */
-function glyphOf(cmap: DataView): ((code: number) => number) | null {
+export function glyphOf(cmap: DataView): ((code: number) => number) | null {
   const count = cmap.getUint16(2);
   let best: { offset: number; format: number } | null = null;
   for (let k = 0; k < count; k++) {
@@ -338,26 +368,42 @@ export function fontMetrics(buf: Uint8Array): FontMetrics | null {
       if (width !== null && !mono) mono = advance("i") === advance("m") && advance("i") === advance(" ");
     }
   }
-  return { unitsPerEm, ascent, descent, lineGap, width, mono };
+  // PANOSE (OS/2 bytes 32..): a Latin text face (family 2) whose serif style is a serif (2-10; 11-13 are sans)
+  const serif = os2 !== undefined && os2.byteLength >= 34 && os2.getUint8(32) === 2 && os2.getUint8(33) >= 2 && os2.getUint8(33) <= 10;
+  return { unitsPerEm, ascent, descent, lineGap, width, mono, serif };
 }
 
 const pct = (n: number) => `${(n * 100).toFixed(2)}%`;
 
+/** The fallback families a font gets, in the order its lists name them: over the desktops' fonts, then over Android's for a sans. */
+const fallbacksOf = (family: string, m: FontMetrics) =>
+  m.mono ? [[family + " fallback", REFERENCES.mono]] as const
+  : m.serif ? [[family + " fallback", REFERENCES.serif]] as const
+  : ([[family + " fallback", REFERENCES.sans], [family + " fallback android", REFERENCES.android]] as const);
+
 /**
- * The fallback face for `family` (named `"<family> fallback"`), from its
- * file's metrics: over Arial, or Courier New for a monospaced font. Without
- * a width (a woff2 whose hmtx is transformed), no size-adjust: its lines'
- * height still fits.
+ * The fallback faces for `family`, from its file's metrics: each over a
+ * system font of the font's kind (sans, serif, monospaced) and its metric
+ * twins, with the font's width (`size-adjust`), ascent, descent and line
+ * gap; a sans font's second over Roboto, used where none of the first is
+ * (Android). Without a width (a woff2 whose hmtx is transformed), no
+ * size-adjust: the lines' height still fits.
  */
 export function fallbackFace(family: string, m: FontMetrics): string {
   const avg = m.width === null ? null : m.width / m.unitsPerEm;
-  const size = avg === null ? 1 : avg / (m.mono ? COURIER_AVG : ARIAL_AVG);
-  return (
-    `@font-face{font-family:${JSON.stringify(family + " fallback")};src:local(${JSON.stringify(m.mono ? "Courier New" : "Arial")});` +
-    (avg === null ? "" : `size-adjust:${pct(size)};`) +
-    `ascent-override:${pct(m.ascent / m.unitsPerEm / size)};descent-override:${pct(m.descent / m.unitsPerEm / size)};line-gap-override:${pct(m.lineGap / m.unitsPerEm / size)}}`
-  );
+  let out = "";
+  for (const [name, ref] of fallbacksOf(family, m)) {
+    const size = avg === null ? 1 : avg / ref.avg;
+    out +=
+      `@font-face{font-family:${JSON.stringify(name)};src:${ref.local.map((l) => `local(${JSON.stringify(l)})`).join(",")};` +
+      (avg === null ? "" : `size-adjust:${pct(size)};`) +
+      `ascent-override:${pct(m.ascent / m.unitsPerEm / size)};descent-override:${pct(m.descent / m.unitsPerEm / size)};line-gap-override:${pct(m.lineGap / m.unitsPerEm / size)}}`;
+  }
+  return out;
 }
+
+/** The fallback families' names for `family`, as its lists name them after it. */
+export const fallbackNames = (family: string, m: FontMetrics): string[] => fallbacksOf(family, m).map(([n]) => n);
 
 /** A CSS name's own text: `"Geist Mono"`, `'Geist'` or `Geist`, as it is compared. */
 const bare = (name: string) => name.trim().replace(/^(["'])(.*)\1$/, "$2").toLowerCase();
@@ -365,68 +411,118 @@ const bare = (name: string) => name.trim().replace(/^(["'])(.*)\1$/, "$2").toLow
 /** A font's file kind, from a data: URL's type or a file's extension. */
 const KINDS: Record<string, string> = { woff2: "woff2", woff: "woff", ttf: "ttf", otf: "otf", "font/woff2": "woff2", "font/woff": "woff", "font/ttf": "ttf", "font/otf": "otf", "font/sfnt": "ttf", "application/font-woff2": "woff2", "application/font-woff": "woff", "application/x-font-ttf": "ttf" };
 
+/** What fitFonts did with a family: its file, and each fallback's size-adjust against its system font. */
+export interface FittedFont {
+  family: string;
+  file: string;
+  fallbacks: { local: string; size: string | null }[];
+}
+
 /**
- * A built stylesheet with its fonts handled (fk build, after every plugin,
- * Tailwind's too, has run): each font a `@font-face` carries (Bun writes
+ * Built stylesheets with their fonts handled (fk build, after every plugin,
+ * Tailwind's too, has run). Each font a `@font-face` carries (Bun writes
  * them into the CSS as base64; one it wrote as a file beside it, too) is
  * given to `write` as a file named by its family and content, its URL
  * `base` + "/_fk/font/<name>" (kept by the browser for good, fetched once
- * for every page instead of in each page's head); each family's fitted
- * fallback (see fallbackFace) is named after it in the stylesheet's
- * `font-family` lists (`font-family`, `font`, a custom property's). A font on
- * another host is left as it is. `file`: a URL's bytes (a file Bun wrote
- * beside the CSS), or null.
+ * for every page instead of in each page's head). Each family's fitted
+ * fallbacks (see fallbackFace), from its first face that is not italic and
+ * covers Latin letters (a family split by unicode-range has one per script),
+ * are written beside its first @font-face and named after it in every
+ * stylesheet's `font-family` lists (`font-family`, `font`, a custom
+ * property's): a family declared in one file is listed fitted in another (a
+ * CSS module's). A font on another host is left as it is. `file`: a URL's
+ * bytes (a file Bun wrote beside the CSS), or null.
  */
-export function fontCss(css: string, base: string, file: (url: string) => Uint8Array | null, write: (name: string, bytes: Uint8Array) => void): string {
-  if (!css.includes("@font-face")) return css;
-  const families = new Map<string, string>();
-  let out = css.replace(/@font-face\s*\{[^}]*\}/g, (face) => {
-    const family = /font-family\s*:\s*([^;}]+)/i.exec(face)?.[1]?.trim();
-    const slug = (family === undefined ? "font" : bare(family)).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "font";
-    let first: Uint8Array | null = null;
-    const done = face.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (whole, _q, url: string) => {
-      let bytes: Uint8Array | null = null;
-      let kind: string | undefined;
-      const data = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(url);
-      if (data !== null) {
-        kind = KINDS[data[1]!.toLowerCase()];
-        if (kind !== undefined) bytes = data[2] ? new Uint8Array(Buffer.from(data[3]!, "base64")) : new TextEncoder().encode(decodeURIComponent(data[3]!));
-      } else if (!/^(?:[a-z]+:|\/\/|#)/i.test(url)) {
-        kind = KINDS[/\.(\w+)(?:[?#].*)?$/.exec(url)?.[1]?.toLowerCase() ?? ""];
-        if (kind !== undefined) bytes = file(url);
+export function fitFonts(
+  sheets: string[],
+  base: string,
+  file: (url: string, sheet: number) => Uint8Array | null,
+  write: (name: string, bytes: Uint8Array) => void,
+): { sheets: string[]; fonts: FittedFont[] } {
+  // each family: where it is first declared, its names after it, its faces, the file its fallback came from
+  const families = new Map<string, { sheet: number; names: string[]; faces: string; file: string; metrics: FontMetrics }>();
+  const pending = new Map<string, { sheet: number; candidates: { bytes: Uint8Array; name: string }[] }>();
+  const out = sheets.map((css, i) => {
+    if (!css.includes("@font-face")) return css;
+    return css.replace(/@font-face\s*\{[^}]*\}/g, (face) => {
+      const family = /font-family\s*:\s*([^;}]+)/i.exec(face)?.[1]?.trim();
+      const slug = (family === undefined ? "font" : bare(family)).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "font";
+      let first: { bytes: Uint8Array; name: string } | null = null;
+      const done = face.replace(/url\(\s*(["']?)([^"')]+)\1\s*\)/g, (whole, _q, url: string) => {
+        let bytes: Uint8Array | null = null;
+        let kind: string | undefined;
+        const data = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(url);
+        if (data !== null) {
+          kind = KINDS[data[1]!.toLowerCase()];
+          if (kind !== undefined) bytes = data[2] ? new Uint8Array(Buffer.from(data[3]!, "base64")) : new TextEncoder().encode(decodeURIComponent(data[3]!));
+        } else if (!/^(?:[a-z]+:|\/\/|#)/i.test(url)) {
+          kind = KINDS[/\.(\w+)(?:[?#].*)?$/.exec(url)?.[1]?.toLowerCase() ?? ""];
+          if (kind !== undefined) bytes = file(url, i);
+        }
+        if (bytes === null || kind === undefined) return whole;
+        const name = `${slug}-${Bun.hash(bytes).toString(36).slice(0, 8)}.${kind}`;
+        write(name, bytes);
+        first ??= { bytes, name };
+        return `url("${base}/_fk/font/${name}")`;
+      });
+      if (family !== undefined && first !== null && !/font-style\s*:\s*(italic|oblique)/i.test(face)) {
+        const key = bare(family);
+        const p = pending.get(key) ?? { sheet: i, candidates: [] };
+        p.candidates.push(first);
+        pending.set(key, p);
       }
-      if (bytes === null || kind === undefined) return whole;
-      const name = `${slug}-${Bun.hash(bytes).toString(36).slice(0, 8)}.${kind}`;
-      write(name, bytes);
-      first ??= bytes;
-      return `url("${base}/_fk/font/${name}")`;
+      return done;
     });
-    // the family's fallback, from its first face that is not italic (its regular one)
-    if (family !== undefined && first !== null && !families.has(bare(family)) && !/font-style\s*:\s*(italic|oblique)/i.test(face)) {
-      const m = fontMetrics(first);
-      if (m !== null) families.set(bare(family), fallbackFace(family.replace(/^(["'])(.*)\1$/, "$2"), m));
-    }
-    return done;
   });
-  if (families.size === 0) return out;
-  // each family's fallback named after it, where the stylesheet lists fonts (not in the @font-face rules themselves)
-  out = out.replace(/(@font-face\s*\{[^}]*\})|([{;]\s*)(font-family|font|--[\w-]+)(\s*:\s*)([^;{}]*)/gi, (whole, face, lead, prop, colon, value: string) => {
-    if (face !== undefined) return whole;
-    const listed = value.split(",");
-    let changed = false;
-    const next: string[] = [];
-    for (let k = 0; k < listed.length; k++) {
-      const part = listed[k]!;
-      next.push(part);
-      // a family is the list's item (in `font`, the shorthand, after the size: its last word)
-      const name = prop.toLowerCase() === "font" && k === 0 ? part.trim().split(/\s+(?=["']|[^\s]+$)/).pop()! : part;
-      const fallback = families.get(bare(name));
-      if (fallback !== undefined && bare(listed[k + 1] ?? "") !== bare(name) + " fallback") {
-        next.push(JSON.stringify(name.trim().replace(/^(["'])(.*)\1$/, "$2") + " fallback"));
-        changed = true;
+  // each family's fallback, from its first face with Latin letters (else its first with metrics)
+  for (const [key, p] of pending) {
+    let chosen: { metrics: FontMetrics; name: string } | null = null;
+    for (const c of p.candidates) {
+      const m = fontMetrics(c.bytes);
+      if (m === null) continue;
+      if (chosen === null || (chosen.metrics.width === null && m.width !== null)) chosen = { metrics: m, name: c.name };
+      if (m.width !== null) break;
+    }
+    if (chosen === null) continue;
+    const display = sheets[p.sheet]!.match(new RegExp(`font-family\\s*:\\s*(["']?)(${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\1`, "i"))?.[2] ?? key;
+    families.set(key, { sheet: p.sheet, names: fallbackNames(display, chosen.metrics), faces: fallbackFace(display, chosen.metrics), file: chosen.name, metrics: chosen.metrics });
+  }
+  if (families.size === 0) return { sheets: out, fonts: [] };
+  const done = out.map((css, i) => {
+    // the fallbacks named after their family, where a stylesheet lists fonts (not in the @font-face rules themselves)
+    let next = css.replace(/(@font-face\s*\{[^}]*\})|([{;]\s*)(font-family|font|--[\w-]+)(\s*:\s*)([^;{}]*)/gi, (whole, face, lead, prop, colon, value: string) => {
+      if (face !== undefined) return whole;
+      const listed = value.split(",");
+      let changed = false;
+      const items: string[] = [];
+      for (let k = 0; k < listed.length; k++) {
+        const part = listed[k]!;
+        items.push(part);
+        // a family is the list's item (in `font`, the shorthand, after the size: its last word)
+        const name = prop.toLowerCase() === "font" && k === 0 ? (/(["'][^"']*["']|[^\s"']+)\s*$/.exec(part)?.[1] ?? part) : part;
+        const f = families.get(bare(name));
+        if (f !== undefined && bare(listed[k + 1] ?? "") !== bare(f.names[0]!)) {
+          for (const n of f.names) items.push(JSON.stringify(n));
+          changed = true;
+        }
       }
-    }
-    return changed ? `${lead}${prop}${colon}${next.join(",")}` : whole;
+      return changed ? `${lead}${prop}${colon}${items.join(",")}` : whole;
+    });
+    for (const f of families.values()) if (f.sheet === i) next += f.faces;
+    return next;
   });
-  return out + [...families.values()].join("");
+  const fonts = [...families.entries()].map(([, f]) => {
+    const avg = f.metrics.width === null ? null : f.metrics.width / f.metrics.unitsPerEm;
+    return {
+      family: f.names[0]!.replace(/ fallback$/, ""),
+      file: f.file,
+      fallbacks: fallbacksOf(f.names[0]!.replace(/ fallback$/, ""), f.metrics).map(([, ref]) => ({ local: ref.local[0]!, size: avg === null ? null : pct(avg / ref.avg) })),
+    };
+  });
+  return { sheets: done, fonts };
+}
+
+/** One stylesheet's fonts handled (see fitFonts). */
+export function fontCss(css: string, base: string, file: (url: string) => Uint8Array | null, write: (name: string, bytes: Uint8Array) => void): string {
+  return fitFonts([css], base, file, write).sheets[0]!;
 }

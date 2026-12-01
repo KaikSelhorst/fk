@@ -2,15 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { fallbackFace, fontCss, fontMetrics, tablesOf } from "../src/fonts";
+import { fallbackFace, fitFonts, fontCss, fontMetrics, tablesOf } from "../src/fonts";
 
 const geist = new Uint8Array(readFileSync(join(import.meta.dir, "../docs/public/fonts/geist.woff2")));
 const mono = new Uint8Array(readFileSync(join(import.meta.dir, "../docs/public/fonts/geist-mono.woff2")));
 
 /** A font file of `kind` from a woff2's tables (the ones the metrics read): sfnt (ttf) or woff. */
-function rewrap(woff2: Uint8Array, kind: "ttf" | "woff"): Uint8Array {
-  const tables = [...tablesOf(woff2)!].filter(([tag]) => ["head", "hhea", "OS/2", "cmap", "hmtx", "post", "GPOS"].includes(tag));
-  const bytes = tables.map(([, v]) => new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice());
+function rewrap(woff2: Uint8Array, kind: "ttf" | "woff", change: (tag: string, bytes: Uint8Array) => Uint8Array | null = (_, b) => b): Uint8Array {
+  const kept = [...tablesOf(woff2)!].filter(([tag]) => ["head", "hhea", "OS/2", "cmap", "hmtx", "post", "GPOS"].includes(tag));
+  const changed = kept.map(([tag, v]) => [tag, change(tag, new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice())] as const);
+  const tables = changed.filter(([, b]) => b !== null) as unknown as [string, Uint8Array][];
+  const bytes = tables.map(([, b]) => b);
   const pad = (n: number) => (n + 3) & ~3;
   if (kind === "ttf") {
     let at = 12 + tables.length * 16;
@@ -53,11 +55,26 @@ describe("fonts: a fallback fitted from a font file's metrics", () => {
   test("a woff2's metrics: its units, its ascent and descent, its text's width with its kerning; monospaced or not", () => {
     const m = fontMetrics(geist)!;
     expect([m.unitsPerEm, m.ascent, m.descent, m.lineGap, m.mono]).toEqual([1000, 1005, 295, 0, false]);
-    // (Edge measures Geist 102.6% as wide as Arial on a paragraph: the kerning brings it from 104.9% to 102.8%)
-    expect(fallbackFace("Geist", m)).toContain("size-adjust:102.84%");
-    expect(fallbackFace("Geist Mono", fontMetrics(mono)!)).toBe(
-      '@font-face{font-family:"Geist Mono fallback";src:local("Courier New");size-adjust:99.98%;ascent-override:100.52%;descent-override:29.50%;line-gap-override:0.00%}',
+    // (Edge measures Geist 102.6% as wide as Arial on a paragraph: the kerning brings it from 104.9% to 102.8%);
+    // its metric twins too (Linux has Liberation Sans or Arimo, not Arial), then Roboto where none is (Android)
+    expect(fallbackFace("Geist", m)).toBe(
+      '@font-face{font-family:"Geist fallback";src:local("Arial"),local("Helvetica"),local("Liberation Sans"),local("Arimo");size-adjust:102.84%;ascent-override:97.72%;descent-override:28.68%;line-gap-override:0.00%}' +
+        '@font-face{font-family:"Geist fallback android";src:local("Roboto");size-adjust:103.02%;ascent-override:97.55%;descent-override:28.64%;line-gap-override:0.00%}',
     );
+    expect(fallbackFace("Geist Mono", fontMetrics(mono)!)).toBe(
+      '@font-face{font-family:"Geist Mono fallback";src:local("Courier New"),local("Courier"),local("Liberation Mono"),local("Cousine");size-adjust:100.00%;ascent-override:100.50%;descent-override:29.50%;line-gap-override:0.00%}',
+    );
+  });
+
+  test("a serif font (its PANOSE): its fallback over Times New Roman and its twins, no Android one", () => {
+    // (Geist with a serif's PANOSE: family 2, serif style 2)
+    const serif = rewrap(geist, "ttf", (tag, b) => {
+      if (tag === "OS/2") (b[32] = 2), (b[33] = 2);
+      return b;
+    });
+    const m = fontMetrics(serif)!;
+    expect(m.serif).toBe(true);
+    expect(fallbackFace("Serif", m)).toMatch(/^@font-face\{font-family:"Serif fallback";src:local\("Times New Roman"\),local\("Times"\),local\("Liberation Serif"\),local\("Tinos"\);size-adjust:1\d\d\.\d\d%;[^}]*\}$/);
   });
 
   test("the same metrics from a ttf and a woff of the same tables; nothing from what is no font", () => {
@@ -77,10 +94,30 @@ describe("fonts: a fallback fitted from a font file's metrics", () => {
     );
     expect(written).toEqual([expect.stringMatching(/^geist-[a-z0-9]{1,8}\.woff2$/)]);
     expect(out).toContain(`src:url("/repo/_fk/font/${written[0]}")format("woff2")`);
-    expect(out).toContain('body{font-family:Geist,"Geist fallback",sans-serif}');
+    expect(out).toContain('body{font-family:Geist,"Geist fallback","Geist fallback android",sans-serif}');
     expect(out).toContain("src:url(https://fonts.example/inter.woff2)");
     expect(out).toContain("p{font-family:Inter}");
     // (a stylesheet with no @font-face: as it is)
     expect(fontCss("body{color:red}", "", () => null, () => {})).toBe("body{color:red}");
+  });
+
+  test("a family declared in one stylesheet is fitted in another's lists (a CSS module's); split by unicode-range, from its face with Latin letters", () => {
+    // its first face a script's subset with no Latin letters (here: no cmap at all), its second Geist
+    const other = rewrap(geist, "ttf", (tag, b) => (tag === "cmap" ? null : b));
+    const url = (b: Uint8Array) => `data:font/ttf;base64,${Buffer.from(b).toString("base64")}`;
+    const { sheets, fonts } = fitFonts(
+      [
+        `@font-face{font-family:"My Sans";src:url(${url(other)});unicode-range:U+0400-04FF}@font-face{font-family:"My Sans";src:url(${url(rewrap(geist, "ttf"))});unicode-range:U+0000-00FF}`,
+        `.title{font:700 2rem "My Sans",sans-serif}`,
+      ],
+      "",
+      () => null,
+      () => {},
+    );
+    expect(sheets[1]).toBe('.title{font:700 2rem "My Sans","My Sans fallback","My Sans fallback android",sans-serif}');
+    // the fallbacks once, beside the family's first @font-face; their width from its Latin face
+    expect(sheets[0]!.match(/font-family:"My Sans fallback"/g)?.length).toBe(1);
+    expect(sheets[1]).not.toContain("@font-face");
+    expect(fonts).toEqual([{ family: "My Sans", file: expect.stringMatching(/^my-sans-/), fallbacks: [{ local: "Arial", size: "102.84%" }, { local: "Roboto", size: "103.02%" }] }]);
   });
 });

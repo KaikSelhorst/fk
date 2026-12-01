@@ -10,10 +10,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - Fonts from the app's own `@font-face`, nothing new to write: `fk build`
   makes each font a file of its own (`/_fk/font/<family>-<hash>.woff2`,
-  kept for good), writes a fallback fitted to it (Arial or Courier New with
-  the font's width, kerning included, ascent and descent, read from the
-  file: woff2, woff, ttf, otf) named after it in the CSS's font lists, and
-  preloads its regular face in each page that uses it. A page with two
+  kept for good), writes fallbacks fitted to it (a system font of its kind,
+  Arial, Times New Roman or Courier New, and their metric twins on Linux,
+  plus Roboto for Android; with the font's width, kerning included, ascent
+  and descent, read from the file: woff2, woff, ttf, otf) named after it in
+  every built stylesheet's font lists, and preloads its regular face in
+  each page that uses it; `fk build` prints each font and its fallbacks. A page with two
   fonts: 60.9 kB → 0.8 kB on the wire, first paint 560 → 296 ms, layout
   shift 0. 0 B for an app without fonts.
 

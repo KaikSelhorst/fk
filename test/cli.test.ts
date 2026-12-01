@@ -1281,12 +1281,14 @@ h1 { font: 700 2rem/1.2 Geist, sans-serif; }
       expect(home).not.toContain("data:font");
       const files = readdirSync(join(dir, "_fk/font")).sort();
       expect(files).toEqual([expect.stringMatching(/^geist-[a-z0-9]+\.woff2$/), expect.stringMatching(/^geist-mono-[a-z0-9]+\.woff2$/)]);
-      // each family's fallback, fitted (Geist 2.8% wider than Arial, Geist Mono as wide as Courier New), after it in each list
-      expect(home).toMatch(/font-family:"Geist fallback";src:local\("Arial"\);size-adjust:102\.\d\d%;ascent-override:97\.\d\d%;descent-override:28\.\d\d%;line-gap-override:0\.00%/);
-      expect(home).toContain('font-family:"Geist Mono fallback";src:local("Courier New")');
-      expect(home).toContain('font-family:Geist,"Geist fallback",system-ui');
+      // each family's fallbacks, fitted (Geist 2.8% wider than Arial and its twins, then Roboto's for Android; Geist Mono as
+      // wide as Courier New), after it in each list
+      expect(home).toMatch(/font-family:"Geist fallback";src:local\("Arial"\),local\("Helvetica"\),local\("Liberation Sans"\),local\("Arimo"\);size-adjust:102\.\d\d%;ascent-override:97\.\d\d%;descent-override:28\.\d\d%;line-gap-override:0\.00%/);
+      expect(home).toContain('font-family:"Geist fallback android";src:local("Roboto")');
+      expect(home).toContain('font-family:"Geist Mono fallback";src:local("Courier New"),local("Courier")');
+      expect(home).toContain('font-family:Geist,"Geist fallback","Geist fallback android",system-ui');
       expect(home).toContain('--mono:"Geist Mono","Geist Mono fallback",monospace');
-      expect(home).toMatch(/font:700 2rem\/1\.2 Geist,"Geist fallback",sans-serif/);
+      expect(home).toMatch(/font:700 2rem\/1\.2 Geist,"Geist fallback","Geist fallback android",sans-serif/);
       // the regular faces preloaded (the italic one not), each once
       const preloads = [...home.matchAll(/<link rel="preload" as="font" type="font\/woff2" crossorigin href="([^"]+)">/g)].map((m) => m[1]);
       expect(preloads).toEqual([`/_fk/font/${files[0]}`, `/_fk/font/${files[1]}`]);

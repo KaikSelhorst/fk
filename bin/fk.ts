@@ -13,7 +13,7 @@ import { serverFiles } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
-import { fontCss } from "../src/fonts";
+import { fitFonts } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // in development: the plugin with hot components (see src/hot.ts)
@@ -632,30 +632,31 @@ function clientAssets(built: Awaited<ReturnType<typeof clientBuild>>, dir: strin
 
 /**
  * The built stylesheets' fonts as files of their own (after every plugin,
- * Tailwind's too: see fonts.ts): each written to `dir`/_fk/font/, named by
- * its content (sent as immutable), each family's fallback fitted. Gives the
- * fonts' URLs.
+ * Tailwind's too: see fonts.ts), all of them at once (a family declared in
+ * one is fitted in the others'): each font written to `dir`/_fk/font/,
+ * named by its content (sent as immutable), each family's fallbacks fitted;
+ * a line for each in the build's output. Gives the fonts' URLs.
  */
 function builtFonts(outputs: { path: string; kind: string }[], dir: string, base: string): string[] {
+  const sheets = outputs.filter((o) => o.path.endsWith(".css")).map((o) => o.path);
+  const before = sheets.map((f) => readFileSync(f, "utf8"));
   const written = new Set<string>();
-  for (const o of outputs) {
-    if (!o.path.endsWith(".css")) continue;
-    const css = readFileSync(o.path, "utf8");
-    const done = fontCss(
-      css,
-      base,
-      (url) => {
-        const f = resolve(dirname(o.path), url.replace(/[?#].*$/, ""));
-        return existsSync(f) ? new Uint8Array(readFileSync(f)) : null;
-      },
-      (name, bytes) => {
-        mkdirSync(join(dir, "_fk", "font"), { recursive: true });
-        writeFileSync(join(dir, "_fk", "font", name), bytes);
-        written.add("/_fk/font/" + name);
-      },
-    );
-    if (done !== css) writeFileSync(o.path, done);
-  }
+  const { sheets: after, fonts } = fitFonts(
+    before,
+    base,
+    (url, i) => {
+      const f = resolve(dirname(sheets[i]!), url.replace(/[?#].*$/, ""));
+      return existsSync(f) ? new Uint8Array(readFileSync(f)) : null;
+    },
+    (name, bytes) => {
+      mkdirSync(join(dir, "_fk", "font"), { recursive: true });
+      writeFileSync(join(dir, "_fk", "font", name), bytes);
+      written.add("/_fk/font/" + name);
+    },
+  );
+  after.forEach((css, i) => css !== before[i] && writeFileSync(sheets[i]!, css));
+  for (const f of fonts)
+    console.log(`  font ${JSON.stringify(f.family)} → _fk/font/${f.file}, fallback ${f.fallbacks.map((x) => `${x.local}${x.size === null ? " (no width: its lines fitted)" : " " + x.size}`).join(", ")}`);
   return [...written];
 }
 
