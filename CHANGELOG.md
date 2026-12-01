@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-24
+
+Fonts from the app's own `@font-face`, fitted and preloaded, a page's first
+paint on slow 4G 560 → 296 ms (a page of Chinese text 820 → 300 ms);
+`fk/sound`, a UI's sounds in Web Audio, 1.26 kB gzip; images and large CSS
+out of the page's HTML; media properties set as properties; JSX errors at
+their own line. Every benchmark measured again (`bench/results/v0.48.0/`):
+fk first in 100 of 120 metrics, 12 tied.
+
 ### Added
 
 - Fonts from the app's own `@font-face`, nothing new to write: `fk build`

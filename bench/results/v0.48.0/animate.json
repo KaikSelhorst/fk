@@ -1,0 +1,87 @@
+{
+  "throttle": 4,
+  "runs": 10,
+  "n": 1000,
+  "results": {
+    "vanilla": {
+      "enterStart": 234.90000009536743,
+      "enterLongest": 236.10000000000002,
+      "enterDropped": 20,
+      "exitStart": 236.30000007152557,
+      "exitDone": 267.5,
+      "exitLongest": 236,
+      "exitDropped": 13
+    },
+    "fk": {
+      "enterStart": 183.09999990463257,
+      "enterLongest": 187.5,
+      "enterDropped": 19,
+      "exitStart": 203.5,
+      "exitDone": 277.39999997615814,
+      "exitLongest": 201.5,
+      "exitDropped": 13
+    },
+    "solid": {
+      "enterStart": 250.5,
+      "enterLongest": 250.19999999999982,
+      "enterDropped": 20,
+      "exitStart": 285.60000002384186,
+      "exitDone": 4218.199999928474,
+      "exitLongest": 284.60000000000036,
+      "exitDropped": 16
+    },
+    "svelte": {
+      "enterStart": 315.7000000476837,
+      "enterLongest": 319.60000000000014,
+      "enterDropped": 18,
+      "exitStart": 101.79999995231628,
+      "exitDone": 898.8999999761581,
+      "exitLongest": 493.1999999999998,
+      "exitDropped": 43
+    },
+    "vue": {
+      "enterStart": 136.39999997615814,
+      "enterLongest": 194.60000000000014,
+      "enterDropped": 21,
+      "exitStart": 68.10000002384186,
+      "exitDone": 674.4000000953674,
+      "exitLongest": 326.5,
+      "exitDropped": 32
+    },
+    "react": {
+      "enterStart": 444.5,
+      "enterLongest": 458.4000000000001,
+      "enterDropped": 27,
+      "exitStart": 419.2000000476837,
+      "exitDone": 641.3000000715256,
+      "exitLongest": 416.9000000000001,
+      "exitDropped": 33
+    }
+  },
+  "sizes": {
+    "vanilla": {
+      "gzip": 330,
+      "plain": 209
+    },
+    "fk": {
+      "gzip": 6787,
+      "plain": 6203
+    },
+    "solid": {
+      "gzip": 6978,
+      "plain": 5577
+    },
+    "svelte": {
+      "gzip": 20631,
+      "plain": 19345
+    },
+    "vue": {
+      "gzip": 26082,
+      "plain": 22857
+    },
+    "react": {
+      "gzip": 118447,
+      "plain": 66686
+    }
+  }
+}

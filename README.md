@@ -753,8 +753,8 @@ import { VirtualList } from "fk/virtual";
 `bash bench/all.sh <name>` runs every benchmark against every framework
 (about an hour) into `bench/results/<name>/`; `bun bench/collect.ts <name>`
 writes them for the docs' Benchmarks page (`docs/benchmarks.json`). The
-latest (`bench/results/v0.47.0/`; every app asks its server for a page's
-data): fk comes first in 104 of 111 metrics. WebSockets
+latest (`bench/results/v0.48.0/`; every app asks its server for a page's
+data): fk comes first in 100 of 120 metrics. WebSockets
 (`bench/meta/ws.ts`, against Nuxt's Nitro and Bun.serve alone; Next.js,
 SvelteKit and SolidStart 2 have none built in): an echo at Bun's own speed
 (~580,000 messages a second, Nuxt ~166,000), 8 KB per connection. Animations
@@ -842,7 +842,7 @@ npm (the name `fk` there is another package): add it from its Git
 repository, at a release tag, and add it again with a newer tag to upgrade.
 
 ```bash
-bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.47.0
+bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.48.0
 bunx fk dev index.html   # the fk command comes with it
 ```
 
