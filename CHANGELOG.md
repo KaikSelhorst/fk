@@ -27,10 +27,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the same cue twice within 60 ms plays once. `soundSetting` (`"off"` as it
   starts, `"on"`, `"system"`: on unless the reader asked for less motion).
   Nothing before the reader's first click or key, nor on the server; the
-  audio suspended after 30 s of silence. A sound of the app's own is a
-  function of the Web Audio context. Web Audio, no package: 1.06 kB gzip
-  (1.25 kB with `file()`), 0 B for an app without it; Effect's site makes
-  the same cues with Tone.js, 63.6 kB. These docs' sounds use it.
+  audio suspended after 30 s of silence (a sound asked for while a browser
+  will not run it again, outside a click, is dropped, not played late). A
+  `key` for a set's scale and chords; a sound of the app's own is a
+  function of the Web Audio context. Web Audio, no package: 1.19 kB gzip
+  (1.39 kB with `file()`), 0 B for an app without it. Against Tone.js as
+  Effect's site uses it (62.9 kB): the first sound 15.3 ms against 40.2, a
+  call 0.8 ms against 3.5 (Edge, CPU 4×; Web Audio by hand: 15.3, 0.8;
+  bench/sound). Rendered offline, no cue clicks or clips. These docs'
+  sounds use it.
 
 ### Changed
 

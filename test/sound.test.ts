@@ -245,7 +245,10 @@ describe("fk/sound", () => {
     const timers: number[] = [];
     const set = spyOn(globalThis, "setTimeout").mockImplementation(((_: () => void, ms: number) => (timers.push(ms), 0)) as any);
     try {
-      const ui = sounds({ noise: (audio, out, volume) => (calls.push(volume), expect(out).toBeDefined(), audio.currentTime + 1) });
+      // a module of its own: its idle timer not already set by the tests before
+      const fresh: typeof import("fk/sound") = await import("../src/sound.ts?own" as string);
+      fresh.soundSetting.value = "on";
+      const ui = fresh.sounds({ noise: (audio, out, volume) => (calls.push(volume), expect(out).toBeDefined(), audio.currentTime + 1) });
       ui.noise({ volume: 0.4 });
       await Promise.resolve();
       await Promise.resolve();
@@ -260,6 +263,50 @@ describe("fk/sound", () => {
     expect(() => sounds({ done: "/done.mp3" } as any)).toThrow('fk/sound: the cue "done" is a string: a file\'s sound is file("/done.mp3"), imported from fk/sound with sounds');
   });
 
+  test("a browser that does not resume outside a click: the sound is dropped, not played late with the next", async () => {
+    const fresh: typeof import("fk/sound") = await import("../src/sound.ts?resume" as string);
+    fresh.soundSetting.value = "on";
+    const ui = fresh.sounds({ tick: {} });
+    ui.tick();
+    played();
+    const ctx = last!;
+    const resume = ctx.resume;
+    // suspended, and resuming only after 200 ms (as Safari would, at the next click)
+    ctx.state = "suspended";
+    ctx.resume = () => new Promise((r) => setTimeout(() => ((ctx.state = "running"), r()), 200));
+    try {
+      await wait();
+      ui.tick();
+      await wait(250);
+      expect(played()).toEqual([]);
+      // resumed within 150 ms: played
+      ctx.state = "suspended";
+      ctx.resume = () => new Promise((r) => setTimeout(() => ((ctx.state = "running"), r()), 20));
+      await wait();
+      ui.tick();
+      await wait(40);
+      expect(played()).toHaveLength(1);
+    } finally {
+      ctx.resume = resume;
+      ctx.state = "running";
+    }
+  });
+
+  test("a key moves the scale and the chord, not the notes written", () => {
+    const c = sounds({ s: { notes: "scale", octave: 4 }, w: { notes: ["C4"] } });
+    const d = sounds({ s: { notes: "scale", octave: 4 }, w: { notes: ["C4"] } }, { key: "D" });
+    c.s();
+    d.s();
+    const [x, y] = played().map((n) => n.freq);
+    // the next note of the scale, two semitones up
+    const scale = [262, 294, 330, 392, 440, 523];
+    expect(Math.round(12 * Math.log2(y! / scale[scale.indexOf(x!) + 1]!))).toBe(2);
+    c.w();
+    d.w();
+    expect(played().map((n) => n.freq)).toEqual([262, 262]);
+    expect(() => sounds({ s: {} }, { key: "H" })).toThrow('"H0" is not a note');
+  });
+
   test("an echo only when asked", () => {
     const before = delays;
     sounds({ a: {} }).a();
@@ -268,26 +315,38 @@ describe("fk/sound", () => {
     expect(delays).toBe(before + 1);
   });
 
-  test("the audio is suspended after 30 s of silence, and runs again with the next sound", () => {
+  test("the audio is suspended after 30 s of silence, and runs again with the next sound", async () => {
     const timers: { fn: () => void; ms: number }[] = [];
     const set = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms: number) => (timers.push({ fn, ms }), 0)) as any);
     try {
-      const ui = sounds({ long: { notes: ["C4"], length: 2 }, next: { notes: ["E4"] } });
+      const fresh: typeof import("fk/sound") = await import("../src/sound.ts?suspend" as string);
+      fresh.soundSetting.value = "on";
+      const ui = fresh.sounds({ long: { notes: ["C4"], length: 2 }, next: { notes: ["E4"] } });
       ui.long();
-      const t = timers.at(-1)!;
-      // the note's end (its 2 s and release) and 30 s
-      expect(Math.round(t.ms)).toBe(Math.round((2 + 0.05 + 30) * 1000));
       const ctx = last!;
-      // a sound scheduled after it, still to end: not suspended
-      t.fn();
-      expect(ctx.state).toBe("running");
-      ctx.currentTime += 40;
-      t.fn();
-      expect(ctx.state).toBe("suspended");
-      // the next sound runs it again, and plays
+      // one timer, at the note's end (its 2 s and release) and 30 s
+      expect(timers).toHaveLength(1);
+      expect(Math.round(timers[0]!.ms)).toBe(Math.round((2 + 0.05 + 30) * 1000));
+      // another sound sets no timer of its own
+      await Bun.sleep(70);
       ui.next();
+      expect(timers).toHaveLength(1);
+      // fired early (a sound since): set again for what is left, not suspended
+      ctx.currentTime += 20;
+      timers[0]!.fn();
       expect(ctx.state).toBe("running");
-      expect(played()).toHaveLength(2);
+      expect(timers).toHaveLength(2);
+      expect(Math.round(timers[1]!.ms)).toBe(Math.round((2 + 0.05 + 30 - 20) * 1000));
+      // 30 s after the last sound: suspended
+      ctx.currentTime += 20;
+      timers[1]!.fn();
+      expect(ctx.state).toBe("suspended");
+      played();
+      // the next sound runs it again, and plays once it runs
+      ui.long();
+      expect(ctx.state).toBe("running");
+      await Promise.resolve();
+      expect(played()).toHaveLength(1);
     } finally {
       set.mockRestore();
     }
