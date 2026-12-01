@@ -5,144 +5,133 @@ export const study: Feature = {
   slug: "audio",
   title: "Audio",
   question:
-    "An app plays sound: a click's or a notification's (short, often, overlapping), a player's (a track, its " +
-    "time and volume shown and changed), a game's. The platform has two APIs for it, `<audio>` and Web Audio. What " +
-    "should fk add, if anything, so the obvious code plays at once, in every browser, and costs an app nothing " +
+    "A site gives its interface sound, as Effect's site does in its animated examples and these docs do in their " +
+    "diagrams: short notes when something starts, succeeds, fails or is clicked, in tune with each other, quiet " +
+    "unless the reader wants them. How does an fk app write that in a few lines, with no package, and pay nothing " +
     "when it plays no sound?",
   status: "studying",
-  criteria: [{ key: "reach", label: "Reach", hint: "the jobs it serves: a UI's sounds, a player, a game" }],
+  criteria: [{ key: "reach", label: "Reach", hint: "the jobs it serves: a UI's cues, a file's sound, a player" }],
   notes: [
-    "Where this comes from: these docs have their own sound module (docs/sound.ts, 155 lines, 1,035 B gzip " +
-      "minified): notes synthesized with Web Audio (an oscillator and a gain each, a pentatonic scale, an echo), " +
-      "for the diagrams' packets and the reader's clicks, off by default and the choice kept in localStorage. What " +
-      "it had to solve is what any app playing sound solves: the AudioContext made on the first sound and resumed " +
-      "(the browser starts it suspended), no sound before the reader has clicked on the page " +
-      "(`navigator.userActivation.hasBeenActive`, else the browser refuses and warns), nothing on the server, the " +
-      "same cue twice within 60 ms dropped, a master volume.",
-    "Found first, a bug in fk today, whatever is chosen (tested in Edge, fk's compiler): on `<audio>` and " +
-      "`<video>`, `muted`, `loop` and `srcObject` work, but `volume={0.3}`, `playbackRate={1.5}` and " +
-      "`currentTime={2}` do nothing: fk sets an attribute (`volume=\"0.3\"`) where HTML has none, the element " +
-      "stays at volume 1, rate 1, time 0, and nothing is said. GUIDELINES rule 2 (the platform's names) and \"no " +
-      "surprises\": they must be set as properties, as `muted` and `srcObject` already are (`PROPERTIES` in " +
-      "src/elements.ts), with `defaultPlaybackRate` and `preservesPitch`. `currentTime` is a seek, not a state: " +
-      "set from a signal it seeks each time the signal changes, and playback does not write it back; the docs must " +
-      "say so (read it with `onTimeUpdate`). Fixed since: set as properties, typed under those names, none written " +
-      "by the server; 0 B gzip in the browser.",
-    "Latency, measured in Edge (a 200 ms WAV, 15 plays each, the file in the HTTP cache): the obvious code, " +
-      "`new Audio(url).play()` on each click, 10.8 ms until it plays; one `<audio>` rewound and played again, " +
-      "0.4 ms, but a second click cuts the first (one element plays one sound at a time); Web Audio, the file " +
-      "decoded once and a buffer source started, 0.1 ms for the call, and the output's own latency " +
-      "(`baseLatency + outputLatency`) 50 ms on this machine, the same for every way. On a desktop the difference " +
-      "is small; mobile Safari, where `<audio>` is known to be slower and to need a tap per element, is not " +
-      "measured yet: to measure before deciding.",
-    "Sizes, gzip: a prototype of `fk/sound` (below: a file fetched and decoded once, played at once and " +
-      "overlapping, the context made and resumed on the first sound, nothing before a click or on the server, a " +
-      "volume and a mute as signals) 428 B; these docs' synthesizer 1,035 B; Howler.js's core 7,939 B (with its " +
-      "spatial plugin 9,702 B), which React's use-sound wraps; Tone.js 79,360 B (a music framework: another job). " +
-      "Each fk option is a module of its own: 0 B for an app that does not import it.",
-    "Not fk's job, whichever option: a music engine (synthesizers, sequencing, effects: Tone.js), spatial audio " +
-      "for games (Web Audio's PannerNode, as it is), and a preference's storage (the docs keep theirs in " +
-      "localStorage; an app may keep it in a cookie or its account).",
+    "What Effect's site does (its source, apps/web/src/features/visual-effect): a SoundManager over Tone.js " +
+      "15.1.22, imported only once sound is on. One PolySynth per kind of cue (sine, triangle, sawtooth, each its " +
+      "envelope) into a reverb and a volume; notes from a pentatonic scale (C D E G A), so any of them together " +
+      "sound right; cues within 100 ms make a chord (root, +4, +7 semitones); the same cue within 60 ms dropped; " +
+      "a preference of three, `system` (sound unless the reader asked for less motion), `on`, `off`, kept in " +
+      "localStorage; nothing before the reader's first click (the browser would refuse). Its blog plays mp3 files " +
+      "with an `<audio>` of its own. These docs' sound.ts (155 lines) is the same design, written on Web Audio.",
+    "Measured, gzip minified: Tone.js as Effect's site uses it (PolySynth, Synth, Reverb, Distortion, Volume, " +
+      "Frequency, the Transport) 63,642 B, fetched when sound is turned on; these docs' sound.ts 1,035 B; a " +
+      "prototype of fk/sound (below: synthesized cues and files, the scale, the chord, the 60 ms, the three-way " +
+      "preference, the first click) 979 B. Web Audio has every part Tone's synths give these cues: an oscillator, " +
+      "a gain's envelope, a delay for space. Each fk option is a module of its own: 0 B for an app without it.",
+    "The prototype, checked in Edge (its oscillators counted): nothing before the first click; a cue after it; " +
+      "the same cue twice within 60 ms, one; three `chord` cues, the two within 100 ms G5 and B5, the third a new " +
+      "chord; `[\"G4\", \"C4\"]` 392 and 262 Hz; `system` silent once the reader asks for less motion (found on " +
+      "the way: read once in a memo, it kept playing; now read as the browser keeps it), `on` playing, `off` " +
+      "silent.",
+    "Latency, measured in Edge (a 200 ms WAV, 15 plays each, the file in the HTTP cache): `new Audio(url).play()` " +
+      "on each click 10.8 ms until it plays; one `<audio>` rewound 0.4 ms, but a second click cuts the first; Web " +
+      "Audio, decoded once, 0.1 ms for the call, and the output's own latency 50 ms on this machine for every way. " +
+      "Mobile Safari is not measured yet.",
+    "Found and fixed on the way (12d1ce1): `<audio volume={0.3}>`, `playbackRate`, `currentTime` were set as " +
+      "attributes HTML does not have, and did nothing; they are properties now, typed, none written by the " +
+      "server, 0 B gzip in the browser. A player is the platform's `<audio>`, whatever is chosen here.",
+    "Not fk's job: a music engine (sequencing, instruments: Tone.js is the tool), spatial audio for games, and " +
+      "where the preference is kept (localStorage, a cookie, the account): `sound` is a signal, the app saves it " +
+      "in one effect.",
   ],
   frameworks: [
     {
-      name: "Svelte (media bindings)",
-      code: `<audio src={url} bind:paused bind:currentTime bind:duration bind:volume />
-<button onclick={() => (paused = !paused)}>{paused ? "Play" : "Pause"}</button>`,
+      name: "Effect's site (Tone.js, with Effect services and atoms)",
+      code: `const running = new Tone.PolySynth(Tone.Synth, {
+  oscillator: { type: "sine" },
+  envelope: { attack: 0.002, decay: 0.08, sustain: 0, release: 0.1 },
+}).connect(reverb);
+running.triggerAttackRelease(getNextNote(), "32n", Tone.now(), 0.25);`,
       complaints: [
-        "Only for <audio>/<video>: a UI's short sounds are still Web Audio by hand, or a library",
-        "bind:currentTime both seeks and follows playback: writing it while it plays fights the browser",
+        "~64 kB gzip of Tone.js for nine short cues, fetched when sound is turned on",
+        "The scale, the chord window, the dedupe, the unlock and the preference: ~300 lines written for one site",
       ],
     },
     {
       name: "React (use-sound, over Howler.js)",
-      code: `import useSound from "use-sound";
-const [play] = useSound("/click.mp3", { volume: 0.5 });
+      code: `const [play] = useSound("/click.mp3", { volume: 0.5 });
 <button onClick={() => play()}>Like</button>`,
-      complaints: [
-        "Howler's ~8 kB gzip for what Web Audio does natively",
-        "<video muted> long rendered without its property (facebook/react#10389); volume is a ref's job",
-      ],
+      complaints: ["Files only, no synthesis; Howler's ~8 kB gzip", "No preference, no reduced motion: the app's"],
     },
     {
-      name: "Vue, Solid, SvelteKit, Next.js, Nuxt",
-      code: `// nothing of their own: the element's properties, a ref, Web Audio or a library
-const el = ref<HTMLAudioElement>(); el.value!.volume = 0.5;`,
-      complaints: ["Every app writes again the context's resume, the click it waits for, the decoding once"],
+      name: "Svelte, Vue, Solid, Next.js, Nuxt, SvelteKit",
+      code: `// nothing: Web Audio by hand, or a library`,
+      complaints: ["Every site that wants this writes it again (these docs did)"],
     },
   ],
   options: [
     {
-      id: "platform",
-      name: "The platform, made right, and a guide",
+      id: "sound-cues",
+      name: "fk/sound: a UI's cues, as presets over Web Audio",
       summary:
-        "No new API: `<audio>` and `<video>`'s properties set as properties in JSX (the bug above), and a Sound " +
-        "guide with the patterns: a player from `<audio>` and its events, a UI's short sounds with Web Audio " +
-        "(decoded once, played on a click), a mute kept by the app.",
-      code: `const volume = signal(0.8), time = signal(0);
-<audio src="/track.mp3" controls volume={volume.value} onTimeUpdate={(e) => (time.value = e.currentTarget.currentTime)} />
-<input type="range" min="0" max="1" step="0.01" value={volume.value} onInput={(e) => (volume.value = +e.currentTarget.value)} />`,
+        "`sounds({ … })` names an app's cues, each synthesized (a wave, notes: the next of a pentatonic scale, a " +
+        "note of the chord of those within 100 ms, or notes written) or a file; it gives a function per cue. " +
+        "Played only when sound is on, after the reader's first click, not twice within 60 ms, nothing on the " +
+        "server. `sound` is the preference (`system`, `on`, `off`). As fk/animate is to Web Animations.",
+      code: `import { sounds, sound } from "fk/sound";
+
+export const ui = sounds({
+  send: { notes: "scale", octave: 5, length: 0.09 },
+  arrive: { notes: "chord", wave: "triangle", length: 0.55 },
+  reset: { notes: ["G4", "C4"], gap: 0.09 },
+  done: "/sounds/done.mp3",
+});
+
+<button onClick={() => { ui.send(); like(); }}>Like</button>
+<button onClick={() => (sound.value = sound.value === "off" ? "on" : "off")}>Sound</button>`,
       pros: [
-        "Rule 2: the platform's API, with its names; nothing to learn from fk",
-        "The bug fixed serves every app with a player, whatever else is chosen",
+        "What Effect's site and these docs each wrote in hundreds of lines, in an object of cues",
+        "Measured: 979 B gzip against Tone's 63,642; 0 B for an app without it; tested in Edge",
+        "A preset's options are data: typed, each cue's function named by its key",
       ],
-      cons: ["A UI's short sounds stay ~20 lines of Web Audio an app copies from the guide"],
-      cost: "a few bytes in the runtime (the properties' names); the guide",
-      scores: { dx: 3, performance: 5, size: 5, effort: 5, familiar: 5, reach: 3 },
+      cons: [
+        "Synthesized cues are a taste (soft notes and chords): an app wanting another sound writes Web Audio, or a file",
+        "The 'system' default plays sound to readers who did not ask (Effect's choice): the docs must say how to start `off`",
+      ],
+      cost: "measured: 979 B gzip (prototype), only in apps that import it",
+      scores: { dx: 5, performance: 5, size: 4, effort: 3, familiar: 3, reach: 4 },
       recommended: true,
     },
     {
-      id: "sound",
-      name: "fk/sound: a sound to play",
-      summary:
-        "A module for a UI's short sounds: `sound(url)` gives a function that plays it, fetched and decoded the " +
-        "first time (or on `.load()`), at once and overlapping after; nothing before the reader's first click nor " +
-        "on the server; `volume` and `muted` signals for every sound. A player stays `<audio>`.",
-      code: `import { sound, muted } from "fk/sound";
-const click = sound("/sounds/click.mp3", { volume: 0.5 });
-<button onClick={() => { click(); like(); }}>Like</button>
-<button onClick={() => (muted.value = !muted.value)}>{muted.value ? "Sound off" : "Sound on"}</button>`,
-      pros: [
-        "What every app writes again (the resume, the click, the decoding once, the overlap), done once and right",
-        "Measured 428 B gzip against Howler's 7,939; 0 B for an app that does not import it",
-      ],
-      cons: [
-        "A second way beside `new Audio(url).play()`: the docs must say which job each does (rule 1's test)",
-        "Its gain on a desktop is ~10 ms; its case rests on mobile Safari, not measured yet",
-      ],
-      cost: "measured: 428 B gzip (prototype), only in apps that import it",
-      scores: { dx: 5, performance: 5, size: 4, effort: 4, familiar: 4, reach: 3 },
+      id: "files",
+      name: "fk/sound: files only",
+      summary: "`sound(url)`: a file fetched and decoded once, played at once and overlapping, after the first click; a volume and a mute.",
+      code: `import { sound } from "fk/sound";
+const click = sound("/sounds/click.mp3");
+<button onClick={() => { click(); like(); }}>Like</button>`,
+      pros: ["Smaller: 428 B gzip (prototype)", "Any sound a designer makes"],
+      cons: ["No synthesis: Effect's and these docs' cues need files made for each", "A file per cue to fetch"],
+      cost: "measured: 428 B gzip (prototype)",
+      scores: { dx: 4, performance: 5, size: 5, effort: 4, familiar: 4, reach: 3 },
     },
     {
-      id: "media-signals",
-      name: "A media element's state as signals",
-      summary:
-        "`media(el)` (or a ref) gives `paused`, `currentTime`, `duration`, `volume` as signals, kept by the " +
-        "element's events, and writing one sets the element: Svelte's bindings, as a function.",
-      code: `import { media } from "fk/media";
-let player!: HTMLAudioElement;
-const m = media(() => player);
-<audio ref={player} src="/track.mp3" />
-<button onClick={() => (m.paused.value = !m.paused.value)}>{m.paused.value ? "Play" : "Pause"}</button>
-<progress value={m.currentTime.value} max={m.duration.value} />`,
-      pros: ["A player's UI without listening to six events by hand"],
-      cons: [
-        "A second way to read what events already give (`onTimeUpdate`, `onPause`): rule 1",
-        "Two-way state on a seek (currentTime) fights playback, as Svelte's users find",
-      ],
-      cost: "estimated: ~300 B gzip, only in apps that import it",
-      scores: { dx: 4, performance: 4, size: 4, effort: 3, familiar: 3, reach: 2 },
+      id: "tone",
+      name: "Tone.js, as Effect's site does",
+      summary: "No fk API: the docs show Tone.js, imported when sound is turned on.",
+      code: `const Tone = await import("tone");
+await Tone.start();
+const synth = new Tone.PolySynth(Tone.Synth).toDestination();
+synth.triggerAttackRelease("C5", "32n");`,
+      pros: ["A full music library: instruments, effects, sequencing"],
+      cons: ["63,642 B gzip for a few cues", "The scale, the chord, the dedupe, the unlock, the preference still the app's"],
+      cost: "measured: 63,642 B gzip, when sound is on",
+      scores: { dx: 2, performance: 4, size: 1, effort: 5, familiar: 3, reach: 5 },
     },
     {
-      id: "synth",
-      name: "These docs' synthesizer, published",
-      summary: "`note(pitch, length)` and cues as the docs have them: sounds made in code, no file.",
-      code: `import { note } from "fk/sound";
-note(72, { length: 0.1, type: "sine" });`,
-      pros: ["No file to fetch; already written and used here"],
-      cons: ["A narrow taste of sound (beeps and chords): few apps want it", "Not a platform API: fk's own vocabulary"],
-      cost: "measured: 1,035 B gzip as the docs have it",
-      scores: { dx: 3, performance: 5, size: 3, effort: 4, familiar: 2, reach: 1 },
+      id: "platform",
+      name: "The platform and a guide",
+      summary: "No new API: a Sound guide with Web Audio's patterns (these docs' sound.ts as the example) and `<audio>` for files.",
+      code: `// copied from the guide: ~80 lines of AudioContext, oscillators and gains`,
+      pros: ["0 B; nothing new to learn from fk"],
+      cons: ["Every app copies and maintains the same 80 lines, their bugs too (the motion setting read once)"],
+      cost: "0 B; the guide",
+      scores: { dx: 2, performance: 5, size: 5, effort: 5, familiar: 4, reach: 3 },
     },
   ],
 };
