@@ -1981,8 +1981,8 @@ export function localize(request: Request): Request | Response {
   // a page a browser asked for (not an endpoint, a call or its data): its locale remembered, its root redirected
   const page = get && (h.get("accept")?.includes("text/html") ?? false);
   const first = firstSegment(pathname);
-  // the default's prefix: the path without it
-  if (get && first === i18n.def && i18n.all.length > 1) return new Response(null, { status: 301, headers: { location: BASE + (pathname.slice(first.length + 1) || "/") + (q === -1 ? "" : href.slice(q)) } });
+  // the default's prefix: the path without it (its leading slashes one: /en//evil.com is /evil.com, never another site's //evil.com)
+  if (get && first === i18n.def && i18n.all.length > 1) return new Response(null, { status: 301, headers: { location: BASE + (pathname.slice(first.length + 1).replace(/^[/\\]+/, "/") || "/") + (q === -1 ? "" : href.slice(q)) } });
   // a call or a form from a page: that page's locale (its path in a header)
   const call = pathname.startsWith("/__fk/fn/");
   const by = call ? (h.get("x-fk-page") ?? h.get("referer")) : null;

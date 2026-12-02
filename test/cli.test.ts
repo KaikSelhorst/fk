@@ -2504,6 +2504,10 @@ describe("locales", () => {
         // the default's prefix: the page without it
         const prefixed = await get("/en/posts/x");
         expect([prefixed.status, prefixed.headers.get("location")]).toEqual([301, "/posts/x"]);
+        // its leading slashes one: a path on this site, never another's (//evil.com)
+        for (const p of ["/en//evil.com/login", "/en///evil.com/login", "/en/\\evil.com/login", "/en/%5Cevil.com/login"])
+          expect((await get(p)).headers.get("location")).toMatch(/^\/(?![/\\])/);
+        expect((await get("/en//evil.com/login")).headers.get("location")).toBe("/evil.com/login");
         // a load: its page's locale, and so does a navigation's data request
         // (fk's markers between a text's parts left out)
         const postPage = (await (await get("/pt/posts/x")).text()).replace(/<!--[^>]*-->/g, "");
