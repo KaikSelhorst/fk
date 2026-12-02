@@ -168,6 +168,13 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(order).toEqual(["b", "span", "i", "div"]);
   });
 
+  test("a void element's ref runs (#2)", () => {
+    const got: Element[] = [];
+    const root = container();
+    render(<div><input ref={(el) => got.push(el)} /><img ref={(el) => got.push(el)} /></div>, root);
+    expect(got.map((el) => el.nodeName)).toEqual(["INPUT", "IMG"]);
+  });
+
   test("invalid HTML nesting still renders as written", () => {
     const root = container();
     render(

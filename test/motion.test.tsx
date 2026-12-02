@@ -161,6 +161,24 @@ describe.skipIf(!compiled)("leave", () => {
   });
 });
 
+describe.skipIf(!compiled)("on a void element (#3)", () => {
+  test("enter runs, and leave is waited for", async () => {
+    const show = signal(false);
+    const entered: Element[] = [];
+    const out = controlled();
+    const root = mount(() => <div>{show.value && <img src="/a.png" enter={(el: Element) => entered.push(el)} leave={out.fn} />}</div>);
+    show.value = true;
+    await tick();
+    expect(entered.map((el) => el.nodeName)).toEqual(["IMG"]);
+    show.value = false;
+    await tick();
+    expect(html(root)).toBe('<div><img src="/a.png" data-leaving></img></div>');
+    out.ends[0]!();
+    await tick();
+    expect(html(root)).toBe("<div></div>");
+  });
+});
+
 describe.skipIf(!compiled)("enter", () => {
   test("runs once the element is in the page, with leaving false", async () => {
     const show = signal(false);

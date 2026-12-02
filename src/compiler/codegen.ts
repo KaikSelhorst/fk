@@ -527,7 +527,14 @@ export class Codegen {
         if (href !== undefined || live) ops.push(`_$link(${ref(path)}${live ? ", 1" : ""});`);
       }
       html += ">";
-      if (VOID.has(el.name) && !svg) return html;
+      const done = () => {
+        if (refCode !== null) ops.push(`_$ref(${ref(path)}, ${value(refCode)});`);
+        ops.push(...motion);
+      };
+      if (VOID.has(el.name) && !svg) {
+        done();
+        return html;
+      }
 
       const childSvg = svg && el.name !== "foreignObject";
       const inner = [...ancestors, el.name];
@@ -586,8 +593,7 @@ export class Codegen {
           }
         });
       }
-      if (refCode !== null) ops.push(`_$ref(${ref(path)}, ${value(refCode)});`);
-      ops.push(...motion);
+      done();
       return `${html}</${el.name}>`;
     };
 

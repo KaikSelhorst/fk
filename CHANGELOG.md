@@ -15,6 +15,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   build answered with a 404. The server keeps its own `server.js.map`, for
   its stack traces: it is not served. `fk dev` keeps its inline maps.
 
+### Fixed
+
+- A `ref` on a void element (`<input>`, `<img>`…) runs: the compiler
+  dropped it (#2).
+- `enter` and `leave` on a void element animate it: the compiler dropped
+  them too (#3).
+
 ## [0.49.0] - 2026-12-24
 
 Back and forward put the page where it was at once, with an app's smooth
