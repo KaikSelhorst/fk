@@ -543,7 +543,8 @@ const clientBuild = async (client: string, production: boolean, outdir?: string,
     target: "browser",
     minify: production,
     splitting: true,
-    sourcemap: production ? "linked" : "inline",
+    // in production none: a map would serve the build machine's paths (its `sources`) and the code unminified
+    sourcemap: production ? "none" : "inline",
     // in production every file is named by its content, the entry too: a
     // browser keeps them for good (see buildSSR)
     naming: { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
@@ -1862,7 +1863,8 @@ switch (command) {
       minify: true,
       // a dynamic import() (lazy components) becomes its own chunk
       splitting: true,
-      sourcemap: "linked",
+      // none: a map beside the files would serve the build machine's paths and the code unminified (see clientBuild)
+      sourcemap: "none",
       define: { "process.env.NODE_ENV": '"production"', "process.env.FK_BROWSER": '"1"' },
       env: "PUBLIC_*",
       plugins: [fk(), ...(await appPlugins(dirname(resolve(entry)), true))],
@@ -1874,7 +1876,6 @@ switch (command) {
     // the fonts its stylesheets carry, files beside it (any static host serves them)
     builtFonts(result.outputs, outdir, "");
     for (const out of result.outputs) {
-      if (out.kind === "sourcemap") continue;
       const size = out.size;
       const gz = Bun.gzipSync(await out.arrayBuffer()).length;
       console.log(`  ${relative(process.cwd(), out.path).padEnd(40)} ${(size / 1024).toFixed(2)} kB  (gzip ${(gz / 1024).toFixed(2)} kB)`);

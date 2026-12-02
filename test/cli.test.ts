@@ -53,6 +53,10 @@ describe("cli", () => {
       const r = Bun.spawnSync([process.execPath, CLI, "build", "--outdir", out], { cwd: EXAMPLE });
       expect(r.exitCode).toBe(0);
       expect(existsSync(join(out, "index.html"))).toBe(true);
+      // no source map beside a page's scripts, nor the comment asking for one
+      const files = readdirSync(out);
+      expect(files.filter((f) => f.endsWith(".map"))).toEqual([]);
+      for (const f of files.filter((f) => f.endsWith(".js"))) expect(readFileSync(join(out, f), "utf8")).not.toContain("sourceMappingURL");
     } finally {
       rmSync(out, { recursive: true, force: true });
     }
@@ -771,11 +775,15 @@ describe("server functions: an app built and in fk dev", () => {
       const app = join(top, "app");
       const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
       expect(b.exitCode).toBe(0);
-      const client = readdirSync(join(app, "dist/client"))
-        // (and their source maps, which the server sends too)
-        .filter((f) => f.endsWith(".js") || f.endsWith(".js.map"))
+      const files = readdirSync(join(app, "dist/client"));
+      // no source map: it would serve the build machine's paths, and its code unminified
+      expect(files.filter((f) => f.endsWith(".map"))).toEqual([]);
+      const client = files
+        .filter((f) => f.endsWith(".js"))
         .map((f) => readFileSync(join(app, "dist/client", f), "utf8"))
         .join("\n");
+      expect(client).not.toContain("sourceMappingURL");
+      expect(client).not.toContain(top);
       expect(client).toContain("/__fk/fn/lib%2Fposts.ts%23like");
       expect(client).toContain("/__fk/fn/lib%2Flate.ts%23late");
       expect(client).not.toContain("TOP-SECRET");
