@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- `fk build` writes no source map for the browser: each script's `.map`
+  was served beside it, with the build machine's paths (its `sources`) and
+  the code unminified (the server's code was never in it). The browser's
+  scripts no longer ask for one either (`sourceMappingURL`), which a static
+  build answered with a 404. The server keeps its own `server.js.map`, for
+  its stack traces: it is not served. `fk dev` keeps its inline maps.
+
 ## [0.49.0] - 2026-12-24
 
 Back and forward put the page where it was at once, with an app's smooth
