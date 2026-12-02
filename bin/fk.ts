@@ -1378,9 +1378,35 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   const byRoute = entry !== null ? assets.css : {};
   const routed = Object.keys(byRoute).length > 0;
   const files = new Set(routed ? Object.values(assets.cssFile) : []);
-  const text = entry === null || routed ? null : readFileSync(join(clientDir, entry), "utf8");
+  // a font's faces for other scripts (unicode-range without Latin letters: a Chinese font's hundred slices) out of
+  // the page's head, in a stylesheet at its body's end: they no longer hold the first paint back (a page of Chinese,
+  // Edge, a slow 4G: 1,344 → 300 ms), the Latin face and the fallbacks still in the head (the line's height from the
+  // start: no shift). `text` without them, and their stylesheet's URL (none: undefined)
+  const lateFaces = (text: string): [string, string | undefined] => {
+    const late = (text.match(/@font-face\s*\{[^}]*\}/g) ?? []).filter((f) => rangeOf(f) !== undefined && !covers(rangeOf(f), 0x61));
+    if (late.length === 0) return [text, undefined];
+    const body = late.join("");
+    const name = `late-${Bun.hash(body).toString(36).slice(0, 8)}.css`;
+    mkdirSync(join(clientDir, "_fk", "font"), { recursive: true });
+    writeFileSync(join(clientDir, "_fk", "font", name), body);
+    hashed.push("/_fk/font/" + name);
+    let critical = text;
+    for (const f of late) critical = critical.replace(f, "");
+    return [critical, "/_fk/font/" + name];
+  };
+  const full = entry === null || routed ? null : readFileSync(join(clientDir, entry), "utf8");
+  // the hashed files the server sends as immutable (filled below, its late faces' first)
+  const hashed: string[] = [];
+  // without routes/: the client's CSS split the same way, its late faces linked at each page's end
+  const [text, clientLate] = full === null ? [null, undefined] : lateFaces(full);
   const inline = text !== null && Bun.gzipSync(text).length <= INLINE_CSS ? text : null;
-  const css = inline === null && !routed ? entry : null;
+  let css = inline === null && !routed ? entry : null;
+  // (what is left past INLINE_CSS, once its late faces are out: a file of its own, linked in the head)
+  if (css !== null && clientLate !== undefined) {
+    css = `/_fk/font/critical-${Bun.hash(text!).toString(36).slice(0, 8)}.css`;
+    writeFileSync(join(clientDir, css.slice(1)), text!);
+    hashed.push(css);
+  }
   const outputs = built.outputs.filter((o) => {
     const u = "/" + relative(clientDir, o.path).replaceAll("\\", "/");
     if (o.kind !== "asset" || !o.path.endsWith(".css") || u === css || files.has(u)) return true;
@@ -1389,27 +1415,18 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   });
   // the built files, each named by its content (the entry too): the server
   // sends them as immutable; public/'s, named by you, are revalidated
-  const hashed = [...outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/")), ...fonts];
+  hashed.push(...outputs.map((o) => "/" + relative(clientDir, o.path).replaceAll("\\", "/")), ...fonts);
   // each page's fonts, fetched with it: its routes' CSS's (or the app's, without routes/)
   const routeFonts = Object.fromEntries(Object.entries(byRoute).map(([id, text]) => [id, fontPreloads(text)]).filter(([, l]) => l !== ""));
   // a route file's CSS past INLINE_CSS (a font's hundreds of @font-face, a large Tailwind): linked to its file, kept by the
-  // browser for every page, as an app without routes/ links its own; the smaller written in the page as before
-  // a font's faces for other scripts (unicode-range without Latin letters: a Chinese font's hundred slices) out of
-  // the page's head, in a stylesheet at its body's end: they no longer hold the first paint back (a page of Chinese,
-  // Edge, a slow 4G: 1,344 → 300 ms), the Latin face and the fallbacks still in the head (the line's height from the
-  // start: no shift). A route file's own CSS file keeps every face, for a navigation to its page
+  // browser for every page, as an app without routes/ links its own; the smaller written in the page as before.
+  // Its faces for other scripts at the body's end (lateFaces); a route file's own CSS file keeps every face, for a
+  // navigation to its page
   const routeLate: Record<string, string> = {};
   for (const [id, text] of Object.entries(byRoute)) {
-    const late = (text.match(/@font-face\s*\{[^}]*\}/g) ?? []).filter((f) => rangeOf(f) !== undefined && !covers(rangeOf(f), 0x61));
-    if (late.length === 0) continue;
-    const body = late.join("");
-    const name = `late-${Bun.hash(body).toString(36).slice(0, 8)}.css`;
-    mkdirSync(join(clientDir, "_fk", "font"), { recursive: true });
-    writeFileSync(join(clientDir, "_fk", "font", name), body);
-    hashed.push("/_fk/font/" + name);
-    routeLate[id] = deployBase + "/_fk/font/" + name;
-    let critical = text;
-    for (const f of late) critical = critical.replace(f, "");
+    const [critical, late] = lateFaces(text);
+    if (late === undefined) continue;
+    routeLate[id] = deployBase + late;
     byRoute[id] = critical;
   }
   // (what a page will have written in it: its relative URLs made absolute, read from its own address otherwise)
@@ -1427,7 +1444,7 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
       routeLinks[id] = deployBase + file;
       delete byRoute[id];
     }
-  const appFonts = routed ? "" : fontPreloads(inline ?? (css === null ? "" : readFileSync(join(clientDir, css), "utf8")));
+  const appFonts = routed ? "" : fontPreloads(inline ?? text ?? "");
   // the entry's script (a CSS file imported by the client is an entry too)
   const entryURL = hashed[outputs.findIndex((o) => o.kind === "entry-point" && o.path.endsWith(".js"))]!;
   // what the server's pages name: the client's script, and its CSS (none: the page links none)
@@ -1451,6 +1468,8 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     "process.env.FK_CLIENT_PRELOAD": JSON.stringify(appFonts + assets.entry.map((u) => `<link rel="preload" as="script" crossorigin href="${at(u)}">`).join("")),
     // each route's faces for other scripts, a stylesheet at the body's end, by its id; none: "" (no code for them)
     "process.env.FK_ROUTE_LATE": JSON.stringify(Object.keys(routeLate).length > 0 ? JSON.stringify(routeLate) : ""),
+    // without routes/: the client's faces for other scripts, a stylesheet at each page's end; none: ""
+    "process.env.FK_CLIENT_LATE": JSON.stringify(clientLate === undefined ? "" : at(clientLate)),
     // each route's stylesheet linked, by its id (its CSS past INLINE_CSS); none: "" (and routeHead has no code for them)
     "process.env.FK_ROUTE_CSS_LINK": JSON.stringify(Object.keys(routeLinks).length > 0 ? JSON.stringify(routeLinks) : ""),
     // each route's fonts' preloads, by its id; none: "" (and routeHead has no code for them)

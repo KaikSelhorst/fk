@@ -1503,6 +1503,49 @@ export const App = () => <Card title="home" />;
     }, ["server.tsx"], "app/routes/layout");
   }, 60000);
 
+  test("fk build server.tsx: a font's faces for other scripts at each page's end, its Latin face and fallbacks in the head (written or linked)", async () => {
+    const geist = readFileSync(join(import.meta.dir, "../docs/public/fonts/geist.woff2"));
+    // (a Chinese slice of it, another file: as a font split by unicode-range has)
+    const han = Buffer.concat([geist, Buffer.from([0])]);
+    const css = `@font-face { font-family: Noto; src: url("./fonts/latin.woff2") format("woff2"); unicode-range: U+0000-00FF; }
+@font-face { font-family: Noto; src: url("./fonts/han.woff2") format("woff2"); unicode-range: U+4E00-9FFF; }
+body { font-family: Noto, sans-serif; }
+`;
+    const fonts = { "app/routes/fonts/latin.woff2": geist as unknown as string, "app/routes/fonts/han.woff2": han as unknown as string };
+    const hanFile = (dir: string) => readdirSync(join(dir, "_fk/font")).find((f) => f.endsWith(".woff2") && readFileSync(join(dir, "_fk/font", f)).length === han.length)!;
+    const check = async (dir: string, base: string, home: string) => {
+      const head = home.slice(0, home.indexOf("</head>"));
+      const file = hanFile(dir);
+      // the Chinese face not in the head (the Latin one and its fallbacks there: written, or in its file below)
+      expect(head).not.toContain(file);
+      const late = /<link rel="stylesheet" href="(\/_fk\/font\/late-[a-z0-9]+\.css)"><\/body>/.exec(home)?.[1];
+      expect(late).toBeDefined();
+      expect(readFileSync(join(dir, late!.slice(1)), "utf8")).toContain(file);
+      expect((await fetch(base + late)).headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      return head;
+    };
+    // small: written in the head
+    await built({ ...OWN, "app/routes/global.css": css, ...fonts }, async ({ dir, base, page }) => {
+      const head = await check(dir, base, await page("/"));
+      expect(head).toContain("<style>");
+      expect(head).toContain('font-family:"Noto fallback"');
+    }, ["server.tsx"], "app/routes/layout");
+    // past 4 kB gzip: what is left linked in the head, a file of its own without the Chinese face
+    let big = "";
+    for (let i = 0, x = 7; i < 400; i++) big += `.r${i} { color: #${(x = (x * 48271) % 2147483647).toString(16).slice(-6).padStart(6, "0")}; margin: ${x % 97}px ${x % 89}px }\n`;
+    await built({ ...OWN, "app/routes/global.css": css + big, ...fonts }, async ({ dir, base, page }) => {
+      const home = await page("/");
+      const head = await check(dir, base, home);
+      const link = /<link rel="stylesheet" href="(\/_fk\/font\/critical-[a-z0-9]+\.css)">/.exec(head)?.[1];
+      expect(link).toBeDefined();
+      const critical = readFileSync(join(dir, link!.slice(1)), "utf8");
+      expect(critical).toContain(".r399");
+      expect(critical).not.toContain(hanFile(dir));
+      expect(critical).toContain('font-family:"Noto fallback"');
+      expect(head).not.toContain("<style>");
+    }, ["server.tsx"], "app/routes/layout");
+  }, 60000);
+
   test("fk dev: the head links Bun's dev server's CSS, the server has the names; a class added to a module is there on the next page", async () => {
     const d = await devApp(APP, "app");
     try {

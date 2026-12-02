@@ -294,7 +294,10 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
     passes: options.passes,
     prefix: options.prefix ?? `${lead}${options.head ?? ""}</head><body><div id="app">`,
     // (a page's fonts for other scripts, at its end: fk build's FK_ROUTE_LATE, see routeHead; none, and this is not in it)
-    suffix: options.suffix ?? `</div>${scripts.join("")}${process.env.FK_ROUTE_LATE && options.request !== undefined ? routeTail(options.request) : ""}</body></html>`,
+    // (without routes/, the client's: fk build's FK_CLIENT_LATE, for its own CSS only)
+    suffix:
+      options.suffix ??
+      `</div>${scripts.join("")}${process.env.FK_ROUTE_LATE && options.request !== undefined ? routeTail(options.request) : ""}${process.env.FK_CLIENT_LATE && options.styles === undefined ? `<link rel="stylesheet" href="${process.env.FK_CLIENT_LATE}">` : ""}</body></html>`,
   };
   const crawler = CRAWLER.test(options.request?.headers.get("user-agent") ?? "");
   if (options.stream === false || crawler) {
