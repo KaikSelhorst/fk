@@ -15,6 +15,9 @@ const EVIL: Record<string, unknown> = JSON.parse(
     title: "ok",
     onclick: "alert(1)",
     onMouseOver: "alert(2)",
+    // HTML names are case-insensitive: these are onclick and onerror too
+    ONCLICK: "alert(7)",
+    Onerror: "alert(8)",
     'x" autofocus onfocus="alert(3)': "1",
     "data-a><img src=x onerror=alert(4)>": "2",
     "a=b": "3",
@@ -84,7 +87,11 @@ describe("in the browser", () => {
     expect(warn.mock.calls.map((c) => c[0])).toEqual([
       "fk: onclick takes a function, got string: ignored (a string is never set as an inline handler)",
       "fk: onMouseOver takes a function, got string: ignored (a string is never set as an inline handler)",
+      "fk: ONCLICK takes a function, got string: ignored (a string is never set as an inline handler)",
+      "fk: Onerror takes a function, got string: ignored (a string is never set as an inline handler)",
     ]);
+    expect(div.getAttribute("onerror")).toBeNull();
+    expect(root.innerHTML).not.toMatch(/alert\([78]\)/);
   });
 
   test("an event prop that is null, undefined or false sets nothing and warns of nothing", () => {

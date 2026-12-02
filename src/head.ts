@@ -46,7 +46,7 @@ export function keyOf(tag: string, p: Props): string | null {
 }
 
 /** The attributes of a head element (children aside). Shared with the server's side. */
-export const attrs = (p: Props) => Object.keys(p).filter((k) => k !== "children" && k !== "key" && k !== "ref" && !k.startsWith("on"));
+export const attrs = (p: Props) => Object.keys(p).filter((k) => k !== "children" && k !== "key" && k !== "ref" && !/^on/i.test(k));
 
 /**
  * A `<meta>` or `<link>` in the head: the one there for its key, else a new

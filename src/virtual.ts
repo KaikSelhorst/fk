@@ -86,8 +86,10 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   for (const k of Object.keys(props)) {
     if (OWN.has(k)) continue;
     const d = Object.getOwnPropertyDescriptor(props, k)!;
-    if (d.get === undefined && typeof d.value === "function" && k.startsWith("on")) outer.addEventListener(k.slice(2).toLowerCase(), d.value);
-    else $attr(outer, k, d.get !== undefined ? () => props[k] : d.value);
+    // on…, any case: a handler, or nothing (a string would be an inline handler)
+    if (/^on/i.test(k)) {
+      if (d.get === undefined && typeof d.value === "function") outer.addEventListener(k.slice(2).toLowerCase(), d.value);
+    } else $attr(outer, k, d.get !== undefined ? () => props[k] : d.value);
   }
   outer.addEventListener("scroll", () => (top.value = outer.scrollTop), { passive: true });
   $child(outer, new FkElement(Inner, {}), false);

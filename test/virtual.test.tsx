@@ -177,4 +177,16 @@ describe("VirtualList", () => {
     scrollTo(root, 10);
     expect(scrolled).toBe(1);
   });
+
+  test("an on… prop that is not a function, in any case, is never an inline handler", () => {
+    const evil: Record<string, unknown> = { onclick: "alert(1)", ONERROR: "alert(2)" }; // as data would have them
+    const root = mount(() => (
+      <VirtualList each={range(3)} rowHeight={10} height={50} {...evil}>
+        {(item: any) => <p>{item}</p>}
+      </VirtualList>
+    ));
+    const { scroller } = parts(root);
+    expect(scroller.getAttribute("onclick")).toBeNull();
+    expect(scroller.getAttribute("onerror")).toBeNull();
+  });
 });

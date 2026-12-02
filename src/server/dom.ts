@@ -187,7 +187,7 @@ function attrs(props: Record<string, unknown> | null | undefined): string {
   if (props == null) return "";
   let s = "";
   for (const k of Object.keys(props)) {
-    if (SKIP.has(k) || (k.charCodeAt(0) === 111 && k.charCodeAt(1) === 110) /* on… */ || !named(k)) continue;
+    if (SKIP.has(k) || ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on…, any case (HTML reads ONCLICK as onclick) */ || !named(k)) continue;
     s += k === "class" ? $scls(props[k]) : $sa(k, props[k]);
   }
   return s;

@@ -966,8 +966,9 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
     console.warn(`fk: <${el.localName} ${key}> went through the JSX runtime, not the compiler: its animation does not run. Build the module with fk's plugin (fk dev, fk build; in tests, its preload)`);
     return;
   }
-  // events: onClick, onInput, on:custom-event
-  if (key.charCodeAt(0) === 111 && key.charCodeAt(1) === 110) {
+  // events: onClick, onInput, on:custom-event (any case: HTML reads
+  // ONCLICK as onclick, so a spread's key in capitals is an event too)
+  if ((key.charCodeAt(0) | 32) === 111 && (key.charCodeAt(1) | 32) === 110) {
     // only a function: a string would become an attribute the browser runs
     // as code (onclick="…"), from data spread on the element
     if (typeof value !== "function") {
@@ -1540,7 +1541,7 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
     if (k === "ref") $ref(el, props.ref);
     else if (k === "children") {
       if (!hasChildren) insert(el, getter ? () => props.children : props.children);
-    } else if (k.charCodeAt(0) === 111 && k.charCodeAt(1) === 110 /* on */) setProp(el, k, props[k], svg);
+    } else if ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110 /* on, any case */) setProp(el, k, props[k], svg);
     else setProp(el, k, getter ? () => props[k] : props[k], svg);
   }
 }
