@@ -209,6 +209,16 @@ describe("server rendering (a server entry)", () => {
       expect((await fetch(`${base}/style%2Ecss`)).ok).toBe(true);
       // nothing outside public/, written plainly or encoded
       expect(await (await fetch(`${base}/%2e%2e%2fserver.tsx`)).text()).not.toContain("import");
+      // another site's name pointed at this machine (DNS rebinding): refused, saying why
+      const rebound = await fetch(`${base}/`, { headers: { host: `evil.example:${port}` } });
+      expect(rebound.status).toBe(403);
+      expect(await rebound.text()).toContain('found one to "evil.example:' + port + '"');
+      for (const host of [`127.0.0.1:${port}`, `app.localhost:${port}`, `[::1]:${port}`]) expect((await fetch(`${base}/`, { headers: { host } })).status).toBe(200);
+      // a WebSocket from another site's page: refused
+      const ws = (origin: string) => fetch(`${base}/`, { headers: { upgrade: "websocket", connection: "Upgrade", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13", origin } });
+      expect((await ws("http://evil.example")).status).toBe(403);
+      expect((await ws("null")).status).toBe(403);
+      expect((await ws(base)).status).not.toBe(403);
     } finally {
       proc.kill();
       await proc.exited;

@@ -842,6 +842,36 @@ function devErrorOf(error: unknown, kind: DevError["kind"], where: string, root:
  * updates in place on the page (see src/hot.ts). Its script tags go into
  * each page.
  */
+/** Whether `host` (a Host header, an Origin's host) names this machine: localhost, a name under .localhost, an IP address. */
+function localName(host: string): boolean {
+  let name: string;
+  try {
+    name = new URL("http://" + host).hostname;
+  } catch {
+    return false;
+  }
+  return name === "localhost" || name.endsWith(".localhost") || /^\d{1,3}(\.\d{1,3}){3}$/.test(name) || name.startsWith("[");
+}
+
+/**
+ * Why fk dev refuses `request` (null: it does not): its Host not a name of
+ * this machine (a DNS rebinding), or a WebSocket opened by a page of another
+ * site. As Bun's dev server does for its own bundles.
+ */
+function devForeign(request: Request): string | null {
+  const host = request.headers.get("host") ?? "";
+  if (!localName(host)) return `fk dev: fk expected a request to localhost, a name under .localhost or an IP address, and found one to ${JSON.stringify(host)}: refused (another site's name pointed at this machine). Open the app at http://localhost`;
+  const origin = request.headers.get("origin");
+  if (request.headers.get("upgrade")?.toLowerCase() === "websocket" && origin !== null) {
+    let o: URL | null = null;
+    try {
+      o = new URL(origin);
+    } catch {}
+    if (o === null || !localName(o.host)) return `fk dev: fk expected a WebSocket from a page of this app, and found one from ${JSON.stringify(origin)}: refused`;
+  }
+  return null;
+}
+
 async function serveSSR(server: string, client: string, regenerate?: () => void) {
   const pages = new Set<ReadableStreamDefaultController>();
   /** Sends `message` to the open pages (see LIVE). */
@@ -1001,6 +1031,10 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       drain: (ws) => sockets?.drain?.(ws),
     } satisfies Bun.WebSocketHandler<any>,
     async fetch(request: Request, srv: Bun.Server<any>) {
+      // a name this machine is reached by: another site's (its DNS pointed here, a
+      // rebinding) reads the app's pages and calls its functions as a same-origin page
+      const foreign = devForeign(request);
+      if (foreign !== null) return new Response(foreign, { status: 403, headers: { "content-type": "text/plain; charset=utf-8" } });
       const path = new URL(request.url).pathname;
       if (path === "/__fk/live")
         return request.method === "HEAD"
