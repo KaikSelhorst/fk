@@ -1,8 +1,25 @@
 // Minimal DOM, for tests only (avoids depending on happy-dom/jsdom).
 
+/** The document of `<template>` contents (see MNode.inert). */
+const INERT_DOC = { inert: true };
+/** A node and its subtree moved into (or out of) a template's document. */
+function adopt(n: MNode, inert: boolean) {
+  n.inert = inert;
+  for (const c of n.childNodes) adopt(c, inert);
+}
+
 class MNode {
   parentNode: MNode | null = null;
   childNodes: MNode[] = [];
+  /**
+   * In a `<template>`'s contents, or cloned from them, and not yet put under
+   * the page's nodes: it belongs to the template's document, which has no URL
+   * (an <a>'s pathname is ""), as in the browser.
+   */
+  inert = false;
+  get ownerDocument(): unknown {
+    return this.inert ? INERT_DOC : (globalThis as any).document;
+  }
   constructor(
     public nodeType: number,
     public nodeName: string,
@@ -40,6 +57,7 @@ class MNode {
       return n;
     }
     if (n.parentNode) n.parentNode.removeChild(n);
+    if (n.inert !== this.inert) adopt(n, this.inert);
     if (ref == null) this.childNodes.push(n);
     else {
       const i = this.childNodes.indexOf(ref);
@@ -73,6 +91,7 @@ class MNode {
   }
   cloneNode(deep = false): MNode {
     const copy = this.shallowClone();
+    copy.inert = this.inert;
     if (deep) for (const c of this.childNodes) copy.appendChild(c.cloneNode(true));
     return copy;
   }
@@ -169,6 +188,7 @@ class MElement extends MNode {
   }
   private anchorURL() {
     if (this.localName !== "a" || this.namespaceURI !== null) return undefined;
+    if (this.inert) return { pathname: "", origin: "null" };
     return new URL(this.attributes.get("href") ?? "", (globalThis as any).location?.href ?? "http://localhost/");
   }
   get className() {
@@ -213,7 +233,7 @@ class MElement extends MNode {
     (this.listeners[type] ??= []).push(fn);
   }
   /** `<template>` contents (a fragment), like the real DOM */
-  content: MNode | null = this.nodeName === "TEMPLATE" ? new MNode(11, "#document-fragment") : null;
+  content: MNode | null = this.nodeName === "TEMPLATE" ? Object.assign(new MNode(11, "#document-fragment"), { inert: true }) : null;
   get innerHTML(): string {
     return this.childNodes.map(serialize).join("");
   }

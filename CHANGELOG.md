@@ -28,6 +28,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   paint (and posts it without JavaScript): the server wrote `value` as an
   attribute of the select, which HTML does not have, and selected no option;
   it now marks the option with that value (or that text) `selected` (#4).
+- A link made after the page's first render (a branch that turns true, a
+  menu that opens, a list's) to the current page gets `aria-current="page"`:
+  the router read the link's resolved pathname while it still belonged to
+  the template it was cloned from, which has no URL, so it was `""` and the
+  link never matched; such a link's href is now resolved against the page's
+  URL (#5).
 
 ## [0.49.0] - 2026-12-24
 

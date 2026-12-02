@@ -218,8 +218,12 @@ let watch: MutationObserver | null = null;
 /** `aria-current="page"` on a link to the current page, removed from the others. */
 function markLink(s: RouterState, a: Element) {
   const h = a.getAttribute("href");
-  // the page's own links: the anchor resolved its href already (an SVG <a> has no pathname)
-  const on = h !== null && isCurrent(s === page && typeof (a as HTMLAnchorElement).pathname === "string" ? (a as HTMLAnchorElement) : h, s.url);
+  // the page's own links: the anchor resolved its href already (an SVG <a> has
+  // no pathname). Not one cloned from a template and not in the page yet (a
+  // branch's, a list's): it belongs to the template's document, which has no
+  // URL, and its pathname is "" (#5)
+  const own = s === page && a.ownerDocument === document && typeof (a as HTMLAnchorElement).pathname === "string";
+  const on = h !== null && isCurrent(own ? (a as HTMLAnchorElement) : h, s.url);
   if (on !== a.hasAttribute("aria-current")) on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
 }
 

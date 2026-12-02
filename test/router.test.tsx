@@ -1,6 +1,6 @@
 import { container, document, fire, history, window } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { ErrorBoundary, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
+import { ErrorBoundary, For, lazy, onCleanup, render, signal, Suspense, type Children } from "fk";
 import { href, Navigate, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
 import { remote } from "../src/fn";
 import { layoutTypes, otherDocuments, viewTransitions } from "../src/router";
@@ -560,6 +560,22 @@ describe("links", () => {
     to.value = "/b";
     await Promise.resolve();
     expect(a.getAttribute("aria-current")).toBe("page");
+  });
+
+  test("links made later on the current page: a branch's, a list's (#5)", () => {
+    const shown = signal(false);
+    const root = mount(
+      <div>
+        <Router>
+          <Route path="/[...rest]" component={() => null} />
+        </Router>
+        {() => shown.value && <a href="/menu">late</a>}
+        {() => shown.value && <nav><For each={["/menu", "/other"]}>{(h: string) => <a href={h}>{h}</a>}</For></nav>}
+      </div>,
+    );
+    navigate("/menu");
+    shown.value = true;
+    expect(html(root)).toBe('<div><a href="/menu" aria-current="page">late</a><nav><a href="/menu" aria-current="page">/menu</a><a href="/other">/other</a></nav></div>');
   });
 
   test("a link made after the navigation, and one whose page it leaves", () => {
