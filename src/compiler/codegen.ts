@@ -494,6 +494,8 @@ export class Codegen {
       // with a spread, every prop is applied at runtime, in order (a later one
       // wins); the template holds the tag and the children
       const spread = attrs.some((a) => a.kind === "spread");
+      // where this element's own ops start (a <select>'s move after its children's, see below)
+      const own = ops.length;
       if (spread) {
         const sources = propSources(attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
@@ -535,6 +537,7 @@ export class Codegen {
         done();
         return html;
       }
+      const mid = ops.length;
 
       const childSvg = svg && el.name !== "foreignObject";
       const inner = [...ancestors, el.name];
@@ -593,6 +596,9 @@ export class Codegen {
           }
         });
       }
+      // a <select>'s value is set once its options have theirs (written
+      // before, it matches none of them yet and selects nothing)
+      if (el.name === "select" && mid > own) ops.push(...ops.splice(own, mid - own));
       done();
       return `${html}</${el.name}>`;
     };

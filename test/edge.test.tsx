@@ -1199,6 +1199,16 @@ describe("select value", () => {
     expect(value(c)).toBe("c");
   });
 
+  test("static options whose text is not their value, the value live (#1)", () => {
+    const v = signal("b");
+    const root = container();
+    render(<select value={v.value}><option value="a">A</option><option value="b">B</option></select>, root);
+    expect(value(root)).toBe("b");
+    if (!compiled) return; // without the compiler, `v.value` is read once
+    v.value = "a";
+    expect(value(root)).toBe("a");
+  });
+
   test("a value set while its option exists is not set again when options change (the user's choice stays)", () => {
     const opts = signal(["a", "b"]);
     const root = container();

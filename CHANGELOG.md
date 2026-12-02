@@ -17,6 +17,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A `<select value>` made in the browser selects its option: the compiler
+  set the select's value before its options had theirs, so none matched and
+  nothing was selected (an option's text was its value until then) (#1).
 - A `ref` on a void element (`<input>`, `<img>`…) runs: the compiler
   dropped it (#2).
 - `enter` and `leave` on a void element animate it: the compiler dropped
