@@ -6,6 +6,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A font's faces for other scripts (a Chinese font's slices) at each page's
+  end with a server of its own too (no routes/), as with routes/: the
+  client's CSS without them, written in the head or past 4 kB gzip linked,
+  the Latin face and the fallbacks in it. 0 B for an app without such
+  fonts.
+
+### Fixed
+
+- Back and forward put the page where it was at once: with an app's
+  `scroll-behavior: smooth` (for its anchors), the browser slid it there
+  from the top, ~1 s for a long page. The router holds it instant while the
+  browser restores the scroll (a navigation forward already scrolled at
+  once). +48 B gzip with the router.
+
 ## [0.48.0] - 2026-12-24
 
 Fonts from the app's own `@font-face`, fitted and preloaded, a page's first
