@@ -134,8 +134,9 @@ const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
  * and an empty file input (no name, no bytes) absent, so a required field
  * says so and an optional one passes (an empty number field is not 0).
  * The rest as the browser sent it: text and Files, coercion the schema's.
- * A name reaching a prototype, or an index past the form's own size, is the
- * request's error (400).
+ * A name reaching a prototype, an index past the form's own size, or a
+ * part of a list that is no index (`items.length`), is the request's error
+ * (400).
  */
 export function formObject(form: FormData): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -153,7 +154,12 @@ export function formObject(form: FormData): Record<string, unknown> {
     if (path.some((p) => UNSAFE.has(p) || (/^\d+$/.test(p) && +p >= size)))
       throw new Response(`a form's field ${JSON.stringify(raw)}: fk expected names of fields (address.street, items.0.name), and found one reaching an object's prototype or an index past the form's ${size} fields`, { status: 400 });
     let at: any = out;
-    for (let i = 0; i < path.length - 1; i++) {
+    for (let i = 0; i < path.length; i++) {
+      // a list's parts are indexes: `items.length` would set its length
+      // (`items.length=4294967295`, a list a validator loops over for good)
+      if (Array.isArray(at) && !/^\d+$/.test(path[i]!))
+        throw new Response(`a form's field ${JSON.stringify(raw)}: fk expected an index after ${JSON.stringify(path.slice(0, i).join("."))}, a list (items.0.name), and found ${JSON.stringify(path[i])}`, { status: 400 });
+      if (i === path.length - 1) break;
       const next = at[path[i]!];
       at = typeof next === "object" && next !== null && !(next instanceof Blob) ? next : (at[path[i]!] = /^\d+$/.test(path[i + 1]!) ? [] : {});
     }

@@ -1086,6 +1086,20 @@ describe("a server function with a schema; a form's fields; files in a call", ()
     expect(({} as { admin?: unknown }).admin).toBeUndefined();
   });
 
+  test("a list's part that is no index (tags.length): a 400, the list's length never set", async () => {
+    let called = false;
+    reg("lib/forms.ts#tags", schema(() => []), async () => ((called = true), null));
+    for (const [second, value] of [["tags.length", "4294967295"], ["tags.length", "abc"], ["tags.length.x", "1"], ["tags.push", "1"]]) {
+      const form = new FormData();
+      form.append("tags.0", "x");
+      form.append(second, value);
+      const r = (await call("lib/forms.ts#tags", { body: form }))!;
+      expect(r.status).toBe(400);
+      expect(await r.text()).toContain(`a form's field ${JSON.stringify(second)}: fk expected an index after "tags"`);
+    }
+    expect(called).toBe(false);
+  });
+
   test("files in a call's arguments: each put back in its place ({ \"fk:file\": n }); a number with no file, one used twice, a text: refused", async () => {
     let got: unknown;
     reg("lib/files.ts#upload", async (o: unknown, n: unknown) => ((got = [o, n]), 1));
