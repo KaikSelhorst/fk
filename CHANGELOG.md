@@ -14,6 +14,23 @@ and the project uses [Semantic Versioning](https://semver.org/).
   scripts no longer ask for one either (`sourceMappingURL`), which a static
   build answered with a 404. The server keeps its own `server.js.map`, for
   its stack traces: it is not served. `fk dev` keeps its inline maps.
+- An `on…` prop spread from data in capitals (`ONCLICK`, `Onerror`) is no
+  longer an inline handler: HTML names are case-insensitive, and only the
+  lowercase spelling was kept out. On the server, in the browser, in head
+  tags and on a `VirtualList` (#6).
+- A form's field that names a part of a list that is no index
+  (`tags.length=4294967295`) is a 400: it set the list's length, and a
+  validator looping over it blocked the server (#7).
+- `fk messages import` writes a translation's line breaks as `\n`: a text
+  with one became a template over two lines, and the next import replaced
+  only its first, leaving the rest as code that ran with the app. A message
+  written over lines is replaced whole (#8).
+- `/<default locale>//evil.com` redirects to `/evil.com`, not to another
+  site's `//evil.com` (#9).
+- `fk dev` with a server refuses a request whose `Host` is not localhost, a
+  name under `.localhost` or an IP address (another site's name pointed at
+  this machine, a DNS rebinding), and a WebSocket from another site's page
+  (#10).
 
 ### Fixed
 
