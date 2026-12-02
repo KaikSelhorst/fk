@@ -2585,6 +2585,18 @@ describe("locales", () => {
       expect(pt).toContain('plural(n, { one: "1 item", other: `${n} itens` })');
       // and the app builds with it
       expect(Bun.spawnSync([process.execPath, CLI, "build"], { cwd: dir, stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
+      // a text with line breaks: escaped on one line, never code of its own, imported once and again
+      const evil = 'Oi {name}\nrequire("fs").writeFileSync("PWNED","x");//\r\u2028`${1}\\';
+      for (let i = 0; i < 2; i++) {
+        writeFileSync(join(dir, "translations/pt.json"), JSON.stringify({ hello: evil }));
+        expect(run("import", "translations/pt.json").exitCode).toBe(0);
+      }
+      const again = readFileSync(join(dir, "messages/pt.ts"), "utf8");
+      expect(again.split("\n").filter((l) => l.includes("PWNED"))).toEqual(['export const hello = (name: string) => `Oi ${name}\\nrequire("fs").writeFileSync("PWNED","x");//\\r\\u2028\\`\\${1}\\\\`;']);
+      expect(existsSync(join(dir, "PWNED"))).toBe(false);
+      // and read back as the translator wrote it
+      expect(run("export").exitCode).toBe(0);
+      expect(JSON.parse(readFileSync(join(dir, "translations/pt.json"), "utf8")).hello).toBe(evil);
     });
   }, 60000);
 

@@ -304,6 +304,8 @@ interface Declared {
   params: string;
   names: string[];
   text: string | undefined;
+  /** A text message's declaration as written, whole (its literal may span lines): what an import replaces. */
+  written?: string;
 }
 
 /** Every message a locale's file exports, read from its source: those that are text, and those with logic. */
@@ -321,16 +323,24 @@ function declaredMessages(file: string): Map<string, Declared> {
       lit = lit.slice(1, -1);
       // only its parameters put in: any other expression is logic
       const rest = lit.replace(/\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g, (all, n: string) => (names.includes(n) ? `{${n}}` : all));
-      text = rest.includes("${") ? undefined : rest.replace(/\\`/g, "`").replace(/\\\\/g, "\\");
+      let logic = false;
+      // escapes read back in one pass: an escaped `\${` is text, one not escaped is logic
+      const read = rest.replace(/\\(u2028|u2029|[nr`$\\])|\$\{/g, (all, c: string | undefined) => (c === undefined ? ((logic = true), all) : (c === "n" ? "\n" : c === "r" ? "\r" : c === "u2028" ? "\u2028" : c === "u2029" ? "\u2029" : c)));
+      text = logic ? undefined : read;
     } else text = lit.startsWith('"') ? JSON.parse(lit) : lit.slice(1, -1).replace(/\\'/g, "'");
-    out.set(m[1]!, { params, names, text });
+    out.set(m[1]!, { params, names, text, written: m[0] });
   }
   return out;
 }
 
-/** A message's text as TypeScript: `{name}` its parameter, the rest written as it is. */
+/**
+ * A message's text as TypeScript: `{name}` its parameter, the rest written
+ * as it is, on one line: a line break in a translator's text is `\n`, so
+ * nothing of it is ever a line of code of its own.
+ */
 function asTemplate(text: string, names: string[]): string {
-  return "`" + text.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${").replace(/\{([A-Za-z_$][\w$]*)\}/g, (all, n: string) => (names.includes(n) ? "${" + n + "}" : all)) + "`";
+  const escaped = text.replace(/[\\`\n\r\u2028\u2029]|\$\{/g, (c) => (c === "\n" ? "\\n" : c === "\r" ? "\\r" : c === "\u2028" ? "\\u2028" : c === "\u2029" ? "\\u2029" : "\\" + c));
+  return "`" + escaped.replace(/\{([A-Za-z_$][\w$]*)\}/g, (all, n: string) => (names.includes(n) ? "${" + n + "}" : all)) + "`";
 }
 
 /**
@@ -372,6 +382,10 @@ function messagesCommand(a: string[]) {
     let written = 0;
     for (const [k, text] of Object.entries(texts)) {
       if (text === "") continue;
+      if (typeof text !== "string") {
+        console.warn(`\x1b[33mfk\x1b[0m ${file}: \`${k}\` is ${JSON.stringify(text)}, where fk expected its text (a string): left out`);
+        continue;
+      }
       const d = def.get(k);
       if (d === undefined) {
         console.warn(`\x1b[33mfk\x1b[0m ${file}: \`${k}\` is not in ${relative(root, loc.files[loc.def]!)}: left out`);
@@ -386,8 +400,9 @@ function messagesCommand(a: string[]) {
         console.warn(`\x1b[33mfk\x1b[0m ${file}: \`${k}\` names {${unknown.join("}, {")}}, which \`${k}\` does not take (${d.names.join(", ") || "none"}): left as text`);
       }
       const line = `export const ${k} = (${d.params}) => ${asTemplate(text, d.names)};`;
-      const at = new RegExp(`^export const ${k.replace(/\$/g, "\\$")}\\s*=.*$`, "m");
-      code = at.test(code) ? code.replace(at, () => line) : code + (code === "" || code.endsWith("\n") ? "" : "\n") + line + "\n";
+      // the declaration whole, as read (a literal written over lines too)
+      const was = own.get(k)?.written;
+      code = was !== undefined && code.includes(was) ? code.replace(was, () => line) : code + (code === "" || code.endsWith("\n") ? "" : "\n") + line + "\n";
       written++;
     }
     writeFileSync(target, code);
