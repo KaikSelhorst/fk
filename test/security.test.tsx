@@ -6,8 +6,10 @@
 // --outdir (cli.test.ts).
 import { container } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { render } from "fk";
+import { render, signal } from "fk";
 import { serverBuild, serverRender } from "./ssr-helpers";
+
+const compiled = process.env.FK_COMPILE !== "0";
 
 /** Keys and values an attacker could put in an object the app spreads. */
 const EVIL: Record<string, unknown> = JSON.parse(
@@ -26,6 +28,8 @@ const EVIL: Record<string, unknown> = JSON.parse(
   }),
 );
 const PAYLOAD = `"'><script>alert(5)</script>&amp;\u2028\u2029`;
+/** javascript: URLs as a browser still runs them: any case, spaces and control characters before, tabs and line breaks inside. */
+const SCRIPT_URLS = ["javascript:alert(1)", "JavaScript:alert(1)", " \x01javascript:alert(1)", "java\tscr\nipt:alert(1)", "\x00javascript:alert(1)"];
 
 let warn: ReturnType<typeof spyOn<Console, "warn">>;
 beforeEach(() => {
@@ -64,6 +68,19 @@ describe("on the server", () => {
     expect(head).not.toContain("onclick");
   });
 
+  test("a javascript: URL from data is left out of a link's, a frame's and a form's URL; the JSX's own stays", async () => {
+    for (const url of SCRIPT_URLS) {
+      const html = await serverRender("security", (app) => app.Urls({ url }));
+      // (the JSX's own: written in the compiled template; without the compiler it is a value as any other)
+      expect(html.match(/href=|src=|action=/g)).toEqual(compiled ? ["href="] : null);
+      if (compiled) expect(html).toContain('<a href="javascript:void 0">own</a>');
+      // in another attribute, text
+      expect(html).toContain(" title=");
+    }
+    // a URL that only looks like one: kept
+    expect(await serverRender("security", (app) => app.Urls({ url: "/javascript:x" }))).toContain('<iframe src="/javascript:x">');
+  });
+
   test("data sent in the page cannot close its script, nor break it with a line separator", async () => {
     const html = await serverRender("security", (app) => app.Data({ s: "</script><script>alert(6)</script>\u2028\u2029" }));
     const script = html.slice(html.indexOf('<script type="fk/data">'));
@@ -92,6 +109,31 @@ describe("in the browser", () => {
     ]);
     expect(div.getAttribute("onerror")).toBeNull();
     expect(root.innerHTML).not.toMatch(/alert\([78]\)/);
+  });
+
+  test("a javascript: URL from data is never set where a click or a frame runs it; another attribute keeps it as text", () => {
+    for (const url of SCRIPT_URLS) {
+      const root = container();
+      const link = signal("/ok");
+      render(() => (
+        <p>
+          <a href={url}>a</a>
+          <iframe src={url} />
+          <form action={url} />
+          <a title={url} />
+          <a href={() => link.value} />
+          <a {...{ href: url }} />
+        </p>
+      ), root);
+      const [a, frame, form, titled, live, spread] = [...(root.firstChild as Element).childNodes] as Element[];
+      expect([a!.getAttribute("href"), frame!.getAttribute("src"), form!.getAttribute("action"), spread!.getAttribute("href")]).toEqual([null, null, null, null]);
+      expect(titled!.getAttribute("title")).toBe(url);
+      // a live one: removed when it turns into one
+      expect(live!.getAttribute("href")).toBe("/ok");
+      link.value = url;
+      expect(live!.getAttribute("href")).toBeNull();
+    }
+    expect(warn.mock.calls[0]![0]).toBe('fk: href="javascript:alert(1)" is a javascript: URL: left out (one from data would run as code on a click; write a handler, onClick)');
   });
 
   test("an event prop that is null, undefined or false sets nothing and warns of nothing", () => {

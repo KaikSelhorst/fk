@@ -18,7 +18,7 @@
 // server's (src/server/dom.ts) collects them for fk/server to write.
 import { isSignal, onCleanup, renderEffect, untrack } from "./reactive";
 import { shared } from "./resource";
-import { URL_ATTRS, baseUrl } from "./elements";
+import { URL_ATTRS, baseUrl, scriptUrl } from "./elements";
 
 type Props = Record<string, unknown>;
 
@@ -66,7 +66,7 @@ function tag(name: string, props: Props): null {
   renderEffect(() => {
     for (const k of keys) {
       const v = read(props[k]);
-      if (v == null || v === false) e.removeAttribute(k);
+      if (v == null || v === false || (typeof v === "string" && scriptUrl(k, v))) e.removeAttribute(k);
       else e.setAttribute(k, v === true ? "" : (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(k) ? baseUrl(process.env.FK_BASE!, k, String(v)) : String(v));
     }
   });

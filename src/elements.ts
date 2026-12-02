@@ -36,6 +36,25 @@ export const NO_ATTRIBUTE = new Set(["indeterminate", "srcObject", "volume", "pl
  */
 export const URL_ATTRS = new Set(["href", "src", "srcset", "action", "formaction", "poster"]);
 
+/** The attributes a browser runs a `javascript:` URL from (a link's, a frame's, a form's). */
+const RUNS = new Set(["href", "src", "action", "formaction", "xlink:href"]);
+
+/**
+ * Whether `value`, set on attribute `name`, is a `javascript:` URL as a
+ * browser reads one (any case; spaces and control characters before it,
+ * tabs and line breaks inside it ignored). A value from data written there
+ * would run as code on a click: fk leaves it out (one written in the JSX
+ * itself, a literal, is the app's and stays).
+ */
+export function scriptUrl(name: string, value: string): boolean {
+  const c = value.charCodeAt(0);
+  // (most values start with neither j nor a space: the check ends there)
+  return ((c | 32) === 106 || c <= 32) && RUNS.has(name) && /^[\x00-\x20]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i.test(value);
+}
+
+/** In development, why a value was left out (see scriptUrl). */
+export const scriptUrlWarning = (name: string, value: string) => `fk: ${name}=${JSON.stringify(value.length > 60 ? value.slice(0, 60) + "…" : value)} is a javascript: URL: left out (one from data would run as code on a click; write a handler, onClick)`;
+
 /**
  * `value` of URL attribute `name` under `base` ("/repo"): an absolute path
  * gets it ("/" is "/repo/"), a full URL, a protocol-relative one ("//cdn…"),

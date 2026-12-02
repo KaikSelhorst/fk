@@ -33,12 +33,15 @@ const Security = () => (
         is the one way to insert markup, and it inserts it as it is. Never pass it what a user wrote without a sanitizer.
       </li>
     </ul>
-    <h2>URLs are not checked</h2>
+    <h2>javascript: URLs are left out</h2>
     <p>
-      A link's <code>href</code> (or a <code>src</code>, or a form's <code>action</code>) is escaped, not checked. A{" "}
-      <code>javascript:</code> URL from a user runs their code when the link is clicked. fk leaves it as written, as Solid, Svelte and Vue do
-      (React 19 and Angular block it). Check URLs that come from users, best when they are saved:
+      A <code>javascript:</code> URL from data in a link's <code>href</code>, a frame's <code>src</code> or a form's <code>action</code>{" "}
+      (<code>formaction</code>, <code>xlink:href</code>) is left out, on the server and in the browser, however it is written (
+      <code>JavaScript:</code>, spaces before it, a tab inside it). It would run as code when the link is clicked. Development warns
+      each time. One written in the JSX itself (<code>{'<a href="javascript:void 0">'}</code>) is the app's own and stays. In any
+      other attribute the value is text, as always.
     </p>
+    <p>Other schemes pass, so check that a user's URL is one you want to link to, best when it is saved:</p>
     <Code>{`
       // allows http(s), mailto and paths; anything else becomes "#"
       const safeUrl = (url: string) => {

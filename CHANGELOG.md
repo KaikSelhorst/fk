@@ -31,6 +31,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   name under `.localhost` or an IP address (another site's name pointed at
   this machine, a DNS rebinding), and a WebSocket from another site's page
   (#10).
+- A `javascript:` URL from data is left out of `href`, `src`, `action`,
+  `formaction` and `xlink:href` (any case, with spaces or control
+  characters before it, tabs or line breaks inside), on the server, in the
+  browser and in head tags, with a warning in development: a click ran it.
+  One written in the JSX itself stays (#11).
 
 ### Fixed
 

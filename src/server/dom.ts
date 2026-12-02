@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl } from "../elements";
+import { NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -229,6 +229,10 @@ export function $sa(name: string, value: unknown): string {
   let v = readThrough(value);
   if (name === "style" && v !== null && typeof v === "object") v = css(v as Record<string, unknown>);
   if (v == null || v === false) return "";
+  if (typeof v === "string" && scriptUrl(name, v)) {
+    if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(name, v));
+    return "";
+  }
   return v === true ? " " + name + '=""' : " " + name + '="' + escAttr(BASE !== "" && URL_ATTRS.has(name) ? baseUrl(BASE, name, String(v)) : String(v)) + '"';
 }
 
@@ -621,7 +625,7 @@ function headTag(tag: string, props: Record<string, unknown>): null {
     for (const k of headAttrs(props)) {
       if (!named(k)) continue;
       const v = read(props[k]);
-      if (v == null || v === false) continue;
+      if (v == null || v === false || (typeof v === "string" && scriptUrl(k, v))) continue;
       s += v === true ? ` ${k}` : ` ${k}="${escAttr(BASE !== "" && URL_ATTRS.has(k) ? baseUrl(BASE, k, String(v)) : String(v))}"`;
     }
     s += ">";

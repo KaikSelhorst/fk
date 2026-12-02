@@ -31,3 +31,16 @@ export const Data = (p: { s: string }) => {
     </Suspense>
   );
 };
+
+/** URLs from data: a link's, a frame's, a form's; and one written in the JSX itself. */
+export const Urls = (p: { url: string }) => (
+  <nav>
+    <a href={p.url}>a</a>
+    <iframe src={p.url} />
+    <form action={p.url}>
+      <button formaction={p.url}>b</button>
+    </form>
+    <a title={p.url}>t</a>
+    <a href="javascript:void 0">own</a>
+  </nav>
+);

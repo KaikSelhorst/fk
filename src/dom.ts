@@ -41,7 +41,7 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
-import { PROPERTIES, URL_ATTRS, baseUrl } from "./elements";
+import { PROPERTIES, URL_ATTRS, baseUrl, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
@@ -1394,6 +1394,11 @@ function selectPending(el: Node) {
 
 function setAttribute(el: Element, key: string, value: unknown) {
   if (value == null || value === false) el.removeAttribute(key);
+  // a javascript: URL from data: left out, never code a click runs (see scriptUrl)
+  else if (typeof value === "string" && scriptUrl(key, value)) {
+    if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(key, value));
+    el.removeAttribute(key);
+  }
   // under a deploy base (fk build --base), an app's absolute URL gets it (a build without one: this check is gone)
   // (read where it is used: a build's define writes "" there, and the whole check is dropped)
   else el.setAttribute(key, value === true ? "" : (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(key) ? baseUrl(process.env.FK_BASE!, key, String(value)) : String(value));
