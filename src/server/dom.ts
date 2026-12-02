@@ -150,10 +150,12 @@ export function $scur(href: unknown): string {
 
 /** An element from a descriptor (the JSX runtime, h(), Dynamic) or a spread. */
 function element(tag: string, props: Record<string, unknown>, compiledChildren: boolean): string {
-  let html = "<" + tag + attrs(props) + (tag === "a" && "href" in props ? $scur(props.href) : "");
+  // a <select>'s value: its selected option (see $ssel), not an attribute
+  const select = tag === "select" && props.value !== undefined;
+  let html = "<" + tag + attrs(select ? { ...props, value: undefined } : props) + (tag === "a" && "href" in props ? $scur(props.href) : "");
   html += ">";
   if (VOID.has(tag)) return html;
-  if (!compiledChildren) html += childrenOf(tag, props);
+  if (!compiledChildren) html += select ? $ssel(props.value, childrenOf(tag, props)) : childrenOf(tag, props);
   return html + "</" + tag + ">";
 }
 
@@ -230,6 +232,29 @@ export function $sa(name: string, value: unknown): string {
   return v === true ? " " + name + '=""' : " " + name + '="' + escAttr(BASE !== "" && URL_ATTRS.has(name) ? baseUrl(BASE, name, String(v)) : String(v)) + '"';
 }
 
+/**
+ * A `<select value>`'s options, the one with that value marked `selected`
+ * (HTML has no value on a select: what it shows is its selected option). An
+ * option's value is its value attribute, else its text, as browsers read it.
+ */
+export function $ssel(value: unknown, options: string): string {
+  const v = readThrough(value);
+  if (v == null) return options;
+  const attr = escAttr(String(v));
+  const text = String(v).replace(/\s+/g, " ").trim();
+  let found = false;
+  return options.replace(/<option\b([^>]*)>([^<]*(?:<!--[^>]*-->[^<]*)*)/g, (all, a: string, inner: string) => {
+    const m = /\svalue="([^"]*)"/.exec(a);
+    const own = !found && (m !== null ? m[1] === attr : unescText(inner.replace(/<!--[^>]*-->/g, "")).replace(/\s+/g, " ").trim() === text);
+    if (own) found = true;
+    // (another option written `selected` is not: the value wins, as in the browser)
+    const rest = a.replace(/\sselected(="")?(?=\s|$)/, "");
+    return `<option${rest}${own ? ' selected=""' : ""}>${inner}`;
+  });
+}
+
+const unescText = (s: string) => (s.includes("&") ? s.replace(/&(amp|lt|gt);/g, (_, e: string) => (e === "amp" ? "&" : e === "lt" ? "<" : ">")) : s);
+
 /** The deploy base (fk build --base: "/repo"), as the browser reads it; "" without one. */
 const BASE: string = process.env.FK_BASE ?? "";
 
@@ -263,9 +288,9 @@ export function $sraw(value: unknown): string {
   return v == null ? "" : String(v);
 }
 
-/** A spread on a compiled element: its attributes. */
-export function $ss(props: Record<string, unknown> | null | undefined): string {
-  return attrs(props);
+/** A spread on a compiled element: its attributes (a select's value is not one: see $ssel). */
+export function $ss(props: Record<string, unknown> | null | undefined, select?: 1): string {
+  return attrs(select === 1 && props != null && props.value !== undefined ? { ...props, value: undefined } : props);
 }
 
 /** A spread's children, when the JSX gives the element none. */

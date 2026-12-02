@@ -24,6 +24,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   dropped it (#2).
 - `enter` and `leave` on a void element animate it: the compiler dropped
   them too (#3).
+- A `<select value>` rendered on the server shows its option from the first
+  paint (and posts it without JavaScript): the server wrote `value` as an
+  attribute of the select, which HTML does not have, and selected no option;
+  it now marks the option with that value (or that text) `selected` (#4).
 
 ## [0.49.0] - 2026-12-24
 

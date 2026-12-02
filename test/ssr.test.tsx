@@ -15,6 +15,7 @@ import * as mismatch from "./ssr/mismatch";
 import * as virtual from "./ssr/virtual";
 import * as layouts from "./ssr/layouts";
 import * as branches from "./ssr/branches";
+import * as selects from "./ssr/select";
 
 const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
 const html = (root: Element) => strip(root.innerHTML);
@@ -66,6 +67,15 @@ describe("server rendering and hydration", () => {
     expect(await serverRender("media", (app) => app.Written())).toBe('<audio src="/a.mp3" muted="" loop=""></audio>');
     const spread = await serverRender("media", (app) => app.Spread({ props: { src: "/v.mp4", volume: 0.5, playbackRate: 2, currentTime: 3, srcObject: {}, preservesPitch: true } }));
     expect(spread).toBe('<video src="/v.mp4"></video>');
+  });
+
+  test("a <select value>: its option selected in the HTML, no value attribute; taken over with it (#4)", async () => {
+    const written = await serverRender("select", (app) => app.Written());
+    expect(strip(written)).toBe('<select name="size"><option value="s">Small</option><option value="m" selected="">Medium</option></select>');
+    expect(strip(await serverRender("select", (app) => app.Listed({ options: ["x", "y"] })))).toBe('<select><option value="x">x</option><option value="y" selected="">y</option></select>');
+    expect(strip(await serverRender("select", (app) => app.Spread({ props: { value: "a & b" } })))).toBe('<select><option selected="">a &amp; b</option><option>c</option></select>');
+    const root = takeOver(written, () => selects.Written());
+    expect((root.firstChild as HTMLSelectElement).value).toBe("m");
   });
 
   test("templates, holes, a branch, a list and a component: taken over, then live", async () => {

@@ -24,7 +24,7 @@ import { classify, type Expr } from "./live";
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
 const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$Title", "$Meta", "$Link"];
+const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$ssel", "$Title", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
 const HEAD_TAGS = new Set(["title", "meta", "link"]);
@@ -648,9 +648,12 @@ export class Codegen {
     // the markup as JS: static strings and helper calls, concatenated
     const parts: string[] = [];
     let stat = "";
-    const dyn = (code: string) => {
+    const flush = () => {
       if (stat !== "") parts.push(JSON.stringify(stat));
       stat = "";
+    };
+    const dyn = (code: string) => {
+      flush();
       parts.push(code);
     };
     const value = (code: string) => `v(${values.push(code) - 1})`;
@@ -664,11 +667,14 @@ export class Codegen {
       // what fills the element instead of its children (`innerHTML`, a textarea's value)
       let fill: string | null = null;
       const spread = el.attrs.some((a) => a.kind === "spread");
+      // a <select>'s value: which of its options is selected (see $ssel)
+      let selected: string | null = null;
       if (spread) {
         const sources = propSources(el.attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
-        dyn(`_$ss(${p})`);
+        dyn(`_$ss(${p}${el.name === "select" ? ", 1" : ""})`);
+        if (el.name === "select") selected = `${p}?.value`;
         if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p})`;
       }
       let cls: string | null = null;
@@ -683,6 +689,7 @@ export class Codegen {
           if (name === "class") cls = v;
           else if (name === "innerHTML") fill = `_$sraw(${v})`;
           else if (name === "textContent" || name === "innerText" || (name === "value" && el.name === "textarea")) fill = `_$st(${v})`;
+          else if (name === "value" && el.name === "select") selected = v;
           else if (name === "value" || name === "defaultValue") dyn(`_$sa("value", ${v})`);
           else if (name === "checked" || name === "defaultChecked") dyn(`_$sa("checked", ${v})`);
           else if (name === "selected" || name === "muted") dyn(`_$sa(${JSON.stringify(name)}, ${v})`);
@@ -740,6 +747,8 @@ export class Codegen {
             slots.push({ kind: "el", node: c });
           else slots.push({ kind: "dyn", x: { code: this.within(inner, () => this.emit(c)), live: false, deref: false } });
         }
+      if (selected !== null) flush();
+      const start = parts.length;
       if (slots.length === 1 && slots[0]!.kind === "dyn") dyn(`${textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)})`);
       else
         for (const slot of slots) {
@@ -747,6 +756,11 @@ export class Codegen {
           else if (slot.kind === "el") walk(slot.node, childSvg, inner);
           else dyn(`_$sh(${val(slot.x)})`);
         }
+      if (selected !== null) {
+        flush();
+        const options = parts.splice(start);
+        parts.push(`_$ssel(${selected}, ${options.length > 0 ? options.join(" + ") : '""'})`);
+      }
       stat += `</${el.name}>`;
     };
     walk(root, root.name === "svg" || SVG_TAGS.has(root.name), []);
