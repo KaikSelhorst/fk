@@ -36,6 +36,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   characters before it, tabs or line breaks inside), on the server, in the
   browser and in head tags, with a warning in development: a click ran it.
   One written in the JSX itself stays (#11).
+- `innerHTML` and an iframe's `srcdoc` from a spread (`{...props}`, an
+  object from data) are left out, with a warning in development: they wrote
+  their markup as it is. Written on the element they stay, beside a spread
+  too (#12).
 
 ### Fixed
 

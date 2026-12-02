@@ -9,7 +9,7 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { URL_ATTRS, baseUrl } from "../elements";
+import { MARKUP, URL_ATTRS, baseUrl } from "../elements";
 import { AMBIGUOUS_TAGS, canNest, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
@@ -497,10 +497,18 @@ export class Codegen {
       // where this element's own ops start (a <select>'s move after its children's, see below)
       const own = ops.length;
       if (spread) {
-        const sources = propSources(attrs, null, null);
+        // markup written in the JSX (innerHTML, srcdoc): set on its own, after
+        // the spread, which leaves a spread's out (see $spread)
+        const markup = attrs.filter((a) => a.kind !== "spread" && MARKUP.has(a.name));
+        const sources = propSources(markup.length > 0 ? attrs.filter((a) => !markup.includes(a)) : attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const hasChildren = el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
         ops.push(`_$spread(${ref(path)}, ${value(props)}, ${svgArg(svg)}, ${hasChildren});`);
+        for (const a of markup) {
+          const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
+          const { v, extra } = arg(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
+          ops.push(this.binding(ref(path), a.name, v, svg, svgMode === 2, extra));
+        }
       }
       for (const a of attrs) {
         if (spread || a.kind === "spread") break;
@@ -670,12 +678,20 @@ export class Codegen {
       // a <select>'s value: which of its options is selected (see $ssel)
       let selected: string | null = null;
       if (spread) {
-        const sources = propSources(el.attrs, null, null);
+        // markup written in the JSX (innerHTML, srcdoc): its own, as a spread's is left out (see $ss)
+        const markup = el.attrs.filter((a) => a.kind !== "spread" && MARKUP.has(a.name));
+        const sources = propSources(markup.length > 0 ? el.attrs.filter((a) => !markup.includes(a)) : el.attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
         dyn(`_$ss(${p}${el.name === "select" ? ", 1" : ""})`);
         if (el.name === "select") selected = `${p}?.value`;
         if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p})`;
+        for (const a of markup) {
+          const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
+          const v = val(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
+          if (a.name === "innerHTML") fill = `_$sraw(${v})`;
+          else dyn(`_$sa(${JSON.stringify(a.name)}, ${v})`);
+        }
       }
       let cls: string | null = null;
       for (const a of el.attrs) {

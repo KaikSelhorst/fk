@@ -81,6 +81,17 @@ describe("on the server", () => {
     expect(await serverRender("security", (app) => app.Urls({ url: "/javascript:x" }))).toContain('<iframe src="/javascript:x">');
   });
 
+  test("markup from a spread (innerHTML, srcdoc) is left out; written in the JSX beside one, it stays", async () => {
+    // (without the compiler a spread is merged with the JSX's props: no telling them apart)
+    if (!compiled) return;
+    const props = { innerHTML: "<img src=x onerror=alert(9)>", srcdoc: "<script>alert(10)</script>", title: "t" };
+    const html = await serverRender("security", (app) => app.Markup({ props, html: "<b>own</b>" }));
+    expect(html).not.toContain("alert(");
+    expect(html).toContain('<div title="t"><b>own</b></div>');
+    expect(html).toContain('<iframe title="t" srcdoc="&lt;b>own&lt;/b>"></iframe>');
+    expect(warn.mock.calls.map((c) => c[0])).toContain("fk: innerHTML from a spread ({...props}) is left out: it would write its markup as it is. Write innerHTML={…} on the element, with markup you trust");
+  });
+
   test("data sent in the page cannot close its script, nor break it with a line separator", async () => {
     const html = await serverRender("security", (app) => app.Data({ s: "</script><script>alert(6)</script>\u2028\u2029" }));
     const script = html.slice(html.indexOf('<script type="fk/data">'));
@@ -134,6 +145,31 @@ describe("in the browser", () => {
       expect(live!.getAttribute("href")).toBeNull();
     }
     expect(warn.mock.calls[0]![0]).toBe('fk: href="javascript:alert(1)" is a javascript: URL: left out (one from data would run as code on a click; write a handler, onClick)');
+  });
+
+  test("markup from a spread (innerHTML, srcdoc) is left out; written in the JSX beside one, it stays", () => {
+    // (without the compiler a spread is merged with the JSX's props: no telling them apart)
+    if (!compiled) return;
+    const root = container();
+    const props: Record<string, unknown> = { innerHTML: "<img src=x onerror=alert(9)>", srcdoc: "<script>alert(10)</script>", title: "t" };
+    const own = signal("<b>own</b>");
+    render(() => (
+      <section>
+        <div {...props} />
+        <iframe {...props} />
+        <div {...props} innerHTML={own.value} />
+        <iframe srcdoc={own.value} {...props} />
+      </section>
+    ), root);
+    const [div, frame, ownDiv, ownFrame] = [...(root.firstChild as Element).childNodes] as Element[];
+    expect(div!.innerHTML).toBe("");
+    expect(frame!.getAttribute("srcdoc")).toBeNull();
+    expect(div!.getAttribute("title")).toBe("t");
+    expect(warn.mock.calls.map((c) => c[0])).toContain("fk: srcdoc from a spread ({...props}) is left out: it would write its markup as it is. Write srcdoc={…} on the element, with markup you trust");
+    expect(ownDiv!.innerHTML).toBe("<b>own</b>");
+    expect(ownFrame!.getAttribute("srcdoc")).toBe("<b>own</b>");
+    own.value = "<i>again</i>";
+    expect(ownDiv!.innerHTML).toBe("<i>again</i>");
   });
 
   test("an event prop that is null, undefined or false sets nothing and warns of nothing", () => {

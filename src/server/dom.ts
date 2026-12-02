@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, scriptUrl, scriptUrlWarning } from "../elements";
+import { MARKUP, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -294,12 +294,28 @@ export function $sraw(value: unknown): string {
 
 /** A spread on a compiled element: its attributes (a select's value is not one: see $ssel). */
 export function $ss(props: Record<string, unknown> | null | undefined, select?: 1): string {
+  props = withoutMarkup(props);
   return attrs(select === 1 && props != null && props.value !== undefined ? { ...props, value: undefined } : props);
 }
 
 /** A spread's children, when the JSX gives the element none. */
 export function $ssc(tag: string, props: Record<string, unknown> | null | undefined): string {
+  props = withoutMarkup(props, true);
   return props == null ? "" : childrenOf(tag, props);
+}
+
+/**
+ * A spread's props without those that write markup as it is (innerHTML,
+ * srcdoc): written in the JSX, never from data. (Each spread is read twice,
+ * for its attributes and its children: `quiet`, the second, warns of none.)
+ */
+function withoutMarkup(props: Record<string, unknown> | null | undefined, quiet?: true): Record<string, unknown> | null | undefined {
+  if (props == null || !(("innerHTML" in props && props.innerHTML != null) || ("srcdoc" in props && props.srcdoc != null))) return props;
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(props))
+    if (!MARKUP.has(k)) out[k] = props[k];
+    else if (process.env.NODE_ENV !== "production" && quiet === undefined) console.warn(markupWarning(k));
+  return out;
 }
 
 // The client's helpers, for code compiled for the browser: not on the server.

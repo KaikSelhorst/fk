@@ -25,6 +25,16 @@ export const PROPERTIES = new Set([
   "currentTime",
 ]);
 
+/**
+ * Props that write markup as it is: an element's `innerHTML`, a frame's
+ * `srcdoc` (a page of this origin). Written in the JSX they are the app's
+ * deliberate HTML; from a spread (an object from data) they are left out.
+ */
+export const MARKUP = new Set(["innerHTML", "srcdoc"]);
+
+/** In development, why a spread's markup prop was left out (see MARKUP). */
+export const markupWarning = (key: string) => `fk: ${key} from a spread ({...props}) is left out: it would write its markup as it is. Write ${key}={…} on the element, with markup you trust`;
+
 /** Of PROPERTIES, those with no attribute: the server writes nothing for them (a spread's `srcObject`, `volume`). */
 export const NO_ATTRIBUTE = new Set(["indeterminate", "srcObject", "volume", "playbackRate", "defaultPlaybackRate", "preservesPitch", "currentTime"]);
 

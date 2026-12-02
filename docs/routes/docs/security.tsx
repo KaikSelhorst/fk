@@ -23,14 +23,16 @@ const Security = () => (
       </li>
       <li>
         <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>). A key that is not an attribute name is left out of the
-        server's HTML. An event prop that is not a function (<code>onclick: "…"</code>) is ignored, never an inline handler. Both warn in
+        server's HTML. An event prop that is not a function (<code>onclick: "…"</code>, in any case) is ignored, never an inline handler.
+        Markup (<code>innerHTML</code>, an iframe's <code>srcdoc</code>) is left out: it is only written from the JSX itself. Each warns in
         development.
       </li>
       <li>
         <b>
           <code>innerHTML</code>
         </b>{" "}
-        is the one way to insert markup, and it inserts it as it is. Never pass it what a user wrote without a sanitizer.
+        is the one way to insert markup, and it inserts it as it is. Write it on the element (<code>{"<div innerHTML={html} />"}</code>
+        ), and never pass it what a user wrote without a sanitizer.
       </li>
     </ul>
     <h2>javascript: URLs are left out</h2>

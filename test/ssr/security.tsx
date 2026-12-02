@@ -44,3 +44,13 @@ export const Urls = (p: { url: string }) => (
     <a href="javascript:void 0">own</a>
   </nav>
 );
+
+/** Markup props from a spread (left out), and written in the JSX beside one (kept). */
+export const Markup = (p: { props: Record<string, unknown>; html: string }) => (
+  <section>
+    <div {...p.props} />
+    <iframe {...p.props} />
+    <div {...p.props} innerHTML={p.html} />
+    <iframe srcdoc={p.html} {...p.props} />
+  </section>
+);
