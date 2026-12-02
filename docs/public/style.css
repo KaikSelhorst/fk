@@ -1460,8 +1460,10 @@ a.card:hover {
 .sidebar {
   view-transition-name: sidebar;
 }
+/* only the name: the shorthand would reset the group's fill mode too (both, from the browser), which its old and new
+   pictures inherit; the old one then came back whole for the transition's last frames, the link left still lit */
 ::view-transition-group(top), ::view-transition-group(sidebar) {
-  animation: none;
+  animation-name: none;
 }
 ::view-transition-old(*), ::view-transition-new(*) {
   animation-duration: 150ms;
