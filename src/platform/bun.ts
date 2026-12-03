@@ -115,7 +115,8 @@ export const sockets = {
   } satisfies Bun.WebSocketHandler<Connection>,
   /** The platform for a Bun server. */
   platform: (server: Bun.Server<Connection>): Platform => ({
-    upgrade: (request, room, data, socket) => server.upgrade(request, { data: { room, data, socket } }),
+    // (upgraded: Bun answers the handshake itself, the Response returned is not sent)
+    upgrade: (request, room, data, socket) => (server.upgrade(request, { data: { room, data, socket } }) ? new Response(null) : null),
     publish: (room, topic, message) => {
       server.publish(topicOf(room, topic), message);
     },

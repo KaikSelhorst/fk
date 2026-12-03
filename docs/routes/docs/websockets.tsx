@@ -114,8 +114,8 @@ const WebSockets = () => (
     <h2 id="data">What a connection keeps</h2>
     <p>
       <code>ws.data</code> stays with the connection as long as it is open. On Cloudflare a Durable Object keeps it through its sleep, and
-      only plain data fits there: so everywhere, fk dev refuses a handshake whose <code>params</code> and <code>locals</code> are not plain
-      data (objects, arrays, strings, numbers) under 2 kB, and says so. Keep an id in the middleware's <code>locals</code>, and read the
+      only plain data fits there, 2 kB with its topics' names: so everywhere, fk dev refuses a handshake whose <code>params</code> and{" "}
+      <code>locals</code> are not plain data (objects, arrays, strings, numbers) under 1.5 kB, and says so. Keep an id in the middleware's <code>locals</code>, and read the
       rest when a message needs it.
     </p>
     <Code title="routes/chat/middleware.ts">{`

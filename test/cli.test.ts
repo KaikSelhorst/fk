@@ -2170,8 +2170,8 @@ describe("WebSockets", () => {
     // ws.data that is no plain data: refused in fk dev, with what to keep instead (a Durable Object could not keep it)
     if (dev) {
       expect(await connect(`${ws}/rich/socket`)).toBe("failed");
-      for (let i = 0; i < 40 && !output().includes("fk expected plain data under 2 kB"); i++) await Bun.sleep(50);
-      expect(output()).toContain("routes/rich/socket: a connection keeps its params and its middleware's locals (ws.data), and fk expected plain data under 2 kB");
+      for (let i = 0; i < 40 && !output().includes("fk expected plain data under 1.5 kB"); i++) await Bun.sleep(50);
+      expect(output()).toContain("routes/rich/socket: a connection keeps its params and its middleware's locals (ws.data), and fk expected plain data under 1.5 kB");
     }
     for (const c of [ada, bob, cy]) c.ws.close();
   }

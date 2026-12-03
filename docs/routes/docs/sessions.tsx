@@ -102,9 +102,40 @@ const Sessions = () => (
     </ul>
     <p>
       <code>sqliteStore(file)</code> from <code>fk/routes</code> keeps them in a SQLite file (Bun's own), relative to where the server runs:
-      a server with a disk that lasts, Bun or a container with a volume. Only an app that imports it carries it. For several servers, or a
-      platform with no disk (Vercel, Cloudflare Workers), give the app's own store, sync or async (Redis, Postgres, D1):
+      a server with a disk that lasts, Bun or a container with a volume. Only an app that imports it carries it.
     </p>
+    <p>
+      On <a href="/docs/deploy#workers">Cloudflare Workers</a>, three stores from <code>fk/routes</code>, each kept in memory in{" "}
+      <code>fk dev</code>:
+    </p>
+    <ul class="points">
+      <li>
+        <b>
+          <code>objectStore()</code>
+        </b>
+        : a Durable Object per session, which fk's build declares. Consistent at once (a session ended is ended everywhere), deleted when
+        it expires. Nothing to set up: the one to use.
+      </li>
+      <li>
+        <b>
+          <code>d1Store("DB")</code>
+        </b>
+        : a table fk makes (<code>fk_sessions</code>) in the D1 bound as <code>DB</code> in the app's <code>wrangler.jsonc</code>.
+      </li>
+      <li>
+        <b>
+          <code>kvStore("SESSIONS")</code>
+        </b>
+        : the KV namespace bound as <code>SESSIONS</code>, each key expiring with its session. KV is eventually consistent: a session
+        ended may still open elsewhere for up to a minute.
+      </li>
+    </ul>
+    <Code title="routes/session.ts">{`
+      import { objectStore, sessions } from "fk/routes";
+
+      export default sessions<{ userId: string }>({ store: objectStore() });
+    `}</Code>
+    <p>For several servers elsewhere, give the app's own store, sync or async (Redis, Postgres):</p>
     <Code title="routes/session.ts">{`
       export default sessions<{ userId: string }>({
         store: {

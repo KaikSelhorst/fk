@@ -1496,14 +1496,22 @@ export interface Socket<K extends RouteKey = never> {
  * (an app with one), and a disk for large uploads (none: in memory).
  */
 export interface Platform {
-  /** Opens the connection the request asks for, in `room`, its events to `socket`; false: not a handshake. */
-  upgrade?(request: Request, room: string, data: SocketData<any>, socket: Socket<any>): boolean;
+  /**
+   * Opens the connection the request asks for, in `room`, its events to
+   * `socket` (the file's key: `key`): the answer to send (Bun: an empty
+   * one, its server answers; Workers: the room's 101), or null: not a handshake.
+   */
+  upgrade?(request: Request, room: string, data: SocketData<any>, socket: Socket<any>, key: string): Response | Promise<Response> | null;
   /** To every connection on `topic` in `room`. */
   publish?(room: string, topic: string, message: SocketSend): void | Promise<void>;
   /** A request's temporary files, for an upload past 1 MB. */
   disk?: () => Disk;
   /** Keeps work running past the response (after()): Workers' and Vercel's waitUntil; Bun's process, which waits for it on SIGTERM. */
   waitUntil?(work: Promise<unknown>): void;
+  /** The platform's bindings by name (Cloudflare's env: a D1, a KV namespace), for d1Store() and kvStore(). */
+  env?: Record<string, unknown>;
+  /** Sessions kept by the platform itself (Cloudflare: a Durable Object per session), for objectStore(). */
+  sessions?: SessionStore;
 }
 
 /** The platform fk serves the app on (see serving, publish). */
@@ -1545,7 +1553,11 @@ export function publish<P extends string>(path: SocketPath<P>, topic: string, me
     if (found === null || !(found.e.mod as RouteModule).socket)
       throw new Error(`fk/routes: publish("${path}", …): fk expected a socket's path (a file exporting socket matches it, as /chat/lobby/socket matches routes/chat/[room]/socket.ts) and found ${found === null ? "no route" : fileName(found.e)} there.`);
   }
-  return platformNow.publish!(path, topic, message) ?? DONE;
+  const sent = platformNow.publish!(path, topic, message);
+  if (sent === undefined) return DONE;
+  // (delivered whether awaited or not: the request is kept alive for it, as for after())
+  platformNow.waitUntil?.(sent);
+  return sent;
 }
 
 /** A route file's name, for an error ("routes/api/[...rest]"). */
@@ -1584,12 +1596,12 @@ export const handshakes = {
         throw err;
       }
     const data = { params, locals };
-    // what a Durable Object keeps with a connection: plain data, 2 kB; checked here too, so a socket that works in fk dev works there
+    // what a Durable Object keeps with a connection (2 kB, its topics too): plain data, 1.5 kB; checked here too, so a socket that works in fk dev works there
     if (process.env.NODE_ENV !== "production") {
       const size = plainSize(data);
-      if (size < 0 || size > 2048)
+      if (size < 0 || size > SOCKET_DATA)
         throw new Error(
-          `${fileName(e)}: a connection keeps its params and its middleware's locals (ws.data), and fk expected plain data under 2 kB (objects, arrays, strings, numbers): found ${size < 0 ? "a value that is not (a class instance, a function, a Date, a Map…)" : `${size} bytes`}. Keep an id in locals and read the rest where it is needed.`,
+          `${fileName(e)}: a connection keeps its params and its middleware's locals (ws.data), and fk expected plain data under 1.5 kB (objects, arrays, strings, numbers): found ${size < 0 ? "a value that is not (a class instance, a function, a Date, a Map…)" : `${size} bytes`}. Keep an id in locals and read the rest where it is needed.`,
         );
     }
     let room = path;
@@ -1597,11 +1609,19 @@ export const handshakes = {
       try {
         room = decodeURIComponent(room);
       } catch {}
-    // the platform answers the handshake itself (101): this Response is not sent
-    if (platform?.upgrade?.(request, room, data, m.socket!)) return new Response(null);
-    return new Response("expected a WebSocket handshake", { status: 400 });
+    // the platform answers the handshake (Bun itself; a Worker with its room's 101)
+    return platform?.upgrade?.(request, room, data, m.socket!, keyOf(e)) ?? new Response("expected a WebSocket handshake", { status: 400 });
   },
 };
+
+/** What a connection's data may weigh, as JSON (a Durable Object keeps 2 kB with it, its topics' names too). */
+const SOCKET_DATA = 1536;
+
+/** The socket of the route file with this key ("/chat/[room]/socket"): a platform's, for a connection woken up (a Durable Object). */
+export function socketOf(routes: RouteEntry[], key: string): Socket<any> | undefined {
+  for (const e of routes) if (e.kind === "endpoint" && keyOf(e) === key) return (e.mod as RouteModule).socket;
+  return undefined;
+}
 
 /**
  * On the server: answers a request for an endpoint (a route file with `GET`,
@@ -1656,7 +1676,7 @@ export async function endpointResponse(routes: RouteEntry[], request: Request, p
       const s = staticFiles();
       const file = s?.files?.get(path);
       if (file !== undefined) {
-        const res = s!.send(file[0], request, file[1]);
+        const res = await s!.send(file[0], request, file[1]);
         return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
       }
       // outside its list: with `only`, a 404 (built: every listed path has its file); else run, as a page is
@@ -2484,6 +2504,112 @@ export function sqliteStore(file: string): SessionStore {
       return r instanceof Promise ? r.then((o) => o.del(id)) : r.del(id);
     },
   };
+}
+
+/** The stores fk dev keeps in memory for a platform's own (objectStore, d1Store, kvStore), by their name. */
+const devStores = new Map<string, SessionStore>();
+
+/**
+ * A store the platform holds (`which` says it for an error): `own()` once
+ * it serves; in fk dev on Bun, without it, one in memory (warned once: its
+ * sessions end with the process); built for a server without it, an error.
+ */
+function platformStore(which: string, own: () => SessionStore | undefined, missing: string): SessionStore {
+  const store = (): SessionStore => {
+    const s = own();
+    if (s !== undefined) return s;
+    if (process.env.NODE_ENV === "production") throw new Error(`routes/session.ts: ${which}: ${missing}`);
+    let m = devStores.get(which);
+    if (m === undefined) {
+      console.warn(`\x1b[33mfk\x1b[0m sessions: ${which} kept in memory in fk dev (they end when it restarts); built with fk build --target cloudflare, they are Cloudflare's`);
+      const data = new Map<string, [string, number]>();
+      devStores.set(
+        which,
+        (m = {
+          get: (id) => {
+            const v = data.get(id);
+            return v !== undefined && v[1] > Date.now() ? v[0] : undefined;
+          },
+          set: (id, value, expires) => void data.set(id, [value, expires.getTime()]),
+          delete: (id) => void data.delete(id),
+        }),
+      );
+    }
+    return m;
+  };
+  return { get: (id) => store().get(id), set: (id, value, expires) => store().set(id, value, expires), delete: (id) => store().delete(id) };
+}
+
+/** A binding of the platform's (Cloudflare's env), by its name. */
+const bindingOf = <T>(name: string): T | undefined => platformNow?.env?.[name] as T | undefined;
+
+/**
+ * Sessions in Cloudflare Durable Objects, one per session (fk build
+ * --target cloudflare writes the class and its binding): read and written
+ * where they are, consistent at once (a session ended is ended
+ * everywhere), deleted when they expire. `store: objectStore()` in
+ * routes/session.ts; in fk dev, in memory.
+ */
+export function objectStore(): SessionStore {
+  return platformStore("objectStore()", () => platformNow?.sessions, "fk expected Cloudflare's Durable Objects (fk build --target cloudflare), and the server has none: on Bun, sqliteStore(file) keeps sessions in a file");
+}
+
+/** What fk uses of a D1 database (Cloudflare's), by its shape. */
+interface D1Like {
+  prepare(sql: string): { bind(...values: unknown[]): { first<T>(column: string): Promise<T | null>; run(): Promise<unknown> } };
+  exec(sql: string): Promise<unknown>;
+}
+
+/**
+ * Sessions in a Cloudflare D1 database, the binding named `binding` in the
+ * app's wrangler.jsonc (`d1_databases`): a table fk makes (fk_sessions),
+ * the expired deleted as new ones come. In fk dev, in memory.
+ */
+export function d1Store(binding: string): SessionStore {
+  let made: Promise<unknown> | undefined;
+  const own = (): SessionStore | undefined => {
+    const db = bindingOf<D1Like>(binding);
+    if (db === undefined) return undefined;
+    const ready = () => (made ??= db.exec("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)"));
+    return {
+      get: async (id) => (await ready(), (await db.prepare("SELECT value FROM fk_sessions WHERE id = ? AND expires > ?").bind(id, Date.now()).first<string>("value")) ?? undefined),
+      set: async (id, value, expires) => {
+        await ready();
+        // the expired ones go as new ones come
+        await db.prepare("DELETE FROM fk_sessions WHERE expires <= ?").bind(Date.now()).run();
+        await db.prepare("INSERT OR REPLACE INTO fk_sessions (id, value, expires) VALUES (?, ?, ?)").bind(id, value, expires.getTime()).run();
+      },
+      delete: async (id) => (await ready(), await db.prepare("DELETE FROM fk_sessions WHERE id = ?").bind(id).run()),
+    };
+  };
+  return platformStore(`d1Store("${binding}")`, own, `fk expected a D1 database bound as ${binding} (d1_databases in wrangler.jsonc, built with fk build --target cloudflare), and found none`);
+}
+
+/** What fk uses of a KV namespace (Cloudflare's), by its shape. */
+interface KVLike {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options: { expiration: number }): Promise<unknown>;
+  delete(key: string): Promise<unknown>;
+}
+
+/**
+ * Sessions in a Cloudflare KV namespace, the binding named `binding` in
+ * the app's wrangler.jsonc (`kv_namespaces`), each expiring with its
+ * session. KV is eventually consistent: a session ended may still open for
+ * up to a minute elsewhere (objectStore() is consistent). In fk dev, in memory.
+ */
+export function kvStore(binding: string): SessionStore {
+  const own = (): SessionStore | undefined => {
+    const kv = bindingOf<KVLike>(binding);
+    if (kv === undefined) return undefined;
+    return {
+      get: async (id) => (await kv.get(id)) ?? undefined,
+      // (KV's expiry: seconds, a minute ahead at least)
+      set: (id, value, expires) => kv.put(id, value, { expiration: Math.max(Math.ceil(expires.getTime() / 1000), Math.ceil(Date.now() / 1000) + 60) }),
+      delete: (id) => kv.delete(id),
+    };
+  };
+  return platformStore(`kvStore("${binding}")`, own, `fk expected a KV namespace bound as ${binding} (kv_namespaces in wrangler.jsonc, built with fk build --target cloudflare), and found none`);
 }
 
 /** The store as a promise (the code that uses it awaits it), or none: the data in the cookie. */
@@ -3330,7 +3456,7 @@ interface StaticFiles {
   /** an endpoint's path (prerender()) → its file and the headers it answered with */
   files?: Map<string, [string, Record<string, string>]>;
   /** a file's answer to `request`: compressed as the browser takes it, a page's and an endpoint's with an ETag (a 304 when the browser has it) */
-  send(file: string, request: Request, headers?: Record<string, string>): Response;
+  send(file: string, request: Request, headers?: Record<string, string>): Response | Promise<Response>;
 }
 const staticFiles = (): StaticFiles | undefined => (globalThis as { [k: symbol]: StaticFiles | undefined })[Symbol.for("fk.static")];
 

@@ -32,11 +32,30 @@ is the same file wherever it runs.
   (Bun's, as before); a platform with none keeps it in memory. A test
   fails when the code a built server runs uses a Bun API outside
   src/platform/.
+- A connection's `ws.data` is checked in fk dev against 1.5 kB, not 2 kB:
+  a Durable Object keeps 2 kB with a connection, its topics' names too.
 - The built server's code is a module of its own (src/platform/bun.ts), not
   a template in the CLI: the same server, +174 B (0.2%).
 
 ### Added
 
+- `fk build --target cloudflare`: the app as a Cloudflare Worker in dist/
+  (worker.js, assets/, wrangler.json), deployed with `wrangler deploy -c
+  dist/wrangler.json`. Every feature but Bun's own APIs: Cloudflare serves
+  the client's files and public/ (its compression, the hashed files
+  immutable through `_headers`), a static page is fetched from the assets
+  after its middleware, `after()` runs through `waitUntil`, a socket's room
+  is a Durable Object (hibernating, topics in each connection's
+  attachment). The worker is named after package.json; the app's
+  wrangler.jsonc (bindings, routes, vars) is merged in, fk's keys refused
+  there. The build refuses `bun:*` modules, `Bun.*` and `sqliteStore()`
+  with the file and the fix, and checks the Worker's size against the
+  plans' limits. Tested in workerd through `wrangler dev`
+  (`FK_TEST_WRANGLER=1`, on Node), and on Cloudflare: CPU 1–11 ms a request.
+- Session stores for Workers: `objectStore()` (a Durable Object per
+  session, consistent, deleted when it expires), `d1Store(binding)` and
+  `kvStore(binding)`; each kept in memory in fk dev, 0 B in an app that
+  does not import it.
 - `after(fn)` from `fk/routes`: work that runs once the response is sent,
   whole (a streamed page's last part too), kept alive by the platform.
   Called in a middleware, a load, an endpoint or a server function; its
