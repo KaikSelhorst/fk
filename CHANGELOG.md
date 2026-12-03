@@ -47,6 +47,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A route's `socket` refuses a handshake from another site's page (403),
   as an endpoint's write does, before its middleware: it ran with the
   reader's cookies. The file's `origins` let others in (#14).
+- A multipart form's every byte counts toward its function's `maxSize`, its
+  parts' headers and boundaries too: sent in chunks, empty parts with long
+  names got past it, up to Bun's own limit (#15).
 
 ### Fixed
 

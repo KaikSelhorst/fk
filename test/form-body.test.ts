@@ -85,6 +85,15 @@ describe("a form's body, read as it comes", () => {
     expect(await jsonBody(chunked(new TextEncoder().encode("[1"), "application/json", 1), 1000)).toBeNull();
   });
 
+  test("past the limit with parts' headers and boundaries: many empty parts with long names count too", async () => {
+    // 200 parts of no bytes, each with a 10 kB name: 2 MB of headers for a 1 MB limit, no length sent
+    const head = (i: number) => `--X\r\nContent-Disposition: form-data; name="${"a".repeat(10_000)}${i}"\r\n\r\n\r\n`;
+    const body = new TextEncoder().encode(Array.from({ length: 200 }, (_, i) => head(i)).join("") + "--X--\r\n");
+    await expect(formBody(chunked(body, "multipart/form-data; boundary=X", 65_536, false), 1 << 20)).rejects.toBeInstanceOf(TooLarge);
+    // under it: read
+    expect([...(await formBody(chunked(body, "multipart/form-data; boundary=X", 65_536, false), 4 << 20)).value.keys()]).toHaveLength(200);
+  });
+
   test("not a form: no boundary, headers past 16 kB, a body that ends before its last boundary", async () => {
     await expect(formBody(chunked(new Uint8Array(4), "multipart/form-data", 4), 1000)).rejects.toBeInstanceOf(BadBody);
     const long = new TextEncoder().encode("--X\r\nContent-Disposition: form-data; name=\"" + "a".repeat(20_000));

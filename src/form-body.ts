@@ -83,11 +83,8 @@ export async function formBody(request: Request, limit: number): Promise<BodyRea
   };
   type Part = { name: string; filename: string | null; type: string; kept: Buffer[]; size: number; path: string | null; sink: ReturnType<ReturnType<typeof Bun.file>["writer"]> | null };
   let part: Part | null = null;
-  let total = 0;
   const write = (bytes: Buffer) => {
     if (part === null || bytes.length === 0) return;
-    total += bytes.length;
-    if (total > limit) throw new TooLarge();
     part.size += bytes.length;
     if (part.sink !== null) {
       part.sink.write(bytes);
@@ -122,7 +119,12 @@ export async function formBody(request: Request, limit: number): Promise<BodyRea
     let buf: Buffer = Buffer.from("\r\n");
     let inHeaders = false;
     let last = false;
+    // every byte that comes counts: the parts' headers and the boundaries
+    // too (empty parts with 16 kB names each, sent in chunks, got past it)
+    let received = 0;
     reading: for await (const chunk of request.body ?? []) {
+      received += chunk.length;
+      if (received > limit) throw new TooLarge();
       buf = buf.length === 0 ? Buffer.from(chunk) : Buffer.concat([buf, chunk]);
       for (;;) {
         if (inHeaders) {
