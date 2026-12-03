@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-25
+
+Security: what data reaches is kept from running as code (on… props in any
+case, javascript: URLs, markup from a spread, a tag that is no tag name),
+and from leaving its place (a form's list, a redirect, a static build's
+files, a translation's line breaks); fk dev and sockets refuse other sites;
+hreflang links on `locales({ origin })`; no source maps served to the
+browser. Fixed: a `<select value>` on both sides, a void element's ref and
+animations, aria-current on links made later, a style's text rendered on
+the server. No benchmark measured for this release: the latest are
+v0.48.0's.
+
 ### Security
 
 - `fk build` writes no source map for the browser: each script's `.map`
@@ -2418,7 +2430,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.49.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.50.0...HEAD
+[0.50.0]: https://github.com/KaikSelhorst/fk/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/KaikSelhorst/fk/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/KaikSelhorst/fk/compare/v0.47.0...v0.48.0
 [0.47.0]: https://github.com/KaikSelhorst/fk/compare/v0.46.0...v0.47.0
