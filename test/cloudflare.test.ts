@@ -110,6 +110,10 @@ describe("fk build --target cloudflare", () => {
       migrations: [{ tag: "fk-1", new_sqlite_classes: ["FkRoom", "FkSession"] }],
     });
     expect(out).toContain("wrangler deploy -c dist/wrangler.json");
+    // built again after a deploy (wrangler wrote dist/.wrangler/): the folder is fk's
+    mkdirSync(join(dist, ".wrangler/state"), { recursive: true });
+    const again = Bun.spawnSync([process.execPath, CLI, "build", "--target", "cloudflare"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+    expect(again.stderr.toString()).toBe("");
   });
 
   test("the Worker answers: pages, a static page after its middleware, objectStore() sessions, after()", async () => {
@@ -130,14 +134,12 @@ describe("fk build --target cloudflare", () => {
       };
     };
     const env = {
-      // the assets as Cloudflare serves them: an ETag, a 304
+      // the assets as Cloudflare's binding gives them in production: no ETag (the build makes the static pages')
       ASSETS: {
         fetch: async (r: Request) => {
           const path = join(assets, new URL(r.url).pathname);
           if (!existsSync(path)) return new Response("not found", { status: 404 });
-          const tag = `"${Bun.hash(readFileSync(path)).toString(36)}"`;
-          if (r.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers: { etag: tag } });
-          return new Response(Bun.file(path), { headers: { etag: tag, "cache-control": "public, max-age=0, must-revalidate" } });
+          return new Response(Bun.file(path), { headers: { "cache-control": "public, max-age=0, must-revalidate" } });
         },
       },
       FK_SESSIONS: {
@@ -184,6 +186,7 @@ describe("fk build --target cloudflare", () => {
     expect(res.headers.get("cache-control")).toBe("no-cache");
     expect(await res.text()).toContain("about, written once");
     const tag = res.headers.get("etag")!;
+    expect(tag).toMatch(/^W\/"[0-9a-z]+"$/);
     expect((await ask("/about", { headers: { "if-none-match": tag } })).status).toBe(304);
     // its middleware first: a guard keeps it
     expect((await ask("/about", { headers: { "x-block": "1" } })).status).toBe(401);

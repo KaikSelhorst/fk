@@ -1192,7 +1192,8 @@ const routeFiles = (root: string) =>
  * serving the client's files; PORT and HOST from the environment).
  */
 /** What `fk build` writes into its folder (with a server): it empties a folder holding only these. */
-const BUILT = new Set(["server.js", "server.js.map", "client", "static", "worker.js", "worker.js.map", "assets", "wrangler.json"]);
+// (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker)
+const BUILT = new Set(["server.js", "server.js.map", "client", "static", "worker.js", "worker.js.map", "assets", "wrangler.json", ".wrangler"]);
 
 /**
  * The output folder, checked before it is emptied: a new or empty folder,
@@ -1508,13 +1509,21 @@ async function workerBuild(server: string, outdir: string, clientDir: string, na
   const manifest = resolve(staticDir, "manifest.json");
   const hasStatics = existsSync(manifest);
   const temp = mkdtempSync(join(tmpdir(), "fk-worker-"));
+  // each static file's ETag, made here from its bytes (Cloudflare's binding gives none): a 304 with no fetch.
+  // Weak, as Bun's server sends them. (On workers.dev, Cloudflare drops a Worker's ETag from an HTML answer: a
+  // static page is then sent again, ~4 kB in brotli; an endpoint's file keeps its tag)
+  if (hasStatics)
+    writeFileSync(
+      join(temp, "tags.json"),
+      JSON.stringify(Object.fromEntries(readdirSync(staticDir).filter((f) => f !== "manifest.json").map((f) => [f, `W/"${Bun.hash(readFileSync(join(staticDir, f))).toString(36)}"`]))),
+    );
   const main = join(temp, "worker.ts");
   writeFileSync(
     main,
     [...serverFiles().values()].map((f, i) => `export * as __fn${i} from ${JSON.stringify(f)};\n`).join("") +
       `import handler, * as app from ${JSON.stringify(resolve(server))};
 import { worker, rooms, FkSession } from ${JSON.stringify(CLOUDFLARE_PLATFORM)};
-${hasStatics ? `import manifest from ${JSON.stringify(manifest)} with { type: "json" };\n` : ""}export default worker({ handler, app${hasStatics ? `, statics: { manifest, at: ${JSON.stringify(deployBase + "/_fk/static/")} }` : ""} });
+${hasStatics ? `import manifest from ${JSON.stringify(manifest)} with { type: "json" };\nimport tags from "./tags.json" with { type: "json" };\n` : ""}export default worker({ handler, app${hasStatics ? `, statics: { manifest, tags, at: ${JSON.stringify(deployBase + "/_fk/static/")} }` : ""} });
 // the Durable Objects: a socket's room (one per path), a session of objectStore()
 export const FkRoom = rooms(app.routes);
 export { FkSession };

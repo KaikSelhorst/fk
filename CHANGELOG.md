@@ -51,7 +51,10 @@ is the same file wherever it runs.
   there. The build refuses `bun:*` modules, `Bun.*` and `sqliteStore()`
   with the file and the fix, and checks the Worker's size against the
   plans' limits. Tested in workerd through `wrangler dev`
-  (`FK_TEST_WRANGLER=1`, on Node), and on Cloudflare: CPU 1–11 ms a request.
+  (`FK_TEST_WRANGLER=1`, on Node), and on Cloudflare: a static page 0–2 ms
+  of CPU, a rendered page 1–4 ms once warm. A static page's ETag is made at
+  the build (the binding gives none: a 304 with nothing fetched), and a
+  build again after a deploy takes the `dist/.wrangler/` wrangler wrote.
 - Session stores for Workers: `objectStore()` (a Durable Object per
   session, consistent, deleted when it expires), `d1Store(binding)` and
   `kvStore(binding)`; each kept in memory in fk dev, 0 B in an app that

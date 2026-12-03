@@ -67,8 +67,8 @@ interface Manifest {
 export interface Worker {
   handler: Handler;
   app: { serving?: (platform: Platform) => void; checkSessions?: () => void };
-  /** The static pages (none: an app without prerender()), and where the assets have them ("/_fk/static/"). */
-  statics?: { manifest: Manifest; at: string };
+  /** The static pages (none: an app without prerender()), each file's ETag (made at the build), and where the assets have them ("/_fk/static/"). */
+  statics?: { manifest: Manifest; tags: Record<string, string>; at: string };
 }
 
 /** A session's Durable Object, by its id: what objectStore() reads and writes. */
@@ -81,7 +81,7 @@ const roomOf = (room: string) => bound.FK_ROOMS.get(bound.FK_ROOMS.idFromName(ro
  * never served at their own URL: the build's run_worker_first sends that to
  * the app, which has no route for it). Cloudflare gives them their ETag.
  */
-function staticPages({ manifest: m, at }: NonNullable<Worker["statics"]>) {
+function staticPages({ manifest: m, tags, at }: NonNullable<Worker["statics"]>) {
   (globalThis as any)[Symbol.for("fk.static")] = {
     pages: new Map(Object.entries(m.pages)),
     data: new Map(Object.entries(m.data)),
@@ -90,10 +90,6 @@ function staticPages({ manifest: m, at }: NonNullable<Worker["statics"]>) {
       const page = f.endsWith(".html");
       // a page and an endpoint's file: kept by the browser, asked again (a 304); a navigation's data: never kept
       const tagged = page || own !== undefined;
-      const ask = new Headers();
-      const tag = request.headers.get("if-none-match");
-      if (tagged && tag !== null) ask.set("if-none-match", tag);
-      const res = await bound.ASSETS.fetch(new Request(new URL(at + f, request.url), { headers: ask }));
       const headers = new Headers(
         page
           ? { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
@@ -101,9 +97,14 @@ function staticPages({ manifest: m, at }: NonNullable<Worker["statics"]>) {
             ? { "cache-control": "no-cache", ...own }
             : { "content-type": "application/json", "cache-control": "no-store" },
       );
-      const etag = res.headers.get("etag");
-      if (tagged && etag !== null) headers.set("etag", etag);
-      return new Response(res.status === 304 ? null : res.body, { status: res.status === 304 ? 304 : 200, headers });
+      // (the tag the build made: the browser's copy is current, nothing fetched)
+      const tag = tags[f];
+      if (tagged && tag !== undefined) {
+        headers.set("etag", tag);
+        if (request.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers });
+      }
+      const res = await bound.ASSETS.fetch(new Request(new URL(at + f, request.url)));
+      return new Response(res.body, { status: 200, headers });
     },
   };
 }
