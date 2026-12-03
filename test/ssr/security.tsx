@@ -1,5 +1,5 @@
 // Untrusted values rendered on the server, for test/security.test.tsx.
-import { resource, Suspense } from "fk";
+import { Dynamic, resource, Suspense } from "fk";
 
 /** An object from data (a CMS, JSON) spread on an element. */
 export const Spread = (p: { props: Record<string, unknown> }) => <div {...p.props}>x</div>;
@@ -54,3 +54,6 @@ export const Markup = (p: { props: Record<string, unknown>; html: string }) => (
     <iframe srcdoc={p.html} {...p.props} />
   </section>
 );
+
+/** A tag from data, through Dynamic. */
+export const Tag = (p: { tag: string }) => <Dynamic component={p.tag}>x</Dynamic>;

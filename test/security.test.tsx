@@ -92,6 +92,12 @@ describe("on the server", () => {
     expect(warn.mock.calls.map((c) => c[0])).toContain("fk: innerHTML from a spread ({...props}) is left out: it would write its markup as it is. Write innerHTML={…} on the element, with markup you trust");
   });
 
+  test("a tag from data that is no tag name is an error, never markup", async () => {
+    for (const tag of ["img src=x onerror=alert(1)", "a>b", 'x"', "1a", ""])
+      await expect(serverRender("security", (app) => app.Tag({ tag }))).rejects.toThrow(`fk: fk expected a tag name (div, my-element) and found ${JSON.stringify(tag)}`);
+    expect(await serverRender("security", (app) => app.Tag({ tag: "my-element" }))).toContain("<my-element>x</my-element>");
+  });
+
   test("data sent in the page cannot close its script, nor break it with a line separator", async () => {
     const html = await serverRender("security", (app) => app.Data({ s: "</script><script>alert(6)</script>\u2028\u2029" }));
     const script = html.slice(html.indexOf('<script type="fk/data">'));

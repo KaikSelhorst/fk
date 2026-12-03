@@ -55,6 +55,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   whatever host one request named. `locales({ origin: "https://acme.com" })`
   makes them full URLs on the site's origin; without it they go from the
   site's root, as a static build's already did (#16).
+- A tag from data that is no tag name (`Dynamic`'s `component`, `h()`) is
+  an error on the server, as `createElement` throws in the browser: it was
+  written into the HTML as it was, attributes and all (#17).
 
 ### Fixed
 

@@ -148,8 +148,13 @@ export function $scur(href: unknown): string {
   return currentHook !== null && typeof h === "string" && currentHook(h) ? ' aria-current="page"' : "";
 }
 
+/** A tag's name: a letter first, and nothing HTML would read as the tag's end or an attribute. */
+const TAG = /^[a-zA-Z][^\s"'<>/=\x00-\x1f\x7f]*$/;
+
 /** An element from a descriptor (the JSX runtime, h(), Dynamic) or a spread. */
 function element(tag: string, props: Record<string, unknown>, compiledChildren: boolean): string {
+  // a tag from data (Dynamic's component, h()): one name, as the browser's createElement takes, never markup of its own
+  if (!TAG.test(tag)) throw new Error(`fk: fk expected a tag name (div, my-element) and found ${JSON.stringify(tag)}: a tag is a letter, then no space, quote, <, >, / or =`);
   // a <select>'s value: its selected option (see $ssel), not an attribute
   const select = tag === "select" && props.value !== undefined;
   let html = "<" + tag + attrs(select ? { ...props, value: undefined } : props) + (tag === "a" && "href" in props ? $scur(props.href) : "");
