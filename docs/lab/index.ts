@@ -26,6 +26,11 @@ import { study as errorOverlay } from "./error-overlay";
 import { study as lessJavascript } from "./less-javascript";
 import { study as fonts } from "./fonts";
 import { study as audio } from "./audio";
+import { study as deployTargets } from "./deploy-targets";
+import { study as socketsAnywhere } from "./sockets-anywhere";
+import { study as socketRooms } from "./socket-rooms";
+import { study as sessionStores } from "./session-stores";
+import { study as afterResponse } from "./after-response";
 
 export * from "./types";
 import type { Feature } from "./types";
@@ -58,4 +63,9 @@ export const FEATURES: Feature[] = [
   lessJavascript,
   fonts,
   audio,
+  deployTargets,
+  socketsAnywhere,
+  socketRooms,
+  sessionStores,
+  afterResponse,
 ];

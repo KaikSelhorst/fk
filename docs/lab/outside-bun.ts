@@ -5,8 +5,8 @@ export const study: Feature = {
   slug: "outside-bun",
   title: "fk outside Bun",
   question: "How does an app use fk without Bun: built with another tool (Vite), run on Node, Deno or an edge platform?",
-  status: "built",
-  chosen: "bun-only",
+  status: "decided",
+  chosen: "adapters",
   criteria: [
     { key: "reach", label: "Reach", hint: "who can use it: Node, Deno, an edge platform, another bundler" },
     {
@@ -16,6 +16,9 @@ export const study: Feature = {
     },
   ],
   notes: [
+    "Chosen 2026-12-03, replacing \"bun-only\" (chosen 2026-11-23): Bun to develop, anywhere to run. The user: a framework " +
+      "only on Bun throws away the market of Workers and serverless hosts; Bun stays the one recommended. How the targets look " +
+      "is studied in deploy-targets, sockets-anywhere, session-stores and after-response.",
     "Where fk needs Bun today (every `Bun.` in the code): the runtime (signals, the DOM, store, resource, router, " +
       "fk/virtual), fk/server (renderToString, renderToResponse, streaming: Request, Response and ReadableStream) " +
       "and fk/routes (loads, middleware, onResponse, endpoints) use web standards only; the JSX compiler " +
