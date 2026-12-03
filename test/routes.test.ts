@@ -1089,7 +1089,7 @@ describe("a server function with a schema; a form's fields; files in a call", ()
   test("a list's part that is no index (tags.length): a 400, the list's length never set", async () => {
     let called = false;
     reg("lib/forms.ts#tags", schema(() => []), async () => ((called = true), null));
-    for (const [second, value] of [["tags.length", "4294967295"], ["tags.length", "abc"], ["tags.length.x", "1"], ["tags.push", "1"]]) {
+    for (const [second, value] of [["tags.length", "4294967295"], ["tags.length", "abc"], ["tags.length.x", "1"], ["tags.push", "1"]] as const) {
       const form = new FormData();
       form.append("tags.0", "x");
       form.append(second, value);

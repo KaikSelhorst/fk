@@ -91,7 +91,8 @@ describe("a form's body, read as it comes", () => {
     const body = new TextEncoder().encode(Array.from({ length: 200 }, (_, i) => head(i)).join("") + "--X--\r\n");
     await expect(formBody(chunked(body, "multipart/form-data; boundary=X", 65_536, false), 1 << 20)).rejects.toBeInstanceOf(TooLarge);
     // under it: read
-    expect([...(await formBody(chunked(body, "multipart/form-data; boundary=X", 65_536, false), 4 << 20)).value.keys()]).toHaveLength(200);
+    const read = (await formBody(chunked(body, "multipart/form-data; boundary=X", 65_536, false), 4 << 20)).value as FormData;
+    expect([...read.keys()]).toHaveLength(200);
   });
 
   test("not a form: no boundary, headers past 16 kB, a body that ends before its last boundary", async () => {

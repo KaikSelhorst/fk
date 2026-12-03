@@ -499,8 +499,8 @@ export class Codegen {
       if (spread) {
         // markup written in the JSX (innerHTML, srcdoc): set on its own, after
         // the spread, which leaves a spread's out (see $spread)
-        const markup = attrs.filter((a) => a.kind !== "spread" && MARKUP.has(a.name));
-        const sources = propSources(markup.length > 0 ? attrs.filter((a) => !markup.includes(a)) : attrs, null, null);
+        const markup = attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && MARKUP.has(a.name));
+        const sources = propSources(markup.length > 0 ? attrs.filter((a) => !(markup as Attr[]).includes(a)) : attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const hasChildren = el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
         ops.push(`_$spread(${ref(path)}, ${value(props)}, ${svgArg(svg)}, ${hasChildren});`);
@@ -679,8 +679,8 @@ export class Codegen {
       let selected: string | null = null;
       if (spread) {
         // markup written in the JSX (innerHTML, srcdoc): its own, as a spread's is left out (see $ss)
-        const markup = el.attrs.filter((a) => a.kind !== "spread" && MARKUP.has(a.name));
-        const sources = propSources(markup.length > 0 ? el.attrs.filter((a) => !markup.includes(a)) : el.attrs, null, null);
+        const markup = el.attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && MARKUP.has(a.name));
+        const sources = propSources(markup.length > 0 ? el.attrs.filter((a) => !(markup as Attr[]).includes(a)) : el.attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
         dyn(`_$ss(${p}${el.name === "select" ? ", 1" : ""})`);
