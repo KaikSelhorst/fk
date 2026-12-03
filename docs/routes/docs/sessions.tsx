@@ -81,7 +81,7 @@ const Sessions = () => (
         secret: [process.env.SESSION_KEY, process.env.SESSION_KEY_OLD], // the first seals, each opens: rotation
         maxAge: 60 * 60 * 24,                                          // a day, unless set says otherwise
         cookie: { name: "sid", domain: ".example.com" },               // app. and admin. share it
-        store: "sessions.sqlite",                                      // the data on the server
+        store: sqliteStore("sessions.sqlite"),                         // the data on the server
       });
     `}</Code>
     <h2 id="store">A store</h2>
@@ -101,8 +101,9 @@ const Sessions = () => (
       </li>
     </ul>
     <p>
-      A path is a SQLite file (Bun's own), on this server, relative to where it runs. For several servers, give the app's own store, sync
-      or async (Redis, Postgres):
+      <code>sqliteStore(file)</code> from <code>fk/routes</code> keeps them in a SQLite file (Bun's own), relative to where the server runs:
+      a server with a disk that lasts, Bun or a container with a volume. Only an app that imports it carries it. For several servers, or a
+      platform with no disk (Vercel, Cloudflare Workers), give the app's own store, sync or async (Redis, Postgres, D1):
     </p>
     <Code title="routes/session.ts">{`
       export default sessions<{ userId: string }>({
@@ -130,7 +131,7 @@ const Sessions = () => (
       cookie never leaves the server, and fk needs no secret.
     </p>
     <Code title="routes/session.ts">{`
-      export default sessions<{ apiCookie: string }>({ store: "sessions.sqlite" });
+      export default sessions<{ apiCookie: string }>({ store: sqliteStore("sessions.sqlite") });
     `}</Code>
     <Code title="routes/login.ts">{`
       export const POST = async ({ request }) => {
@@ -155,7 +156,7 @@ const Sessions = () => (
     </p>
     <Code title="routes/logout.ts">{`
       export const POST = () => {
-        publish(\`user:\${session().value?.userId}\`, "signed-out");
+        publish("/live/socket", \`user:\${session().value?.userId}\`, "signed-out");
         session().clear();
         return redirect("/");
       };

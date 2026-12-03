@@ -1,6 +1,5 @@
 // WebSockets in production: the same socket in fk (a route file's `socket`),
-// fk with Hono mounted (hono/bun's upgradeWebSocket, its `websocket`
-// exported), Nuxt (Nitro's defineWebSocketHandler: experimental, the bun
+// Nuxt (Nitro's defineWebSocketHandler: experimental, the bun
 // preset) and Bun.serve alone as the floor (bench/dev/<framework>, ws-bun.ts).
 // Next.js, SvelteKit and SolidStart 2 have none built in: not here.
 //
@@ -23,7 +22,7 @@ import { FW } from "../dev/frameworks";
 
 const args = Bun.argv.slice(2);
 const opt = (n: string, d: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1]! : d);
-const ONLY = opt("only", "bun,fk,fk-hono,nuxt").split(",");
+const ONLY = opt("only", "bun,fk,nuxt").split(",");
 const SKIP_BUILD = args.includes("--skip-build");
 const LOADERS = 4;
 const ECHO_PER_LOADER = 25;
@@ -82,10 +81,10 @@ const connect = (url: string) =>
 
 const target = (name: string) => {
   if (name === "bun") return { fw: null, dir: import.meta.dir, path: "/ws", serve: (p: number) => ({ cmd: [process.execPath, join(import.meta.dir, "ws-bun.ts")], env: { PORT: String(p) } }) };
-  const fw = FW[name === "fk-hono" ? "fk" : name]!;
+  const fw = FW[name]!;
   // Nuxt: Nitro's WebSockets are experimental, and on Bun through its bun preset
   const buildEnv = name === "nuxt" ? { BENCH_WS: "1", NITRO_PRESET: "bun" } : {};
-  return { fw, dir: fw.dir, path: name === "fk-hono" ? "/hono/ws" : "/ws", serve: fw.serve, buildEnv };
+  return { fw, dir: fw.dir, path: "/ws", serve: fw.serve, buildEnv };
 };
 
 const results: Record<string, Record<string, number>> = {};

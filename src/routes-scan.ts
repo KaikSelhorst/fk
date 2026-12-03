@@ -27,7 +27,7 @@ export interface ScannedRoute {
   paths: boolean;
   /** a page that is no sitemap's (pages()): its own JSX asks not to be indexed, or its load only redirects */
   noindex: boolean;
-  /** whether it exports `socket` or a router's `websocket` (an endpoint) */
+  /** whether it exports `socket` (an endpoint) */
   socket: boolean;
   /** its file, absolute */
   file: string;
@@ -43,8 +43,10 @@ const PATHS = exports("paths");
 const PRERENDERED = /export\s+const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*prerender\s*[<(]/;
 /** an endpoint's exports: the HTTP methods, a router's `fetch`, or a WebSocket's `socket` */
 const HANDLERS = exports("GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|fetch|socket");
-/** a WebSocket handler: a socket's, or a router's `websocket` (its server then takes them, see generate) */
-const SOCKETS = exports("socket|websocket");
+/** a socket's WebSocket handler (its server then takes connections, see generate) */
+const SOCKETS = exports("socket");
+/** a router's own WebSocket handler (Hono's from hono/bun): no longer taken */
+const ROUTER_SOCKETS = exports("websocket");
 /** `<meta name="robots" content="… noindex …">` in a page's JSX, its attributes in any order (see noindexed) */
 const NOINDEX = /<meta\b(?=[^>]*\bname=["']robots["'])(?=[^>]*\bcontent=["'][^"']*\b(?:noindex|none)\b)[^>]*>/gi;
 /** a load that only redirects: `load = (…) => redirect(`, `load(…) { return redirect(` (in the masked code: its strings blanked) */
@@ -95,6 +97,10 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         warn(`${relative(root, path)}: an error page's default export is the component its folder shows when a route below fails; this file has none`);
       else if (base === "error" && LOAD.test(code))
         warn(`${relative(root, path)}: an error page has no load (it shows because a load or a middleware failed): its \`load\` never runs; read what failed from its props (status, body)`);
+      else if (ROUTER_SOCKETS.test(code))
+        warn(
+          `${relative(root, path)}: exports \`websocket\`, a router's own WebSocket handler, which fk no longer passes connections to (it works on Bun only). fk opens WebSockets through a socket file, the same on every platform: ${join("routes", dirname(relative(root, path)), "socket.ts")} exporting \`socket\` (see /docs/websockets)`,
+        );
       else if (handlers && page && base !== "middleware" && base !== "error")
         warn(`${relative(root, path)}: a page's GET, POST… or fetch are not answered: an endpoint is a file of its own, with no default export`);
       const kind = base === "layout" ? "layout" : base === "middleware" ? "middleware" : base === "error" ? "error" : handlers && !page ? "endpoint" : "page";

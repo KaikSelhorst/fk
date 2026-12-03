@@ -8,7 +8,7 @@
 //   routes/[...rest].tsx     anything else
 //   routes/api/likes.ts      an endpoint: exports GET, POST… (no component)
 //   routes/api/[...rest].ts  exports fetch: a router (Hono…) gets every request under /api
-//   routes/chat/socket.ts    exports socket: a WebSocket's events (Bun's handler), after the folder's middleware
+//   routes/chat/socket.ts    exports socket: a WebSocket's events, after the folder's middleware (the path is the room)
 //   routes/admin/middleware.ts  runs first for every request under /admin (pages, their data, endpoints)
 //   routes/error.tsx         what shows when a route below fails (a load's error(), an unknown path)
 //
@@ -217,10 +217,8 @@ export interface RouteModule {
   DELETE?: Handler;
   HEAD?: Handler;
   OPTIONS?: Handler;
-  /** a router's handler (Hono's `app.fetch`…): every request under the file's path, unchanged, and Bun's server (as Bun.serve gives it) */
-  fetch?: (request: Request, server?: Bun.Server<any>) => Response | Promise<Response>;
-  /** a router's WebSocket handler (Hono's `websocket` from hono/bun): the events of the connections its `fetch` opened */
-  websocket?: Partial<Bun.WebSocketHandler<any>>;
+  /** a router's handler (Hono's `app.fetch`…): every request under the file's path, unchanged (its WebSockets: a socket file of their own) */
+  fetch?: (request: Request) => Response | Promise<Response>;
   /** a WebSocket's events, for a connection to the file's path (see Socket) */
   socket?: Socket<any>;
   /** sites (origins) whose writes this endpoint accepts besides its own; `"*"`: any */
@@ -1376,96 +1374,123 @@ export interface SocketData<K extends RouteKey = never> {
   locals: LocalsOf<K>;
 }
 
+/** A message as a browser sends it: text, or bytes. */
+export type SocketMessage = string | ArrayBuffer;
+/** What a connection sends: text or bytes. */
+export type SocketSend = string | ArrayBuffer | Uint8Array<ArrayBuffer>;
+
 /**
- * A route file's `socket`: Bun's WebSocket handler (`ws.subscribe`,
- * `ws.publish`, `ws.send`), for the connections a browser opens to the
- * file's path (`new WebSocket("/chat/lobby/socket")`), after the folder's
+ * One connection, as a socket's events get it. Its topics are its room's:
+ * the room is the path the browser opened (`/chat/lobby/socket`), so
+ * `subscribe("chat")` in one room never hears another's "chat".
+ */
+export interface SocketPeer<K extends RouteKey = never> {
+  /** Its path's params and its middleware's locals: plain data (it is kept with the connection, 2 kB at most). */
+  readonly data: SocketData<K>;
+  /** To this connection. */
+  send(message: SocketSend): void;
+  /** Puts it on one of its room's topics. */
+  subscribe(topic: string): void;
+  unsubscribe(topic: string): void;
+  /** To every other connection on one of its room's topics (not this one: `send` for it). */
+  publish(topic: string, message: SocketSend): void;
+  close(code?: number, reason?: string): void;
+}
+
+/**
+ * A route file's `socket`, for the connections a browser opens to the file's
+ * path (`new WebSocket("/chat/lobby/socket")`), after the folder's
  * middleware. `Socket<"/chat/[room]/socket">`, the file's key, types
- * `ws.data.params` and `ws.data.locals`.
+ * `ws.data.params` and `ws.data.locals`. The same on every platform fk
+ * builds for.
  */
-export type Socket<K extends RouteKey = never> = Partial<Pick<Bun.WebSocketHandler<SocketData<K>>, "open" | "message" | "close" | "drain">>;
-
-/** Which file's handler each connection's events go to, by its `ws.data`: a socket's, or a router's `websocket`. */
-const sockets = /* @__PURE__ */ new WeakMap<object, Partial<Bun.WebSocketHandler<any>>>();
-const owner = (ws: Bun.ServerWebSocket<any>) => sockets.get(ws.data);
+export interface Socket<K extends RouteKey = never> {
+  open?(ws: SocketPeer<K>): unknown;
+  message?(ws: SocketPeer<K>, message: SocketMessage): unknown;
+  close?(ws: SocketPeer<K>, code: number, reason: string): unknown;
+}
 
 /**
- * The server's WebSocket handler (Bun.serve takes one, for every
- * connection): each event to the file its connection was opened for. The
- * CLI gives it to Bun.serve for an app with a socket or a router's websocket.
+ * What the server an app runs on does for its sockets (src/platform/: Bun's
+ * server, a Durable Object): fk/routes opens connections and publishes
+ * through it, and knows no platform.
  */
-export const websocket: Bun.WebSocketHandler<any> = {
-  open: (ws) => owner(ws)?.open?.(ws),
-  message: (ws, message) => owner(ws)?.message?.(ws, message),
-  close: (ws, code, reason) => owner(ws)?.close?.(ws, code, reason),
-  drain: (ws) => owner(ws)?.drain?.(ws),
+export interface Platform {
+  /** Opens the connection the request asks for, in `room`, its events to `socket`; false: not a handshake. */
+  upgrade(request: Request, room: string, data: SocketData<any>, socket: Socket<any>): boolean;
+  /** To every connection on `topic` in `room`. */
+  publish(room: string, topic: string, message: SocketSend): void | Promise<void>;
+}
+
+/** The platform fk serves the app on (see serving, publish). */
+let platformNow: Platform | undefined;
+
+/** The server's platform, given once it serves (fk dev, a built server): publish() sends through it. */
+export const serving = (platform: Platform) => {
+  platformNow = platform;
 };
 
-/** The server fk serves the app with (see serving, publish). */
-let bun: Bun.Server<any> | undefined;
-
-/** The CLI's server, given once it serves (fk dev, a built server): publish() sends through it. */
-export const serving = (server: Bun.Server<any>) => {
-  bun = server;
-};
+/** The keys of the files with a socket (any string without fk's types). */
+type SocketKey = keyof RouteMap extends never
+  ? string
+  : { [K in keyof RouteMap]: RouteMap[K] extends { module: { socket: object } } ? K : never }[keyof RouteMap] & string;
 
 /**
- * Sends a message to every connection subscribed to `topic`
- * (`ws.subscribe(topic)` in a socket), whichever file opened it: Bun's
- * `server.publish`, for a load, an endpoint, a server function or a
- * middleware, which have no server of their own. Topics are the server's:
- * name them with a prefix (`chat:` + room). The browsers get it, not the
- * sockets' `message`.
+ * A socket's room, checked against the app's socket files (fk's types): a
+ * path one of them matches ("/chat/lobby/socket", `/chat/${room}/socket`),
+ * or a string built at runtime; a key ("/chat/[room]/socket") or a path no
+ * socket has is an error.
  */
-export function publish(topic: string, data: Parameters<Bun.Server<any>["publish"]>[1], compress?: boolean): number {
-  if (bun === undefined)
+export type SocketPath<P extends string> = string extends P ? P : P extends `${string}[${string}]${string}` ? never : P extends Pattern<SocketKey> ? P : Pattern<SocketKey>;
+
+const DONE = Promise.resolve();
+
+/**
+ * Sends a message to every connection on `topic` in the room at `path` (a
+ * socket's path, as the browser opened it), from a load, an endpoint, a
+ * server function or a middleware. The browsers get it, not the socket's
+ * `message`. Delivered whether or not it is awaited.
+ */
+export function publish<P extends string>(path: SocketPath<P>, topic: string, message: SocketSend): Promise<void> {
+  if (platformNow === undefined)
     throw new Error(
-      `fk/routes: publish("${topic}") with no server: fk expected the server it serves the app with (fk dev, or fk build's server.js), and found none started. publish() runs on the server once it serves: in a load, an endpoint, a server function or a socket, not while modules load nor in a script of its own.`,
+      `fk/routes: publish("${path}", "${topic}") with no server: fk expected the server it serves the app with (fk dev, or fk build's server), and found none started. publish() runs on the server once it serves: in a load, an endpoint, a server function or a socket, not while modules load nor in a script of its own.`,
     );
-  return bun.publish(topic, data, compress);
+  if (process.env.NODE_ENV !== "production" && known !== undefined) {
+    const found = find(known, path);
+    if (found === null || !(found.e.mod as RouteModule).socket)
+      throw new Error(`fk/routes: publish("${path}", …): fk expected a socket's path (a file exporting socket matches it, as /chat/lobby/socket matches routes/chat/[room]/socket.ts) and found ${found === null ? "no route" : fileName(found.e)} there.`);
+  }
+  return platformNow.publish(path, topic, message) ?? DONE;
 }
 
 /** A route file's name, for an error ("routes/api/[...rest]"). */
 const fileName = (e: RouteEntry) => ["routes", ...e.dir, e.seg === "" ? "index" : e.seg].join("/");
 
 /**
- * Bun's server for a router's `fetch` on a WebSocket handshake: its
- * `upgrade` notes which file the connection is for (its `data`, as the
- * router sets it: Hono's stays as it is), so its events reach the file's
- * `websocket`.
+ * Whether `value` is plain data (what a connection keeps across platforms:
+ * objects, arrays, strings, numbers, booleans, null), and its size as JSON.
  */
-function routerServer(server: Bun.Server<any>, e: RouteEntry, m: RouteModule): Bun.Server<any> {
-  return new Proxy(server, {
-    get(target, key) {
-      if (key === "upgrade")
-        return (request: Request, options?: { data?: unknown; headers?: HeadersInit }) => {
-          if (m.websocket === undefined)
-            throw new Error(
-              `${fileName(e)}: opened a WebSocket (server.upgrade) but exports no \`websocket\`. fk expected the handler its connections' events go to, as Bun.serve takes it; found none, so no event would arrive. With Hono: export { websocket } from "hono/bun".`,
-            );
-          const data = options?.data ?? {};
-          if (typeof data !== "object" || data === null)
-            throw new Error(
-              `${fileName(e)}: server.upgrade(request, { data }) with ${data === null ? "null" : typeof data} data. fk expected an object (it tells which file a connection's events go to): data: { value: … }.`,
-            );
-          sockets.set(data, m.websocket);
-          return (target as Bun.Server<object>).upgrade(request, { ...options, data });
-        };
-      const v = Reflect.get(target, key);
-      return typeof v === "function" ? v.bind(target) : v;
-    },
-  });
+function plainSize(value: unknown): number {
+  const seen = new Set<object>();
+  const check = (v: unknown): boolean => {
+    if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") return true;
+    if (typeof v !== "object" || seen.has(v)) return false;
+    seen.add(v);
+    const proto = Object.getPrototypeOf(v);
+    if (proto !== Object.prototype && proto !== null && !Array.isArray(v)) return false;
+    return Object.values(v).every(check);
+  };
+  return check(value) ? JSON.stringify(value).length : -1;
 }
 
 /**
- * WebSocket handshakes, for an app with a socket or a router's `websocket`
- * (the CLI's server passes them to endpointResponse; an app without carries
- * none of this).
+ * WebSocket handshakes, for an app with a socket (the CLI's server passes
+ * them to endpointResponse; an app without carries none of this).
  */
 export const handshakes = {
-  router: routerServer,
   /** A socket's: opened after the middleware (its answer instead: a redirect, a 401). */
-  async socket(params: Record<string, string>, mws: RouteEntry[], href: string, request: Request, m: RouteModule, server?: Bun.Server<any>): Promise<Response> {
+  async socket(e: RouteEntry, params: Record<string, string>, mws: RouteEntry[], href: string, path: string, request: Request, m: RouteModule, platform?: Platform): Promise<Response> {
     let locals = NONE;
     if (mws.length > 0)
       try {
@@ -1475,9 +1500,21 @@ export const handshakes = {
         throw err;
       }
     const data = { params, locals };
-    sockets.set(data, m.socket as Partial<Bun.WebSocketHandler<any>>);
-    // Bun answers the handshake itself (101): this Response is not sent
-    if ((server as Bun.Server<SocketData<any>> | undefined)?.upgrade(request, { data })) return new Response(null);
+    // what a Durable Object keeps with a connection: plain data, 2 kB; checked here too, so a socket that works in fk dev works there
+    if (process.env.NODE_ENV !== "production") {
+      const size = plainSize(data);
+      if (size < 0 || size > 2048)
+        throw new Error(
+          `${fileName(e)}: a connection keeps its params and its middleware's locals (ws.data), and fk expected plain data under 2 kB (objects, arrays, strings, numbers): found ${size < 0 ? "a value that is not (a class instance, a function, a Date, a Map…)" : `${size} bytes`}. Keep an id in locals and read the rest where it is needed.`,
+        );
+    }
+    let room = path;
+    if (room.includes("%"))
+      try {
+        room = decodeURIComponent(room);
+      } catch {}
+    // the platform answers the handshake itself (101): this Response is not sent
+    if (platform?.upgrade(request, room, data, m.socket!)) return new Response(null);
     return new Response("expected a WebSocket handshake", { status: 400 });
   },
 };
@@ -1487,7 +1524,7 @@ export const handshakes = {
  * `POST`… or `fetch`), when one is the most specific route for its path;
  * null otherwise (a page answers it).
  */
-export async function endpointResponse(routes: RouteEntry[], request: Request, server?: Bun.Server<any>, ws?: typeof handshakes): Promise<Response | null> {
+export async function endpointResponse(routes: RouteEntry[], request: Request, platform?: Platform, ws?: typeof handshakes): Promise<Response | null> {
   // (what pages() lists: the routes fk serves, known from the first request; a page's too, which comes through here)
   known = routes;
   // an app of pages only has nothing here
@@ -1506,14 +1543,14 @@ export async function endpointResponse(routes: RouteEntry[], request: Request, s
   const mws = middlewareOf(routes, found.e);
   // a router mounted: the request as it came, every method and path under it
   // (after the middleware above it)
-  // (Bun's server too, as Bun.serve gives it; on a WebSocket's handshake, one that notes the connection's file)
-  if (m.fetch !== undefined)
-    return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request, server && (ws !== undefined && request.headers.has("upgrade") ? ws.router(server, found.e, m) : server));
+  if (m.fetch !== undefined) return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request);
   const method = request.method.toUpperCase();
   // a WebSocket's handshake to a socket (the server's handshakes given: an app with one)
   // (a page of another site opening one, with the reader's cookies: refused, as a write is; its file's `origins` let some in)
   if (ws !== undefined && m.socket !== undefined && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket")
-    return foreign(request, m.origins) ? new Response("a WebSocket from another site", { status: 403 }) : ws.socket(found.params, mws, href, request, m, server);
+    return foreign(request, m.origins)
+      ? new Response("a WebSocket from another site", { status: 403 })
+      : ws.socket(found.e, found.params, mws, href, from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q), request, m, platform);
   const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
   if (write && foreign(request, m.origins)) return new Response("a write from another site", { status: 403 });
   let url: URL | undefined;
@@ -2176,10 +2213,11 @@ export interface SessionsConfig<T> {
   cookie?: { name?: string; path?: string; domain?: string };
   /**
    * Where the data lives: by default in the cookie, encrypted (~4 kB at
-   * most). A file's path: SQLite's (bun:sqlite), on this server; an object:
-   * the app's own store. With a store a session can be ended at once.
+   * most), on every platform. A store keeps it on the server, and a session
+   * can be ended at once: `sqliteStore("sessions.sqlite")` on Bun, or the
+   * app's own `{ get, set, delete }` (Redis, Postgres, Cloudflare's D1).
    */
-  store?: string | SessionStore;
+  store?: SessionStore;
   /**
    * What is read checked (a session kept from before a deploy that changed
    * its fields): returns the data, or throws to drop it. Its return type is
@@ -2213,7 +2251,7 @@ export interface Session<T> {
 /**
  * How an app's sessions work, as routes/session.ts exports it (optional:
  * without it, the defaults): `export default sessions<{ userId: string
- * }>({ maxAge: 86400, store: "sessions.sqlite" })`. Its type is every
+ * }>({ maxAge: 86400, store: sqliteStore("sessions.sqlite") })`. Its type is every
  * `session()`'s.
  */
 export function sessions<T = Record<string, unknown>>(config: SessionsConfig<T> = {}): Sessions<T> {
@@ -2231,14 +2269,19 @@ interface Resolved {
   /** the secrets given (the cookie needs one; a store's id is sealed only with one) */
   secrets: string[];
   keys: Buffer[] | undefined;
-  store: Promise<SessionStore> | undefined;
-  storeOf: string | SessionStore | undefined;
+  store: SessionStore | undefined;
+  /** the store as a promise, made once (the code that uses it awaits it) */
+  opened: Promise<SessionStore> | undefined;
 }
 let sess: Resolved | undefined;
 
 /** The CLI's server: routes/session.ts's export, or none (the defaults). */
 export function configureSessions(s?: Sessions<unknown>): void {
   const c = s?.config ?? {};
+  if (typeof c.store === "string")
+    throw new Error(
+      `routes/session.ts: store: ${JSON.stringify(c.store)}, a string. fk expected a store object: sqliteStore(${JSON.stringify(c.store)}) from fk/routes for a SQLite file on Bun, or the app's own { get, set, delete }.`,
+    );
   const given = c.secret === undefined ? [process.env.SESSION_SECRET] : typeof c.secret === "string" ? [c.secret] : c.secret;
   sess = {
     name: c.cookie?.name ?? "session",
@@ -2249,8 +2292,8 @@ export function configureSessions(s?: Sessions<unknown>): void {
     data: c.data,
     secrets: given.filter((x): x is string => typeof x === "string" && x !== ""),
     keys: undefined,
-    store: undefined,
-    storeOf: c.store,
+    store: c.store,
+    opened: c.store === undefined ? undefined : Promise.resolve(c.store),
   };
 }
 
@@ -2281,7 +2324,7 @@ function keysOf(c: Resolved): Buffer[] {
  * check: no secret is needed.
  */
 export function checkSessions(): void {
-  if (sess !== undefined && sess.storeOf === undefined) keysOf(sess);
+  if (sess !== undefined && sess.store === undefined) keysOf(sess);
 }
 
 /** `text` encrypted and authenticated with the first key: "1." and the nonce, ciphertext and tag, base64url. */
@@ -2307,31 +2350,56 @@ function unseal(c: Resolved, sealed: string): string | undefined {
   return undefined;
 }
 
-/** The store, opened once: SQLite's file (bun:sqlite, imported only then), or the app's. */
-function storeOf(c: Resolved): Promise<SessionStore> | undefined {
-  if (c.storeOf === undefined) return undefined;
-  return (c.store ??= (async () => {
-    if (typeof c.storeOf !== "string") return c.storeOf!;
-    // (named at run time: the browser's build, which bundles this module too, would refuse a Bun builtin)
-    const sqlite = "bun:sqlite";
+/**
+ * Sessions in a SQLite file, on a server with a disk that lasts (Bun, a
+ * container with a volume): `store: sqliteStore("sessions.sqlite")` in
+ * routes/session.ts. The file is made when the first session is read or
+ * written; an expired session is deleted as new ones come.
+ */
+export function sqliteStore(file: string): SessionStore {
+  type Queries = { get(id: string): string | undefined; put(id: string, value: string, expires: number): void; del(id: string): void };
+  let q: Queries | undefined;
+  let opening: Promise<Queries> | undefined;
+  const open = async (): Promise<Queries> => {
+    // (named at run time, joined so no build folds it: the browser's build, which bundles this module too, would refuse a Bun builtin)
+    const sqlite = ["bun", "sqlite"].join(":");
     const { Database } = (await import(sqlite)) as typeof import("bun:sqlite");
-    const db = new Database(c.storeOf, { create: true });
+    const db = new Database(file, { create: true });
     db.run("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)");
     const get = db.query<{ value: string }, [string, number]>("SELECT value FROM fk_sessions WHERE id = ? AND expires > ?");
     const put = db.query("INSERT OR REPLACE INTO fk_sessions (id, value, expires) VALUES (?, ?, ?)");
     const del = db.query("DELETE FROM fk_sessions WHERE id = ?");
     const expired = db.query("DELETE FROM fk_sessions WHERE expires <= ?");
-    return {
+    return (q = {
       get: (id) => get.get(id, Date.now())?.value,
-      set: (id, value, expires) => {
+      put: (id, value, expires) => {
         // the expired ones go as new ones come
         expired.run(Date.now());
-        put.run(id, value, expires.getTime());
+        put.run(id, value, expires);
       },
-      delete: (id) => del.run(id),
-    };
-  })());
+      del: (id) => void del.run(id),
+    });
+  };
+  // (synchronous once open: a request with a session waits for no promise)
+  const ready = () => q ?? (opening ??= open());
+  return {
+    get(id) {
+      const r = ready();
+      return r instanceof Promise ? r.then((o) => o.get(id)) : r.get(id);
+    },
+    set(id, value, expires) {
+      const r = ready();
+      return r instanceof Promise ? r.then((o) => o.put(id, value, expires.getTime())) : r.put(id, value, expires.getTime());
+    },
+    delete(id) {
+      const r = ready();
+      return r instanceof Promise ? r.then((o) => o.del(id)) : r.del(id);
+    },
+  };
 }
+
+/** The store as a promise (the code that uses it awaits it), or none: the data in the cookie. */
+const storeOf = (c: Resolved) => c.opened;
 
 /** A request's session: what it came with, and the writes its answer waits for. */
 interface SessionState {
@@ -2497,7 +2565,7 @@ export function session(): Session<SessionData> {
   // not opened before the request's code ran (no routes/session.ts): its cookie, now
   if (!st.read) {
     // a store's is read before (openSession, async); with no cookie, there is none
-    if (c.storeOf === undefined) readCookie(s.request, c, st);
+    if (c.store === undefined) readCookie(s.request, c, st);
     else if (sentCookies(s.request).has(c.name)) throw new Error("session(): its store was not read for this request. fk expected the server it generates from routes/ (which reads it first) to answer the request");
     else st.read = true;
   }
@@ -3273,7 +3341,7 @@ export async function prerenderPages(
     // the whole site: a load's redirect is a page that sends the reader on (a static host sends no 302)
     const to = res.headers.get("location");
     if (all && to !== null && res.status >= 300 && res.status < 400) {
-      const at = Bun.escapeHTML(to);
+      const at = esc(to);
       const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${at}"><link rel="canonical" href="${at}"><meta name="robots" content="noindex"></head><body><a href="${at}">${at}</a></body></html>`;
       built.set(written, `routes${key}: ${written} redirects (to ${to})`);
       return { route: key, path, html, data: [], headers: [], redirect: to };
@@ -3484,7 +3552,7 @@ export async function sitemap<const U extends readonly SitemapEntry[] = SitemapE
     throw tooBig(`${list.length * locales.length} URLs`);
   // each locale's start of a URL (the origin, the base, its prefix), escaped once; a path escaped only when it needs it
   const origin = site.replace(/\/$/, "") + BASE;
-  const heads = process.env.FK_LOCALES === "0" ? [Bun.escapeHTML(origin)] : locales.map((l) => Bun.escapeHTML(origin + prefixOf(l)));
+  const heads = process.env.FK_LOCALES === "0" ? [esc(origin)] : locales.map((l) => esc(origin + prefixOf(l)));
   const def = process.env.FK_LOCALES === "0" || loc === undefined ? -1 : locales.indexOf(loc.def);
   const prefixed = def === -1 ? [] : locales.map((l) => prefixOf(l) !== "");
   const locs: string[] = new Array(locales.length);
@@ -3507,7 +3575,7 @@ export async function sitemap<const U extends readonly SitemapEntry[] = SitemapE
     let tail = path;
     if (RAW.test(path)) {
       tail = path.replace(UNENCODED, (c) => encodeURIComponent(c));
-      if (XML_SPECIAL.test(tail)) tail = Bun.escapeHTML(tail);
+      if (XML_SPECIAL.test(tail)) tail = esc(tail);
     }
     // (each entry one template, its date inside: no string nested in another for the Response to flatten)
     const lastmod = typeof u === "string" || u.lastmod === undefined ? null : lastmodOf(u.lastmod, path);

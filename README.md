@@ -571,12 +571,13 @@ render(
   `leave` returns before removing it); `leave` alone for an animation in the
   CSS (`[data-leaving]`, the enter `@starting-style`). Only what an app
   writes is in its bundle (`leave` ~250 B gzip); without them +9 B
-- WebSockets: a route file exports `socket`, Bun's WebSocket handler, after
-  its folder's middleware (`ws.data` has the params and the locals);
-  `publish(topic, message)` from `fk/routes` reaches every connection on a
-  topic from a load, an endpoint or a server function. A router file (Hono)
-  gets Bun's server as its `fetch`'s second argument and exports its
-  `websocket`. 0 B in the browser; the speed of `Bun.serve` alone
+- WebSockets: a route file exports `socket` (`open`, `message`, `close`),
+  after its folder's middleware (`ws.data` has the params and the locals).
+  The path is the room: `ws.subscribe("chat")` in `/chat/lobby/socket` is
+  that room's topic; `publish("/chat/lobby/socket", "chat", message)` from
+  `fk/routes` reaches it from a load, an endpoint or a server function. The
+  same file on every platform fk builds for. 0 B in the browser; the speed
+  of `Bun.serve` alone
 
 ```tsx
 // routes/posts/[slug].tsx

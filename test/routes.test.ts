@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { chainOf, configureSessions, sessions, sqliteStore, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import "./dom-shim";
 import { FkElement } from "../src/internal";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
@@ -1345,5 +1345,27 @@ describe("pages() and sitemap()", () => {
     await expect(sitemap("https://acme.com/blog", [])).rejects.toThrow("a path after it is the deploy base, which fk adds (fk build --base)");
     await expect(sitemap("https://acme.com", ["about"])).rejects.toThrow('fk expected each entry a page\'s path ("/posts/x") or { path, lastmod }, and found "about"');
     await expect(sitemap("https://acme.com", Array.from({ length: 50001 }, (_, i) => `/${i}`))).rejects.toThrow("sitemap(): 50001 URLs, and a sitemap holds 50,000 URLs and 50 MB at most: split the list");
+  });
+});
+
+describe("sqliteStore", () => {
+  test("a session kept in a SQLite file, gone once deleted or expired; a store given as a string says what to write", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fk-sqlite-"));
+    try {
+      const store = sqliteStore(join(dir, "sessions.sqlite"));
+      // the first call opens the file (a promise); after it, synchronous
+      await store.set("a", '{"user":"ada"}', new Date(Date.now() + 60_000));
+      expect(store.get("a")).toBe('{"user":"ada"}');
+      store.set("old", "{}", new Date(Date.now() - 1));
+      expect(store.get("old")).toBeUndefined();
+      store.delete("a");
+      expect(store.get("a")).toBeUndefined();
+      expect(() => configureSessions(sessions({ store: "sessions.sqlite" as never }))).toThrow(
+        'routes/session.ts: store: "sessions.sqlite", a string. fk expected a store object: sqliteStore("sessions.sqlite") from fk/routes',
+      );
+    } finally {
+      configureSessions();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

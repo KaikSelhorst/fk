@@ -74,16 +74,16 @@ const { getSession, commitSession } = createWorkersKVSessionStorage({ kv: env.SE
         "on Bun (`sqliteStore(\"sessions.sqlite\")` from fk/routes), or the app's own over KV, D1, Redis. A target that cannot " +
         "run the imported store (sqlite on Workers) is a build error naming the file.",
       code: `// routes/session.ts on Bun
-import { session, sqliteStore } from "fk/routes";
-export default session<{ userId: string }>({ store: sqliteStore("sessions.sqlite") });
+import { sessions, sqliteStore } from "fk/routes";
+export default sessions<{ userId: string }>({ store: sqliteStore("sessions.sqlite") });
 
 // routes/session.ts on Workers: in a Durable Object fk writes (consistent)
-import { objectStore, session } from "fk/routes";
-export default session<{ userId: string }>({ store: objectStore() });
+import { objectStore, sessions } from "fk/routes";
+export default sessions<{ userId: string }>({ store: objectStore() });
 
 // or over D1, its binding from the platform
 import { env } from "cloudflare:workers";
-export default session<{ userId: string }>({ store: d1Store(env.DB) });`,
+export default sessions<{ userId: string }>({ store: d1Store(env.DB) });`,
       pros: [
         "What the code says is what runs: no string with a meaning only on Bun",
         "bun:sqlite only in apps that import sqliteStore (pay for what you use)",
@@ -109,7 +109,7 @@ export default session<{ userId: string }>({ store: d1Store(env.DB) });`,
       id: "store-per-target",
       name: "A default store per platform (Astro)",
       summary: "With no store, fk picks one for the platform: SQLite on Bun, KV on Workers (binding SESSION), the cookie on Vercel.",
-      code: `export default session<{ userId: string }>(); // Bun: sqlite; Workers: KV; Vercel: cookie`,
+      code: `export default sessions<{ userId: string }>(); // Bun: sqlite; Workers: KV; Vercel: cookie`,
       pros: ["One file everywhere", "Nothing to write for most apps"],
       cons: [
         "The same line stores sessions three ways: what the code says is not what runs",

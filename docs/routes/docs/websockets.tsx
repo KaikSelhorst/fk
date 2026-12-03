@@ -12,21 +12,20 @@ const WebSockets = () => (
   <>
     <h1>WebSockets</h1>
     <p>
-      A route file that exports <code>socket</code> takes WebSocket connections at its path. <code>socket</code> is Bun's WebSocket handler
-      (<code>open</code>, <code>message</code>, <code>close</code>, <code>drain</code>), and <code>ws</code> is Bun's: <code>ws.send</code>,{" "}
-      <code>ws.subscribe</code>, <code>ws.publish</code>. The browser connects with the platform's <code>WebSocket</code>: nothing of fk in
-      its bundle.
+      A route file that exports <code>socket</code> takes WebSocket connections at its path: <code>open</code>, <code>message</code> and{" "}
+      <code>close</code>, each with the connection, <code>ws</code> (<code>ws.send</code>, <code>ws.subscribe</code>,{" "}
+      <code>ws.publish</code>). The browser connects with the platform's <code>WebSocket</code>: nothing of fk in its bundle.
     </p>
     <Code title="routes/chat/[room]/socket.ts">{`
       import type { Socket } from "fk/routes";
 
       export const socket: Socket<"/chat/[room]/socket"> = {
         open(ws) {
-          ws.subscribe(\`chat:\${ws.data.params.room}\`);
+          ws.subscribe("chat");
         },
         message(ws, text) {
-          // to every other connection on the topic
-          ws.publish(\`chat:\${ws.data.params.room}\`, \`\${ws.data.locals.user}: \${text}\`);
+          // to every other connection on the room's "chat"
+          ws.publish("chat", \`\${ws.data.locals.user}: \${text}\`);
         },
       };
     `}</Code>
@@ -43,13 +42,14 @@ const WebSockets = () => (
         <code>origins</code> let others in.
       </li>
       <li>
-        <b>Topics, not routes.</b> <code>ws.subscribe(topic)</code> puts a connection on a topic; a message published to it reaches every
-        connection on it, whichever file opened it. Topics are the server's: give them a prefix (<code>chat:</code> + the room).
+        <b>The path is the room.</b> A connection's topics are its path's: <code>ws.subscribe("chat")</code> in{" "}
+        <code>/chat/lobby/socket</code> never hears the "chat" of <code>/chat/other/socket</code>. No prefix to build, and on Cloudflare
+        one Durable Object holds a room, its messages never leaving it.
       </li>
       <li>
         <b>From anywhere on the server</b> (a <code>load</code>, an endpoint, a <code>server()</code> function, a middleware),{" "}
-        <code>publish(topic, message)</code> from <code>fk/routes</code> sends to the browsers on a topic. It is Bun's{" "}
-        <code>server.publish</code>. A socket's <code>message</code> runs only for what a browser sends.
+        <code>publish(path, topic, message)</code> from <code>fk/routes</code> sends to the browsers on a room's topic. The path is checked
+        against the app's socket files, as a link's is. A socket's <code>message</code> runs only for what a browser sends.
       </li>
       <li>
         A file can export <code>socket</code> beside <code>GET</code>, <code>POST</code>…; with <code>socket</code> only, its path asked without
@@ -60,21 +60,19 @@ const WebSockets = () => (
     <Code title="routes/chat/[room]/socket.ts">{`
       import type { Socket } from "fk/routes";
 
-      const topic = (room: string) => \`chat:\${room}\`;
-
       export const socket: Socket<"/chat/[room]/socket"> = {
         open(ws) {
-          ws.subscribe(topic(ws.data.params.room));
-          ws.publish(topic(ws.data.params.room), JSON.stringify({ kind: "joined", user: ws.data.locals.user.name }));
+          ws.subscribe("chat");
+          ws.publish("chat", JSON.stringify({ kind: "joined", user: ws.data.locals.user.name }));
         },
         message(ws, raw) {
           const text = String(raw).slice(0, 500);                       // what a browser sends: check it
           const msg = JSON.stringify({ kind: "message", user: ws.data.locals.user.name, text });
-          ws.publish(topic(ws.data.params.room), msg);                  // the others
+          ws.publish("chat", msg);                                      // the others
           ws.send(msg);                                                 // and the sender
         },
         close(ws) {
-          ws.publish(topic(ws.data.params.room), JSON.stringify({ kind: "left", user: ws.data.locals.user.name }));
+          ws.publish("chat", JSON.stringify({ kind: "left", user: ws.data.locals.user.name }));
         },
       };
     `}</Code>
@@ -109,30 +107,39 @@ const WebSockets = () => (
       import { publish, type LoadArgs } from "fk/routes";
 
       export const load = async ({ params }: LoadArgs<"/chat/[room]">) => {
-        publish(\`chat:\${params.room}\`, "someone is reading");
+        publish(\`/chat/\${params.room}/socket\`, "chat", "someone is reading"); // delivered, awaited or not
         return db.messages(params.room);
       };
     `}</Code>
-    <h2 id="routers">A router's WebSockets (Hono)</h2>
+    <h2 id="data">What a connection keeps</h2>
     <p>
-      A <a href="/docs/api-routes">router file</a> gets Bun's server as its <code>fetch</code>'s second argument, as <code>Bun.serve</code>{" "}
-      gives it, and exports its WebSocket handler as <code>websocket</code>: fk sends it the events of the connections its{" "}
-      <code>fetch</code> opened. Its code is the one it would have on a server of its own.
+      <code>ws.data</code> stays with the connection as long as it is open. On Cloudflare a Durable Object keeps it through its sleep, and
+      only plain data fits there: so everywhere, fk dev refuses a handshake whose <code>params</code> and <code>locals</code> are not plain
+      data (objects, arrays, strings, numbers) under 2 kB, and says so. Keep an id in the middleware's <code>locals</code>, and read the
+      rest when a message needs it.
     </p>
-    <Code title="routes/api/[...rest].ts">{`
-      import { app } from "../../api/app"; // uses upgradeWebSocket from hono/bun
-      export { websocket } from "hono/bun";
-
-      export const fetch = app.fetch;
+    <Code title="routes/chat/middleware.ts">{`
+      export default async ({ request }: MiddlewareArgs) => {
+        const user = await users.fromCookie(request);
+        if (user === null) throw new Response("sign in first", { status: 401 });
+        return { user: { id: user.id, name: user.name } };   // not the database's row object
+      };
     `}</Code>
     <ul class="points">
       <li>
-        A router that opens a WebSocket and exports no <code>websocket</code> is an error naming the export, not a connection whose events go
-        nowhere.
+        A message is a <code>string</code>, or an <code>ArrayBuffer</code> for bytes, on every platform.
+      </li>
+      <li>
+        Variables at a socket file's top (<code>const online = new Map()</code>) are one per server on Bun, and one per room on Cloudflare,
+        lost when the room sleeps: keep what must last in a database.
+      </li>
+      <li>
+        A router file (Hono) answers HTTP; its WebSockets go in a socket file beside it. A router that exports its own{" "}
+        <code>websocket</code> is told so by fk dev and fk build.
       </li>
       <li>
         <b>What it costs:</b> nothing in the browser; on the server, one look-up per event: an echo at 100 connections runs at the speed of{" "}
-        <code>Bun.serve</code> alone (about 150,000 messages a second on both). A server without a socket has no WebSocket handler.
+        <code>Bun.serve</code> alone. A server without a socket has no WebSocket code.
       </li>
     </ul>
   </>

@@ -11,27 +11,89 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, createGzip, deflateRawSync, constants as Z } from "node:zlib";
+import type { Platform, Socket, SocketData, SocketPeer, SocketSend } from "../routes";
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
 export const COMPRESSIBLE = /\.(js|mjs|css|html|json|svg|txt|xml|wasm|ico)$/;
 
-type Handler = (request: Request, server: Bun.Server<any>) => Response | Promise<Response>;
+type Handler = (request: Request, platform?: Platform) => Response | Promise<Response>;
 
 /** What the build's entry passes: the app's server module and where dist/ is. */
 export interface BunServe {
   /** The app's handler (.fk/server.ts's default export). */
   handler: Handler;
-  /** The app's server module: its WebSockets, sessions' check, `serving` hook. */
+  /** The app's server module: its sessions' check, the `serving` hook of an app with sockets. */
   app: {
-    websocket?: Bun.WebSocketHandler<any>;
-    serving?: (server: Bun.Server<any>) => void;
+    serving?: (platform: Platform) => void;
     checkSessions?: () => void;
   };
   /** dist/, where client/ and static/ are. */
   root: string;
   /** The client's files named by their content: kept by a browser for good. */
   hashed: string[];
+  /** An app with a socket: Bun's side of them (imported only then). */
+  sockets?: typeof sockets;
 }
+
+/** What Bun keeps with a connection (`ws.data`): its room, the socket's events, and the peer they get. */
+interface Connection {
+  room: string;
+  data: SocketData<any>;
+  socket: Socket<any>;
+  peer?: Peer;
+}
+type BunSocket = Bun.ServerWebSocket<Connection>;
+
+/** A topic of a room, as Bun's server names it (a path has no line break). */
+const topicOf = (room: string, topic: string) => room + "\n" + topic;
+
+/** A connection as a socket's events get it: Bun's, its topics its room's. */
+class Peer implements SocketPeer<any> {
+  constructor(private ws: BunSocket) {}
+  get data() {
+    return this.ws.data.data;
+  }
+  send(message: SocketSend) {
+    this.ws.send(message);
+  }
+  subscribe(topic: string) {
+    this.ws.subscribe(topicOf(this.ws.data.room, topic));
+  }
+  unsubscribe(topic: string) {
+    this.ws.unsubscribe(topicOf(this.ws.data.room, topic));
+  }
+  publish(topic: string, message: SocketSend) {
+    this.ws.publish(topicOf(this.ws.data.room, topic), message);
+  }
+  close(code?: number, reason?: string) {
+    this.ws.close(code, reason);
+  }
+}
+
+/** What an event returns: a promise Bun reports when it fails. */
+type Ret = void | Promise<void>;
+
+const peerOf = (ws: BunSocket) => (ws.data.peer ??= new Peer(ws));
+
+/** Bun's side of an app's sockets: the server's one WebSocket handler, and the platform fk/routes opens and publishes through. */
+export const sockets = {
+  /** Each connection's events to the socket it was opened for (binary as ArrayBuffer, as on every platform). */
+  websocket: {
+    open(ws) {
+      ws.binaryType = "arraybuffer";
+      return ws.data.socket.open?.(peerOf(ws)) as Ret;
+    },
+    message: (ws, message) => ws.data.socket.message?.(peerOf(ws), message as string | ArrayBuffer) as Ret,
+    close: (ws, code, reason) => ws.data.socket.close?.(peerOf(ws), code, reason) as Ret,
+  } satisfies Bun.WebSocketHandler<Connection>,
+  /** The platform for a Bun server. */
+  platform: (server: Bun.Server<Connection>): Platform => ({
+    upgrade: (request, room, data, socket) => server.upgrade(request, { data: { room, data, socket } }),
+    publish: (room, topic, message) => {
+      server.publish(topicOf(room, topic), message);
+    },
+  }),
+};
 
 const EXT = { br: ".br", gzip: ".gz" } as const;
 type Encoding = keyof typeof EXT;
@@ -251,21 +313,23 @@ function streamed(
 }
 
 /** Starts the app's server on PORT (3000) and HOST (every interface). */
-export function serve({ handler, app, root, hashed }: BunServe): Bun.Server<any> {
+export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Server<any> {
   const dir = join(root, "client");
   staticPages(join(root, "static"));
   const files = clientFiles(dir, new Set(hashed));
   // sessions with the data in the cookie and no secret: an error now, not at the first sign-in
   app.checkSessions?.();
+  // (an app with sockets: Bun's server, once it serves; the others: none)
+  let platform: Platform | undefined;
   const server = Bun.serve({
     port: Number(process.env.PORT ?? 3000),
     hostname: process.env.HOST ?? "0.0.0.0",
     // a build is production whatever NODE_ENV says: an error is a bare 500,
     // never Bun's development page (its stack, the files' paths and code)
     development: false,
-    // an app with WebSockets: its connections' events (see fk/routes' websocket)
-    websocket: app.websocket as Bun.WebSocketHandler<any>,
-    fetch(request, srv) {
+    // an app with WebSockets: its connections' events
+    websocket: sockets?.websocket as Bun.WebSocketHandler<any>,
+    fetch(request) {
       const url = request.url;
       const start = url.indexOf("/", url.indexOf("//") + 2);
       const end = url.indexOf("?", start);
@@ -295,11 +359,11 @@ export function serve({ handler, app, root, hashed }: BunServe): Bun.Server<any>
           ? new Response(null, { status: 304, headers })
           : new Response(Bun.file(dir + file), { headers });
       }
-      const res = handler(request, srv);
+      const res = handler(request, platform);
       return res instanceof Promise ? res.then((r) => compressed(request, r)) : compressed(request, res);
     },
   });
-  app.serving?.(server);
+  if (sockets !== undefined) app.serving?.((platform = sockets.platform(server)));
   console.log("fk → " + server.url);
   return server;
 }

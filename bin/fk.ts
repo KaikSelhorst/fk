@@ -15,7 +15,8 @@ import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
 import { covers, cssImages, fitFonts, rangeOf } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { COMPRESSIBLE } from "../src/platform/bun";
+import { COMPRESSIBLE, sockets as bunSockets } from "../src/platform/bun";
+import type { Platform } from "../src/routes";
 
 // in development: the plugin with hot components (see src/hot.ts)
 const PLUGIN = resolve(import.meta.dir, "../src/dev-plugin.ts");
@@ -497,7 +498,7 @@ function generate(root: string, strict = false): { server: string; client: strin
   const styles = [...sheets, ...(existsSync(pub) ? cssFiles(pub, [], false) : [])].map((f) => readFileSync(f, "utf8"));
   const transitions = styles.some((c) => VIEW_TRANSITION.test(c));
   const layoutType = transitions && styles.some((c) => LAYOUT_TYPE.test(c));
-  // WebSockets: an app with a socket, or a router's websocket (the handshakes' code only then)
+  // WebSockets: an app with a socket (the handshakes' code only then)
   const sockets = routes.some((r) => r.socket);
   writeIfChanged(
     server,
@@ -517,8 +518,8 @@ function generate(root: string, strict = false): { server: string; client: strin
       `  const ${locales === null ? "r" : "d"} = dataRequest(${deployBase === "" ? "request" : "based"});\n` +
       (locales === null ? "  return respond(r, answer(r, server));\n" : "  const r = localize(d);\n  return r instanceof Response ? r : respond(r, answer(r, server));\n") +
       `};\n` +
-      // WebSockets: the server's one handler and its publish(), for an app with a socket or a router's websocket
-      (sockets ? `export { serving, websocket } from "fk/internal/routes";\n` : "") +
+      // WebSockets: the platform publish() goes through, given by the server once it serves (an app with a socket)
+      (sockets ? `export { serving } from "fk/internal/routes";\n` : "") +
       // routes/session.ts: the built server checks its secret as it starts
       (sessionConfig === null ? "" : `export { checkSessions } from "fk/internal/routes";\n`),
   );
@@ -902,20 +903,18 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     if (store !== undefined) store.errors.push(error);
     else tell("error " + JSON.stringify(devErrorOf(error, "request", "outside a request", root, ours)));
   };
-  /** The dev server, once started. */
-  let s: Bun.Server<any> | undefined;
-  /** The server module's WebSocket handler (an app with sockets: see generate) and the server it publishes through. */
-  let sockets: Partial<Bun.WebSocketHandler<any>> | undefined;
-  let serving: ((s: Bun.Server<any>) => void) | undefined;
+  /** The dev server's platform (its sockets: Bun's), once it serves. */
+  let platform: Platform | undefined;
+  /** The server module's hook for it (an app with sockets: see generate). */
+  let serving: ((p: Platform) => void) | undefined;
   const load = async () => {
     const mod = await import(resolve(server));
     const h = mod.default;
     if (typeof h !== "function") stop(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
-    sockets = mod.websocket;
     serving = mod.serving;
     // (once serving: after a save, the new module's)
-    if (s !== undefined) serving?.(s);
-    return h as (request: Request, server?: Bun.Server<any>) => Promise<Response>;
+    if (platform !== undefined) serving?.(platform);
+    return h as (request: Request, platform?: Platform) => Promise<Response>;
   };
   // the app's modules: its own files, and any it imports from outside its
   // folder (a monorepo's shared code), but not packages nor fk itself
@@ -949,7 +948,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   // the server's code failing to load as it starts (a route file added with an error restarts it): it
   // still serves, a 500 with the overlay on every page, and the next save that loads takes over
   const notLoaded = async () => new Response("<!doctype html><title>500 Internal Server Error</title><h1>500 Internal Server Error</h1>", { status: 500, headers: { "content-type": "text/html; charset=utf-8" } });
-  let handler: (request: Request, server?: Bun.Server<any>) => Promise<Response>;
+  let handler: (request: Request, platform?: Platform) => Promise<Response>;
   try {
     handler = await load();
   } catch (e) {
@@ -1024,14 +1023,9 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     idleTimeout: 0,
     development: { hmr: true, console: true },
     routes: { "/__fk/shell": shell },
-    // a connection's events to the module's handler as it is now (a save loads it again)
-    websocket: {
-      open: (ws) => sockets?.open?.(ws),
-      message: (ws, message) => sockets?.message?.(ws, message),
-      close: (ws, code, reason) => sockets?.close?.(ws, code, reason),
-      drain: (ws) => sockets?.drain?.(ws),
-    } satisfies Bun.WebSocketHandler<any>,
-    async fetch(request: Request, srv: Bun.Server<any>) {
+    // a connection's events to the socket it was opened for (after a save, a new connection gets the new module's)
+    websocket: bunSockets.websocket,
+    async fetch(request: Request) {
       // a name this machine is reached by: another site's (its DNS pointed here, a
       // rebinding) reads the app's pages and calls its functions as a same-origin page
       const foreign = devForeign(request);
@@ -1074,7 +1068,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       const store = { request, errors: [] as unknown[] };
       let res: Response;
       try {
-        res = await answering.run(store, () => handler(request, srv));
+        res = await answering.run(store, () => handler(request, platform));
       } catch (e) {
         // thrown past fk/routes (respond gives it back after its callbacks): a 500, its page the overlay's
         console.error(e);
@@ -1096,8 +1090,9 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     },
   };
-  s = Bun.serve(options);
-  serving?.(s);
+  const s = Bun.serve(options);
+  platform = bunSockets.platform(s);
+  serving?.(platform);
   console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)}, hot components)`);
 }
 
@@ -1506,7 +1501,10 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   const at = (u: string) => deployBase + u;
   const atAll = <T extends string | string[]>(m: Record<string, T>) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Array.isArray(v) ? v.map(at) : at(v as string)]));
   // an endpoint written once (paths = prerender()): its file sent by the server; none, and that code is not in it
-  const endpointFiles = routesRoot !== null && scanRoutes(join(routesRoot, "routes"), () => {}).some((r) => r.kind === "endpoint" && r.paths);
+  const scanned = routesRoot !== null ? scanRoutes(join(routesRoot, "routes"), () => {}) : [];
+  const endpointFiles = scanned.some((r) => r.kind === "endpoint" && r.paths);
+  // an app with a socket: Bun's side of them in its server (the others carry none)
+  const socketApp = scanned.some((r) => r.socket);
   const names = {
     "process.env.FK_BASE": JSON.stringify(deployBase),
     "process.env.FK_ENDPOINT_FILES": endpointFiles ? '"1"' : '"0"',
@@ -1554,8 +1552,8 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     // (exported: a bundle keeps them where a package says it has no side effects)
     [...serverFiles().values()].map((f, i) => `export * as __fn${i} from ${JSON.stringify(f)};\n`).join("") +
       `import handler, * as app from ${JSON.stringify(resolve(server))};
-import { serve } from ${JSON.stringify(BUN_PLATFORM)};
-serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)} });
+import { serve${socketApp ? ", sockets" : ""} } from ${JSON.stringify(BUN_PLATFORM)};
+serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)}${socketApp ? ", sockets" : ""} });
 `,
   );
   const result = await Bun.build({

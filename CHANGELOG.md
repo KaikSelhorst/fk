@@ -6,6 +6,37 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+The first step to servers outside Bun (Lab: deploy-targets,
+sockets-anywhere, socket-rooms): fk/routes knows no platform, and a socket
+is the same file wherever it runs.
+
+### Changed
+
+- WebSockets: `Socket`, `SocketPeer` and `SocketData` are fk's types, not
+  Bun's (`open`, `message`, `close`; `ws.send`, `subscribe`, `unsubscribe`,
+  `publish`, `close`, `data`); `drain` is gone. A binary message is an
+  `ArrayBuffer`.
+- The path is the room: a socket's topics are its path's
+  (`ws.subscribe("chat")` in `/chat/lobby/socket` never hears
+  `/chat/other/socket`'s "chat"), and `publish(path, topic, message)` names
+  the room, its path typed against the app's socket files. It returns a
+  promise that need not be awaited.
+- A router file's `fetch` gets the request only, no Bun server; a router's
+  own WebSocket handler (`export { websocket } from "hono/bun"`) is no
+  longer taken: fk dev and fk build say to use a socket file instead.
+- Sessions: `store` is an object, no longer a string. `sqliteStore(file)`
+  from `fk/routes` keeps them in a SQLite file (what `store: "file"` did),
+  imported only by an app that uses it; `store: "sessions.sqlite"` is an
+  error that names it (Lab: session-stores).
+- The built server's code is a module of its own (src/platform/bun.ts), not
+  a template in the CLI: the same server, +174 B (0.2%).
+
+### Added
+
+- fk dev refuses a socket whose `ws.data` (its params and its middleware's
+  locals) is not plain data under 2 kB, with what to keep instead: what a
+  Cloudflare Durable Object keeps with a connection.
+
 ## [0.50.0] - 2026-12-25
 
 Security: what data reaches is kept from running as code (on… props in any
