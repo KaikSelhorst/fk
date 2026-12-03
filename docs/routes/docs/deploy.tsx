@@ -193,6 +193,15 @@ const Deploy = () => (
       plan's limit, a warning naming its biggest modules). <code>wrangler dev -c dist/wrangler.json</code> runs the Worker on this machine;
       it needs Node.
     </p>
+    <p>
+      <b>What it costs</b>, measured on these docs (a Worker of 121 kB compressed): a static page 0–2 ms of CPU, a page rendered on each
+      request 1–4 ms, under the free plan's 10 ms. The first requests an instance answers take more (8–18 ms) while its code warms up.
+      Make a page that is the same for everyone static (<code>prerender()</code>): it costs nothing to render.
+    </p>
+    <p class="note">
+      On <code>workers.dev</code>, Cloudflare drops the ETag of a Worker's HTML, so a static page is sent again rather than answered 304
+      (a few kB, compressed). The client's files keep theirs.
+    </p>
     <p class="note">
       Vercel runs Bun in its functions; fk's server has not been tested there yet. A static build works there.
     </p>
@@ -319,7 +328,8 @@ const Deploy = () => (
     `}</Code>
     <h2>Cloudflare</h2>
     <p>
-      The site is a Worker of static assets only, with no code of its own. Cloudflare serves <code>docs/x.html</code> at{" "}
+      For the app with its server, see <a href="#workers">Cloudflare Workers</a>. A static build is a Worker of static assets only, with
+      no code of its own. Cloudflare serves <code>docs/x.html</code> at{" "}
       <code>/docs/x</code> by default; <code>not_found_handling</code> answers any other path with <code>404.html</code>.
     </p>
     <Code title="wrangler.jsonc">{`

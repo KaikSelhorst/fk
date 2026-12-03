@@ -19,6 +19,13 @@ routing; none given in such a folder means it) or a server entry
 (`server.tsx [--client client.tsx]`): see "Server rendering" and
 "File-based routing" below.
 
+Where it runs: `fk build` makes a Bun server (`bun dist/server.js`, in any
+container: Fly, Railway, Render); `fk build --target cloudflare` the same app
+as a Cloudflare Worker (`wrangler deploy -c dist/wrangler.json`: sockets and
+sessions in Durable Objects); `fk build --static` a folder of files for any
+static host (GitHub, GitLab or Codeberg Pages, Vercel, Netlify). Bun's
+server is the one fk recommends: every feature, and the fastest.
+
 ## How it works
 
 Unlike React, **a component runs only once**. It creates real DOM, and each

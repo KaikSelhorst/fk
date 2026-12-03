@@ -35,6 +35,7 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests (options `ssr`, `hot`, `routes`) |
 | `src/ssr-plugin.ts`, `src/dev-plugin.ts` | the plugin registered for the server, and as `fk dev` runs it |
 | `src/jsx-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
+| `src/platform/bun.ts`, `src/platform/cloudflare.ts` | the server a build runs on each platform: Bun's (`dist/server.js`), a Cloudflare Worker (`--target cloudflare`); the only files of the runtime that use a platform's own API |
 | `bin/fk.ts` | the `fk dev` and `fk build` commands (a page, a server entry, or `routes/`) |
 
 ## 1. The reactive core (`src/reactive.ts`)
@@ -631,6 +632,38 @@ A small script in the page (an `EventSource` on `/__fk/live`) reloads a
 `public/` stylesheet in place, loads the routes' data again after the
 server's modules change, and reloads the page when the server restarts (a
 route added or removed).
+
+### Platforms (`src/platform/`)
+
+`fk/routes` knows no platform: what it needs from the server it runs on is
+the `Platform` it is given once it serves (`serving(platform)`, which
+`.fk/server.ts` exports), and the handler gets as its second argument:
+
+| `Platform` | Bun (`src/platform/bun.ts`) | Cloudflare (`src/platform/cloudflare.ts`) |
+|---|---|---|
+| `upgrade(request, room, data, socket, key)` | `server.upgrade`, the room in `ws.data`; topics `room + "\n" + topic` on Bun's pub/sub | the room's Durable Object (`FK_ROOMS.idFromName(room)`), the data in a header; the object accepts the socket for hibernation, the route's key as its tag, data and topics in its attachment (2 kB: `ws.data` is checked against 1.5 kB in fk dev) |
+| `publish(room, topic, message)` | `server.publish` | RPC to the room's object, kept alive with `waitUntil` |
+| `waitUntil(work)` | a set the SIGTERM handler waits for | `waitUntil` from `cloudflare:workers` |
+| `disk()` | temporary files for uploads past 1 MB | none: in memory |
+| `env`, `sessions` | none | the bindings (`d1Store`, `kvStore` read them by name); one Durable Object per session (`objectStore()`), deleted by an alarm when it expires |
+
+The rest is each platform's way of sending files. Bun's server lists the
+client's files once and sends their compressed copies (above), gzips a page
+as it is rendered, and registers the static pages (`Symbol.for("fk.static")`,
+read by `staticResponse`). The Worker leaves the files to Cloudflare
+(`assets/`, `_headers` making `/_fk/*` immutable: the client build names its
+files under `_fk/` for this target), and sends a static page from the assets
+through the `ASSETS` binding after its middleware, with an ETag made at the
+build (`/_fk/static/*` is `run_worker_first`, so its own URL reaches the app
+and is a 404). `fk build --target cloudflare` bundles for workerd (`target:
+"browser"`, conditions `workerd`, `node:*` and `cloudflare:*` external, `Bun`
+renamed where code reads it so what is left of it is found), writes
+`wrangler.json` (the app's `wrangler.jsonc` merged in, fk's keys refused,
+both Durable Object classes always declared in one migration, since
+Cloudflare's migrations only grow), and refuses `bun:*`, `Bun.*` and
+`sqliteStore()` with the file. `test/platform.test.ts` keeps Bun's API out of
+the rest of the runtime; `test/cloudflare.test.ts` runs the Worker in Bun
+with the bindings faked, and in workerd (`FK_TEST_WRANGLER=1`, on Node).
 
 **Hot components.** With the plugin's `hot` option, each module that defines
 components ends with `$register(file, { Counter, … })` and, when every
