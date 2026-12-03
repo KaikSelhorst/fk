@@ -2738,6 +2738,13 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
         expect(b.stderr).toContain("lib/like.ts: server functions run on a server, and a static site has none");
       },
     );
+    // a slug from data with a folder up: an error, nothing written out of the site's folder
+    const up = { ...APP, "routes/docs/[...rest].tsx": 'import { prerender } from "fk/routes";\nexport const paths = prerender(() => [{ rest: "a/../../../../escaped" }]);\nexport default () => <h1>doc</h1>;\n' };
+    await site(up, ["--static"], (dir, _out, b) => {
+      expect(b.exitCode).not.toBe(0);
+      expect(b.stderr).toContain(`routes/docs/[...rest]: prerender()'s list gave {"rest":"a/../../../../escaped"} at 0: fk expected a path under the page's and found /docs/a/../../../../escaped, with a "." or ".." part (a folder up): take it out of the list`);
+      expect(existsSync(join(dir, "..", "escaped.html"))).toBe(false);
+    });
     const noList = { ...APP, "routes/posts/[slug].tsx": 'export default () => <h1>post</h1>;\n' };
     await site(noList, ["--static"], (_dir, _out, b) => {
       expect(b.exitCode).not.toBe(0);

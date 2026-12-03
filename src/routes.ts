@@ -3121,7 +3121,11 @@ async function listPaths(e: RouteEntry, p: Prerender): Promise<string[]> {
       throw new Error(
         `routes${key}: prerender()'s list gave ${JSON.stringify(item)} at ${i}: each item is the page's parameters, ${names.map((n) => `${n}: a string`).join(", ")}`,
       );
-    paths.add((href as (to: string, o: { params: Params }) => string)(key, { params: item as Params }));
+    const path = (href as (to: string, o: { params: Params }) => string)(key, { params: item as Params });
+    // (encoded, a parameter's `..` stays `..`: a folder up, for a URL and for fk build --static's files)
+    if (path.split("/").some((s) => s === "." || s === ".."))
+      throw new Error(`routes${key}: prerender()'s list gave ${JSON.stringify(item)} at ${i}: fk expected a path under the page's and found ${path}, with a "." or ".." part (a folder up): take it out of the list`);
+    paths.add(path);
   });
   return [...paths];
 }

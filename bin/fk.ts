@@ -1237,11 +1237,14 @@ async function staticSite(server: string, out: string, names: Record<string, str
 import { answer, routes } from "./server.ts";
 import { prerenderEndpoints, prerenderPages } from "fk/internal/routes";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-const out = process.env.FK_SITE!;
+import { dirname, join, resolve, sep } from "node:path";
+const out = resolve(process.env.FK_SITE!);
 const write = (path: string, body: string | Uint8Array) => {
-  mkdirSync(dirname(join(out, path)), { recursive: true });
-  writeFileSync(join(out, path), body);
+  const to = join(out, path);
+  // (a page's path from data: never a file out of the site's folder)
+  if (!to.startsWith(out + sep)) throw new Error("fk build --static: fk expected a file under " + out + " and found " + to + ": not written");
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileSync(to, body);
 };
 // what fk's own answer has; any other header is the app's, which a static host drops
 const OWN = new Set(["content-type", "content-length", "vary", "cache-control", "etag", "set-cookie"]);

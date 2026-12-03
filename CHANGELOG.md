@@ -40,6 +40,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   object from data) are left out, with a warning in development: they wrote
   their markup as it is. Written on the element they stay, beside a spread
   too (#12).
+- A `prerender()` list whose parameters make a `.` or `..` part
+  (`{ rest: "../../x" }`, a slug from a CMS) is the build's error, naming
+  the item: `fk build --static` wrote its page out of the site's folder.
+  And no file of it is written out of that folder whatever its path (#13).
 
 ### Fixed
 
