@@ -6,9 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-The first step to servers outside Bun (Lab: deploy-targets,
-sockets-anywhere, socket-rooms): fk/routes knows no platform, and a socket
-is the same file wherever it runs.
+## [0.51.0] - 2026-12-25
+
+Servers outside Bun (Lab: deploy-targets, sockets-anywhere, socket-rooms,
+session-stores, after-response): fk/routes knows no platform, and
+`fk build --target cloudflare` builds the same app as a Cloudflare Worker,
+its sockets' rooms and its sessions in Durable Objects (tested in workerd
+and on Cloudflare). `after(fn)` for work past the response, and the Bun
+server stops gracefully on SIGTERM. Breaking: fk's own socket types, the
+path as the room, `store` as an object, `ws.data` under 1.5 kB. The Bun
+server the same size. No benchmark measured for this release: the latest
+are v0.48.0's.
 
 ### Changed
 
@@ -2498,7 +2506,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.50.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.51.0...HEAD
+[0.51.0]: https://github.com/KaikSelhorst/fk/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/KaikSelhorst/fk/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/KaikSelhorst/fk/compare/v0.48.0...v0.49.0
 [0.48.0]: https://github.com/KaikSelhorst/fk/compare/v0.47.0...v0.48.0
