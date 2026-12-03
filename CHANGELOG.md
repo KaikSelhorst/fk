@@ -62,6 +62,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   signed with the sessions' secret when there is one (`SESSION_SECRET`, or
   routes/session.ts's): a page on a sibling subdomain could set one that
   `formResult()` read as the function's (#18).
+- With locales, a call whose page header (`x-fk-page`, `Referer`) is no
+  path nor URL is as one without it, not a 500 (#19).
 
 ### Fixed
 

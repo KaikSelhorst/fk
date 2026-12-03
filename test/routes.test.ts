@@ -1234,6 +1234,20 @@ describe("pages() and sitemap()", () => {
     expect(warned[0]).toContain("sitemap(): /moved answered a redirect (to /about) in fk dev, and a sitemap lists pages for search engines to index: have its load return redirect() at once");
   });
 
+  test("with locales, a call whose page header is no path nor URL: as one with none, never a 500", () => {
+    // a process of its own: routes/i18n.ts is the server's, once
+    const script = `
+      const { configureLocales, locales, localize } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      configureLocales(locales({ default: "en", others: ["pt"] }));
+      const call = (h) => localize(new Request("http://site.test/__fk/fn/x", { method: "POST", headers: h }));
+      for (const h of [{ "x-fk-page": "abc" }, { referer: "::" }, { "x-fk-page": "http://[" }]) console.log(call(h) instanceof Request);
+      console.log(JSON.stringify(call({ "x-fk-page": "http://site.test/pt/posts" }).headers.get("x-fk-page")));
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(r.stderr.toString()).toBe("");
+    expect(r.stdout.toString()).toBe('true\ntrue\ntrue\n"/posts"\n');
+  });
+
   test("sitemap() with locales: each page once per locale, under its prefix, each with every locale's version and x-default", () => {
     // a process of its own: routes/i18n.ts is the server's, once
     const script = `

@@ -1999,7 +1999,8 @@ export function localize(request: Request): Request | Response {
   // a call or a form from a page: that page's locale (its path in a header)
   const call = pathname.startsWith("/__fk/fn/");
   const by = call ? (h.get("x-fk-page") ?? h.get("referer")) : null;
-  const byPath = by === null ? null : by.startsWith("/") ? by : new URL(by).pathname;
+  // (a value that is no path nor URL: no page, as without one; never the request's error)
+  const byPath = by === null ? null : by.startsWith("/") ? by : (URL.parse(by)?.pathname ?? null);
   const [l, path] = underLocale(byPath ?? pathname);
   if (page && pathname === "/") {
     const want = preferred(request);
