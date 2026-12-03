@@ -92,6 +92,11 @@ const Cli = () => (
         <a href="/docs/error-pages#in-development">Error pages</a>.
       </li>
       <li>
+        <b>Open it by localhost or an IP address.</b> <code>fk dev</code> with a server answers a request to <code>localhost</code>, a
+        name under <code>.localhost</code> or an IP address, and refuses one to another name (403): a site whose name was pointed at your
+        machine would read your pages and call your functions. A WebSocket opened by another site's page is refused too.
+      </li>
+      <li>
         <b>Options:</b> <code>--port</code>, <code>--host</code> (reachable from the network), <code>--outdir</code>, and{" "}
         <code>--client</code> for a server entry's client (by default, <code>client.tsx</code> next to it).
       </li>

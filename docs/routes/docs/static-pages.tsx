@@ -41,7 +41,9 @@ const StaticPages = () => (
     <ul class="points">
       <li>
         <b>The list is typed</b> by the file's key: with <code>{"prerender<\"/posts/[slug]\">"}</code>, each item is{" "}
-        <code>{"{ slug: string }"}</code>. The build checks it too, and an item without the page's parameters is an error.
+        <code>{"{ slug: string }"}</code>. The build checks it too, and an item without the page's parameters is an error. So is one that
+        makes a <code>.</code> or <code>..</code> part (<code>{'{ rest: "../x" }'}</code>, a slug from a CMS): its file would be written out of
+        the build's folder.
       </li>
       <li>
         <b>The export is named <code>paths</code>.</b> Under another name the build would write nothing, and fk says so.

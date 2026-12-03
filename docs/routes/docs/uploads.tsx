@@ -64,7 +64,7 @@ const Uploads = () => (
     `}</Code>
     <h2>The size limit</h2>
     <p>
-      A call's body is 10 MB at most: its arguments, its form and its files together. <code>maxSize</code> sets another limit, in bytes.
+      A call's body is 10 MB at most: its arguments, its form and its files together, every byte sent (a part's headers too). <code>maxSize</code> sets another limit, in bytes.
       A larger body is refused with a 413 as it arrives, before the function runs, and the message names the function and the option.
       Bun's server takes 128 MB at most.
     </p>
