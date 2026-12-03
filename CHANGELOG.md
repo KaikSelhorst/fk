@@ -58,6 +58,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A tag from data that is no tag name (`Dynamic`'s `component`, `h()`) is
   an error on the server, as `createElement` throws in the browser: it was
   written into the HTML as it was, attributes and all (#17).
+- A form's result on its way back to the page (the `fk-form` cookie) is
+  signed with the sessions' secret when there is one (`SESSION_SECRET`, or
+  routes/session.ts's): a page on a sibling subdomain could set one that
+  `formResult()` read as the function's (#18).
 
 ### Fixed
 

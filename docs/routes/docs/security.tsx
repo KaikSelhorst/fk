@@ -135,8 +135,9 @@ const Security = () => (
       </li>
       <li>
         <b>A form's result is shown, not trusted.</b> <a href="/docs/forms"><code>formResult()</code></a> reads a cookie the browser sends
-        back, and a page on a sibling subdomain can set that cookie too. fk escapes it as any text, and its page is <code>no-store</code>.
-        Grant nothing on what it says (a "paid", a role): read that from your own data.
+        back. With <code>SESSION_SECRET</code> set (the sessions' secret) the cookie is signed, and one a page on a sibling subdomain sets
+        is ignored; without it, that page can set one. fk escapes it as any text, and its page is <code>no-store</code>. Grant nothing on
+        what it says (a "paid", a role): read that from your own data.
       </li>
       <li>
         <b>Behind a proxy,</b> have it pass on the site's host (<code>Host</code> or <code>X-Forwarded-Host</code>) and{" "}

@@ -2713,7 +2713,14 @@ interface Flash {
 }
 
 const FLASH = "fk-form";
-const FLASH_VALUE = /(?:^|;)\s*fk-form=([\w-]*)/;
+const FLASH_VALUE = /(?:^|;)\s*fk-form=([\w.-]*)/;
+/**
+ * The secrets that sign a form's result (the sessions': SESSION_SECRET, or
+ * routes/session.ts's): another site of the same one (a subdomain) can set
+ * a cookie, not one this server takes. None: as it is, unsigned.
+ */
+const flashSecrets = (): readonly string[] => sess?.secrets ?? (process.env.SESSION_SECRET ? [process.env.SESSION_SECRET] : []);
+const flashSign = (secret: string, value: string) => nodeCrypto().createHmac("sha256", secret).update("fk-form." + value).digest("base64url");
 /** What a browser keeps of one cookie (its name and value): RFC 6265's least, where browsers stop. */
 const COOKIE_MAX = 4096;
 /** A path a cookie's Path can be (else "/": the page's path is in the cookie anyway). */
@@ -2722,7 +2729,9 @@ const cookiePath = (p: string) => (/^\/[^;,\s]*$/.test(p) ? p : "/");
 /** The cookie (its Set-Cookie) that takes `f` back to the page at `back`; one too large for a browser is an error, not a result lost. */
 function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | "p">): string {
   const p = back.split(/[?#]/)[0]!;
-  const value = Buffer.from(JSON.stringify({ i: id, p, ...f })).toString("base64url");
+  const data = Buffer.from(JSON.stringify({ i: id, p, ...f })).toString("base64url");
+  const secrets = flashSecrets();
+  const value = secrets.length > 0 ? data + "." + flashSign(secrets[0]!, data) : data;
   const size = FLASH.length + 1 + value.length;
   if (size > COOKIE_MAX)
     throw new Error(
@@ -2756,8 +2765,20 @@ function flashOf(request: Request): Flash | null {
   const url = request.url;
   const from = url.indexOf("/", url.indexOf("//") + 2);
   const path = from === -1 ? "/" : url.slice(from).split(/[?#]/)[0]!;
+  // signed (a secret given): taken only with its signature, by any of the secrets
+  let raw = m === null ? "" : m[1]!;
+  const secrets = flashSecrets();
+  if (secrets.length > 0) {
+    const dot = raw.lastIndexOf(".");
+    const sig = Buffer.from(raw.slice(dot + 1));
+    const signed = (x: string) => {
+      const want = Buffer.from(flashSign(x, raw.slice(0, dot)));
+      return want.length === sig.length && nodeCrypto().timingSafeEqual(want, sig);
+    };
+    raw = dot !== -1 && secrets.some(signed) ? raw.slice(0, dot) : "";
+  }
   try {
-    const v = JSON.parse(Buffer.from(m === null ? "" : m[1]!, "base64url").toString()) as Flash;
+    const v = JSON.parse(Buffer.from(raw, "base64url").toString()) as Flash;
     if (typeof v === "object" && v !== null && typeof v.i === "string" && v.p === path) f = v;
   } catch {}
   // deleted on the page's answer, as cookies().delete writes it

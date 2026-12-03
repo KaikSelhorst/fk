@@ -5,7 +5,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { chainOf, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import "./dom-shim";
+import { FkElement } from "../src/internal";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
@@ -768,6 +770,23 @@ describe("server functions", () => {
     const c = r.headers.getSetCookie().find((c) => c.startsWith("fk-form="));
     return c === undefined ? undefined : JSON.parse(Buffer.from(c.slice(8, c.indexOf(";")), "base64url").toString());
   };
+
+  test("a form's result signed with the sessions' secret: one without its signature, or with another's, is not taken", async () => {
+    process.env.SESSION_SECRET = "a long random secret";
+    try {
+      const back = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=ada%40site.test", "/news"));
+      const cookie = back!.headers.getSetCookie()[0]!.split(";")[0]!;
+      expect(cookie).toMatch(/^fk-form=[\w-]+\.[\w-]{43}$/);
+      const page = (cookie: string) => new Request("http://site.test/news", { headers: { cookie } });
+      const app = new FkElement(() => "page", {});
+      expect(formFlash(page(cookie), app)).not.toBe(app);
+      // a sibling subdomain's own: its data as it wants it, unsigned or signed with what it guesses
+      const data = cookie.slice("fk-form=".length, cookie.indexOf("."));
+      for (const forged of [`fk-form=${data}`, `fk-form=${data}.${"A".repeat(43)}`, `fk-form=${data}.`]) expect(formFlash(page(forged), app)).toBe(app);
+    } finally {
+      delete process.env.SESSION_SECRET;
+    }
+  });
 
   test("a form the browser posts: the function gets its FormData; the page shown again (303 back) with what it gave, or the redirect it gave", async () => {
     const back = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=ada%40site.test", "/news?tab=2"));
