@@ -8,9 +8,11 @@
  * written in as constants (process.env.FK_BASE, FK_ENDPOINT_FILES), so the
  * minifier drops what an app does not use.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, createGzip, deflateRawSync, constants as Z } from "node:zlib";
+import type { Disk } from "../form-body";
 import type { Platform, Socket, SocketData, SocketPeer, SocketSend } from "../routes";
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
@@ -22,7 +24,7 @@ type Handler = (request: Request, platform?: Platform) => Response | Promise<Res
 export interface BunServe {
   /** The app's handler (.fk/server.ts's default export). */
   handler: Handler;
-  /** The app's server module: its sessions' check, the `serving` hook of an app with sockets. */
+  /** The app's server module: its sessions' check, the `serving` hook the platform is given to. */
   app: {
     serving?: (platform: Platform) => void;
     checkSessions?: () => void;
@@ -33,6 +35,31 @@ export interface BunServe {
   hashed: string[];
   /** An app with a socket: Bun's side of them (imported only then). */
   sockets?: typeof sockets;
+}
+
+/**
+ * A request's uploads past 1 MB, each in a temporary file as its bytes
+ * arrive (in a folder of the request's, deleted once its call answered).
+ */
+export function disk(): Disk {
+  let dir: string | null = null;
+  return {
+    file(type) {
+      if (dir === null) mkdirSync((dir = join(tmpdir(), "fk-upload-" + crypto.randomUUID())), { recursive: true });
+      const path = join(dir, crypto.randomUUID());
+      const sink = Bun.file(path).writer({ highWaterMark: 1 << 20 });
+      return {
+        write: (bytes) => void sink.write(bytes),
+        end: async () => {
+          await sink.end();
+          return Bun.file(path, { type });
+        },
+      };
+    },
+    done() {
+      if (dir !== null) rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }
 
 /** What Bun keeps with a connection (`ws.data`): its room, the socket's events, and the peer they get. */
@@ -319,8 +346,8 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
   const files = clientFiles(dir, new Set(hashed));
   // sessions with the data in the cookie and no secret: an error now, not at the first sign-in
   app.checkSessions?.();
-  // (an app with sockets: Bun's server, once it serves; the others: none)
-  let platform: Platform | undefined;
+  // its disk, and with sockets Bun's server for them, once it serves
+  let platform: Platform = { disk };
   const server = Bun.serve({
     port: Number(process.env.PORT ?? 3000),
     hostname: process.env.HOST ?? "0.0.0.0",
@@ -363,7 +390,8 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
       return res instanceof Promise ? res.then((r) => compressed(request, r)) : compressed(request, res);
     },
   });
-  if (sockets !== undefined) app.serving?.((platform = sockets.platform(server)));
+  if (sockets !== undefined) platform = { disk, ...sockets.platform(server) };
+  app.serving?.(platform);
   console.log("fk → " + server.url);
   return server;
 }

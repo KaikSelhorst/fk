@@ -25,7 +25,7 @@ import { resource, shared, type Called, type Resource } from "./resource";
 import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type Pattern, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
 import { errors, FILE, FN, limits, loading, MAX_SIZE, senders, serverFns } from "./fn";
-import { BadBody, formBody, jsonBody, TooLarge } from "./form-body";
+import { BadBody, formBody, jsonBody, TooLarge, type Disk } from "./form-body";
 
 export { server } from "./fn";
 
@@ -1411,21 +1411,23 @@ export interface Socket<K extends RouteKey = never> {
 }
 
 /**
- * What the server an app runs on does for its sockets (src/platform/: Bun's
- * server, a Durable Object): fk/routes opens connections and publishes
- * through it, and knows no platform.
+ * What the server an app runs on gives fk/routes (src/platform/: Bun's
+ * server, a Cloudflare Worker), which knows no platform itself: its sockets
+ * (an app with one), and a disk for large uploads (none: in memory).
  */
 export interface Platform {
   /** Opens the connection the request asks for, in `room`, its events to `socket`; false: not a handshake. */
-  upgrade(request: Request, room: string, data: SocketData<any>, socket: Socket<any>): boolean;
+  upgrade?(request: Request, room: string, data: SocketData<any>, socket: Socket<any>): boolean;
   /** To every connection on `topic` in `room`. */
-  publish(room: string, topic: string, message: SocketSend): void | Promise<void>;
+  publish?(room: string, topic: string, message: SocketSend): void | Promise<void>;
+  /** A request's temporary files, for an upload past 1 MB. */
+  disk?: () => Disk;
 }
 
 /** The platform fk serves the app on (see serving, publish). */
 let platformNow: Platform | undefined;
 
-/** The server's platform, given once it serves (fk dev, a built server): publish() sends through it. */
+/** The server's platform, given once it serves (fk dev, a built server): publish() sends through it, an upload spills to its disk. */
 export const serving = (platform: Platform) => {
   platformNow = platform;
 };
@@ -1452,7 +1454,7 @@ const DONE = Promise.resolve();
  * `message`. Delivered whether or not it is awaited.
  */
 export function publish<P extends string>(path: SocketPath<P>, topic: string, message: SocketSend): Promise<void> {
-  if (platformNow === undefined)
+  if (platformNow?.publish === undefined)
     throw new Error(
       `fk/routes: publish("${path}", "${topic}") with no server: fk expected the server it serves the app with (fk dev, or fk build's server), and found none started. publish() runs on the server once it serves: in a load, an endpoint, a server function or a socket, not while modules load nor in a script of its own.`,
     );
@@ -1461,7 +1463,7 @@ export function publish<P extends string>(path: SocketPath<P>, topic: string, me
     if (found === null || !(found.e.mod as RouteModule).socket)
       throw new Error(`fk/routes: publish("${path}", …): fk expected a socket's path (a file exporting socket matches it, as /chat/lobby/socket matches routes/chat/[room]/socket.ts) and found ${found === null ? "no route" : fileName(found.e)} there.`);
   }
-  return platformNow.publish(path, topic, message) ?? DONE;
+  return platformNow.publish!(path, topic, message) ?? DONE;
 }
 
 /** A route file's name, for an error ("routes/api/[...rest]"). */
@@ -1514,7 +1516,7 @@ export const handshakes = {
         room = decodeURIComponent(room);
       } catch {}
     // the platform answers the handshake itself (101): this Response is not sent
-    if (platform?.upgrade(request, room, data, m.socket!)) return new Response(null);
+    if (platform?.upgrade?.(request, room, data, m.socket!)) return new Response(null);
     return new Response("expected a WebSocket handshake", { status: 400 });
   },
 };
@@ -2646,7 +2648,7 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
         }
       else args = await jsonBody(request, limit);
     } else if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) {
-      const read = await formBody(request, limit);
+      const read = await formBody(request, limit, platformNow?.disk);
       done = read.done;
       const form = read.value as FormData;
       if (byCode && h.has("x-fk-files")) {

@@ -1,13 +1,23 @@
 // A server function's body, read as it comes (fnResponse): JSON, a form
 // (urlencoded or multipart), each within the function's limit. A file of a
-// multipart form is kept in memory up to SPILL, then written to a temporary
-// file as its bytes arrive: a 100 MB upload takes ~27 MB of the server's
-// memory, not the whole file twice (request.formData(): 222 MB). The
-// function gets a File either way; a temporary one is deleted once the call
-// has answered (see BodyRead.done).
-import { mkdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// multipart form is kept in memory up to SPILL, then, on a platform with a
+// disk (Bun's: src/platform/bun.ts), written to a temporary file as its
+// bytes arrive: a 100 MB upload takes ~27 MB of the server's memory, not the
+// whole file twice (request.formData(): 222 MB). The function gets a File
+// either way; a temporary one is deleted once the call has answered (see
+// BodyRead.done). Without a disk (Cloudflare Workers), in memory.
+
+/** A file written as its bytes arrive. */
+export interface DiskFile {
+  write(bytes: Uint8Array): void;
+  /** its bytes all written: the File's contents, read from where they are */
+  end(): Promise<Blob>;
+}
+/** A request's temporary files, on the platform's disk: each made as a file grows past SPILL, all deleted by done(). */
+export interface Disk {
+  file(type: string): DiskFile;
+  done(): void;
+}
 
 /** A file's bytes kept in memory up to this; past it, on disk. */
 const SPILL = 1 << 20;
@@ -64,7 +74,7 @@ export async function jsonBody(request: Request, limit: number): Promise<unknown
 }
 
 /** A form's body (urlencoded or multipart) as a FormData, within `limit`. */
-export async function formBody(request: Request, limit: number): Promise<BodyRead> {
+export async function formBody(request: Request, limit: number, disk?: () => Disk): Promise<BodyRead> {
   const type = request.headers.get("content-type") ?? "";
   if (!type.startsWith("multipart/form-data")) {
     const form = new FormData();
@@ -77,11 +87,9 @@ export async function formBody(request: Request, limit: number): Promise<BodyRea
   if (b === null) throw new BadBody("a multipart body with no boundary");
   const delim = Buffer.from("\r\n--" + (b[1] ?? b[2]));
   const form = new FormData();
-  let dir: string | null = null;
-  const done = () => {
-    if (dir !== null) rmSync(dir, { recursive: true, force: true });
-  };
-  type Part = { name: string; filename: string | null; type: string; kept: Buffer[]; size: number; path: string | null; sink: ReturnType<ReturnType<typeof Bun.file>["writer"]> | null };
+  let files: Disk | null = null;
+  const done = () => files?.done();
+  type Part = { name: string; filename: string | null; type: string; kept: Buffer[]; size: number; sink: DiskFile | null };
   let part: Part | null = null;
   const write = (bytes: Buffer) => {
     if (part === null || bytes.length === 0) return;
@@ -91,11 +99,9 @@ export async function formBody(request: Request, limit: number): Promise<BodyRea
       return;
     }
     part.kept.push(bytes);
-    // a file past SPILL: on disk from here, what was kept first
-    if (part.filename !== null && part.size > SPILL) {
-      if (dir === null) mkdirSync((dir = join(tmpdir(), "fk-upload-" + crypto.randomUUID())), { recursive: true });
-      part.path = join(dir, String(part.size) + "-" + crypto.randomUUID());
-      part.sink = Bun.file(part.path).writer({ highWaterMark: 1 << 20 });
+    // a file past SPILL: on disk from here, what was kept first (no disk: kept)
+    if (part.filename !== null && part.size > SPILL && disk !== undefined) {
+      part.sink = (files ??= disk()).file(part.type);
       for (const k of part.kept) part.sink.write(k);
       part.kept = [];
     }
@@ -107,10 +113,8 @@ export async function formBody(request: Request, limit: number): Promise<BodyRea
     if (p.filename === null) form.append(p.name, Buffer.concat(p.kept).toString("utf8"));
     else {
       let blob: Blob;
-      if (p.sink !== null) {
-        await p.sink.end();
-        blob = Bun.file(p.path!, { type: p.type });
-      } else blob = new Blob([Buffer.concat(p.kept)], { type: p.type });
+      if (p.sink !== null) blob = await p.sink.end();
+      else blob = new Blob([Buffer.concat(p.kept)], { type: p.type });
       form.append(p.name, new File([blob], p.filename, { type: p.type }));
     }
   };
@@ -144,7 +148,6 @@ export async function formBody(request: Request, limit: number): Promise<BodyRea
             type: /^content-type:\s*([^\r\n;]+(?:;[^\r\n]*)?)$/im.exec(head)?.[1]?.trim() ?? (filename === undefined ? "" : "application/octet-stream"),
             kept: [],
             size: 0,
-            path: null,
             sink: null,
           };
           inHeaders = false;

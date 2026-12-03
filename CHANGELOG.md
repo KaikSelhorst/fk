@@ -28,6 +28,10 @@ is the same file wherever it runs.
   from `fk/routes` keeps them in a SQLite file (what `store: "file"` did),
   imported only by an app that uses it; `store: "sessions.sqlite"` is an
   error that names it (Lab: session-stores).
+- An upload past 1 MB goes to a temporary file through the platform's disk
+  (Bun's, as before); a platform with none keeps it in memory. A test
+  fails when the code a built server runs uses a Bun API outside
+  src/platform/.
 - The built server's code is a module of its own (src/platform/bun.ts), not
   a template in the CLI: the same server, +174 B (0.2%).
 

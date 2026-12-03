@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { BadBody, formBody, jsonBody, TooLarge } from "../src/form-body";
-import { fnResponse, server } from "../src/routes";
+import { fnResponse, server, serving } from "../src/routes";
+import { disk } from "../src/platform/bun";
 
 /** A request whose body arrives in chunks of `size` bytes (a network's, cut anywhere). */
 function chunked(body: Uint8Array, type: string, size: number, length = true): Request {
@@ -48,13 +49,18 @@ describe("a form's body, read as it comes", () => {
     }
   }, 60000);
 
-  test("a file past 1 MB on disk while the call runs, deleted once it is done; a smaller one in memory", async () => {
+  test("a file past 1 MB on disk while the call runs, deleted once it is done; a smaller one in memory; no disk (Workers): in memory", async () => {
     const before = uploads().length;
     const form = new FormData();
     form.append("big", new File([new Uint8Array(2 << 20)], "big.bin"));
     form.append("small", new File(["tiny"], "s.txt", { type: "text/plain" }));
     const { bytes, type } = await multipart(form);
-    const read = await formBody(chunked(bytes, type, 65_536), 10 << 20);
+    // a platform without a disk: every byte kept, no file written
+    const kept = await formBody(chunked(bytes, type, 65_536), 10 << 20);
+    expect(uploads().length).toBe(before);
+    expect(((kept.value as FormData).get("big") as File).size).toBe(2 << 20);
+    kept.done();
+    const read = await formBody(chunked(bytes, type, 65_536), 10 << 20, disk);
     expect(uploads().length).toBe(before + 1);
     const f = (read.value as FormData).get("big") as File;
     expect(f.size).toBe(2 << 20);
@@ -126,6 +132,8 @@ describe("a server function's limit (maxSize)", () => {
   });
 
   test("files on disk while the function runs, gone after its answer", async () => {
+    // the server's platform, as Bun's server gives it once it serves
+    serving({ disk });
     let seen = false;
     reg("lib/up.ts#keep", async (form: FormData) => {
       seen = uploads().length > 0;

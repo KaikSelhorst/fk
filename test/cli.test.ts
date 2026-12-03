@@ -2242,7 +2242,7 @@ describe("WebSockets", () => {
       for (const f of ["routes/chat", "routes/announce.ts", "routes/rich"]) rmSync(join(app, f), { recursive: true, force: true });
       const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
       expect(b.exitCode).toBe(0);
-      expect(readFileSync(join(app, ".fk/server.ts"), "utf8")).not.toContain("serving");
+      expect(readFileSync(join(app, ".fk/server.ts"), "utf8")).not.toContain("handshakes");
       const built = readFileSync(join(app, "dist/server.js"), "utf8");
       expect(built).not.toContain("binaryType");
     });

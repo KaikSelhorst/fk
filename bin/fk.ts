@@ -15,7 +15,7 @@ import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
 import { covers, cssImages, fitFonts, rangeOf } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { COMPRESSIBLE, sockets as bunSockets } from "../src/platform/bun";
+import { COMPRESSIBLE, disk, sockets as bunSockets } from "../src/platform/bun";
 import type { Platform } from "../src/routes";
 
 // in development: the plugin with hot components (see src/hot.ts)
@@ -518,8 +518,8 @@ function generate(root: string, strict = false): { server: string; client: strin
       `  const ${locales === null ? "r" : "d"} = dataRequest(${deployBase === "" ? "request" : "based"});\n` +
       (locales === null ? "  return respond(r, answer(r, server));\n" : "  const r = localize(d);\n  return r instanceof Response ? r : respond(r, answer(r, server));\n") +
       `};\n` +
-      // WebSockets: the platform publish() goes through, given by the server once it serves (an app with a socket)
-      (sockets ? `export { serving } from "fk/internal/routes";\n` : "") +
+      // the platform (a disk for uploads; publish() goes through it in an app with a socket), given by the server once it serves
+      `export { serving } from "fk/internal/routes";\n` +
       // routes/session.ts: the built server checks its secret as it starts
       (sessionConfig === null ? "" : `export { checkSessions } from "fk/internal/routes";\n`),
   );
@@ -1091,7 +1091,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     },
   };
   const s = Bun.serve(options);
-  platform = bunSockets.platform(s);
+  platform = { disk, ...bunSockets.platform(s) };
   serving?.(platform);
   console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)}, hot components)`);
 }
