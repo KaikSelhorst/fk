@@ -45,6 +45,9 @@ is the same file wherever it runs.
 - The built Bun server stops gracefully on SIGTERM (and Ctrl-C): no new
   connection, the requests being answered and their after() work
   finished, then out; a second signal stops it at once.
+- The deploy guide: GitLab Pages (`pages.publish: dist`) and Codeberg
+  Pages (a `pages` branch) beside GitHub Pages, for `fk build --static`;
+  what a container's SIGTERM does.
 - fk dev refuses a socket whose `ws.data` (its params and its middleware's
   locals) is not plain data under 2 kB, with what to keep instead: what a
   Cloudflare Durable Object keeps with a connection.

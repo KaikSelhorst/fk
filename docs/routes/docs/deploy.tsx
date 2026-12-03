@@ -134,8 +134,8 @@ const Deploy = () => (
     </p>
     <h2>A site with no server</h2>
     <p>
-      <code>fk build --static</code> writes the app as a folder of files that any static host serves: GitHub Pages, Vercel,
-      Cloudflare, Netlify, S3. Every page is a file, each route's data is the file a navigation asks for, and the error page is <code>404.html</code>. No
+      <code>fk build --static</code> writes the app as a folder of files that any static host serves: GitHub, GitLab and Codeberg
+      Pages, Vercel, Cloudflare, Netlify, S3. Every page is a file, each route's data is the file a navigation asks for, and the error page is <code>404.html</code>. No
       server runs: navigations, the back button and every link work from the files.
     </p>
     <Code title="terminal">{`
@@ -206,6 +206,40 @@ const Deploy = () => (
                 path: dist
             - uses: actions/deploy-pages@v4
     `}</Code>
+    <h2>GitLab Pages</h2>
+    <p>
+      A project's site is served at <code>https://user.gitlab.io/repo/</code>, so the build takes the project's name as its base.
+      GitLab publishes the folder its <code>pages</code> job names (<code>dist</code>: an app's <code>public/</code> is its own), serves <code>docs/x.html</code> at{" "}
+      <code>/docs/x</code>, and answers any other path with <code>404.html</code>.
+    </p>
+    <Code title=".gitlab-ci.yml">{`
+      pages:
+        image: oven/bun:1.4
+        script:
+          - bun install --frozen-lockfile
+          - bunx fk build --static --base /$CI_PROJECT_NAME/
+        pages:
+          publish: dist
+        artifacts:
+          paths: [dist]
+        rules:
+          - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    `}</Code>
+    <h2>Codeberg Pages</h2>
+    <p>
+      Codeberg serves a repository's <code>pages</code> branch at <code>https://user.codeberg.page/repo/</code>, and its{" "}
+      <code>404.html</code> for a path it does not have. Build with the repository's name as the base, and push <code>dist/</code> as that
+      branch:
+    </p>
+    <Code title="terminal">{`
+      $ bunx fk build --static --base /repo/
+      $ git -C dist init -b pages && git -C dist add -A && git -C dist commit -m "site"
+      $ git -C dist push --force https://codeberg.org/user/repo.git pages
+    `}</Code>
+    <p class="note">
+      A page opened by its address (<code>/repo/docs/x</code>, not followed from a link) needs the host to serve <code>docs/x.html</code>{" "}
+      there. Check that it does after the first push: fk's links work either way.
+    </p>
     <h2>Vercel</h2>
     <p>
       Import the repository in Vercel; with this file at its root, each push builds and publishes. Vercel sees <code>bun.lock</code> and
