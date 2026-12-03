@@ -120,7 +120,8 @@ export default (p: { children?: any }) => {
         <nav>
           <a href="/docs/introduction" class={{ active: docs.value }}>Docs</a>
           <a href="/benchmarks">Benchmarks</a>
-          <a href="/lab" class={{ active: lab.value }}>Lab</a>
+          {/* (the Lab in fk dev only: a build has none) */}
+          {process.env.NODE_ENV !== "production" && <a href="/lab" class={{ active: lab.value }}>Lab</a>}
         </nav>
         <div class="end">
           <a class="icon-button" href="https://github.com/KaikSelhorst/fk" rel="external" aria-label="GitHub">

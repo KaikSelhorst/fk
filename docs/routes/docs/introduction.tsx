@@ -58,8 +58,7 @@ const Intro = () => (
         <a href="/docs/sessions">Sessions</a>.
       </li>
       <li>
-        <b>How it compares:</b> the <a href="/benchmarks">benchmarks</a>, every number measured in the repository; and what is being
-        designed next, in the <a href="/lab">Lab</a>.
+        <b>How it compares:</b> the <a href="/benchmarks">benchmarks</a>, every number measured in the repository.
       </li>
     </ul>
   </>
