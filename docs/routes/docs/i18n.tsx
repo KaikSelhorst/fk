@@ -19,7 +19,7 @@ const I18n = () => (
     <Code title="routes/i18n.ts">{`
       import { locales } from "fk/i18n";
 
-      export default locales({ default: "en", others: ["pt", "es"], timeZone: "America/Sao_Paulo" });
+      export default locales({ default: "en", others: ["pt", "es"], timeZone: "America/Sao_Paulo", origin: "https://acme.com" });
     `}</Code>
     <Code title="messages/en.tsx">{`
       import { plural } from "fk/i18n";
@@ -63,6 +63,8 @@ const I18n = () => (
         <b>The reader's language.</b> The root (<code>/</code>) sends them to theirs: the one they chose last (a page in a locale is
         remembered, the <code>locale</code> cookie), or <code>Accept-Language</code>'s. The default's prefix (<code>/en/posts/x</code>)
         redirects to the page without it. Every page's head has its hreflang links, and <code>&lt;html lang&gt;</code> its locale.
+        Give <code>origin: "https://acme.com"</code> to <code>locales()</code> and they are full URLs, as search engines ask; without it they
+        go from the site's root (<code>/pt/posts/x</code>). fk never takes the host from the request, which a cache would keep for everyone.
       </li>
       <li>
         <b>Switching language</b> is a link to <code>alternate(locale)</code>. The router knows the app's locales, so a link to another

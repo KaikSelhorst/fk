@@ -1843,6 +1843,13 @@ export interface LocalesConfig<L extends string = string> {
    * far as the chain goes. Without it, every locale has every message.
    */
   fallback?: Partial<Record<L, L>>;
+  /**
+   * The site's origin (`"https://acme.com"`): each page's hreflang links are
+   * full URLs on it, as search engines ask. Without it they go from the
+   * site's root (`/pt/about`): never from a request's Host or
+   * X-Forwarded-Host, which a cache would keep for everyone.
+   */
+  origin?: string;
 }
 
 /** routes/i18n.ts's default export (see locales): its locales' names, the type of `locale()` and `alternate()`. */
@@ -1863,6 +1870,7 @@ export const locales = <const D extends string, const O extends string = never>(
   others: readonly O[];
   timeZone?: string;
   fallback?: Partial<Record<O, D | O>>;
+  origin?: string;
 }): Locales<D | O> => ({ config: config as LocalesConfig<D | O> });
 
 /** A locale's messages, as messages/<default>.ts types them. */
@@ -1873,6 +1881,8 @@ interface I18n {
   def: string;
   all: string[];
   timeZone: string | undefined;
+  /** the site's origin, for hreflang links ("": from the site's root) */
+  origin: string;
   /** each locale's messages: the server's all, the browser's its page's (loaded before hydrating) */
   messages: Record<string, unknown>;
   /** the browser's: each locale's module, loaded when needed */
@@ -1889,7 +1899,9 @@ let i18n: I18n | undefined;
  */
 export function configureLocales(l: Locales, messages: Record<string, unknown> = {}): void {
   const c = l.config as LocalesConfig;
-  i18n = { def: c.default, all: [c.default, ...c.others], timeZone: c.timeZone, messages: {}, load: undefined, current: undefined };
+  if (process.env.FK_BROWSER !== "1" && c.origin !== undefined && !/^https?:\/\/[^/?#]+\/?$/.test(c.origin))
+    throw new Error(`routes/i18n.ts: locales()'s origin: fk expected the site's origin, as "https://acme.com", and found ${JSON.stringify(c.origin)}${/^https?:\/\/[^/?#]+\/./.test(c.origin) ? ": a path after it is the deploy base, which fk adds (fk build --base)" : ""}`);
+  i18n = { def: c.default, all: [c.default, ...c.others], timeZone: c.timeZone, origin: c.origin?.replace(/\/$/, "") ?? "", messages: {}, load: undefined, current: undefined };
   // the server: every locale's module (each message an export), a variant's
   // missing ones from its fallback's (the chain's first that has each)
   if (process.env.FK_BROWSER !== "1" && typeof window === "undefined")
@@ -2040,12 +2052,12 @@ export function localeHead(request: Request): string {
   const from = href.indexOf("/", href.indexOf("//") + 2);
   const q = href.indexOf("?", from);
   const path = from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q);
-  const scheme = request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() ?? href.slice(0, href.indexOf(":"));
-  const origin = esc(`${scheme}://${askedHost(request)}`);
+  // the site's origin as the app gives it (locales({ origin })), else from its root: never the request's
+  // Host or X-Forwarded-Host (a cache keeps the page for everyone, its links to whatever host one asked)
+  const origin = esc(i18n.origin);
   const tail = esc(path) + (q === -1 ? "" : esc(href.slice(q)));
   const root = path === "/" ? (q === -1 ? "" : esc(href.slice(q))) : tail;
-  // (rendered by the build: the site's host is not known, the links from its root)
-  const at = (l: string) => (runs(request).get("build") === true ? "" : origin) + BASE + prefixOf(l) + (l !== i18n!.def ? root : tail);
+  const at = (l: string) => origin + BASE + prefixOf(l) + (l !== i18n!.def ? root : tail);
   let out = "";
   for (const l of i18n.all) out += `<link rel="alternate" hreflang="${l}" href="${at(l)}">`;
   return out + `<link rel="alternate" hreflang="x-default" href="${at(i18n.def)}">`;

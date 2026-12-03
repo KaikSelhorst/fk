@@ -50,6 +50,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A multipart form's every byte counts toward its function's `maxSize`, its
   parts' headers and boundaries too: sent in chunks, empty parts with long
   names got past it, up to Bun's own limit (#15).
+- A page's hreflang links no longer take their host from the request
+  (`X-Forwarded-Host`, `Host`): a cache kept them for everyone, pointing to
+  whatever host one request named. `locales({ origin: "https://acme.com" })`
+  makes them full URLs on the site's origin; without it they go from the
+  site's root, as a static build's already did (#16).
 
 ### Fixed
 

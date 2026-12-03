@@ -2430,7 +2430,7 @@ describe("sessions", () => {
 
 describe("locales", () => {
   const APP: Record<string, string> = {
-    "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"], timeZone: "UTC" });\n',
+    "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"], timeZone: "UTC", origin: "https://acme.com" });\n',
     // one export per message; `unused` read by no page: never sent to a browser
     "app/messages/en.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Hello, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} items` });\nexport const unused = () => "NEVER_SENT_EN";\nexport const about = () => "About us";\n',
     "app/messages/pt.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} itens` });\nexport const unused = () => "NEVER_SENT_PT";\nexport const about = () => "Sobre nós";\n',
@@ -2493,8 +2493,12 @@ describe("locales", () => {
         expect(page).toContain('<html lang="en">');
         expect([text(page, "hello"), text(page, "items"), text(page, "date")]).toEqual(["Hello, Ada", "2 items", "January 1, 1970"]);
         expect([attr(page, "post", "href"), attr(page, "switch", "href")]).toEqual(["/posts/x", "/pt"]);
-        expect(page).toContain(`<link rel="alternate" hreflang="pt" href="${base}/pt">`);
-        expect(page).toContain(`<link rel="alternate" hreflang="x-default" href="${base}/">`);
+        // hreflang: full URLs on the site's origin (locales({ origin })), never on a host the request names
+        expect(page).toContain(`<link rel="alternate" hreflang="pt" href="https://acme.com/pt">`);
+        expect(page).toContain(`<link rel="alternate" hreflang="x-default" href="https://acme.com/">`);
+        const forwarded = await (await get("/", { "accept-language": "en-US", "x-forwarded-host": "evil.example", "x-forwarded-proto": "http" })).text();
+        expect(forwarded).not.toContain("evil.example");
+        expect(forwarded).toContain(`<link rel="alternate" hreflang="pt" href="https://acme.com/pt">`);
         // a page in Portuguese: its messages, its plural, its date, its links under /pt; the choice remembered
         const pt = await get("/pt");
         const ptPage = await pt.text();
@@ -2562,6 +2566,8 @@ describe("locales", () => {
         const page = async (p: string) => (await (await fetch(base + p, { headers: { accept: "text/html" } })).text()).replace(/<!--[^>]*-->/g, "");
         const pt = await page("/pt-PT");
         expect(text(pt, "m")).toBe("Olá cor (PT)");
+        // no origin in routes/i18n.ts: hreflang links from the site's root
+        expect(pt).toContain('<link rel="alternate" hreflang="ar" href="/ar">');
         const ar = await page("/ar");
         expect(ar).toContain('<html lang="ar" dir="rtl">');
         expect(await page("/")).toContain('<html lang="en">');
