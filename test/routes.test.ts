@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { chainOf, configureSessions, sessions, sqliteStore, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { after, chainOf, configureSessions, serving, sessions, sqliteStore, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import "./dom-shim";
 import { FkElement } from "../src/internal";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
@@ -1367,5 +1367,31 @@ describe("sqliteStore", () => {
       configureSessions();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("after()", () => {
+  test("a platform's waitUntil gets the work while the request is answered; the work begins once the response is sent", async () => {
+    const given: Promise<unknown>[] = [];
+    serving({ waitUntil: (p) => given.push(p) });
+    try {
+      const ran: string[] = [];
+      const routes: RouteEntry[] = [
+        { id: "0", kind: "endpoint", dir: [], seg: "x", load: false, mod: { GET: () => (after(() => ran.push("after")), new Response("ok")) } },
+      ];
+      const request = new Request("http://site.test/x");
+      const res = await respond(request, endpointResponse(routes, request).then((r) => r!));
+      expect(given.length).toBe(1);
+      expect(ran).toEqual([]);
+      expect(await res.text()).toBe("ok");
+      await given[0];
+      expect(ran).toEqual(["after"]);
+    } finally {
+      serving({});
+    }
+  });
+
+  test("outside a request: an error saying where it belongs", () => {
+    expect(() => after(() => {})).toThrow("after(): no request being answered. fk expected it in a middleware, a load, an endpoint or a server function");
   });
 });

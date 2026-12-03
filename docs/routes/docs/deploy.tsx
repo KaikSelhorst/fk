@@ -65,6 +65,12 @@ const Deploy = () => (
       The server listens on <code>PORT</code> (3000 by default) on every interface. Hosts that choose the port set <code>PORT</code>{" "}
       themselves, and fk follows it, with nothing to configure.
     </p>
+    <p>
+      When the host stops the container (a deploy, a scale-down), it sends <code>SIGTERM</code>. The server then takes no new connection,
+      finishes the requests it is answering and the work they left with <a href="/docs/server-functions#after">after()</a>, and exits.
+      The host's grace period is the deadline (10 s for Docker, 5 s on Fly unless <code>kill_timeout</code> says otherwise). The{" "}
+      <code>CMD</code> above runs Bun itself, not a shell, so the signal reaches it.
+    </p>
     <h2>Fly.io</h2>
     <p>
       <code>fly launch</code> reads the Dockerfile and writes <code>fly.toml</code>; <code>fly deploy</code> ships each new version. Set

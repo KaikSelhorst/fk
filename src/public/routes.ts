@@ -15,6 +15,7 @@ export {
   sitemap,
   type SitemapEntry,
   publish,
+  after,
   session,
   sessions,
   sqliteStore,

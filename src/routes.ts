@@ -307,7 +307,7 @@ function localsOf(mws: RouteEntry[], params: Params, url: URL, request: Request)
     if (q === undefined) {
       q = p.then(async (locals) => {
         const fn = (m.mod as RouteModule).default as unknown as (args: MiddlewareArgs) => unknown;
-        const out = await inScope(locals, request, () => fn({ params, url, request, locals, onResponse: (f: OnResponse) => after(done).push(f) } as MiddlewareArgs));
+        const out = await inScope(locals, request, () => fn({ params, url, request, locals, onResponse: (f: OnResponse) => responseFns(done).push(f) } as MiddlewareArgs));
         if (out instanceof Response) throw out;
         const next = out == null ? locals : { ...locals, ...(out as Locals) };
         // for a load that reads them at once
@@ -322,7 +322,7 @@ function localsOf(mws: RouteEntry[], params: Params, url: URL, request: Request)
 }
 
 /** A request's onResponse callbacks, in the order registered (the outermost middleware's first). */
-const after = (done: Map<string, unknown>) => {
+const responseFns = (done: Map<string, unknown>) => {
   let fns = done.get("after") as OnResponse[] | undefined;
   if (fns === undefined) done.set("after", (fns = []));
   return fns;
@@ -368,8 +368,8 @@ export async function respond(request: Request, out: Promise<Response>): Promise
   res = withCookies(request, res);
   const fns = loads.get(request)?.get("after") as OnResponse[] | undefined;
   if (fns === undefined) {
-    if (failed) throw error;
-    return own(request, res);
+    if (failed) throw finish === undefined ? error : finish(request, null, error);
+    return finish === undefined ? own(request, res) : finish(request, own(request, res));
   }
   // a redirect's or a fetch's headers are immutable
   res = copy(res);
@@ -382,8 +382,88 @@ export async function respond(request: Request, out: Promise<Response>): Promise
       error = undefined;
     }
   }
-  if (failed) throw error;
-  return own(request, res);
+  if (failed) throw finish === undefined ? error : finish(request, null, error);
+  return finish === undefined ? own(request, res) : finish(request, own(request, res));
+}
+
+/** The step that starts after()'s work, set by its first call (an app that never imports after() carries none of it). */
+let finish: typeof afterwards | undefined;
+
+/** Each request's after() work, in the order it was asked for. */
+const laterWork = /* @__PURE__ */ new WeakMap<Request, { locals: Locals; fn: () => unknown }[]>();
+
+/**
+ * Runs `fn` once the response is sent, whole (a streamed page's last part
+ * too): a log, an e-mail, an analytics call the reader does not wait for.
+ * Called while a request is answered (a middleware, a load, an endpoint, a
+ * server function). The platform keeps it running past the response (Bun:
+ * its process, which waits for it before it stops; Cloudflare and Vercel:
+ * their waitUntil); its locals and the request's cookies() to read are
+ * there. Several run together, started in the order asked; an error is
+ * logged (fk dev's overlay), never sent to the reader.
+ */
+export function after(fn: () => unknown): void {
+  const s = fnScope().getStore();
+  if (s === undefined)
+    throw new Error(
+      "after(): no request being answered. fk expected it in a middleware, a load, an endpoint or a server function (the work then runs once their response is sent); found none: at a module's top, or in work already running after a response.",
+    );
+  finish ??= afterwards;
+  let work = laterWork.get(s.request);
+  if (work === undefined) laterWork.set(s.request, (work = []));
+  work.push({ locals: s.locals, fn });
+}
+
+/** The request's after() work, started once `res` is sent (its body read to its end), kept running by the platform; `res` returned (null: `error` returned, to be thrown). */
+function afterwards<T extends Response | null>(request: Request, res: T, error?: unknown): T extends null ? unknown : Response {
+  const work = laterWork.get(request);
+  if (work === undefined) return (res ?? error) as never;
+  laterWork.delete(request);
+  // given to the platform now (a Worker's waitUntil is called while the request is answered), begun once the response is sent
+  let begin!: () => void;
+  const begun = new Promise<void>((r) => (begin = r));
+  const settled = begun
+    .then(() =>
+      Promise.allSettled(
+        work.map(({ locals, fn }) =>
+          // (in the request's scope: its locals, its cookies to read; a cookie set says the response is gone)
+          fnScope().run({ locals, request, after: true }, async () => fn()),
+        ),
+      ),
+    )
+    .then((results) => {
+      for (const r of results)
+        if (r.status === "rejected") {
+          if (process.env.NODE_ENV !== "production") devError(r.reason);
+          console.error("after():", r.reason);
+        }
+    });
+  platformNow?.waitUntil?.(settled);
+  const body = res?.body;
+  // a page rendered whole, a JSON, no body: sent as soon as the server has it
+  if (res === null || body == null || (res as unknown as Record<symbol, unknown>)[PAGE] !== undefined) {
+    setTimeout(begin, 0);
+    return (res ?? error) as never;
+  }
+  // a streamed one: once its last part is read (or the reader left)
+  const reader = body.getReader();
+  const out = new ReadableStream({
+    async pull(c) {
+      const r = await reader.read().catch((e) => {
+        begin();
+        throw e;
+      });
+      if (r.done) {
+        c.close();
+        begin();
+      } else c.enqueue(r.value);
+    },
+    cancel(reason) {
+      begin();
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(out, { status: res.status, statusText: res.statusText, headers: res.headers }) as never;
 }
 
 /** A page rendered whole: its body and its shared start, for a server that compresses it (see renderToResponse). */
@@ -1422,6 +1502,8 @@ export interface Platform {
   publish?(room: string, topic: string, message: SocketSend): void | Promise<void>;
   /** A request's temporary files, for an upload past 1 MB. */
   disk?: () => Disk;
+  /** Keeps work running past the response (after()): Workers' and Vercel's waitUntil; Bun's process, which waits for it on SIGTERM. */
+  waitUntil?(work: Promise<unknown>): void;
 }
 
 /** The platform fk serves the app on (see serving, publish). */
@@ -1691,6 +1773,8 @@ type Answer<R> = unknown extends R ? R : Wired<Exclude<R, void | undefined>> | (
 interface FnScope {
   locals: Locals;
   request: Request;
+  /** running after the response (after()): its cookies are sent */
+  after?: boolean;
 }
 type Scope = { getStore(): FnScope | undefined; run<T>(s: FnScope, fn: () => T): T };
 let scope: Scope | undefined;
@@ -1794,7 +1878,9 @@ function jarOf(request: Request): Jar {
         if (!TOKEN.test(name)) throw new Error(`cookies().set(${JSON.stringify(name)}): not a cookie name (letters, digits and !#$%&'*+-.^_\`|~)`);
         if (jar.sent)
           throw new Error(
-            `cookies().set(${JSON.stringify(name)}): the answer's headers are sent (a streamed page's part under Suspense): set it in the middleware, a server function, or a load outside Suspense`,
+            fnScope().getStore()?.after
+              ? `cookies().set(${JSON.stringify(name)}) in after(): the response is sent, its cookies with it. Set it before after() runs: in the middleware, the load or the function that called after()`
+              : `cookies().set(${JSON.stringify(name)}): the answer's headers are sent (a streamed page's part under Suspense): set it in the middleware, a server function, or a load outside Suspense`,
           );
         const sameSite = o.sameSite ?? "lax";
         const path = o.path ?? "/";

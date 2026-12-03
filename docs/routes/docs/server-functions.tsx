@@ -124,6 +124,37 @@ const ServerFunctions = () => (
 
       export const logout = server(async () => cookies().delete("session"));
     `}</Code>
+    <h2 id="after">After the response</h2>
+    <p>
+      <code>after(fn)</code> runs <code>fn</code> once the response is sent, whole (a streamed page's last part too): an e-mail, a log, an
+      analytics call the reader does not wait for. It works in a server function, a load, an endpoint or a middleware, and the same way on
+      every platform fk builds for. A promise left running is cut on Vercel and Cloudflare once the response is sent; <code>after</code>{" "}
+      keeps it alive there, and the Bun server waits for it before it stops.
+    </p>
+    <Code title="lib/signup.ts">{`
+      import { after, server } from "fk/routes";
+
+      export const signup = server(async (email: string) => {
+        await db.users.add(email);
+        after(() => mail.welcome(email));   // the reader does not wait for the e-mail
+        return { ok: true };
+      });
+    `}</Code>
+    <ul class="points">
+      <li>
+        Inside <code>fn</code>: the request's <code>locals()</code> and <code>cookies()</code> to read. Setting a cookie is an error: the
+        response, its cookies with it, is gone.
+      </li>
+      <li>
+        Several <code>after</code>s start in the order they were called and run together. An error is logged (fk dev shows it in its
+        overlay), never sent to the reader.
+      </li>
+      <li>
+        Its time is the platform's: about 30 s after the response on Cloudflare, the function's <code>maxDuration</code> on Vercel. Longer
+        work belongs in a queue.
+      </li>
+      <li>An app that never imports it carries none of its code.</li>
+    </ul>
     <h2>Each one is a public endpoint</h2>
     <p>
       Anyone can call it, with any arguments, as they would an API route. Check what it takes (a schema: see{" "}

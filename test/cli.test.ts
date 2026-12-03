@@ -2249,6 +2249,100 @@ describe("WebSockets", () => {
   }, 60000);
 });
 
+describe("after()", () => {
+  // each step written to a log file (LOG), in the order it ran
+  const APP: Record<string, string> = {
+    "app/routes/index.tsx": "export default () => <p>home</p>;\n",
+    "app/routes/signup.ts":
+      'import { after, cookies } from "fk/routes";\nimport { appendFileSync } from "node:fs";\nconst log = (s: string) => appendFileSync(process.env.LOG!, s + "\\n");\n' +
+      "export const POST = () => {\n" +
+      '  after(async () => { await Bun.sleep(300); log("mail " + cookies().get("who")); });\n' +
+      '  after(() => { throw new Error("analytics down"); });\n' +
+      '  after(() => cookies().set("late", "1"));\n' +
+      "  return { ok: true };\n};\n",
+    // a streamed answer: the work begins once its last part is sent
+    "app/routes/stream.ts":
+      'import { after } from "fk/routes";\nimport { appendFileSync } from "node:fs";\nconst log = (s: string) => appendFileSync(process.env.LOG!, s + "\\n");\n' +
+      "export const GET = () => {\n" +
+      '  after(() => log("after"));\n' +
+      "  const body = new ReadableStream({ async start(c) { c.enqueue(new TextEncoder().encode(\"a\")); await Bun.sleep(200); log(\"end\"); c.enqueue(new TextEncoder().encode(\"b\")); c.close(); } });\n" +
+      '  return new Response(body, { headers: { "content-type": "text/plain" } });\n};\n',
+  };
+  async function built(run: (app: string, log: string) => Promise<void>, files = APP) {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-after-"));
+    try {
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      const app = join(top, "app");
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
+      expect(b.stderr.toString()).toBe("");
+      const log = join(top, "log.txt");
+      writeFileSync(log, "");
+      await run(app, log);
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }
+  const start = async (app: string, log: string) => {
+    const port = freePort();
+    const proc = Bun.spawn([process.execPath, join(app, "dist/server.js")], { cwd: tmpdir(), env: { ...process.env, PORT: String(port), HOST: "localhost", LOG: log }, stdout: "pipe", stderr: "pipe" });
+    const base = `http://localhost:${port}`;
+    for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+    return { proc, base };
+  };
+  const lines = (log: string) => readFileSync(log, "utf8").split("\n").filter(Boolean);
+
+  test("the answer does not wait; the work runs after it, with the request's cookies; an error logged, a cookie set refused", async () => {
+    await built(async (app, log) => {
+      const { proc, base } = await start(app, log);
+      try {
+        const t0 = performance.now();
+        const r = await fetch(`${base}/signup`, { method: "POST", headers: { cookie: "who=ada", origin: base } });
+        expect(await r.json()).toEqual({ ok: true });
+        expect(performance.now() - t0).toBeLessThan(250);
+        expect(r.headers.get("set-cookie")).toBeNull();
+        expect(lines(log)).toEqual([]);
+        for (let i = 0; i < 40 && lines(log).length === 0; i++) await Bun.sleep(50);
+        expect(lines(log)).toEqual(["mail ada"]);
+        // a streamed answer: its last part first, then the work
+        expect(await (await fetch(`${base}/stream`)).text()).toBe("ab");
+        for (let i = 0; i < 40 && lines(log).length < 3; i++) await Bun.sleep(50);
+        expect(lines(log)).toEqual(["mail ada", "end", "after"]);
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+      const err = await new Response(proc.stderr).text();
+      expect(err).toContain("analytics down");
+      expect(err).toContain('cookies().set("late") in after(): the response is sent, its cookies with it');
+    });
+  }, 60000);
+
+  test("SIGTERM: no new connection, the work after the responses finished, then out", async () => {
+    await built(async (app, log) => {
+      const { proc, base } = await start(app, log);
+      expect((await fetch(`${base}/signup`, { method: "POST", headers: { cookie: "who=bob", origin: base } })).status).toBe(200);
+      proc.kill("SIGTERM");
+      expect(await proc.exited).toBe(0);
+      expect(lines(log)).toEqual(["mail bob"]);
+      expect(await new Response(proc.stdout).text()).toContain("fk: stopping (1 after() task running)");
+    });
+  }, 60000);
+
+  test("an app that never calls after(): none of its code in the server", async () => {
+    await built(
+      async (app) => {
+        const server = readFileSync(join(app, "dist/server.js"), "utf8");
+        expect(server).not.toContain("after(): no request");
+        expect(server).not.toContain("analytics");
+      },
+      { "app/routes/index.tsx": APP["app/routes/index.tsx"]! },
+    );
+  }, 60000);
+});
+
 describe("sessions", () => {
   const APP: Record<string, string> = {
     "app/routes/index.tsx": 'import { session } from "fk/routes";\nexport const load = () => ({ user: session().value?.user ?? "nobody" });\nexport default (p: { data: { user: string } }) => <p id="who">{p.data.user}</p>;\n',

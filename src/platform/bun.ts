@@ -346,8 +346,14 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
   const files = clientFiles(dir, new Set(hashed));
   // sessions with the data in the cookie and no secret: an error now, not at the first sign-in
   app.checkSessions?.();
-  // its disk, and with sockets Bun's server for them, once it serves
-  let platform: Platform = { disk };
+  // the work after() keeps running past a response: waited for before the process stops
+  const pending = new Set<Promise<unknown>>();
+  const waitUntil = (work: Promise<unknown>) => {
+    pending.add(work);
+    work.finally(() => pending.delete(work));
+  };
+  // its disk, its work after responses, and with sockets Bun's server for them, once it serves
+  let platform: Platform = { disk, waitUntil };
   const server = Bun.serve({
     port: Number(process.env.PORT ?? 3000),
     hostname: process.env.HOST ?? "0.0.0.0",
@@ -390,8 +396,23 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
       return res instanceof Promise ? res.then((r) => compressed(request, r)) : compressed(request, res);
     },
   });
-  if (sockets !== undefined) platform = { disk, ...sockets.platform(server) };
+  if (sockets !== undefined) platform = { disk, waitUntil, ...sockets.platform(server) };
   app.serving?.(platform);
+  // a container stopping (SIGTERM: Docker, Fly, Railway) or Ctrl-C: no new connection, the requests
+  // being answered and the work after them finished, then out (the platform's own grace period is the
+  // deadline: it kills what is still running); a second signal: out at once
+  let stopping = false;
+  const stop = async () => {
+    if (stopping) process.exit(1);
+    stopping = true;
+    console.log(`fk: stopping (${pending.size} after() task${pending.size === 1 ? "" : "s"} running)`);
+    await Promise.all([server.stop(), Promise.allSettled(pending)]);
+    // (work started by the requests that were still being answered)
+    while (pending.size > 0) await Promise.allSettled(pending);
+    process.exit(0);
+  };
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
   console.log("fk → " + server.url);
   return server;
 }

@@ -578,6 +578,8 @@ render(
   `fk/routes` reaches it from a load, an endpoint or a server function. The
   same file on every platform fk builds for. 0 B in the browser; the speed
   of `Bun.serve` alone
+- `after(fn)`: work after the response (an e-mail, a log) that the platform
+  keeps alive, and that the Bun server waits for on SIGTERM before it stops
 
 ```tsx
 // routes/posts/[slug].tsx

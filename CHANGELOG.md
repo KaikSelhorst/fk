@@ -37,6 +37,14 @@ is the same file wherever it runs.
 
 ### Added
 
+- `after(fn)` from `fk/routes`: work that runs once the response is sent,
+  whole (a streamed page's last part too), kept alive by the platform.
+  Called in a middleware, a load, an endpoint or a server function; its
+  locals and cookies to read, an error logged, 0 B in an app that never
+  imports it (Lab: after-response).
+- The built Bun server stops gracefully on SIGTERM (and Ctrl-C): no new
+  connection, the requests being answered and their after() work
+  finished, then out; a second signal stops it at once.
 - fk dev refuses a socket whose `ws.data` (its params and its middleware's
   locals) is not plain data under 2 kB, with what to keep instead: what a
   Cloudflare Durable Object keeps with a connection.
