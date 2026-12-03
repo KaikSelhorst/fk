@@ -24,7 +24,7 @@ import { classify, type Expr } from "./live";
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
 const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$sraw", "$ss", "$ssc", "$ssel", "$Title", "$Meta", "$Link"];
+const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$ss", "$ssc", "$ssel", "$Title", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
 const HEAD_TAGS = new Set(["title", "meta", "link"]);
@@ -765,7 +765,8 @@ export class Codegen {
         }
       if (selected !== null) flush();
       const start = parts.length;
-      if (slots.length === 1 && slots[0]!.kind === "dyn") dyn(`${textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)})`);
+      // (a style's text is raw: the browser does not decode it, see $srt)
+      if (slots.length === 1 && slots[0]!.kind === "dyn") dyn(`${el.name === "style" ? "_$srt" : textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)})`);
       else
         for (const slot of slots) {
           if (slot.kind === "text") stat += escapeText(slot.text);

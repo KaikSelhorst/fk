@@ -168,6 +168,8 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
 function childrenOf(tag: string, props: Record<string, unknown>): string {
   if (props.innerHTML != null) return String(readThrough(props.innerHTML));
   const t = props.textContent ?? props.innerText;
+  // a style's or a script's text: raw (see $srt)
+  if (tag === "style" || tag === "script") return rawText(t != null ? String(readThrough(t)) : text(props.children));
   if (t != null) return escText(String(readThrough(t)));
   if (tag === "textarea" && props.value != null) return escText(String(readThrough(props.value)));
   return "children" in props ? content(props.children) : "";
@@ -290,6 +292,18 @@ export function $st(value: unknown): string {
   const v = readThrough(value);
   return v == null || v === false ? "" : escText(String(v));
 }
+
+/**
+ * A `<style>`'s (or a `<script>`'s) text: raw text, which the browser does
+ * not decode (an `&gt;` stays `&gt;`, a CSS selector `a>b` broken), so
+ * written as it is; only its closing tag cannot be in it (`</style` is
+ * `<\/style`, no end of the element: the rest of the page stays the page).
+ */
+export function $srt(value: unknown): string {
+  const v = readThrough(value);
+  return v == null || v === false ? "" : rawText(String(v));
+}
+const rawText = (s: string) => (s.includes("</") ? s.replace(/<\/(style|script)/gi, "<\\/$1") : s);
 
 /** A raw property that fills the element (`innerHTML`). */
 export function $sraw(value: unknown): string {

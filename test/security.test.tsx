@@ -98,6 +98,16 @@ describe("on the server", () => {
     expect(await serverRender("security", (app) => app.Tag({ tag: "my-element" }))).toContain("<my-element>x</my-element>");
   });
 
+  test("a style's text is written as it is (a>b, &), never able to close its element", async () => {
+    const html = await serverRender("security", (app) => app.Style({ css: 'a>b::after{content:"&"}' }));
+    expect(html).toContain('<style>a>b::after{content:"&"}</style>');
+    expect(html).toContain('<style>a>b{color:red}a>b::after{content:"&"}</style>');
+    const closing = await serverRender("security", (app) => app.Style({ css: "a{}</STYLE><script>alert(11)</script>" }));
+    // its own closing tag no end: the two styles' ends the only ones, the rest their text
+    expect(closing.match(/<\/style/gi)).toEqual(["</style", "</style"]);
+    expect(closing).toContain("<style>a{}<\\/STYLE><script>alert(11)<\\/script></style>");
+  });
+
   test("data sent in the page cannot close its script, nor break it with a line separator", async () => {
     const html = await serverRender("security", (app) => app.Data({ s: "</script><script>alert(6)</script>\u2028\u2029" }));
     const script = html.slice(html.indexOf('<script type="fk/data">'));

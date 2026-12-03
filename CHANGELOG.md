@@ -84,6 +84,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the template it was cloned from, which has no URL, so it was `""` and the
   link never matched; such a link's href is now resolved against the page's
   URL (#5).
+- A `<style>`'s text rendered on the server is written as it is: `&`, `<`
+  and `>` were escaped, and a browser does not decode them there, so a
+  selector such as `a>b` never matched. Only a `</style` in it is written
+  `<\/style`, so it cannot end the element (#20).
 
 ## [0.49.0] - 2026-12-24
 
