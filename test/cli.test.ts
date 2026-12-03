@@ -2148,6 +2148,11 @@ describe("WebSockets", () => {
     expect((await fetch(`${base}/announce`, { method: "POST", body: "news" })).status).toBe(200);
     expect(await ada.next()).toBe("announced: news");
     expect(await bob.next()).toBe("announced: news");
+    // a handshake from another site's page (the reader's cookies with it): refused, as a write is; the site's own: opened
+    const handshake = (origin: string) =>
+      fetch(`${base}/chat/lobby/socket?user=eve`, { headers: { upgrade: "websocket", connection: "Upgrade", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13", origin } });
+    for (const origin of ["https://evil.example", "null"]) expect((await handshake(origin)).status).toBe(403);
+    expect((await handshake(base)).status).toBe(101);
     // the socket's path asked without a handshake
     const plain = await fetch(`${base}/chat/lobby/socket?user=ada`);
     expect(plain.status).toBe(426);

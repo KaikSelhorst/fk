@@ -44,6 +44,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`{ rest: "../../x" }`, a slug from a CMS) is the build's error, naming
   the item: `fk build --static` wrote its page out of the site's folder.
   And no file of it is written out of that folder whatever its path (#13).
+- A route's `socket` refuses a handshake from another site's page (403),
+  as an endpoint's write does, before its middleware: it ran with the
+  reader's cookies. The file's `origins` let others in (#14).
 
 ### Fixed
 

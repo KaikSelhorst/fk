@@ -39,7 +39,8 @@ const WebSockets = () => (
       <li>
         <b>The handshake is a request like the others:</b> the folder's <a href="/docs/middleware">middleware</a> runs first (its cookies, a
         redirect or a 401 refuses the connection), and <code>ws.data</code> has the path's <code>params</code> and the middleware's{" "}
-        <code>locals</code>, typed by the file's key.
+        <code>locals</code>, typed by the file's key. One from another site's page gets 403 before it, as a write does: the file's{" "}
+        <code>origins</code> let others in.
       </li>
       <li>
         <b>Topics, not routes.</b> <code>ws.subscribe(topic)</code> puts a connection on a topic; a message published to it reaches every

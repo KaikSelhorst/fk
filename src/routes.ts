@@ -1511,8 +1511,9 @@ export async function endpointResponse(routes: RouteEntry[], request: Request, s
     return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request, server && (ws !== undefined && request.headers.has("upgrade") ? ws.router(server, found.e, m) : server));
   const method = request.method.toUpperCase();
   // a WebSocket's handshake to a socket (the server's handshakes given: an app with one)
+  // (a page of another site opening one, with the reader's cookies: refused, as a write is; its file's `origins` let some in)
   if (ws !== undefined && m.socket !== undefined && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket")
-    return ws.socket(found.params, mws, href, request, m, server);
+    return foreign(request, m.origins) ? new Response("a WebSocket from another site", { status: 403 }) : ws.socket(found.params, mws, href, request, m, server);
   const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
   if (write && foreign(request, m.origins)) return new Response("a write from another site", { status: 403 });
   let url: URL | undefined;
