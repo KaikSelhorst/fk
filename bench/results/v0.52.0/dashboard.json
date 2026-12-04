@@ -1,0 +1,49 @@
+{
+  "throttle": 4,
+  "runs": 5,
+  "ticks": 300,
+  "results": {
+    "vanilla": {
+      "create": 38.700000047683716,
+      "bytesPerCell": 37.6708,
+      "tickMedian": 10.5,
+      "tickP95": 11.600000143051147,
+      "allocated": 0.4765625
+    },
+    "fk": {
+      "create": 58.299999952316284,
+      "bytesPerCell": 123.38,
+      "tickMedian": 12.099999904632568,
+      "tickP95": 13.5,
+      "allocated": 0.484375
+    },
+    "solid": {
+      "create": 74,
+      "bytesPerCell": 470.2872,
+      "tickMedian": 19.5,
+      "tickP95": 22.200000047683716,
+      "allocated": 43.41015625
+    },
+    "svelte": {
+      "create": 150.89999985694885,
+      "bytesPerCell": 1002.9584,
+      "tickMedian": 18.299999952316284,
+      "tickP95": 20.59999990463257,
+      "allocated": 29.529296875
+    },
+    "vue": {
+      "create": 61.19999980926514,
+      "bytesPerCell": 349.4224,
+      "tickMedian": 28.700000047683716,
+      "tickP95": 32.40000009536743,
+      "allocated": 668.400390625
+    },
+    "react": {
+      "create": 78,
+      "bytesPerCell": 358.122,
+      "tickMedian": 36.700000047683716,
+      "tickP95": 39.5,
+      "allocated": 364.173828125
+    }
+  }
+}
