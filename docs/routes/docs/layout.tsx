@@ -2,17 +2,9 @@
 import { effect, For, onCleanup, onMount, signal } from "fk";
 import { url } from "fk/router";
 import { GUIDES, type Guide } from "../../guides";
+import { slug } from "../../slug";
 
 const SECTIONS = [...new Set(GUIDES.map((g) => g.section))];
-
-/** A heading's id from its text: "Return or throw" → "return-or-throw". */
-const slug = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
 
 interface Heading {
   id: string;
@@ -29,6 +21,7 @@ const OnThisPage = () => {
   const items = signal<Heading[]>([]);
   const active = signal("");
   let headings: HTMLElement[] = [];
+  let scrolled = "";
   const collect = () => {
     const article = document.querySelector(".content");
     if (article === null) return;
@@ -52,6 +45,14 @@ const OnThisPage = () => {
         }
         return { id: h.id, text, sub: h.tagName === "H3" };
       });
+    // the address's #id, once per address: a heading's id is given here, after the browser and the router
+    // looked for it (and the search navigates without the router's scroll)
+    const wanted = decodeURIComponent(location.hash.slice(1));
+    const target = wanted === "" || scrolled === location.href ? null : document.getElementById(wanted);
+    if (target !== null) {
+      target.scrollIntoView({ behavior: "instant" });
+      scrolled = location.href;
+    }
     spy();
   };
   // the last heading above the line under the header: the section being read

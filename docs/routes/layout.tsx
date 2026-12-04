@@ -1,5 +1,5 @@
 // The site's frame, around every page.
-import { For, onMount, signal } from "fk";
+import { For, onCleanup, onMount, signal } from "fk";
 import { match } from "fk/router";
 import { LOGO_PATHS, LOGO_VIEW_BOX } from "../logo/shape";
 import { cue, sound, startSound, toggleSound } from "../sound";
@@ -104,6 +104,39 @@ const ThemeButton = () => {
   );
 };
 
+// the search's dialog: its code loaded when the reader first searches (or points at the button)
+const search = () => import("../pages/search");
+
+const Glass = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5" />
+  </svg>
+);
+
+/** The search's button: a click, "/" or Ctrl+K (⌘K) opens the dialog. */
+const SearchButton = () => {
+  const open = () => void search().then((m) => m.openSearch());
+  onMount(() => {
+    const key = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+      if ((e.key === "k" && (e.ctrlKey || e.metaKey)) || (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+        e.preventDefault();
+        open();
+      }
+    };
+    addEventListener("keydown", key);
+    onCleanup(() => removeEventListener("keydown", key));
+  });
+  return (
+    <button class="search-button" type="button" aria-label="Search the docs" onClick={open} onMouseEnter={() => void search()}>
+      <Glass />
+      <span>Search</span>
+      <kbd>/</kbd>
+    </button>
+  );
+};
+
 export default (p: { children?: any }) => {
   // the sections: active on every page under them (a single page gets aria-current from the router)
   const docs = match("/docs", false);
@@ -124,6 +157,7 @@ export default (p: { children?: any }) => {
           {process.env.NODE_ENV !== "production" && <a href="/lab" class={{ active: lab.value }}>Lab</a>}
         </nav>
         <div class="end">
+          <SearchButton />
           <a class="icon-button" href="https://github.com/KaikSelhorst/fk" rel="external" aria-label="GitHub">
             <GitHub />
           </a>
