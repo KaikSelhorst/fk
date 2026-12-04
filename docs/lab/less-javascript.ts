@@ -8,7 +8,7 @@ export const study: Feature = {
     "A page that is mostly text (a post, a guide, a product page) loads fk's runtime, its router and every component " +
     "to hydrate the whole page, though only a theme toggle and a menu respond to the reader. How does such a page load " +
     "only the JavaScript of what is interactive, without an app writing more than it does today?",
-  status: "studying",
+  status: "decided",
   criteria: [
     { key: "reach", label: "Reach", hint: "how many real pages it helps: a layout with a toggle in it is the common case" },
   ],
@@ -75,6 +75,12 @@ export const study: Feature = {
       "same imports. Done by fk's build, it must keep what a module means: its top-level code that is not a " +
       "declaration (the file's sounds(...) call) runs once whatever export is imported, and state shared by two " +
       "exports stays one; a module it cannot split safely stays whole, as today. Built: see the Lab's split-by-export.",
+    "Decided: none of these options. Islands make the page's JavaScript smallest (−62%), but they change how an app " +
+      "is written (a layout's load done again per island, props as JSON), and the reader of a page of text never " +
+      "sees the difference a navigation pays for it. What was taken from this study instead: a page loads the " +
+      "exports it imports (Lab: split-by-export, built in v0.52.0: the docs' guides with a diagram −3.6 to −6.0 kB " +
+      "gzip, the app written as before). fk's own runtime split the same way was measured too (every page +4.4 kB): " +
+      "the ~7 kB gzip a page view never calls is a navigation's, a transition's, a click's, the same on every page.",
   ],
   frameworks: [
     {
