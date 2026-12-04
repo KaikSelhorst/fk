@@ -1,0 +1,50 @@
+# The docs as a Cloudflare Worker (fk build --target cloudflare), on each push to main
+# once the tests pass. The repository's secrets (Settings → Secrets and variables →
+# Actions): CLOUDFLARE_API_TOKEN, a token from the "Edit Cloudflare Workers" template,
+# and CLOUDFLARE_ACCOUNT_ID.
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: cloudflare
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      # wrangler runs on Node; fetched here, never in package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - run: bun bin/fk.ts build docs --target cloudflare --outdir dist
+      - id: deploy
+        shell: bash # with pipefail: a failed deploy fails the step through tee
+        run: |
+          npx -y wrangler@4.171.0 deploy -c dist/wrangler.json | tee deploy.log
+          echo "url=$(grep -o 'https://[^ ]*workers\.dev' deploy.log | head -1)" >> "$GITHUB_OUTPUT"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
