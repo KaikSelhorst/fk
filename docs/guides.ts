@@ -1,5 +1,5 @@
 // The guides, in the order of the sidebar and of each one's previous and next links: each is
-// a route file of its own (routes/docs/<slug>.tsx), so a page loads its own guide's code only.
+// a route file of its own (routes/docs/<slug>.tsx, or <slug>/index.tsx), so a page loads its own guide's code only.
 
 export interface Guide {
   slug: string;
@@ -41,8 +41,18 @@ export const GUIDES: Guide[] = [
   { slug: "router", title: "Router", section: "Without routes/" },
   { slug: "own-server", title: "Your own server", section: "Without routes/" },
   { slug: "cli", title: "CLI", section: "Tools" },
-  { slug: "deploy", title: "Deploy", section: "Tools" },
   { slug: "hot-components", title: "Hot components", section: "Tools" },
+  { slug: "deploy", title: "Overview", section: "Deploy" },
+  { slug: "deploy/docker", title: "Docker", section: "Deploy" },
+  { slug: "deploy/fly", title: "Fly.io", section: "Deploy" },
+  { slug: "deploy/railway", title: "Railway", section: "Deploy" },
+  { slug: "deploy/render", title: "Render", section: "Deploy" },
+  { slug: "deploy/cloudflare", title: "Cloudflare", section: "Deploy" },
+  { slug: "deploy/static", title: "Static sites", section: "Deploy" },
+  { slug: "deploy/github-pages", title: "GitHub Pages", section: "Deploy" },
+  { slug: "deploy/gitlab-pages", title: "GitLab Pages", section: "Deploy" },
+  { slug: "deploy/codeberg-pages", title: "Codeberg Pages", section: "Deploy" },
+  { slug: "deploy/vercel", title: "Vercel", section: "Deploy" },
   { slug: "compiler", title: "Compiler", section: "Going further" },
   { slug: "security", title: "Security", section: "Going further" },
 ];

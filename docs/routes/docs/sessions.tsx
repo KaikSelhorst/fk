@@ -105,7 +105,7 @@ const Sessions = () => (
       a server with a disk that lasts, Bun or a container with a volume. Only an app that imports it carries it.
     </p>
     <p>
-      On <a href="/docs/deploy#workers">Cloudflare Workers</a>, three stores from <code>fk/routes</code>, each kept in memory in{" "}
+      On <a href="/docs/deploy/cloudflare">Cloudflare Workers</a>, three stores from <code>fk/routes</code>, each kept in memory in{" "}
       <code>fk dev</code>:
     </p>
     <ul class="points">
