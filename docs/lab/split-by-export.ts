@@ -63,8 +63,7 @@ export const study: Feature = {
       "bigger, never missing code. Each part keeps the file's text in place, the rest blanked: its line and column " +
       "are the file's (stack traces, source maps).",
     "In fk build only: fk dev serves modules one by one (no chunks, nothing to gain). Only the app's own files " +
-      "(a package's are its authors' to split). The same split applies to fk's own modules in an app's build: how " +
-      "much of the shared runtime a page of text loads that only other pages use is the next thing to measure.",
+      "(a package's are its authors' to split).",
     "Built (src/split.ts, the plugin's `split`, on in fk build's browser bundle). Beyond the rules above: a part " +
       "that is not exported and is used by one other part goes into it (a component's templates and helpers are not " +
       "modules of their own); a part under 800 characters goes into the base when it brings nothing more there (a " +
@@ -79,6 +78,16 @@ export const study: Feature = {
       "/docs/introduction, median of 10 cold loads, two runs: JavaScript on the wire 40.0 → 33.8 kB (−15%), the first " +
       "click answered 28 to 55 ms sooner (849 → 794 ms in the second), first paint and a navigation within the noise " +
       "(744 → 768, 211 → 217 ms; the first run 748 → 756, 215 → 215). The build: the docs' 330 → 410 ms.",
+    "fk's own modules, measured (v0.52.0, these docs, a build with the split applied to src/ too): every page " +
+      "+4.4 kB gzip (installation 31.5 → 35.9, introduction 31.6 → 36.0). dom.ts comes out in 3 parts: its " +
+      "module-level state (the owner, the listener, the batch, each a `let`) ties nearly every function to one " +
+      "part, which goes whole into the base; the router, reactive.ts and api.ts stay whole (one part). Split that " +
+      "way, Bun no longer drops what the app does not use from the base: whole, it does. Nor is there a page's " +
+      "share to win back: every page loads the same runtime chunks (the layout uses the router, the client " +
+      "hydrates), and their code never called by a page view (Edge's coverage, the page loaded, scrolled, the " +
+      "theme switched) is the same ~7 kB gzip of ~32 on every page (installation, introduction, navigation, the " +
+      "benchmarks): a navigation's, a view transition's, the errors', what a click runs. Loading that later would " +
+      "slow the first click, the thing measured to be faster. Kept as it is: the split covers the app's files only.",
   ],
   frameworks: [
     {
