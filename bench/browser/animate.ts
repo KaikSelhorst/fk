@@ -4,8 +4,12 @@
 // in:/out: fade, Vue <TransitionGroup> and its CSS classes, Solid
 // solid-transition-group with Web Animations, React Motion's AnimatePresence,
 // and by hand (Web Animations) as the floor.
-//   - enter / exit start: from the call to the end of the framework's work
-//     (a task later: work a framework schedules in microtasks counts)
+//   - enter / exit seen: from the call to the first frame where the last row's
+//     opacity has moved (the animation on the screen). Not the end of the
+//     framework's script: a CSS transition's style is computed in a later
+//     frame (Vue: its script 65 ms, its exit seen at 426), Web Animations'
+//     before the next task (fk's script 24 ms, the browser starting 1,000
+//     animations ~190 more)
 //   - exit done: from the call until no row is left in the page
 //   - smoothness: the longest frame, and the frames dropped (at 60 fps), while
 //     the rows enter, and while they leave
@@ -79,23 +83,34 @@ const { cdp } = browser;
 await cdp.send("Emulation.setCPUThrottlingRate", { rate: THROTTLE });
 
 // measure(op): the operation, and the frames until it settles (all gone for
-// hide; `settle` ms for show)
+// hide; `settle` ms for show, and at least until its rows are seen)
 const HARNESS = `
-  window.task = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
   window.rows = () => document.querySelectorAll(".row").length;
   window.measure = (op, settle) => new Promise((resolve, reject) => {
     const frames = [];
     let done = 0;
     let t0 = 0;
-    let start = 0;
+    let seen = 0;
+    // the row watched: the last one; it is seen entering once its opacity has
+    // left 0, leaving once it has left 1 (or it is gone)
+    const last = () => { const r = document.querySelectorAll(".row"); return r[r.length - 1]; };
+    const gone = op === "hide" ? last() : null;
+    const moved = () => {
+      const el = gone ?? last();
+      if (!el || !el.isConnected) return op === "hide";
+      const o = +getComputedStyle(el).opacity;
+      return op === "hide" ? o < 0.99 : o > 0.01;
+    };
     const tick = (t) => {
       frames.push(t);
       const now = performance.now();
-      if (op === "hide" ? rows() === 0 : now - t0 > settle) {
+      if (seen === 0 && moved()) seen = now - t0;
+      if (op === "hide" ? rows() === 0 : now - t0 > settle && seen !== 0) {
         if (op === "hide") done = now - t0;
         const gaps = frames.slice(1).map((f, i) => f - frames[i]);
         const dropped = gaps.reduce((s, g) => s + Math.max(0, Math.round(g / (1000 / 60)) - 1), 0);
-        resolve({ start, done, longest: Math.max(...gaps), dropped });
+        if (seen === 0) return reject(new Error(op + " never seen"));
+        resolve({ seen, done, longest: Math.max(...gaps), dropped });
         return;
       }
       if (now - t0 > 5000) return reject(new Error(op + " never settled: " + rows() + " rows"));
@@ -105,22 +120,19 @@ const HARNESS = `
       frames.push(t);
       t0 = performance.now();
       app[op]();
-      task().then(() => {
-        start = performance.now() - t0;
-        requestAnimationFrame(tick);
-      });
+      requestAnimationFrame(tick);
     });
   });
 `;
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[xs.length >> 1]!;
 
 interface Step {
-  start: number;
+  seen: number;
   done: number;
   longest: number;
   dropped: number;
 }
-type Result = { enterStart: number; enterLongest: number; enterDropped: number; exitStart: number; exitDone: number; exitLongest: number; exitDropped: number };
+type Result = { enterSeen: number; enterLongest: number; enterDropped: number; exitSeen: number; exitDone: number; exitLongest: number; exitDropped: number };
 const results: Record<string, Result> = {};
 
 for (const fw of ONLY) {
@@ -138,10 +150,10 @@ for (const fw of ONLY) {
     await cdp.eval(`new Promise((r) => setTimeout(r, 200))`);
     const exit = await cdp.eval<Step>(`measure("hide")`);
     return {
-      enterStart: enter.start,
+      enterSeen: enter.seen,
       enterLongest: enter.longest,
       enterDropped: enter.dropped,
-      exitStart: exit.start,
+      exitSeen: exit.seen,
       exitDone: exit.done,
       exitLongest: exit.longest,
       exitDropped: exit.dropped,
@@ -168,10 +180,10 @@ const W = 10;
 const line = (label: string, f: (fw: string) => string) => console.log(label.padEnd(30) + ONLY.map((fw) => f(fw).padStart(W)).join(""));
 const num = (k: keyof Result, d = 1) => (fw: string) => results[fw]![k].toFixed(d);
 line("", (fw) => fw);
-line("enter: start (ms)", num("enterStart"));
+line("enter: seen (ms)", num("enterSeen"));
 line("enter: longest frame (ms)", num("enterLongest"));
 line("enter: frames dropped", num("enterDropped", 0));
-line("exit: start (ms)", num("exitStart"));
+line("exit: seen (ms)", num("exitSeen"));
 line("exit: longest frame (ms)", num("exitLongest"));
 line("exit: frames dropped", num("exitDropped", 0));
 line("exit: all removed (ms)", num("exitDone"));

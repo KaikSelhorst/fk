@@ -11,8 +11,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 A page loads the exports it imports: `fk build` splits the app's modules
 by export, and an import through a barrel goes to the file that has it
 (the docs' guides with a diagram −3.6 to −6.0 kB gzip, every other page
-the same). A comment between a tag's attributes compiles. fk first in 99
-of 120 benchmarks, 14 tied, 7 behind (the benchmark apps' files have one
+the same). A comment between a tag's attributes compiles. fk first in 100
+of 120 benchmarks, 15 tied, 5 behind (the benchmark apps' files have one
 export each: their JavaScript the same bytes).
 
 ### Changed

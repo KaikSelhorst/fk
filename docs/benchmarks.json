@@ -1,7 +1,7 @@
 {
   "env": {
     "name": "v0.52.0",
-    "date": "2026-12-05",
+    "date": "2026-12-26",
     "bun": "1.4.4",
     "browser": "Edg/158.0.4370.61"
   },
@@ -1109,18 +1109,18 @@
       "id": "animate",
       "group": "In the browser",
       "title": "Enter and exit animations (CPU 4×)",
-      "source": "bench/browser/animate.ts: 1000 rows fading in as they are added and out as they are removed, 200 ms, each framework in its own way (fk enter/leave with fk/animate's fade, Svelte in:/out: fade, Vue <TransitionGroup>, Solid solid-transition-group with Web Animations, React Motion's AnimatePresence; vanilla: Web Animations by hand). The browser at 60 fps; start: from the call to the end of the framework's work; frames dropped at 60 fps while the rows leave; JS for animating: the app minus the same list without animations. Median of 10",
+      "source": "bench/browser/animate.ts: 1000 rows fading in as they are added and out as they are removed, 200 ms, each framework in its own way (fk enter/leave with fk/animate's fade, Svelte in:/out: fade, Vue <TransitionGroup>, Solid solid-transition-group with Web Animations, React Motion's AnimatePresence; vanilla: Web Animations by hand). The browser at 60 fps; seen: from the call to the first frame where a row's opacity has moved (a CSS transition's style is computed in a later frame, Web Animations' before the next task: the end of a framework's script is not what the reader sees); frames dropped at 60 fps while the rows leave; JS for animating: the app minus the same list without animations. Median of 10",
       "rows": [
         {
-          "label": "enter: start",
+          "label": "enter: seen",
           "unit": "ms",
           "values": {
-            "vanilla": 229,
-            "fk": 180,
-            "solid": 258,
-            "svelte": 327,
-            "vue": 129,
-            "react": 468
+            "vanilla": 245,
+            "fk": 204,
+            "solid": 296,
+            "svelte": 719,
+            "vue": 351,
+            "react": 510
           }
         },
         {
@@ -1128,23 +1128,23 @@
           "unit": "ms",
           "values": {
             "vanilla": 229,
-            "fk": 188,
-            "solid": 264,
-            "svelte": 326,
-            "vue": 208,
-            "react": 479
+            "fk": 187,
+            "solid": 257,
+            "svelte": 396,
+            "vue": 195,
+            "react": 473
           }
         },
         {
-          "label": "exit: start",
+          "label": "exit: seen",
           "unit": "ms",
           "values": {
-            "vanilla": 239,
-            "fk": 214,
-            "solid": 285,
-            "svelte": 103,
-            "vue": 66.7,
-            "react": 448
+            "vanilla": 268,
+            "fk": 237,
+            "solid": 4292,
+            "svelte": 613,
+            "vue": 414,
+            "react": 517
           }
         },
         {
@@ -1152,11 +1152,11 @@
           "unit": "ms",
           "values": {
             "vanilla": 236,
-            "fk": 209,
-            "solid": 285,
+            "fk": 208,
+            "solid": 292,
             "svelte": 486,
-            "vue": 313,
-            "react": 445
+            "vue": 320,
+            "react": 410
           }
         },
         {
@@ -1164,23 +1164,23 @@
           "unit": "",
           "values": {
             "vanilla": 13,
-            "fk": 12,
-            "solid": 16,
-            "svelte": 42,
+            "fk": 13,
+            "solid": 17,
+            "svelte": 41,
             "vue": 31,
-            "react": 35
+            "react": 32
           }
         },
         {
           "label": "exit: all removed",
           "unit": "ms",
           "values": {
-            "vanilla": 271,
-            "fk": 251,
-            "solid": 4558,
-            "svelte": 862,
-            "vue": 694,
-            "react": 667
+            "vanilla": 268,
+            "fk": 242,
+            "solid": 4334,
+            "svelte": 865,
+            "vue": 667,
+            "react": 637
           }
         },
         {
