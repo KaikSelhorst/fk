@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-26
+
+A page loads the exports it imports: `fk build` splits the app's modules
+by export, and an import through a barrel goes to the file that has it
+(the docs' guides with a diagram −3.6 to −6.0 kB gzip, every other page
+the same). A comment between a tag's attributes compiles. Benchmarks not
+measured again (the latest, v0.51.1's).
+
 ### Changed
 
 - `fk build` splits the app's modules by export (Lab: split-by-export): a
@@ -2555,7 +2563,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.51.1...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.52.0...HEAD
+[0.52.0]: https://github.com/KaikSelhorst/fk/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/KaikSelhorst/fk/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/KaikSelhorst/fk/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/KaikSelhorst/fk/compare/v0.49.0...v0.50.0
