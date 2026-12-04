@@ -62,45 +62,41 @@ export function disk(): Disk {
   };
 }
 
-/** What Bun keeps with a connection (`ws.data`): its room, the socket's events, and the peer they get. */
-interface Connection {
-  room: string;
-  data: SocketData<any>;
-  socket: Socket<any>;
-  peer?: Peer;
-}
-type BunSocket = Bun.ServerWebSocket<Connection>;
-
 /** A topic of a room, as Bun's server names it (a path has no line break). */
 const topicOf = (room: string, topic: string) => room + "\n" + topic;
 
-/** A connection as a socket's events get it: Bun's, its topics its room's. */
+/**
+ * A connection as a socket's events get it, and what Bun keeps with it
+ * (`ws.data`): one object per connection, its room, its data and its
+ * socket's events; its topics its room's.
+ */
 class Peer implements SocketPeer<any> {
-  constructor(private ws: BunSocket) {}
-  get data() {
-    return this.ws.data.data;
-  }
+  ws!: BunSocket;
+  constructor(
+    readonly room: string,
+    readonly data: SocketData<any>,
+    readonly socket: Socket<any>,
+  ) {}
   send(message: SocketSend) {
     this.ws.send(message);
   }
   subscribe(topic: string) {
-    this.ws.subscribe(topicOf(this.ws.data.room, topic));
+    this.ws.subscribe(topicOf(this.room, topic));
   }
   unsubscribe(topic: string) {
-    this.ws.unsubscribe(topicOf(this.ws.data.room, topic));
+    this.ws.unsubscribe(topicOf(this.room, topic));
   }
   publish(topic: string, message: SocketSend) {
-    this.ws.publish(topicOf(this.ws.data.room, topic), message);
+    this.ws.publish(topicOf(this.room, topic), message);
   }
   close(code?: number, reason?: string) {
     this.ws.close(code, reason);
   }
 }
+type BunSocket = Bun.ServerWebSocket<Peer>;
 
 /** What an event returns: a promise Bun reports when it fails. */
 type Ret = void | Promise<void>;
-
-const peerOf = (ws: BunSocket) => (ws.data.peer ??= new Peer(ws));
 
 /** Bun's side of an app's sockets: the server's one WebSocket handler, and the platform fk/routes opens and publishes through. */
 export const sockets = {
@@ -108,15 +104,17 @@ export const sockets = {
   websocket: {
     open(ws) {
       ws.binaryType = "arraybuffer";
-      return ws.data.socket.open?.(peerOf(ws)) as Ret;
+      const p = ws.data;
+      p.ws = ws;
+      return p.socket.open?.(p) as Ret;
     },
-    message: (ws, message) => ws.data.socket.message?.(peerOf(ws), message as string | ArrayBuffer) as Ret,
-    close: (ws, code, reason) => ws.data.socket.close?.(peerOf(ws), code, reason) as Ret,
-  } satisfies Bun.WebSocketHandler<Connection>,
+    message: (ws, message) => ws.data.socket.message?.(ws.data, message as string | ArrayBuffer) as Ret,
+    close: (ws, code, reason) => ws.data.socket.close?.(ws.data, code, reason) as Ret,
+  } satisfies Bun.WebSocketHandler<Peer>,
   /** The platform for a Bun server. */
-  platform: (server: Bun.Server<Connection>): Platform => ({
+  platform: (server: Bun.Server<Peer>): Platform => ({
     // (upgraded: Bun answers the handshake itself, the Response returned is not sent)
-    upgrade: (request, room, data, socket) => (server.upgrade(request, { data: { room, data, socket } }) ? new Response(null) : null),
+    upgrade: (request, room, data, socket) => (server.upgrade(request, { data: new Peer(room, data, socket) }) ? new Response(null) : null),
     publish: (room, topic, message) => {
       server.publish(topicOf(room, topic), message);
     },
