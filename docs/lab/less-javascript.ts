@@ -31,9 +31,50 @@ export const study: Feature = {
       "between two (GUIDELINES rule 1). Not done: the runtime has little to lose without losing features. These " +
       "docs' 35.6 kB is ~15 kB of it and ~20 kB of the docs' own code (the sound, the animated diagrams, the layout). " +
       "Loading much less means hydrating less: the islands.",
-    "To measure before choosing: an islands prototype on these docs (the layout's buttons the islands, the guide's " +
-      "text plain HTML), its JavaScript and the time to interactive against today's, on the benchmark's slow phone " +
-      "(CPU 4×); and how much of the 35.6 kB a plain cut of the runtime (no islands) could take off.",
+    "Measured (2026-12-25), an islands prototype on a copy of these docs (fk build --static, nothing changed in fk): " +
+      "/docs/introduction's six interactive parts each in an <fk-island> the build wrote (the sound and theme buttons, " +
+      "the menu with the sidebar it opens, On this page, the counter demo, the code block with its Copy button), one " +
+      "script hydrating each with fk's own hydrate(), its props read from JSON. Every part works as today's (checked " +
+      "in the browser: theme, sound, menu, counter, the guide marked in the sidebar). Its JavaScript: 13.7 kB gzip in " +
+      "1 file against 36.5 kB in 13 (−62%): fk's runtime for hydrate alone is 4.6 kB, the theme button with the sound " +
+      "it plays 8.4 kB, the menu and On this page +3.5 kB, the counter +0.4 kB, the code block +0.8 kB.",
+    "Edge, CPU 4×, slow 4G, median of 10 cold loads: first paint 772 → 672 ms (−13%: the 13 scripts' preloads no " +
+      "longer share the network with the CSS and fonts), the theme button and the counter answering a click 849 → 644 " +
+      "ms (−24%), JavaScript on the wire 40.0 → 14.2 kB. The cost is the navigation: the pager's Next clicked, the " +
+      "cache cleared, until Installation's title shows: 219 ms today (the router: its code and data), 333 ms (+52%) " +
+      "with a full load per link (the browser's own view transitions keep the look), 271 ms (+24%) with a 319 B " +
+      "script that fetches the next page's HTML and puts its body in, hydrating its islands (the router's in-place " +
+      "navigation kept: view transitions, history, no reload). Not measured: with a prefetch on hover (the router " +
+      "has one) the HTML fetch would leave the click, as the router's code and data do today.",
+    "What the prototype had to change by hand, and so what a design must answer: (1) the sidebar read the URL from " +
+      "the router (url()), absent in an island: it took the path as a prop; (2) the menu button and the sidebar it " +
+      "opens share a signal: one island around both, so an island is the smallest part holding its state; (3) a " +
+      "prop crosses as JSON: the code block's text went twice (the page's HTML and the prop), +0.6 kB gzip on " +
+      "Installation (13 code blocks); a function or a child component cannot cross at all; (4) islands share " +
+      "modules, so the sound's signal is one across the sound button and every Copy button (Astro's islands, " +
+      "bundled apart, need a store for that); (5) a context set outside an island (i18n's locale) does not reach in.",
+    "Not decided, on purpose: the gain is large on a page of text (−62% JavaScript, −205 ms to the first click " +
+      "answered on a slow phone) and it costs every navigation from such a page (+52 ms with the in-place " +
+      "navigation, +114 ms with full loads). GUIDELINES' hard limit, the common case not slower, is met only if " +
+      "that cost goes away (a prefetch on hover, to measure) or if only pages that ask pay it. And which parts are " +
+      "islands is where a design can surprise (rule 1, no surprises): a prop that does not cross, a context that " +
+      "does not reach. The questions for the decision: the app marking its islands or the compiler finding them; " +
+      "every page or the pages that ask; the in-place navigation measured again with the prefetch.",
+    "Islands set aside for how an app is written (2026-12-25): fast, but a navigation that fetches HTML renders the " +
+      "layouts again on the server (their load run on every click; the router keeps a layout's data while its folder's " +
+      "part of the path stays), props cross as JSON only and a context does not reach in. What follows keeps the " +
+      "router, the layouts and their data, and components as they are written today.",
+    "Measured: code split by export, not by module. Bun splits shared code by module: a file of many components " +
+      "(these docs' pages/diagrams.tsx, nine diagrams) is one chunk with every export some page uses, loaded whole by " +
+      "each page that uses one. /docs/introduction uses the counter (~0.4 kB) and loaded 6.8 kB: the other guides' " +
+      "diagrams and fk/animate. The file split by hand into one per export (its shared helpers in one more), on a " +
+      "copy: /docs/introduction 36.5 → 30.1 kB gzip, every guide with a diagram −4 to −6 kB (reactivity 38.3 → 34.0, " +
+      "sound 38.4 → 32.2, animations 37.0 → 31.4), the others the same. Edge, CPU 4×, slow 4G, median of 10: " +
+      "JavaScript on the wire 40.0 → 33.2 kB (−17%), the first click answered 833 → 780 ms (−6%), first paint and a " +
+      "navigation the same (740/732, 208/213 ms: within the noise). Nothing changes for an app: the same file, the " +
+      "same imports. Done by fk's build, it must keep what a module means: its top-level code that is not a " +
+      "declaration (the file's sounds(...) call) runs once whatever export is imported, and state shared by two " +
+      "exports stays one; a module it cannot split safely stays whole, as today. Built: see the Lab's split-by-export.",
   ],
   frameworks: [
     {
@@ -57,6 +98,23 @@ export function ThemeToggle() { … }`,
         "A directive at the top of a file splits the app in two worlds; what can cross between them is a common error",
         "The RSC payload is sent besides the HTML: the page's text twice",
       ],
+    },
+    {
+      name: "Fresh (an islands/ folder)",
+      code: `// islands/ThemeToggle.tsx: hydrated in the browser, with its props
+// components/Article.tsx: rendered on the server only
+export default function ThemeToggle(props: { dark: boolean }) { … }`,
+      complaints: [
+        "Props must be serializable: a function or a class cannot be passed to an island",
+        "Where a file is decides where it runs: moving a component between folders changes its behavior",
+      ],
+    },
+    {
+      name: "Marko (partial hydration by the compiler)",
+      code: `<!-- no marker: the compiler sends only the components with state or handlers -->
+<let/count=0/>
+<button onClick() { count++ }>\${count}</button>`,
+      complaints: ["A template language of its own, not JSX", "A smaller ecosystem than JSX frameworks'"],
     },
     {
       name: "Qwik (resumability)",
@@ -96,9 +154,9 @@ export default (p) => <><header><Toggle /></header>{p.children}</>;`,
       pros: ["These docs' page: the toggles' code and the core, not the router nor the text's components"],
       cons: [
         "A decision per component, and a rule on what crosses (props as JSON, no shared context)",
-        "Navigation between such pages: full loads (with the browser's own view transitions), or the router kept",
+        "Navigation from such a page: +114 ms with full loads, +52 ms with the HTML fetched and put in place (measured)",
       ],
-      cost: "estimated: 35.6 kB → the core and the islands (~8 kB); to measure on a prototype",
+      cost: "measured on a prototype: 36.5 → 13.7 kB gzip, the first click answered 849 → 644 ms (CPU 4×, slow 4G); a navigation 219 → 271 ms with the in-place one (+319 B), 333 ms with full loads",
       scores: { dx: 3, performance: 5, size: 5, effort: 2, familiar: 4, reach: 4 },
     },
     {
@@ -114,7 +172,7 @@ export const ThemeToggle = () => <button onClick={toggle}>{dark.value ? "☀" : 
         "The hardest: what a component does across modules, what it shares (a store, a context) must be known at build",
         "When the compiler cannot tell, it must ship the whole page, as today: the gain then varies with how code is written",
       ],
-      cost: "estimated: as islands, when the compiler can tell; to measure on these docs",
+      cost: "as islands when the compiler can tell (the prototype's six islands: four plain, two needing a change, the URL read from the router and a signal shared by two parts)",
       scores: { dx: 5, performance: 5, size: 5, effort: 1, familiar: 3, reach: 4 },
     },
     {
@@ -126,7 +184,7 @@ export const ThemeToggle = () => <button onClick={toggle}>{dark.value ? "☀" : 
       code: `// nothing changes in the app`,
       pros: ["Every page and app gains, with no new concept"],
       cons: ["Bounded: a page still hydrates whole, its text's components included"],
-      cost: "to measure: the share of the 35.6 kB that is not the app's",
+      cost: "measured: at most ~1 kB gzip (~6%) of a hydrated page, see the notes",
       scores: { dx: 5, performance: 3, size: 3, effort: 3, familiar: 5, reach: 5 },
     },
   ],
