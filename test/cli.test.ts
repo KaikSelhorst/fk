@@ -40,7 +40,7 @@ async function dev(...args: string[]) {
     stderr: "pipe",
   });
   const deadline = Date.now() + 15000;
-  while (!(await reachable(`http://127.0.0.1:${port}/`))) {
+  while (!(await reachable(`http://localhost:${port}/`))) {
     if (Date.now() > deadline) throw new Error("fk dev did not start");
     await Bun.sleep(100);
   }
@@ -123,7 +123,7 @@ describe("cli", () => {
     expect(devTemps().length).toBe(before.length + 1);
     proc.kill("SIGTERM");
     await proc.exited;
-    expect(await reachable(`http://127.0.0.1:${port}/`)).toBe(false);
+    expect(await reachable(`http://localhost:${port}/`)).toBe(false);
     expect(devTemps()).toEqual(before);
   }, 30000);
 
