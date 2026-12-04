@@ -828,8 +828,20 @@ const fetching = new Map<string, Promise<unknown>>();
  * answer if it was asked for less than 3 s before (else asks again);
  * with no click, dropped when the pointer is released. Never kept for later.
  */
-const ahead = new Map<string, { res: Promise<Response>; at: number }>();
+const ahead = new Map<string, { res: Promise<Response>; at: number; data?: unknown }>();
 const fresh = (a: { at: number } | undefined) => a !== undefined && performance.now() - a.at < 3e3;
+
+/**
+ * Route `e`'s data for `path` asked for ahead and already read: taken as
+ * fetched (the navigation renders it in the click's own task; reading it
+ * then waited a task more).
+ */
+const took = (e: RouteEntry, path: string) => {
+  const key = dataKey(e, path);
+  const a = ahead.get(e.id + " " + key);
+  // (JSON is never undefined: undefined is not read yet)
+  return a?.data !== undefined && fresh(a) && !!cache.set(e.id, { key, data: a.data });
+};
 
 /**
  * Where a route's data for a page is: its path, the route's id ("/posts/x" →
@@ -1134,12 +1146,14 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
       const k = e.id + " " + dataKey(e, path);
       if (e.load && !cached(e, path) && !fetching.has(k) && !fresh(ahead.get(k))) {
         const res = ask(e, path);
-        res.catch(() => {});
-        ahead.set(k, { res, at: performance.now() });
+        const a: { res: Promise<Response>; at: number; data?: unknown } = { res, at: performance.now() };
+        // the page's data read as it arrives (not at the click, a task later); the Response itself kept for the rest
+        res.then((r) => r.ok && !r.headers.has("x-fk-redirect") && r.clone().json().then((d) => (a.data = d)), () => {}).catch(() => {});
+        ahead.set(k, a);
       }
     };
 
-    C.ready = (path: string) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path)) && (styles?.ready(e) ?? true);
+    C.ready = (path: string, take?: boolean) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path) || (take !== false && took(e, path))) && (styles?.ready(e) ?? true);
   }
   ctx.comps.set(e.id, C);
   return C;

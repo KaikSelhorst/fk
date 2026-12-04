@@ -622,7 +622,8 @@ function find(list: Branch[], segs: string[]): Match | null {
  */
 export type MaybeLazy = AnyComponent & {
   preload?: (path: string, data?: boolean) => Promise<unknown>;
-  ready?: (path: string) => boolean;
+  /** `take`: false, only asked (a link pointed at): data asked for ahead is not taken for the page */
+  ready?: (path: string, take?: boolean) => boolean;
   /** a link to it pressed: its data asked for ahead of the click (a route file's: see fk/routes) */
   press?: (path: string) => void;
 };
@@ -631,10 +632,10 @@ export type MaybeLazy = AnyComponent & {
 const loaded = new WeakSet<object>();
 
 /** The components of a match still to load for `path`. */
-const toLoad = (m: Match, path: string) =>
+const toLoad = (m: Match, path: string, data?: boolean) =>
   m.branch.routes
     .map((r) => r.component as MaybeLazy | undefined)
-    .filter((c): c is MaybeLazy => typeof c?.preload === "function" && !(c.ready !== undefined ? c.ready(path) : loaded.has(c)));
+    .filter((c): c is MaybeLazy => typeof c?.preload === "function" && !(c.ready !== undefined ? c.ready(path, data) : loaded.has(c)));
 
 /**
  * Loads the components of a match for `path` (a lazy one's load starts
@@ -642,7 +643,7 @@ const toLoad = (m: Match, path: string) =>
  * route that failed to load shows, and its error is its error page's.
  */
 const load = (m: Match, path: string, data?: boolean) =>
-  Promise.all(toLoad(m, path).map((c) => c.preload!(path, data).then(() => c.ready === undefined && loaded.add(c)))).catch(() => {});
+  Promise.all(toLoad(m, path, data).map((c) => c.preload!(path, data).then(() => c.ready === undefined && loaded.add(c)))).catch(() => {});
 
 const sameParams = (a: Params, b: Params) => {
   const ka = Object.keys(a);

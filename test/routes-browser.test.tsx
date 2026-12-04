@@ -146,6 +146,33 @@ describe("data ahead of a click: never kept for later", () => {
     expect(html(root)).toBe("<p>dashboard 1</p>");
   });
 
+  test("its data read as it came: the click shows the page in its own task", async () => {
+    const { root, link } = app();
+    fire(link, "pointerover", { pointerType: "mouse" });
+    await wait(100);
+    fire(link, "pointerdown", { button: 0 });
+    fire(link, "pointerup", { button: 0 });
+    fire(link, "click", { button: 0 });
+    // (nothing awaited: no task between the click and the page)
+    expect(html(root)).toBe("<p>dashboard 1</p>");
+  });
+
+  test("its data read, the link pointed at again and left without a click: not kept, a later click asks again", async () => {
+    const { root, asked, link } = app();
+    fire(link, "pointerover", { pointerType: "mouse" });
+    await wait(100);
+    // over it again (its code asked for, not its data taken), then released elsewhere
+    fire(link, "pointerout", { pointerType: "mouse", relatedTarget: null });
+    fire(link, "pointerover", { pointerType: "mouse" });
+    fire(link, "pointerout", { pointerType: "mouse", relatedTarget: null });
+    fire(document.body, "pointerup", { button: 0 });
+    await wait(10);
+    fire(link, "click", { button: 0 });
+    await tick();
+    expect(asked).toEqual(["/dashboard", "/dashboard"]);
+    expect(html(root)).toBe("<p>dashboard 2</p>");
+  });
+
   // an answer asked for over 3 s before: the press asks again, a click with
   // no press (Enter on the focused link) too; the click takes the new one
   for (const pressed of [true, false])

@@ -114,8 +114,8 @@ const FileRouting = () => (
       <li>
         <b>A navigation</b> fetches the next route's data and code, and keeps the page it leaves until both are there: one request per route
         and visit. The pointer over a link loads the route's code. The mouse resting on it (65 ms), or pressing it, asks for the data
-        before the click: on a slow 4G network, click to page shown goes from 77 to 16 ms. An answer no click takes within 3 s is dropped:
-        nothing is kept for later.
+        before the click, read as it arrives, so the click shows the page in its own task: on a slow 4G network (CPU 4×), click to page shown
+        goes from 77 to 5 ms (SolidStart: 7). An answer no click takes within 3 s is dropped: nothing is kept for later.
       </li>
     </ul>
     <NavigationFlow />
