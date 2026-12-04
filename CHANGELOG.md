@@ -15,8 +15,8 @@ its sockets' rooms and its sessions in Durable Objects (tested in workerd
 and on Cloudflare). `after(fn)` for work past the response, and the Bun
 server stops gracefully on SIGTERM. Breaking: fk's own socket types, the
 path as the room, `store` as an object, `ws.data` under 1.5 kB. The Bun
-server the same size. No benchmark measured for this release: the latest
-are v0.48.0's.
+server the same size. Every benchmark measured again: fk first in 99 of
+120, 11 tied (`bench/results/v0.51.0/`).
 
 ### Changed
 

@@ -1,0 +1,87 @@
+{
+  "throttle": 4,
+  "runs": 10,
+  "n": 1000,
+  "results": {
+    "vanilla": {
+      "enterStart": 217.30000019073486,
+      "enterLongest": 222.10000000000002,
+      "enterDropped": 20,
+      "exitStart": 226.70000004768372,
+      "exitDone": 257.7999999523163,
+      "exitLongest": 229.20000000000005,
+      "exitDropped": 13
+    },
+    "fk": {
+      "enterStart": 177.70000004768372,
+      "enterLongest": 180.39999999999998,
+      "enterDropped": 19,
+      "exitStart": 214.09999990463257,
+      "exitDone": 264,
+      "exitLongest": 215.4000000000001,
+      "exitDropped": 12
+    },
+    "solid": {
+      "enterStart": 254,
+      "enterLongest": 249.89999999999964,
+      "enterDropped": 21,
+      "exitStart": 263.80000019073486,
+      "exitDone": 4229.099999904633,
+      "exitLongest": 263.90000000000055,
+      "exitDropped": 15
+    },
+    "svelte": {
+      "enterStart": 324.60000014305115,
+      "enterLongest": 333.3000000000002,
+      "enterDropped": 19,
+      "exitStart": 100.5,
+      "exitDone": 864.1000001430511,
+      "exitLongest": 493.2000000000003,
+      "exitDropped": 42
+    },
+    "vue": {
+      "enterStart": 137.19999980926514,
+      "enterLongest": 201.39999999999986,
+      "enterDropped": 20,
+      "exitStart": 65.09999990463257,
+      "exitDone": 674.7999999523163,
+      "exitLongest": 312.5999999999999,
+      "exitDropped": 31
+    },
+    "react": {
+      "enterStart": 453.10000014305115,
+      "enterLongest": 465.39999999999986,
+      "enterDropped": 27,
+      "exitStart": 403.09999990463257,
+      "exitDone": 630.5999999046326,
+      "exitLongest": 403,
+      "exitDropped": 32
+    }
+  },
+  "sizes": {
+    "vanilla": {
+      "gzip": 330,
+      "plain": 209
+    },
+    "fk": {
+      "gzip": 6787,
+      "plain": 6203
+    },
+    "solid": {
+      "gzip": 6978,
+      "plain": 5577
+    },
+    "svelte": {
+      "gzip": 20631,
+      "plain": 19345
+    },
+    "vue": {
+      "gzip": 26082,
+      "plain": 22857
+    },
+    "react": {
+      "gzip": 118447,
+      "plain": 66686
+    }
+  }
+}

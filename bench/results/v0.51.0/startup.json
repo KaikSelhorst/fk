@@ -1,0 +1,64 @@
+{
+  "throttle": 4,
+  "runs": 15,
+  "results": {
+    "vanilla": {
+      "fcp": 32,
+      "script": 0.379
+    },
+    "fk": {
+      "fcp": 40,
+      "script": 0.735
+    },
+    "fk-store": {
+      "fcp": 48,
+      "script": 0.9600000000000001
+    },
+    "solid": {
+      "fcp": 48,
+      "script": 0.8130000000000001
+    },
+    "react": {
+      "fcp": 56,
+      "script": 2.346
+    },
+    "svelte": {
+      "fcp": 48,
+      "script": 1.075
+    },
+    "vue": {
+      "fcp": 52,
+      "script": 1.3470000000000002
+    }
+  },
+  "sizes": {
+    "vanilla": {
+      "raw": 2357,
+      "gzip": 1225
+    },
+    "fk": {
+      "raw": 21460,
+      "gzip": 8310
+    },
+    "fk-store": {
+      "raw": 23935,
+      "gzip": 9104
+    },
+    "solid": {
+      "raw": 18327,
+      "gzip": 7279
+    },
+    "react": {
+      "raw": 214309,
+      "gzip": 67581
+    },
+    "svelte": {
+      "raw": 54821,
+      "gzip": 20819
+    },
+    "vue": {
+      "raw": 60446,
+      "gzip": 23782
+    }
+  }
+}
