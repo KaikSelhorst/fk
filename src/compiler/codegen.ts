@@ -22,12 +22,12 @@ import { classify, type Expr } from "./live";
 
 /** A string literal, alone (`"/"`). */
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Html", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$ss", "$ssc", "$ssel", "$Title", "$Meta", "$Link"];
+const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$ss", "$ssc", "$ssel", "$Title", "$Html", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
-const HEAD_TAGS = new Set(["title", "meta", "link"]);
+const HEAD_TAGS = new Set(["title", "meta", "link", "html"]);
 const hoisted = (name: string, ancestors: string[]) => HEAD_TAGS.has(name) && !ancestors.includes("head") && !ancestors.includes("svg");
 
 const countNewlines = (s: string) => {
@@ -295,7 +295,7 @@ export class Codegen {
   private nodeCodeIn(node: JSXNode): { code: string; jsx: boolean } {
     let code: string;
     if (node.kind === "fragment") code = this.fragment(node);
-    // a <title>, <meta> or <link> outside <head> and <svg>: the head's (written where it is, rendered there)
+    // a <title>, <meta> or <link> outside <head> and <svg>: the head's; <html>: the document's attributes (written where it is, rendered there)
     else if (hoisted(node.name, this.ancestors)) code = this.component(node, `_$${node.name[0]!.toUpperCase()}${node.name.slice(1)}`);
     else if (isIntrinsic(node.name)) {
       if (!this.compilableRoot(node)) return { code: this.emitJSX(node), jsx: true };

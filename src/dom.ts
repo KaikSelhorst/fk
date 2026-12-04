@@ -47,7 +47,7 @@ import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
 
 // the head's tags (<title>, <meta>, <link> anywhere) and Status: the browser's side
-export { $Link, $Meta, $Title, Status } from "./head";
+export { $Html, $Link, $Meta, $Title, Status } from "./head";
 
 /** A store's plain object or array, behind its proxy (see store.ts). */
 const RAW = Symbol.for("fk.raw");

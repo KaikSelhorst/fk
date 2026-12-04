@@ -31,6 +31,7 @@ export {
   $delegate,
   $m,
   $Title,
+  $Html,
   $Meta,
   $Link,
 } from "./dom";

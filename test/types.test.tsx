@@ -33,6 +33,12 @@ test("public types", () => {
     </Match>
   </Switch>;
 
+  // the head: Open Graph's <meta property>, and the document's <html lang>
+  <meta property="og:title" content={() => user.value?.name} />;
+  <html lang="en" />;
+  // @ts-expect-error not an attribute of <meta>
+  <meta propertee="og:title" />;
+
   // lazy keeps the component's type, from a module or a component
   const Card = (p: { title: string }) => <p>{p.title}</p>;
   const LazyCard = lazy(async () => ({ default: Card }));

@@ -15,6 +15,7 @@
 import { createRoot } from "./reactive";
 import { fnResponse, routeTail } from "./routes";
 import { shared } from "./resource";
+import { rtl } from "./head";
 import { collected, escAttr, markup, streaming, type Later } from "./server/dom";
 
 export interface RenderOptions {
@@ -29,10 +30,12 @@ export interface RenderOptions {
 /** What one render of the page collected besides its markup (see head.ts). */
 interface Page {
   head: Map<string, string>;
+  /** the `<html>` element's attributes a `<html lang>` rendered (null: one left off) */
+  html: Map<string, string | null>;
   status: number;
 }
 
-const newPage = (): Page => ({ head: new Map(), status: 200 });
+const newPage = (): Page => ({ head: new Map(), html: new Map(), status: 200 });
 
 /** A page's resources' values by place (sent to the browser). */
 type Data = Record<string, unknown>;
@@ -53,6 +56,7 @@ function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, pa
   shared.wait = wait;
   streaming.later = later;
   collected.head = page.head;
+  collected.html = page.html;
   collected.status = page.status;
   try {
     return fn();
@@ -63,6 +67,7 @@ function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, pa
     shared.wait = null;
     streaming.later = null;
     collected.head = null;
+    collected.html = null;
     collected.status = 200;
   }
 }
@@ -83,7 +88,7 @@ function prefixOf(options: RenderOptions, page: Page): string {
  */
 export async function renderToString(code: () => unknown, options: RenderOptions = {}): Promise<string> {
   const { html, page } = await renderPage(code, options);
-  return prefixOf(options, page) + html + (options.suffix ?? "");
+  return withHtml(prefixOf(options, page), page) + html + (options.suffix ?? "");
 }
 
 /** The page rendered once everything it loads has loaded, and what it collected. */
@@ -220,19 +225,11 @@ export interface ResponseOptions extends RenderOptions {
 const CRAWLER =
   /bot\b|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|quora link preview|outbrain|pinterest|vkshare|w3c_validator|whatsapp|telegrambot|discordbot|google-inspectiontool|lighthouse/i;
 
-/** Whether a language is written right to left (Intl.Locale's text info: ar, he, fa, ur…), each asked once. */
+/** Whether a language is written right to left (see head.ts), each asked once. */
 const directions = new Map<string, boolean>();
-function rtl(lang: string): boolean {
+function rightToLeft(lang: string): boolean {
   let r = directions.get(lang);
-  if (r === undefined) {
-    try {
-      const l = new Intl.Locale(lang) as Intl.Locale & { textInfo?: { direction?: string }; getTextInfo?: () => { direction?: string } };
-      r = (l.textInfo ?? l.getTextInfo?.())?.direction === "rtl";
-    } catch {
-      r = false;
-    }
-    directions.set(lang, r);
-  }
+  if (r === undefined) directions.set(lang, (r = rtl(lang)));
   return r;
 }
 
@@ -287,9 +284,9 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   const preload = options.client === undefined && !process.env.FK_CLIENT_HTML ? (process.env.FK_CLIENT_PRELOAD ?? "") : "";
   // the page's start the same on every request (the head before the page's
   // own tags): a server compressing the page compresses it once (see whole)
-  const lead = options.prefix === undefined ? `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"${rtl(options.lang) ? ' dir="rtl"' : ""}` : ""}><head>${CHARSET}${VIEWPORT}${styles}${preload}` : null;
+  const lead = options.prefix === undefined ? `<!doctype html><html${options.lang ? ` lang="${escAttr(options.lang)}"${rightToLeft(options.lang) ? ' dir="rtl"' : ""}` : ""}><head>${CHARSET}${VIEWPORT}${styles}${preload}` : null;
   const start = (page: Page): Start | undefined =>
-    lead === null || page.head.has("meta:charset") || page.head.has("meta:viewport") ? undefined : { lead, head: options.head ?? "" };
+    lead === null || page.head.has("meta:charset") || page.head.has("meta:viewport") ? undefined : { lead: withHtml(lead, page), head: options.head ?? "" };
   const doc: RenderOptions = {
     passes: options.passes,
     prefix: options.prefix ?? `${lead}${options.head ?? ""}</head><body><div id="app">`,
@@ -368,9 +365,30 @@ const START = Symbol.for("fk.start");
 const CHARSET = '<meta charset="utf-8">';
 const VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">';
 
-/** The generated head's defaults give way to the page's own (its charset, its viewport). */
+/**
+ * The document's `<html>` with the page's attributes (`<html lang="en" />`)
+ * over those there: with a `lang` and no `dir`, `dir="rtl"` for a language
+ * written right to left, none otherwise.
+ */
+function withHtml(prefix: string, page: Page): string {
+  if (page.html.size === 0) return prefix;
+  const tag = /<html(\s[^>]*)?>/i.exec(prefix);
+  if (tag === null) return prefix;
+  const all = new Map<string, string | null>();
+  for (const m of (tag[1] ?? "").matchAll(/([^\s=]+)(?:="([^"]*)")?/g)) all.set(m[1]!.toLowerCase(), m[2] ?? "");
+  for (const [k, v] of page.html) all.set(k, v);
+  if (page.html.has("lang") && !page.html.has("dir")) {
+    const lang = all.get("lang");
+    all.set("dir", lang && rightToLeft(lang) ? "rtl" : null);
+  }
+  let html = "<html";
+  for (const [k, v] of all) if (v !== null) html += v === "" ? ` ${k}` : ` ${k}="${escAttr(v)}"`;
+  return prefix.slice(0, tag.index) + html + ">" + prefix.slice(tag.index + tag[0].length);
+}
+
+/** The generated head's defaults give way to the page's own (its charset, its viewport, its `<html>`'s attributes). */
 function defaults(prefix: string, page: Page): string {
-  let p = prefix;
+  let p = withHtml(prefix, page);
   if (page.head.has("meta:charset")) p = p.replace(CHARSET, "");
   if (page.head.has("meta:viewport")) p = p.replace(VIEWPORT, "");
   return p;

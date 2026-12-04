@@ -58,11 +58,11 @@ describe("links for the router", () => {
 });
 
 describe("JSX that skipped the compiler", () => {
-  test.skipIf(process.env.FK_COMPILE === "0")("says so once in development; what the compiler leaves (<html>…) stays quiet", async () => {
+  test.skipIf(process.env.FK_COMPILE === "0")("says so once in development; what the compiler leaves (<head>…) stays quiet", async () => {
     const { jsx } = await import("fk/jsx-runtime");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
-      jsx("html", {});
+      jsx("head", {});
       expect(warn).not.toHaveBeenCalled();
       jsx("div", {});
       jsx("p", {});

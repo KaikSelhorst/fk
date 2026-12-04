@@ -1,4 +1,4 @@
-// <title>, <meta> and <link> written anywhere go to the document's head (src/head.ts).
+// <title>, <meta> and <link> written anywhere go to the document's head, <html lang> to its <html> (src/head.ts).
 import { container, document } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { render, signal } from "fk";
@@ -46,6 +46,41 @@ describe("the document's head", () => {
     expect(document.title).toBe("app");
     dispose();
     expect(head().length).toBe(0);
+  });
+
+  test("<html lang> sets the document's language, live, dir=\"rtl\" with one written right to left, and gives back what was there", () => {
+    const html = document.documentElement as any;
+    html.setAttribute("lang", "en");
+    const lang = signal("pt");
+    const root = container();
+    const dispose = render(
+      <main>
+        <html lang={() => lang.value} />
+        <p>page</p>
+      </main>,
+      root,
+    );
+    expect(root.innerHTML.replace(/<!--[^>]*-->/g, "")).toBe("<main><p>page</p></main>");
+    expect(html.getAttribute("lang")).toBe("pt");
+    expect(html.getAttribute("dir")).toBe(null);
+    lang.value = "ar";
+    expect(html.getAttribute("dir")).toBe("rtl");
+    lang.value = "pt";
+    expect(html.getAttribute("dir")).toBe(null);
+    dispose();
+    expect(html.getAttribute("lang")).toBe("en");
+    html.removeAttribute("lang");
+  });
+
+  test("<html> with children: an error that says fk writes the document", () => {
+    expect(() =>
+      render(
+        <html lang="en">
+          <p>a document of its own</p>
+        </html>,
+        container(),
+      ),
+    ).toThrow("fk: <html> takes attributes only (lang, dir…), and this one has children");
   });
 
   test("<meta> and <link> are added with live attributes, and removed", () => {

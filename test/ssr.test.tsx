@@ -11,6 +11,7 @@ import * as routes from "./ssr/routes";
 import * as stores from "./ssr/stores";
 import * as stream from "./ssr/stream";
 import * as heads from "./ssr/heads";
+import * as htmlLang from "./ssr/html-lang";
 import * as mismatch from "./ssr/mismatch";
 import * as virtual from "./ssr/virtual";
 import * as layouts from "./ssr/layouts";
@@ -381,6 +382,47 @@ describe("head and status", () => {
     heads.title.value = "Other";
     expect(document.title).toBe("Other & co");
     (document.head as any).innerHTML = "";
+  });
+});
+
+describe("<html lang> written in a component", () => {
+  test("on the document's <html>: over the lang option, dir=\"rtl\" with a language written right to left", async () => {
+    const { app, server } = await serverBuild("html-lang");
+    app.lang.value = "en";
+    const page = await (await server.renderToResponse(() => app.Page(), { client: [], lang: "he", stream: false })).text();
+    expect(page.startsWith('<!doctype html><html lang="en"><head>')).toBe(true);
+    app.lang.value = "ar";
+    const streamed = await (await server.renderToResponse(() => app.Page(), { client: [] })).text();
+    expect(streamed.startsWith('<!doctype html><html lang="ar" dir="rtl"><head>')).toBe(true);
+    // a prefix of one's own (renderToString): its <html> too, its other attributes kept
+    app.lang.value = "pt-BR";
+    const html = await server.renderToString(() => app.Page(), { prefix: '<!doctype html><html class="x"><head></head><body>', suffix: "</body></html>" });
+    expect(html.startsWith('<!doctype html><html class="x" lang="pt-BR"><head><title>Page</title></head><body>')).toBe(true);
+  });
+
+  test("with children: an error that says fk writes the document", async () => {
+    const { app, server } = await serverBuild("html-lang");
+    expect(server.renderToString(() => app.WithChildren())).rejects.toThrow("fk: <html> takes attributes only (lang, dir…), and this one has children");
+  });
+
+  test("hydrated: the document's lang live, and as it was when it goes", async () => {
+    const { app, server } = await serverBuild("html-lang");
+    app.lang.value = "en";
+    const page = await (await server.renderToResponse(() => app.Page(), { client: [], stream: false })).text();
+    const html = document.documentElement as any;
+    html.setAttribute("lang", "en");
+    const body = page.slice(page.indexOf('<div id="app">') + 14, page.lastIndexOf("</div>"));
+    htmlLang.lang.value = "en";
+    takeOver(body, () => htmlLang.Page());
+    expect(html.getAttribute("lang")).toBe("en");
+    htmlLang.lang.value = "fa";
+    expect(html.getAttribute("lang")).toBe("fa");
+    expect(html.getAttribute("dir")).toBe("rtl");
+    htmlLang.lang.value = "de";
+    expect(html.getAttribute("dir")).toBe(null);
+    hydrated.pop()!();
+    expect(html.getAttribute("lang")).toBe("en");
+    html.removeAttribute("lang");
   });
 });
 

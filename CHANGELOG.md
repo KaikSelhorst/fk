@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `<html lang="en" />` written in a component (the root layout) sets the
+  document's language: on the server, written on its `<html>` (over the
+  `lang` option, and an i18n app's locale); in the browser, live on
+  `document.documentElement`, and what was there is back when it goes. A
+  language written right to left gets `dir="rtl"` with it. `<html>` with
+  children is an error that says fk writes the document. Until now an app
+  with one language had no way to set it. The browser's code the same
+  for an app that does not write it; the server +0.2 kB gzip.
+
 ## [0.52.0] - 2026-12-26
 
 A page loads the exports it imports: `fk build` splits the app's modules

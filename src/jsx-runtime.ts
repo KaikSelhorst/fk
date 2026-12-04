@@ -1,7 +1,7 @@
 // Automatic JSX runtime used by Bun's native transpiler
 // (tsconfig: "jsx": "react-jsx", "jsxImportSource": "fk").
 
-import { $Link, $Meta, $Title, byIndex, FkElement, Fragment, useElements, type AnyComponent, type FkTemplate } from "./dom";
+import { $Html, $Link, $Meta, $Title, byIndex, FkElement, Fragment, useElements, type AnyComponent, type FkTemplate } from "./dom";
 import type { CAMEL } from "./events";
 import type { CustomEvents } from "./index";
 import type { ReadonlySignal, Reactive } from "./reactive";
@@ -9,7 +9,7 @@ import type { RouteKey } from "./router";
 
 let ready = false;
 /** What the compiler leaves as written, for this runtime: anything else here is JSX that skipped the compiler. */
-const LEFT = new Set(["html", "head", "body", "script", "template"]);
+const LEFT = new Set(["head", "body", "script", "template"]);
 let warned = false;
 
 export function jsx(type: string | AnyComponent, props: Record<string, unknown>): FkElement {
@@ -17,6 +17,7 @@ export function jsx(type: string | AnyComponent, props: Record<string, unknown>)
   if (type === "title") return new FkElement($Title, props);
   if (type === "meta") return new FkElement($Meta, props);
   if (type === "link") return new FkElement($Link, props);
+  if (type === "html") return new FkElement($Html, props);
   // development: JSX that skipped the compiler (a test without the preload) reads `{x.value}` once
   if (process.env.NODE_ENV !== "production" && !warned && process.env.FK_COMPILE !== "0" && (typeof type === "function" || !LEFT.has(type))) {
     warned = true;
@@ -146,6 +147,9 @@ export namespace JSX {
   }
   export type IntrinsicElements = {
     [K in keyof HTMLElementTagNameMap]: HTMLProps<HTMLElementTagNameMap[K]>;
+  } & {
+    // Open Graph's key (RDFa), no property of the DOM's: <meta property="og:title" content="…" />
+    meta: { property?: AttrValue };
   } & {
     [K in Exclude<keyof SVGElementTagNameMap, keyof HTMLElementTagNameMap>]: OpenProps<SVGElementTagNameMap[K]>;
   } & { [tag: `${string}-${string}`]: OpenProps<HTMLElement> };

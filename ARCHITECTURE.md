@@ -20,7 +20,7 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/events.ts` | the delegated event types, shared by the renderer and the compiler |
 | `src/elements.ts` | void elements and the props set as DOM properties, shared by the renderer, the server and the compiler |
 | `src/flow.ts` | what the control flow components read from their props, in the browser and on the server |
-| `src/head.ts` | `<title>`, `<meta>` and `<link>` going to the document's head |
+| `src/head.ts` | `<title>`, `<meta>` and `<link>` going to the document's head, `<html lang>` to its `<html>` |
 | `src/resource.ts` | `resource()`: async data as a signal (bundled only when used) |
 | `src/store.ts` | `store()`: plain objects and arrays, reactive per property (bundled only when used) |
 | `src/index.ts`, `src/public/router.ts`, `src/public/routes.ts` | the API of `fk`, `fk/router` and `fk/routes`: the documented names only |
@@ -246,7 +246,13 @@ per instance (§ 27.4).
 rendered where written: a hidden branch's do nothing, a disposed one's go.
 One per key; the latest rendered wins and the one before comes back when it
 is disposed. In the browser each takes over the head's element with its key
-(`data-fk`, written by the server) (§ 31.3).
+(`data-fk`, written by the server) (§ 31.3). `<html>` becomes `$Html`: its
+attributes are the document's `<html>`'s, collected apart from the head
+(`collected.html`) and written over the document's start's (`withHtml` in
+`src/server.ts`, so the start shared by every page of an app stays one
+string while the language does not change); in the browser, set on
+`document.documentElement` and given back when disposed. A `lang` with no
+`dir` sets `dir="rtl"` for a language written right to left.
 
 **`store`.** A store is a `Proxy` over the plain object. Its proxy lives on
 the object under a hidden symbol, and its nodes (`StoreNode`, a `Source`) on

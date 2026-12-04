@@ -10,6 +10,9 @@
 //     </article>
 //   );
 //
+// `<html lang="en" />` (in a layout, say) sets the document's own attributes:
+// its language, and `dir="rtl"` with it for one written right to left.
+//
 // One per key (a meta's name, property, http-equiv or charset; a link's rel
 // and href, or rel alone for canonical and icon): the latest rendered wins,
 // and the one before is back when it is disposed. A title follows its text,
@@ -93,6 +96,51 @@ export function $Title(props: Props): null {
     document.title = text(props.children);
   });
   onCleanup(() => (document.title = before));
+  return null;
+}
+
+/** `<html>` takes attributes only: fk writes the document around the app. Shared with the server's side. */
+export function htmlOnly(p: Props): void {
+  if (p.children != null)
+    throw new Error(`fk: <html> takes attributes only (lang, dir…), and this one has children: fk writes the document around the app. Write <html lang="en" /> on its own, in a layout, and the page's markup beside it`);
+}
+
+/** Whether a language is written right to left (ar, he, fa, ur…). Shared with the server's side. */
+export function rtl(lang: string): boolean {
+  try {
+    const l = new Intl.Locale(lang) as Intl.Locale & { textInfo?: { direction?: string }; getTextInfo?: () => { direction?: string } };
+    return (l.textInfo ?? l.getTextInfo?.())?.direction === "rtl";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `<html lang="en" />`: the document's attributes, live. With a `lang` and no
+ * `dir`, `dir="rtl"` for a language written right to left. What was there
+ * is back when it goes.
+ */
+export function $Html(props: Props): null {
+  htmlOnly(props);
+  const e = document.documentElement;
+  const keys = attrs(props);
+  const own = keys.includes("lang") && !keys.includes("dir") ? [...keys, "dir"] : keys;
+  const before = own.map((k) => [k, e.getAttribute(k)] as const);
+  renderEffect(() => {
+    for (const k of keys) {
+      const v = read(props[k]);
+      if (v == null || v === false) e.removeAttribute(k);
+      else e.setAttribute(k, v === true ? "" : String(v));
+    }
+    if (own !== keys) {
+      const lang = e.getAttribute("lang");
+      if (lang !== null && rtl(lang)) e.setAttribute("dir", "rtl");
+      else e.removeAttribute("dir");
+    }
+  });
+  onCleanup(() => {
+    for (const [k, v] of before) v === null ? e.removeAttribute(k) : e.setAttribute(k, v);
+  });
   return null;
 }
 

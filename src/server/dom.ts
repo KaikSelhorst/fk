@@ -29,7 +29,7 @@ import {
 } from "../reactive";
 import { MARKUP, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
-import { attrs as headAttrs, keyOf, read, text } from "../head";
+import { attrs as headAttrs, htmlOnly, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
 import { serverMode } from "../reactive";
 
@@ -644,8 +644,8 @@ export function hydrate(_code: unknown, _container: unknown): never {
 // The head's tags and the status (src/head.ts is the browser's side)
 // ---------------------------------------------------------------------------
 
-/** What a render collects: the head's tags by key, and the status (fk/server sets and reads it around each render). */
-export const collected: { head: Map<string, string> | null; status: number } = { head: null, status: 200 };
+/** What a render collects: the head's tags by key, the `<html>` element's attributes, and the status (fk/server sets and reads it around each render). */
+export const collected: { head: Map<string, string> | null; html: Map<string, string | null> | null; status: number } = { head: null, html: null, status: 200 };
 
 /** A head tag, written for the page's head (the latest rendered for a key wins). */
 function headTag(tag: string, props: Record<string, unknown>): null {
@@ -666,6 +666,19 @@ function headTag(tag: string, props: Record<string, unknown>): null {
     s += ">";
   }
   h.set(key ?? tag + h.size, s);
+  return null;
+}
+
+/** `<html lang="en" />`: the document's attributes, written on its `<html>` (null: one left off). */
+export function $Html(props: Record<string, unknown>): null {
+  htmlOnly(props);
+  const h = collected.html;
+  if (h === null) return null;
+  for (const k of headAttrs(props)) {
+    if (!named(k)) continue;
+    const v = read(props[k]);
+    h.set(k, v == null || v === false ? null : v === true ? "" : String(v));
+  }
   return null;
 }
 

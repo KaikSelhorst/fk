@@ -13,7 +13,8 @@ const Head = () => (
     <h1>Head and status</h1>
     <p>
       <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> written in any component go to the document's head,
-      on the server and in the browser. One per key; the latest rendered wins and the one before is back when it goes. Nothing to import.
+      on the server and in the browser, and <code>&lt;html lang&gt;</code> to the document's <code>&lt;html&gt;</code>. One per key; the
+      latest rendered wins and the one before is back when it goes. Nothing to import.
     </p>
     <Code>{`
       const Post = () => (
@@ -98,6 +99,26 @@ const Head = () => (
       <title>{unread.value > 0 ? \`(\${unread.value}) Inbox\` : "Inbox"}</title>
       <meta name="theme-color" content={dark.value ? "#09090b" : "#ffffff"} />
     `}</Code>
+    <h2 id="lang">The document's language</h2>
+    <p>
+      <code>&lt;html lang="en" /&gt;</code>, in the root layout, writes the page's language on the document's <code>&lt;html&gt;</code>:
+      what screen readers read it in, and what search engines index it as. It takes attributes only, since fk writes the document around the
+      app; with children, it is an error that says so. A language written right to left (Arabic, Hebrew, Persian…) gets{" "}
+      <code>dir="rtl"</code> with it.
+    </p>
+    <Code title="routes/layout.tsx">{`
+      export default (p: { children: Children }) => (
+        <>
+          <html lang="en" />
+          <title>Blog</title>
+          {p.children}
+        </>
+      );
+    `}</Code>
+    <p>
+      With <a href="/docs/i18n">several languages</a>, fk writes each page's locale there itself: an <code>&lt;html lang&gt;</code> of the
+      app's would take its place.
+    </p>
     <h2>Status</h2>
     <p>
       With <code>routes/</code>, a page's status comes from its load, and the folder's <a href="/docs/error-pages">error page</a> shows it.

@@ -193,7 +193,7 @@ needs a decision before it can be built.
 | `.map()` and `For` | 1, 3 | **Done:** the compiler turns a `.map` over something live (a `.value`, or props) into `For` (appending one row: 0.48 → 0.03 ms on 1,000 rows, rows keep their state). A `.map` over a fixed array stays as written and costs nothing. `For` stays for a fallback, `by`, or the row's index. |
 | `For`, `For by`, `Index`, `VirtualList`: four ways to show a list | 1, 3 | **Done:** `.map()` for a list; `For` when it needs a fallback, the row's index as a signal, or `by`: how rows match items (a key function, or `"index"`: by position). `Index` left the public API: `<For by="index">` compiles to its code (same output, same bundle; in the browser at CPU 4×, 5 alternating rounds: load 7.9 → 7.7 ms, reversed refetch 8.5 → 9.5 within this machine's ±15%). `VirtualList` is a different job (rows that are not in the DOM). |
 | `Dynamic`, `Portal`, `Suspense`, `ErrorBoundary`, `lazy` | 2 | Keep: the platform has nothing for these. |
-| `<title>`, `<meta>`, `<link>` written anywhere go to the head | 2 | Done: plain tags, no `Head` component. |
+| `<title>`, `<meta>`, `<link>` written anywhere go to the head | 2 | Done: plain tags, no `Head` component; `<html lang>` the same way, on the document's `<html>` (an app with one language had none). |
 | Without the compiler (`FK_COMPILE=0`), the same JSX means something else (`{x.value}` is read once) | 1, 8 | **Done:** an fk app is compiled; the docs describe compiled JSX only. The JSX runtime stays as the fallback for what the compiler leaves as written (`<html>`, `<script>`, JSX in `node_modules`), and `FK_COMPILE=0` is a switch for fk's own tests, not an app mode. The compiler everywhere, outside Bun too, is "fk outside Bun". |
 
 ### Reactivity
