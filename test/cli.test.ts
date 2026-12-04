@@ -1976,7 +1976,8 @@ describe("fk dev: the error overlay", () => {
       await until(async () => (e = sent(await fetch(`${base}/`).then((r) => r.text(), () => ""))) !== null);
       expect(e).toMatchObject({ kind: "load", title: "The server's code failed to load", file: "routes/api.ts" });
       writeFileSync(join(top, "routes/api.ts"), "export const GET = () => ({ ok: true });\n");
-      await until(async () => (await fetch(`${base}/api`).then((r) => r.status, () => 0)) === 200);
+      // (until the server that loaded it answers: during its restart, a 200 can still be a page)
+      await until(async () => (await fetch(`${base}/api`).then((r) => (r.ok ? r.headers.get("content-type") : null), () => null))?.includes("json") === true);
       expect(await (await fetch(`${base}/api`)).json()).toEqual({ ok: true });
       expect(sent(await (await fetch(`${base}/`)).text())).toBeNull();
     });
