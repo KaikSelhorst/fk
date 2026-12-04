@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.51.1] - 2026-12-25
+
+The rows v0.51.0 had fk behind, measured again and worked on: a link's
+click 14.4 → 4.8 ms (SolidStart 7), a sound file's first sound 18.1 →
+0.2 ms (Howler 9.5), a WebSocket connection's memory 11.1 → 9.5 KB
+(Nuxt 13). fk first in 100 of 120 benchmarks, 14 tied, 6 behind
+(`bench/results/v0.51.1/`).
+
 ### Changed
 
 - A link's data asked for ahead of its click (the mouse over it, pressed)
@@ -2528,7 +2536,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.51.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.51.1...HEAD
+[0.51.1]: https://github.com/KaikSelhorst/fk/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/KaikSelhorst/fk/compare/v0.50.0...v0.51.0
 [0.50.0]: https://github.com/KaikSelhorst/fk/compare/v0.49.0...v0.50.0
 [0.49.0]: https://github.com/KaikSelhorst/fk/compare/v0.48.0...v0.49.0
