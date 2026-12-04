@@ -44,7 +44,7 @@ export interface Synth {
  * volume, it plays, and gives when it ends (the context's time: the audio is suspended 30 s after). `file(url)` is one.
  */
 export type Play = ((audio: AudioContext, out: AudioNode, volume: number) => number | void | Promise<number | void>) & {
-  /** fetches what it plays, with the set's first sound */
+  /** fetches what it plays, with the reader's first press or the set's first sound */
   load?: (audio: AudioContext) => unknown;
 };
 
@@ -92,15 +92,31 @@ let nth = 0;
 /** The reader's first click or key, where the browser does not say it (navigator.userActivation): seen by fk/sound itself. */
 let clicked = false;
 let watching = false;
+/** Each set's output, made with the context (its files fetched): the reader's first press makes them, before the sound it may ask for. */
+const outputs: ((a: AudioContext) => unknown)[] = [];
+
+/** Whether the setting lets sounds play. */
+const on = () => {
+  const s = soundSetting.peek();
+  return s === "on" || (s === "system" && !(reduce ??= matchMedia("(prefers-reduced-motion: reduce)")).matches);
+};
 
 /** Whether a sound plays now: the setting, the reader's first click or key, a browser. */
-const allowed = () => {
-  const s = soundSetting.peek();
-  return (
-    typeof window !== "undefined" &&
-    (s === "on" || (s === "system" && !(reduce ??= matchMedia("(prefers-reduced-motion: reduce)")).matches)) &&
-    (navigator.userActivation?.hasBeenActive ?? clicked)
-  );
+const allowed = () => typeof window !== "undefined" && on() && (navigator.userActivation?.hasBeenActive ?? clicked);
+
+/**
+ * The reader's first press or key, on a page with sounds: the context made
+ * and running, and the sets' files fetched, as the button goes down (the
+ * click and its sound come after it: Howler does the same). The context
+ * rests 30 s later if nothing has sounded.
+ */
+const press = () => {
+  clicked = true;
+  if (!on()) return;
+  const a = (ctx ??= new AudioContext());
+  for (const make of outputs) make(a);
+  if (a.state !== "running") a.resume().catch(() => {});
+  rest(a, a.currentTime);
 };
 
 /**
@@ -139,7 +155,7 @@ const rest = (a: AudioContext, end: number) => {
 /** The files decoded, by URL: each fetched once. */
 const decoded = new Map<string, Promise<AudioBuffer | undefined>>();
 
-/** A file's sound (mp3, ogg, wav…): fetched and decoded with its set's first sound, then played at once, as many at a time as asked. */
+/** A file's sound (mp3, ogg, wav…): fetched and decoded with the reader's first press or its set's first sound, then played at once, as many at a time as asked. */
 export const file = (url: string): Play => {
   const load = (a: AudioContext) => {
     let b = decoded.get(url);
@@ -180,12 +196,17 @@ export const file = (url: string): Play => {
  * ```
  */
 export function sounds<const C extends Record<string, Cue>>(cues: C, options: SoundsOptions = {}): { readonly [K in keyof C]: (options?: PlayOptions) => void } {
-  /** The set's output (its volume, and its echo), made with its first sound. */
+  /** The set's output (its volume, and its echo), made with the reader's first press or its first sound. */
   let out: GainNode | undefined;
-  // the reader's first click or key, where the browser does not say it
-  if (typeof window !== "undefined" && navigator.userActivation === undefined && !watching) {
+  // the reader's first press or key: the audio readied for the sound it may ask for (and seen where the browser does not say it)
+  if (typeof window !== "undefined" && !watching) {
     watching = true;
-    for (const type of ["pointerdown", "keydown"]) addEventListener(type, () => (clicked = true), { capture: true, once: true });
+    const first = () => {
+      removeEventListener("pointerdown", first, true);
+      removeEventListener("keydown", first, true);
+      press();
+    };
+    for (const type of ["pointerdown", "keydown"]) addEventListener(type, first, true);
   }
   /** The key's semitones above C. */
   const tonic = options.key === undefined ? 0 : midi(options.key + "0") - 12;
@@ -210,6 +231,7 @@ export function sounds<const C extends Record<string, Cue>>(cues: C, options: So
     }
     return out;
   };
+  outputs.push(output);
   const set = {} as Record<string, (o?: PlayOptions) => void>;
   for (const key in cues) {
     const cue = cues[key] as Cue;

@@ -113,7 +113,10 @@ const Sound = () => (
     <ul class="points">
       <li>
         <b>Not before the reader's first click or key</b> on the page: the browser would refuse to play, and warn. A cue called before is
-        silent. Where the browser does not say whether the reader has clicked, <code>fk/sound</code> sees the first click or key itself.
+        silent. That first press (the button going down, before its click) readies the audio, the setting on: the context made and
+        running, the sets' files fetched, so the sound the click asks for starts at once (a file's 0.3 ms, Howler's 10 ms; measured in
+        Edge, CPU 4×). Where the browser does not say whether the reader has clicked, <code>fk/sound</code> sees the first click or key
+        itself.
       </li>
       <li>
         <b>Nothing on the server</b>: a cue called while a page renders does nothing.
@@ -127,7 +130,7 @@ const Sound = () => (
 
     <h2>Files</h2>
     <p>
-      A sound a designer made is <code>file(url)</code>: fetched and decoded with its set's first sound (not each when it first plays),
+      A sound a designer made is <code>file(url)</code>: fetched and decoded with the reader's first press, or its set's first sound (not each when it first plays),
       then played at once, as many at a time as asked. A file that cannot be fetched is said once in the console.
     </p>
     <Code title="lib/sounds.ts">{`

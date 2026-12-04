@@ -217,6 +217,17 @@ describe("fk/sound", () => {
     }
   });
 
+  test("the reader's first press, the setting on: the context made and the sets' files fetched before a sound", async () => {
+    fetched.length = 0;
+    sounds({ ding: file("/ding.mp3") });
+    expect(fetched).toEqual([]);
+    dispatchEvent(new Event("pointerdown"));
+    expect(fetched).toEqual(["/ding.mp3"]);
+    // the first press only
+    dispatchEvent(new Event("pointerdown"));
+    expect(fetched).toEqual(["/ding.mp3"]);
+  });
+
   test("a file is fetched once, with the set's other files at its first sound, then plays at once", async () => {
     fetched.length = 0;
     const ui = sounds({ done: file("/done.mp3"), click: file("/click.mp3"), tick: {} });
