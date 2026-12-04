@@ -1,0 +1,7 @@
+// The docs' own Workers settings, merged by fk build --target cloudflare into dist/wrangler.json.
+// Served only at fk.selhorst.dev, a custom domain linked once in Cloudflare's dashboard
+// (a deploy keeps it), not at workers.dev.
+{
+  "workers_dev": false,
+  "preview_urls": false
+}

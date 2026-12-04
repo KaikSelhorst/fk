@@ -1,7 +1,7 @@
-# The docs as a Cloudflare Worker (fk build --target cloudflare), on each push to main
+# The docs at fk.selhorst.dev, a Cloudflare Worker (fk build --target cloudflare), on each push to main
 # once the tests pass. The repository's secrets (Settings → Secrets and variables →
-# Actions): CLOUDFLARE_API_TOKEN, a token from the "Edit Cloudflare Workers" template,
-# and CLOUDFLARE_ACCOUNT_ID.
+# Actions): CLOUDFLARE_API_TOKEN, a token with Workers Scripts: Edit and Account
+# Settings: Read, and CLOUDFLARE_ACCOUNT_ID. The domain is linked in the dashboard.
 name: Deploy
 on:
   push:
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: cloudflare
-      url: ${{ steps.deploy.outputs.url }}
+      url: https://fk.selhorst.dev
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -40,11 +40,7 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun bin/fk.ts build docs --target cloudflare --outdir dist
-      - id: deploy
-        shell: bash # with pipefail: a failed deploy fails the step through tee
-        run: |
-          npx -y wrangler@4.171.0 deploy -c dist/wrangler.json | tee deploy.log
-          echo "url=$(grep -o 'https://[^ ]*workers\.dev' deploy.log | head -1)" >> "$GITHUB_OUTPUT"
+      - run: npx -y wrangler@4.171.0 deploy -c dist/wrangler.json
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
