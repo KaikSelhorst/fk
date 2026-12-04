@@ -7,7 +7,8 @@ import { join, resolve } from "node:path";
 import { fk } from "../src/plugin";
 
 const CLI = resolve(import.meta.dir, "../bin/fk.ts");
-const EXAMPLE = resolve(import.meta.dir, "../example");
+/** An app of one page (index.html), for fk dev and fk build without routes/. */
+const EXAMPLE = resolve(import.meta.dir, "page-app");
 
 const freePort = () => {
   const s = Bun.serve({ port: 0, fetch: () => new Response() });
@@ -180,7 +181,8 @@ describe("cli", () => {
 const clientSrc = (page: string) => /<script type="module" crossorigin src="([^"]+)" data-bun-dev-server-script>/.exec(page)![1]!;
 
 describe("server rendering (a server entry)", () => {
-  const SSR = resolve(import.meta.dir, "../example-ssr");
+  // a blog with a server entry (server.tsx) and its client
+  const SSR = resolve(import.meta.dir, "ssr-app");
   // an app: fk dev and fk build compile it (FK_COMPILE=0, for this suite's own files, is not the app's)
   const appEnv = { ...process.env, FK_COMPILE: undefined };
 

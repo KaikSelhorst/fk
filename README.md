@@ -5,8 +5,8 @@ Bun itself transpiles the JSX, serves it in development (with HMR) and produces
 the production build.
 
 ```bash
-bun run dev     # development server at http://localhost:3000
-bun run build   # minified build in dist/
+bun run dev     # the docs site (docs/, made with fk) at http://localhost:3000
+bun run build   # the docs site built in docs/dist/
 bun run test    # tests, compiled and uncompiled
 bun run bench   # reactive core against Solid, Preact, alien-signals and Vue
 ```
@@ -415,8 +415,8 @@ render(
   each page's head has its own CSS and its layouts'; a navigation fetches
   the next page's CSS file with its code and data. The head names the scripts the page runs
   (a `preload`: the client's, its layouts' and its own), fetched side
-  by side. A complete app:
-  `example-ssr/` (a blog: router, data streamed in, head per page, a 404)
+  by side. A complete app: the docs site, `docs/` (routes/, static pages,
+  a 404)
 - without the CLI, the server's modules are compiled with the plugin's `ssr`
   option: in Bun, `preload = ["fk/ssr-plugin"]` in `bunfig.toml`; in a
   build, `Bun.build({ plugins: [fk({ ssr: true })] })`. The browser's build
@@ -838,10 +838,9 @@ src/plugin.ts        Bun plugin running the compiler (fk/plugin)
 src/ssr-plugin.ts    the plugin for server modules (fk/ssr-plugin)
 src/dev-plugin.ts    the plugin in fk dev, with hot components
 bin/fk.ts            CLI: dev and build, for a page, a server entry or routes/
-example/             example app
-example-ssr/         example app rendered on the server (a blog)
 docs/                the documentation site, made with fk (routes/)
-test/                tests with a custom minimal DOM (no jsdom)
+test/                tests with a custom minimal DOM (no jsdom); page-app/ and
+                     ssr-app/: the apps the CLI's tests build and serve
 bench/               benchmarks: reactive core, browser, servers, meta-frameworks
 ```
 

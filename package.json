@@ -32,8 +32,8 @@
     "fk": "./bin/fk.ts"
   },
   "scripts": {
-    "dev": "bun bin/fk.ts dev example/index.html",
-    "build": "bun bin/fk.ts build example/index.html",
+    "dev": "bun bin/fk.ts dev docs",
+    "build": "bun bin/fk.ts build docs",
     "test": "bun test && FK_COMPILE=0 bun test",
     "typecheck": "tsc --noEmit -p . && bun bin/fk.ts build docs --outdir node_modules/.cache/fk-docs > /dev/null && tsc --noEmit -p docs",
     "bench": "bun bench/core/run.ts"
