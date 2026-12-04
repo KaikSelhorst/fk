@@ -1296,6 +1296,12 @@ describe("pages() and sitemap()", () => {
     expect(asked).toEqual(["/admin", "/admin/users"]);
   });
 
+  test("sitemap(): a Date's lastmod as toISOString writes it, across days, years, before 1970", async () => {
+    const times = [0, -1, 5, Date.UTC(2026, 0, 1, 23, 59, 59, 999), Date.UTC(2026, 0, 2, 0, 0, 0, 10), Date.UTC(2026, 0, 2, 7, 5, 9, 120), Date.UTC(1969, 11, 31, 1), Date.UTC(10000, 0, 1), 8.64e15, -8.64e15];
+    const xml = await (await sitemap("https://acme.com", times.map((t, i) => ({ path: "/d" + i, lastmod: new Date(t) })))).text();
+    expect([...xml.matchAll(/<lastmod>([^<]+)</g)].map((m) => m[1])).toEqual(times.map((t) => new Date(t).toISOString()));
+  });
+
   test("sitemap(): a lastmod that is no W3C date, or an invalid Date, is an error with the format", async () => {
     await expect(sitemap("https://acme.com", [{ path: "/x", lastmod: "yesterday" }])).rejects.toThrow('sitemap(): /x\'s lastmod: fk expected a Date or a W3C date ("2026-12-01", "2026-12-01T10:00:00Z"), and found "yesterday"');
     await expect(sitemap("https://acme.com", [{ path: "/x", lastmod: new Date("nope") }])).rejects.toThrow("and found an invalid Date");
