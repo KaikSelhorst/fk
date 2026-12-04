@@ -589,7 +589,8 @@ const clientBuild = async (client: string, production: boolean, outdir?: string,
     // which CSS file is the entry's (see entryCSS)
     metafile: true,
     // fk's, then the app's own (bunfig.toml's: Tailwind's)
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase }), ...(await appPlugins(root ?? process.cwd(), true))],
+    // (split by export in production: a page loads the exports it imports, see src/split.ts)
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase, split: production }), ...(await appPlugins(root ?? process.cwd(), true))],
   });
 
 /**

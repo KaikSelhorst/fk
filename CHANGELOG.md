@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- `fk build` splits the app's modules by export (Lab: split-by-export): a
+  page loads the exports it imports, not every one some page uses (Bun,
+  like every bundler, splits shared code by module), and an import through
+  an `index.ts` that re-exports a folder goes to the file that has it. A
+  module does what its file says: what it runs when imported runs once, as
+  before, its state is one, its exports are the file's; a file fk cannot
+  read for sure stays whole, and so does one where a part fails Bun's
+  parser. Nothing to write or configure; `fk dev` unchanged. The docs'
+  guides with a diagram −3.6 to −6.0 kB gzip, every other page the same.
+
 ## [0.51.1] - 2026-12-25
 
 The rows v0.51.0 had fk behind, measured again and worked on: a link's

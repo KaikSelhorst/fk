@@ -1,0 +1,204 @@
+// A module split by export (src/split.ts, the plugin's `split`): the parts
+// it finds, and an app built with it: each page loads the exports it
+// imports, and the module does what its file says (its code run once, its
+// state one, its exports the file's).
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fk } from "../src/plugin";
+import { analyze, partCode, pureExpr, type Analysis } from "../src/split";
+import { mask } from "../src/server-fns";
+
+const parts = (code: string, pure: string[] = []) => {
+  const a = analyze(code, () => new Set(pure), 0);
+  if (typeof a === "string") throw new Error(a);
+  return a;
+};
+/** Each top-level name's part. */
+const where = (a: Analysis) => Object.fromEntries(a.items.flatMap((it, k) => it.names.map((n) => [n, a.partOf[k]])));
+/** Every part, parsed by Bun's transpiler (a broken part throws). */
+const parse = (code: string, a: Analysis) => {
+  for (let k = 0; k < a.parts; k++) new Bun.Transpiler({ loader: "ts" }).transformSync(partCode(code, a, k, (j) => `/m.ts?fk-part=${j}`));
+};
+
+describe("a module's parts", () => {
+  test("each export its own part; what runs, and what it uses, the base (part 0)", () => {
+    const code = `import { log } from "./log";
+const shape = (s: string) => "<" + s + ">";
+export const A = () => shape("a");
+export function B() { return "b"; }
+const label = "x";
+log(label);
+export default () => A();
+`;
+    const a = parts(code);
+    const w = where(a);
+    expect(w.label).toBe(0);
+    expect(w.A).not.toBe(w.B);
+    expect(w.A).not.toBe(0);
+    // shape is A's only: in A's part
+    expect(w.shape).toBe(w.A);
+    expect(a.base).toBe(true);
+    parse(code, a);
+  });
+
+  test("a let and every declaration that uses it: one part (an import cannot be assigned)", () => {
+    const code = `let n = 0;\nexport const inc = () => ++n;\nexport const read = () => n;\nexport const other = () => 1;\n`;
+    const w = where(parts(code));
+    expect(w.inc).toBe(w.n);
+    expect(w.read).toBe(w.n);
+    expect(w.other).not.toBe(w.n);
+  });
+
+  test("declarations that use each other: one part", () => {
+    const code = `export function even(n: number): boolean { return n === 0 || odd(n - 1); }\nexport function odd(n: number): boolean { return n !== 0 && even(n - 1); }\nexport const z = () => 0;\n`;
+    const w = where(parts(code));
+    expect(w.even).toBe(w.odd);
+    expect(w.z).not.toBe(w.even);
+  });
+
+  test("a declaration list split between parts stays valid code", () => {
+    const code = `export const a = () => "a", b = () => "b", c = 1;\nexport const d = () => a();\n`;
+    const a = parts(code);
+    const w = where(a);
+    expect(w.a).not.toBe(w.b);
+    parse(code, a);
+    // every part the file's lines, then its imports and exports
+    const p = partCode(code, a, w.b!, (j) => `/m.ts?fk-part=${j}`);
+    expect(p.split("\n")[0]).toMatch(/^export const\s+b = \(\) => "b";\s*$/);
+  });
+
+  test("a module fk cannot read for sure stays whole", () => {
+    expect(analyze(`export const u = new URL("./x.png", import.meta.url);\nexport const v = () => 1;\n`, undefined, 0)).toContain("import.meta");
+    expect(analyze(`export const a = () => eval("1");\nexport const b = () => 2;\n`, undefined, 0)).toContain("eval");
+    expect(analyze(`module.exports = {};\n`, undefined, 0)).toContain("CommonJS");
+    // one export: nothing to split
+    expect(analyze(`export const a = () => 1;\n`, undefined, 0)).toContain("one part");
+  });
+
+  test("a small part goes in the base when it brings nothing more there", () => {
+    const code = `export const a = () => 1;\nexport const b = () => 2;\nexport const big = () => "${"x".repeat(900)}";\n`;
+    const a = analyze(code);
+    expect(typeof a).not.toBe("string");
+    const w = where(a as Analysis);
+    expect(w.a).toBe(0);
+    expect(w.b).toBe(0);
+    expect(w.big).not.toBe(0);
+  });
+
+  test("the module's exports are the file's: types left out, re-exports kept", () => {
+    const code = `export interface T { a: number }\nexport type U = string;\nexport { x as y } from "./x";\nexport * from "./z";\nexport * as ns from "./n";\nconst a = () => 1;\nexport { a as alias };\nexport const b = () => 2;\n`;
+    const a = parts(code);
+    expect([...a.exports.keys()].sort()).toEqual(["alias", "b", "ns", "y"]);
+    expect(a.exports.get("y")).toEqual({ kind: "re", spec: "./x", name: "x" });
+    expect(a.stars).toEqual(["./z"]);
+    // the base imports each module the file did, in order: their code runs as it did
+    expect(a.specs).toEqual(["./x", "./z", "./n"]);
+  });
+});
+
+describe("what runs when a module is loaded", () => {
+  const pure = (expr: string, names: string[] = []) => {
+    const code = `const x = ${expr};`;
+    return pureExpr(code, mask(code, false), 10, code.length - 1, new Set(names));
+  };
+  test("no effect: functions (their bodies do not run), literals, the compiler's templates, fk's signal", () => {
+    expect(pure(`() => { fetch("/x"); }`)).toBe(true);
+    expect(pure(`function () { return go(); }`)).toBe(true);
+    expect(pure(`async (a: number) => run(a)`)).toBe(true);
+    expect(pure(`{ a: 1, b: [1, 2], m() { return go(); } }`)).toBe(true);
+    expect(pure(`/* @__PURE__ */ _$template("<b>", 0, 1)`)).toBe(true);
+    expect(pure(`signal(0)`, ["signal"])).toBe(true);
+    expect(pure(`1 + 2 * 3`)).toBe(true);
+  });
+  test("an effect, or maybe one: calls, new, assignments, member reads, spreads, tagged templates", () => {
+    expect(pure(`go()`)).toBe(false);
+    expect(pure(`signal(0)`)).toBe(false);
+    expect(pure(`new Map()`)).toBe(false);
+    expect(pure(`(y = 1)`)).toBe(false);
+    expect(pure(`obj.value`)).toBe(false);
+    expect(pure(`[...list]`)).toBe(false);
+    expect(pure("css`a`")).toBe(false);
+    expect(pure(`signal(go())`, ["signal"])).toBe(false);
+  });
+});
+
+describe("an app built with the split", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "fk-split-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const big = (tag: string) => `"${tag.repeat(300)}"`;
+  const files: Record<string, string> = {
+    "log.ts": `export const runs: string[] = [];\nexport const mark = (s: string) => { runs.push(s); };\n`,
+    "m.ts": `import { mark } from "./log";
+let count = 0;
+export const bump = () => ++count;
+export const seen = () => count;
+const shape = (s: string) => "<" + s + ">";
+export function A() { return shape("A" + ${big("AAAA")}); }
+export function B() { return shape("B" + ${big("BBBB")}); }
+mark("m");
+export default function Main() { return A().length + B().length; }
+`,
+    "extra.ts": `import { mark } from "./log";\nmark("extra");\nexport const Extra = () => "extra";\nexport const Unused = () => ${big("UUUU")};\n`,
+    "barrel.ts": `export { A } from "./m";\nexport * from "./extra";\n`,
+    "p1.ts": `import { A } from "./m";\nimport { runs } from "./log";\nexport const result = A().slice(0, 2);\nexport const ran = [...runs];\n`,
+    "p2.ts": `import { bump, B } from "./m";\nexport { bump };\nexport const result = B().slice(0, 2);\n`,
+    "p3.ts": `import * as all from "./m";\nexport { all };\n`,
+    "p4.ts": `import { A as AA, Extra } from "./barrel";\nimport { runs } from "./log";\nexport const result = AA().slice(0, 2) + Extra();\nexport const ran = [...runs];\n`,
+  };
+  for (const [name, code] of Object.entries(files)) writeFileSync(join(dir, name), code);
+  const out = join(dir, "out");
+  const r = await Bun.build({
+    entrypoints: ["p1", "p2", "p3", "p4"].map((p) => join(dir, `${p}.ts`)),
+    outdir: out,
+    target: "browser",
+    splitting: true,
+    plugins: [fk({ root: dir, split: true })],
+  });
+  /** A page's code: its file and every chunk it imports. */
+  const loads = (page: string) => {
+    const seen = new Set<string>();
+    const walk = (f: string) => {
+      if (seen.has(f)) return;
+      seen.add(f);
+      for (const x of readFileSync(join(out, f), "utf8").matchAll(/from\s*"\.\/([^"]+)"|import\s*"\.\/([^"]+)"/g)) walk(x[1] ?? x[2]!);
+    };
+    walk(`${page}.js`);
+    return [...seen].map((f) => readFileSync(join(out, f), "utf8")).join("\n");
+  };
+
+  test("it builds", () => {
+    expect(r.success).toBe(true);
+  });
+
+  test("a page loads the exports it imports: A's page has no B", () => {
+    expect(loads("p1")).toContain("AAAA");
+    expect(loads("p1")).not.toContain("BBBB");
+    expect(loads("p2")).toContain("BBBB");
+    expect(loads("p2")).not.toContain("AAAA");
+  });
+
+  test("the module's code runs once, as the whole module's did; its state is one", async () => {
+    const p1 = await import(join(out, "p1.js"));
+    expect(p1.result).toBe("<A");
+    expect(p1.ran).toEqual(["m"]);
+    const p2 = await import(join(out, "p2.js"));
+    expect(p2.result).toBe("<B");
+    p2.bump();
+    p2.bump();
+    // the whole module (a namespace import): the same parts, the same count
+    const { all } = await import(join(out, "p3.js"));
+    expect(all.seen()).toBe(2);
+    expect(Object.keys(all).sort()).toEqual(["A", "B", "bump", "default", "seen"]);
+    expect(all.default()).toBeGreaterThan(600);
+  });
+
+  test("an import from a barrel goes where the export is; the barrel's modules still run", async () => {
+    const page = loads("p4");
+    expect(page).not.toContain("BBBB");
+    const p4 = await import(join(out, "p4.js"));
+    expect(p4.result).toBe("<Aextra");
+    expect(p4.ran).toContain("extra");
+  });
+});

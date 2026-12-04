@@ -9,9 +9,10 @@
 // FK_COMPILE=0 disables it, for fk's own tests of the JSX runtime (apps are compiled).
 import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve as resolvePath } from "node:path";
 import { compile } from "./compiler";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
+import { analyze, facadeCode, importsOf, local, partCode, type Analysis, type ImportDecl } from "./split";
 
 export interface FkPluginOptions {
   /** The deploy base (fk build --base: "/repo"): absolute URLs written in templates get it (see CompileOptions.base). */
@@ -51,6 +52,12 @@ export interface FkPluginOptions {
    * without it carries nothing for its links.
    */
   links?: boolean;
+  /**
+   * The browser's production build (fk build): the app's modules split by
+   * export, so a page loads the exports it imports, not every one some page
+   * uses (see src/split.ts). Off by default.
+   */
+  split?: boolean;
 }
 
 /** Whether the app in `root` uses fk's router: a `routes/` folder, or a module importing fk/router or fk/routes. */
@@ -188,6 +195,10 @@ export function checkBrowserEnv(code: string, source: string, file: string, jsx:
   }
 }
 
+/** The local names of fk's functions whose call has no effect (a signal made), for the split's (see src/split.ts). */
+const pureCalls = (imports: ImportDecl[]) =>
+  new Set(imports.filter((d) => d.spec === "fk").flatMap((d) => d.named.filter(([i]) => i === "signal").map(([, l]) => l)));
+
 export function fk(options: FkPluginOptions = {}): BunPlugin {
   const module = options.module ?? "fk";
   const ssr = options.ssr === true;
@@ -256,7 +267,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           contents: (await Bun.file(path).text()).replace(/process\.env\.(FK_[A-Z_]+)/g, (_, name: string) => defined[`process.env.${name}`] ?? (name === "FK_BROWSER" ? '"1"' : "undefined")),
           loader: "ts",
         }));
-      build.onLoad({ filter: options.filter ?? /\.[jt]sx$/ }, async ({ path }) => {
+      /** A .tsx/.jsx module, compiled. */
+      const jsxModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
         const source = await Bun.file(path).text();
         const loader = path.endsWith(".tsx") ? "tsx" : "jsx";
         const pragma = PRAGMA.exec(source);
@@ -281,7 +293,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
         // (on the first line, so line numbers stay)
         return { contents: pragma === null && !/[\\/]node_modules[\\/]/.test(path) ? `/** @jsxImportSource ${module} */ ${contents}` : contents, loader };
-      });
+      };
       // CSS modules where code runs as it is (fk dev's server, tests,
       // fk/ssr-plugin), not bundled: Bun gives them no names there ({}), a
       // bundle (the browser's, a built server) does. Their names, as a bundle
@@ -292,7 +304,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       // server functions in modules without JSX (lib/posts.ts); the others as they are
       // (packages not, nor fk's own modules when it is not one: Bun loads
       // them as it does, each a call into JavaScript less)
-      build.onLoad({ filter: new RegExp(`^(?!.*[\\\\/]node_modules[\\\\/])(?!${escape(import.meta.dir)}[\\\\/]).*\\.m?[jt]s$`) }, async ({ path }) => {
+      /** A .ts/.js module of the app's. */
+      const plainModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
         const source = await Bun.file(path).text();
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
@@ -300,7 +313,176 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false);
         if (bundle) contents = unsetPublicEnv(contents, false);
         return { contents, loader };
+      };
+      const jsxFilter = options.filter ?? /\.[jt]sx$/;
+      const plainFilter = new RegExp(`^(?!.*[\\\\/]node_modules[\\\\/])(?!${escape(import.meta.dir)}[\\\\/]).*\\.m?[jt]s$`);
+      if (!(options.split === true && browser && !options.hot)) {
+        build.onLoad({ filter: jsxFilter }, ({ path }) => jsxModule(path));
+        build.onLoad({ filter: plainFilter }, ({ path }) => plainModule(path));
+        return;
+      }
+      // split by export (see src/split.ts): each module as compiled, once a build
+      const loaded = new Map<string, Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }>>();
+      const load = (path: string) => {
+        let l = loaded.get(path);
+        if (l === undefined) loaded.set(path, (l = jsxFilter.test(path) ? jsxModule(path) : plainModule(path)));
+        return l;
+      };
+      const routesDir = options.routes;
+      // the build's entries are loaded whole (a page's module, the client's)
+      const entries = new Set(((build as { config?: { entrypoints?: string[] } }).config?.entrypoints ?? []).map((e) => resolvePath(e)));
+      /** A module fk may split: the app's own (not a package's, not fk's, not a route file: those are loaded whole). */
+      const splittable = (path: string) =>
+        path.startsWith(root + "/") &&
+        !/[\\/]node_modules[\\/]/.test(path) &&
+        !path.startsWith(import.meta.dir + "/") &&
+        !/[\\/]\.fk[\\/]/.test(path) &&
+        !entries.has(path) &&
+        (routesDir === undefined || !path.startsWith(routesDir + "/")) &&
+        (jsxFilter.test(path) || plainFilter.test(path));
+      const self = (path: string) => (k: number) => `${path}?fk-part=${k}`;
+      const analyses = new Map<string, Promise<Analysis | null>>();
+      /** The module's parts, or null: it stays whole (cannot be split, or one part fails to parse: never a broken part). */
+      const analysis = (path: string) => {
+        let a = analyses.get(path);
+        if (a === undefined)
+          analyses.set(
+            path,
+            (a = (async () => {
+              if (!splittable(path)) return null;
+              const { contents, loader } = await load(path);
+              const r = analyze(contents, pureCalls);
+              if (typeof r === "string") return null;
+              const t = new Bun.Transpiler({ loader });
+              try {
+                // its exports, as Bun's parser reads them, are those fk read
+                const scanned = new Set(t.scan(contents).exports);
+                const ours = new Set(r.exports.keys());
+                if (scanned.size !== ours.size || [...scanned].some((n) => !ours.has(n))) return null;
+                for (let k = 0; k < r.parts; k++) t.transformSync(partCode(contents, r, k, self(path)));
+              } catch {
+                return null;
+              }
+              return r;
+            })()),
+          );
+        return a;
+      };
+      /** Where an export of `path`'s module is: a part's specifier and name, a module's namespace, or null (the module as a whole). */
+      const target = async (path: string, name: string, seen = new Set<string>()): Promise<{ spec: string; name: string } | { ns: string } | null> => {
+        if (seen.has(path)) return null;
+        seen.add(path);
+        const a = await analysis(path);
+        if (a === null) return null;
+        const e = a.exports.get(name);
+        if (e?.kind === "local") {
+          const t = local(a, name, e.local);
+          return { spec: self(path)(t.part), name: t.name };
+        }
+        const dir = dirname(path);
+        const via = async (spec: string, n: string): Promise<{ spec: string; name: string } | null> => {
+          const abs = resolveFrom(spec, dir);
+          if (abs === null) return null;
+          if (!/^[./]/.test(spec)) return { spec, name: n };
+          const deeper = await target(abs, n, seen);
+          if (deeper !== null) return "ns" in deeper ? null : deeper;
+          return { spec: abs, name: n };
+        };
+        if (e?.kind === "re") return via(e.spec, e.name);
+        if (e?.kind === "ns") {
+          const abs = resolveFrom(e.spec, dir);
+          return abs === null ? null : { ns: /^[./]/.test(e.spec) ? abs : e.spec };
+        }
+        if (name === "default") return null;
+        // export *: the one module among them that has it (none or two: the whole module)
+        const found: { spec: string; name: string }[] = [];
+        for (const spec of a.stars) {
+          const abs = resolveFrom(spec, dir);
+          if (abs === null || !/^[./]/.test(spec)) return null;
+          const names = await exportNames(abs);
+          if (names === null) return null;
+          if (names.has(name)) {
+            const t = await via(spec, name);
+            if (t === null) return null;
+            found.push(t);
+          }
+        }
+        return found.length === 1 ? found[0]! : null;
+      };
+      /** A module's export names (without `export *`'s), or null when fk cannot tell. */
+      const exportNames = async (path: string): Promise<Set<string> | null> => {
+        const a = await analysis(path);
+        if (a !== null) return a.stars.length > 0 ? null : new Set(a.exports.keys());
+        if (!splittable(path) && !path.startsWith(root + "/")) return null;
+        try {
+          const { contents, loader } = await load(path);
+          const s = new Bun.Transpiler({ loader }).scan(contents);
+          return /\bexport\s*\*/.test(contents) ? null : new Set(s.exports);
+        } catch {
+          return null;
+        }
+      };
+      /** A specifier from `dir`, as a path (a package's too, to compare), or null. */
+      const resolveFrom = (spec: string, dir: string) => {
+        try {
+          return Bun.resolveSync(spec, dir);
+        } catch {
+          return null;
+        }
+      };
+      /**
+       * `code`'s imports of modules fk splits, each pointed at the parts it
+       * names (and the module's base: what it runs runs as it did); any it
+       * cannot place stays an import of the whole module.
+       */
+      const rewrite = async (code: string, path: string) => {
+        // (no import of a file by path: nothing to point at a part)
+        if (!/(?:from|import)\s*["'][./]/.test(code)) return code;
+        const decls = importsOf(code);
+        if (decls.length === 0) return code;
+        const dir = dirname(path);
+        let out = code;
+        for (const d of [...decls].reverse()) {
+          if (!/^[./]/.test(d.spec) || d.ns !== undefined) continue;
+          const abs = resolveFrom(d.spec, dir);
+          if (abs === null) continue;
+          const a = await analysis(abs);
+          if (a === null) continue;
+          const lines: string[] = [];
+          if (a.base) lines.push(`import ${JSON.stringify(self(abs)(0))};`);
+          const whole: [string, string][] = [];
+          for (const [imported, as] of d.named) {
+            const t = await target(abs, imported);
+            if (t === null) whole.push([imported, as]);
+            else if ("ns" in t) lines.push(`import * as ${as} from ${JSON.stringify(t.ns)};`);
+            else lines.push(`import { ${t.name} as ${as} } from ${JSON.stringify(t.spec)};`);
+          }
+          if (whole.length > 0) lines.push(`import { ${whole.map(([i, l]) => `${i} as ${l}`).join(", ")} } from ${JSON.stringify(d.spec)};`);
+          // the statement's lines kept: what follows keeps its line numbers
+          const breaks = code.slice(d.start, d.end).split("\n").length - 1;
+          out = out.slice(0, d.start) + lines.join(" ") + "\n".repeat(breaks) + out.slice(d.end);
+        }
+        return out;
+      };
+      build.onResolve({ filter: /\?fk-part=\d+$/ }, ({ path }) => ({ path, namespace: "file" }));
+      build.onLoad({ filter: /\?fk-part=\d+$/ }, async ({ path }) => {
+        const at = path.lastIndexOf("?fk-part=");
+        const file = path.slice(0, at);
+        const a = (await analysis(file))!;
+        const { contents, loader } = await load(file);
+        // a part's imports are all in its end (its file's are blanked): only that is read
+        const code = partCode(contents, a, Number(path.slice(at + 9)), self(file));
+        const tail = code.lastIndexOf("\n;");
+        return { contents: code.slice(0, tail) + (await rewrite(code.slice(tail), file)), loader };
       });
+      const own = async ({ path }: { path: string }) => {
+        const a = await analysis(path);
+        if (a !== null) return { contents: await rewrite(facadeCode(a, self(path)), path), loader: "ts" as const };
+        const { contents, loader } = await load(path);
+        return { contents: await rewrite(contents, path), loader };
+      };
+      build.onLoad({ filter: jsxFilter }, own);
+      build.onLoad({ filter: plainFilter }, own);
     },
   };
 }

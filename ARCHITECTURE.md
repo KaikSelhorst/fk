@@ -32,7 +32,8 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/routes.ts`, `src/routes-scan.ts` | file-based routing at runtime (`fk/routes`' code; the server and the code fk writes from `routes/` import the rest from `fk/internal/routes`), and the scan of a `routes/` folder |
 | `src/hot.ts`, `src/fn.ts` | hot components in development (`fk/internal/hot`), a server function's call from the browser (`fk/internal/fn`) |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
-| `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests (options `ssr`, `hot`, `routes`) |
+| `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests (options `ssr`, `hot`, `routes`, `split`) |
+| `src/split.ts` | a module split by export for the browser's production build (`fk build`): its parts, what runs in its base, imports pointed at the parts |
 | `src/ssr-plugin.ts`, `src/dev-plugin.ts` | the plugin registered for the server, and as `fk dev` runs it |
 | `src/jsx-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
 | `src/platform/bun.ts`, `src/platform/cloudflare.ts` | the server a build runs on each platform: Bun's (`dist/server.js`), a Cloudflare Worker (`--target cloudflare`); the only files of the runtime that use a platform's own API |

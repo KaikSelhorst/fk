@@ -142,13 +142,22 @@ const Cli = () => (
         the one that imports it, and before a streamed page ends. It is a preload and not a <code>modulepreload</code>, which would compile
         each script as it arrives and delay the first paint on a fast network.
       </li>
+      <li>
+        <b>Code by export.</b> A file with many components (icons, a <code>ui.tsx</code>) is split by its exports: a page loads the ones it
+        imports, not every one some page uses, and an import through an <code>index.ts</code> that re-exports a folder goes to the file that
+        has it. The file still does what it says: the code it runs when it is imported (a call at its top level, an effect) runs once, as
+        before, and its state is one. A file fk cannot read for sure (<code>import.meta</code>, <code>eval</code>) stays whole. Only the
+        app's own files, and only in <code>fk build</code>: <code>fk dev</code> serves each file on its own.
+      </li>
     </ul>
     <p class="note">
       Measured on the benchmarks' blog. Caching: a second visit to the home page downloads 1.5 kB instead of 37 kB. Compression: the home
       downloads 16.5 kB instead of 37.6 kB, and loads in 583 ms instead of 684 on a slow mobile network. A static page of 19 kB is 0.9 kB.
       A rendered page of 13 kB is 2.5 kB, for ~14 µs of the server's time; gzip at level 1 paints as fast as brotli there, for half the
       CPU. Scripts: on a slow 4G network, the last script arrives at 444 ms instead of 803. A <code>modulepreload</code> would paint 8 ms
-      later at CPU 4× slower.
+      later at CPU 4× slower. Code by export, on these docs (their diagrams are one file): a guide with a diagram loads 3.6 to 6.0 kB
+      gzip less (the introduction 30.5 kB instead of 36.5), and on a slow phone (CPU 4×, slow 4G) its first click is answered 28 to 55 ms
+      sooner; every other page loads the same bytes.
     </p>
   </>
 );

@@ -24,6 +24,7 @@ import { study as staticExport } from "./static-export";
 import { study as sitemap } from "./sitemap";
 import { study as errorOverlay } from "./error-overlay";
 import { study as lessJavascript } from "./less-javascript";
+import { study as splitByExport } from "./split-by-export";
 import { study as fonts } from "./fonts";
 import { study as audio } from "./audio";
 import { study as deployTargets } from "./deploy-targets";
@@ -61,6 +62,7 @@ export const FEATURES: Feature[] = [
   sitemap,
   errorOverlay,
   lessJavascript,
+  splitByExport,
   fonts,
   audio,
   deployTargets,

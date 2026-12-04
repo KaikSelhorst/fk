@@ -1,0 +1,750 @@
+// A module split by export (fk build, the browser's bundle: see the plugin's
+// `split`). Bun, like every bundler, splits shared code by module: a file of
+// many components shared by pages is one chunk with every export some page
+// uses, loaded whole by each. Here a module becomes parts, each an export and
+// what only it uses, and an import names the parts it needs
+// (`import { A } from "./m"` → `"/app/m.tsx?fk-part=2"`).
+//
+// What the split keeps, so that no app sees a difference:
+//
+//   - the module's code that does something when it runs (a call, an effect,
+//     a `new`, an assignment, a class with static code) is its base part,
+//     with all it uses; every part and every import of the module imports
+//     the base, so that code runs once, when anything of the module is first
+//     imported, as the whole module's did. The modules it imports are the
+//     base's imports too (their own code runs as it did). Only code with no
+//     effect when it runs is split off: functions, components, literals, the
+//     compiler's templates (/* @__PURE__ */), fk's `signal(…)`;
+//   - a top-level `let` or `var` and every declaration that uses it are one
+//     part (an import is read-only), and declarations that use each other in
+//     a cycle are one part (no order to get wrong);
+//   - an import that takes the whole module (`import * as m`, `import()`, a
+//     package's import) gets the module's file, which re-exports the parts:
+//     the same parts, so nothing runs or is loaded twice;
+//   - a module fk cannot read with certainty stays whole (see `whole`).
+//
+// Not a parser: the code is masked (strings, comments, regexes blanked, see
+// mask), cut into its top-level statements, and the names each one uses
+// listed. A name seen where it is not a reference (a property key, a local
+// that shadows it) only adds a dependency: a part can be bigger, never
+// missing code. A part keeps the file's text in place, the rest blanked: its
+// lines and columns are the file's.
+import { mask } from "./server-fns";
+
+/** An import declaration: `import d, { a, b as c } from "spec"`. */
+export interface ImportDecl {
+  spec: string;
+  /** imported name → local name ("default" for a default import) */
+  named: [string, string][];
+  /** `import * as ns` */
+  ns?: string;
+  start: number;
+  end: number;
+}
+
+/** What one of the module's exports is. */
+export type Export =
+  | { kind: "local"; local: string }
+  | { kind: "re"; spec: string; name: string }
+  | { kind: "ns"; spec: string };
+
+/** A top-level statement (or one declarator of a `const`/`let`/`var` with several). */
+interface Item {
+  start: number;
+  end: number;
+  /** the runtime names it declares */
+  names: string[];
+  /** no effect when it runs */
+  pure: boolean;
+  /** declares a `let`/`var` (written to after) */
+  mutable: boolean;
+  /** module-level names it reads (filled after) */
+  refs: Set<string>;
+  /** what its own text exports: its names (`export const`), "default" (`export default`), or nothing */
+  exported: "named" | "default" | false;
+  /** part of a `const a = 1, b = 2`: the keyword's range and the statement's end */
+  decl?: { kw: [number, number]; stmtEnd: number; last: boolean };
+}
+
+export interface Analysis {
+  imports: ImportDecl[];
+  exports: Map<string, Export>;
+  /** `export * from "spec"` */
+  stars: string[];
+  /** re-exports and side-effect imports, in order: the base imports each */
+  specs: string[];
+  items: Item[];
+  /** each item's part; part 0 is the base */
+  partOf: number[];
+  parts: number;
+  /** a part's local names (what other parts import from it), by part */
+  locals: string[][];
+  /** local name → part */
+  where: Map<string, number>;
+  /** the base has code that runs (or imports): every import of the module imports it */
+  base: boolean;
+}
+
+const KEYWORD_START =
+  /^(?:import\b(?!\s*[.(])|export\b|const\b|let\b(?=\s*[\w$[{])|var\b|function\b|async\s+function\b|class\b|abstract\s+class\b|interface\b|type\s+[\w$]+\s*[=<]|declare\b|enum\b|@)/;
+/** A part with fewer characters of code than this goes in the base (see analyze). */
+const SMALL = 800;
+const IDENT = /[A-Za-z_$\u0080-￿][\w$\u0080-￿]*/g;
+const RESERVED = new Set(
+  "break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await async of as from type get set undefined NaN Infinity satisfies keyof readonly declare abstract".split(" "),
+);
+
+/**
+ * The module's parts, or why it stays whole (a string). `code` is what the
+ * browser's build compiled (no JSX left); `pureCalls`: the local names whose
+ * call has no effect (fk's `signal`); `small`: a part with less code goes in
+ * the base.
+ */
+export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), small = SMALL): Analysis | string {
+  const m = mask(code, false);
+  if (/(?<![\w$.])import\s*\.\s*meta\b/.test(m)) return "import.meta (a part's URL is not the file's)";
+  if (/(?<![\w$.])(?:eval|require)\s*\(|(?<![\w$.])with\s*\(|(?<![\w$.])(?:module\.exports|exports\.)|\bexport\s*=|\bimport\s+[\w$]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
+  const stmts = statements(m);
+  const imports: ImportDecl[] = [];
+  const exports = new Map<string, Export>();
+  const stars: string[] = [];
+  const specs: string[] = [];
+  const items: Item[] = [];
+  /** export lists (`export { a as b }`): their locals, resolved once every item is known */
+  const lists: [string, string][] = [];
+  const str = (at: number) => {
+    const q = m[at]!;
+    const end = code.indexOf(q, at + 1);
+    return code.slice(at + 1, end);
+  };
+  for (const [start, end] of stmts) {
+    const t = m.slice(start, end);
+    const lead = t.length - t.trimStart().length;
+    const s = start + lead;
+    const head = m.slice(s, end);
+    let x: RegExpExecArray | null;
+    // import …
+    if (/^import\b(?!\s*[.(])/.test(head)) {
+      const d = parseImport(code, m, head, s, end);
+      if (d === "type") continue;
+      if (d === null) return "an import fk cannot read";
+      specs.push(d.spec);
+      imports.push(d);
+      continue;
+    }
+    if ((x = /^export\s+(?:type\s+)?\{/.exec(head))) {
+      const close = head.indexOf("}");
+      const rest = head.slice(close + 1);
+      const typeOnly = /^export\s+type\b/.test(head);
+      const list = named(head.slice(x[0].length, close));
+      const from = /^\s*from\s*["']/.exec(rest);
+      if (from) {
+        const spec = str(s + close + 1 + from[0].length - 1);
+        if (!typeOnly) {
+          specs.push(spec);
+          for (const [a, b] of list) exports.set(b, { kind: "re", spec, name: a });
+        }
+      } else if (!typeOnly) for (const [a, b] of list) lists.push([a, b]);
+      continue;
+    }
+    if ((x = /^export\s*\*\s*(?:as\s+([\w$]+)\s*)?from\s*["']/.exec(head))) {
+      const spec = str(s + x[0].length - 1);
+      specs.push(spec);
+      if (x[1]) exports.set(x[1], { kind: "ns", spec });
+      else stars.push(spec);
+      continue;
+    }
+    // types and declarations of types: nothing at runtime
+    if (/^(?:export\s+)?(?:declare\b|interface\b|type\s+[\w$]+\s*[=<])/.test(head)) continue;
+    const exported = /^export\b/.test(head);
+    const body = exported ? head.replace(/^export\s+/, "") : head;
+    const off = s + (head.length - body.length);
+    // export default …
+    if ((x = /^default\b\s*/.exec(body))) {
+      const rest = body.slice(x[0].length);
+      const fn = /^(?:async\s+)?function\b\s*\*?\s*([\w$]+)?/.exec(rest) ?? /^class\b\s*([\w$]+)?/.exec(rest);
+      const local = fn?.[1];
+      const cls = fn !== null && /^class\b/.test(rest);
+      const pure = fn !== null ? !cls || pureClass(m, off + x[0].length, end) : pureExpr(code, m, off + x[0].length, end, new Set());
+      items.push({ start: s, end, names: [local ?? "default"], pure, mutable: false, refs: new Set(), exported: "default" });
+      exports.set("default", { kind: "local", local: local ?? "default" });
+      continue;
+    }
+    if ((x = /^(?:async\s+)?function\b\s*\*?\s*([\w$]+)/.exec(body))) {
+      items.push({ start: s, end, names: [x[1]!], pure: true, mutable: false, refs: new Set(), exported: exported && "named" });
+      if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
+      continue;
+    }
+    if ((x = /^(?:abstract\s+)?class\s+([\w$]+)/.exec(body))) {
+      items.push({ start: s, end, names: [x[1]!], pure: pureClass(m, off, end), mutable: false, refs: new Set(), exported: exported && "named" });
+      if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
+      continue;
+    }
+    if ((x = /^(?:const\s+)?enum\s+([\w$]+)/.exec(body))) {
+      items.push({ start: s, end, names: [x[1]!], pure: true, mutable: false, refs: new Set(), exported: exported && "named" });
+      if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
+      continue;
+    }
+    if ((x = /^(const|let|var)\b\s*/.exec(body))) {
+      const mutable = x[1] !== "const";
+      const kw: [number, number] = [s, off + x[1]!.length];
+      const ds = declarators(m, off + x[0].length, end);
+      if (ds === null) {
+        // destructuring (a getter may run), or declarators fk cannot tell apart: one item, with effects
+        const names = patternNames(m.slice(off + x[0].length, end));
+        items.push({ start: s, end, names, pure: false, mutable, refs: new Set(), exported: exported && "named" });
+        if (exported) for (const n of names) exports.set(n, { kind: "local", local: n });
+        continue;
+      }
+      const pc = pureCalls(imports);
+      ds.forEach((d, k) => {
+        const init = d.eq < 0 ? true : pureExpr(code, m, d.eq + 1, d.end, pc);
+        items.push({
+          start: d.start,
+          end: d.end,
+          names: [d.name],
+          pure: init,
+          mutable,
+          refs: new Set(),
+          exported: exported && "named",
+          decl: { kw, stmtEnd: end, last: k === ds.length - 1 },
+        });
+        if (exported) exports.set(d.name, { kind: "local", local: d.name });
+      });
+      continue;
+    }
+    // an empty statement: nothing
+    if (head.trim() === ";") continue;
+    // anything else: code that runs (a call, a statement)
+    items.push({ start: s, end, names: [], pure: false, mutable: false, refs: new Set(), exported: false });
+  }
+  if (items.some((it) => it.exported === "named" && it.names.includes("default"))) return "a name default";
+
+  // the names: declared at the top, imported
+  const declared = new Map<string, number[]>();
+  items.forEach((it, k) => {
+    for (const n of it.names) declared.set(n, [...(declared.get(n) ?? []), k]);
+  });
+  const imported = new Set<string>();
+  for (const d of imports) {
+    for (const [, l] of d.named) imported.add(l);
+    if (d.ns) imported.add(d.ns);
+  }
+  for (const [a, b] of lists) {
+    if (!declared.has(a)) {
+      // an imported name exported again (`import { a } …; export { a }`): a re-export
+      const d = imports.find((i) => i.named.some(([, l]) => l === a) || i.ns === a);
+      if (d === undefined) return `export { ${a} }: fk cannot find ${a}`;
+      exports.set(b, d.ns === a ? { kind: "ns", spec: d.spec } : { kind: "re", spec: d.spec, name: d.named.find(([, l]) => l === a)![0] });
+    } else exports.set(b, { kind: "local", local: a });
+  }
+  for (const it of items) {
+    const text = m.slice(it.start, it.end);
+    for (const id of idents(text)) if ((declared.has(id) || imported.has(id)) && !it.names.includes(id)) it.refs.add(id);
+  }
+
+  // parts: union-find over the items
+  const parent = items.map((_, k) => k);
+  const find = (k: number): number => (parent[k] === k ? k : (parent[k] = find(parent[k]!)));
+  const union = (a: number, b: number) => {
+    parent[find(a)] = find(b);
+  };
+  // a name declared twice (`var a; var a`) is one item's
+  for (const ks of declared.values()) for (const k of ks) union(k, ks[0]!);
+  // a let/var with every item that uses it
+  items.forEach((it, k) => {
+    for (const r of it.refs) {
+      const ks = declared.get(r);
+      if (ks !== undefined && ks.some((j) => items[j]!.mutable)) union(k, ks[0]!);
+    }
+  });
+  // cycles: items that reach each other
+  const out = items.map((it) => [...it.refs].flatMap((r) => declared.get(r) ?? []));
+  for (const scc of components(out)) for (const k of scc) union(k, scc[0]!);
+  // the base: what runs, and all it uses
+  const inBase = new Set<number>();
+  const visit = (k: number) => {
+    if (inBase.has(find(k))) return;
+    inBase.add(find(k));
+    items.forEach((_, j) => {
+      if (find(j) === find(k)) for (const n of out[j]!) visit(n);
+    });
+  };
+  items.forEach((it, k) => {
+    if (!it.pure) visit(k);
+  });
+  // a part nothing imports from outside (not exported) and only one part uses goes in that part:
+  // no module of its own for a template or a helper of one component
+  const exportedLocals = new Set<string>();
+  for (const e of exports.values()) if (e.kind === "local") exportedLocals.add(e.local);
+  const root = (k: number) => (inBase.has(find(k)) ? -1 : find(k));
+  for (let changed = true; changed; ) {
+    changed = false;
+    const users = new Map<number, Set<number>>();
+    const open = new Set<number>();
+    items.forEach((it, k) => {
+      const r = root(k);
+      if (it.exported !== false || it.names.some((n) => exportedLocals.has(n))) open.add(r);
+      for (const j of out[k]!) {
+        const rj = root(j);
+        if (rj !== r) users.set(rj, (users.get(rj) ?? new Set()).add(r));
+      }
+    });
+    for (const [r, us] of users) {
+      if (r === -1 || open.has(r) || us.size !== 1) continue;
+      const [u] = us;
+      const into = items.findIndex((_, k) => root(k) === u);
+      // into the base: with all it uses (the base imports from no part)
+      if (u === -1) items.forEach((_, k) => find(k) === r && visit(k));
+      else union(r, into);
+      changed = true;
+      break;
+    }
+  }
+  // a part with little code (under SMALL characters) costs more as a chunk of its own (its imports
+  // and exports, a request) than in the base, when it brings nothing more there
+  const size = new Map<number, number>();
+  items.forEach((it, k) => {
+    const r = root(k);
+    size.set(r, (size.get(r) ?? 0) + code.slice(it.start, it.end).replace(/\s+/g, "").length);
+  });
+  for (const [r, n] of size) {
+    if (r === -1 || n >= small) continue;
+    const closed = items.every((_, k) => root(k) !== r || out[k]!.every((j) => root(j) === r || root(j) === -1));
+    if (closed) items.forEach((_, k) => find(k) === r && visit(k));
+  }
+  const ids = new Map<number, number>();
+  const partOf = items.map((_, k) => {
+    const r = find(k);
+    if (inBase.has(r)) return 0;
+    if (!ids.has(r)) ids.set(r, ids.size + 1);
+    return ids.get(r)!;
+  });
+  const parts = ids.size + 1;
+  // nothing an import could leave out: no part but the base, or one part and a base with no export
+  const baseExports = items.some((it, k) => partOf[k] === 0 && (it.exported !== false || it.names.some((n) => exportedLocals.has(n))));
+  // (a module that re-exports others is kept: an import from it goes where the export is)
+  const reexports = stars.length > 0 || [...exports.values()].some((e) => e.kind !== "local");
+  if (!reexports && (parts === 1 || (parts === 2 && !baseExports))) return "one part: nothing to split";
+  const locals: string[][] = Array.from({ length: parts }, () => []);
+  const where = new Map<string, number>();
+  items.forEach((it, k) => {
+    for (const n of it.names) {
+      if (n === "default" && it.exported === "default") continue;
+      if (!where.has(n)) locals[partOf[k]!]!.push(n);
+      where.set(n, partOf[k]!);
+    }
+    if (it.exported === "default") where.set("default", partOf[k]!);
+  });
+  const base = partOf.includes(0) || specs.length > 0;
+  return { imports, exports, stars, specs, items, partOf, parts, locals, where, base };
+}
+
+/**
+ * Part `part`'s code: the file's text, what is not the part's blanked (lines
+ * kept), then its imports: from the module's other parts, from the modules
+ * the file imports (the names it uses), and, in the base, every module the
+ * file imports in order (what they run runs as it did). `self(k)`: part k's
+ * specifier.
+ */
+export function partCode(code: string, a: Analysis, part: number, self: (k: number) => string): string {
+  const out = code.replace(/[^\n]/g, " ").split("");
+  const keep = (from: number, to: number) => {
+    for (let i = from; i < to; i++) out[i] = code[i]!;
+  };
+  const written = new Set<string>();
+  // a declaration's declarators that are the part's: its keyword once, each kept, a comma between, a `;` after the last
+  const lists = new Map<number, Item[]>();
+  a.items.forEach((it, k) => {
+    if (a.partOf[k] !== part) return;
+    if (it.decl === undefined) return keep(it.start, it.end);
+    lists.set(it.decl.kw[0], [...(lists.get(it.decl.kw[0]) ?? []), it]);
+  });
+  let tail = "";
+  for (const ds of lists.values()) {
+    keep(ds[0]!.decl!.kw[0], ds[0]!.decl!.kw[1]);
+    ds.forEach((d, k) => {
+      keep(d.start, d.end);
+      const sep = k === ds.length - 1 ? ";" : ",";
+      if (d.end >= code.length) tail += sep;
+      else out[d.end] = code[d.end] === "\n" ? sep + "\n" : sep;
+    });
+  }
+  const text = out.join("") + tail;
+  const used = new Set<string>();
+  a.items.forEach((it, k) => {
+    if (a.partOf[k] === part) for (const r of it.refs) used.add(r);
+  });
+  const lines: string[] = [];
+  if (part === 0) for (const spec of a.specs) lines.push(`import ${JSON.stringify(spec)};`);
+  else if (a.base) lines.push(`import ${JSON.stringify(self(0))};`);
+  for (const d of a.imports) {
+    const names = d.named.filter(([, l]) => used.has(l));
+    if (names.length > 0) lines.push(`import { ${names.map(([i, l]) => (i === l ? i : `${i} as ${l}`)).join(", ")} } from ${JSON.stringify(d.spec)};`);
+    if (d.ns && used.has(d.ns)) lines.push(`import * as ${d.ns} from ${JSON.stringify(d.spec)};`);
+  }
+  const from = new Map<number, string[]>();
+  for (const r of used) {
+    const p = a.where.get(r);
+    if (p !== undefined && p !== part) from.set(p, [...(from.get(p) ?? []), r]);
+  }
+  for (const [p, names] of from) lines.push(`import { ${names.join(", ")} } from ${JSON.stringify(self(p))};`);
+  // its names exported (but what its own `export` already does)
+  a.items.forEach((it, k) => {
+    if (a.partOf[k] === part && it.exported === "named") for (const n of it.names) written.add(n);
+  });
+  const ex = a.locals[part]!.filter((n) => !written.has(n));
+  if (ex.length > 0) lines.push(`export { ${ex.join(", ")} };`);
+  return text + "\n;" + lines.join("\n") + "\n";
+}
+
+/**
+ * The module as a whole (its file, for an import that takes all of it): the
+ * base, then each export from the part that has it, the re-exports as they
+ * were. The exports are the file's, no more.
+ */
+export function facadeCode(a: Analysis, self: (k: number) => string): string {
+  const lines: string[] = [];
+  if (a.base) lines.push(`import ${JSON.stringify(self(0))};`);
+  for (const [name, e] of a.exports) {
+    if (e.kind === "local") {
+      const t = local(a, name, e.local);
+      lines.push(`export { ${t.name === name ? name : `${t.name} as ${name}`} } from ${JSON.stringify(self(t.part))};`);
+    }
+    else if (e.kind === "re") lines.push(`export { ${e.name === name ? name : `${e.name} as ${name}`} } from ${JSON.stringify(e.spec)};`);
+    else lines.push(`export * as ${name} from ${JSON.stringify(e.spec)};`);
+  }
+  for (const spec of a.stars) lines.push(`export * from ${JSON.stringify(spec)};`);
+  return lines.join("\n") + "\n";
+}
+
+/** Where a local export is: its part, and the name that part exports it under (`default` for `export default`'s). */
+export function local(a: Analysis, name: string, localName: string): { part: number; name: string } {
+  if (name === "default" && a.where.has("default")) return { part: a.where.get("default")!, name: "default" };
+  return { part: a.where.get(localName)!, name: localName };
+}
+
+/** An import statement at `s` (`head`: its masked text from there), "type" for one of types only, or null. */
+function parseImport(code: string, m: string, head: string, s: number, end: number): ImportDecl | "type" | null {
+  if (/^import\s+type\b/.test(head) && !/^import\s+type\s*(?:,|from\b)/.test(head)) return "type";
+  const q = head.search(/["']/);
+  if (q < 0) return null;
+  const quote = m[s + q]!;
+  const spec = code.slice(s + q + 1, code.indexOf(quote, s + q + 1));
+  const fromAt = head.lastIndexOf("from", q);
+  const clause = head.slice(6, fromAt < 0 ? q : fromAt).trim();
+  const d: ImportDecl = { spec, named: [], start: s, end };
+  if (clause === "") return d;
+  const def = /^([\w$]+)\s*(?:,|$)/.exec(clause);
+  if (def) d.named.push(["default", def[1]!]);
+  const ns = /\*\s*as\s+([\w$]+)/.exec(clause);
+  if (ns) d.ns = ns[1]!;
+  const braces = /\{([^}]*)\}/.exec(clause);
+  if (braces) for (const p of named(braces[1]!)) d.named.push(p);
+  return d;
+}
+
+/** A module's import statements (not those of types only), for its imports to be pointed at parts. */
+export function importsOf(code: string): ImportDecl[] {
+  const m = mask(code, false);
+  const out: ImportDecl[] = [];
+  for (const [start, end] of statements(m)) {
+    const lead = m.slice(start, end).length - m.slice(start, end).trimStart().length;
+    const s = start + lead;
+    const head = m.slice(s, end);
+    if (!/^import\b(?!\s*[.(])/.test(head)) continue;
+    const d = parseImport(code, m, head, s, end);
+    if (d !== null && d !== "type") out.push(d);
+  }
+  return out;
+}
+
+/** `a, b as c, type d` → [["a","a"], ["b","c"]] (types left out). */
+function named(list: string): [string, string][] {
+  const out: [string, string][] = [];
+  for (const raw of list.split(",")) {
+    const p = raw.trim();
+    if (p === "" || /^type\s/.test(p)) continue;
+    const x = /^([\w$]+|"[^"]*"|'[^']*')(?:\s+as\s+([\w$]+|"[^"]*"|'[^']*'))?$/.exec(p);
+    if (!x) continue;
+    const unq = (s: string) => s.replace(/^["']|["']$/g, "");
+    out.push([unq(x[1]!), unq(x[2] ?? x[1]!)]);
+  }
+  return out;
+}
+
+/** The module's top-level statements in masked code: [start, end) each. */
+export function statements(m: string): [number, number][] {
+  const out: [number, number][] = [];
+  let depth = 0;
+  let start = 0;
+  // code seen since the statement's start; a function's or a class's declaration ends with its body's brace
+  let seen = false;
+  let declares = false;
+  let last = -1;
+  const close = (end: number) => {
+    if (seen) out.push([start, end]);
+    start = end;
+    seen = false;
+    declares = false;
+  };
+  for (let i = 0; i < m.length; i++) {
+    const c = m[i]!;
+    const space = c === " " || c === "\n" || c === "\t" || c === "\r";
+    if (depth === 0 && !space && !seen) {
+      seen = true;
+      declares = /^(?:export\s+(?:default\s+)?)?(?:async\s+function\b|function\b|(?:abstract\s+)?class\b|(?:const\s+)?enum\b|interface\b|declare\b)/.test(m.slice(i, i + 40));
+    }
+    if (!space) last = i;
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      depth--;
+      if (depth === 0 && c === "}" && declares && !/^\s*[.,(?[{]/.test(m.slice(i + 1, i + 20))) close(i + 1);
+    } else if (depth === 0 && c === ";") close(i + 1);
+    else if (depth === 0 && c === "\n" && seen) {
+      // a new statement on the next line: it starts with a declaration's keyword, and this one cannot go on
+      let j = i + 1;
+      while (j < m.length && /\s/.test(m[j]!)) j++;
+      if (KEYWORD_START.test(m.slice(j, j + 40)) && !/(?:[=,(\[{:?+\-*/%&|^!<>~.]|\b(?:export|default|extends|return|new|typeof|in|of|await|yield|as))$/.test(m.slice(Math.max(start, last - 12), last + 1))) close(i + 1);
+    }
+  }
+  close(m.length);
+  return out;
+}
+
+/** A declaration's declarators (`a = 1, b`), or null when one is a pattern or the list cannot be told apart for sure. */
+function declarators(m: string, from: number, to: number): { name: string; start: number; eq: number; end: number }[] | null {
+  const out: { name: string; start: number; eq: number; end: number }[] = [];
+  let i = from;
+  for (;;) {
+    while (i < to && /\s/.test(m[i]!)) i++;
+    const name = /^[A-Za-z_$\u0080-￿][\w$\u0080-￿]*/.exec(m.slice(i, to));
+    if (!name) return null;
+    const start = i;
+    i += name[0].length;
+    let eq = -1;
+    let depth = 0;
+    let end = to;
+    for (let j = i; j < to; j++) {
+      const c = m[j]!;
+      if (c === "(" || c === "[" || c === "{") depth++;
+      else if (c === ")" || c === "]" || c === "}") depth--;
+      else if (depth === 0 && c === "=" && eq < 0 && m[j + 1] !== "=" && m[j + 1] !== ">" && !"=!<>".includes(m[j - 1]!)) eq = j;
+      else if (depth === 0 && c === ",") {
+        // another declarator only if a name and `=`, `,`, `;`, `:` or the end follow (not a type's `Record<a, b>`)
+        if (/^\s*[A-Za-z_$][\w$]*\s*(?:[=,;:]|$)/.test(m.slice(j + 1, to))) {
+          end = j;
+          break;
+        }
+        if (eq < 0) return null;
+      }
+    }
+    // the statement's `;` is not the declarator's
+    let e = end;
+    while (e > start && /[\s;]/.test(m[e - 1]!)) e--;
+    out.push({ name: name[0], start, eq, end: e });
+    if (end === to) return out;
+    i = end + 1;
+  }
+}
+
+/** The names a destructuring pattern declares (its keys too: more names, never fewer). */
+function patternNames(t: string): string[] {
+  const eq = t.indexOf("=");
+  const pat = eq < 0 ? t : t.slice(0, eq);
+  return [...new Set([...pat.matchAll(IDENT)].map((x) => x[0]).filter((n) => !RESERVED.has(n)))];
+}
+
+/** The identifiers that may be references in masked code (not after a single `.`). */
+function idents(t: string): Set<string> {
+  const out = new Set<string>();
+  for (const x of t.matchAll(IDENT)) {
+    const at = x.index!;
+    if (t[at - 1] === "." && t[at - 2] !== ".") continue;
+    if (/\d/.test(t[at - 1] ?? "")) continue;
+    out.add(x[0]);
+  }
+  return out;
+}
+
+/** A class with no code that runs when it is declared: no static member or block, no decorator, nothing computed, a plain name after `extends`. */
+function pureClass(m: string, from: number, to: number): boolean {
+  const t = m.slice(from, to);
+  const open = t.indexOf("{");
+  if (open < 0) return false;
+  const head = t.slice(0, open);
+  if (/[(@[]/.test(head)) return false;
+  // the body at its own level: members only (their bodies skipped)
+  let depth = 0;
+  let flat = "";
+  for (const c of t.slice(open + 1)) {
+    if (c === "{" || c === "(" || c === "[") {
+      if (depth === 0) flat += c;
+      depth++;
+    } else if (c === "}" || c === ")" || c === "]") depth--;
+    else if (depth === 0) flat += c;
+  }
+  return !/\bstatic\b|@|\[|=/.test(flat);
+}
+
+/**
+ * Whether evaluating `code[from, to)` (masked: `m`) has no effect: calls
+ * only of functions known to have none (`/* @__PURE__ *\/`, `pure`'s names),
+ * no `new`, no assignment, no member read (a getter may run), no spread, no
+ * template substitution; a function's body does not run, so it is skipped.
+ */
+export function pureExpr(code: string, m: string, from: number, to: number, pure: Set<string>): boolean {
+  const t = m.slice(from, to);
+  // the ranges of function bodies and parameters: skipped
+  const skip = new Array<boolean>(t.length).fill(false);
+  const match = (at: number): number => {
+    const open = t[at]!;
+    const close = open === "(" ? ")" : open === "[" ? "]" : "}";
+    let d = 0;
+    for (let i = at; i < t.length; i++) {
+      if (t[i] === "(" || t[i] === "[" || t[i] === "{") d++;
+      else if (t[i] === ")" || t[i] === "]" || t[i] === "}") {
+        d--;
+        if (d === 0) return t[i] === close ? i : -1;
+      }
+    }
+    return -1;
+  };
+  const mark = (a: number, b: number) => {
+    for (let i = a; i <= b && i < t.length; i++) skip[i] = true;
+  };
+  for (let i = 0; i < t.length; i++) {
+    // function (…) { … }, function name(…) { … }
+    const fn = (t[i] === "f" || t[i] === "a") && (i === 0 || !/[\w$]/.test(t[i - 1]!)) ? /^(?:async\s+)?function\b\s*\*?\s*[\w$]*\s*/.exec(t.slice(i, i + 200)) : null;
+    if (fn && (i === 0 || !/[\w$]/.test(t[i - 1]!))) {
+      const p = i + fn[0].length;
+      if (t[p] !== "(") return false;
+      const pe = match(p);
+      const bo = t.indexOf("{", pe);
+      if (pe < 0 || bo < 0) return false;
+      const be = match(bo);
+      if (be < 0) return false;
+      mark(i, be);
+      i = be;
+      continue;
+    }
+    // (…) => body, x => body
+    if (t[i] === "=" && t[i + 1] === ">") {
+      let ps = i - 1;
+      while (ps >= 0 && /\s/.test(t[ps]!)) ps--;
+      if (t[ps] === ")") {
+        let d = 0;
+        for (; ps >= 0; ps--) {
+          if (t[ps] === ")") d++;
+          else if (t[ps] === "(") {
+            d--;
+            if (d === 0) break;
+          }
+        }
+      } else while (ps > 0 && /[\w$]/.test(t[ps - 1]!)) ps--;
+      if (ps < 0) return false;
+      // a generic's or `async`'s head before it is part of the function
+      let bs = i + 2;
+      while (bs < t.length && /\s/.test(t[bs]!)) bs++;
+      let be: number;
+      if (t[bs] === "{") be = match(bs);
+      else {
+        // an expression body: to the end of its level
+        let d = 0;
+        be = t.length - 1;
+        for (let j = bs; j < t.length; j++) {
+          const c = t[j]!;
+          if (c === "(" || c === "[" || c === "{") d++;
+          else if (c === ")" || c === "]" || c === "}") {
+            if (d === 0) {
+              be = j - 1;
+              break;
+            }
+            d--;
+          } else if (d === 0 && c === ",") {
+            be = j - 1;
+            break;
+          }
+        }
+      }
+      if (be < 0) return false;
+      mark(ps, be);
+      i = be;
+      continue;
+    }
+    // a method in an object literal: name(…) { … }
+    if (t[i] === "(" && !skip[i]) {
+      const pe = match(i);
+      if (pe > 0 && /^\s*\{/.test(t.slice(pe + 1)) && /[\w$]\s*$/.test(t.slice(0, i))) {
+        const bo = t.indexOf("{", pe);
+        const be = match(bo);
+        if (be < 0) return false;
+        mark(i, be);
+        i = be;
+      }
+    }
+  }
+  let rest = "";
+  for (let i = 0; i < t.length; i++) rest += skip[i] ? " " : t[i];
+  if (/(?<![\w$])(?:new|delete|await|yield|class|import|instanceof|in|this|super)(?![\w$])/.test(rest)) return false;
+  if (/\+\+|--|\.\.\.|\$\{|[\w$)\]]\s*`/.test(rest)) return false;
+  if (/(?<![=!<>])=(?![=>])/.test(rest)) return false;
+  // a member read (not a number's point, not a spread)
+  if (/(?<![\d.])\.(?=\s*[A-Za-z_$])|\?\.|[\w$)\]]\s*\[/.test(rest)) return false;
+  // calls: only /* @__PURE__ */ ones and the known pure functions
+  for (let p = rest.indexOf("("); p >= 0; p = rest.indexOf("(", p + 1)) {
+    // the word just before the parenthesis, if any (spaces between allowed)
+    let e = p;
+    while (e > 0 && /\s/.test(rest[e - 1]!)) e--;
+    let b0 = e;
+    while (b0 > 0 && /[\w$]/.test(rest[b0 - 1]!)) b0--;
+    const at = b0;
+    const callee = b0 < e ? rest.slice(b0, e) : undefined;
+    const before = rest.slice(Math.max(0, e - 200), e).trimEnd();
+    if (callee === undefined) {
+      // a group `(a + b)`, unless it follows a value (a call of a call's result)
+      if (/[\w$)\]]$/.test(before)) return false;
+      continue;
+    }
+    // `typeof (x)`, `void (0)`: not calls
+    if (callee === "typeof" || callee === "void") continue;
+    if (pure.has(callee)) continue;
+    const src = code.slice(from + Math.max(0, at - 40), from + at);
+    if (/[#@]__PURE__\s*\*\/\s*$/.test(src)) continue;
+    return false;
+  }
+  return true;
+}
+
+/** The strongly connected components of a graph (Tarjan), each with more than one node or a loop. */
+function components(out: number[][]): number[][] {
+  const index = new Array<number>(out.length).fill(-1);
+  const low = new Array<number>(out.length).fill(0);
+  const on = new Array<boolean>(out.length).fill(false);
+  const stack: number[] = [];
+  const found: number[][] = [];
+  let n = 0;
+  const strong = (v: number) => {
+    index[v] = low[v] = n++;
+    stack.push(v);
+    on[v] = true;
+    for (const w of out[v]!) {
+      if (index[w] === -1) {
+        strong(w);
+        low[v] = Math.min(low[v]!, low[w]!);
+      } else if (on[w]) low[v] = Math.min(low[v]!, index[w]!);
+    }
+    if (low[v] === index[v]) {
+      const scc: number[] = [];
+      let w: number;
+      do {
+        w = stack.pop()!;
+        on[w] = false;
+        scc.push(w);
+      } while (w !== v);
+      if (scc.length > 1) found.push(scc);
+    }
+  };
+  for (let v = 0; v < out.length; v++) if (index[v] === -1) strong(v);
+  return found;
+}
