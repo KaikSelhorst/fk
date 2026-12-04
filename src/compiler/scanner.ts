@@ -543,6 +543,23 @@ export class Scanner {
     return this.src.slice(start, this.i);
   }
 
+  /** The space between a tag's attributes: whitespace, and line or block comments, kept as written. */
+  private tagSpace(): string {
+    const start = this.i;
+    for (;;) {
+      this.whitespace();
+      if (this.src.startsWith("//", this.i)) {
+        const end = this.src.indexOf("\n", this.i);
+        this.i = end === -1 ? this.src.length : end;
+      } else if (this.src.startsWith("/*", this.i)) {
+        const end = this.src.indexOf("*/", this.i + 2);
+        if (end === -1) throw new ParseError("unterminated comment");
+        this.i = end + 2;
+      } else break;
+    }
+    return this.src.slice(start, this.i);
+  }
+
   private name(attr: boolean): string {
     const start = this.i;
     const re = attr ? /[\w$:-]/ : /[\w$.:-]/;
@@ -562,7 +579,7 @@ export class Scanner {
     const name = this.name(false);
     const attrs: Attr[] = [];
     for (;;) {
-      const ws = this.whitespace();
+      const ws = this.tagSpace();
       if (this.src.startsWith("/>", this.i)) {
         this.i += 2;
         return { kind: "element", name, attrs, children: [], selfClosing: true, tail: ws, start, end: this.i };

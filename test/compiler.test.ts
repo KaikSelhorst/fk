@@ -16,6 +16,15 @@ describe("compiler", () => {
     expect(out).toContain("(_$p.id === undefined ? ((_$d1 ??= [make()])[0]) : _$p.id)");
   });
 
+  test("comments between a tag's attributes: the tag compiles, its attributes kept", () => {
+    const out = compile('const a = <dialog\n  open\n  // closes on a click\n  onClick={(e) => {\n    f(e);\n  }}\n  /* a label */ title="x"\n/>;');
+    expect(out).toContain('_$template("<dialog open title=x>"');
+    expect(out).toContain('_$delegate("click")');
+    expect(out).not.toContain("<dialog\n");
+    // a component's props too
+    expect(compile("const a = <C\n  // the count\n  n={1}\n/>;")).toMatch(/_\$c\(C, \{ n: \(\s*1\) \}\)/);
+  });
+
   test("event delegation is set up where the module's code starts, after a hashbang and directives", () => {
     const T = 'var _tmpl$1 = /* @__PURE__ */ _$template("<b>x", 0, 1); ';
     expect(compile('const a = <b onClick={f}>x</b>;').startsWith(T + '_$delegate("click"); const a')).toBe(true);

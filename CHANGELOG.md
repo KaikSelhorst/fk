@@ -18,6 +18,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   parser. Nothing to write or configure; `fk dev` unchanged. The docs'
   guides with a diagram −3.6 to −6.0 kB gzip, every other page the same.
 
+### Fixed
+
+- A comment between a tag's attributes (`// …` or `/* … */`, on a line
+  of its own between two props) left the whole element uncompiled, and
+  the build failed on it with Bun's parse error. The compiler skips it as
+  it skips spaces.
+
 ## [0.51.1] - 2026-12-25
 
 The rows v0.51.0 had fk behind, measured again and worked on: a link's
