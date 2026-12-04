@@ -1,6 +1,6 @@
 // Runs in both modes (compiled by test/preload.ts, or FK_COMPILE=0): the same
 // JSX must produce the same DOM through templates and through the runtime.
-import { container, fire } from "./dom-shim";
+import { container, document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { memo, render, signal } from "fk";
 import { FkElement, FkTemplate } from "fk/internal";
@@ -173,6 +173,13 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     const root = container();
     render(<div><input ref={(el) => got.push(el)} /><img ref={(el) => got.push(el)} /></div>, root);
     expect(got.map((el) => el.nodeName)).toEqual(["INPUT", "IMG"]);
+  });
+
+  test("a ref gets an element of the page's document: its URLs resolved before it is in the page", () => {
+    const got: string[] = [];
+    const root = container();
+    render(<div><a href="/docs/x?q=1" ref={(a) => got.push(a.pathname, String(a.ownerDocument === (document as unknown)))} /></div>, root);
+    expect(got).toEqual(["/docs/x", "true"]);
   });
 
   test("invalid HTML nesting still renders as written", () => {

@@ -313,6 +313,12 @@ class MDocument extends MNode {
   createElement(tag: string) {
     return new MElement(tag);
   }
+  /** a node taken out of where it is (a template's contents) into this document */
+  adoptNode<T extends MNode>(n: T): T {
+    n.parentNode?.removeChild(n);
+    adopt(n, false);
+    return n;
+  }
   createElementNS(ns: string, tag: string) {
     return new MElement(tag, ns);
   }

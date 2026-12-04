@@ -1110,7 +1110,11 @@ export function $template(html: string, svg: number, elements: number): () => No
       // the compiler already avoids invalid nesting; this catches anything it missed (in development: a template is the same in both)
       if (process.env.NODE_ENV !== "production" && countElements(node) !== elements)
         throw new Error(`fk: the browser's HTML parser restructured this template, which nests an element where HTML does not allow it (a <div> in a <p>, a <tr> outside a table): ${html}. Nest it as HTML allows`);
-      proto = protos[asSvg] = node;
+      // the page's, as the elements made with createElement: a clone then
+      // resolves its URLs (an <a>'s pathname, an <img>'s src) and is upgraded
+      // as a custom element before it is in the page (in the template's
+      // document, it has no URL: its ref read "" for an <a>'s pathname)
+      proto = protos[asSvg] = document.adoptNode(node);
       if (svg === 0 && node.firstChild === null && (node as Element).attributes.length === 0) tag = (node as Element).localName;
     }
     return tag !== "" ? document.createElement(tag) : proto.cloneNode(true);

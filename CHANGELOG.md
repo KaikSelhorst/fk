@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- An element from a compiled template is the page's as soon as it is made,
+  as one from `createElement` is: a ref reads its resolved URLs (an `<a>`'s
+  `pathname` was `""` before it was in the page) and a custom element is
+  upgraded before it is in the page. Measured against v0.51.0 alternated
+  (tables, control flow, dashboard, startup, router): no difference past
+  the noise.
+
 ## [0.51.0] - 2026-12-25
 
 Servers outside Bun (Lab: deploy-targets, sockets-anywhere, socket-rooms,
