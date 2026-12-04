@@ -2577,6 +2577,82 @@ for the control-flow operations).
   FK_BUILD: in full in fk dev and in the builds, short in a server); a
   server without one +8 B raw (the compressor's check), the same gzip.
 
+### Priority 33: the rows v0.51.0's benchmarks had fk behind (after v0.51.0)
+
+Every row fk was not first in (`bench/results/v0.51.0/`: 10 behind, 11
+tied), each measured again alone before anything changed.
+
+#### 33.1 A link's data read as it arrives · ✅
+- **Problem:** the mouse click to a post's title styled (`bench/meta/css.ts`,
+  CPU 4×, slow 4G) was 13–18 ms in every release since v0.40.0, SolidStart's
+  6–8. A trace of the click: the data asked for on hover had arrived ~160 ms
+  before it, but the router took it only as a Response, so the page waited
+  for its body, read at the click: one task more (the network's), then the
+  render, ~10 ms after the click.
+- **Now:** the press reads the data as it arrives (`clone().json()`, the
+  Response kept for a redirect or a failure); a route's `ready()` takes data
+  read ahead (fresh: under 3 s) into the cache, so the click renders the
+  page in its own task. The hover's code-only load asks `ready(path,
+  false)`: it never takes the data, so a link pointed at and not clicked
+  leaves nothing for later (v0.31.0's stale page).
+- **Measured:** click → title styled 14 → 5 ms (SolidStart 7), the
+  navigation from code the same (191–201 ms, SolidStart 235–241). +85 B
+  gzip in a `routes/` app (the blog's client 14,937 → 15,022 B; +102 first,
+  with the body re-wrapped as a new Response).
+
+#### 33.2 fk/sound ready on the reader's first press · ✅
+- **Problem:** the first sound of a file 18.1 ms, Howler 10–11 (CPU 4×):
+  Howler makes its context as the page loads and resumes it on the reader's
+  first click, before the app asks for a sound; fk made it, and fetched the
+  set's files, with the first sound.
+- **Now:** the first `pointerdown` or `keydown` on a page with sounds,
+  their setting on, makes the context, resumes it and makes each set's
+  output (its files fetched): the button goes down before its click, so
+  the click's sound starts at once. It rests after 30 s if nothing sounds.
+- **Measured** (`bench/sound/run.ts`): a file's first sound 18.1 → 0.3 ms
+  (Howler 10.0, use-sound 10.0), notes' 17.1 → 3.1 (Tone.js 41.4, Web Audio
+  by hand 15.0). +56–59 B gzip in an app with fk/sound.
+
+#### 33.3 One object per WebSocket on Bun · ✅
+- **Problem:** memory per connection 8.8 → 11.1 KB in v0.51.0 (Nuxt 11.3,
+  Bun alone 8.2): each connection kept its room, data and socket in an
+  object, and its peer in another.
+- **Now:** the peer is what Bun keeps (`ws.data`), made at the upgrade.
+- **Measured** (`bench/meta/ws.ts`, three rounds alternated; its RSS reads
+  vary by ~2 KB from run to run): 11.19 / 11.05 / 11.11 → 9.40 / 10.69 /
+  9.30 KB. Not setting `binaryType` measured within that noise (9.29,
+  11.23): kept.
+
+#### 33.4 Measured and left · ❌
+- **4× table, append and clear** (Solid 20.5 and 20.3 against fk 22.9 and
+  23.2 in the suite): run alone twice, fk 23.2 / 23.5 and 24.2 / 22.4 ms,
+  Solid 23.6 / 24.1 and 23.0 / 23.5. The suite's run was Solid's best.
+- **Deep chain** (alien-signals 32.2–32.7 ms, fk 34.9–35.6): `run()` with
+  try/catch on the error path instead of try/finally (no exception frame
+  on the common path): the 14 scenarios +0.9% (3 rounds alternated), the
+  deep chain the same. An iterative `updateIfNecessary` was dropped before
+  (18.6).
+- **50,000-URL sitemap, p99** (Next.js 1,930 ms, fk 2,167): run alone,
+  fk 33–42 req/s against Next.js's 40, its p99 2.4–3.2 s against 2.1–2.4.
+  The day-keeping date formatter again (32.5): 6 → 2.3 ms for 50,000 dates
+  alone, but each date then a rope the Response flattens: one request
+  25.5 → 37–41 ms. Dropped again; the work is one request's (~25 ms:
+  the dates, the Response, gzip).
+- **An exit's start** (Vue 65 ms, fk 214; the enter 137 against 178):
+  1,000 `new Animation` cost 153 ms at CPU 4× of the 158 until the next
+  frame; Vue only adds classes (4 ms) and its transitions start in the
+  frames after (its longest frame 312 ms against fk's 215, 31 dropped
+  against 12, its exit done at 675 ms against 264). CSS animations instead
+  (`style.animation`): 274 ms until the frame. The promises fk waits on:
+  within the noise. fk is as fast as by hand (226 ms).
+- **A server function's JavaScript** (fk 681 B, Nuxt 26): Nuxt calls an API
+  route with `$fetch`, already in its runtime. fk's call carries files,
+  a redirect, `{ data, error }` and `progress()` (441 B before v0.47.0).
+- **The bundle** (fk 8.31 kB, Solid 7.28): +141 B since v0.48.0, the
+  security fixes of v0.50.0 (a `javascript:` URL from data, markup from a
+  spread, `on…` in any case). The `javascript:` test as a replace and a
+  short regex: 64 B smaller raw, 3 B larger gzip.
+
 ### Priority 4: lists (`For`)
 
 #### 4.1 Map-free diff for small changes 🔥 · S · ✅ v0.2.0

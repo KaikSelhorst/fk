@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A link's data asked for ahead of its click (the mouse over it, pressed)
+  is read as it arrives, and the click renders the page in its own task:
+  click to a post's title styled 14 → 5 ms (CPU 4×, slow 4G; SolidStart 7).
+  +85 B gzip in a `routes/` app.
+- fk/sound: the reader's first press or key, the setting on, readies the
+  audio (the context made and running, the sets' files fetched) for the
+  sound its click asks for: a file's first sound 18.1 → 0.3 ms (Howler 10),
+  notes' 17.1 → 3.1 ms. +56–59 B gzip.
+- WebSockets on Bun: one object per connection (its peer is what Bun keeps
+  with it): memory per connection ~11.1 → ~9.8 KB.
+
 ### Fixed
 
 - An element from a compiled template is the page's as soon as it is made,
