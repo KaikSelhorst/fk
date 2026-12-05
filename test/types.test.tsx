@@ -1,7 +1,7 @@
 // Type-level checks of the public API: `bun run typecheck` fails if they
 // break. The runtime part only makes sure the file is valid.
 import { expect, test } from "bun:test";
-import { href, navigate, Route, Router, setSearch, url, match, navigating, params, search } from "fk/router";
+import { href, navigate, Route, Router, setSearch, url, match, navigating, params, search, type ParamsOf } from "fk/router";
 import { Dynamic, For, hydrate, lazy, Match, memo, Portal, Switch, signal, type Children, type Component, type JSX, type Reactive, type ReadonlySignal } from "fk";
 // the type only: loading fk/server would load the server layer into this process
 declare const renderToString: typeof import("fk/server").renderToString;
@@ -32,6 +32,10 @@ test("public types", () => {
       <p>static</p>
     </Match>
   </Switch>;
+
+  // a parameter with an extension after it: its name only
+  is<Equal<ParamsOf<"/docs/[...path].md">, { path: string }>>();
+  is<Equal<ParamsOf<"/posts/[slug].json">, { slug: string }>>();
 
   // the head: Open Graph's <meta property>, and the document's <html lang>
   <meta property="og:title" content={() => user.value?.name} />;

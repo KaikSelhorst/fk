@@ -17,12 +17,28 @@ and the project uses [Semantic Versioning](https://semver.org/).
   with one language had no way to set it. The browser's code the same
   for an app that does not write it; the server +0.2 kB gzip.
 
+- A parameter with an extension after it in a route's name:
+  `routes/posts/[slug].json.ts` answers `/posts/signals.json` with `slug`
+  "signals", `routes/docs/[...path].md.ts` `/docs/a/b.md` with `path`
+  "a/b"; ranked before the same parameter without one, so `[slug].tsx`
+  beside it keeps every other path. Links, `ParamsOf`, `prerender()`'s
+  list and `fk/router`'s `<Route path>` take it too. +0.1 kB gzip in an
+  app with `routes/`.
+
 ### Changed
 
 - The docs: each page has a description, a canonical URL and a link preview (Open
   Graph, a picture of its own), its `<html lang>`; `/docs` sends the
   reader to `/docs/introduction`, its one URL; the deploy overview's title
   is "Deploy", each host's "Deploy to …".
+
+### Fixed
+
+- A route's name with a `[` that is not a whole parameter
+  (`[...path]x.ts`, `post-[slug].tsx`, a folder `[...rest]/` or
+  `[id].json/`) was read wrong without a word (`[...path].md.ts` took
+  every path under its folder, its parameter undefined). Now `fk dev` and
+  `fk build` stop on it, naming the names fk reads.
 
 ## [0.52.0] - 2026-12-26
 

@@ -58,6 +58,15 @@ const FileRouting = () => (
         </tr>
         <tr>
           <td>
+            <code>routes/posts/[slug].json.ts</code>
+          </td>
+          <td>
+            <code>/posts/signals.json</code>…: a parameter with an extension after it, the value without it (<code>slug</code> is{" "}
+            <code>"signals"</code>). Before <code>[slug]</code> beside it, which keeps every other path
+          </td>
+        </tr>
+        <tr>
+          <td>
             <code>routes/layout.tsx</code>
           </td>
           <td>a layout (a reserved name): wraps its folder's pages</td>
@@ -88,6 +97,16 @@ const FileRouting = () => (
     <Code title="routes/docs/[...path].tsx">{`
       // /docs/guides/install: path is "guides/install", the rest of the path as one string
       export const load = ({ params }: LoadArgs<"/docs/[...path]">) => docs.page(params.path.split("/"));
+    `}</Code>
+    <p>
+      A parameter is the whole name, <code>[name]</code> or <code>[...name]</code>, with an extension after it or not: an endpoint that
+      answers a page's data in another form (JSON, a feed, Markdown) is named as that page with its extension. Any other name with a{" "}
+      <code>[</code> (<code>post-[slug].tsx</code>, a folder <code>[id].json/</code>) is an error that says so.
+    </p>
+    <Code title="routes/docs/[...path].md.ts">{`
+      // /docs/guides/install.md: path is "guides/install"; /docs/guides/install is still the page's
+      export const GET = async ({ params }: LoadArgs<"/docs/[...path].md">) =>
+        new Response(await docs.markdown(params.path), { headers: { "content-type": "text/markdown; charset=utf-8" } });
     `}</Code>
     <p>
       A page or a layout may export <code>load</code>. It runs on the server only: the browser's build drops it, with what only it imports (a

@@ -292,7 +292,13 @@ Its own entry point: an app that does not import it carries none of it.
 `<Route>`s are read once from the Router's children (as `Switch` reads its
 cases), flattened into branches (the chain of routes to a leaf and its
 joined pattern) and sorted by specificity per segment: static, `[param]`, the
-path's end, `[...rest]`. Patterns are written as route files are named, so
+path's end, `[...rest]`. A parameter may have an extension after it
+(`[slug].json`, `[...path].md`, `Segment.ext`): it matches a (last) segment
+that ends with it, its value without it, and ranks before the same parameter
+without one (a rest with one before a plain `[param]`, so `/docs/a.md` is
+`[...path].md`'s beside `[slug]`). `scanRoutes` refuses any other name with
+a `[` or `]` (`post-[slug]`, a folder `[...rest]/` or `[id].json/`), which
+`parse` would read wrong. Patterns are written as route files are named, so
 fk/routes passes its files' segments to the Router as they are. The match is a memo whose `equals` compares the branch
 and the parameters; each depth shows its route through a memo of the route,
 so a route stays mounted while its parameters change and a layout while its

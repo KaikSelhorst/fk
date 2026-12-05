@@ -55,7 +55,7 @@ export type RouteKey<Kind = "page" | "layout" | "endpoint"> = Known extends true
   ? { [K in keyof RouteMap]: RouteMap[K] extends { kind: Kind } ? K : never }[keyof RouteMap] & string
   : string;
 
-type KeySegment<S extends string> = S extends `[...${infer N}]` ? { [K in N]: string } : S extends `[${infer N}]` ? { [K in N]: string } : {};
+type KeySegment<S extends string> = S extends `[...${infer N}]${string}` ? { [K in N]: string } : S extends `[${infer N}]${string}` ? { [K in N]: string } : {};
 type KeySplit<P extends string> = P extends `${infer A}/${infer B}` ? KeySegment<A> & KeySplit<B> : KeySegment<P>;
 /** The parameters of a pattern or a route file's key: `ParamsOf<"/posts/[slug]/[...rest]">` is `{ slug: string; rest: string }`; any string, `Params`. */
 export type ParamsOf<K extends string> = [K] extends [never] ? Params : string extends K ? Params : { [N in keyof KeySplit<K>]: string };
@@ -505,11 +505,13 @@ const PARAM = 3;
 const END = 2;
 const SPLAT = 1;
 
-/** A path pattern's segments: a static name, `[param]` or a final `[...rest]`. */
+/** A path pattern's segments: a static name, `[param]` or a final `[...rest]`, either with an extension after it (`[slug].json`). */
 export interface Segment {
   kind: number;
   /** the name to match (static) or the parameter's name */
   name: string;
+  /** what the path's (last) segment ends with after the parameter: ".md" of `[...path].md`, "" without */
+  ext: string;
 }
 
 /** A pattern's segments ("/posts/[slug]"): one parser for fk/router and fk/routes (the server's pages and endpoints). */
@@ -517,11 +519,10 @@ export function parse(path: string): Segment[] {
   const out: Segment[] = [];
   for (const s of path.split("/")) {
     if (s === "") continue;
-    if (s.startsWith("[...")) {
-      out.push({ kind: SPLAT, name: s.slice(4, -1) });
-      break;
-    }
-    out.push(s[0] === "[" ? { kind: PARAM, name: s.slice(1, -1) } : { kind: STATIC, name: s });
+    const end = s.indexOf("]");
+    const rest = s.startsWith("[...");
+    out.push(s[0] === "[" ? { kind: rest ? SPLAT : PARAM, name: s.slice(rest ? 4 : 1, end), ext: s.slice(end + 1) } : { kind: STATIC, name: s, ext: "" });
+    if (rest) break;
   }
   return out;
 }
@@ -545,14 +546,14 @@ export function matchPattern(pattern: Segment[], path: string[], prefix: boolean
   const params: Params = {};
   for (let i = 0; i < pattern.length; i++) {
     const p = pattern[i]!;
-    if (p.kind === SPLAT) {
-      params[p.name] = path.slice(i).join("/");
-      return params;
-    }
-    const s = path[i];
-    if (s === undefined) return null;
-    if (p.kind === PARAM) params[p.name] = s;
-    else if (p.name !== s) return null;
+    const v = p.kind === SPLAT ? path.slice(i).join("/") : path[i];
+    if (v === undefined || (p.kind === STATIC && p.name !== v)) return null;
+    if (p.kind === STATIC) continue;
+    // with an extension: a (last) segment that ends with it, something before it
+    const n = v.length - p.ext.length;
+    if (p.ext !== "" && !(n > 0 && v.endsWith(p.ext) && v[n - 1] !== "/")) return null;
+    params[p.name] = v.slice(0, n);
+    if (p.kind === SPLAT) return params;
   }
   return prefix || path.length === pattern.length ? params : null;
 }
@@ -596,11 +597,18 @@ function branches(routes: RouteDef[], parents: RouteDef[], pattern: Segment[], o
   return out;
 }
 
+/**
+ * A segment's weight in the ranking: an extension makes a parameter more
+ * specific than one without (`[slug].json` before `[slug]`), and a rest with
+ * one more than a parameter without (`/docs/a.md` is `[...path].md`'s).
+ */
+const weight = (s: Segment | undefined) => (s === undefined ? END : s.ext === "" ? s.kind : s.kind === PARAM ? 3.6 : 3.4);
+
 /** For a sort, more specific first: per segment, static, then `[param]`, then `[...rest]`; the order written on a tie. */
 export function specific(a: Segment[], b: Segment[]): number {
   const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i++) {
-    const d = (b[i]?.kind ?? END) - (a[i]?.kind ?? END);
+    const d = weight(b[i]) - weight(a[i]);
     if (d !== 0) return d;
   }
   return 0;

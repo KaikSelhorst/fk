@@ -101,6 +101,27 @@ describe("Router", () => {
     expect(html(root)).toBe('<p>{"all":""}</p>');
   });
 
+  test("a parameter with an extension: the value without it, ranked before the same parameter without one", () => {
+    const Show = (p: { kind: string }) => {
+      const ps = params();
+      return <p>{p.kind} {() => JSON.stringify(ps.value)}</p>;
+    };
+    const root = mount(
+      <Router>
+        <Route path="/f/[name]" component={() => <Show kind="page" />} />
+        <Route path="/f/[name].json" component={() => <Show kind="json" />} />
+        <Route path="/docs/[...path].md" component={() => <Show kind="md" />} />
+      </Router>,
+    );
+    navigate("/f/a.json");
+    expect(html(root)).toBe('<p>json {"name":"a"}</p>');
+    navigate("/f/a");
+    expect(html(root)).toBe('<p>page {"name":"a"}</p>');
+    navigate("/docs/deploy/docker.md");
+    expect(html(root)).toBe('<p>md {"path":"deploy/docker"}</p>');
+    expect(href("/docs/[...path].md", { params: { path: "deploy/docker" } } as never)).toBe("/docs/deploy/docker.md");
+  });
+
   test("a route stays mounted while it matches: only its parameters change", () => {
     let mounts = 0;
     let cleanups = 0;

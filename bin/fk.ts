@@ -1181,11 +1181,26 @@ async function devSSR(server: string, _client: string) {
   start();
 }
 
-/** The route files' names under `root/routes`, as one string (to tell an added or removed one). */
-const routeFiles = (root: string) =>
-  scanRoutes(join(root, "routes"), () => {})
-    .map((r) => r.file)
-    .join("\n");
+/** The route files' names under `root/routes`, as one string (to tell an added or removed one); a name fk cannot read, its message (the server started again says it). */
+const routeFiles = (root: string) => {
+  try {
+    return scanRoutes(join(root, "routes"), () => {})
+      .map((r) => r.file)
+      .join("\n");
+  } catch (e) {
+    return String(e);
+  }
+};
+
+/** What reads routes/, or fk stopped with its message when a route's name is one it cannot read (see scanRoutes). */
+function routesOrStop<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith("routes/")) stop(e.message);
+    throw e;
+  }
+}
 
 /**
  * `fk build server.tsx`: dist/client/ (the client, minified, and public/)
@@ -1840,7 +1855,8 @@ switch (command) {
       const gen = join(routesRoot, ".fk");
       const files = { server: join(gen, "server.ts"), client: join(gen, "client.ts") };
       if (process.env.FK_SSR_CHILD) {
-        generate(routesRoot);
+        // (a route's name fk cannot read: said, and the next rename in routes/ starts this again)
+        routesOrStop(() => generate(routesRoot));
         // a save: the routes written again (a load or a middleware added changes them)
         await serveSSR(files.server, files.client, () => generate(routesRoot));
       } else await devSSR(files.server, files.client);
@@ -1897,7 +1913,7 @@ switch (command) {
   case "build": {
     const outdir = flag("outdir", "dist");
     if (routesRoot !== null) {
-      const files = generate(routesRoot, true);
+      const files = routesOrStop(() => generate(routesRoot, true));
       await buildSSR(files.server, files.client, outdir, staticBuild ? outdir : undefined);
       break;
     }

@@ -63,6 +63,25 @@ const noindexed = (source: string) => {
 };
 const DEFAULT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b[^}]*\}/;
 
+/** A parameter in a route's name: `[slug]` or `[...rest]`, a file's with an extension after it (`[slug].json`). */
+const PARAM_NAME = /^\[(?:\.{3})?[A-Za-z_$][\w$]*\](?:\.[\w-]+)*$/;
+
+/** A folder's or a file's name with a `[` or `]` that is not a parameter fk reads: an error that shows the ones it does. */
+function checkName(root: string, path: string, segment: string, folder: boolean): void {
+  if (!/[[\]]/.test(segment)) return;
+  const ext = /\](\.[\w.-]+)$/.exec(segment)?.[1];
+  if (PARAM_NAME.test(segment) && !(folder && ext !== undefined) && !(folder && segment.startsWith("[...")))
+    return;
+  throw new Error(
+    `routes/${relative(root, path)}: fk reads a parameter in a route's name as the whole ${folder ? "folder" : "file"} name, and found "${segment}". ` +
+      (folder
+        ? segment.startsWith("[...")
+          ? `A rest ([...name]) is the path's end: make it a file, ${segment}.tsx or .ts`
+          : `A folder is [name], with no extension after it: put the extension on the file inside ([name].json.ts)`
+        : `Write [name] or [...name] for the rest of the path, either with an extension after it: [slug].tsx, [...path].tsx, [slug].json.ts, [...path].md.ts`),
+  );
+}
+
 /** The route files under `root`, in a stable order; `warn` gets names that look like a mistake. */
 export function scanRoutes(root: string, warn: (message: string) => void = console.warn): ScannedRoute[] {
   const out: ScannedRoute[] = [];
@@ -71,11 +90,13 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       if (name.startsWith("_") || name.startsWith(".")) continue;
       const path = join(dir, name);
       if (statSync(path).isDirectory()) {
+        checkName(root, path, name, true);
         walk(path, [...segs, name]);
         continue;
       }
       if (!EXT.test(name) || name.endsWith(".d.ts") || /\.(test|spec)\./.test(name)) continue;
       const base = name.replace(EXT, "");
+      checkName(root, path, base, false);
       // routes/session.ts and routes/i18n.ts: how the app's sessions and languages work, not pages (see appFile)
       if (segs.length === 0 && (base === "session" || base === "i18n")) continue;
       for (const reserved of ["layout", "middleware", "error"])

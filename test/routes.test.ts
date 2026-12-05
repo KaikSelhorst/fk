@@ -405,6 +405,66 @@ describe("matching", () => {
   });
 });
 
+describe("a parameter with an extension ([slug].json, [...path].md)", () => {
+  const e = (id: string, dir: string[], seg: string, mod: RouteModule): RouteEntry => ({ id, kind: "endpoint", dir, seg, load: false, mod });
+  const routes: RouteEntry[] = [
+    { id: "rest", kind: "page", dir: [], seg: "[...rest]", load: false, mod: { default: () => null } },
+    { id: "doc", kind: "page", dir: ["docs"], seg: "[slug]", load: false, mod: { default: () => null } },
+    { id: "intro", kind: "page", dir: ["docs"], seg: "introduction", load: false, mod: { default: () => null } },
+    e("md", ["docs"], "[...path].md", { GET: ({ params }) => new Response(`# ${params.path}`) }),
+    e("json", ["posts"], "[slug].json", { GET: ({ params }) => ({ slug: params.slug }) }),
+    { id: "post", kind: "page", dir: ["posts"], seg: "[slug]", load: false, mod: { default: () => null } },
+  ];
+  const call = (path: string) => endpointResponse(routes, new Request("http://site.test" + path));
+
+  test("the parameter is the segment without it; the rest's, the path without it, slashes kept", async () => {
+    expect(await (await call("/docs/introduction.md"))!.text()).toBe("# introduction");
+    expect(await (await call("/docs/deploy/docker.md"))!.text()).toBe("# deploy/docker");
+    expect(await (await call("/posts/hello.json"))!.json()).toEqual({ slug: "hello" });
+  });
+
+  test("more specific than the same parameter without one; a path without the extension, or with nothing before it, is not its", async () => {
+    // a page beside it ([slug], introduction) keeps its own paths
+    expect(findPage(routes, "/docs/introduction")?.page.id).toBe("intro");
+    expect(findPage(routes, "/docs/other")?.page.id).toBe("doc");
+    expect(await call("/docs/introduction")).toBeNull();
+    expect(await call("/docs/.md")).toBeNull();
+    expect(await call("/docs/a/.md")).toBeNull();
+    expect(await call("/docs.md")).toBeNull();
+    expect(await call("/posts/hello")).toBeNull();
+    expect(await call("/posts/.json")).toBeNull();
+    expect(await call("/posts/a/b.json")).toBeNull();
+  });
+
+  test("prerender()'s list fills it as a link does: the extension after the value", async () => {
+    const md = routes[3]!;
+    expect(await pathsOf(md, prerender(() => [{ path: "introduction" }, { path: "deploy/docker" }]))).toEqual(["/docs/introduction.md", "/docs/deploy/docker.md"]);
+  });
+
+  test("a name with a [ or ] fk cannot read is an error that shows the ones it reads", () => {
+    for (const [file, says] of [
+      ["docs/[...path]x.ts", 'routes/docs/[...path]x.ts: fk reads a parameter in a route\'s name as the whole file name, and found "[...path]x"'],
+      ["post-[slug].tsx", 'found "post-[slug]"'],
+      ["[slug.tsx", 'found "[slug"'],
+      ["[...all]/index.tsx", "A rest ([...name]) is the path's end: make it a file, [...all].tsx or .ts"],
+      ["[id].json/index.tsx", "A folder is [name], with no extension after it: put the extension on the file inside ([name].json.ts)"],
+    ] as const) {
+      const root = folder({ [file]: page });
+      try {
+        expect(() => scanRoutes(root, () => {})).toThrow(says);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+    const root = folder({ "[slug].json.ts": "export const GET = () => 1;", "docs/[...path].md.ts": "export const GET = () => 1;", "[a]/[b].tsx": page, "feed.xml.ts": "export const GET = () => 1;" });
+    try {
+      expect(scanRoutes(root, () => {}).map((r) => [...r.dir, r.seg].join("/"))).toEqual(["[a]/[b]", "[slug].json", "docs/[...path].md", "feed.xml"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("middleware", () => {
   test("middleware.ts is a folder's middleware: never a page, never in the browser's manifest; its types list it above each file", () => {
     const root = folder({
