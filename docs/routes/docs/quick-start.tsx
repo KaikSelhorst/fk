@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="quick-start" Page={QuickStart} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "A first fk app: a routes/ folder where each file is a page, rendered on the server and hydrated in the browser, with nothing to configure.";
+
+export default () => <GuidePage slug="quick-start" description={description} Page={QuickStart} />;
 
 const QuickStart = () => (
   <>

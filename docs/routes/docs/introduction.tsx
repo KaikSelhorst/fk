@@ -7,7 +7,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="introduction" Page={Intro} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "fk is a reactive web framework for Bun: components run once, only what a signal changes is updated, no virtual DOM. Light, fast and simple, measured.";
+
+export default () => <GuidePage slug="introduction" description={description} Page={Intro} />;
 
 const Intro = () => (
   <>

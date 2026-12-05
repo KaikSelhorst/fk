@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="static-pages" Page={StaticPages} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Prerender pages that change with a deploy, not with each visitor: fk build writes them to files, and the sitemap lists them.";
+
+export default () => <GuidePage slug="static-pages" description={description} Page={StaticPages} />;
 
 const StaticPages = () => (
   <>

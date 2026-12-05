@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="installation" Page={Install} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Install fk with Bun, set up TypeScript's JSX for it, and render a first component in the browser.";
+
+export default () => <GuidePage slug="installation" description={description} Page={Install} />;
 
 const Install = () => (
   <>

@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="compiler" Page={Compiler} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "fk's JSX compiler: static HTML parsed once and cloned as templates, only the dynamic parts wired, every expression kept live.";
+
+export default () => <GuidePage slug="compiler" description={description} Page={Compiler} />;
 
 const Compiler = () => (
   <>

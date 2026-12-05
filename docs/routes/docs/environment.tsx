@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="environment" Page={Env} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Environment variables in fk: process.env on the server, .env files loaded by Bun, and only PUBLIC_ variables in the browser.";
+
+export default () => <GuidePage slug="environment" description={description} Page={Env} />;
 
 const Env = () => (
   <>

@@ -7,7 +7,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="server" Page={Server} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Server rendering in fk: templates compiled to strings on the server, streamed with Suspense, then hydrated without creating nodes again.";
+
+export default () => <GuidePage slug="server" description={description} Page={Server} />;
 
 const Server = () => (
   <>

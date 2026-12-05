@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="async" Page={Async} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Async data in fk: a resource is a signal that loads, with live loading and error states, and Suspense shows a fallback while it waits.";
+
+export default () => <GuidePage slug="async" description={description} Page={Async} />;
 
 const Async = () => (
   <>

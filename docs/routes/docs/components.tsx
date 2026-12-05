@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="components" Page={Components} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "fk components are functions that run once, with props that stay live, even destructured, and children, refs and context.";
+
+export default () => <GuidePage slug="components" description={description} Page={Components} />;
 
 const Components = () => (
   <>

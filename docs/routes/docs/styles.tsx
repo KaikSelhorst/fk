@@ -7,7 +7,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="styles" Page={Styles} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Styling fk components: imported CSS, CSS modules with class names unique to their file, and only the CSS a page uses.";
+
+export default () => <GuidePage slug="styles" description={description} Page={Styles} />;
 
 const Styles = () => (
   <>

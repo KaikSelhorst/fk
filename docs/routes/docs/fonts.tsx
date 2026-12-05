@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="fonts" Page={Fonts} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Web fonts in fk with CSS's own @font-face: fk build makes each a file, fits a fallback so text does not jump, and preloads it.";
+
+export default () => <GuidePage slug="fonts" description={description} Page={Fonts} />;
 
 const Fonts = () => (
   <>

@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="i18n" Page={I18n} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Internationalization in fk: locales in the URL, typed messages loaded per page, hreflang, <html lang> and Intl for plurals, numbers and dates.";
+
+export default () => <GuidePage slug="i18n" description={description} Page={I18n} />;
 
 const I18n = () => (
   <>

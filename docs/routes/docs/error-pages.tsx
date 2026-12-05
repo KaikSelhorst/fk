@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="error-pages" Page={ErrorPages} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "error.tsx shows when a route below it fails, inside the layouts around it, with the response's status, on a first load and in a navigation.";
+
+export default () => <GuidePage slug="error-pages" description={description} Page={ErrorPages} />;
 
 const ErrorPages = () => (
   <>

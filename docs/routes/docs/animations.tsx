@@ -7,7 +7,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="animations" Page={Animations} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Animate elements as they enter and leave with fk/animate's presets or any library, and transitions between pages.";
+
+export default () => <GuidePage slug="animations" description={description} Page={Animations} />;
 
 const Animations = () => (
   <>

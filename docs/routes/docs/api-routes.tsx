@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="api-routes" Page={ApiRoutes} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "API routes in fk: a file in routes/ exporting GET, POST, PUT, PATCH or DELETE answers its path with a Response or JSON.";
+
+export default () => <GuidePage slug="api-routes" description={description} Page={ApiRoutes} />;
 
 const ApiRoutes = () => (
   <>

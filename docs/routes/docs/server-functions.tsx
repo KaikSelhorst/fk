@@ -7,7 +7,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="server-functions" Page={ServerFunctions} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Server functions in fk: server(fn) runs on the server and is called from the browser as written, typed end to end, with none of its code shipped.";
+
+export default () => <GuidePage slug="server-functions" description={description} Page={ServerFunctions} />;
 
 const ServerFunctions = () => (
   <>

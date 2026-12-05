@@ -6,7 +6,10 @@ import { GuidePage } from "../../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="deploy/vercel" Page={Vercel} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Deploy an fk static site to Vercel: a vercel.json with clean URLs, built with Bun at each push.";
+
+export default () => <GuidePage slug="deploy/vercel" description={description} Page={Vercel} />;
 
 const Vercel = () => (
   <>

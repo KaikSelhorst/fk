@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="own-server" Page={OwnServer} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Render fk pages from a server of your own: a server entry exporting a fetch handler and a client entry that hydrates.";
+
+export default () => <GuidePage slug="own-server" description={description} Page={OwnServer} />;
 
 const OwnServer = () => (
   <>

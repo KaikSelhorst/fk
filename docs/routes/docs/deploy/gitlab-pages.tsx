@@ -6,7 +6,10 @@ import { GuidePage } from "../../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="deploy/gitlab-pages" Page={GitLabPages} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Deploy an fk static site to GitLab Pages with a .gitlab-ci.yml pages job and the project's name as its base.";
+
+export default () => <GuidePage slug="deploy/gitlab-pages" description={description} Page={GitLabPages} />;
 
 const GitLabPages = () => (
   <>

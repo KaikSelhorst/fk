@@ -6,7 +6,10 @@ import { GuidePage } from "../../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="deploy/github-pages" Page={GitHubPages} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Deploy an fk static site to GitHub Pages with a GitHub Actions workflow and the repository's name as its base.";
+
+export default () => <GuidePage slug="deploy/github-pages" description={description} Page={GitHubPages} />;
 
 const GitHubPages = () => (
   <>

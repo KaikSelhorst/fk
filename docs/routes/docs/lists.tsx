@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="lists" Page={Lists} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Lists in fk are a .map(): rows moved with the fewest moves when the list changes, keyed or by index, and virtual lists for thousands of rows.";
+
+export default () => <GuidePage slug="lists" description={description} Page={Lists} />;
 
 const Lists = () => (
   <>

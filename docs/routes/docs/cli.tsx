@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="cli" Page={Cli} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "fk's CLI: fk dev to develop, fk build for a server or a static site, their options, and what the build does for speed.";
+
+export default () => <GuidePage slug="cli" description={description} Page={Cli} />;
 
 const Cli = () => (
   <>

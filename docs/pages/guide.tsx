@@ -32,14 +32,14 @@ const AsMarkdown = (p: { slug: string }) => {
   );
 };
 
-export const GuidePage = (p: { slug: string; Page: () => Children }) => {
+export const GuidePage = (p: { slug: string; description: string; Page: () => Children }) => {
   const i = GUIDES.findIndex((g) => g.slug === p.slug);
   const guide = GUIDES[i]!;
   const before = GUIDES[i - 1];
   const after = GUIDES[i + 1];
   return (
     <>
-      <Seo title={guide.head ?? guide.title} description={guide.description} path={`/docs/${guide.slug}`} />
+      <Seo title={guide.head ?? guide.title} description={p.description} path={`/docs/${guide.slug}`} />
       <link rel="alternate" type="text/markdown" href={`${SITE}/docs/${guide.slug}.md`} />
       <p.Page />
       <AsMarkdown slug={guide.slug} />

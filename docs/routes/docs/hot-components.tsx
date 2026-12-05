@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="hot-components" Page={Hot} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Hot components in fk dev: a saved component updates in place, the rest of the page and its state stay, with no reload.";
+
+export default () => <GuidePage slug="hot-components" description={description} Page={Hot} />;
 
 const Hot = () => (
   <>

@@ -7,7 +7,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="file-routing" Page={FileRouting} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "File-based routing in fk: each file in routes/ is a page or an endpoint, with layouts, parameters and nested folders.";
+
+export default () => <GuidePage slug="file-routing" description={description} Page={FileRouting} />;
 
 const FileRouting = () => (
   <>

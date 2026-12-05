@@ -5,7 +5,10 @@ import { GuidePage } from "../../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="deploy/railway" Page={Railway} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Deploy an fk app to Railway: the repository's Dockerfile built and run at each push, on the port Railway sets.";
+
+export default () => <GuidePage slug="deploy/railway" description={description} Page={Railway} />;
 
 const Railway = () => (
   <>

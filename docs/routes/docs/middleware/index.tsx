@@ -6,7 +6,10 @@ import { GuidePage } from "../../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="middleware" Page={Middleware} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "middleware.ts runs before every request under its folder, its pages, data and endpoints, for guards, redirects, headers and locals.";
+
+export default () => <GuidePage slug="middleware" description={description} Page={Middleware} />;
 
 const Middleware = () => (
   <>

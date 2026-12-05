@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="sessions" Page={Sessions} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Sessions in fk: session() keeps who a request is between requests, in a sealed cookie or in a store, read and written like cookies().";
+
+export default () => <GuidePage slug="sessions" description={description} Page={Sessions} />;
 
 const Sessions = () => (
   <>

@@ -7,7 +7,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="sound" Page={Sound} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "fk/sound gives an interface sound cues as notes of one scale, named once as data, each played by a function.";
+
+export default () => <GuidePage slug="sound" description={description} Page={Sound} />;
 
 const Sound = () => (
   <>

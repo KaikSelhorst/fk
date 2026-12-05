@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="security" Page={Security} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Security in fk: what it does with values an attacker may control (escaping, javascript: URLs, secrets, cookies, redirects) and what is left to the app.";
+
+export default () => <GuidePage slug="security" description={description} Page={Security} />;
 
 const Security = () => (
   <>

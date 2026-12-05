@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="websockets" Page={WebSockets} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "WebSockets in fk: a route that exports socket takes connections at its path, with rooms, subscribe and publish.";
+
+export default () => <GuidePage slug="websockets" description={description} Page={WebSockets} />;
 
 const WebSockets = () => (
   <>

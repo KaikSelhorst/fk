@@ -6,7 +6,10 @@ import { GuidePage } from "../../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="deploy/docker" Page={Docker} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Deploy an fk app with Docker: the built server runs on Bun, with a Dockerfile, its variables and a graceful shutdown.";
+
+export default () => <GuidePage slug="deploy/docker" description={description} Page={Docker} />;
 
 const Docker = () => (
   <>

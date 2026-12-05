@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="data" Page={Data} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Four ways to get data in fk, one job each: a route's load, a resource, a server function and an API route, picked by who asks and when.";
+
+export default () => <GuidePage slug="data" description={description} Page={Data} />;
 
 const Data = () => (
   <>

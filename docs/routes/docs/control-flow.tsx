@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="control-flow" Page={ControlFlow} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Conditions, branches and switches in fk's JSX: a ternary or && creates only the branch that shows and keeps it while it shows.";
+
+export default () => <GuidePage slug="control-flow" description={description} Page={ControlFlow} />;
 
 const ControlFlow = () => (
   <>

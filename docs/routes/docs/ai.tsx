@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="ai" Page={Ai} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "fk's docs for AI assistants: llms.txt, llms-full.txt and every guide as Markdown, what to put in CLAUDE.md or AGENTS.md, and what assistants get wrong.";
+
+export default () => <GuidePage slug="ai" description={description} Page={Ai} />;
 
 const Ai = () => (
   <>

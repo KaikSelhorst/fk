@@ -5,57 +5,57 @@ import { renderToString } from "fk/server";
 import type { Guide } from "./guides";
 import { content, markdown } from "./markdown";
 import { SITE } from "./pages/seo";
-import g0 from "./routes/docs/introduction.tsx";
-import g1 from "./routes/docs/installation.tsx";
-import g2 from "./routes/docs/quick-start.tsx";
-import g3 from "./routes/docs/reactivity.tsx";
-import g4 from "./routes/docs/stores.tsx";
-import g5 from "./routes/docs/components.tsx";
-import g6 from "./routes/docs/control-flow.tsx";
-import g7 from "./routes/docs/lists.tsx";
-import g8 from "./routes/docs/head.tsx";
-import g9 from "./routes/docs/styles.tsx";
-import g10 from "./routes/docs/fonts.tsx";
-import g11 from "./routes/docs/animations.tsx";
-import g12 from "./routes/docs/sound.tsx";
-import g13 from "./routes/docs/file-routing.tsx";
-import g14 from "./routes/docs/navigation.tsx";
-import g15 from "./routes/docs/typed-routes.tsx";
-import g16 from "./routes/docs/error-pages.tsx";
-import g17 from "./routes/docs/static-pages.tsx";
-import g18 from "./routes/docs/async.tsx";
-import g19 from "./routes/docs/data.tsx";
-import g20 from "./routes/docs/server-functions.tsx";
-import g21 from "./routes/docs/forms.tsx";
-import g22 from "./routes/docs/uploads.tsx";
-import g23 from "./routes/docs/server.tsx";
-import g24 from "./routes/docs/middleware/index.tsx";
-import g25 from "./routes/docs/sessions.tsx";
-import g26 from "./routes/docs/api-routes.tsx";
-import g27 from "./routes/docs/websockets.tsx";
-import g28 from "./routes/docs/environment.tsx";
-import g29 from "./routes/docs/i18n.tsx";
-import g30 from "./routes/docs/router.tsx";
-import g31 from "./routes/docs/own-server.tsx";
-import g32 from "./routes/docs/cli.tsx";
-import g33 from "./routes/docs/hot-components.tsx";
-import g34 from "./routes/docs/deploy/index.tsx";
-import g35 from "./routes/docs/deploy/docker.tsx";
-import g36 from "./routes/docs/deploy/fly.tsx";
-import g37 from "./routes/docs/deploy/railway.tsx";
-import g38 from "./routes/docs/deploy/render.tsx";
-import g39 from "./routes/docs/deploy/cloudflare.tsx";
-import g40 from "./routes/docs/deploy/static.tsx";
-import g41 from "./routes/docs/deploy/github-pages.tsx";
-import g42 from "./routes/docs/deploy/gitlab-pages.tsx";
-import g43 from "./routes/docs/deploy/codeberg-pages.tsx";
-import g44 from "./routes/docs/deploy/vercel.tsx";
-import g45 from "./routes/docs/compiler.tsx";
-import g46 from "./routes/docs/security.tsx";
-import g47 from "./routes/docs/ai.tsx";
+import * as g0 from "./routes/docs/introduction.tsx";
+import * as g1 from "./routes/docs/installation.tsx";
+import * as g2 from "./routes/docs/quick-start.tsx";
+import * as g3 from "./routes/docs/reactivity.tsx";
+import * as g4 from "./routes/docs/stores.tsx";
+import * as g5 from "./routes/docs/components.tsx";
+import * as g6 from "./routes/docs/control-flow.tsx";
+import * as g7 from "./routes/docs/lists.tsx";
+import * as g8 from "./routes/docs/head.tsx";
+import * as g9 from "./routes/docs/styles.tsx";
+import * as g10 from "./routes/docs/fonts.tsx";
+import * as g11 from "./routes/docs/animations.tsx";
+import * as g12 from "./routes/docs/sound.tsx";
+import * as g13 from "./routes/docs/file-routing.tsx";
+import * as g14 from "./routes/docs/navigation.tsx";
+import * as g15 from "./routes/docs/typed-routes.tsx";
+import * as g16 from "./routes/docs/error-pages.tsx";
+import * as g17 from "./routes/docs/static-pages.tsx";
+import * as g18 from "./routes/docs/async.tsx";
+import * as g19 from "./routes/docs/data.tsx";
+import * as g20 from "./routes/docs/server-functions.tsx";
+import * as g21 from "./routes/docs/forms.tsx";
+import * as g22 from "./routes/docs/uploads.tsx";
+import * as g23 from "./routes/docs/server.tsx";
+import * as g24 from "./routes/docs/middleware/index.tsx";
+import * as g25 from "./routes/docs/sessions.tsx";
+import * as g26 from "./routes/docs/api-routes.tsx";
+import * as g27 from "./routes/docs/websockets.tsx";
+import * as g28 from "./routes/docs/environment.tsx";
+import * as g29 from "./routes/docs/i18n.tsx";
+import * as g30 from "./routes/docs/router.tsx";
+import * as g31 from "./routes/docs/own-server.tsx";
+import * as g32 from "./routes/docs/cli.tsx";
+import * as g33 from "./routes/docs/hot-components.tsx";
+import * as g34 from "./routes/docs/deploy/index.tsx";
+import * as g35 from "./routes/docs/deploy/docker.tsx";
+import * as g36 from "./routes/docs/deploy/fly.tsx";
+import * as g37 from "./routes/docs/deploy/railway.tsx";
+import * as g38 from "./routes/docs/deploy/render.tsx";
+import * as g39 from "./routes/docs/deploy/cloudflare.tsx";
+import * as g40 from "./routes/docs/deploy/static.tsx";
+import * as g41 from "./routes/docs/deploy/github-pages.tsx";
+import * as g42 from "./routes/docs/deploy/gitlab-pages.tsx";
+import * as g43 from "./routes/docs/deploy/codeberg-pages.tsx";
+import * as g44 from "./routes/docs/deploy/vercel.tsx";
+import * as g45 from "./routes/docs/compiler.tsx";
+import * as g46 from "./routes/docs/security.tsx";
+import * as g47 from "./routes/docs/ai.tsx";
 
-/** Each guide's page, by its slug (a guide missing here stops the build). */
-export const PAGES: Record<string, Component> = {
+/** Each guide's module (its page, its description), by its slug (a guide missing here stops the build). */
+export const PAGES: Record<string, { default: Component; description: string }> = {
   "introduction": g0,
   "installation": g1,
   "quick-start": g2,
@@ -108,11 +108,14 @@ export const PAGES: Record<string, Component> = {
 
 /** A guide's own HTML: its page rendered alone (no layout), without what is not its text (see content). */
 export async function guideHtml(g: Guide): Promise<string> {
-  const Page = PAGES[g.slug];
+  const Page = PAGES[g.slug]?.default;
   if (Page === undefined) throw new Error(`docs/guide-pages.tsx: the guide "${g.slug}" (docs/guides.ts) has no page in PAGES: import its route file there`);
   return content(await renderToString(() => <Page />));
 }
 
-/** A guide as Markdown: its title, where it is, its description, then its text. */
+/** A guide's description, from its own file (what its <meta name="description"> says). */
+export const descriptionOf = (g: Guide): string => PAGES[g.slug]!.description;
+
+/** A guide as Markdown: where it is and its description, then its text. */
 export const guideMarkdown = async (g: Guide) =>
-  `<!-- ${SITE}/docs/${g.slug}: ${g.description} -->\n\n` + markdown(await guideHtml(g), SITE);
+  `<!-- ${SITE}/docs/${g.slug}: ${descriptionOf(g)} -->\n\n` + markdown(await guideHtml(g), SITE);

@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="stores" Page={Store} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "store() makes an object or an array reactive per property: write it as usual, and only what read that property updates.";
+
+export default () => <GuidePage slug="stores" description={description} Page={Store} />;
 
 const Store = () => (
   <>

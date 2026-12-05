@@ -5,7 +5,10 @@ import { GuidePage } from "../../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="deploy" Page={Deploy} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "Deploy an fk app: a Bun server in a container, a Cloudflare Worker, or a static site for any host.";
+
+export default () => <GuidePage slug="deploy" description={description} Page={Deploy} />;
 
 const Deploy = () => (
   <>

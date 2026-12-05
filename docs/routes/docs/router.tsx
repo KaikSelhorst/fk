@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="router" Page={Routing} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "fk's router without routes/: routes declared in the app, the most specific wins, nested routes as layouts that stay mounted.";
+
+export default () => <GuidePage slug="router" description={description} Page={Routing} />;
 
 const Routing = () => (
   <>

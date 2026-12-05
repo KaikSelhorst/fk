@@ -6,7 +6,10 @@ import { GuidePage } from "../../pages/guide";
 // a static file at the build (fk build, and --static for a static host)
 export const paths = prerender();
 
-export default () => <GuidePage slug="uploads" Page={Uploads} />;
+/** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
+export const description = "File uploads in fk: a server function takes File objects in its arguments or in a form, with their name, type and bytes.";
+
+export default () => <GuidePage slug="uploads" description={description} Page={Uploads} />;
 
 const Uploads = () => (
   <>
