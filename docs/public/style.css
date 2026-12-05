@@ -626,6 +626,33 @@ dialog.search::backdrop {
 .content :is(h2, h3):hover .anchor, .content .anchor:focus-visible {
   opacity: 1;
 }
+/* a guide as Markdown, for an AI assistant: quiet, under the guide */
+.as-markdown {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 3rem;
+  font-size: 0.8rem;
+}
+.as-markdown button,
+.as-markdown a {
+  padding: 0.3rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--muted-fg);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.as-markdown button:hover,
+.as-markdown a:hover {
+  border-color: var(--border-strong);
+  color: var(--foreground);
+}
+.as-markdown + .pager {
+  margin-top: 1.5rem;
+}
 .pager {
   display: grid;
   grid-template-columns: 1fr 1fr;

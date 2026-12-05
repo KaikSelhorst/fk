@@ -46,6 +46,7 @@ export const GUIDES: Guide[] = [
   { slug: "own-server", title: "Your own server", section: "Without routes/", description: "Render fk pages from a server of your own: a server entry exporting a fetch handler and a client entry that hydrates." },
   { slug: "cli", title: "CLI", section: "Tools", description: "fk's CLI: fk dev to develop, fk build for a server or a static site, their options, and what the build does for speed." },
   { slug: "hot-components", title: "Hot components", section: "Tools", description: "Hot components in fk dev: a saved component updates in place, the rest of the page and its state stay, with no reload." },
+  { slug: "ai", title: "AI assistants", section: "AI", head: "fk with AI assistants", description: "fk's docs for AI assistants: llms.txt, llms-full.txt and every guide as Markdown, what to put in CLAUDE.md or AGENTS.md, and what assistants get wrong." },
   { slug: "deploy", title: "Overview", section: "Deploy", head: "Deploy", description: "Deploy an fk app: a Bun server in a container, a Cloudflare Worker, or a static site for any host." },
   { slug: "deploy/docker", title: "Docker", section: "Deploy", head: "Deploy with Docker", description: "Deploy an fk app with Docker: the built server runs on Bun, with a Dockerfile, its variables and a graceful shutdown." },
   { slug: "deploy/fly", title: "Fly.io", section: "Deploy", head: "Deploy to Fly.io", description: "Deploy an fk app to Fly.io: its container built from the repository's Dockerfile, with fly.toml." },

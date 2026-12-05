@@ -27,6 +27,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The docs: an AI section, with `/llms.txt`, `/llms-full.txt` and every
+  guide as Markdown at its address with `.md` (Copy as Markdown on each
+  guide), written by the build from the guides themselves.
 - The docs: each page has a description, a canonical URL and a link preview (Open
   Graph, a picture of its own), its `<html lang>`; `/docs` sends the
   reader to `/docs/introduction`, its one URL; the deploy overview's title

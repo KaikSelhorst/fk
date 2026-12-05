@@ -11,6 +11,8 @@ const KIND = ["comment", "string", "keyword", "type", "number", "function"];
 
 /** The code as text and colored spans. */
 function tokens(code: string, lang: string): any[] {
+  // prose (a CLAUDE.md): no colors
+  if (lang === "text") return [code];
   const out: any[] = [];
   let at = 0;
   const re = lang === "sh" ? SH : TSX;
@@ -39,7 +41,7 @@ function tokens(code: string, lang: string): any[] {
 }
 
 /** `<Code>{`…`}</Code>`: the text's common indentation and blank ends removed. */
-export function Code(p: { children: string; lang?: "tsx" | "sh"; title?: string }) {
+export function Code(p: { children: string; lang?: "tsx" | "sh" | "text"; title?: string }) {
   const text = dedent(p.children);
   const copied = signal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -55,7 +57,7 @@ export function Code(p: { children: string; lang?: "tsx" | "sh"; title?: string 
     timer = setTimeout(() => (copied.value = false), 1500);
   };
   return (
-    <figure class={{ code: true, titled: !!p.title }}>
+    <figure class={{ code: true, titled: !!p.title }} data-lang={p.lang ?? "tsx"}>
       {p.title ? <figcaption>{p.title}</figcaption> : null}
       <button type="button" class="copy" onClick={copy} aria-label={copied.value ? "Copied" : "Copy the code"}>
         {copied.value ? "Copied" : "Copy"}
