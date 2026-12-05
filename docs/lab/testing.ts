@@ -12,7 +12,7 @@ export const study: Feature = {
     { key: "fidelity", label: "Fidelity", hint: "how close to a real browser (selectors, events, CSS, layout)" },
   ],
   notes: [
-    "Set aside (2026-12-21): the recommended option was built, happy-dom and Testing Library as fk's dev " +
+    "Set aside (2026-11-23): the recommended option was built, happy-dom and Testing Library as fk's dev " +
       "dependencies and an app's optional ones, and taken out: fk takes no dependency, not even for development or " +
       "as an optional peer. What remains possible without one (fk's own DOM, the option rated lowest) is not worth " +
       "its upkeep for now. Measured on the way, happy-dom 21: no layout (a 100 px box is 0), no " +

@@ -22,7 +22,7 @@ export const study: Feature = {
       "be read and changed by its user.",
     "Everything needed is in Bun, no package: Web Crypto (`crypto.subtle`: AES-GCM encrypts and authenticates in " +
       "one step, HMAC signs), `bun:sqlite` for a store on the server, `crypto.randomUUID()` for an id. fk takes no " +
-      "dependency (decided 2026-12-21).",
+      "dependency (decided 2026-11-23).",
     "Two families. In the cookie (stateless): the data itself, encrypted; nothing on the server, any machine reads " +
       "it; but ~4 kB at most, and a session cannot be ended before it expires (a stolen cookie stays good). On the " +
       "server (stateful): the cookie holds an id, the data a store keeps; a session ended at once (its cookie, " +

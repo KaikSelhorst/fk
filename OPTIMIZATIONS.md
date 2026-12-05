@@ -67,7 +67,7 @@ problem, the measured evidence, the solution, the estimated gain and the effort.
 | v0.39.0 | features: CSS modules and global CSS with a server (0 B in the browser's bundle; each page's CSS in its head, the app's after it: first paint on slow 4G 208 ms, Nuxt 236, where one stylesheet linked in the head waited for it), pages gzipped by the built server (level 1, past 1,400 B: smaller ones cost ~10 µs for no packet saved; the start shared by a route's pages compressed once at level 9, the rest per request: a 13 kB page 2.5 kB on the wire, +14 µs; a streamed page flushed part by part, its shell not held back), scripts preloaded from the head (the last script on slow 4G 803 → 444 ms; `modulepreload` dropped: compiled on arrival, first paint 40 → 48 ms at CPU 4×); fix: a page inside a layout hydrated twice; every benchmark measured again (fk first in 76 of 89, `bench/results/v0.39.0/`) | — | 490 B (Solid: 866 B) |
 | v0.40.0 | features: error pages (`error.tsx`; +436 B gzip on every routes/ app, the rest only in an app with one, ~0.6 kB; the server renders a failed page a second time, the home 115 → 118 µs, within noise), a link's data asked for when the mouse stays 65 ms over it (+89 B; click to the post's title styled on slow 4G 77 → 17 ms, SolidStart 6); fixes: a failed navigation waits for its route's code, a layout's children made again after a reset, a hydrated title not restored; every benchmark measured again (fk first in 76 of 90, `bench/results/v0.40.0/`) | — | 490 B (Solid: 866 B) |
 | v0.41.0 | one way per thing (GUIDELINES.md): `Show`, `<A>` and `Index` removed for ternaries, `<a href>` and `<For by="index">` (router 7,793 → 7,568 B gzip, async −62, control −18; an app with links and no router 0 B; `For` byte-identical), components returning a branch keep it, a `href` that changes marked again; every benchmark measured again (fk first in 74 of 90, `bench/results/v0.41.0/`; the table at 4× CPU run twice, the machine turned faster mid-run) | — | 490 B (Solid: 866 B) |
-| v0.41.1 | 29.11 `lazy`: a waiting instance is one empty text, no effect (mount 17.7 → 13.2 ms for 1,000 rows at 4× CPU, Solid 14.6; unmount −18%); router links compared by the path the anchor resolved, only a changing `href` watched (navigation to a post 11.3 → 10.7 ms); every benchmark measured again (fk first in 76 of 90, `bench/results/30ddc4e/`) | — | 490 B (Solid: 866 B) |
+| v0.41.1 | 29.11 `lazy`: a waiting instance is one empty text, no effect (mount 17.7 → 13.2 ms for 1,000 rows at 4× CPU, Solid 14.6; unmount −18%); router links compared by the path the anchor resolved, only a changing `href` watched (navigation to a post 11.3 → 10.7 ms); every benchmark measured again (fk first in 76 of 90, `bench/results/40bb8a6/`) | — | 490 B (Solid: 866 B) |
 | v0.41.2 | user effects queued once, `Dynamic` over a signal without a memo (600 → 407 B per slot, mount 13.3 → 11.6 ms at 4× CPU, switch −7%; selection in 10k rows −9%); fix: a lazy error with no ErrorBoundary no longer stops its other instances and their Suspense; every benchmark measured again (fk first in 76 of 90, `bench/results/v0.41.2/`) | — | 490 B (Solid: 866 B) |
 | v0.42.0 | the API held to GUIDELINES.md: a page redirects on the server from its load only (`<Navigate>` there a 500 naming `redirect()`), `fk`, `fk/router` and `fk/routes` export their documented names only (the rest at `fk/internal…`: the same modules, the table app byte-identical), runtime errors with their fix in development and short in production (table app 8,045 → 8,039 B gzip) | — | 490 B (Solid: 866 B) |
 | v0.43.0 | each page with only its own CSS, each route file's CSS a file of its own fetched with the next page's code and data and applied as it shows (the styled blog's home 4.9 → 1.8 kB gzip, Next.js 1.8; the router +260 B gzip in an app with CSS, +40 B without); the blog benchmark made fair, Nuxt and SolidStart load its data on their server; every benchmark measured again (fk first in 79 of 90, `bench/results/v0.43.0/`) | — | 490 B (Solid: 866 B) |
@@ -1769,7 +1769,7 @@ for the control-flow operations).
   takes (`fail`), so an app without one carries none of it. Whatever holds
   the instance (a row, a region) holds the Head and follows its nodes.
   Hydrating, as before (a region that keeps the server's nodes).
-- **Measured** (A/B against 073a3e2, `control.ts --only fk,solid`, CPU 4×,
+- **Measured** (A/B against 03d960b, `control.ts --only fk,solid`, CPU 4×,
   4 alternated rounds, every round): lazy mount 17.7 → 13.2 ms (Solid 14.6),
   lazy unmount 3.45 → 2.83 (Solid 3.5); the other rows the same. Variants:
   the instance as a fragment that knows its Head (no change to `insert`,
@@ -2221,7 +2221,7 @@ for the control-flow operations).
   run is the one kept. `lazy` mount, alternated A/B with v0.40.0 (3 rounds,
   fk and Solid): 17.1 vs 17.2 ms, Solid 14.4: the same gap as before,
   v0.40.0's 16.5 was a lucky run. `Dynamic` mount 13.9 → 14.7 ms in all
-  three rounds (Solid 18.4 → 18.5), 14.4 at 43c6087 (the templates on the
+  three rounds (Solid 18.4 → 18.5), 14.4 at 6e94803 (the templates on the
   module's first line): still first, the cause not found yet. The blog's home
   9,308 → 8,448 req/s in the full run; alternated A/B with v0.40.0, fk
   only: 8,515 / 9,287 vs 8,813 / 8,080, noise (the post page 9,529 →
@@ -2238,8 +2238,8 @@ for the control-flow operations).
   navigation 11.3 → 10.7 ms, script time 0.76 → 0.73 ms, 4 of 6 rounds
   each (bimodal: 9.3–9.8 in three rounds, 11–12.7 in the others). +29 B
   gzip for router apps (7,431 → 7,460), apps without the router the same.
-- **Every benchmark at 30ddc4e** (the links' pass and `lazy` of 29.11;
-  `bench/results/30ddc4e/`, no errors): fk first in 76 of 90, v0.41.0 74.
+- **Every benchmark at 40bb8a6** (the links' pass and `lazy` of 29.11;
+  `bench/results/40bb8a6/`, no errors): fk first in 76 of 90, v0.41.0 74.
   First now: the navigation to a post (11.4 ms, SolidStart 11.5), mounting
   a `lazy` component (13.7 ms, Solid 15.0), clearing 1,000 rows with the
   CPU 4× (24.3, Solid 25.2), selection in 10k rows and kairo mux (Preact).
@@ -2247,14 +2247,14 @@ for the control-flow operations).
   1,000 rows (Solid 23.6 ms, fk 24.1), selecting a row (Vue 3.95, fk 4.05),
   server function calls per second (Nuxt 21,034, fk 20,670; nothing in that
   path changed).
-- **The losses of that run, investigated (ec449ab):**
+- **The losses of that run, investigated (1c8c4a9):**
   - *Selection in 10k rows (core, Preact first):* the writes, not the
     creation (fk 40 ms for 100 writes, Preact 25; creation 4.0 vs 5.0). A
     user effect marked by a write went to `queue`, then to `late` when the
     flush reached it: one push and one branch more per effect. Now `stale`
     puts it in `late` at once (the `late` loop counts toward LOOP too). A/B
     in one process, 50 runs: selection −9.4%, deep the same. Core: 46.2 vs
-    Preact 56.1, then 40.9 vs 43.4 (`bench/results/ec449ab/core.json`).
+    Preact 56.1, then 40.9 vs 43.4 (`bench/results/1c8c4a9/core.json`).
   - *Memory per `Dynamic` slot (React 86 B, fk 600):* the heap was measured
     empty after the warm-up, which had mounted and unmounted every slot;
     React keeps what it unmounted, so its baseline was high and its slot
@@ -2263,7 +2263,7 @@ for the control-flow operations).
     fk 525, Solid 1,291. And fk's `Dynamic` made a memo over `component`
     even when it is a signal given as is, which compares its values
     already: read directly, 600 → 407 B per slot, mount 13.3 → 11.6 ms,
-    switch 16.3 → 15.2 (A/B against 0af2b0e, 3 rounds of 8, 3 of 3).
+    switch 16.3 → 15.2 (A/B against b5b640d, 3 rounds of 8, 3 of 3).
   - *Select row at 4× (Vue 3.95 ms, fk 4.05):* an outlier of that run. The
     profile shows ~1 ms of work per click at 4×, almost all of it native;
     measured again: fk 1.3 then 1.2 ms (vanilla 0.8–1.0, Solid 1.8, Vue
@@ -2274,17 +2274,17 @@ for the control-flow operations).
     diamond against alien-signals change sides too (deep: 29.0 vs 33.9 in
     one run, 35.2 vs 31.0 in the next). The rest are choices (the CSS sent
     once, the 65 ms hover, `load` asked of the server, the bundle).
-  - Every benchmark: 76 of 90 again (`bench/results/ec449ab/`: the tables,
-    control and core measured at ec449ab, the rest copied from 30ddc4e).
-- **Every benchmark for v0.41.2** (f879f6f, `bench/results/v0.41.2/`, no
+  - Every benchmark: 76 of 90 again (`bench/results/1c8c4a9/`: the tables,
+    control and core measured at 1c8c4a9, the rest copied from 40bb8a6).
+- **Every benchmark for v0.41.2** (de4fde0, `bench/results/v0.41.2/`, no
   errors): fk first in 76 of 90. First now: server function calls per
   second (24,483, Nuxt 22,752) and selecting a row at 4× (1.4 ms, vanilla
   0.95, Vue 3.9). No longer first, each within 8% and in the places that
   change sides from run to run: creating 1,000 rows at 4× (Solid 21.3 ms, fk
-  22.1), the navigation to a post (SolidStart 10.5, fk 11.4 as in 30ddc4e),
+  22.1), the navigation to a post (SolidStart 10.5, fk 11.4 as in 40bb8a6),
   a chain of 10 memos (alien-signals 68.4, fk 69.8). `Dynamic`: 526 B per
   slot (React 623, Solid 1,291).
-- **Every benchmark for v0.42.0** (ef4ec36, `bench/results/v0.42.0/`, no
+- **Every benchmark for v0.42.0** (9bbc153, `bench/results/v0.42.0/`, no
   errors): fk first in 74 of 90. The release changed no hot path (the
   reactive core differs by one error message), so the two places lost are
   noise. First again: creating 1,000 rows at 4× and a chain of 10 memos
@@ -2316,7 +2316,7 @@ for the control-flow operations).
   (13.10 → 13.76 kB raw), passed by the generated client only to apps with
   a `.css` file (`routeStyles`, as `errorPages`); without, +40 B (the
   optional calls). The first load of the blog's home −2.8 kB in all.
-- **The blog made fair (eea5eec):** Nuxt's pages read their data with
+- **The blog made fair (b2439d1):** Nuxt's pages read their data with
   `useAsyncData(() => getPost(…))` and SolidStart's with `createAsync(() =>
   getPost(…))`: on a navigation, the data module ran in the browser (it was
   in their client bundles), no request, which no page backed by a database
@@ -2325,13 +2325,13 @@ for the control-flow operations).
   with `"use server"` and the route's `preload`; SvelteKit
   (`+page.server.ts`), Next.js (a server component) and fk (`load`) did
   already. The posts are in no client bundle now. Measured again, fk, Nuxt
-  and SolidStart (`bench/results/eea5eec/`, the rest v0.42.0's): the styled
+  and SolidStart (`bench/results/b2439d1/`, the rest v0.42.0's): the styled
   click from code fk 195 ms, Nuxt 27 → 203, SolidStart 241; with the mouse
   fk 17, SolidStart 7.3 (its router asks as the pointer arrives), Nuxt 212;
   the unstyled navigation to a post fk 12, SolidStart 10.3 → 18, Nuxt 19;
   Nuxt's home 1,828 → 1,521 req/s (useFetch on the server). fk first in 77
   of 90.
-- **Every benchmark for v0.43.0** (98f6834, `bench/results/v0.43.0/`, no
+- **Every benchmark for v0.43.0** (f306889, `bench/results/v0.43.0/`, no
   errors): fk first in 79 of 90. Two results of the full run were outliers
   in code the release did not touch, measured again: the server function's
   calls per second fk 19,797 (Nuxt 22,246), then 25,124 and 22,247 (Nuxt

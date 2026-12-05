@@ -16,7 +16,7 @@ export const study: Feature = {
     },
   ],
   notes: [
-    "Found reviewing the docs (2026-12-22): four of their examples fetched a server function in a resource. Before " +
+    "Found reviewing the docs (2026-11-27): four of their examples fetched a server function in a resource. Before " +
       "the call resolved { data, error }, it gave the data and an error() rejected, the resource's error state (its " +
       "ErrorBoundary, the error page); after, the resource held { data } and an error() was a value no one looked " +
       "at, silently. The study of server functions had counted the destructure in a load, not in a resource.",

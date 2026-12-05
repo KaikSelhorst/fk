@@ -34,7 +34,7 @@ export const study: Feature = {
       "on each click 10.8 ms until it plays; one `<audio>` rewound 0.4 ms, but a second click cuts the first; Web " +
       "Audio, decoded once, 0.1 ms for the call, and the output's own latency 50 ms on this machine for every way. " +
       "Mobile Safari is not measured yet.",
-    "Found and fixed on the way (12d1ce1): `<audio volume={0.3}>`, `playbackRate`, `currentTime` were set as " +
+    "Found and fixed on the way (8995f79): `<audio volume={0.3}>`, `playbackRate`, `currentTime` were set as " +
       "attributes HTML does not have, and did nothing; they are properties now, typed, none written by the " +
       "server, 0 B gzip in the browser. A player is the platform's `<audio>`, whatever is chosen here.",
     "Built (the option chosen), after a review of the prototype: its volume was the whole page's (two sets set " +

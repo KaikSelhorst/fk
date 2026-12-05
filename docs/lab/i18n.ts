@@ -20,7 +20,7 @@ export const study: Feature = {
       "(`DateTimeFormat`), relative times, lists, a language's name (`DisplayNames`), and chooses a plural " +
       "(`PluralRules`: one, few, many, other, as each language has them). `Accept-Language` says what the reader " +
       "asked for; `<html lang>` and `dir` (right to left) what a page is in. fk takes no dependency (decided " +
-      "2026-12-21).",
+      "2026-11-23).",
     "What only a framework can do: the locale in the URL with the file router (`/pt/posts/x` is " +
       "routes/posts/[slug].tsx, the locale read apart), links and `navigate()` keeping it (`href(\"/posts/[slug]\")` " +
       "gives `/pt/posts/x` on a Portuguese page), the root sending a reader to their language, hreflang links in " +
@@ -40,7 +40,7 @@ export const study: Feature = {
       "`format.number` / `format.date`, cached, in the app's time zone; no way to switch language → `href(url(), { " +
       "locale })`, the choice remembered; translators' tools → export and import, not a second format; and a " +
       "strength to keep: a message returning JSX for a link inside a sentence.",
-    "Translated paths left out (decided 2026-12-21). A section's name per locale (`posts` → `artigos`) needs a " +
+    "Translated paths left out (decided 2026-11-24). A section's name per locale (`posts` → `artigos`) needs a " +
       "table checked against the routes, collisions found per locale, the table in the browser for links, and " +
       "redirects when a name changes; a content's slug per locale (`hello-world` → `ola-mundo`) is data: only the " +
       "page's load knows the other locales' (an `alternates` it would return for the language switcher and " +
@@ -178,7 +178,7 @@ const t = messages();
       cons: [
         "The compiler's work to find a page's messages (a dynamic `t[key]` sends all of them)",
         "A message with logic (a function beyond text and plurals) exports as a note, not as text to translate",
-        "Translated paths not here, by choice (2026-12-21): /pt/posts/x, the same path in every locale (see the notes)",
+        "Translated paths not here, by choice (2026-11-24): /pt/posts/x, the same path in every locale (see the notes)",
         "A second reserved file in routes/",
       ],
       cost: "Estimate: the router's locale ~150–300 B gzip for an app with i18n.ts, plural and format ~100 B each when " +

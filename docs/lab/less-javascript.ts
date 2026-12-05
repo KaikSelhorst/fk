@@ -31,7 +31,7 @@ export const study: Feature = {
       "between two (GUIDELINES rule 1). Not done: the runtime has little to lose without losing features. These " +
       "docs' 35.6 kB is ~15 kB of it and ~20 kB of the docs' own code (the sound, the animated diagrams, the layout). " +
       "Loading much less means hydrating less: the islands.",
-    "Measured (2026-12-25), an islands prototype on a copy of these docs (fk build --static, nothing changed in fk): " +
+    "Measured (2026-12-04), an islands prototype on a copy of these docs (fk build --static, nothing changed in fk): " +
       "/docs/introduction's six interactive parts each in an <fk-island> the build wrote (the sound and theme buttons, " +
       "the menu with the sidebar it opens, On this page, the counter demo, the code block with its Copy button), one " +
       "script hydrating each with fk's own hydrate(), its props read from JSON. Every part works as today's (checked " +
@@ -60,7 +60,7 @@ export const study: Feature = {
       "islands is where a design can surprise (rule 1, no surprises): a prop that does not cross, a context that " +
       "does not reach. The questions for the decision: the app marking its islands or the compiler finding them; " +
       "every page or the pages that ask; the in-place navigation measured again with the prefetch.",
-    "Islands set aside for how an app is written (2026-12-25): fast, but a navigation that fetches HTML renders the " +
+    "Islands set aside for how an app is written (2026-12-04): fast, but a navigation that fetches HTML renders the " +
       "layouts again on the server (their load run on every click; the router keeps a layout's data while its folder's " +
       "part of the path stays), props cross as JSON only and a context does not reach in. What follows keeps the " +
       "router, the layouts and their data, and components as they are written today.",

@@ -16,7 +16,7 @@ export const study: Feature = {
     },
   ],
   notes: [
-    "Chosen 2026-12-03, replacing \"bun-only\" (chosen 2026-11-23): Bun to develop, anywhere to run. The user: a framework " +
+    "Chosen 2026-12-03, replacing \"bun-only\" (chosen 2026-11-21): Bun to develop, anywhere to run. The user: a framework " +
       "only on Bun throws away the market of Workers and serverless hosts; Bun stays the one recommended. How the targets look " +
       "is studied in deploy-targets, sockets-anywhere, session-stores and after-response.",
     "Where fk needs Bun today (every `Bun.` in the code): the runtime (signals, the DOM, store, resource, router, " +
