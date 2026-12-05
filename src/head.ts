@@ -121,7 +121,8 @@ export function rtl(lang: string): boolean {
  * is back when it goes.
  */
 export function $Html(props: Props): null {
-  htmlOnly(props);
+  // (the server says so on every render; here, in development: not in a build's bundle)
+  if (process.env.NODE_ENV !== "production") htmlOnly(props);
   const e = document.documentElement;
   const keys = attrs(props);
   const own = keys.includes("lang") && !keys.includes("dir") ? [...keys, "dir"] : keys;

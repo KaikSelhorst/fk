@@ -500,7 +500,13 @@ export function setSearch(values: Record<string, string | number | boolean | nul
 
 // the weights that rank routes (see specific): a pattern that ends where the
 // path ends is more specific than a splat there
-const STATIC = 4;
+// (integers: a double among them would make every comparison a double's)
+const STATIC = 6;
+// an extension after a parameter makes it more specific than one without
+// (`[slug].json` before `[slug]`); a rest with one, than a plain parameter
+// (`/docs/a.md` is `[...path].md`'s beside `[slug]`)
+const PARAM_EXT = 5;
+const SPLAT_EXT = 4;
 const PARAM = 3;
 const END = 2;
 const SPLAT = 1;
@@ -521,7 +527,8 @@ export function parse(path: string): Segment[] {
     if (s === "") continue;
     const end = s.indexOf("]");
     const rest = s.startsWith("[...");
-    out.push(s[0] === "[" ? { kind: rest ? SPLAT : PARAM, name: s.slice(rest ? 4 : 1, end), ext: s.slice(end + 1) } : { kind: STATIC, name: s, ext: "" });
+    const ext = s.slice(end + 1);
+    out.push(s[0] === "[" ? { kind: ext === "" ? (rest ? SPLAT : PARAM) : rest ? SPLAT_EXT : PARAM_EXT, name: s.slice(rest ? 4 : 1, end), ext } : { kind: STATIC, name: s, ext: "" });
     if (rest) break;
   }
   return out;
@@ -546,14 +553,24 @@ export function matchPattern(pattern: Segment[], path: string[], prefix: boolean
   const params: Params = {};
   for (let i = 0; i < pattern.length; i++) {
     const p = pattern[i]!;
-    const v = p.kind === SPLAT ? path.slice(i).join("/") : path[i];
-    if (v === undefined || (p.kind === STATIC && p.name !== v)) return null;
-    if (p.kind === STATIC) continue;
-    // with an extension: a (last) segment that ends with it, something before it
-    const n = v.length - p.ext.length;
-    if (p.ext !== "" && !(n > 0 && v.endsWith(p.ext) && v[n - 1] !== "/")) return null;
-    params[p.name] = v.slice(0, n);
-    if (p.kind === SPLAT) return params;
+    if (p.kind === SPLAT) {
+      params[p.name] = path.slice(i).join("/");
+      return params;
+    }
+    const s = path[i];
+    if (s === undefined) return null;
+    if (p.kind === PARAM) params[p.name] = s;
+    else if (p.kind === STATIC) {
+      if (p.name !== s) return null;
+    } else {
+      // with an extension: a (last) segment that ends with it, something before it
+      const rest = p.kind === SPLAT_EXT;
+      const v = rest ? path.slice(i).join("/") : s;
+      const n = v.length - p.ext.length;
+      if (n <= 0 || v[n - 1] === "/" || !v.endsWith(p.ext)) return null;
+      params[p.name] = v.slice(0, n);
+      if (rest) return params;
+    }
   }
   return prefix || path.length === pattern.length ? params : null;
 }
@@ -597,18 +614,11 @@ function branches(routes: RouteDef[], parents: RouteDef[], pattern: Segment[], o
   return out;
 }
 
-/**
- * A segment's weight in the ranking: an extension makes a parameter more
- * specific than one without (`[slug].json` before `[slug]`), and a rest with
- * one more than a parameter without (`/docs/a.md` is `[...path].md`'s).
- */
-const weight = (s: Segment | undefined) => (s === undefined ? END : s.ext === "" ? s.kind : s.kind === PARAM ? 3.6 : 3.4);
-
 /** For a sort, more specific first: per segment, static, then `[param]`, then `[...rest]`; the order written on a tie. */
 export function specific(a: Segment[], b: Segment[]): number {
   const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i++) {
-    const d = weight(b[i]) - weight(a[i]);
+    const d = (b[i]?.kind ?? END) - (a[i]?.kind ?? END);
     if (d !== 0) return d;
   }
   return 0;
