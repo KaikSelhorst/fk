@@ -2,6 +2,7 @@
 // bench/collect.ts into ../benchmarks.json), each framework as a bar.
 import { For, onCleanup, onMount, signal } from "fk";
 import data from "../benchmarks.json";
+import { Seo } from "./seo";
 
 interface Row {
   label: string;
@@ -215,7 +216,11 @@ export const Benchmarks = () => {
   const shown = () => (group.value === "all" ? SECTIONS : SECTIONS.filter((s) => s.group === group.value));
   return (
     <>
-      <title>Benchmarks · fk</title>
+      <Seo
+        title="Benchmarks"
+        description="fk measured against Solid, Svelte, Vue and React, and against Next.js, SvelteKit, Nuxt and SolidStart on the same blog: every number from the repository, with how it was measured."
+        path="/benchmarks"
+      />
       <div class="bench-page">
         <div class="bench-main">
           <h1>Benchmarks</h1>

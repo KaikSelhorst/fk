@@ -17,6 +17,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   with one language had no way to set it. The browser's code the same
   for an app that does not write it; the server +0.2 kB gzip.
 
+### Changed
+
+- The docs: each page has a description, a canonical URL and a link preview (Open
+  Graph, a picture of its own), its `<html lang>`; `/docs` sends the
+  reader to `/docs/introduction`, its one URL; the deploy overview's title
+  is "Deploy", each host's "Deploy to …".
+
 ## [0.52.0] - 2026-12-26
 
 A page loads the exports it imports: `fk build` splits the app's modules

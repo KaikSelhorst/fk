@@ -2,6 +2,7 @@
 import { For, onCleanup, onMount, signal } from "fk";
 import { match } from "fk/router";
 import { LOGO_PATHS, LOGO_VIEW_BOX } from "../logo/shape";
+import { SITE } from "../pages/seo";
 import { cue, sound, startSound, toggleSound } from "../sound";
 
 /**
@@ -143,6 +144,14 @@ export default (p: { children?: any }) => {
   const lab = match("/lab", false);
   return (
     <div class="site">
+      <html lang="en" />
+      <meta property="og:site_name" content="fk" />
+      <meta property="og:type" content="website" />
+      <meta property="og:image" content={`${SITE}/og.png`} />
+      <meta property="og:image:width" content="1200" />
+      <meta property="og:image:height" content="630" />
+      <meta property="og:image:alt" content="fk, the reactive web framework for Bun" />
+      <meta name="twitter:card" content="summary_large_image" />
       <script innerHTML={THEME} />
       <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
       <link rel="preload" as="font" type="font/woff2" href="/fonts/geist.woff2" crossorigin="" />
