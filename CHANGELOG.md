@@ -43,7 +43,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   every path under its folder, its parameter undefined). Now `fk dev` and
   `fk build` stop on it, naming the names fk reads.
 
-## [0.52.0] - 2026-12-26
+## [0.52.0] - 2026-07-27
 
 A page loads the exports it imports: `fk build` splits the app's modules
 by export, and an import through a barrel goes to the file that has it
@@ -71,7 +71,7 @@ export each: their JavaScript the same bytes).
   the build failed on it with Bun's parse error. The compiler skips it as
   it skips spaces.
 
-## [0.51.1] - 2026-12-25
+## [0.51.1] - 2026-07-25
 
 The rows v0.51.0 had fk behind, measured again and worked on: a link's
 click 14.4 → 4.8 ms (SolidStart 7), a sound file's first sound 18.1 →
@@ -101,7 +101,7 @@ click 14.4 → 4.8 ms (SolidStart 7), a sound file's first sound 18.1 →
   (tables, control flow, dashboard, startup, router): no difference past
   the noise.
 
-## [0.51.0] - 2026-12-25
+## [0.51.0] - 2026-07-22
 
 Servers outside Bun (Lab: deploy-targets, sockets-anywhere, socket-rooms,
 session-stores, after-response): fk/routes knows no platform, and
@@ -177,7 +177,7 @@ server the same size. Every benchmark measured again: fk first in 99 of
   locals) is not plain data under 2 kB, with what to keep instead: what a
   Cloudflare Durable Object keeps with a connection.
 
-## [0.50.0] - 2026-12-25
+## [0.50.0] - 2026-07-18
 
 Security: what data reaches is kept from running as code (on… props in any
 case, javascript: URLs, markup from a spread, a tag that is no tag name),
@@ -272,7 +272,7 @@ v0.48.0's.
   selector such as `a>b` never matched. Only a `</style` in it is written
   `<\/style`, so it cannot end the element (#20).
 
-## [0.49.0] - 2026-12-24
+## [0.49.0] - 2026-07-13
 
 Back and forward put the page where it was at once, with an app's smooth
 scrolling too; a font's faces for other scripts at each page's end with a
@@ -295,7 +295,7 @@ are v0.48.0's.
   browser restores the scroll (a navigation forward already scrolled at
   once). +48 B gzip with the router.
 
-## [0.48.0] - 2026-12-24
+## [0.48.0] - 2026-07-11
 
 Fonts from the app's own `@font-face`, fitted and preloaded, a page's first
 paint on slow 4G 560 → 296 ms (a page of Chinese text 820 → 300 ms);
@@ -388,7 +388,7 @@ fk first in 100 of 120 metrics, 12 tied.
   the same line, on its line. 0 B in a build (spaces and comments the
   minifier drops), compiling about 20 µs more per file.
 
-## [0.47.0] - 2026-12-23
+## [0.47.0] - 2026-06-24
 
 A sitemap from the pages fk knows, endpoints written once at the build, an
 error overlay in `fk dev`, and server functions back to their speed. Every
@@ -457,7 +457,7 @@ benchmark measured again (`bench/results/v0.47.0/`): fk first in 104 of
   CPU 4×. `slide`, whose keyframes are each element's height, as before.
   +66 B gzip for an app that animates.
 
-## [0.46.0] - 2026-12-23
+## [0.46.0] - 2026-06-19
 
 Server functions with a schema, a `{ data, error }` result and files; a
 site with no server, for GitHub Pages and any static host; Tailwind and
@@ -578,7 +578,7 @@ v0.45.0's.
   `define`. The plugin writes them into fk's modules for the browser, as
   `fk build` does.
 
-## [0.45.0] - 2026-12-22
+## [0.45.0] - 2026-06-05
 
 A built server without the features an app does not use; internationalized
 pages nearly as fast as without locales.
@@ -599,7 +599,7 @@ pages nearly as fast as without locales.
 - `format.number` and `format.date` with the same options object as the
   last call (a constant, a loop) cost what `Intl` costs: 483 → 257 ns.
 
-## [0.44.0] - 2026-12-22
+## [0.44.0] - 2026-06-04
 
 Environment variables, page transitions, element animations, sessions,
 WebSockets and internationalization; an app using none of them +6 B gzip
@@ -692,7 +692,7 @@ WebSockets and internationalization; an app using none of them +6 B gzip
   shipped. The transpiler that drops the `load` replaced it before the
   build's define; it now leaves it to the build.
 
-## [0.43.0] - 2026-12-20
+## [0.43.0] - 2026-05-22
 
 Each page with only its own CSS; the next page's fetched with its code and
 data.
@@ -706,7 +706,7 @@ data.
   with the whole app's CSS after the page is gone. The router's code for it
   (+260 B gzip) only in apps with CSS; +40 B in the others.
 
-## [0.42.0] - 2026-12-20
+## [0.42.0] - 2026-05-20
 
 The API held to GUIDELINES.md: one way to redirect on the server, only the
 documented names importable, errors that say the fix. Bundles the same.
@@ -734,7 +734,7 @@ documented names importable, errors that say the fix. Bundles the same.
   fk. The full message in development, a short one in production (the
   table app 8,045 → 8,039 B gzip).
 
-## [0.41.2] - 2026-12-19
+## [0.41.2] - 2026-05-19
 
 User effects and `Dynamic` lighter, a `lazy` error fixed. Every benchmark
 measured again (`bench/results/v0.41.2/`): fk first in 76 of 90.
@@ -755,7 +755,7 @@ measured again (`bench/results/v0.41.2/`): fk first in 76 of 90.
   on the fallback (since 0.41.1): they arrive, and the first error is thrown
   after them.
 
-## [0.41.1] - 2026-12-19
+## [0.41.1] - 2026-05-18
 
 Faster `lazy` and router links, the API the same. Every benchmark measured
 again (`bench/results/30ddc4e/`): fk first in 76 of 90.
@@ -769,7 +769,7 @@ again (`bench/results/30ddc4e/`): fk first in 76 of 90.
   parsed per link, per navigation), and watches only a link whose `href`
   may change: navigation to a post 11.3 → 10.7 ms.
 
-## [0.41.0] - 2026-12-19
+## [0.41.0] - 2026-05-15
 
 One way to write each thing, by the rules in GUIDELINES.md: HTML's names,
 plain JavaScript for branches and lists, and one naming scheme. Every
@@ -872,7 +872,7 @@ benchmark measured again (`bench/results/v0.41.0/`): fk first in 74 of 90.
   restructured template and the hydration mismatch messages are left out
   of production builds.
 
-## [0.40.0] - 2026-12-18
+## [0.40.0] - 2026-05-14
 
 Error pages: `error.tsx` in a `routes/` folder shows what fails below it,
 inside the layouts around it, with the status the load gave, the same on
@@ -934,7 +934,7 @@ a hydrated title came back. Every benchmark measured again
 - A page's server-rendered `<title>` came back when its page went (the
   title it found on hydrating was its own): none is.
 
-## [0.39.0] - 2026-12-17
+## [0.39.0] - 2026-05-11
 
 Styles: CSS modules and global CSS imported from code, applied with a
 server. Each page's head has its own CSS and its layouts', the whole app's
@@ -996,7 +996,7 @@ first in 76 of 89.
 - A test of `pending()` read the signal once without the compiler
   (`disabled={busy.value}`): it failed with `FK_COMPILE=0`.
 
-## [0.38.0] - 2026-12-16
+## [0.38.0] - 2026-05-08
 
 Static pages: `export const paths = prerender(…)` in a page's file, and
 `fk build` writes it with its loads' data, compressed; fk's server sends it
@@ -1047,7 +1047,7 @@ fk first in 74 of 85, the API route back to 41,685 GETs per second.
   read or not: its Response is the answer, an Error the nearest
   ErrorBoundary's.
 
-## [0.37.0] - 2026-12-15
+## [0.37.0] - 2026-05-07
 
 Server functions: `server(fn)` runs on the server and is called from the
 browser as written, typed end to end, a form's action without JavaScript;
@@ -1146,7 +1146,7 @@ in both).
   `Cache-Control: no-store`, whatever the page or an `onResponse` set: no
   shared cache keeps it for another visitor.
 
-## [0.36.0] - 2026-12-14
+## [0.36.0] - 2026-04-19
 
 A save in `fk dev` with a server loads again only the app's own modules, in
 place of `bun --hot`: the server answers with it in 56 ms (SvelteKit 63) and
@@ -1164,7 +1164,7 @@ browser's bundles are v0.35.0's.
   update 18 → 7 ms (SvelteKit 20), `bench/dev`. A module with an error
   leaves the last good code serving until it is fixed.
 
-## [0.35.0] - 2026-12-14
+## [0.35.0] - 2026-04-17
 
 Middleware after the route: `onResponse(fn)` sets a cookie or a header on
 the answer, times the request, or replaces an error with another response.
@@ -1186,7 +1186,7 @@ same against it.
   (A/B: home 9,977 and 10,200/s before, 10,666 and 9,777/s after; API GET
   39,778 and 42,739/s before, 40,623 and 40,378/s after).
 
-## [0.34.0] - 2026-12-13
+## [0.34.0] - 2026-04-17
 
 Middleware per folder: `routes/**/middleware.ts` runs before the pages, the
 navigation's data and the endpoints under it, and passes typed `locals`
@@ -1231,7 +1231,7 @@ operation.
   `test/security.test.tsx` gathers these cases with the escaping of text,
   attribute values, the head and the page's data script.
 
-## [0.33.0] - 2026-12-13
+## [0.33.0] - 2026-04-15
 
 A layout's data below it: `parent(key)` in a page's load and
 `useLayoutData(key)` in its components, typed by the layout's load, which
@@ -1270,7 +1270,7 @@ measured faster than ever this run, while fk's is v0.32.0's code and times.
   `public/` and link it from a layout. A single-page app (`index.html`)
   is unchanged: Bun links what its code imports.
 
-## [0.32.3] - 2026-12-13
+## [0.32.3] - 2026-04-14
 
 A fix for `fk build`, which emptied its `--outdir` without looking
 (`--outdir .` deleted the app): upgrade. Its files are now compressed at
@@ -1299,7 +1299,7 @@ build time (brotli and gzip), a first visit downloading less than half.
   ~16 ms more (35 → 51 ms for the blog: compressed in parallel, while the
   server builds).
 
-## [0.32.2] - 2026-12-13
+## [0.32.2] - 2026-04-13
 
 `fk build`'s files are cached by the browser: every built file is named by
 its content and sent as immutable, `public/` is revalidated with an `ETag`.
@@ -1316,7 +1316,7 @@ cached.
   HTML alone) and loads in 33.9 ms instead of 41.7 (CPU 4×). Pages and data
   are not cached.
 
-## [0.32.1] - 2026-12-13
+## [0.32.1] - 2026-04-13
 
 A security fix for `fk dev`, which served files outside `public/` for an
 encoded `../` (upgrade if you run it with `--host`). A click on a link
@@ -1340,7 +1340,7 @@ and the server and the browser match routes with one matcher.
   data, endpoints) and the browser rank routes by one rule; file routing is
   91 B smaller.
 
-## [0.32.0] - 2026-12-13
+## [0.32.0] - 2026-04-11
 
 One way to write a route: `[id]` and `[...rest]` in `fk/router` as in route
 files, and a key's parameters always in `params` (breaking: `:id`, `*rest`
@@ -1370,7 +1370,7 @@ pressed, never kept from a hover. Every benchmark measured again
 - A `<Navigate>` rendered on the server answered a 302 with the full URL in
   `Location`; it is the path now, as `redirect()` gives.
 
-## [0.31.0] - 2026-12-13
+## [0.31.0] - 2026-04-07
 
 Typed routes: a file renamed, a parameter changed or what an endpoint
 returns changed is a type error at every link, navigation, load and call
@@ -1427,7 +1427,7 @@ metrics.
   resource whose load failed starts failed on the next pass instead of
   loading again (+47 B gzip for apps using `resource`).
 
-## [0.30.0] - 2026-12-12
+## [0.30.0] - 2026-04-04
 
 API routes. Every benchmark measured again (`bench/results/v0.30.0/`): fk
 comes first in 72 of 81 metrics, API routes included.
@@ -1452,7 +1452,7 @@ comes first in 72 of 81 metrics, API routes included.
 - `fk build`'s server lists its static files once at start instead of
   asking the disk on every request.
 
-## [0.29.3] - 2026-12-12
+## [0.29.3] - 2026-04-02
 
 Every benchmark measured again (`bench/results/v0.29.3/`): fk comes first in
 65 of 76 metrics (64 in v0.29.0); the runtime is v0.29.0's.
@@ -1464,14 +1464,14 @@ Every benchmark measured again (`bench/results/v0.29.3/`): fk comes first in
   Scripts that `bench/all.sh` and `bench/core/` replaced are gone, and the
   benchmarks' outputs are no longer in git.
 
-## [0.29.2] - 2026-12-12
+## [0.29.2] - 2026-04-02
 
 ### Fixed
 
 - `fk dev <folder>` with no `routes/` in the folder said `Cannot find
   module`: it now says so, and names a `pages/` folder found there.
 
-## [0.29.1] - 2026-12-12
+## [0.29.1] - 2026-04-01
 
 ### Fixed
 
@@ -1482,7 +1482,7 @@ Every benchmark measured again (`bench/results/v0.29.3/`): fk comes first in
 - An app type-checked with `bun init`'s `tsconfig.json` got two errors in
   fk's sources (`noImplicitOverride`): fk is now checked with those options.
 
-## [0.29.0] - 2026-12-12
+## [0.29.0] - 2026-03-29
 
 `fk/virtual`: a list that renders only the rows in view, from a fixed pool
 of rows. 100,000 rows mounted in 11.7 ms and scrolled at 268 µs per row step
@@ -1517,7 +1517,7 @@ back/forward cache: fk comes first in 64 of 76 metrics.
   84; SolidStart 48, Next.js 60). Every benchmark measured again: fk comes
   first in 64 of 76 metrics (60 of 72 before; the 4 new are fk/virtual's).
 
-## [0.28.0] - 2026-12-11
+## [0.28.0] - 2026-03-27
 
 Hot components: a saved component updates in place in `fk dev`, the page
 keeps its state, in 12 ms (SvelteKit 20, Next.js 117). Benchmarks against
@@ -1571,7 +1571,7 @@ second (SvelteKit 4,946, Next.js 596) and 13.5 kB of JavaScript for a page
   dev it started with; it now runs the latest (a stylesheet in `public/`
   was not loaded again on a server started before that change).
 
-## [0.27.0] - 2026-12-11
+## [0.27.0] - 2026-03-26
 
 File-based routing: a `routes/` folder is the app, `load` runs on the
 server only and its data goes with the page and with each navigation. The
@@ -1601,7 +1601,7 @@ SolidStart.
   and `ready(path)` tells whether it is (for routes whose data depends on
   the URL); `lazy` ignores both.
 
-## [0.26.0] - 2026-12-10
+## [0.26.0] - 2026-03-25
 
 Server rendering with nothing to configure: `fk dev server.tsx` (the page
 reloads on each save) and `fk build server.tsx` (`bun dist/server.js`). A
@@ -1626,7 +1626,7 @@ examples styled with the Trigger.dark palette. Apps that do not hydrate:
   streamed in, a head per page, a 404), and both examples styled with the
   Trigger.dark palette.
 
-## [0.25.0] - 2026-12-09
+## [0.25.0] - 2026-03-24
 
 The document's head from anywhere (plain `<title>`, `<meta>` and `<link>`),
 `renderToResponse` with `<Status>`, complete pages for search engines'
@@ -1655,7 +1655,7 @@ do not hydrate are +24 B gzip.
   (hydration as fast as in v0.23.0). +24 B gzip for apps that do not
   hydrate.
 
-## [0.24.0] - 2026-12-08
+## [0.24.0] - 2026-03-23
 
 Streaming. `renderToStream` (fk/server) sends the page at once, each
 Suspense's content when its data loads, and the page hydrates when the
@@ -1674,7 +1674,7 @@ unchanged; those that do are +89 B gzip.
   React. Resources are known by their Suspense boundary, not their order:
   +89 B gzip for apps with a resource and a Suspense.
 
-## [0.23.0] - 2026-12-07
+## [0.23.0] - 2026-03-21
 
 Server rendering and hydration. `renderToString` (fk/server) writes the page
 with the same components, each template compiled to a string; `hydrate()`
@@ -1697,7 +1697,7 @@ The table and control benchmarks are the same speed as v0.22.0 (A/B, CPU
   against 0.31–1.65, and hydrates in 19.9 ms against 41.6–87.2 (CPU 4x).
   Apps that do not hydrate: +88 B gzip, the same speed (A/B).
 
-## [0.22.0] - 2026-12-06
+## [0.22.0] - 2026-03-20
 
 Router DX: the query string as a signal, typed parameters, lazy routes that
 keep the page on screen while they load, and links that start loading them
@@ -1734,7 +1734,7 @@ no forced GC went through: fk's dynamic switch is a tie with Solid's there
   route, which throws to the `ErrorBoundary`. Navigation speed is the same
   (`bench/browser/router.ts`, CPU 4x, two interleaved runs); +298 B gzip.
 
-## [0.21.0] - 2026-12-05
+## [0.21.0] - 2026-03-18
 
 `fk/router`, and regions without a marker node. Against @solidjs/router,
 vue-router and react-router (`bench/browser/router.ts`, CPU 4x), fk
@@ -1769,7 +1769,7 @@ the same speed as v0.20.1 (A/B, CPU 4x); the signals app is +191 B gzip
   is removed when it arrives). The table benchmark is the same speed (A/B,
   CPU 4x); +191 B gzip.
 
-## [0.20.1] - 2026-12-04
+## [0.20.1] - 2026-03-17
 
 Faster control flow components in compiled code and less memory per
 component. 1,000 `Switch`es mount 23% faster (CPU 4x: 18.5 → 14.2 ms);
@@ -1786,7 +1786,7 @@ is the same speed (A/B, CPU 4x); the signals app is +57 B gzip
 - An owner with a single child (a list row and its binding) keeps it
   without an array: −28 B per row.
 
-## [0.20.0] - 2026-12-04
+## [0.20.0] - 2026-03-16
 
 `Switch`/`Match`, and regions with one marker node instead of two (list
 rows with none of their own). Against Solid, Svelte, Vue and React
@@ -1817,7 +1817,7 @@ benchmark is the same speed as v0.19.0 (A/B, CPU 4x); the signals app is
   clearing shares that code: −25 B gzip (7,793 → 7,768 B before the
   change above).
 
-## [0.19.0] - 2026-12-03
+## [0.19.0] - 2026-03-14
 
 `Dynamic`, `Portal` and `lazy`, and a fix for regions that begin with
 another region (a `<Show>` at the start of a `<Show>`). Against each
@@ -1867,7 +1867,7 @@ here as +8 B, measured before those were final).
   that is a `<Show>`) uses the region's markers as its bounds instead of
   adding two more.
 
-## [0.18.6] - 2026-12-03
+## [0.18.6] - 2026-03-11
 
 `<select value>` shows its value when the options come from a list or load
 later, and compiled components evaluate a prop's default once. The signals
@@ -1887,7 +1887,7 @@ app is the same speed as v0.18.5 (A/B, CPU 4x) and carries +45 B gzip
   `<input id={id}>`. A default that is not a constant is now evaluated once
   per component, on the first read that needs it, as in JavaScript.
 
-## [0.18.5] - 2026-12-03
+## [0.18.5] - 2026-03-11
 
 An update loop stops with an error instead of freezing the page, and
 compiled modules set up event delegation before their own code runs. The
@@ -1906,7 +1906,7 @@ core benchmark is the same speed; the benchmark app carries +62 B gzip
   where the module's code starts, after a hashbang and `"use client"`-style
   directives.
 
-## [0.18.4] - 2026-12-03
+## [0.18.4] - 2026-03-10
 
 Compiled JSX reads character references (`&amp;`, `&rarr;`, `&#60;`) as
 Bun's JSX does. The runtime is the same as in v0.18.3.
@@ -1925,7 +1925,7 @@ Bun's JSX does. The runtime is the same as in v0.18.3.
   decimal and hex) and escapes `&`, `<` and `"` in template HTML. The runtime
   is unchanged.
 
-## [0.18.3] - 2026-12-03
+## [0.18.3] - 2026-03-10
 
 Fixes to the `fk` command and the plugin. The runtime is the same as in
 v0.18.2: same bundle, same speed.
@@ -1948,7 +1948,7 @@ v0.18.2: same bundle, same speed.
   `\` (Windows) had its dependencies compiled too. Both separators are
   checked now.
 
-## [0.18.2] - 2026-12-03
+## [0.18.2] - 2026-03-09
 
 Fixes from a review of edge cases (memos, selectors, stores, spreads,
 resources, the compiler) and three algorithmic fixes. The signals app is the
@@ -1998,7 +1998,7 @@ commit: the same on every operation; core benchmark the same).
   spreads and boundaries, plus randomized store lists checked against a plain
   model and random memo graphs checked against recomputing from scratch.
 
-## [0.18.1] - 2026-12-02
+## [0.18.1] - 2026-03-04
 
 Stores create list rows faster. Apps without stores are the same speed (A/B
 against v0.18.0) and carry +30 B gzip.
@@ -2009,7 +2009,7 @@ against v0.18.0) and carry +30 B gzip.
   no proxy trap per index (create 10,000 rows −9.8%, append −9.3% at 4x).
   Apps without stores carry +30 B gzip.
 
-## [0.18.0] - 2026-12-02
+## [0.18.0] - 2026-03-03
 
 Stores: plain objects and arrays you mutate in place, updated per property,
 faster than Solid's signals in the benchmark. Memos propagate faster. Apps
@@ -2030,7 +2030,7 @@ without stores are the same speed (A/B against v0.17.0) and carry +79 B gzip.
   benchmark (OPTIMIZATIONS 23.2); core benchmark 1.04 → 1.01, dashboard tick
   at 4x 11.8 → 11.0 ms.
 
-## [0.17.0] - 2026-12-01
+## [0.17.0] - 2026-02-27
 
 One rule for all JSX and a way to catch errors: the compiler now covers what
 it used to leave to the runtime (spread props, `...rest`, text-only tags),
@@ -2053,7 +2053,7 @@ none of it are unchanged (the benchmark app's code is the same).
   DOM in the same task (a loop in a timer or a fetch callback). Production
   builds do not contain it.
 
-## [0.16.0] - 2026-11-30
+## [0.16.0] - 2026-02-26
 
 Signals write their own text: a signal shown as text updates its text node
 with no binding or flush (see `OPTIMIZATIONS.md`, priorities 19 to 21).
@@ -2074,7 +2074,7 @@ with no binding or flush (see `OPTIMIZATIONS.md`, priorities 19 to 21).
 - A signal that is an element's only child makes its text node with one DOM
   call: creating rows is 3–5% faster (OPTIMIZATIONS 21.2).
 
-## [0.15.0] - 2026-11-29
+## [0.15.0] - 2026-02-21
 
 Base release: no new features. Types that match the runtime, effects that run
 after the DOM, a linear compiler, `await` in JSX, and a faster reactive core
@@ -2124,7 +2124,7 @@ after the DOM, a linear compiler, `await` in JSX, and a faster reactive core
   node and a closure-free binding instead of a region: −19% heap per row in a
   list of such rows, same or faster to create and update (17.2).
 
-## [0.14.0] - 2026-11-19
+## [0.14.0] - 2026-02-09
 
 Async data release: `resource` and `Suspense`, in their own module (apps that
 do not use them do not include them), faster and lighter than Solid, Vue and
@@ -2168,7 +2168,7 @@ React in the same benchmark (see `OPTIMIZATIONS.md`, priority 16).
   443 / 358) and to unmount (11.2 ms; Vue 12.1, Solid 13.0), and retains
   the least JS heap per card (769 B; React 820, Vue 2,734, Solid 3,083).
 
-## [0.13.0] - 2026-11-13
+## [0.13.0] - 2026-02-06
 
 Size release: compiled apps no longer carry the code that builds elements at
 runtime (see `OPTIMIZATIONS.md`, priority 15).
@@ -2196,7 +2196,7 @@ runtime (see `OPTIMIZATIONS.md`, priority 15).
 - Table benchmark app: 7.40 → 6.68 kB gzip (Solid: 7.28 kB). Same speed (A/B,
   CPU 4x, 4 rounds alternating the order).
 
-## [0.12.0] - 2026-11-10
+## [0.12.0] - 2026-02-03
 
 DX release: every JSX expression stays live. `{count.value}`,
 `class={on.value ? "a" : "b"}` and `<Show when={n.value > 5}>` update on
@@ -2257,7 +2257,7 @@ Code written for 0.11 keeps working, except reads meant to happen once:
 
 Without the compiler (`FK_COMPILE=0`), JSX keeps the 0.11 semantics.
 
-## [0.11.0] - 2026-11-03
+## [0.11.0] - 2026-01-31
 
 Creation and ticks release: two small fast paths, chosen by a study that
 measured every candidate first (see `OPTIMIZATIONS.md`, priority 13).
@@ -2271,7 +2271,7 @@ measured every candidate first (see `OPTIMIZATIONS.md`, priority 13).
   value with `peek()` instead of going through `unwrap()`: ~3.5% less CPU per
   dashboard tick.
 
-## [0.10.0] - 2026-10-29
+## [0.10.0] - 2026-01-29
 
 Updates release: bindings that change often got cheaper.
 
@@ -2313,7 +2313,7 @@ Updates release: bindings that change often got cheaper.
 - Raw numbers in `bench/browser/results/v0.10.0/` (measured before the
   "first update" change above).
 
-## [0.9.0] - 2026-10-19
+## [0.9.0] - 2026-01-27
 
 Breaking: signals and memos are objects with `.value`.
 
@@ -2362,7 +2362,7 @@ Breaking: signals and memos are objects with `.value`.
   rows; 3.6 ms in v0.8.0).
 - Raw numbers in `bench/browser/results/v0.9.0/`.
 
-## [0.8.0] - 2026-10-15
+## [0.8.0] - 2026-01-26
 
 Lists release: two new ways to render lists.
 
@@ -2392,7 +2392,7 @@ Lists release: two new ways to render lists.
   row, so it did not ship.
 - Raw numbers in `bench/browser/results/v0.8.0/`.
 
-## [0.7.0] - 2026-10-10
+## [0.7.0] - 2026-01-21
 
 ### Changed
 
@@ -2415,7 +2415,7 @@ Lists release: two new ways to render lists.
   every framework).
 - Raw numbers in `bench/browser/results/v0.7.0/`.
 
-## [0.6.0] - 2026-10-06
+## [0.6.0] - 2026-01-20
 
 Memory release: 16% less memory per row, and two new benchmark tools.
 
@@ -2444,7 +2444,7 @@ Memory release: 16% less memory per row, and two new benchmark tools.
   replacing rows ~9% slower in A/B).
 - Raw numbers in `bench/browser/results/v0.6.0/`.
 
-## [0.5.0] - 2026-09-30
+## [0.5.0] - 2026-01-15
 
 Bindings release: less runtime work and memory per element.
 
@@ -2482,7 +2482,7 @@ Bindings release: less runtime work and memory per element.
   2.60. Preact still leads on long memo chains.
 - Raw numbers in `bench/browser/results/v0.5.0/`.
 
-## [0.4.0] - 2026-09-23
+## [0.4.0] - 2026-01-14
 
 Compiler release: static JSX is now cloned from templates instead of being
 built element by element.
@@ -2518,7 +2518,7 @@ built element by element.
 - Bundle: 6.1 kB gzip (was 5.5 kB), template runtime and wiring included.
 - Raw numbers in `bench/browser/results/v0.4.0/`.
 
-## [0.3.0] - 2026-09-15
+## [0.3.0] - 2026-01-12
 
 Memory release: each rendered list row now retains 35% less JavaScript memory.
 
@@ -2545,7 +2545,7 @@ Memory release: each rendered list row now retains 35% less JavaScript memory.
 - Bundle: 5.5 kB gzip (was 5.2 kB).
 - Raw numbers in `bench/browser/results/v0.3.0/`.
 
-## [0.2.0] - 2026-09-09
+## [0.2.0] - 2026-01-12
 
 ### Added
 
@@ -2576,7 +2576,7 @@ Memory release: each rendered list row now retains 35% less JavaScript memory.
 - Memory with 1,000 rows: 2.7 MB. Bundle: 5.2 kB gzip (was 4.8 kB).
 - Raw numbers in `bench/browser/results/v0.2.0/`.
 
-## [0.1.0] - 2026-09-04
+## [0.1.0] - 2026-01-08
 
 First version.
 
