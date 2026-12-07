@@ -324,7 +324,7 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
     // at once, as a page load scrolls: an app's `scroll-behavior: smooth` (for its anchors) would
     // otherwise slide the new page up from where the old one was, during its transition
     const scroll = () => {
-      const target = url.hash !== "" ? document.getElementById(decodeURIComponent(url.hash.slice(1))) : null;
+      const target = url.hash !== "" ? document.getElementById(decodedHash(url.hash)) : null;
       if (target !== null) target.scrollIntoView({ behavior: "instant" });
       else window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     };
@@ -532,6 +532,16 @@ export function parse(path: string): Segment[] {
     if (rest) break;
   }
   return out;
+}
+
+/** A URL's hash as an element's id: decoded ("#a%20b" is "a b"); malformed ("#100%"), as written. */
+function decodedHash(hash: string): string {
+  const id = hash.slice(1);
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
 }
 
 /** The pathname's segments, decoded ("a%20b" is "a b"). */

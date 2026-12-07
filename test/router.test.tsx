@@ -275,6 +275,10 @@ describe("Router", () => {
     document.body.appendChild(target);
     navigate("#part%202");
     expect([window.scrolledTo, window.scrollBehavior]).toEqual([target, "instant"]);
+    // a `%` that starts no escape: the id as written, no URIError (#34)
+    target.setAttribute("id", "100%");
+    expect(() => navigate("/d#100%")).not.toThrow();
+    expect([window.location.pathname, window.scrolledTo]).toEqual(["/d", target]);
     document.body.removeChild(target);
     window.scrolledTo = null;
     navigate("/c", { scroll: false });

@@ -19,6 +19,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   any other answer that is not its data or an `error()`; its end is told
   whatever comes. (#33)
 
+- A navigation to a hash with a `%` that starts no escape
+  (`navigate("/docs#100%")`, a link to it) threw `URIError` after the page
+  was shown, and did not scroll. The hash is now the element's id as
+  written when it is not valid percent-encoding. (#34)
+
 ## [0.53.0] - 2026-12-07
 
 `<html lang>` written in the root layout sets the document's language,
