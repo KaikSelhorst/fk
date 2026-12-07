@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { MARKUP, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
+import { MARKUP, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, htmlOnly, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -235,6 +235,7 @@ export function $c(type: AnyComponent, props: Record<string, unknown>): FkElemen
 export function $sa(name: string, value: unknown): string {
   let v = readThrough(value);
   if (name === "style" && v !== null && typeof v === "object") v = css(v as Record<string, unknown>);
+  if (typeof v === "boolean") v = enumerated(name, v) ?? v;
   if (v == null || v === false) return "";
   if (typeof v === "string" && scriptUrl(name, v)) {
     if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(name, v));
@@ -659,7 +660,8 @@ function headTag(tag: string, props: Record<string, unknown>): null {
     s = key !== null ? `<${tag} data-fk="${escAttr(key)}"` : `<${tag}`;
     for (const k of headAttrs(props)) {
       if (!named(k)) continue;
-      const v = read(props[k]);
+      let v = read(props[k]);
+      if (typeof v === "boolean") v = enumerated(k, v) ?? v;
       if (v == null || v === false || (typeof v === "string" && scriptUrl(k, v))) continue;
       s += v === true ? ` ${k}` : ` ${k}="${escAttr(BASE !== "" && URL_ATTRS.has(k) ? baseUrl(BASE, k, String(v)) : String(v))}"`;
     }
@@ -676,7 +678,8 @@ export function $Html(props: Record<string, unknown>): null {
   if (h === null) return null;
   for (const k of headAttrs(props)) {
     if (!named(k)) continue;
-    const v = read(props[k]);
+    let v = read(props[k]);
+    if (typeof v === "boolean") v = enumerated(k, v) ?? v;
     h.set(k, v == null || v === false ? null : v === true ? "" : String(v));
   }
   return null;

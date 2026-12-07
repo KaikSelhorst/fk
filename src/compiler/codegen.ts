@@ -9,7 +9,7 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { MARKUP, URL_ATTRS, baseUrl } from "../elements";
+import { MARKUP, URL_ATTRS, baseUrl, enumerated } from "../elements";
 import { AMBIGUOUS_TAGS, canNest, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
@@ -525,7 +525,7 @@ export class Codegen {
           ops.push(this.binding(ref(path), name, v, svg, svgMode === 2, extra, a.kind === "expr" && /^\s*\{/.test(a.code)));
           continue;
         }
-        html += a.kind === "bool" || a.value === "" ? ` ${name}` : ` ${name}=${attrValue(this.url(name, a.value))}`;
+        html += a.kind === "bool" && enumerated(name, true) !== null ? ` ${name}=${enumerated(name, true)}` : a.kind === "bool" || a.value === "" ? ` ${name}` : ` ${name}=${attrValue(this.url(name, a.value))}`;
       }
       // a link: the router marks the one to the current page (aria-current)
       // (`, 1`: its href may change while it is on the page, so it is watched)
@@ -712,7 +712,7 @@ export class Codegen {
           else if (!PROPERTIES.has(name)) dyn(`_$sa(${JSON.stringify(name)}, ${v})`);
           continue;
         }
-        stat += a.kind === "bool" ? ` ${name}=""` : ` ${name}="${escapeAttr(this.url(name, a.value))}"`;
+        stat += a.kind === "bool" ? ` ${name}="${enumerated(name, true) ?? ""}"` : ` ${name}="${escapeAttr(this.url(name, a.value))}"`;
       }
       if (cls !== null) dyn(`_$scls(${cls})`);
       // a link to the page being rendered: aria-current, in the HTML (see $link)

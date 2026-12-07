@@ -43,6 +43,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   every path under its folder, its parameter undefined). Now `fk dev` and
   `fk build` stop on it, naming the names fk reads.
 
+- `true` or `false` on an enumerated attribute is its word, not `""` or
+  nothing: `draggable={true}` is `draggable="true"` (it was `""`, not
+  draggable), `aria-hidden={true}` is `aria-hidden="true"` (assistive
+  tech read `""` as not hidden), `spellcheck={false}` is
+  `spellcheck="false"`; `translate` is `yes`/`no`, `autocorrect` `on`/`off`.
+  On the server, in the browser and in a template (`<div draggable>`). A
+  boolean attribute (`disabled`, `hidden`) is as before. The browser's
+  code +0.1 kB gzip. (#23)
+
+
 ## [0.52.0] - 2026-12-04
 
 A page loads the exports it imports: `fk build` splits the app's modules

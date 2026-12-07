@@ -26,6 +26,16 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(html(root)).toBe('<section class="a" data-x="1"><label for="i" class="l">Name & age</label><input id="i" disabled></input></section>');
   });
 
+  test("true/false on an enumerated attribute is its word, not \"\" (draggable, aria-*, translate)", () => {
+    const root = container();
+    const open = signal(true);
+    render(<div draggable={true} spellcheck={false} translate={true} aria-expanded={() => open.value} hidden={true} contenteditable>x</div>, root);
+    const el = root.firstChild as Element;
+    expect([el.getAttribute("draggable"), el.getAttribute("spellcheck"), el.getAttribute("translate"), el.getAttribute("aria-expanded"), el.getAttribute("hidden"), el.getAttribute("contenteditable")]).toEqual(["true", "false", "yes", "true", "", "true"]);
+    open.value = false;
+    expect(el.getAttribute("aria-expanded")).toBe("false");
+  });
+
   test("a media element's volume, rates, pitch and time are set as properties (HTML has no attribute for them)", () => {
     const root = container();
     const volume = signal<number | null>(0.3);

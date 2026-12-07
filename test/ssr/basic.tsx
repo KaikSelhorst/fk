@@ -33,3 +33,11 @@ export const MemoText = () => (
     <b>n</b> {tripled}
   </p>
 );
+
+// true/false on enumerated attributes: "true"/"false" (or yes/no), not ""
+export const hidden = signal(true);
+export const Enumerated = () => (
+  <div draggable={true} spellcheck={false} translate={false} aria-hidden={() => hidden.value} aria-expanded={false} hidden={true} contenteditable>
+    x
+  </div>
+);

@@ -39,6 +39,14 @@ export const markupWarning = (key: string) => `fk: ${key} from a spread ({...pro
 export const NO_ATTRIBUTE = new Set(["indeterminate", "srcObject", "volume", "playbackRate", "defaultPlaybackRate", "preservesPitch", "currentTime"]);
 
 /**
+ * An enumerated attribute's value for `true`/`false` (`"true"`, `"yes"`, `"on"`…),
+ * where `""` would not mean true (`draggable=""` is not draggable, `aria-hidden=""`
+ * is not hidden). Null: a boolean attribute, where true is `""` and false leaves it out.
+ */
+export const enumerated = (name: string, v: boolean): string | null =>
+  /^(aria-|draggable$|spellcheck$|contenteditable$|writingsuggestions$)/.test(name) ? "" + v : name === "translate" ? (v ? "yes" : "no") : name === "autocorrect" ? (v ? "on" : "off") : null;
+
+/**
  * Attributes whose value is a URL an app writes. Under a deploy base (fk
  * build --base /repo), an absolute path in them is the app's own: "/x" is
  * "/repo/x". Shared by the compiler (written in a template), the browser and

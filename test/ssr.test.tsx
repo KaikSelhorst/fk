@@ -215,6 +215,11 @@ describe("router", () => {
 });
 
 describe("memos", () => {
+  test("true/false on an enumerated attribute is its word, not \"\" (draggable, aria-*, translate)", async () => {
+    const markup = await serverRender("basic", (app) => app.Enumerated());
+    expect(markup).toContain('<div draggable="true" spellcheck="false" translate="no" aria-hidden="true" aria-expanded="false" hidden="" contenteditable="true">');
+  });
+
   test("a memo next to other content, never read before: its text taken over, then updated", async () => {
     const markup = await serverRender("basic", (app) => app.MemoText());
     const warn = spyOn(console, "warn");

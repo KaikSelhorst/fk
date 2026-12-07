@@ -41,7 +41,7 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
-import { MARKUP, PROPERTIES, URL_ATTRS, baseUrl, markupWarning, scriptUrl, scriptUrlWarning } from "./elements";
+import { MARKUP, PROPERTIES, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
@@ -1397,6 +1397,7 @@ function selectPending(el: Node) {
 }
 
 function setAttribute(el: Element, key: string, value: unknown) {
+  if (typeof value === "boolean") value = enumerated(key, value) ?? value;
   if (value == null || value === false) el.removeAttribute(key);
   // a javascript: URL from data: left out, never code a click runs (see scriptUrl)
   else if (typeof value === "string" && scriptUrl(key, value)) {
