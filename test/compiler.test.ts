@@ -375,6 +375,15 @@ export const after = 1;
       expect(out).toContain(`if (x) ${re}.test(s); while (x) ${re}.test(s); return _$tpl(`);
     }
   });
+
+  test("a non-null assertion before `/` is a division, a prefix `!` before `/` a regex", () => {
+    for (const expr of ["`x(${a! / b})`", "a! / b", "a!.b! / c", "r[0]! / m", "f()! / m", "!/<b>/.test(s)", "a != /<b>/"]) {
+      const src = `const f = (a, b, c, r, m, s) => ${expr};\nexport const A = () => <p>{1}</p>;`;
+      const out = compile(src);
+      expect(out).toContain(`=> ${expr};`);
+      expect(out).toContain("_$template(");
+    }
+  });
 });
 
 describe("a form posted with a file and no enctype: a warning", () => {

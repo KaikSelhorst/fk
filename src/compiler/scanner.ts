@@ -316,7 +316,8 @@ export class Scanner {
         if (f !== undefined && f.level === l) this.operator(f.split, out.length);
         out += c;
         this.i++;
-        exprStart = true;
+        // a `!` after an operand is a non-null assertion: `x! / y` divides
+        exprStart = c !== "!" || exprStart;
         props.punctuation(c);
         // an arrow function's body: a component's, or one inside JSX
         if (c === ">" && s[this.i - 2] === "=") {
