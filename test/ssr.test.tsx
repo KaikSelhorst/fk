@@ -77,6 +77,14 @@ describe("server rendering and hydration", () => {
     expect(await serverRender("basic", (app) => app.SpreadInput({ props: { style: { marginTop: "4px" } } }))).toBe('<input style="margin-top:4px">');
   });
 
+  test("defaultValue and defaultChecked from a spread are the value and checked attributes, the value itself winning (#28)", async () => {
+    const input = (props: Record<string, unknown>) => serverRender("basic", (app) => app.SpreadInput({ props }));
+    expect(await input({ defaultValue: "dv" })).toBe('<input value="dv">');
+    expect(await input({ type: "checkbox", defaultChecked: true })).toBe('<input type="checkbox" checked="">');
+    expect(await input({ defaultValue: "dv", value: "v" })).toBe('<input value="v">');
+    expect(await serverRender("basic", (app) => app.SpreadTextarea({ props: { defaultValue: "a < b" } }))).toContain(">a &lt; b</textarea>");
+  });
+
   test("a <select value>: its option selected in the HTML, no value attribute; taken over with it (#4)", async () => {
     const written = await serverRender("select", (app) => app.Written());
     expect(strip(written)).toBe('<select name="size"><option value="s">Small</option><option value="m" selected="">Medium</option></select>');

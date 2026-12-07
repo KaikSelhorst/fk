@@ -171,7 +171,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
   // a style's or a script's text: raw (see $srt)
   if (tag === "style" || tag === "script") return rawText(t != null ? String(readThrough(t)) : text(props.children));
   if (t != null) return escText(String(readThrough(t)));
-  if (tag === "textarea" && props.value != null) return escText(String(readThrough(props.value)));
+  if (tag === "textarea" && (props.value ?? props.defaultValue) != null) return escText(String(readThrough(props.value ?? props.defaultValue)));
   return "children" in props ? content(props.children) : "";
 }
 
@@ -195,7 +195,10 @@ function attrs(props: Record<string, unknown> | null | undefined): string {
   let s = "";
   for (const k of Object.keys(props)) {
     if (SKIP.has(k) || ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on…, any case (HTML reads ONCLICK as onclick) */ || !named(k)) continue;
-    s += k === "class" ? $scls(props[k]) : $sa(k, props[k]);
+    // a default is the attribute HTML has for it (as the compiler writes it); the value itself wins
+    const name = k === "defaultValue" ? "value" : k === "defaultChecked" ? "checked" : k;
+    if (name !== k && props[name] != null) continue;
+    s += k === "class" ? $scls(props[k]) : $sa(name, props[k]);
   }
   return s;
 }
