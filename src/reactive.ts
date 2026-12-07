@@ -192,6 +192,8 @@ let cursor = 0;
 /** sources read in this run past the stable prefix, already interleaved as [source, 0, …] */
 let newSources: (Source | number)[] | null = null;
 let runCounter = 0;
+/** the running effect or binding, once it wrote a signal it read in this run: it runs again (see write) */
+let rerun: Computation | null = null;
 let batchDepth = 0;
 let flushing = false;
 /** Effects to run: RENDER ones in `queue`, USER ones in `late`, after the DOM. */
@@ -276,6 +278,9 @@ function read<T>(node: Source<T>): T {
 function write<T>(node: Source<T>, value: T) {
   if (node.equals === defaultEquals ? node.val === value : node.equals !== false && node.equals(node.val, value)) return;
   node.val = value;
+  // written by the effect that read it, in this run: it runs again once done,
+  // on its first run too (not yet an observer: subscribed when its run ends)
+  if (listener !== null && listener.effect !== MEMO && node.seenBy === listener.runId) rerun = listener;
   const obs = node.observers;
   // (before the sinks: a region a sink hands over to already shows this value)
   const n = obs === null ? 0 : obs.length;
@@ -406,12 +411,19 @@ function updateIfNecessary(node: Computation) {
   if (node.state === CHECK) {
     const s = node.sources;
     if (s !== null) {
-      for (let i = 0; i < s.length; i += 2) {
-        const src = s[i] as Source;
-        if (src.state !== CLEAN) {
-          updateIfNecessary(src as Computation);
-          if ((node.state as number) === DIRTY) break; // the source run may have dirtied us
+      try {
+        for (let i = 0; i < s.length; i += 2) {
+          const src = s[i] as Source;
+          if (src.state !== CLEAN) {
+            updateIfNecessary(src as Computation);
+            if ((node.state as number) === DIRTY) break; // the source run may have dirtied us
+          }
         }
+      } catch (e) {
+        // a memo it reads threw (failed() made it FAILED too): it runs, and
+        // its own read of the memo throws there, where its try/catch (or its
+        // ErrorBoundary) is, as on its first run
+        if ((node.state as number) !== FAILED) throw e;
       }
     }
   }
@@ -441,12 +453,15 @@ function run(node: Computation) {
   const prevListener = listener;
   const prevCursor = cursor;
   const prevNew = newSources;
+  const prevRerun = rerun;
   currentOwner = listener = node;
   cursor = 0;
   newSources = null;
+  rerun = null;
   node.runId = ++runCounter;
   node.state = CLEAN;
   let value: unknown;
+  let again = false;
   try {
     value = node.fn(node.val);
   } catch (e) {
@@ -475,11 +490,17 @@ function run(node: Computation) {
     listener = prevListener;
     cursor = prevCursor;
     newSources = prevNew;
+    again = rerun === node;
+    rerun = prevRerun;
   }
   // a custom equals is not asked about a memo's first value: there is nothing
   // to compare it with (nor about any value after undefined)
   if (node.effect) {
     node.val = value;
+    if (again) {
+      stale(node);
+      if (batchDepth === 0 && !flushing) flush();
+    }
   } else if (node.equals === defaultEquals ? node.val !== value : node.equals === false || node.val === undefined || !node.equals(node.val, value)) {
     node.val = value;
     // whoever is reading this memo right now (listener) already gets the new

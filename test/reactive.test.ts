@@ -256,6 +256,95 @@ describe("reactive", () => {
   });
 });
 
+describe("errors and writes inside an effect", () => {
+  test("a memo that throws is caught by the effect that reads it, on its first run and on updates (#26)", () => {
+    const a = signal(1);
+    const got: unknown[] = [];
+    createRoot(() => {
+      const m = memo(() => {
+        if (a.value === 1) throw new Error("m");
+        return a.value;
+      });
+      effect(() => {
+        try {
+          got.push(m.value);
+        } catch {
+          got.push("caught");
+        }
+      });
+    });
+    a.value = 2;
+    expect(() => (a.value = 1)).not.toThrow();
+    a.value = 3;
+    expect(got).toEqual(["caught", 2, "caught", 3]);
+  });
+
+  test("a memo that throws through another memo: the effect gets it, not the write", () => {
+    const a = signal(0);
+    const got: unknown[] = [];
+    createRoot(() => {
+      const m = memo(() => {
+        if (a.value === 1) throw new Error("m");
+        return a.value;
+      });
+      const double = memo(() => m.value * 2);
+      effect(() => {
+        try {
+          got.push(double.value);
+        } catch (e) {
+          got.push((e as Error).message);
+        }
+      });
+    });
+    expect(() => (a.value = 1)).not.toThrow();
+    a.value = 2;
+    expect(got).toEqual([0, "m", 4]);
+  });
+
+  test("an effect not catching a memo's error still throws it to the write", () => {
+    const a = signal(0);
+    createRoot(() => {
+      const m = memo(() => {
+        if (a.value === 1) throw new Error("m");
+        return a.value;
+      });
+      effect(() => void m.value);
+    });
+    expect(() => (a.value = 1)).toThrow("m");
+  });
+
+  test("an effect that writes a signal it read runs again, from its first run (#29)", () => {
+    const a = signal(0);
+    const runs: number[] = [];
+    createRoot(() =>
+      effect(() => {
+        runs.push(a.value);
+        if (a.value < 3) a.value = a.value + 1;
+      }),
+    );
+    expect(a.value).toBe(3);
+    expect(runs).toEqual([0, 1, 2, 3]);
+    a.value = 1;
+    expect(runs).toEqual([0, 1, 2, 3, 1, 2, 3]);
+  });
+
+  test("a signal written before it is read, or read untracked, runs nothing again", () => {
+    const a = signal(0);
+    const b = signal(0);
+    let runs = 0;
+    createRoot(() =>
+      effect(() => {
+        runs++;
+        a.value = 5;
+        void a.value;
+        untrack(() => b.value);
+        b.value = 1;
+      }),
+    );
+    expect(runs).toBe(1);
+  });
+});
+
 describe("dev warning", () => {
   // in a process of its own: the warning shows once per page, and other tests
   // may have shown it already

@@ -1095,8 +1095,8 @@ describe("update loops", () => {
   test("an effect that writes what it reads stops with an error instead of hanging", () => {
     const s = signal(0);
     let runs = 0;
-    root(() => effect(() => void (runs++, (s.value = s.value + 1))));
-    expect(() => (s.value = 100)).toThrow(/writes a signal it reads/);
+    // (from its first run: it runs again as on any other, #29)
+    expect(() => root(() => effect(() => void (runs++, (s.value = s.value + 1))))).toThrow(/writes a signal it reads/);
     expect(runs).toBeLessThan(2_000_000);
   });
 
@@ -1114,12 +1114,13 @@ describe("update loops", () => {
     const s = signal(0);
     const other = signal("x");
     let seen = "";
-    let looping = true;
+    let looping = false;
     root(() => {
-      effect(() => void (looping && (s.value = s.value + 1)));
+      effect(() => void (s.value, looping && (s.value = s.value + 1)));
       effect(() => void (seen = other.value));
     });
-    expect(() => (s.value = 50)).toThrow(/writes a signal it reads/); // (its first run already set 1)
+    looping = true;
+    expect(() => (s.value = 50)).toThrow(/writes a signal it reads/);
     looping = false;
     s.value = 0;
     other.value = "y";
