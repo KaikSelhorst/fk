@@ -554,14 +554,15 @@ describe("file-based routing (a routes/ folder)", () => {
     const bad = Bun.spawnSync([process.execPath, CLI, "dev", "--port", "abc"], { cwd: APP, stdout: "pipe", stderr: "pipe" });
     expect(bad.exitCode).toBe(1);
     expect(bad.stderr.toString()).toContain("--port abc: fk expected a port number, 0 to 65535");
-    const taken = Bun.serve({ port: 0, hostname: "localhost", fetch: () => new Response() });
+    // taken on every address, IPv4 and IPv6: where localhost is both (GitHub's runners), one alone leaves fk dev the other
+    const taken = Bun.serve({ port: 0, hostname: "::", fetch: () => new Response() });
     try {
       for (const cwd of [APP, EXAMPLE]) {
         const proc = Bun.spawn([process.execPath, CLI, "dev", ...(cwd === EXAMPLE ? ["index.html"] : []), "--port", String(taken.port)], { cwd, stdout: "pipe", stderr: "pipe" });
         const code = await Promise.race([proc.exited, Bun.sleep(20000).then(() => "still running")]);
         if (code === "still running") proc.kill();
-        expect(code).toBe(1);
-        expect(await new Response(proc.stderr).text()).toContain(`port ${taken.port} is in use`);
+        const said = await new Response(proc.stderr).text();
+        expect([code, said]).toEqual([1, expect.stringContaining(`port ${taken.port} is in use`)]);
       }
     } finally {
       taken.stop(true);
