@@ -51,6 +51,12 @@ const USAGE = `usage:
 const VALUE_FLAGS = new Set(["--port", "--outdir", "--client", "--base", "--target"]);
 const BOOLEAN_FLAGS = new Set(["--host", "--static"]);
 const [command, ...args] = Bun.argv.slice(2);
+// no command, or help: how fk is used; a command it does not have is an error (a typo in a CI step must not pass)
+if (command === undefined || command === "help" || command === "--help" || command === "-h") {
+  console.log(USAGE);
+  process.exit(0);
+}
+if (command !== "dev" && command !== "build" && command !== "messages") fail(`fk expected a command, dev, build or messages, and found ${command}`);
 // the app's server knows it runs under fk dev (its cookies over plain HTTP: see isLocal in fk/routes)
 if (command === "dev") process.env.FK_DEV = "1";
 // fk messages export | import <file>: its own arguments (see messagesCommand)
@@ -71,6 +77,8 @@ for (let i = 0; i < args.length; i++) {
   else positional.push(a);
 }
 if (positional.length > 1) fail(`one entry file, got ${positional.join(", ")}`);
+const givenPort = flags.get("--port");
+if (typeof givenPort === "string" && (!/^\d+$/.test(givenPort) || Number(givenPort) > 65535)) fail(`--port ${givenPort}: fk expected a port number, 0 to 65535 (--port 3000)`);
 // a folder with routes/ (or none given, in one): file-based routing (fk/routes)
 const given = positional[0];
 const routesRoot =
@@ -125,6 +133,18 @@ if (givenTarget !== undefined) {
 }
 /** The platform the server is built for: Cloudflare's Workers, or Bun (undefined). */
 const target = givenTarget === "cloudflare" ? "cloudflare" : undefined;
+
+/** fk dev's server process could not listen: its parent (fk dev itself) stops too, instead of waiting for a save. */
+const NO_SERVER = 3;
+
+/** Bun.serve's failure to listen, said as what fk tried; the process exits (NO_SERVER: see above). */
+function cannotListen(e: unknown, port: number, host: string): never {
+  const inUse = (e as { code?: string }).code === "EADDRINUSE";
+  console.error(
+    `\x1b[31mfk\x1b[0m ${inUse ? `port ${port} is in use: another server listens there (another fk dev?). Stop it, or give another port: fk dev --port ${port + 1}` : `fk could not listen on ${host}:${port}: ${(e as Error).message}`}`,
+  );
+  process.exit(NO_SERVER);
+}
 
 /** A command written wrong (an unknown option, a value missing): what is wrong, then how fk is used. */
 function fail(message: string): never {
@@ -1108,7 +1128,13 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     },
   };
-  const s = Bun.serve(options);
+  const s = (() => {
+    try {
+      return Bun.serve(options);
+    } catch (e) {
+      return cannotListen(e, options.port, options.hostname);
+    }
+  })();
   platform = { disk, ...bunSockets.platform(s) };
   serving?.(platform);
   console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)}, hot components)`);
@@ -1150,6 +1176,13 @@ async function devSSR(server: string, _client: string) {
       // the app's folder: server functions' ids, the same in the browser's bundle and on the server
       env: { ...process.env, FK_SSR_CHILD: "1", FK_ROUTES: routesRoot !== null ? join(routesRoot, "routes") : "", FK_ROOT: appRoot(server) },
       stdio: ["inherit", "inherit", "inherit"],
+    });
+    // its server could not start (the port: it said which): fk dev stops, not left serving nothing
+    const c = child;
+    c.exited.then((code) => {
+      if (code !== NO_SERVER || child !== c) return;
+      rmSync(temp, { recursive: true, force: true });
+      process.exit(1);
     });
   };
   if (routesRoot !== null) {
@@ -1897,16 +1930,19 @@ switch (command) {
       for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
       const code = await child.exited;
       if (temp !== null) rmSync(temp, { recursive: true, force: true });
-      process.exit(code);
+      process.exit(code === NO_SERVER ? 1 : code);
     }
     const html = (await import(resolve(entry))).default;
-    const server = Bun.serve({
-      port: Number(flag("port", "3000")),
-      // only this machine unless asked: Bun.serve listens on every interface by default
-      hostname: flags.has("--host") ? "0.0.0.0" : "localhost",
-      routes: { "/*": html },
-      development: { hmr: true, console: true },
-    });
+    const port = Number(flag("port", "3000"));
+    // only this machine unless asked: Bun.serve listens on every interface by default
+    const hostname = flags.has("--host") ? "0.0.0.0" : "localhost";
+    const server = (() => {
+      try {
+        return Bun.serve({ port, hostname, routes: { "/*": html }, development: { hmr: true, console: true } });
+      } catch (e) {
+        return cannotListen(e, port, hostname);
+      }
+    })();
     console.log(`\x1b[36mfk\x1b[0m dev → ${server.url}${flags.has("--host") ? " (reachable from the network)" : ""}`);
     break;
   }
@@ -1949,6 +1985,4 @@ switch (command) {
     console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms`);
     break;
   }
-  default:
-    console.log(USAGE);
 }

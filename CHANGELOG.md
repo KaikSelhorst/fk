@@ -87,6 +87,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   ones (one that always writes a new value is stopped as an update loop
   at once). The browser's code +0.1 kB gzip. (#26, #29)
 
+- `fk biuld` (a command fk does not have) printed the usage and exited 0:
+  a typo in a CI step passed. It is an error naming the command; `fk`,
+  `fk help` and `fk --help` print the usage. (#30)
+
+- A port fk dev cannot listen on gave Bun's error with a stack trace, and
+  with routes/ or a server entry `fk dev` kept running, serving nothing.
+  `--port abc` is an error with the other options; a port in use says so
+  and how to give another (`fk dev --port 3001`), and fk dev stops. The
+  built server checks `PORT` likewise. (#31)
+
 ## [0.52.0] - 2026-12-04
 
 A page loads the exports it imports: `fk build` splits the app's modules

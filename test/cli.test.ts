@@ -71,6 +71,19 @@ describe("cli", () => {
     }
   });
 
+  test("a command fk does not have is an error naming it; none, or help, is the usage (#30)", () => {
+    for (const args of [["biuld"], ["serve", "--port", "3000"]]) {
+      const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr.toString()).toContain(`fk expected a command, dev, build or messages, and found ${args[0]}`);
+    }
+    for (const args of [[], ["help"], ["--help"], ["-h"]]) {
+      const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });
+      expect(r.exitCode).toBe(0);
+      expect(r.stdout.toString()).toContain("usage:");
+    }
+  });
+
   test("with nothing to run, fk says what it looks for (not a module error)", () => {
     const dir = mkdtempSync(join(tmpdir(), "fk-cli-"));
     try {
@@ -537,6 +550,24 @@ describe("file-based routing (a routes/ folder)", () => {
     }
   }, 30000);
 
+  test("fk dev: a port that is not one, or in use, is said and fk dev stops, not left running (#31)", async () => {
+    const bad = Bun.spawnSync([process.execPath, CLI, "dev", "--port", "abc"], { cwd: APP, stdout: "pipe", stderr: "pipe" });
+    expect(bad.exitCode).toBe(1);
+    expect(bad.stderr.toString()).toContain("--port abc: fk expected a port number, 0 to 65535");
+    const taken = Bun.serve({ port: 0, hostname: "localhost", fetch: () => new Response() });
+    try {
+      for (const cwd of [APP, EXAMPLE]) {
+        const proc = Bun.spawn([process.execPath, CLI, "dev", ...(cwd === EXAMPLE ? ["index.html"] : []), "--port", String(taken.port)], { cwd, stdout: "pipe", stderr: "pipe" });
+        const code = await Promise.race([proc.exited, Bun.sleep(20000).then(() => "still running")]);
+        if (code === "still running") proc.kill();
+        expect(code).toBe(1);
+        expect(await new Response(proc.stderr).text()).toContain(`port ${taken.port} is in use`);
+      }
+    } finally {
+      taken.stop(true);
+    }
+  }, 60000);
+
   test("fk dev: each file a page with its load's data; a navigation's data; the status; load never in the browser", async () => {
     const port = freePort();
     const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: APP, stdout: "pipe", stderr: "pipe" });
@@ -653,6 +684,10 @@ describe("file-based routing (a routes/ folder)", () => {
         proc.kill();
         await proc.exited;
       }
+      // a PORT that is not a port: said as such, not Bun's RangeError (#31)
+      const bad = Bun.spawnSync([process.execPath, join(out, "server.js")], { env: { ...process.env, PORT: "abc" }, stdout: "pipe", stderr: "pipe" });
+      expect(bad.exitCode).not.toBe(0);
+      expect(bad.stderr.toString()).toContain("PORT=abc: fk expected a port number, 0 to 65535");
     } finally {
       rmSync(out, { recursive: true, force: true });
     }

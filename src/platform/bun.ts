@@ -353,8 +353,10 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
   };
   // its disk, its work after responses, and with sockets Bun's server for them, once it serves
   let platform: Platform = { disk, waitUntil };
+  const port = process.env.PORT ?? "3000";
+  if (!/^\d+$/.test(port) || Number(port) > 65535) throw new Error(`fk: PORT=${port}: fk expected a port number, 0 to 65535 (PORT=3000)`);
   const server = Bun.serve({
-    port: Number(process.env.PORT ?? 3000),
+    port: Number(port),
     hostname: process.env.HOST ?? "0.0.0.0",
     // a build is production whatever NODE_ENV says: an error is a bare 500,
     // never Bun's development page (its stack, the files' paths and code)
