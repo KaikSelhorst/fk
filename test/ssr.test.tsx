@@ -95,6 +95,16 @@ describe("server rendering and hydration", () => {
 
 const compiled = process.env.FK_COMPILE !== "0";
 
+describe("Dynamic with a tag name", () => {
+  test("its children are taken over: a change replaces the server's text, not added next to it", async () => {
+    const markup = await serverRender("control", (app) => app.DynamicText());
+    const root = takeOver(markup, () => control.DynamicText());
+    expect(html(root)).toBe('<div><h1 id="a">before</h1><h2 id="b">before</h2><h3 id="c" class="x">before</h3></div>');
+    control.heading.value = "after";
+    expect(html(root)).toBe('<div><h1 id="a">after</h1><h2 id="b">after</h2><h3 id="c" class="x">after</h3></div>');
+  });
+});
+
 describe.skipIf(!compiled)("conditional children", () => {
   test("a ternary and && rendered on the server: taken over, then their branches kept", async () => {
     const markup = await serverRender("branches", (app) => app.Branches());

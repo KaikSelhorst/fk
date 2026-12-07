@@ -52,6 +52,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   boolean attribute (`disabled`, `hidden`) is as before. The browser's
   code +0.1 kB gzip. (#23)
 
+- `<Dynamic component="h1">{title.value}</Dynamic>` rendered on the
+  server took over its element but not its text: a change wrote the new
+  text before the server's, which stayed (`afterbefore`). Its children are
+  now the element's own, as a written `<h1>`'s are. (#22)
+
 
 ## [0.52.0] - 2026-12-04
 

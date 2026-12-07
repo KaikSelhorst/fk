@@ -1555,7 +1555,8 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
     const getter = store || Object.getOwnPropertyDescriptor(props, k)!.get !== undefined;
     if (k === "ref") $ref(el, props.ref);
     else if (k === "children") {
-      if (!hasChildren) insert(el, getter ? () => props.children : props.children);
+      // the element's own children, as createElement's (the server writes them with no region markers)
+      if (!hasChildren) children(el, getter ? () => props.children : props.children, inSVG);
     } else if ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110 /* on, any case */) setProp(el, k, props[k], svg);
     else setProp(el, k, getter ? () => props[k] : props[k], svg);
   }

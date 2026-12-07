@@ -57,3 +57,13 @@ export const Control = () => (
     </Portal>
   </main>
 );
+
+// a Dynamic with a tag name, its children live: the server's text taken over
+export const heading = signal("before");
+export const DynamicText = () => (
+  <div>
+    <Dynamic component="h1" id="a">{() => heading.value}</Dynamic>
+    <Dynamic component="h2" {...{ id: "b" }}>{() => heading.value}</Dynamic>
+    <h3 id="c" {...{ class: "x" }}>{() => heading.value}</h3>
+  </div>
+);
