@@ -206,10 +206,18 @@ function css(v: Record<string, unknown>): string {
   for (const k of Object.keys(v)) {
     const x = readThrough(v[k]);
     if (x == null || x === false || x === "") continue;
-    s += (s === "" ? "" : ";") + k + ":" + String(x);
+    s += (s === "" ? "" : ";") + cssName(k) + ":" + String(x);
   }
   return s;
 }
+
+/**
+ * A property's CSS name: a camelCase key as the browser's `style[key]` reads
+ * it (`fontSize` is font-size, `WebkitLineClamp` -webkit-line-clamp,
+ * `msFlex` -ms-flex); one with a `-` (`--x`, `font-size`) as written.
+ */
+const cssName = (k: string) =>
+  k.includes("-") || !/[A-Z]/.test(k) ? k : (k.startsWith("ms") && /[A-Z]/.test(k[2] ?? "") ? "-" : "") + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 
 // ---------------------------------------------------------------------------
 // Compiled templates (the compiler's SSR mode)

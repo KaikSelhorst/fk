@@ -41,3 +41,7 @@ export const Enumerated = () => (
     x
   </div>
 );
+
+// an object style's camelCase keys (as the browser's style[key] takes them), written as CSS names
+export const Styled = () => <p style={{ fontSize: "20px", backgroundColor: "red", zIndex: 2, "--x": 1, WebkitLineClamp: 2, msFlex: 1, color: "blue" }}>a</p>;
+export const SpreadInput = (p: { props: Record<string, unknown> }) => <input {...p.props} />;

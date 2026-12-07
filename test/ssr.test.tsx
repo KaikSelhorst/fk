@@ -70,6 +70,13 @@ describe("server rendering and hydration", () => {
     expect(spread).toBe('<video src="/v.mp4"></video>');
   });
 
+  test("an object style's camelCase keys are written as CSS names, written or spread (#25)", async () => {
+    expect(await serverRender("basic", (app) => app.Styled())).toBe(
+      '<p style="font-size:20px;background-color:red;z-index:2;--x:1;-webkit-line-clamp:2;-ms-flex:1;color:blue">a</p>',
+    );
+    expect(await serverRender("basic", (app) => app.SpreadInput({ props: { style: { marginTop: "4px" } } }))).toBe('<input style="margin-top:4px">');
+  });
+
   test("a <select value>: its option selected in the HTML, no value attribute; taken over with it (#4)", async () => {
     const written = await serverRender("select", (app) => app.Written());
     expect(strip(written)).toBe('<select name="size"><option value="s">Small</option><option value="m" selected="">Medium</option></select>');
