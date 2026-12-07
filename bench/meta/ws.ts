@@ -17,6 +17,8 @@
 //             the 1,000 open
 //
 // Usage: bun bench/meta/ws.ts [--only fk,nuxt] [--skip-build]
+// (--skip-build skips fk's build only: Nuxt is built again each time, since a run leaves it
+// built as the other benchmarks have it, with no WebSockets)
 import { join } from "node:path";
 import { FW } from "../dev/frameworks";
 
@@ -92,7 +94,7 @@ const built = new Set<string>();
 let port = 4600;
 for (const name of ONLY) {
   const t = target(name);
-  if (t.fw !== null && !SKIP_BUILD && !built.has(t.dir)) {
+  if (t.fw !== null && (!SKIP_BUILD || name === "nuxt") && !built.has(t.dir)) {
     const b = Bun.spawnSync(t.fw.build, { cwd: t.dir, env: { ...env, ...t.buildEnv }, stdout: "pipe", stderr: "pipe" });
     if (b.exitCode !== 0) {
       console.error(`  ${name} build failed:\n${b.stderr.toString().slice(-1500)}`);
@@ -157,6 +159,10 @@ for (const name of ONLY) {
     };
     console.error(`  ${name} done`);
   } catch (err) {
+    // (its stderr ends only once it has: a server still up would hold this read forever)
+    try {
+      process.kill(-server.pid, "SIGKILL");
+    } catch {}
     console.error(`  ${name}: ${(err as Error).message}\n${(await new Response(server.stderr).text().catch(() => "")).slice(-800)}`);
   } finally {
     try {
