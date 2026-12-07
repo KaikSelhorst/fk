@@ -449,6 +449,17 @@ describe("pending in the browser", () => {
     expect(busy.value).toBe(false);
   });
 
+  test("false again after a call that redirects: the page that stays (a layout's button) no longer waits on it (#32)", async () => {
+    const logout = remote("/__fk/fn/lib%2Fauth.ts%23logout") as unknown as ServerFn<[], null>;
+    let out!: ReturnType<typeof pending>;
+    unmount = render(() => ((out = pending(logout)), null), container());
+    globalThis.fetch = (async () => new Response(null, { status: 204, headers: { "x-fk-redirect": "/" } })) as unknown as typeof fetch;
+    let settled = false;
+    logout().then(() => (settled = true));
+    await tick();
+    expect([out.value, settled]).toEqual([false, false]);
+  });
+
   test("true from the submit of a form whose action is the function's (the browser posts it), not one the page sends itself; false when the page comes back", () => {
     const subscribe = remote("/__fk/fn/lib%2Fforms.ts%23subscribe") as unknown as ServerFn<[FormData], null>;
     let busy!: ReturnType<typeof pending>;

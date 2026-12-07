@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `pending(fn)` stayed true for good after a call from code that
+  redirects: the navigation is in the app, and what stays on screen (a
+  layout's sign-out button) kept showing the call as on its way. The
+  call's end is now told before the redirect is followed. (#32)
+
 ## [0.53.0] - 2026-12-07
 
 `<html lang>` written in the root layout sets the document's language,

@@ -246,6 +246,8 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
   // a redirect: the browser goes there, and the call does not return
   const to = r.headers.get("x-fk-redirect");
   if (to !== null) {
+    // its end told (a page that stays, a layout's button, no longer waits on it)
+    tell([url]);
     // a link clicked: the router takes it (a navigation in the app), or the
     // browser loads the page (no router; nothing of it imported here). A
     // page only: a `javascript:` URL clicked would run as this page's code
