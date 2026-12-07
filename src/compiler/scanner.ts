@@ -314,10 +314,12 @@ export class Scanner {
         if (c === "," || c === ";") closeTo(l, true);
         const f = frames[frames.length - 1];
         if (f !== undefined && f.level === l) this.operator(f.split, out.length);
+        // after an operand, a `!` (non-null assertion) and a `++`/`--` (postfix)
+        // end a value: `x! / y`, `i++ / 2` divide
+        const postfix: boolean = !exprStart && (c === "!" || ((c === "+" || c === "-") && (next === c || s[this.i - 1] === c)));
         out += c;
         this.i++;
-        // a `!` after an operand is a non-null assertion: `x! / y` divides
-        exprStart = c !== "!" || exprStart;
+        exprStart = !postfix;
         props.punctuation(c);
         // an arrow function's body: a component's, or one inside JSX
         if (c === ">" && s[this.i - 2] === "=") {

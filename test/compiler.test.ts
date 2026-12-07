@@ -384,6 +384,16 @@ export const after = 1;
       expect(out).toContain("_$template(");
     }
   });
+
+  test("a postfix `++`/`--` before `/` is a division, a prefix one before a regex", () => {
+    for (const expr of ["`${i++ / 2}`", "`${i-- / 2}`", "i++ / 2", "a.b-- / c", "a + +/<b>/.source.length", "++i / 2"]) {
+      const src = `const f = (a, c, i) => ${expr};\nexport const A = () => <p>{1}</p>;`;
+      const out = compile(src);
+      expect(out).toContain(`=> ${expr};`);
+      expect(out).toContain("_$template(");
+    }
+    expect(compile("export const B = (p: any) => <p>{p.a++ / 2}</p>;")).toContain("_$template(");
+  });
 });
 
 describe("a form posted with a file and no enctype: a warning", () => {
