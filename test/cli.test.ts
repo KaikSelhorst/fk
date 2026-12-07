@@ -1576,6 +1576,13 @@ body { font-family: Noto, sans-serif; }
       const css = (await Promise.all(sheets.map(async (h) => (await fetch(d.base + h)).text()))).join("\n");
       const [card, title] = classes(page) as [string, string];
       for (const name of [card, ...title.split(" ")]) expect(css).toContain(`.${name} {`);
+      // the browser's bundle has the names too, the server's (Bun's dev server drops a CSS module's
+      // JavaScript: `s` was a binding never declared, a ReferenceError on hydrating)
+      const scripts = [...page.matchAll(/src="(\/_bun\/client\/[^"]+\.js)"/g)].map((m) => m[1]!);
+      const client = (await Promise.all(scripts.map(async (s) => (await fetch(d.base + s)).text()))).join("\n");
+      expect(client).not.toContain("import_card_module");
+      expect(client).toContain(JSON.stringify(card));
+      expect(client).toContain(JSON.stringify(title));
       // the class used before it exists (undefined), then written into the module alone
       d.write("app/components/card.tsx", APP["app/components/card.tsx"]!.replace("class={s.card}", "class={`${s.card} ${s.wide}`}"));
       for (let i = 0; i < 100 && !classes(await (await fetch(d.base + "/")).text())[0]!.includes("undefined"); i++) await Bun.sleep(50);

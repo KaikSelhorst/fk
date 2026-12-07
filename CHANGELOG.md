@@ -57,6 +57,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   text before the server's, which stayed (`afterbefore`). Its children are
   now the element's own, as a written `<h1>`'s are. (#22)
 
+- A CSS module imported in `fk dev` was not defined in the browser
+  (`ReferenceError: import_x_module is not defined`): Bun's dev server
+  drops a CSS module's JavaScript and keeps its stylesheet. fk writes its
+  names into the browser's module, the server's, so they match; a class
+  added to the module has its name before the component is saved
+  again. (#21)
 
 ## [0.52.0] - 2026-12-04
 

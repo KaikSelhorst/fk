@@ -142,6 +142,34 @@ async function cssModule(path: string): Promise<string> {
   return js.text();
 }
 
+/**
+ * A module of the browser's bundle in Bun's dev server, its CSS modules'
+ * names written in: that bundler keeps a CSS module's stylesheet and drops
+ * its JavaScript (`import s from "./a.module.css"` leaves `s` not defined).
+ * The import stays for the stylesheet; the names are cssModule's, the
+ * server's. A class added while the module is not bundled again gets its
+ * name too: the suffix is the file's (`card_x`), the same for every class.
+ */
+async function cssModuleNames(code: string, path: string): Promise<string> {
+  if (!code.includes(".module.css")) return code;
+  const decls = importsOf(code).filter((d) => /\.module\.css$/.test(d.spec) && (d.named.length > 0 || d.ns !== undefined));
+  for (let i = decls.length - 1; i >= 0; i--) {
+    const d = decls[i]!;
+    const js = await cssModule(Bun.resolveSync(d.spec, dirname(path)));
+    const m = /=\s*(\{[^]*?\});?\s*export\s*\{\s*[\w$]+\s+as\s+default\s*\}/.exec(js);
+    if (m === null) throw new Error(`${relative(process.cwd(), path)}: the names of ${d.spec} were not found in Bun's output`);
+    const names = new Function(`return ${m[1]}`)() as Record<string, string>;
+    const first = Object.keys(names)[0];
+    const suffix = first === undefined ? null : names[first]!.split(" ").at(-1)!.slice(first.length);
+    const value = `new Proxy(${JSON.stringify(names)}, { get: (t, k) => t[k] ?? (typeof k === "string" && ${JSON.stringify(suffix)} !== null ? k + ${JSON.stringify(suffix)} : undefined) })`;
+    const binds = d.named.map(([name, local]) => `const ${local} = ${name === "default" ? "__fk_css" : `__fk_css[${JSON.stringify(name)}]`};`);
+    if (d.ns !== undefined) binds.push(`const ${d.ns} = { default: __fk_css };`);
+    // on one line: the module's line numbers stay
+    code = code.slice(0, d.start) + `import ${JSON.stringify(d.spec)}; ` + `const __fk_css${i} = ${value}; ` + binds.join(" ").replaceAll("__fk_css", `__fk_css${i}`) + code.slice(d.end);
+  }
+  return code;
+}
+
 const PRAGMA = /@jsxImportSource\s+(\S+)/;
 
 /** A read of the environment: `process.env`, `import.meta.env` or `Bun.env`, and the name read (`.NAME` or `["NAME"]`), if any. */
@@ -288,6 +316,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const own = !/[\\/]node_modules[\\/]/.test(path);
         if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true);
         if (bundle && own) contents = unsetPublicEnv(contents, true);
+        if (options.hot && browser && own) contents = await cssModuleNames(contents, path);
         if (options.hot && !/[\\/]node_modules[\\/]/.test(path)) contents = hotModule(source, contents, path, module, ssr);
         // what stays JSX goes to fk's runtime: a plugin's output loaded at
         // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
@@ -312,6 +341,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         let contents = fns.trim ? checked(dropLoad(fns.code, false, loader), path, false) : fns.code;
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false);
         if (bundle) contents = unsetPublicEnv(contents, false);
+        if (options.hot && browser) contents = await cssModuleNames(contents, path);
         return { contents, loader };
       };
       const jsxFilter = options.filter ?? /\.[jt]sx$/;
