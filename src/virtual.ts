@@ -11,7 +11,7 @@
 // - Rows have one height, `rowHeight` (px). `height` sets the viewport's
 //   height; without it the element's own (from CSS) is measured.
 // - `item` and `index` are signals: a row of the pool shows another item as
-//   the list scrolls. A store array works as with `<Index>`.
+//   the list scrolls. A store array works as with `<For by="index">`.
 // - On the server, the first rows are rendered (those of `height`, or the
 //   overscan without it); hydration takes them over.
 //

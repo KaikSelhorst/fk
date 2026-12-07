@@ -8,7 +8,6 @@ import type { CriterionInfo as Criterion, Feature, Option, Prior } from "../lab"
 const total = (o: Option, criteria: Criterion[]) => criteria.reduce((s, c) => s + (o.scores[c.key] ?? 0), 0);
 
 /** Text with `code` in backticks, as code. */
-/** Text with `code` spans, following its text (a card shows the option it is given). */
 const Text = (p: { children: string }) => <>{p.children.split("`").map((part, i) => (i % 2 === 1 ? <code>{part}</code> : part))}</>;
 
 /** A feature, as the Lab's index lists it. */

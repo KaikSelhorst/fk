@@ -1,7 +1,7 @@
 // Stores: plain objects and arrays with reactivity per property.
 //
 //   const state = store({ rows: [], selected: -1 });
-//   state.rows.push(row);          // lists (For, Index) see the change, no copy
+//   state.rows.push(row);          // lists (For) see the change, no copy
 //   state.rows[3].label = "x";     // only what reads rows[3].label updates
 //
 // Cheap by design:
@@ -55,13 +55,13 @@ function wrappable(v: unknown): v is object {
   return proto === Object.prototype || proto === null;
 }
 
+/** A store's object or array, read and written by any key. */
+type Bag = Record<PropertyKey, unknown>;
+
 /**
  * Each proxy has a handler of its own, which holds the object's nodes (one
  * hidden property on the object, its proxy, and no other).
  */
-/** A store's object or array, read and written by any key. */
-type Bag = Record<PropertyKey, unknown>;
-
 interface Handler extends ProxyHandler<Bag> {
   nodes: Nodes | null;
 }

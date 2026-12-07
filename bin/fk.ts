@@ -176,7 +176,6 @@ function clientOf(server: string): string {
   stop(`no client entry next to ${server} (client.tsx), nor --client`);
 }
 
-/** The app's own CSS files, to import: the .css files outside public/, its packages, its builds and hidden folders. */
 /**
  * The app's own Bun plugins: bunfig.toml's `[serve.static] plugins`, Bun's
  * place for them (`bun ./index.html` reads it; Tailwind's docs put
@@ -249,6 +248,7 @@ function checkTailwind(root: string, plugins: string[], strict: boolean) {
   console.warn(`\x1b[33mfk\x1b[0m ${message}`);
 }
 
+/** The app's own CSS files, to import: the .css files outside public/, its packages, its builds and hidden folders. */
 function cssFiles(dir: string, out: string[] = [], top = true): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     if (e.isFile()) {
@@ -263,10 +263,6 @@ const VIEW_TRANSITION = /@view-transition\s*\{[^}]*\bnavigation\s*:\s*auto\b/;
 /** CSS that reads the router's transition type `layout` (see layoutTypes). */
 const LAYOUT_TYPE = /:active-view-transition-type\([^)]*\blayout\b/;
 
-/**
- * File-based routing: the server and the client of `routes/`, written into
- * `.fk/` (the routes scanned now: a dev restart picks up new files).
- */
 /**
  * routes/i18n.ts's locales and each one's messages file (messages/<locale>.ts),
  * every locale's checked against the default's: a key, or a message's
@@ -484,6 +480,10 @@ function routeMessages(file: string, names: string[], root: string, skip: string
   return [...found];
 }
 
+/**
+ * File-based routing: the server and the client of `routes/`, written into
+ * `.fk/` (the routes scanned now: a dev restart picks up new files).
+ */
 function generate(root: string, strict = false): { server: string; client: string } {
   const routes = scanRoutes(join(root, "routes"), (m) => console.warn(`\x1b[33mfk\x1b[0m routes/${m}`));
   const dir = join(root, ".fk");
@@ -873,15 +873,6 @@ function devErrorOf(error: unknown, kind: DevError["kind"], where: string, root:
   return out;
 }
 
-/**
- * The development server for a server entry (in the child). On a save, the
- * app's modules are loaded again in this process: only them (its files, and
- * those it imports from outside its folder), the packages and fk itself stay
- * as they are, so a save costs what the app's own modules cost to evaluate. The client is a bundle
- * of Bun's dev server, with hot module replacement: a saved component
- * updates in place on the page (see src/hot.ts). Its script tags go into
- * each page.
- */
 /** Whether `host` (a Host header, an Origin's host) names this machine: localhost, a name under .localhost, an IP address. */
 function localName(host: string): boolean {
   let name: string;
@@ -912,6 +903,15 @@ function devForeign(request: Request): string | null {
   return null;
 }
 
+/**
+ * The development server for a server entry (in the child). On a save, the
+ * app's modules are loaded again in this process: only them (its files, and
+ * those it imports from outside its folder), the packages and fk itself stay
+ * as they are, so a save costs what the app's own modules cost to evaluate. The client is a bundle
+ * of Bun's dev server, with hot module replacement: a saved component
+ * updates in place on the page (see src/hot.ts). Its script tags go into
+ * each page.
+ */
 async function serveSSR(server: string, client: string, regenerate?: () => void) {
   const pages = new Set<ReadableStreamDefaultController>();
   /** Sends `message` to the open pages (see LIVE). */
@@ -1235,11 +1235,6 @@ function routesOrStop<T>(read: () => T): T {
   }
 }
 
-/**
- * `fk build server.tsx`: dist/client/ (the client, minified, and public/)
- * and dist/server.js, a server of its own (the handler behind Bun.serve,
- * serving the client's files; PORT and HOST from the environment).
- */
 /** What `fk build` writes into its folder (with a server): it empties a folder holding only these. */
 // (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker)
 const BUILT = new Set(["server.js", "server.js.map", "client", "static", "worker.js", "worker.js.map", "assets", "wrangler.json", ".wrangler"]);
@@ -1676,6 +1671,11 @@ export { FkSession };
   console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: deploy it with wrangler deploy -c ${config_} (run it here: wrangler dev -c ${config_}, on Node)`);
 }
 
+/**
+ * `fk build server.tsx`: dist/client/ (the client, minified, and public/)
+ * and dist/server.js, a server of its own (the handler behind Bun.serve,
+ * serving the client's files; PORT and HOST from the environment).
+ */
 async function buildSSR(server: string, client: string, outdir: string, site?: string) {
   const t0 = performance.now();
   // a static site (fk build --static): the app built aside, rendered into `site`

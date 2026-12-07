@@ -328,6 +328,12 @@ const responseFns = (done: Map<string, unknown>) => {
   return fns;
 };
 
+/** fk dev: an error caught while a request is answered, for its overlay (bin/fk.ts sets the hook; none elsewhere). */
+function devError(error: unknown): void {
+  const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")];
+  if (typeof hook === "function") hook(error);
+}
+
 /**
  * On the server, the answer to `request` once `out` settles: as it is when
  * no middleware called onResponse; otherwise given to each callback, the
@@ -335,12 +341,6 @@ const responseFns = (done: Map<string, unknown>) => {
  * Response), and replaced by a Response one returns. An error thrown is
  * given as a 500 with the error; it goes on unless a callback replaced it.
  */
-/** fk dev: an error caught while a request is answered, for its overlay (bin/fk.ts sets the hook; none elsewhere). */
-function devError(error: unknown): void {
-  const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")];
-  if (typeof hook === "function") hook(error);
-}
-
 export async function respond(request: Request, out: Promise<Response>): Promise<Response> {
   let res: Response;
   let error: unknown;
@@ -1021,14 +1021,14 @@ let styles: typeof routeStyles | undefined;
 
 const moduleOf = (e: RouteEntry) => (typeof e.mod === "function" ? mods.get(e.id) : e.mod);
 
+/** What a layout wraps, with its scope around (see layoutData). */
+const InLayout = (p: { scope: LayoutScope; children?: unknown }) => runWithContext(LayoutContext, p.scope, () => resolve(p.children));
+
 /**
  * A route's component: its module's component with `data` (its load's,
  * live) and `params`. In the browser it can be preloaded for a path (its
  * module and data), and the router waits for that before showing it.
  */
-/** What a layout wraps, with its scope around (see layoutData). */
-const InLayout = (p: { scope: LayoutScope; children?: unknown }) => runWithContext(LayoutContext, p.scope, () => resolve(p.children));
-
 function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null): AnyComponent {
   const { request, routes, load } = ctx;
   const C: MaybeLazy = (props: { children?: unknown }) => {
@@ -3236,6 +3236,11 @@ let routeJs: Record<string, string[]> | undefined;
 /** Each route file's CSS file, as JSON for the page (see sheetOf); "" without. */
 let cssMap: string | undefined;
 
+/** A page's stylesheet for the end of its body (its fonts' faces for other scripts: see routeHead), by its request. */
+const tails = new WeakMap<Request, string>();
+/** What a page has at its body's end, routeHead's (fk/server writes it before </body>). */
+export const routeTail = (request: Request): string => tails.get(request) ?? "";
+
 /**
  * On the server, built by the fk CLI: what the head of the page a request
  * renders needs from the build, for the page and its layouts: their CSS, as
@@ -3246,11 +3251,6 @@ let cssMap: string | undefined;
  * links the next page's (`process.env.FK_ROUTE_CSS_FILE`, see sheetOf), so
  * no page gets the CSS of the others. "" in fk dev.
  */
-/** A page's stylesheet for the end of its body (its fonts' faces for other scripts: see routeHead), by its request. */
-const tails = new WeakMap<Request, string>();
-/** What a page has at its body's end, routeHead's (fk/server writes it before </body>). */
-export const routeTail = (request: Request): string => tails.get(request) ?? "";
-
 export function routeHead(routes: RouteEntry[], request: Request, failure?: RouteFailure): string {
   routeCss ??= JSON.parse(process.env.FK_ROUTE_CSS || "{}") as Record<string, string>;
   routeJs ??= JSON.parse(process.env.FK_ROUTE_JS || "{}") as Record<string, string[]>;

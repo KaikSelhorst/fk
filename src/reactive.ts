@@ -744,11 +744,6 @@ function start2<T>(fn: (prev: T | undefined) => T, initial: T | undefined, kind:
   return () => disposeOwner(node);
 }
 
-/**
- * Efficient "is this the selected key?" check. `isSelected(key)` only re-runs
- * the computations reading the previous and the next key, instead of every
- * reader of `source`. O(1) per change instead of O(n).
- */
 /** Subscriptions of a selector; also stored in readers' cleanups (no closure per reader). */
 class Selector<K> {
   // one reader per key is the common case (a list row), so a key maps to the
@@ -785,6 +780,11 @@ class Selector<K> {
   }
 }
 
+/**
+ * Efficient "is this the selected key?" check. `isSelected(key)` only re-runs
+ * the computations reading the previous and the next key, instead of every
+ * reader of `source`. O(1) per change instead of O(n).
+ */
 export function selector<K>(source: ReadonlySignal<K> | (() => K)): (key: K) => boolean {
   const sel = new Selector<K>();
   const subs = sel.subs;
@@ -867,10 +867,6 @@ export function untrack<T>(fn: () => T): T {
 // Probing (compiled live expressions)
 // ---------------------------------------------------------------------------
 
-/**
- * The listener a probe runs under: never scheduled (nothing subscribes it to a
- * source), it only collects what the probed expression reads.
- */
 /**
  * The node each probe reads as (the listener), one per nesting level: an
  * expression that wires a template right away (`resolve()`, a Provider)
@@ -1115,10 +1111,10 @@ export function readContext<T>(ctx: ContextKey<T>): T {
   return ctx.defaultValue;
 }
 
-/** Reads a value that may be static, a signal/memo or a reactive getter. */
 /** A value, a signal of it or a getter: what `access` reads and props like `when` and `each` take. */
 export type Reactive<T> = T | ReadonlySignal<T> | (() => T);
 
+/** Reads a value that may be static, a signal/memo or a reactive getter. */
 export function access<T>(v: Reactive<T>): T {
   if (v instanceof Source) return read(v) as T;
   return typeof v === "function" ? (v as () => T)() : (v as T);

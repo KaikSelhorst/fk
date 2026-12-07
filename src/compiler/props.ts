@@ -345,18 +345,13 @@ function typeEnd(s: string, at: number): number | null {
   return null;
 }
 
-/**
- * The names a simple object pattern binds, each with the expression that
- * reads it from `_$p`: `a`, `a = 1`, `key: a`, `key: a = 1`. Null for anything
- * else (rest, nested patterns, computed keys, a default that reads a prop).
- */
+/** A default whose value is the same however often it is evaluated: kept inline. */
+const CONSTANT = /^(?:[-+]?(?:\d[\d_]*\.?[\d_]*(?:[eE][-+]?\d+)?|\.\d[\d_]*(?:[eE][-+]?\d+)?|0[xXbBoO][\da-fA-F_]+)n?|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`$\\]*`|true|false|null|undefined)$/;
+
 /**
  * The names a destructuring pattern declares, each with the read of `_$p` that
  * replaces it, and its `...rest` name if any (with the keys it leaves out).
  */
-/** A default whose value is the same however often it is evaluated: kept inline. */
-const CONSTANT = /^(?:[-+]?(?:\d[\d_]*\.?[\d_]*(?:[eE][-+]?\d+)?|\.\d[\d_]*(?:[eE][-+]?\d+)?|0[xXbBoO][\da-fA-F_]+)n?|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`[^`$\\]*`|true|false|null|undefined)$/;
-
 function parsePattern(body: string): { names: Map<string, string>; rest: string | null; keys: string[]; defaults: number } | null {
   const parts: string[] = [];
   let depth = 0;

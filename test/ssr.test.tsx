@@ -38,17 +38,17 @@ function nodes(root: Node): Node[] {
   return out;
 }
 
-/**
- * Hydrates `code` over `markup`, checking that the server's nodes were taken
- * over: all still in the page, in order, and no element created (a text the
- * HTML parser merged, `Hello {name}!` without the compiler, is split).
- */
 /** The apps takeOver hydrated, unmounted once the file's tests are done (a router's listens to the page's location). */
 const hydrated: (() => void)[] = [];
 afterAll(() => {
   for (const u of hydrated) u();
 });
 
+/**
+ * Hydrates `code` over `markup`, checking that the server's nodes were taken
+ * over: all still in the page, in order, and no element created (a text the
+ * HTML parser merged, `Hello {name}!` without the compiler, is split).
+ */
 function takeOver(markup: string, code: () => any): HTMLElement {
   const root = container();
   root.innerHTML = markup;

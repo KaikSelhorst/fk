@@ -176,15 +176,6 @@ const PRAGMA = /@jsxImportSource\s+(\S+)/;
 const ENV_READ = /(?<![\w$.])(process\s*\.\s*env|import\s*\.\s*meta\s*\.\s*env|Bun\s*\.\s*env)\b(?:\s*\.\s*([A-Za-z_$][\w$]*)|\s*(\[))?/g;
 
 /**
- * The browser's module checked for environment variables: only
- * `process.env.PUBLIC_NAME` (written into the bundle when it is built, by
- * Bun's `env: "PUBLIC_*"`) and `process.env.NODE_ENV` reach it. Any other
- * read is a build error naming the variable and where it is: in the browser
- * it is not there (`process` is not defined), and its value must not be. `code`
- * is the module as the browser gets it (a route's `load`, a server
- * function's body removed); `source`, the file as written (for the line).
- */
-/**
  * `process.env.PUBLIC_NAME` of a variable that is not set, as `undefined`
  * (Bun's bundler writes in only those that are: in the browser the read
  * would throw, `process` is not defined). For a bundle: the browser's, a
@@ -200,6 +191,15 @@ export function unsetPublicEnv(code: string, jsx: boolean): string {
   return code;
 }
 
+/**
+ * The browser's module checked for environment variables: only
+ * `process.env.PUBLIC_NAME` (written into the bundle when it is built, by
+ * Bun's `env: "PUBLIC_*"`) and `process.env.NODE_ENV` reach it. Any other
+ * read is a build error naming the variable and where it is: in the browser
+ * it is not there (`process` is not defined), and its value must not be. `code`
+ * is the module as the browser gets it (a route's `load`, a server
+ * function's body removed); `source`, the file as written (for the line).
+ */
 export function checkBrowserEnv(code: string, source: string, file: string, jsx: boolean): void {
   if (!/\benv\b/.test(code)) return;
   const masked = mask(code, jsx);
