@@ -1945,8 +1945,13 @@ describe("fk dev: the error overlay", () => {
     const m = /<script type="application\/json" id="fk-error">(.*?)<\/script>/.exec(html);
     return m === null ? null : JSON.parse(m[1]!);
   };
-  const until = async (f: () => Promise<boolean>) => {
-    for (let i = 0; i < 100 && !(await f()); i++) await Bun.sleep(50);
+  // (a restart of fk dev can take seconds on a slow CI runner: wait up to 20 s, and say what never came)
+  const until = async (f: () => Promise<boolean>, what: string) => {
+    for (let i = 0; i < 400; i++) {
+      if (await f()) return;
+      await Bun.sleep(50);
+    }
+    throw new Error(`fk dev: ${what} within 20 s`);
   };
 
   test("a page whose load throws carries its error for the overlay: fk's message, the file and line, the code around it; a page that renders, none", async () => {
@@ -1969,7 +1974,7 @@ describe("fk dev: the error overlay", () => {
       const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
       const id = [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith("boom.tsx"))![1]!;
       await fetch(`${base}/boom`, { headers: { "x-fk-data": id } });
-      await until(async () => (await live()).some((m) => m.startsWith("error ")));
+      await until(async () => (await live()).some((m) => m.startsWith("error ")), "no error reached the live channel");
       const e = JSON.parse((await live()).find((m) => m.startsWith("error "))!.slice(6));
       expect(e).toMatchObject({ kind: "request", where: "GET /boom", message: "the database is down", file: "routes/boom.tsx" });
     });
@@ -1980,11 +1985,11 @@ describe("fk dev: the error overlay", () => {
       writeFileSync(join(top, "routes/api.ts"), "export const GET = () => ({ ok: true }\n");
       // (a route added restarts the server; it answers again, with the error)
       let e: { kind: string; file?: string } | null = null;
-      await until(async () => (e = sent(await fetch(`${base}/`).then((r) => r.text(), () => ""))) !== null);
+      await until(async () => (e = sent(await fetch(`${base}/`).then((r) => r.text(), () => ""))) !== null, "/ did not carry the load error");
       expect(e).toMatchObject({ kind: "load", title: "The server's code failed to load", file: "routes/api.ts" });
       writeFileSync(join(top, "routes/api.ts"), "export const GET = () => ({ ok: true });\n");
       // (until the server that loaded it answers: during its restart, a 200 can still be a page)
-      await until(async () => (await fetch(`${base}/api`).then((r) => (r.ok ? r.headers.get("content-type") : null), () => null))?.includes("json") === true);
+      await until(async () => (await fetch(`${base}/api`).then((r) => (r.ok ? r.headers.get("content-type") : null), () => null))?.includes("json") === true, "/api did not answer with JSON");
       expect(await (await fetch(`${base}/api`)).json()).toEqual({ ok: true });
       expect(sent(await (await fetch(`${base}/`)).text())).toBeNull();
     });
