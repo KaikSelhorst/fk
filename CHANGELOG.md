@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-07
+
+`<html lang>` written in the root layout sets the document's language,
+and a route's parameter can have an extension after it
+(`[slug].json.ts`). Eleven fixes (#21–#31): enumerated attributes,
+`<Dynamic>`'s text after hydration, CSS modules in `fk dev`, regular
+expressions after `x!` and `i++`, `style` and `defaultValue` on the
+server, errors and writes inside effects, the CLI's unknown commands and
+taken ports. The docs gained an AI section (`/llms.txt`, every guide as
+Markdown). The browser's runtime +0.17 kB gzip (8.12 → 8.29). fk first in
+96 of 120 benchmarks, 19 tied, 5 behind (the first run of the signals:
+98, 18, 4; both within this machine's noise, near the 5% tie).
+
 ### Added
 
 - `<html lang="en" />` written in a component (the root layout) sets the
@@ -2655,7 +2668,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.52.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.53.0...HEAD
+[0.53.0]: https://github.com/KaikSelhorst/fk/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/KaikSelhorst/fk/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/KaikSelhorst/fk/compare/v0.51.0...v0.51.1
 [0.51.0]: https://github.com/KaikSelhorst/fk/compare/v0.50.0...v0.51.0
