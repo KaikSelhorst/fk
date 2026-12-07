@@ -259,9 +259,18 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
     }
     return new Promise(() => {});
   }
-  // its data, or an error() it gave (fk's server marks those); else a failure: rejected
-  const out = r.ok ? { data: r.status !== 204 ? await r.json() : undefined } : r.headers.has("x-fk-error") ? { error: await r.json(), status: r.status } : undefined;
-  tell([url, out]);
+  // its data (JSON, or none), or an error() it gave (fk's server marks those);
+  // anything else (a failure, a Response of its own: a CSV, a file) rejects with the Response
+  let out: { data?: unknown; error?: unknown; status?: number } | undefined;
+  try {
+    if (r.ok) {
+      if (r.status === 204) out = { data: undefined };
+      else if ((r.headers.get("content-type") ?? "").includes("json")) out = { data: await r.json() };
+    } else if (r.headers.has("x-fk-error")) out = { error: await r.json(), status: r.status };
+  } finally {
+    // its end told, whatever came (its body unreadable too)
+    tell(out === undefined ? [url] : [url, out]);
+  }
   if (out === undefined) throw r;
   return mark(out);
 }

@@ -460,6 +460,21 @@ describe("pending in the browser", () => {
     expect([out.value, settled]).toEqual([false, false]);
   });
 
+  test("an answer that is not JSON (a Response of its own: a CSV) rejects with the Response, and is no longer on its way (#33)", async () => {
+    const csv = remote("/__fk/fn/lib%2Fauth.ts%23csv") as unknown as ServerFn<[], null>;
+    let file!: ReturnType<typeof pending>;
+    unmount = render(() => ((file = pending(csv)), null), container());
+    globalThis.fetch = (async () => new Response("a,b\n1,2", { headers: { "content-type": "text/csv" } })) as unknown as typeof fetch;
+    const r = await csv().catch((e: unknown) => e);
+    expect(r).toBeInstanceOf(Response);
+    expect(await (r as Response).text()).toBe("a,b\n1,2");
+    expect(file.value).toBe(false);
+    // JSON of its own: its data
+    globalThis.fetch = (async () => Response.json([1, 2])) as unknown as typeof fetch;
+    expect(await csv()).toEqual({ data: [1, 2] } as never);
+    expect(file.value).toBe(false);
+  });
+
   test("true from the submit of a form whose action is the function's (the browser posts it), not one the page sends itself; false when the page comes back", () => {
     const subscribe = remote("/__fk/fn/lib%2Fforms.ts%23subscribe") as unknown as ServerFn<[FormData], null>;
     let busy!: ReturnType<typeof pending>;

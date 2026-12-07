@@ -13,6 +13,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   layout's sign-out button) kept showing the call as on its way. The
   call's end is now told before the redirect is followed. (#32)
 
+- A server function that returns a `Response` of its own with a body that
+  is not JSON (a CSV, a text) made the call reject with a `SyntaxError`,
+  and `pending(fn)` stayed true. It now rejects with the `Response`, as
+  any other answer that is not its data or an `error()`; its end is told
+  whatever comes. (#33)
+
 ## [0.53.0] - 2026-12-07
 
 `<html lang>` written in the root layout sets the document's language,
