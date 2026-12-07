@@ -32,24 +32,24 @@ const Intro = () => (
         <b>Simple.</b> Plain JSX, plain HTML tags (a <code>&lt;title&gt;</code> anywhere goes to the head), one CLI with nothing to configure.
       </li>
     </ul>
-    <Code>{`
-      import { render, signal } from "fk";
+    <Code title="routes/index.tsx">{`
+      import { signal } from "fk";
 
-      const count = signal(0);
-
-      render(
-        <button onClick={() => count.value++}>clicked {count.value} times</button>,
-        document.getElementById("app")!,
-      );
+      export default () => {
+        const count = signal(0);
+        return <button onClick={() => count.value++}>clicked {count.value} times</button>;
+      };
     `}</Code>
     <p>
-      The component above never runs again: a click writes the signal, and fk updates the one text node that shows it. Here it is, live:
+      The component above runs once, on the server and then in the browser to take over its HTML; never again after that: a click writes the signal, and fk updates the one text node that shows it. Here it is, live:
     </p>
     <CounterDemo />
     <h2>Where to go</h2>
     <ul class="points">
       <li>
-        <b>Start an app:</b> <a href="/docs/installation">Installation</a>, then the <a href="/docs/quick-start">Quick start</a>.
+        <b>Start an app:</b> <a href="/docs/installation">Installation</a>, then the <a href="/docs/quick-start">Quick start</a>. The
+        recommended start is an app folder: a <code>routes/</code> folder where each file is a page, rendered on the server, nothing to
+        configure.
       </li>
       <li>
         <b>How components work:</b> <a href="/docs/reactivity">Reactivity</a>, <a href="/docs/components">Components</a>,{" "}

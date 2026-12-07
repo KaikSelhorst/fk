@@ -7,7 +7,7 @@ import { GuidePage } from "../../pages/guide";
 export const paths = prerender();
 
 /** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
-export const description = "Install fk with Bun, set up TypeScript's JSX for it, and render a first component in the browser.";
+export const description = "Install fk with Bun, set up TypeScript's JSX for it, and start an app in a routes/ folder: each file a page, rendered on the server.";
 
 export default () => <GuidePage slug="installation" description={description} Page={Install} />;
 
@@ -44,34 +44,46 @@ const Install = () => (
       }
     `}</Code>
     <h2>A first page</h2>
-    <Code title="index.html">{`
-      <!doctype html>
-      <html>
-        <head><meta charset="utf-8" /><title>App</title></head>
-        <body>
-          <div id="app"></div>
-          <script type="module" src="./main.tsx"></script>
-        </body>
-      </html>
+    <p>
+      The recommended start is an app folder: a <code>routes/</code> folder at the app's root, each file a page, rendered on the server and
+      hydrated in the browser. It is the one setup with every feature (pages, data, server functions, middleware, static builds, deploy),
+      and it needs nothing else: no HTML file, no entry module, no configuration.
+    </p>
+    <Code lang="sh">{`
+      my-app/
+        routes/
+          index.tsx      # the page at /
+        package.json
+        tsconfig.json
     `}</Code>
-    <Code title="main.tsx">{`
-      import { render, signal } from "fk";
+    <Code title="routes/index.tsx">{`
+      import { signal } from "fk";
 
-      const count = signal(0);
-
-      render(<button onClick={() => count.value++}>clicked {count.value} times</button>, document.getElementById("app")!);
+      export default () => {
+        const count = signal(0);
+        return (
+          <>
+            <title>App</title>
+            <button onClick={() => count.value++}>clicked {count.value} times</button>
+          </>
+        );
+      };
     `}</Code>
     <Code title="package.json">{`
       "scripts": {
-        "dev": "fk dev index.html",
-        "build": "fk build index.html"
+        "dev": "fk dev",
+        "build": "fk build",
+        "start": "bun dist/server.js"
       }
     `}</Code>
     <p>
-      <code>bun run dev</code> serves it with hot components; <code>bun run build</code> writes the minified app to <code>dist/</code>. With no
-      entry, <code>fk dev</code> and <code>fk build</code> look for a <code>routes/</code> folder or an <code>index.html</code> in the current
-      folder. For pages rendered on the server (a <code>routes/</code> folder at the app's root, each file a page), see the{" "}
-      <a href="/docs/quick-start">Quick start</a>.
+      <code>bun run dev</code> serves it with hot components; <code>bun run build</code> writes the server and the minified client to{" "}
+      <code>dist/</code>, and <code>bun run start</code> runs it. With no entry, <code>fk dev</code> and <code>fk build</code> take the{" "}
+      <code>routes/</code> folder of the current folder. The <a href="/docs/quick-start">Quick start</a> goes on from here.
+    </p>
+    <p>
+      An app rendered in the browser only (an <code>index.html</code> and a module, <code>fk dev index.html</code>) or a server entry of
+      its own are covered there too, for when an app folder does not fit.
     </p>
     <h2>Tests</h2>
     <p>
