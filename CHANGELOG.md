@@ -64,6 +64,29 @@ and the project uses [Semantic Versioning](https://semver.org/).
   added to the module has its name before the component is saved
   again. (#21)
 
+- A non-null assertion or a postfix `++`/`--` before a division (`x! / y`,
+  `i++ / 2`) was read by the compiler as the start of a regex: inside a
+  template's `${…}` the module broke (`unterminated expression`, or the
+  rest of the file left uncompiled). It is a division now. (#24, #27)
+
+- An object `style` with camelCase keys (`style={{ fontSize: "20px" }}`),
+  which the browser takes, was written as is by the server
+  (`fontSize:20px`): the browser dropped it, and the page was unstyled
+  until it hydrated. Its keys are written as CSS names (`font-size`,
+  `-webkit-line-clamp`); a key with a `-` (`--x`) as written. (#25)
+
+- `defaultValue` and `defaultChecked` from a spread were written on the
+  server as attributes of their own name, which HTML ignores: they are
+  `value` and `checked`, as when written in the JSX (a textarea's, its
+  text). (#28)
+
+- A memo that threw on an update was thrown at the signal's write, past
+  the `try/catch` of the effect reading it (which caught it on its first
+  run): the effect gets it now, on every run. An effect that writes a
+  signal it read runs again on its first run too, as it did on later
+  ones (one that always writes a new value is stopped as an update loop
+  at once). The browser's code +0.1 kB gzip. (#26, #29)
+
 ## [0.52.0] - 2026-12-04
 
 A page loads the exports it imports: `fk build` splits the app's modules
