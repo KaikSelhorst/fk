@@ -9,7 +9,7 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { MARKUP, URL_ATTRS, baseUrl, enumerated } from "../elements";
+import { LF_TAGS, MARKUP, URL_ATTRS, baseUrl, enumerated } from "../elements";
 import { AMBIGUOUS_TAGS, canNest, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
@@ -24,7 +24,7 @@ import { classify, type Expr } from "./live";
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
 const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Html", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$ss", "$ssc", "$ssel", "$Title", "$Html", "$Meta", "$Link"];
+const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$Title", "$Html", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
 const HEAD_TAGS = new Set(["title", "meta", "link", "html"]);
@@ -592,6 +592,9 @@ export class Codegen {
         const { v, extra } = arg((slots[0] as { x: Expr }).x);
         ops.push(`_$child(${ref(path)}, ${v}, ${svgArg(childSvg)}${extra});`);
       } else {
+        // a first line feed the parser would drop (`<pre>&#10;x</pre>`): one more before it
+        const first = slots[0];
+        if (LF_TAGS.has(el.name) && !svg && first?.kind === "text" && first.text.startsWith("\n")) html += "\n";
         slots.forEach((slot, k) => {
           const childPath = [...path, k];
           if (slot.kind === "text") html += escapeText(slot.text);
@@ -721,8 +724,11 @@ export class Codegen {
         dyn(`_$scur(${link.kind === "expr" ? val(classify(link.code)) : JSON.stringify(link.kind === "string" ? this.url("href", link.value) : "")})`);
       stat += ">";
       if (VOID.has(el.name) && !svg) return;
+      // a pre's or a textarea's first line feed is dropped by the parser: one
+      // more before content that starts with one (see $slf)
+      const lf = LF_TAGS.has(el.name) && !svg;
       if (fill !== null) {
-        dyn(fill);
+        dyn(lf ? `_$slf(${fill})` : fill);
         stat += `</${el.name}>`;
         return;
       }
@@ -766,7 +772,11 @@ export class Codegen {
       if (selected !== null) flush();
       const start = parts.length;
       // (a style's text is raw: the browser does not decode it, see $srt)
-      if (slots.length === 1 && slots[0]!.kind === "dyn") dyn(`${el.name === "style" ? "_$srt" : textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)})`);
+      if (lf && slots[0]?.kind === "text" && slots[0].text.startsWith("\n")) stat += "\n";
+      if (slots.length === 1 && slots[0]!.kind === "dyn") {
+        const code = `${el.name === "style" ? "_$srt" : textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)})`;
+        dyn(lf ? `_$slf(${code})` : code);
+      }
       else
         for (const slot of slots) {
           if (slot.kind === "text") stat += escapeText(slot.text);

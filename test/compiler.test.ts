@@ -16,6 +16,12 @@ describe("compiler", () => {
     expect(out).toContain("(_$p.id === undefined ? ((_$d1 ??= [make()])[0]) : _$p.id)");
   });
 
+  test("a pre's or a textarea's text starting with a line feed: one more before it in the template, which the HTML parser drops (#35)", () => {
+    expect(templates(compile("const a = <pre>&#10;x</pre>;"))).toEqual(["<pre>\n\nx"]);
+    expect(templates(compile("const a = <textarea>&#10;x</textarea>;"))).toEqual(["<textarea>\n\nx"]);
+    expect(templates(compile("const a = <pre>x&#10;</pre>;"))).toEqual(["<pre>x\n"]);
+  });
+
   test("comments between a tag's attributes: the tag compiles, its attributes kept", () => {
     const out = compile('const a = <dialog\n  open\n  // closes on a click\n  onClick={(e) => {\n    f(e);\n  }}\n  /* a label */ title="x"\n/>;');
     expect(out).toContain('_$template("<dialog open title=x>"');

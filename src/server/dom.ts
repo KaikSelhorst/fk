@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { MARKUP, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
+import { LF_TAGS, MARKUP, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, htmlOnly, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -160,7 +160,11 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
   let html = "<" + tag + attrs(select ? { ...props, value: undefined } : props) + (tag === "a" && "href" in props ? $scur(props.href) : "");
   html += ">";
   if (VOID.has(tag)) return html;
-  if (!compiledChildren) html += select ? $ssel(props.value, childrenOf(tag, props)) : childrenOf(tag, props);
+  if (!compiledChildren) {
+    const inner = select ? $ssel(props.value, childrenOf(tag, props)) : childrenOf(tag, props);
+    // a first line feed the parser drops (`<pre>\nfoo` is "foo"): one more before it
+    html += LF_TAGS.has(tag) ? $slf(inner) : inner;
+  }
   return html + "</" + tag + ">";
 }
 
@@ -334,6 +338,9 @@ export function $ssc(tag: string, props: Record<string, unknown> | null | undefi
   props = withoutMarkup(props, true);
   return props == null ? "" : childrenOf(tag, props);
 }
+
+/** A pre's or a textarea's content: one more line feed before a first one, which the HTML parser drops. */
+export const $slf = (html: string): string => (html.charCodeAt(0) === 10 ? "\n" + html : html);
 
 /**
  * A spread's props without those that write markup as it is (innerHTML,

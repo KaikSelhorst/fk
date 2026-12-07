@@ -85,6 +85,19 @@ describe("server rendering and hydration", () => {
     expect(await serverRender("basic", (app) => app.SpreadTextarea({ props: { defaultValue: "a < b" } }))).toContain(">a &lt; b</textarea>");
   });
 
+  test("a pre's or a textarea's content starting with a line feed: one more written before it, which the HTML parser drops (#35)", async () => {
+    const page = (name: string, props: Record<string, unknown>) => serverRender("basic", (app) => app[name](props)).then(strip);
+    expect(await page("Code", { code: "\nfoo" })).toBe("<pre>\n\nfoo</pre>");
+    expect(await page("Code", { code: "foo" })).toBe("<pre>foo</pre>");
+    // (its value as content; without the compiler, also as an attribute, which a textarea ignores)
+    expect(await page("Note", { text: "\nfoo" })).toEndWith(">\n\nfoo</textarea>");
+    expect(await page("Note", { text: "foo" })).toEndWith(">foo</textarea>");
+    expect(await page("NoteChild", { text: "\nfoo" })).toBe("<textarea>\n\nfoo</textarea>");
+    expect(await page("Fixed", {})).toBe("<pre>\n\nx</pre>");
+    expect(await page("Made", { code: "\nfoo" })).toBe("<pre>\n\nfoo</pre>");
+    expect(await serverRender("basic", (app) => app.SpreadTextarea({ props: { defaultValue: "\nfoo" } }))).toContain(">\n\nfoo</textarea>");
+  });
+
   test("a <select value>: its option selected in the HTML, no value attribute; taken over with it (#4)", async () => {
     const written = await serverRender("select", (app) => app.Written());
     expect(strip(written)).toBe('<select name="size"><option value="s">Small</option><option value="m" selected="">Medium</option></select>');

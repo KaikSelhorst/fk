@@ -4,6 +4,12 @@
 /** Elements with no content and no end tag. */
 export const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 
+/**
+ * Elements whose first line feed the HTML parser drops (`<pre>\nfoo` is
+ * "foo"): content that starts with one gets another written before it.
+ */
+export const LF_TAGS = new Set(["pre", "listing", "textarea"]);
+
 /** Props that the runtime always sets as DOM properties (never as attributes). */
 export const PROPERTIES = new Set([
   "value",

@@ -24,6 +24,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   was shown, and did not scroll. The hash is now the element's id as
   written when it is not valid percent-encoding. (#34)
 
+- A `<pre>`'s or a `<textarea>`'s content that starts with a line feed
+  lost it in the browser: the HTML parser drops a line feed right after
+  `<pre>`, `<listing>` and `<textarea>`. fk now writes one more before
+  such content, on the server (a page without JS posted the text without
+  its first line) and in a template (`<pre>&#10;x</pre>`). (#35)
+
 ## [0.53.0] - 2026-12-07
 
 `<html lang>` written in the root layout sets the document's language,

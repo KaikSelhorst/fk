@@ -1,7 +1,7 @@
 // Fixtures for test/ssr.test.tsx: rendered on the server (a server build) and
 // hydrated in the browser shim. Live reads are written as functions: the
 // suite also runs without the compiler (FK_COMPILE=0).
-import { For, memo, signal } from "fk";
+import { Dynamic, For, memo, signal } from "fk";
 
 export const count = signal(1);
 export const items = signal(["a", "b"]);
@@ -46,3 +46,10 @@ export const Enumerated = () => (
 export const Styled = () => <p style={{ fontSize: "20px", backgroundColor: "red", zIndex: 2, "--x": 1, WebkitLineClamp: 2, msFlex: 1, color: "blue" }}>a</p>;
 export const SpreadInput = (p: { props: Record<string, unknown> }) => <input {...p.props} />;
 export const SpreadTextarea = (p: { props: Record<string, unknown> }) => <textarea {...p.props} />;
+
+/** A pre's and a textarea's content that may start with a line feed (#35). */
+export const Code = (p: { code: string }) => <pre>{p.code}</pre>;
+export const Note = (p: { text: string }) => <textarea value={p.text} />;
+export const NoteChild = (p: { text: string }) => <textarea>{p.text}</textarea>;
+export const Fixed = () => <pre>&#10;x</pre>;
+export const Made = (p: { code: string }) => <Dynamic component="pre">{p.code}</Dynamic>;
