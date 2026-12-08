@@ -20,6 +20,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The head's `<title>`, `<meta>` and `<link>` kept what was there when each
+  rendered and put it back when it went: right only when they went in the
+  reverse order they came. A layout's and its page's meta of one key left
+  the layout's in the head once both were gone (a description no page
+  renders any more); a title that went while a later one was shown set
+  the head's to the one before it, and the later one then brought back
+  one that was gone. Each key is now a stack: the latest rendered shown,
+  one that goes taken out wherever it is, and with none left the head as
+  it was before the first (the page's own, or nothing). (#39)
+
 - A form's list indexes that skip (rows removed in the page, the others
   keeping their names: `items.3.name` alone) gave a 400 ("an index past
   the form's fields"), or a list with holes a schema's array refused. A

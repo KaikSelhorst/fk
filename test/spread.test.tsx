@@ -84,7 +84,7 @@ describe.skipIf(!compiled)("text-only tags", () => {
     const root = container();
     const page = signal("home");
     const text = signal("a");
-    render(
+    const dispose = render(
       <div>
         <title>App - {() => page.value}</title>
         <textarea value={text.value} />
@@ -100,6 +100,8 @@ describe.skipIf(!compiled)("text-only tags", () => {
     expect(ta.value).toBe("a");
     text.value = "b";
     expect(ta.value).toBe("b");
+    // (its title out of the document's head: another test's comes after)
+    dispose();
   });
 });
 

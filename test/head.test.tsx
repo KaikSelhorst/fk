@@ -101,6 +101,46 @@ describe("the document's head", () => {
     dispose();
   });
 
+  test("a layout's and its page's meta of one key: the page's shown, and none left once both are gone, whatever order they go in (#39)", () => {
+    const Page = () => <meta name="description" content="post" />;
+    const Layout = (p: { children: any }) => (
+      <>
+        <meta name="description" content="site" />
+        {p.children}
+      </>
+    );
+    const shown = signal(true);
+    const dispose = render(<>{() => (shown.value ? <Layout><Page /></Layout> : null)}</>, container());
+    expect(tags()).toEqual(["meta:description=post"]);
+    shown.value = false;
+    expect(tags()).toEqual([]);
+    dispose();
+  });
+
+  test("a title or a meta that goes before a later one: the later one stays shown, and none comes back once gone (#39)", () => {
+    const a = signal(true);
+    const b = signal(true);
+    const before = document.title;
+    const da = render(<>{() => a.value && <><title>A</title><meta name="description" content="dA" /></>}</>, container());
+    const db = render(<>{() => b.value && <><title>B</title><meta name="description" content="dB" /></>}</>, container());
+    expect([document.title, ...tags()]).toEqual(["B", "meta:description=dB"]);
+    // A goes while B is shown: B stays
+    a.value = false;
+    expect([document.title, ...tags()]).toEqual(["B", "meta:description=dB"]);
+    // B goes: what was there before either, not A's
+    b.value = false;
+    expect([document.title, ...tags()]).toEqual([before]);
+    // A again, then B, then B goes: A's
+    a.value = true;
+    b.value = true;
+    b.value = false;
+    expect([document.title, ...tags()]).toEqual(["A", "meta:description=dA"]);
+    // a live one under a later one changes nothing shown until it is on top
+    da();
+    db();
+    expect([document.title, ...tags()]).toEqual([before]);
+  });
+
   test("an element already in the head (the page's own, with its key) is taken over, and given back as it was", () => {
     const own = document.createElement("meta");
     own.setAttribute("data-fk", "meta:description");

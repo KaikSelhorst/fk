@@ -52,6 +52,44 @@ export function keyOf(tag: string, p: Props): string | null {
 export const attrs = (p: Props) => Object.keys(p).filter((k) => k !== "children" && k !== "key" && k !== "ref" && !/^on/i.test(k));
 
 /**
+ * The head elements of one key (a `<meta name="description">`, the
+ * title): those rendered, latest last, each with what it shows. The head
+ * shows the latest's; one that goes is taken out wherever it is (a layout
+ * and its page, a dialog, go in any order), and with none left the head is
+ * as it was before the first (the page's own, or nothing).
+ */
+interface Stack<T> {
+  entries: { v: T }[];
+  /** what the head had before the first of them: put back when the last goes */
+  base: T | null;
+}
+
+/** The stacks of the head's elements, by key (see keyOf). */
+const stacks = new Map<string, Stack<Record<string, string>> & { el: Element }>();
+/** The title's stack (see $Title). */
+const titles: Stack<string> = { entries: [], base: null };
+
+/** An element's attributes but fk's key, as an object. */
+function attrsOf(e: Element): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const k of e.getAttributeNames()) if (k !== "data-fk") out[k] = e.getAttribute(k)!;
+  return out;
+}
+
+/** Shows `v` on the stack's element: its attributes exactly those. */
+function show(e: Element, v: Record<string, string>): void {
+  for (const k of e.getAttributeNames()) if (k !== "data-fk" && !(k in v)) e.removeAttribute(k);
+  for (const k in v) if (e.getAttribute(k) !== v[k]) e.setAttribute(k, v[k]!);
+}
+
+/** The page's data of the hydration whose first head elements were rendered: the server's, the app's own (none to put back). */
+let claimed: object | null = null;
+/** Whether this render takes over a hydration's server-rendered head (its first element of a key: the server's is its own). */
+function hydrating(): boolean {
+  return shared.data !== null;
+}
+
+/**
  * A `<meta>` or `<link>` in the head: the one there for its key, else a new
  * one. Each has its key in `data-fk` (the server writes it too: hydrating,
  * its element is taken over; a page's own tag can have it as well).
@@ -59,21 +97,51 @@ export const attrs = (p: Props) => Object.keys(p).filter((k) => k !== "children"
 function tag(name: string, props: Props): null {
   const key = untrack(() => keyOf(name, props));
   const keys = attrs(props);
-  let found: Element | null = null;
-  for (let n = document.head.firstElementChild; n !== null && key !== null; n = n.nextElementSibling)
-    if (n.getAttribute("data-fk") === key) found = n;
-  // one that was there is given back as it was when this goes; a new one leaves
-  const before = found?.cloneNode();
-  const e = found ?? document.head.appendChild(document.createElement(name));
-  if (key !== null) e.setAttribute("data-fk", key);
-  renderEffect(() => {
+  // what it shows: its attributes as set (a value left out, false or a script URL: none)
+  const entry = { v: {} as Record<string, string> };
+  const compute = () => {
+    const v: Record<string, string> = {};
     for (const k of keys) {
-      const v = read(props[k]);
-      if (v == null || v === false || (typeof v === "string" && scriptUrl(k, v))) e.removeAttribute(k);
-      else e.setAttribute(k, v === true ? "" : (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(k) ? baseUrl(process.env.FK_BASE!, k, String(v)) : String(v));
+      const x = read(props[k]);
+      if (x == null || x === false || (typeof x === "string" && scriptUrl(k, x))) continue;
+      v[k] = x === true ? "" : (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(k) ? baseUrl(process.env.FK_BASE!, k, String(x)) : String(x);
+    }
+    return v;
+  };
+  // one without a key is its own element
+  if (key === null) {
+    const e = document.head.appendChild(document.createElement(name));
+    renderEffect(() => show(e, compute()));
+    onCleanup(() => e.remove());
+    return null;
+  }
+  let st = stacks.get(key);
+  if (st === undefined) {
+    let found: Element | null = null;
+    for (let n = document.head.firstElementChild; n !== null; n = n.nextElementSibling) if (n.getAttribute("data-fk") === key) found = n;
+    const el = found ?? document.head.appendChild(document.createElement(name));
+    el.setAttribute("data-fk", key);
+    // the page's own (or one before the app) comes back when the last goes;
+    // the server's, taken over while hydrating, is the app's: none
+    stacks.set(key, (st = { el, entries: [], base: found !== null && !hydrating() ? attrsOf(found) : null }));
+  }
+  const stack = st;
+  stack.entries.push(entry);
+  renderEffect(() => {
+    entry.v = compute();
+    if (stack.entries[stack.entries.length - 1] === entry) show(stack.el, entry.v);
+  });
+  onCleanup(() => {
+    const at = stack.entries.indexOf(entry);
+    if (at >= 0) stack.entries.splice(at, 1);
+    const top = stack.entries[stack.entries.length - 1];
+    if (top !== undefined) show(stack.el, top.v);
+    else {
+      stacks.delete(key);
+      if (stack.base !== null) show(stack.el, stack.base);
+      else stack.el.remove();
     }
   });
-  onCleanup(() => (before !== undefined ? e.replaceWith(before) : e.remove()));
   return null;
 }
 
@@ -82,20 +150,25 @@ function tag(name: string, props: Props): null {
 // branch's do nothing and a disposed one's go. Apart, so an app carries
 // only those it uses.
 
-/** The page's data of the hydration whose first title was rendered (see $Title). */
-let titled: object | null = null;
-
 export function $Title(props: Props): null {
-  // the title it replaces is back when it goes (the latest rendered wins);
-  // the first one hydrated (the page's data in shared) finds the server's,
-  // its own: none is back
-  const first = shared.data !== null && shared.data !== titled;
-  if (first) titled = shared.data;
-  const before = first ? "" : document.title;
+  // the first of a hydration finds the server's title, its own: none to put back
+  if (titles.entries.length === 0) {
+    const first = hydrating() && shared.data !== claimed;
+    if (first) claimed = shared.data;
+    titles.base = first ? "" : document.title;
+  }
+  const entry = { v: "" };
+  titles.entries.push(entry);
   renderEffect(() => {
-    document.title = text(props.children);
+    entry.v = text(props.children);
+    if (titles.entries[titles.entries.length - 1] === entry) document.title = entry.v;
   });
-  onCleanup(() => (document.title = before));
+  onCleanup(() => {
+    const at = titles.entries.indexOf(entry);
+    if (at >= 0) titles.entries.splice(at, 1);
+    const top = titles.entries[titles.entries.length - 1];
+    document.title = top !== undefined ? top.v : (titles.base ?? "");
+  });
   return null;
 }
 

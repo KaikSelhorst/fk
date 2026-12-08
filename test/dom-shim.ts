@@ -222,6 +222,9 @@ class MElement extends MNode {
   hasAttribute(k: string) {
     return this.attributes.has(k);
   }
+  getAttributeNames() {
+    return [...this.attributes.keys()];
+  }
   scrollIntoView(options?: { behavior?: string }) {
     (globalThis as any).window.scrolledTo = this;
     (globalThis as any).window.scrollBehavior = options?.behavior;
