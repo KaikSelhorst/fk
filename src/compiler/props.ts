@@ -73,6 +73,8 @@ export interface State {
 const DECLARATIONS = ["const", "let", "var", "function", "class", "catch"];
 const STATEMENTS = ["const", "let", "var", "function", "class", "export", "import"];
 const CONTROL = ["if", "while", "for", "switch", "with"];
+/** What may come right before an object's or a class's method name (`)` is what any closing bracket leaves: a member's `}`). */
+const MEMBER_START = ["{", ",", ")", ";", "get", "set", "async", "static", "*"];
 
 export class PropsRewriter {
   /** warnings to report if the compilation succeeds */
@@ -251,6 +253,12 @@ export class PropsRewriter {
     if (scope === undefined) return word;
     const after = this.src.slice(end, end + 8);
     const next = /^\s*(\S?)/.exec(after)![1]!;
+    // a label: `break name`, `continue name`, or `name:` starting a statement (not an object's key, a ternary's)
+    if (this.prev === "break" || this.prev === "continue") return word;
+    if (next === ":" && (this.prev === ";" || this.prev === "}" || this.prev === "")) return word;
+    // a method's or an accessor's name, in an object or a class: `name() {`, `get name() {`
+    // (where a member starts: after `{`, `,`, a member's end, or get/set/async/static/*)
+    if (next === "(" && MEMBER_START.includes(this.prev) && this.method(end)) return word;
     const top = this.brackets[this.brackets.length - 1];
     // right after `{` or `,` in an object literal: a key (`{ name: 1 }`) or a
     // shorthand property (`{ name }`, which must become `name: _$p.name`)
@@ -275,6 +283,24 @@ export class PropsRewriter {
     }
     const read = scope.names.get(word)!;
     return inObject && (next === "," || next === "}") ? `${word}: ${read}` : read;
+  }
+
+  /** Whether the `(` after a word ending at `end` opens a method's parameters: `) {` (or `): T {`) after them. */
+  private method(end: number): boolean {
+    const open = this.src.indexOf("(", end);
+    const close = matching(this.src, open);
+    if (close === null) return false;
+    let j = close;
+    while (/\s/.test(this.src[j] ?? "")) j++;
+    // a return type (`): Promise<T> {`): to its body's `{`, outside the type's brackets
+    if (this.src[j] === ":")
+      for (let depth = 0; j < this.src.length; j++) {
+        const c = this.src[j]!;
+        if (c === "(" || c === "[" || c === "<") depth++;
+        else if (c === ")" || c === "]" || (c === ">" && this.src[j - 1] !== "=")) depth--;
+        else if (depth === 0 && (c === "{" || c === ";" || c === "=" || c === ",")) break;
+      }
+    return this.src[j] === "{";
   }
 
   /**

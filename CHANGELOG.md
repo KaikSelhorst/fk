@@ -20,6 +20,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A component's destructured props were rewritten where a name was not a
+  read of the prop, and missed where it was: a label of the same name
+  (`break n`, `continue n`) and a method or accessor (`{ close() {…} }`,
+  `get n()`, a class's method) became `_$p.n`, a syntax error that failed
+  the build; a spread (`{ ...style }`, `f(...list)`) was left as written,
+  a `ReferenceError` once the component rendered. (#41)
+
 - The i18n guide's Portuguese messages showed "1 item" for no items:
   `Intl.PluralRules("pt")` puts 0 (and 1.5) in `one`, unlike English. The
   guide's `one` now says `${n} item`, and says a form is a category, not a

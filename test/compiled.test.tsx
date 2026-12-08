@@ -192,6 +192,22 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(got).toEqual(["/docs/x", "true"]);
   });
 
+  test("destructured props beside a label, a method of the same name and a spread render as without the compiler (#41)", () => {
+    const Box = ({ style, close }: { style: { margin: string }; close: string }) => {
+      const api = { close() { return "api"; } };
+      const s = { ...style, color: "red" };
+      let found = "";
+      close: for (const c of ["a", "b"]) {
+        found = c;
+        break close;
+      }
+      return <p title={s.color}>{s.margin}|{api.close()}|{close}|{found}</p>;
+    };
+    const root = container();
+    render(<Box style={{ margin: "1px" }} close="prop" />, root);
+    expect(html(root)).toBe('<p title="red">1px|api|prop|a</p>');
+  });
+
   test("a table's rows in a <tbody>: the same tree from a template and from HTML (#36)", () => {
     const root = container();
     render(

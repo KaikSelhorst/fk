@@ -7,6 +7,21 @@ const body = (out: string) => out.slice(0, out.indexOf("\n;import")).replace(PRE
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
+  test("destructured props: a label, a method's or an accessor's name is not a read; a spread is (#41)", () => {
+    const out = (code: string) => body(compile(code, { warn: () => {} }));
+    // labels
+    expect(out("const A = ({ n }) => { f(); n: for (;;) { if (g()) break n; continue n; } return <p>{n}</p>; };")).toContain("n: for (;;) { if (g()) break n; continue n; }");
+    // methods and accessors, in an object or a class (a return type too)
+    expect(out("const A = ({ close }) => { const api = { close() { return 1; } }; return <p>{close}</p>; };")).toContain("{ close() { return 1; } }");
+    expect(out("const A = ({ n }) => { const o = { get n() { return 1; }, set n(v) {}, async m() {} }; return <p>{n}</p>; };")).toContain("{ get n() { return 1; }, set n(v) {}, async m() {} }");
+    expect(out("const A = ({ n }) => { class K { n(): Promise<number> { return null!; } } return <p>{n}</p>; };")).toContain("class K { n(): Promise<number> { return null!; } }");
+    // a spread in an object, an array or a call: a read
+    expect(out("const A = ({ style }) => <p title={{ ...style }.x} />;")).toContain("{ ..._$p.style }");
+    expect(out("const A = ({ list }) => <p>{f(...list, [...list])}</p>;")).toContain("f(..._$p.list, [..._$p.list])");
+    // a call of the prop, followed by its block on the next statement: still a read
+    expect(out("const A = ({ cb }) => { if (cb) { cb(); } return <p>{cb}</p>; };")).toContain("if (_$p.cb) { _$p.cb(); }");
+  });
+
   test("prop defaults: constants inline, anything else evaluated once into a slot of its own", () => {
     const out = compile("const A = ({ n = 1, s = 'x', o = {}, id = make() }: P) => <p>{n}{s}{o.k}{id}</p>;", { warn: () => {} });
     expect(out).toContain("const A = (_$p: P, _$d0, _$d1) =>");

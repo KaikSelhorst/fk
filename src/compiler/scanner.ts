@@ -259,8 +259,8 @@ export class Scanner {
         const start = this.i;
         while (this.i < s.length && isIdentPart(s[this.i]!)) this.i++;
         const word = s.slice(start, this.i);
-        // `obj.default` is a property, not the keyword
-        if (start > 0 && s[start - 1] === ".") {
+        // `obj.default` is a property, not the keyword (`...name`, a spread, is a read)
+        if (start > 0 && s[start - 1] === "." && !s.startsWith("...", start - 3)) {
           mapNext = false;
           // the child's `.map(`: a later one in a chain (`a.map(f).map(g)`) is the one
           if (m !== null && word === "map" && level() === 0 && this.nextIs("(")) {
