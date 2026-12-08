@@ -20,6 +20,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Destructured props were kept live only in `function Name({…})` and
+  `const Name = ({…}) =>`: a page's `export default function ({ params })`,
+  `export default ({ data }) =>`, `const Item = function ({ n })` and an
+  `async` component read them once, with no warning. A class's field or an
+  enum's member named as a prop (`n = 5`, `private n: number`, `#n`) was
+  taken for an assignment, and the component's props were read once with a
+  warning about it. (#42)
+
 - A component's destructured props were rewritten where a name was not a
   read of the prop, and missed where it was: a label of the same name
   (`break n`, `continue n`) and a method or accessor (`{ close() {…} }`,

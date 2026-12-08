@@ -22,6 +22,42 @@ describe("compiler", () => {
     expect(out("const A = ({ cb }) => { if (cb) { cb(); } return <p>{cb}</p>; };")).toContain("if (_$p.cb) { _$p.cb(); }");
   });
 
+  test("destructured props of a default export and a function expression are kept live; a class's or an enum's member of the same name is no assignment (#42)", () => {
+    const run = (code: string) => {
+      const warnings: string[] = [];
+      return { out: body(compile(code, { warn: (w) => warnings.push(w) })), warnings };
+    };
+    // the headers: rewritten, with no warning
+    for (const [code, header] of [
+      ["export default function ({ n }: { n: number }) { return <p>{n}</p>; }", "export default function (_$p: { n: number })"],
+      ["export default async function Page({ n }) { return <p>{n}</p>; }", "export default async function Page(_$p)"],
+      ["export default ({ n }: P): JSX.Element => <p>{n}</p>;", "export default (_$p: P): JSX.Element =>"],
+      ["export const Item = function ({ n }: { n: number }) { return <i>{n}</i>; };", "export const Item = function (_$p: { n: number })"],
+      ["const Item = async ({ n }) => <i>{n}</i>;", "const Item = async (_$p) =>"],
+    ] as const) {
+      const r = run(code);
+      expect(r.out).toContain(header);
+      expect(r.out).toContain("_$p.n");
+      expect(r.warnings).toEqual([]);
+    }
+    // an object in parentheses is no arrow
+    expect(compile("export default ({ x: 1 });")).toBe("export default ({ x: 1 });");
+    // members of the same name: no warning, the prop still read where it is
+    for (const code of [
+      "const A = ({ n }) => { class K { n = 5; static n = 1; #n = 1; m() { return this.#n; } } return <p>{n}</p>; };",
+      "const A = ({ n }) => { class K extends Base<{ a: 1 }> implements I { private n: number = 2; } return <p>{n}</p>; };",
+      "const A = ({ n }) => { enum E { n = 1, m = 2 } return <p>{n}{E.n}</p>; };",
+    ]) {
+      const r = run(code);
+      expect(r.warnings).toEqual([]);
+      expect(r.out).toContain("(_$p.n)");
+    }
+    // an object's key named class: no class body after it
+    expect(run("const A = ({ n }) => { const o = { class: 'x' }; if (o) { f(n); } return <p>{n}</p>; };").out).toContain("if (o) { f(_$p.n); }");
+    // a real assignment still is one
+    expect(run("const A = ({ n }) => { n = 1; return <p>{n}</p>; };").warnings[0]).toContain("assigns to");
+  });
+
   test("prop defaults: constants inline, anything else evaluated once into a slot of its own", () => {
     const out = compile("const A = ({ n = 1, s = 'x', o = {}, id = make() }: P) => <p>{n}{s}{o.k}{id}</p>;", { warn: () => {} });
     expect(out).toContain("const A = (_$p: P, _$d0, _$d1) =>");

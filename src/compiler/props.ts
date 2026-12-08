@@ -61,6 +61,8 @@ interface Bracket {
   src: number;
   /** a function body, or a bracket right after `=>`: what is inside runs later */
   deferred: boolean;
+  /** a class's or an enum's body: a name starting a member there is the member's */
+  members: boolean;
 }
 
 /** What a scanner position looks like to the rewriter. */
@@ -75,6 +77,8 @@ const STATEMENTS = ["const", "let", "var", "function", "class", "export", "impor
 const CONTROL = ["if", "while", "for", "switch", "with"];
 /** What may come right before an object's or a class's method name (`)` is what any closing bracket leaves: a member's `}`). */
 const MEMBER_START = ["{", ",", ")", ";", "get", "set", "async", "static", "*"];
+/** What may come right before a class's or an enum's member name (TypeScript's modifiers too). */
+const MEMBER_PREFIX = [...MEMBER_START, "readonly", "public", "private", "protected", "declare", "override", "accessor", "abstract"];
 
 export class PropsRewriter {
   /** warnings to report if the compilation succeeds */
@@ -90,6 +94,8 @@ export class PropsRewriter {
   private parenEnd = -1;
   /** props already reported as read once (`Component.name`) */
   private once = new Set<string>();
+  /** bracket depth of a `class` or `enum` whose body has not started, or -1 */
+  private body = -1;
 
   constructor(
     private src: string,
@@ -112,7 +118,10 @@ export class PropsRewriter {
     // an arrow, only right after `=>`: otherwise its body is an expression)
     if (ch === "{" && scope !== undefined && !scope.block && this.brackets.length === scope.level && (!scope.arrow || /=>\s*\{$/.test(tail)))
       scope.block = true;
-    this.brackets.push({ ch, used: false, before: this.prev, src: at, deferred: this.deferred(ch, tail, at) });
+    // a class's or an enum's body: the first `{` at its depth after its name, a `>` or a `)` (`extends Base<{ a: 1 }>`'s `{` is a type's)
+    const members = ch === "{" && this.body === this.brackets.length && (this.prev === ">" || this.prev === ")" || /^[\w$]+$/.test(this.prev));
+    if (members) this.body = -1;
+    this.brackets.push({ ch, used: false, before: this.prev, src: at, deferred: this.deferred(ch, tail, at), members });
     this.prev = ch;
   }
 
@@ -153,7 +162,7 @@ export class PropsRewriter {
 
   /** Enters an embedded expression (`${…}`, a JSX `{…}`). */
   enterExpression() {
-    this.brackets.push({ ch: "x", used: false, before: this.prev, src: 0, deferred: true });
+    this.brackets.push({ ch: "x", used: false, before: this.prev, src: 0, deferred: true, members: false });
     this.prev = "(";
   }
 
@@ -165,6 +174,7 @@ export class PropsRewriter {
   /** `;` or `,`: may end an arrow component whose body is an expression. */
   punctuation(c: string) {
     this.endExpressionBody(c);
+    if (c === ";") this.body = -1;
     this.prev = c;
   }
 
@@ -174,6 +184,8 @@ export class PropsRewriter {
    */
   word(word: string, end: number): string {
     this.endExpressionBody(word);
+    // (a keyword: not an object's key, `{ class: "x" }`)
+    if ((word === "class" || word === "enum") && !/^\s*[:?]/.test(this.src.slice(end, end + 8))) this.body = this.brackets.length;
     const code = this.reference(word, end);
     if ((word === "const" || word === "let" || word === "var") && /^\s*[{[]/.test(this.src.slice(end, end + 20)))
       this.pattern = this.brackets.length;
@@ -203,10 +215,13 @@ export class PropsRewriter {
   header(start: number): { code: string; end: number } | null {
     if (this.skip.has(start)) return null;
     const s = this.src;
-    const re = /(?:export\s+(?:default\s+)?)?(?:function\s+([A-Z][\w$]*)\s*\(|(?:const|let|var)\s+([A-Z][\w$]*)\s*(?::[^=;]*)?=\s*\()\s*\{/y;
+    // (the same headers as the scanner's COMPONENT: a capitalized name, or a default export; an arrow or a function)
+    const re =
+      /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*(?<dfn>[\w$]*)\s*)?\(|(?:export\s+)?(?:(?:async\s+)?function\s+(?<fn>[A-Z][\w$]*)\s*\(|(?:const|let|var)\s+(?<v>[A-Z][\w$]*)\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\())\s*\{/y;
     re.lastIndex = start;
     const m = re.exec(s);
     if (m === null) return null;
+    const arrow = !/\bfunction\b/.test(m[0]);
     const open = re.lastIndex - 1;
     const close = matching(s, open);
     if (close === null) return null;
@@ -221,7 +236,10 @@ export class PropsRewriter {
       j = t;
     }
     if (s[j] !== ")") return null; // more than one parameter
-    const component = m[1] ?? m[2]!;
+    // an arrow's `=>` (a return type before it): `export default ({ x: 1 })` is an object
+    if (arrow && !/^\s*(?::[^=]*)?=>/.test(s.slice(j + 1, j + 200))) return null;
+    const g = m.groups!;
+    const component = g.fn ?? g.v ?? (g.dfn || "The default export");
     const pattern = parsePattern(s.slice(open + 1, close - 1));
     if (pattern === null) {
       this.warnings.push(
@@ -230,7 +248,7 @@ export class PropsRewriter {
       return null;
     }
     const { names, rest, keys, defaults } = pattern;
-    this.scopes.push({ names, level: this.brackets.length, block: false, arrow: m[1] === undefined, at: start, component });
+    this.scopes.push({ names, level: this.brackets.length, block: false, arrow, at: start, component });
     this.prev = ")";
     // `...rest` becomes a second parameter with a default: computed once, when
     // the component is called (with one argument, the props)
@@ -253,6 +271,10 @@ export class PropsRewriter {
     if (scope === undefined) return word;
     const after = this.src.slice(end, end + 8);
     const next = /^\s*(\S?)/.exec(after)![1]!;
+    // a private name (`#name`), or a member of a class or an enum (`name = 5;`, `name() {}`): the member's own
+    if (this.src[end - word.length - 1] === "#") return word;
+    const inner = this.brackets[this.brackets.length - 1];
+    if (inner !== undefined && inner.members && MEMBER_PREFIX.includes(this.prev)) return word;
     // a label: `break name`, `continue name`, or `name:` starting a statement (not an object's key, a ternary's)
     if (this.prev === "break" || this.prev === "continue") return word;
     if (next === ":" && (this.prev === ";" || this.prev === "}" || this.prev === "")) return word;
