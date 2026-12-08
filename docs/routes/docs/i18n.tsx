@@ -28,14 +28,14 @@ const I18n = () => (
       import { plural } from "fk/i18n";
 
       export const hello = (name: string) => \`Hello, \${name}\`;
-      export const items = (n: number) => plural(n, { one: "1 item", other: \`\${n} items\` });
+      export const items = (n: number) => plural(n, { zero: "No items", one: "1 item", other: \`\${n} items\` });
       export const terms = (link: (text: string) => JSX.Element) => <>I agree to the {link("terms")}</>;
     `}</Code>
     <Code title="messages/pt.tsx">{`
       import { plural } from "fk/i18n";
 
       export const hello = (name: string) => \`Olá, \${name}\`;
-      export const items = (n: number) => plural(n, { one: "1 item", other: \`\${n} itens\` });
+      export const items = (n: number) => plural(n, { zero: "Nenhum item", one: \`\${n} item\`, other: \`\${n} itens\` });
       export const terms = (link: (text: string) => JSX.Element) => <>Aceito os {link("termos")}</>;
     `}</Code>
     <Code title="a component">{`
@@ -51,7 +51,9 @@ const I18n = () => (
     <ul class="points">
       <li>
         <b>Messages are functions</b>, each an export of its own: a parameter typed, a plural through <code>plural()</code> (
-        <code>Intl.PluralRules</code>: the forms each language has), a link or bold inside a sentence as JSX. The default locale's file
+        <code>Intl.PluralRules</code>: the forms each language has; a form is a category, not a number: 0 and 1.5 are{" "}
+        <code>one</code> in Portuguese, so its <code>one</code> says <code>{"${n}"}</code>; <code>zero</code> is an exact 0 in
+        every language), a link or bold inside a sentence as JSX. The default locale's file
         types every <code>messages()</code>. The build compares each other locale's file with it: a key missing, added or with other
         parameters stops the build, naming the key and the file. In <code>fk dev</code> it is a warning, for a translation under way.
       </li>

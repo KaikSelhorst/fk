@@ -20,6 +20,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The i18n guide's Portuguese messages showed "1 item" for no items:
+  `Intl.PluralRules("pt")` puts 0 (and 1.5) in `one`, unlike English. The
+  guide's `one` now says `${n} item`, and says a form is a category, not a
+  number. `plural()`'s `zero`, given, is now an exact 0 in every language
+  (it was a category only Arabic, Latvian and a few have: `zero: "No
+  items"` never showed in English or Portuguese); a language's own `zero`
+  category still takes it. (#40)
+
 - The head's `<title>`, `<meta>` and `<link>` kept what was there when each
   rendered and put it back when it went: right only when they went in the
   reverse order they came. A layout's and its page's meta of one key left

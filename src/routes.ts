@@ -2258,10 +2258,14 @@ export function alternate(l: Locale): string {
 const rules = new Map<string, Intl.PluralRules>();
 /**
  * The form of `n` in the current locale (`Intl.PluralRules`: one, few,
- * many, other… as each language has them): `plural(n, { one: "1 item",
- * other: `${n} items` })`.
+ * many, other… as each language has them): `plural(n, { one: `${n} item`,
+ * other: `${n} items` })`. A form is a language's category, not a number:
+ * 0 is `one` in Portuguese and French, `other` in English. `zero`, given,
+ * is an exact 0 in every language (and the category of those that have
+ * one: Arabic, Latvian): `plural(n, { zero: "No items", … })`.
  */
 export function plural<T>(n: number, forms: { zero?: T; one?: T; two?: T; few?: T; many?: T; other: T }): T {
+  if (n === 0 && forms.zero !== undefined) return forms.zero;
   const l = locale();
   let r = rules.get(l);
   if (r === undefined) rules.set(l, (r = new Intl.PluralRules(l)));

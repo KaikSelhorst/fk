@@ -1316,6 +1316,20 @@ describe("pages() and sitemap()", () => {
     expect(warned[0]).toContain("sitemap(): /moved answered a redirect (to /about) in fk dev, and a sitemap lists pages for search engines to index: have its load return redirect() at once");
   });
 
+  test("plural(): a language's categories (0 is one in Portuguese, other in English); zero, given, an exact 0 in every language (#40)", () => {
+    // a process of its own: routes/i18n.ts is the server's, once
+    const script = `
+      const { configureLocales, locales, plural } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      configureLocales(locales({ default: "pt", others: [] }));
+      const items = (n) => plural(n, { one: n + " item", other: n + " itens" });
+      const counted = (n) => plural(n, { zero: "Nenhum item", one: n + " item", other: n + " itens" });
+      console.log([items(0), items(1), items(1.5), items(2), counted(0), counted(1), counted(2)].join("|"));
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(r.stderr.toString()).toBe("");
+    expect(r.stdout.toString()).toBe("0 item|1 item|1.5 item|2 itens|Nenhum item|1 item|2 itens\n");
+  });
+
   test("with locales, a call whose page header is no path nor URL: as one with none, never a 500", () => {
     // a process of its own: routes/i18n.ts is the server's, once
     const script = `

@@ -2601,7 +2601,7 @@ describe("locales", () => {
     "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"], timeZone: "UTC", origin: "https://acme.com" });\n',
     // one export per message; `unused` read by no page: never sent to a browser
     "app/messages/en.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Hello, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} items` });\nexport const unused = () => "NEVER_SENT_EN";\nexport const about = () => "About us";\n',
-    "app/messages/pt.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} itens` });\nexport const unused = () => "NEVER_SENT_PT";\nexport const about = () => "Sobre nós";\n',
+    "app/messages/pt.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: `${n} item`, other: `${n} itens` });\nexport const unused = () => "NEVER_SENT_PT";\nexport const about = () => "Sobre nós";\n',
     // a static page: written once per locale
     "app/routes/about.tsx": 'import { prerender } from "fk/routes";\nimport { messages } from "fk/i18n";\nexport const paths = prerender();\nexport default () => <h1 id="about">{messages().about()}</h1>;\n',
     "app/routes/index.tsx":
@@ -2755,7 +2755,7 @@ describe("locales", () => {
     const files = {
       "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"] });\n',
       "app/messages/en.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Hello, ${name}`;\nexport const greet = () => "Welcome";\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} items` });\n',
-      "app/messages/pt.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: "1 item", other: `${n} itens` });\n',
+      "app/messages/pt.ts": 'import { plural } from "fk/i18n";\nexport const hello = (name: string) => `Olá, ${name}`;\nexport const items = (n: number) => plural(n, { one: `${n} item`, other: `${n} itens` });\n',
       "app/routes/index.tsx": 'import { messages } from "fk/i18n";\nexport default () => <p>{messages().hello("Ada")}</p>;\n',
     };
     await app(files, async (dir) => {
@@ -2775,7 +2775,7 @@ describe("locales", () => {
       expect(pt).toContain("export const hello = (name: string) => `Oi, ${name}`;");
       expect(pt).toContain("export const greet = () => `Bem-vindo`;");
       // its plural untouched
-      expect(pt).toContain('plural(n, { one: "1 item", other: `${n} itens` })');
+      expect(pt).toContain('plural(n, { one: `${n} item`, other: `${n} itens` })');
       // and the app builds with it
       expect(Bun.spawnSync([process.execPath, CLI, "build"], { cwd: dir, stdout: "pipe", stderr: "pipe" }).exitCode).toBe(0);
       // a text with line breaks: escaped on one line, never code of its own, imported once and again
