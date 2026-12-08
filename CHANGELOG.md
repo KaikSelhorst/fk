@@ -20,6 +20,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A form's list indexes that skip (rows removed in the page, the others
+  keeping their names: `items.3.name` alone) gave a 400 ("an index past
+  the form's fields"), or a list with holes a schema's array refused. A
+  list's indexes are now its items' order, packed: `items.3` and `items.7`
+  are `[0]` and `[1]`. A large index is one item, so the guard against a
+  huge list is no longer needed. (#38)
+
 - `fk dev` answered a path with an encoded NUL (`/posts/a%00b`) with a
   500 and a stack trace: looking for it in `public/`, `Bun.file` throws on
   a `\0`. Such a path names no file; the routes answer it, as the built

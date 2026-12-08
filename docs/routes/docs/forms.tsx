@@ -92,8 +92,9 @@ const Forms = () => (
     <p>A form's fields become the schema's object by four rules, the same with or without JavaScript:</p>
     <ul class="points">
       <li>
-        <b>A name with dots is nested:</b> <code>address.city</code>; a number is an index: <code>items.0.name</code>. After a list, only an
-        index: <code>items.length</code> is the request's error (400).
+        <b>A name with dots is nested:</b> <code>address.city</code>; a number is an index: <code>items.0.name</code>. Indexes are the
+        items' order: rows removed in the page (<code>items.3</code> and <code>items.7</code> left) are <code>[0]</code> and{" "}
+        <code>[1]</code>, no holes. After a list, only an index: <code>items.length</code> is the request's error (400).
       </li>
       <li>
         <b>A name sent twice, or ending in <code>[]</code>, is a list:</b> <code>tags[]</code> with one box checked is{" "}

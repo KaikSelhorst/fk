@@ -133,39 +133,64 @@ const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
  * name sent more than once, or ending in `[]`, a list; an empty text ("")
  * and an empty file input (no name, no bytes) absent, so a required field
  * says so and an optional one passes (an empty number field is not 0).
- * The rest as the browser sent it: text and Files, coercion the schema's.
- * A name reaching a prototype, an index past the form's own size, or a
- * part of a list that is no index (`items.length`), is the request's error
- * (400).
+ * A list's indexes are its items' order, not their places: `items.3` and
+ * `items.7` (rows removed in the page, the others keeping their names) are
+ * `[0]` and `[1]`, no holes; a list never has more items than the form has
+ * fields. The rest as the browser sent it: text and Files, coercion the
+ * schema's. A name reaching a prototype, or a part of a list that is no
+ * index (`items.length`), is the request's error (400).
  */
 export function formObject(form: FormData): Record<string, unknown> {
   const out: Record<string, unknown> = {};
+  // the lists being built: their items by index (as text: "3"), packed in order at the end
+  const lists = new Set<Record<string, unknown>>();
+  const list = (items: unknown[] = []) => {
+    const l: Record<string, unknown> = {};
+    items.forEach((v, i) => (l[i] = v));
+    lists.add(l);
+    return l;
+  };
   const seen = new Map<string, number>();
-  let size = 0;
-  for (const k of form.keys()) seen.set(k, (seen.get(k) ?? 0) + 1), size++;
+  for (const k of form.keys()) seen.set(k, (seen.get(k) ?? 0) + 1);
   for (const [raw, count] of seen) {
-    const list = raw.endsWith("[]");
-    const name = list ? raw.slice(0, -2) : raw;
+    const many = raw.endsWith("[]");
+    const name = many ? raw.slice(0, -2) : raw;
     // (an empty file input: no bytes, no name; Bun reads its filename="" as none)
     const values = form.getAll(raw).filter((x) => !(x === "" || (typeof x !== "string" && !x.name && x.size === 0)));
-    const value = list || count > 1 ? values : values[0];
+    const value = many || count > 1 ? values : values[0];
     if (value === undefined) continue;
     const path = name.split(".");
-    if (path.some((p) => UNSAFE.has(p) || (/^\d+$/.test(p) && +p >= size)))
-      throw new Response(`a form's field ${JSON.stringify(raw)}: fk expected names of fields (address.street, items.0.name), and found one reaching an object's prototype or an index past the form's ${size} fields`, { status: 400 });
-    let at: any = out;
-    for (let i = 0; i < path.length; i++) {
-      // a list's parts are indexes: `items.length` would set its length
-      // (`items.length=4294967295`, a list a validator loops over for good)
-      if (Array.isArray(at) && !/^\d+$/.test(path[i]!))
-        throw new Response(`a form's field ${JSON.stringify(raw)}: fk expected an index after ${JSON.stringify(path.slice(0, i).join("."))}, a list (items.0.name), and found ${JSON.stringify(path[i])}`, { status: 400 });
-      if (i === path.length - 1) break;
-      const next = at[path[i]!];
-      at = typeof next === "object" && next !== null && !(next instanceof Blob) ? next : (at[path[i]!] = /^\d+$/.test(path[i + 1]!) ? [] : {});
+    if (path.some((p) => UNSAFE.has(p)))
+      throw new Response(`a form's field ${JSON.stringify(raw)}: fk expected names of fields (address.street, items.0.name), and found one reaching an object's prototype`, { status: 400 });
+    let at: Record<string, unknown> = out;
+    for (let i = 0; ; i++) {
+      let key = path[i]!;
+      if (lists.has(at)) {
+        // a list's parts are indexes: `items.length` would be its length
+        // (`items.length=4294967295`, a list a validator loops over for good)
+        if (!/^\d+$/.test(key))
+          throw new Response(`a form's field ${JSON.stringify(raw)}: fk expected an index after ${JSON.stringify(path.slice(0, i).join("."))}, a list (items.0.name), and found ${JSON.stringify(key)}`, { status: 400 });
+        key = String(Number(key)); // "00" and "0": one index
+      }
+      if (i === path.length - 1) {
+        at[key] = value;
+        break;
+      }
+      const next = at[key];
+      const index = /^\d+$/.test(path[i + 1]!);
+      // a list sent as `tags[]` (or repeated), gone into by index: its items kept, at theirs
+      at = at[key] = (Array.isArray(next) ? list(next) : typeof next === "object" && next !== null && !(next instanceof Blob) ? next : index ? list() : {}) as Record<string, unknown>;
     }
-    at[path.at(-1)!] = value;
   }
-  return out;
+  // the lists packed: their items in their indexes' order
+  const pack = (v: unknown): unknown => {
+    if (typeof v !== "object" || v === null || v instanceof Blob || Array.isArray(v)) return v;
+    const o = v as Record<string, unknown>;
+    if (lists.has(o)) return Object.keys(o).sort((a, b) => Number(a) - Number(b)).map((k) => pack(o[k]));
+    for (const k of Object.keys(o)) o[k] = pack(o[k]);
+    return o;
+  };
+  return pack(out) as Record<string, unknown>;
 }
 
 declare const process: { env: { NODE_ENV?: string; FK_BASE?: string } };

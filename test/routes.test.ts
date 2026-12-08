@@ -1153,9 +1153,31 @@ describe("a server function with a schema; a form's fields; files in a call", ()
     expect(got).toEqual({ a: { b: "1" }, c: ["2"] });
   });
 
-  test("a form's field that reaches a prototype, or an index past the form's size: a 400, nothing set", async () => {
+  test("a list's indexes are its items' order: rows removed in the page (items.3, items.7) are [0] and [1], no holes, a large index one item (#38)", async () => {
+    let got: unknown;
+    reg("lib/forms.ts#rows", schema(() => []), async (input: unknown) => ((got = input), null));
+    const send = async (fields: [string, string][]) => {
+      const form = new FormData();
+      for (const [k, v] of fields) form.append(k, v);
+      expect((await call("lib/forms.ts#rows", { body: form }))!.status).toBe(200);
+      return got;
+    };
+    // rows 0–2 removed: one row left, more index than fields
+    expect(await send([["items.3.name", "pen"], ["items.3.qty", "2"]])).toEqual({ items: [{ name: "pen", qty: "2" }] });
+    // out of order, skipping: packed in their indexes' order
+    expect(await send([["i.7", "c"], ["i.0", "a"], ["i.3", "b"], ["title", "t"]])).toEqual({ i: ["a", "b", "c"], title: "t" });
+    // a large index: one item, not a list of its length
+    expect(await send([["items.99999999.name", "x"]])).toEqual({ items: [{ name: "x" }] });
+    // nested lists
+    expect(await send([["g.5.items.2", "b"], ["g.5.items.1", "a"], ["g.9.items.0", "c"]])).toEqual({ g: [{ items: ["a", "b"] }, { items: ["c"] }] });
+    // "00" and "0": one index; a list sent with [] gone into by index keeps its items
+    expect(await send([["i.00", "a"], ["i.0", "b"]])).toEqual({ i: ["b"] });
+    expect(await send([["t[]", "x"], ["t[]", "y"], ["t.5", "z"]])).toEqual({ t: ["x", "y", "z"] });
+  });
+
+  test("a form's field that reaches a prototype: a 400, nothing set", async () => {
     reg("lib/forms.ts#any", schema(() => []), async () => null);
-    for (const name of ["__proto__.admin", "a.constructor.prototype.admin", "items.99999999.name"]) {
+    for (const name of ["__proto__.admin", "a.constructor.prototype.admin", "items.0.__proto__.admin"]) {
       const form = new FormData();
       form.append(name, "1");
       const r = (await call("lib/forms.ts#any", { body: form }))!;
