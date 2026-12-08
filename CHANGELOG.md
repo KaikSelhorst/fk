@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `fk dev` answered a path with an encoded NUL (`/posts/a%00b`) with a
+  500 and a stack trace: looking for it in `public/`, `Bun.file` throws on
+  a `\0`. Such a path names no file; the routes answer it, as the built
+  server does. (#37)
+
 - `pending(fn)` stayed true for good after a call from code that
   redirects: the navigation is in the app, and what stays on screen (a
   layout's sign-out button) kept showing the call as on its way. The

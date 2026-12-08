@@ -585,6 +585,8 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(post.status).toBe(200);
       expect(await post.text()).toContain("<title>Second post</title>");
       expect((await fetch(`${base}/posts/nope`)).status).toBe(404);
+      // a NUL in the path (%00) names no file in public/: the routes answer it, not a 500 (#37)
+      expect((await fetch(`${base}/posts/a%00b`)).status).toBe(404);
       const missing = await fetch(`${base}/x/y`);
       expect(missing.status).toBe(404);
       expect((await missing.text()).replace(/<!--[^>]*-->/g, "")).toContain("<h1>Not found: /x/y</h1>");

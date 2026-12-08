@@ -1140,10 +1140,11 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)}, hot components)`);
 }
 
-/** A URL's path decoded ("a%20b" is "a b"); null when it is not valid percent-encoding. */
+/** A URL's path decoded ("a%20b" is "a b"); null when it is not valid percent-encoding, or holds a NUL (`%00`: no file's name has one, and Bun.file throws on it). */
 function decoded(path: string): string | null {
   try {
-    return decodeURIComponent(path);
+    const p = decodeURIComponent(path);
+    return p.includes("\0") ? null : p;
   } catch {
     return null;
   }
