@@ -192,22 +192,19 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(got).toEqual(["/docs/x", "true"]);
   });
 
-  test("invalid HTML nesting still renders as written", () => {
+  test("a table's rows in a <tbody>: the same tree from a template and from HTML (#36)", () => {
     const root = container();
     render(
-      <div>
-        <table>
+      <table>
+        <tbody>
           <tr>
             <td>cell</td>
           </tr>
-        </table>
-        <p>
-          text<div>block</div>
-        </p>
-      </div>,
+        </tbody>
+      </table>,
       root,
     );
-    expect(html(root)).toBe("<div><table><tr><td>cell</td></tr></table><p>text<div>block</div></p></div>");
+    expect(html(root)).toBe("<table><tbody><tr><td>cell</td></tr></tbody></table>");
   });
 
   test("ambiguous tags take the namespace of where they render", () => {

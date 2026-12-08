@@ -311,8 +311,26 @@ function mismatch(what: string, found: Node | null, fixed = "created in the brow
   if (process.env.NODE_ENV !== "production")
     console.warn(
       `fk: hydration mismatch: ${what} expected, ${describe(found)} found in ${describe(where)}: ${fixed}. ` +
-        "The server rendered something else (other data, or a value only the browser has?).",
+        (moved(what, where) ?? "The server rendered something else (other data, or a value only the browser has?)."),
     );
+}
+
+/**
+ * In development: whether `what` (`<tr>`) is an element HTML does not keep
+ * in `where` (built by a component or a list, which the build does not
+ * see: written in place, the build says so), and what to write.
+ */
+function moved(what: string, where: Node): string | null {
+  const tag = /^<([a-z][\w-]*)>$/.exec(what)?.[1];
+  const parent = where.nodeType === 1 ? (where as Element).localName : "";
+  if (tag === undefined) return null;
+  if (tag === "tr" && parent === "table") return "The browser's HTML parser put the server's rows in a <tbody>: write the <tbody> around the rows (a <For> of <tr>) yourself.";
+  if ((tag === "td" || tag === "th") && parent !== "tr") return `The browser's HTML parser moved the server's <${tag}>: a cell goes in a <tr>.`;
+  if (parent === "p" && /^(address|article|aside|blockquote|details|dialog|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hgroup|hr|main|menu|nav|ol|p|pre|section|table|ul)$/.test(tag))
+    return `The browser's HTML parser ends a <p> where a <${tag}> starts: make the <p> a <div>.`;
+  if ((tag === "a" || tag === "button" || tag === "form" || tag === "li") && (where as Element).closest?.(tag) != null)
+    return `The browser's HTML parser ends the outer <${tag}> where another starts: nest them as HTML does.`;
+  return null;
 }
 
 /** Takes over the text node at the cursor (splitting text the HTML parser merged), or creates one. */

@@ -70,6 +70,50 @@ export function canNest(parent: string, child: string, ancestors: string[], svg:
   return true;
 }
 
+/** `<a>` as "an <a>", `<div>` as "a <div>". */
+export const an = (tag: string) => `${/^[aeiou]/.test(tag) ? "an" : "a"} <${tag}>`;
+
+/** A table's own children (anything else in a <table> HTML moves, or wraps). */
+const TABLE_CHILDREN = new Set(["caption", "colgroup", "thead", "tbody", "tfoot"]);
+/** The elements a table part (`<td>`, `<tr>`…) is HTML's in: elsewhere, the parser drops its tag. */
+const TABLE_PARENT: Record<string, string[]> = {
+  caption: ["table"], colgroup: ["table"], thead: ["table"], tbody: ["table"], tfoot: ["table"],
+  col: ["colgroup"], tr: ["thead", "tbody", "tfoot"], td: ["tr"], th: ["tr"],
+};
+
+/**
+ * Nesting HTML does not keep (`<tr>` right in a `<table>`, a `<div>` in a
+ * `<p>`, a link in a link): what to write instead, or null. The DOM takes
+ * it as written, but HTML (a page rendered on the server) builds another
+ * tree, which hydration cannot take over: a build error, the same for an
+ * app rendered in the browser only (one rule).
+ */
+export function misnested(parent: string, child: string, ancestors: string[], svg: boolean): string | null {
+  // (in an <svg>, outside a foreignObject: XML's rules, nothing moved)
+  const inSvg = ancestors.lastIndexOf("svg") > ancestors.lastIndexOf("foreignObject");
+  if (svg || inSvg || UNSAFE_TAGS.has(child) || SVG_TAGS.has(child) || !isIntrinsic(child)) return null;
+  // a <select>'s content: browsers differ (customizable selects take any)
+  if (parent === "select" || parent === "optgroup" || parent === "option" || ancestors.includes("select")) return null;
+  if (parent === "table" && !TABLE_CHILDREN.has(child))
+    return child === "tr"
+      ? "put the rows in a <tbody> (or a <thead>, a <tfoot>): HTML adds a <tbody> around a <tr> written right in a <table>"
+      : child === "col"
+        ? "put it in a <colgroup>: HTML adds one around a <col> written right in a <table>"
+        : `put it in a <td>, or out of the table: HTML moves a <${child}> written in a <table> before the table`;
+  if ((parent === "thead" || parent === "tbody" || parent === "tfoot") && child !== "tr")
+    return `put it in a <tr>${child === "td" || child === "th" ? "" : " and a <td>"}: HTML moves it, or adds a <tr> around a cell`;
+  if (parent === "tr" && child !== "td" && child !== "th") return `put it in a <td>: HTML moves a <${child}> written right in a <tr> out of the table`;
+  if (parent === "colgroup" && child !== "col") return `only <col> goes in a <colgroup>: HTML ends the <colgroup> at a <${child}>`;
+  if (Object.hasOwn(TABLE_PARENT, child) && !TABLE_PARENT[child]!.includes(parent))
+    return `a <${child}> goes in a <${TABLE_PARENT[child]!.join(">, <")}>: HTML drops the tag of one written in a <${parent}>`;
+  if (parent === "p" && CLOSES_P.has(child)) return `HTML ends the <p> where a <${child}> starts: make the <p> a <div>`;
+  if (child === "li" && parent === "li") return "HTML ends a <li> where another starts: put the inner items in a <ul> or an <ol>";
+  if ((child === "dd" || child === "dt") && (parent === "dd" || parent === "dt")) return `HTML ends a <${parent}> where a <${child}> starts: put the inner ones in a <dl>`;
+  if ((child === "a" || child === "button" || child === "form") && ancestors.includes(child))
+    return `HTML ends the outer <${child}> where this one starts: ${an(child)} cannot hold another`;
+  return null;
+}
+
 /** JSX text whitespace rules (same as Babel/TypeScript). Returns null when nothing remains. */
 export function cleanText(raw: string): string | null {
   const lines = raw.split(/\r\n|\n|\r/);

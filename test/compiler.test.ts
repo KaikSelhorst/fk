@@ -194,13 +194,34 @@ export const after = 1;
     expect(templates(compile(`const el = <div><textarea>hi</textarea></div>;`))).toEqual(["<textarea>hi", "<div>"]);
   });
 
-  test("nesting the HTML parser would restructure is inserted at runtime", () => {
-    const out = compile(`const el = <table><tr><td>a</td></tr></table>;`);
-    expect(templates(out)).toEqual(["<tr><td>a", "<table>"]);
-    const p = compile(`const el = <p>text<div>block</div></p>;`);
-    expect(templates(p)).toEqual(["<div>block", "<p>text<!>"]);
-    const a = compile(`const el = <a href="#"><span><a href="#2">inner</a></span></a>;`);
-    expect(templates(a)).toEqual(['<a href=#2>inner</a>', '<a href=#><span></span></a>']);
+  test("nesting HTML does not keep is a build error naming what to write: the server's HTML would be another tree (#36)", () => {
+    const err = (code: string) => {
+      try {
+        compile(`const el = ${code};`);
+        return null;
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    expect(err("<table>\n  <tr><td>a</td></tr>\n</table>")).toBe(
+      "fk: a <tr> in a <table> (line 2): put the rows in a <tbody> (or a <thead>, a <tfoot>): HTML adds a <tbody> around a <tr> written right in a <table>",
+    );
+    expect(err("<p>text<div>block</div></p>")).toBe("fk: a <div> in a <p> (line 1): HTML ends the <p> where a <div> starts: make the <p> a <div>");
+    expect(err(`<a href="#"><span><a href="#2">inner</a></span></a>`)).toContain("an <a> cannot hold another");
+    expect(err("<ul><li>a<li>b</li></li></ul>")).toContain("put the inner items in a <ul> or an <ol>");
+    expect(err("<table><div /></table>")).toContain("HTML moves a <div> written in a <table> before the table");
+    expect(err("<tbody><td /></tbody>")).toContain("put it in a <tr>");
+    expect(err("<div><td /></div>")).toContain("a <td> goes in a <tr>");
+    expect(err("<form><div><form /></div></form>")).toContain("a <form> cannot hold another");
+    // what HTML keeps: no error
+    for (const ok of [
+      "<table><caption>c</caption><colgroup><col /></colgroup><thead><tr><th>h</th></tr></thead><tbody><tr><td>a</td></tr></tbody></table>",
+      "<p><span>a</span><b>b</b></p>",
+      "<svg><a href=\"#\"><a href=\"#2\"><text>x</text></a></a></svg>",
+      "<select><option>a</option></select>",
+      "<p><Block /></p>",
+    ])
+      expect(err(ok)).toBe(null);
   });
 
   test("JSX text whitespace follows the JSX rules", () => {

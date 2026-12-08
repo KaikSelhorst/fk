@@ -143,14 +143,14 @@ describe("in the browser", () => {
       const root = container();
       const link = signal("/ok");
       render(() => (
-        <p>
+        <div>
           <a href={url}>a</a>
           <iframe src={url} />
           <form action={url} />
           <a title={url} />
           <a href={() => link.value} />
           <a {...{ href: url }} />
-        </p>
+        </div>
       ), root);
       const [a, frame, form, titled, live, spread] = [...(root.firstChild as Element).childNodes] as Element[];
       expect([a!.getAttribute("href"), frame!.getAttribute("src"), form!.getAttribute("action"), spread!.getAttribute("href")]).toEqual([null, null, null, null]);

@@ -10,7 +10,7 @@
 
 import { DELEGATED } from "../events";
 import { LF_TAGS, MARKUP, URL_ATTRS, baseUrl, enumerated } from "../elements";
-import { AMBIGUOUS_TAGS, canNest, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
+import { AMBIGUOUS_TAGS, an, canNest, misnested, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
 const jsxText = (raw: string): string | null => {
@@ -136,6 +136,17 @@ export class Codegen {
     private base = "",
   ) {
     this.thunked = thunkComponents(src, module);
+  }
+
+  /**
+   * Checks that `child` stays where it is written in `parent` once the page
+   * is HTML (see misnested): a build error naming what to write. True, to
+   * go on classifying it.
+   */
+  private nests(parent: string, child: ElementNode, ancestors: string[], svg: boolean): true {
+    const fix = misnested(parent, child.name, ancestors, svg);
+    if (fix !== null) throw new Error(`fk: ${an(child.name)} in ${an(parent)} (line ${this.src.slice(0, child.start).split("\n").length}): ${fix}`);
+    return true;
   }
 
   /** A written attribute's value: a URL attribute's absolute path under the deploy base. */
@@ -583,7 +594,7 @@ export class Codegen {
           if (prev !== undefined && prev.kind === "text") prev.text += t;
           else slots.push({ kind: "text", text: t });
         } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
-        else if (c.kind === "element" && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
+        else if (c.kind === "element" && this.nests(el.name, c, inner, childSvg) && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
           slots.push({ kind: "el", node: c });
         else slots.push({ kind: "dyn", x: { code: this.within(inner, () => this.emit(c)), live: false, deref: false } });
       }
@@ -614,7 +625,8 @@ export class Codegen {
       return `${html}</${el.name}>`;
     };
 
-    let html = walk(root, [], rootSvg, []);
+    // (the elements around it, when it is a template of its own inside another: an <svg>, an <a>)
+    let html = walk(root, [], rootSvg, [...this.ancestors]);
     // the parser closes what is open at the end of the template (not in SVG,
     // whose content is parsed inside an <svg> wrapper: see $template)
     if (!rootSvg && svgMode === 0 && !html.includes("<svg")) html = html.replace(/(<\/[\w-]+>)+$/, "");
@@ -765,7 +777,7 @@ export class Codegen {
             if (prev !== undefined && prev.kind === "text") prev.text += t;
             else slots.push({ kind: "text", text: t });
           } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
-          else if (c.kind === "element" && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
+          else if (c.kind === "element" && this.nests(el.name, c, inner, childSvg) && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
             slots.push({ kind: "el", node: c });
           else slots.push({ kind: "dyn", x: { code: this.within(inner, () => this.emit(c)), live: false, deref: false } });
         }
@@ -790,7 +802,7 @@ export class Codegen {
       }
       stat += `</${el.name}>`;
     };
-    walk(root, root.name === "svg" || SVG_TAGS.has(root.name), []);
+    walk(root, root.name === "svg" || SVG_TAGS.has(root.name), [...this.ancestors]);
     if (stat !== "") parts.push(JSON.stringify(stat));
     const pre = decls.length > 0 ? `const ${decls.join(", ")}; ` : "";
     this.hoisted.push(`function _tmpl$${n}(v) { ${pre}return ${parts.join(" + ")}; }`);

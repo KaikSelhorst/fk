@@ -109,8 +109,11 @@ exposes no syntax tree, so the compiler scans the code itself:
      are several sources), which binds the live ones (getters) like written
      props. A component's spreads become `$c(C, $merge(…))`: getters are
      forwarded, never read early.
-   - markup the HTML parser would restructure (`<tr>` directly in `<table>`)
-     becomes a template of its own, inserted at runtime; text-only tags
+   - nesting the HTML parser would restructure (`<tr>` directly in
+     `<table>`, a `<div>` in a `<p>`) is a build error naming what to write
+     (`misnested`): the server's HTML would be another tree; other children
+     a template cannot hold as written (a `<textarea>` in a `<div>`) become
+     a template of their own, inserted at runtime; text-only tags
      (`textarea`, `title`, `style`) hold one text, static or one live
      expression. What a template cannot hold (`<script>`, `<html>`,
      `<template>`…) stays JSX for Bun's JSX runtime.

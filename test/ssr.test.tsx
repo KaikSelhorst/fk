@@ -98,6 +98,21 @@ describe("server rendering and hydration", () => {
     expect(await serverRender("basic", (app) => app.SpreadTextarea({ props: { defaultValue: "\nfoo" } }))).toContain(">\n\nfoo</textarea>");
   });
 
+  test("rows a list puts right in a <table>, which the browser's parser puts in a <tbody>: the warning names it and the fix (#36)", async () => {
+    const markup = await serverRender("basic", (app) => app.Rows({ rows: ["a"] }));
+    // the page as the browser parses it: the rows in a <tbody> of its own
+    const parsed = markup.replace("<table>", "<table><tbody>").replace("</table>", "</tbody></table>");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const root = container();
+      root.innerHTML = parsed;
+      hydrated.push(hydrate(() => basic.Rows({ rows: ["a"] }), root));
+      expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).toContain("put the server's rows in a <tbody>: write the <tbody> around the rows");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   test("a <select value>: its option selected in the HTML, no value attribute; taken over with it (#4)", async () => {
     const written = await serverRender("select", (app) => app.Written());
     expect(strip(written)).toBe('<select name="size"><option value="s">Small</option><option value="m" selected="">Medium</option></select>');

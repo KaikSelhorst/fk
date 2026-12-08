@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Nesting HTML does not keep is a build error naming what to write: a
+  `<tr>` right in a `<table>` ("put the rows in a `<tbody>`"), a `<div>` in
+  a `<p>`, a link in a link, an `<li>` in an `<li>`, a cell outside a row.
+  Rendered on the server, the browser's parser built another tree (a
+  `<tbody>` around the rows, the `<p>` closed), and hydration showed the
+  content twice: the server's copy, never updated, beside the browser's.
+  A compile error now names its file. Rows a component or a list puts
+  right in a `<table>`, which the build does not see, get a hydration
+  warning that names the parser and the fix. (#36)
+
 ### Fixed
 
 - `pending(fn)` stayed true for good after a call from code that

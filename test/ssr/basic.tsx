@@ -53,3 +53,10 @@ export const Note = (p: { text: string }) => <textarea value={p.text} />;
 export const NoteChild = (p: { text: string }) => <textarea>{p.text}</textarea>;
 export const Fixed = () => <pre>&#10;x</pre>;
 export const Made = (p: { code: string }) => <Dynamic component="pre">{p.code}</Dynamic>;
+
+/** Rows from a list right in a <table>, which the build does not see (#36). */
+export const Rows = (p: { rows: string[] }) => (
+  <table>
+    <For each={p.rows}>{(r) => <tr><td>{r}</td></tr>}</For>
+  </table>
+);

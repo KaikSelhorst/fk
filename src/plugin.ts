@@ -14,6 +14,16 @@ import { compile } from "./compiler";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
 import { analyze, facadeCode, importsOf, local, partCode, type Analysis, type ImportDecl } from "./split";
 
+/** The compiler's output; its build error (`fk: <p className>…`) said with the file it is in. */
+function compiled(source: string, path: string, options: Parameters<typeof compile>[1]): string {
+  try {
+    return compile(source, options);
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith("fk: ")) e.message = `${path}: ${e.message}`;
+    throw e;
+  }
+}
+
 export interface FkPluginOptions {
   /** The deploy base (fk build --base: "/repo"): absolute URLs written in templates get it (see CompileOptions.base). */
   base?: string;
@@ -306,7 +316,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => console.warn(`${path}: ${message}`);
-        let contents = skip ? source : compile(source, { module, warn, ssr, links, base: options.base });
+        let contents = skip ? source : compiled(source, path, { module, warn, ssr, links, base: options.base });
         const fns = serverFns(contents, path);
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);

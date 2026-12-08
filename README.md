@@ -116,12 +116,13 @@ When a row is created, each value is evaluated once while recording what it
 reads: `row.id` reads nothing and is written as plain text; `row.label` is a
 signal and is bound directly; the class reads the selector and gets a binding.
 
-- **One rule for all JSX**: spread props, `...rest`, nesting the HTML parser
-  would restructure (`<tr>` directly in `<table>`: a template of its own,
-  inserted at runtime) and text-only tags (`<title>App - {page}</title>`,
-  `<textarea>`, `<style>`) are compiled. Only what a template cannot hold
-  (`<script>`, `<html>`, `<head>`, `<body>`, `<template>`) and parse errors
-  are left as plain JSX for the runtime.
+- **One rule for all JSX**: spread props, `...rest` and text-only tags
+  (`<title>App - {page}</title>`, `<textarea>`, `<style>`) are compiled.
+  Only what a template cannot hold (`<script>`, `<html>`, `<head>`,
+  `<body>`, `<template>`) and parse errors are left as plain JSX for the
+  runtime. Nesting HTML does not keep (`<tr>` right in a `<table>`, a
+  `<div>` in a `<p>`) is a build error naming what to write: a page
+  rendered on the server would be another tree.
 - **Part of fk**: an fk app is compiled. `fk dev` and `fk build` load the
   compiler; a setup of your own loads the plugin below. JSX the compiler
   leaves as written (the tags above, JSX in `node_modules`) goes through
