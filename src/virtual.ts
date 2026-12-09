@@ -14,6 +14,10 @@
 //   the list scrolls. A store array works as with `<For by="index">`.
 // - On the server, the first rows are rendered (those of `height`, or the
 //   overscan without it); hydration takes them over.
+// - A list taller than MAX px (browsers cap an element's height: Chromium at
+//   2^25 px, Firefox at about 17.9M) is scaled: the scroller's content is MAX
+//   px, a scroll position is the same fraction of the list, and the rows are
+//   placed from there (row by row as tall as written, the scrollbar faster).
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
 import { $attr, $child, $el, FkElement, Index, onMount } from "./dom";
@@ -36,6 +40,8 @@ export interface VirtualListProps<T> {
 }
 
 const OWN = new Set(["each", "rowHeight", "height", "overscan", "class", "style", "children"]);
+/** The tallest the scroller's content is made, in px: under every engine's limit (see above). */
+const MAX = 15_000_000;
 
 /** A scrolling list that renders only the rows in view (and `overscan` around them), from a fixed pool of rows. */
 export function VirtualList<T>(props: VirtualListProps<T>): Element {
@@ -45,10 +51,20 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   const viewport = memo(() => props.height ?? measured.value);
   const list = () => access(props.each) ?? [];
   const total = memo(() => list().length);
+  // the content's height, at most MAX; the list's offset at the viewport's top (past MAX, the scroll
+  // position's fraction of the list), and how far the rows are drawn from it (0 below MAX)
+  const height = memo(() => Math.min(total.value * h, MAX));
+  const offset = memo(() => {
+    const full = total.value * h;
+    if (full <= MAX) return top.value;
+    const room = MAX - viewport.value;
+    return room > 0 ? Math.min(1, top.value / room) * (full - viewport.value) : 0;
+  });
+  const shift = memo(() => offset.value - top.value);
   // rows in the pool: those that fit (one more when the top one is cut), and the overscan
   const size = memo(() => Math.min(total.value, Math.ceil(viewport.value / h) + 1 + 2 * (props.overscan ?? 3)));
   // the window's first index, kept inside the list
-  const start = memo(() => Math.max(0, Math.min(Math.floor(top.value / h) - (props.overscan ?? 3), total.value - size.value)));
+  const start = memo(() => Math.max(0, Math.min(Math.floor(offset.value / h) - (props.overscan ?? 3), total.value - size.value)));
   const pool = memo(() => Array.from({ length: size.value }, (_, k) => k));
 
   const row = (slot: ReadonlySignal<number>) => {
@@ -66,7 +82,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
       return i < l.length ? (last = l[i]!) : last;
     });
     const el = $el("div");
-    $attr(el, "style", () => `position:absolute;top:0;left:0;right:0;height:${h}px;transform:translateY(${index.value * h}px)`);
+    $attr(el, "style", () => `position:absolute;top:0;left:0;right:0;height:${h}px;transform:translateY(${index.value * h - shift.value}px)`);
     $child(el, props.children(item, index), false);
     return el;
   };
@@ -74,7 +90,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   // made inside the scroller's $child: hydrating, each $el takes the next element in place
   const Inner = () => {
     const inner = $el("div");
-    $attr(inner, "style", () => `position:relative;height:${total.value * h}px`);
+    $attr(inner, "style", () => `position:relative;height:${height.value}px`);
     $child(inner, new FkElement(Index, { each: pool, children: row }), false);
     return inner;
   };

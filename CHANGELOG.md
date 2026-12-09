@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A `VirtualList` taller than a browser's tallest element (Chromium caps
+  one at 33,554,428 px, Firefox at about 17.9M: a million rows of 32 px)
+  could not be scrolled to its end. Past 15,000,000 px its content is
+  that tall, a scroll position is the same fraction of the list, and the
+  rows are placed from there, each as tall as written. (#44)
+
 - A route added while `fk dev` runs, importing a file whose import is
   wrong (a named import the module does not export), left every page a 500
   that no save fixed: Bun's loader keeps a module whose first load failed

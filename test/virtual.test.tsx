@@ -79,6 +79,41 @@ describe("VirtualList", () => {
     expect(shown(root).map((r) => r[0])).toEqual(range(15, 85));
   });
 
+  test("a list taller than a browser's tallest element: the content at MAX, the end reached, rows in order with no gap (#44)", () => {
+    const n = 2_000_000;
+    // (src/virtual.ts's MAX: under Firefox's limit, about 17.9M px)
+    const MAX = 15_000_000;
+    const items = Array.from({ length: n }, (_, i) => i);
+    const root = mount(() => (
+      <VirtualList each={items} rowHeight={32} height={320} overscan={2}>
+        {(item: any) => <p>{item}</p>}
+      </VirtualList>
+    ));
+    const { scroller } = parts(root);
+    expect(scroller.firstChild.getAttribute("style")).toBe(`position:relative;height:${MAX}px`);
+    const at = () => {
+      const rows = parts(root).rows.map((r) => [Number(r.textContent), Number(/translateY\((-?[\d.e+]+)px\)/.exec(r.getAttribute("style"))![1])] as const).sort((a, b) => a[0] - b[0]);
+      // consecutive items, one row height apart
+      for (let i = 1; i < rows.length; i++) {
+        expect(rows[i]![0]).toBe(rows[i - 1]![0] + 1);
+        expect(rows[i]![1] - rows[i - 1]![1]).toBeCloseTo(32, 3);
+      }
+      return rows;
+    };
+    // the end: the last item at the viewport's bottom
+    scrollTo(root, MAX - 320);
+    let rows = at();
+    expect(rows.at(-1)).toEqual([n - 1, MAX - 32]);
+    // halfway: the middle of the list in view
+    scrollTo(root, (MAX - 320) / 2);
+    rows = at();
+    const first = rows.find(([, y]) => y >= (MAX - 320) / 2 - 32)!;
+    expect(Math.abs(first[0] - (n - 10) / 2)).toBeLessThan(2);
+    // the top: as without scaling
+    scrollTo(root, 0);
+    expect(at().slice(0, 2)).toEqual([[0, 0], [1, 32]]);
+  });
+
   test("a list shorter than the pool has one row per item; the pool follows the list", () => {
     const items = signal([{ name: "a" }, { name: "b" }]);
     const root = mount(() => (
