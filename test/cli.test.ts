@@ -2033,6 +2033,18 @@ describe("fk dev: the error overlay", () => {
     });
   }, 90000);
 
+  test("a route added whose import fails to load (a wrong named import): the save that fixes the imported file serves the app (#43)", async () => {
+    await devApp(APP, async (base, top) => {
+      mkdirSync(join(top, "lib"), { recursive: true });
+      writeFileSync(join(top, "lib/likes.ts"), 'import { nothing } from "fk/routes";\nexport const likes = () => String(nothing ?? 3);\n');
+      writeFileSync(join(top, "routes/likes.tsx"), 'import { likes } from "../lib/likes";\nexport default () => <p id="likes">{likes()}</p>;\n');
+      await until(async () => (await fetch(`${base}/`).then((r) => r.status, () => 0)) === 500, "/ did not answer 500");
+      writeFileSync(join(top, "lib/likes.ts"), "export const likes = () => String(3);\n");
+      await until(async () => (await fetch(`${base}/likes`).then((r) => (r.ok ? r.text() : ""), () => "")).includes('<p id="likes">3</p>'), "/likes did not answer once fixed");
+      expect((await fetch(`${base}/`)).status).toBe(200);
+    });
+  }, 90000);
+
   test("fk build: none of it in the server or the browser", async () => {
     const top = mkdtempSync(join(import.meta.dir, ".fk-overlay-"));
     try {

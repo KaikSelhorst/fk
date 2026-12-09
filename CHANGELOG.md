@@ -20,6 +20,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A route added while `fk dev` runs, importing a file whose import is
+  wrong (a named import the module does not export), left every page a 500
+  that no save fixed: Bun's loader keeps a module whose first load failed
+  as another's import failed, whatever `require.cache` holds. When a save
+  gives the same error again, `fk dev` now loads the code in a process of
+  its own, and if it loads there, starts its server again; the last good
+  code still serves otherwise. (#43)
+
 - Destructured props were kept live only in `function Name({…})` and
   `const Name = ({…}) =>`: a page's `export default function ({ params })`,
   `export default ({ data }) =>`, `const Item = function ({ n })` and an

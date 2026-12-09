@@ -136,6 +136,8 @@ const target = givenTarget === "cloudflare" ? "cloudflare" : undefined;
 
 /** fk dev's server process could not listen: its parent (fk dev itself) stops too, instead of waiting for a save. */
 const NO_SERVER = 3;
+/** fk dev's server process asking to be started again (a module Bun's loader keeps failed: see serveSSR's update). */
+const RESTART = 4;
 
 /** Bun.serve's failure to listen, said as what fk tried; the process exits (NO_SERVER: see above). */
 function cannotListen(e: unknown, port: number, host: string): never {
@@ -929,6 +931,15 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   mkdirSync(dir, { recursive: true });
   // the server's modules compiled for the server
   Bun.plugin(fk({ ssr: true, hot: true, root }));
+  // a probe (see loadsAfresh): the code loads, or not; nothing served
+  if (process.env.FK_DEV_PROBE) {
+    try {
+      await import(resolve(server));
+      process.exit(0);
+    } catch {
+      process.exit(1);
+    }
+  }
   // the overlay's errors: those fk/routes catches while a request is answered
   // (a load, a render, a middleware, a server function, an endpoint), kept for
   // the request's page or sent to the open pages; the server's code failing to
@@ -995,6 +1006,11 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     handler = notLoaded;
   }
   seen();
+  /** Whether the server's code loads in a new process (fk dev's own, FK_DEV_PROBE: see serveSSR's start). */
+  const loadsAfresh = async () => {
+    const p = Bun.spawn([process.execPath, import.meta.path, ...Bun.argv.slice(2)], { env: { ...process.env, FK_DEV_PROBE: "1" }, stdout: "ignore", stderr: "ignore" });
+    return (await p.exited) === 0;
+  };
   /** The app's modules evaluated again (the routes written again first), the pages told: they load their routes' data again. */
   const update = async () => {
     regenerate?.();
@@ -1014,9 +1030,19 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       broken = null;
       tell("server");
     } catch (e) {
+      // the same error again, after one: a module whose first load failed as another's import
+      // (a named import it does not export) stays failed in Bun's loader, whatever is saved and
+      // whatever require.cache holds; a new process loads it as it is now
+      // (and the old code serves on): a process of its own tells, loading the code as it is now
+      const before = broken;
+      const now = devErrorOf(e, "load", "a save (the last code that loaded still answers)", root, ours);
+      if (before !== null && before.message === now.message && (await loadsAfresh())) {
+        console.error(`\x1b[36mfk\x1b[0m dev: the server's code loads in a new process, not in this one (Bun keeps a module whose first load failed as an import failed): starting it again`);
+        process.exit(RESTART);
+      }
       // the last good code keeps serving until the next save; the pages show why
       console.error(e);
-      broken = devErrorOf(e, "load", "a save (the last code that loaded still answers)", root, ours);
+      broken = now;
       tell("error " + JSON.stringify(broken));
     }
   };
@@ -1181,7 +1207,9 @@ async function devSSR(server: string, _client: string) {
     // its server could not start (the port: it said which): fk dev stops, not left serving nothing
     const c = child;
     c.exited.then((code) => {
-      if (code !== NO_SERVER || child !== c) return;
+      if (child !== c) return;
+      if (code === RESTART) return start();
+      if (code !== NO_SERVER) return;
       rmSync(temp, { recursive: true, force: true });
       process.exit(1);
     });
