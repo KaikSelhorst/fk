@@ -1921,6 +1921,11 @@ function jarOf(request: Request): Jar {
         // a ";" would start another attribute (a Domain, a SameSite=None of someone else's choosing)
         if (ATTR.test(path) || (o.domain !== undefined && ATTR.test(o.domain)))
           throw new Error(`cookies().set(${JSON.stringify(name)}): its path or domain has a ";" or a control character: ${JSON.stringify(ATTR.test(path) ? path : o.domain)}`);
+        // a Max-Age or an Expires that is no time: the browser ignores it, a cookie kept until it closes
+        if (o.maxAge !== undefined && !Number.isFinite(o.maxAge))
+          throw new Error(`cookies().set(${JSON.stringify(name)}): maxAge ${typeof o.maxAge === "string" ? JSON.stringify(o.maxAge) : String(o.maxAge)}: fk expected seconds, a finite number (an environment variable unset is NaN: give it a default)`);
+        if (o.expires !== undefined && !(o.expires instanceof Date && Number.isFinite(o.expires.getTime())))
+          throw new Error(`cookies().set(${JSON.stringify(name)}): expires ${o.expires instanceof Date ? "Invalid Date" : JSON.stringify(o.expires)}: fk expected a Date that is a time (new Date(…) of a valid date, or maxAge in seconds)`);
         let c = `${name}=${encodeURIComponent(value)}; Path=${path}`;
         if (o.domain !== undefined) c += `; Domain=${o.domain}`;
         if (o.maxAge !== undefined) c += `; Max-Age=${Math.floor(o.maxAge)}`;

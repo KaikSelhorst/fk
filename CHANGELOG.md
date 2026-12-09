@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `cookies().set` wrote a `maxAge` or an `expires` that is no time as it
+  was (`Max-Age=NaN`, `Expires=Invalid Date`, from an environment variable
+  unset), and the browser ignored it: a cookie kept until it closes, with
+  no word. It now throws, as for a name, saying what it was given. (#45)
+
 - A `VirtualList` taller than a browser's tallest element (Chromium caps
   one at 33,554,428 px, Firefox at about 17.9M: a million rows of 32 px)
   could not be scrolled to its end. Past 15,000,000 px its content is

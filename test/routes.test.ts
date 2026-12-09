@@ -1014,6 +1014,19 @@ describe("cookies()", () => {
       at("http://localhost/__fk/fn/" + encodeURIComponent("lib/auth.ts#odd"), { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1" }, body: JSON.stringify([kind]) });
     expect((await fnResponse(routes, call("none")))!.headers.getSetCookie()).toEqual(["embed=a%20b%3Bc; Path=/app; Domain=site.test; Secure; SameSite=None"]);
     await expect(fnResponse(routes, call("bad"))).rejects.toThrow('cookies().set("bad name"): not a cookie name');
+    // a maxAge or an expires that is no time: an error, never an attribute the browser ignores (#45)
+    reg("lib/auth.ts#when", async (kind: string) => {
+      if (kind === "nan") cookies().set("remember", "t", { maxAge: Number(undefined) * 86400 });
+      else if (kind === "infinite") cookies().set("remember", "t", { maxAge: Infinity });
+      else if (kind === "date") cookies().set("remember", "t", { expires: new Date("soon") });
+      else cookies().set("remember", "t", { maxAge: 90.5, expires: new Date(Date.UTC(2030, 0, 1)) });
+    });
+    const when = (kind: string) =>
+      at("http://localhost/__fk/fn/" + encodeURIComponent("lib/auth.ts#when"), { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1" }, body: JSON.stringify([kind]) });
+    await expect(fnResponse(routes, when("nan"))).rejects.toThrow('cookies().set("remember"): maxAge NaN: fk expected seconds, a finite number');
+    await expect(fnResponse(routes, when("infinite"))).rejects.toThrow('cookies().set("remember"): maxAge Infinity: fk expected seconds');
+    await expect(fnResponse(routes, when("date"))).rejects.toThrow('cookies().set("remember"): expires Invalid Date: fk expected a Date that is a time');
+    expect((await fnResponse(routes, when("ok")))!.headers.getSetCookie()).toEqual(["remember=t; Path=/; Max-Age=90; Expires=Tue, 01 Jan 2030 00:00:00 GMT; HttpOnly; SameSite=Lax"]);
     // a path or a domain from a request cannot add attributes of its own
     reg("lib/auth.ts#at", async (path: string, domain?: string) => cookies().set("x", "1", { path, domain }));
     const set = (...args: unknown[]) =>
