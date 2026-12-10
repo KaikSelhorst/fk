@@ -321,14 +321,20 @@ function kerningOf(gpos: DataView): ((a: number, b: number) => number) | null {
   };
 }
 
-/** A font file's metrics (null: not a font fk reads, or no metrics in it). */
+/**
+ * A font file's metrics (null: not a font fk reads, or no metrics in it).
+ * A table that points past its end (a damaged file) is no metrics; damaged
+ * kerning is no kerning, the widths kept.
+ */
 export function fontMetrics(buf: Uint8Array): FontMetrics | null {
-  let t: Map<string, DataView> | null;
   try {
-    t = tablesOf(buf);
+    return metricsOf(tablesOf(buf));
   } catch {
     return null;
   }
+}
+
+function metricsOf(t: Map<string, DataView> | null): FontMetrics | null {
   const head = t?.get("head");
   const hhea = t?.get("hhea");
   if (t == null || head === undefined || hhea === undefined) return null;
@@ -355,15 +361,21 @@ export function fontMetrics(buf: Uint8Array): FontMetrics | null {
       width = weighted(advance);
       // its kerning, as text has it: the frequent pairs' average adjustment, per character
       const gpos = t.get("GPOS");
-      const kern = gpos === undefined ? null : kerningOf(gpos);
-      if (width !== null && kern !== null) {
-        let sum = 0;
-        let share = 0;
-        for (const pair in PAIRS) {
-          sum += kern(glyph(pair.charCodeAt(0)), glyph(pair.charCodeAt(1))) * PAIRS[pair]!;
-          share += PAIRS[pair]!;
+      if (width !== null && gpos !== undefined) {
+        try {
+          const kern = kerningOf(gpos);
+          if (kern !== null) {
+            let sum = 0;
+            let share = 0;
+            for (const pair in PAIRS) {
+              sum += kern(glyph(pair.charCodeAt(0)), glyph(pair.charCodeAt(1))) * PAIRS[pair]!;
+              share += PAIRS[pair]!;
+            }
+            width += (sum / share) * PAIRS_PER_CHAR;
+          }
+        } catch {
+          // (its offsets past its end: no kerning)
         }
-        width += (sum / share) * PAIRS_PER_CHAR;
       }
       if (width !== null && !mono) mono = advance("i") === advance("m") && advance("i") === advance(" ");
     }

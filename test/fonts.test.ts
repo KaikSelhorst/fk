@@ -83,6 +83,15 @@ describe("fonts: a fallback fitted from a font file's metrics", () => {
     expect(fontMetrics(new Uint8Array([0x77, 0x4f, 0x46, 0x32]))).toBeNull();
   });
 
+  test("a damaged font: its kerning past its end, the widths without it; its head cut short, no metrics; never a build's crash", () => {
+    const plain = fontMetrics(rewrap(geist, "ttf", (tag, b) => (tag === "GPOS" ? null : b)))!;
+    // GPOS's lookup list pointed past the table's end
+    const kerning = fontMetrics(rewrap(geist, "ttf", (tag, b) => (tag === "GPOS" ? (new DataView(b.buffer).setUint16(8, 0xfff0), b) : b)));
+    expect(kerning).toEqual(plain);
+    expect(fontMetrics(rewrap(geist, "ttf", (tag, b) => (tag === "head" ? b.slice(0, 10) : b)))).toBeNull();
+    expect(fontMetrics(rewrap(geist, "ttf", (tag, b) => (tag === "hhea" ? b.slice(0, 20) : b)))).toBeNull();
+  });
+
   test("a built stylesheet: its fonts as files named by family and content, its families' fallbacks in its lists; another host's font as it is", () => {
     const written: string[] = [];
     const data = `data:font/woff2;base64,${Buffer.from(geist).toString("base64")}`;

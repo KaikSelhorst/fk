@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `fk build` crashed with an unnamed `RangeError` on a damaged font, one
+  whose kerning or `head` pointed past its table's end. Such a font now
+  gets no fitted fallback, and damaged kerning is left out of the widths.
+  (#56)
+
 - A component or a row's function that returned early on a signal or its
   props (`if (session.value) return <App />`) was decided once, silently:
   it runs once. The compiler now warns, naming the line and the
