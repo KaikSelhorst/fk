@@ -20,6 +20,12 @@ class MNode {
   get ownerDocument(): unknown {
     return this.inert ? INERT_DOC : (globalThis as any).document;
   }
+  /** the topmost node above it: a shadow root (it has a host), the document, or a detached node */
+  getRootNode(): MNode {
+    let n: MNode = this;
+    while (n.parentNode !== null && (n as any).host === undefined) n = n.parentNode;
+    return n;
+  }
   constructor(
     public nodeType: number,
     public nodeName: string,
@@ -133,10 +139,28 @@ class MText extends MNode {
   }
 }
 
+/** An element's shadow root (attachShadow): a fragment with a host, and listeners of its own. */
+class MShadowRoot extends MNode {
+  listeners: Record<string, Function[]> = {};
+  constructor(readonly host: MElement) {
+    super(11, "#document-fragment");
+  }
+  addEventListener(type: string, fn: Function) {
+    (this.listeners[type] ??= []).push(fn);
+  }
+  removeEventListener(type: string, fn: Function) {
+    this.listeners[type] = (this.listeners[type] ?? []).filter((f) => f !== fn);
+  }
+}
+
 class MElement extends MNode {
+  shadowRoot: MShadowRoot | null = null;
+  attachShadow(_init: { mode: string }) {
+    return (this.shadowRoot = new MShadowRoot(this));
+  }
   /** a click by code (el.click()), as the browser sends it: up to the window */
   click() {
-    fire(this, "click", { button: 0 });
+    fire(this, "click", { button: 0, composed: true });
   }
   attributes = new Map<string, string>();
   listeners: Record<string, Function[]> = {};
@@ -498,8 +522,15 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
     },
     ...init,
   };
+  // through a shadow root: its listeners see the target inside; past it, the event goes on from
+  // its host (as its target) when it is composed (a click), and stops there when not (a change)
   for (let n = target; n && !e.cancelBubble; n = n.parentNode) {
     for (const fn of n.listeners?.[type] ?? []) fn.call(n, e);
+    if (n.host !== undefined) {
+      if (!e.composed) return e;
+      e.target = n = n.host;
+      for (const fn of n.listeners?.[type] ?? []) if (!e.cancelBubble) fn.call(n, e);
+    }
   }
   if (!e.cancelBubble) for (const fn of document.listeners[type] ?? []) fn.call(document, e);
   if (!e.cancelBubble) for (const fn of winListeners[type] ?? []) fn.call(window, e);

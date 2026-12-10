@@ -20,6 +20,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An app rendered in a shadow root (a web component's) got none of its
+  delegated events: `onClick`, `onInput`, `onChange`, `onSubmit`… never
+  ran, since `document`'s listener sees an event from inside retargeted to
+  the host (and `change`, `submit` not at all). `render`, `hydrate` and a
+  `Portal` that mount in a shadow root now delegate there too, each
+  listener walking up to its own root. (#51)
+
 - A `/` after a postfix `++` or `--` (`i++ / 2`) was taken for a regex
   when fk read a module (a route's exports, its server functions, the
   split by export), and the rest of its line was not read: a route's

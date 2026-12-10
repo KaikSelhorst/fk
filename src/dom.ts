@@ -481,6 +481,7 @@ function materialize(t: FkTemplate): Node {
  * Returns a function that unmounts the app.
  */
 export function hydrate(code: unknown, container: Element = document.getElementById("app")!): () => void {
+  listenIn(container);
   const s = container.lastChild as HTMLScriptElement | null;
   let data: Record<string, unknown> = {};
   if (s !== null && s.nodeName === "SCRIPT" && s.getAttribute("type") === "fk/data") {
@@ -1062,27 +1063,39 @@ function assign(el: Element, key: string, value: unknown, svg: boolean) {
 }
 
 // ---------------------------------------------------------------------------
-// Event delegation: a single listener on document per event type
+// Event delegation: a single listener on document per event type, and on each
+// shadow root fk renders in (see listenIn)
 // ---------------------------------------------------------------------------
 
 const installed = new Set<string>();
+/** The shadow roots fk renders in: document's listener gets their events retargeted to their host (`change`, `submit`: not at all) */
+const shadows = new Set<Node>();
 
 function delegate(name: string) {
   if (installed.has(name)) return;
   installed.add(name);
   document.addEventListener(name, dispatch);
+  for (const r of shadows) r.addEventListener(name, dispatch);
 }
 
-function dispatch(e: Event) {
-  batchCall(bubble, null, e);
+/** `n`'s shadow root, if it is in one: its events delegated there too (a web component's content). */
+function listenIn(n: Node) {
+  const r = n.getRootNode?.() as (Node & { host?: Element }) | undefined;
+  if (r?.host === undefined || shadows.has(r)) return;
+  shadows.add(r);
+  for (const name of installed) r.addEventListener(name, dispatch);
 }
 
-/** Walks from the target up to the root, calling the delegated handlers. */
-function bubble(e: Event) {
+function dispatch(this: Node, e: Event) {
+  batchCall(bubble, this, e);
+}
+
+/** Walks from the target up to the listener's node (document, or a shadow root: its host's handlers are document's), calling the delegated handlers. */
+function bubble(this: Node, e: Event) {
   const key = "$$" + e.type;
   let node = e.target as Listening | null;
   Object.defineProperty(e, "currentTarget", { configurable: true, get: () => node ?? document });
-  while (node != null) {
+  while (node != null && (node as unknown) !== this) {
     const handler = node[key] as ((e: Event) => void) | undefined;
     if (handler !== undefined && !node.disabled) {
       handler.call(node, e);
@@ -1586,6 +1599,7 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
 
 /** Mounts the app into `container`. Returns a function that unmounts it. */
 export function render(code: unknown, container: Element): () => void {
+  listenIn(container);
   return createRoot((dispose) => {
     insert(container, typeof code === "function" && !(code instanceof FkElement) ? untrack(code as () => unknown) : code);
     return () => {
@@ -1905,6 +1919,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
   const place = (target: Node) => {
     if (target === at) return;
     at = target;
+    listenIn(target);
     if (only !== null) target.appendChild(only);
     else
       for (let n = start!; ; ) {

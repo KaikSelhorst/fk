@@ -75,6 +75,32 @@ describe("dom", () => {
     expect(root.textContent).toBe("2");
   });
 
+  test("delegated events in a shadow root fk renders in: its handlers run, once each, stopPropagation holds; not composed ones too", () => {
+    const counts: Record<string, number> = {};
+    const hit = (k: string) => () => (counts[k] = (counts[k] ?? 0) + 1);
+    // fk outside, around the host
+    const outside = container();
+    document.body.appendChild(outside as any);
+    render(<div onClick={hit("wrap")} />, outside);
+    const host = (outside.firstChild as any).appendChild(document.createElement("div"));
+    const root = host.attachShadow({ mode: "open" });
+    render(
+      <div onClick={hit("parent")}>
+        <button onClick={hit("in")}>in</button>
+        <button onClick={(e: Event) => (e.stopPropagation(), hit("stop")())}>stop</button>
+        <input onChange={hit("change")} />
+      </div>,
+      root,
+    );
+    const [inside, stop, input] = root.firstChild.childNodes;
+    inside.click();
+    stop.click();
+    // a change does not leave its shadow root
+    fire(input, "change");
+    expect(counts).toEqual({ in: 1, parent: 1, wrap: 1, stop: 1, change: 1 });
+    document.body.removeChild(outside as any);
+  });
+
   test("non-delegated and custom events run batched handlers", () => {
     const root = container();
     const a = signal(0);
