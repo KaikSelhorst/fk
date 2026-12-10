@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `fk build --static` wrote a page whose parameter a URL encodes (`c++`,
+  `café`, a space) under the encoded name (`posts/c%2B%2B.html`), which
+  a host, decoding the path, never finds: a 404. Files are now named as
+  the host looks for them; a `/` in a value is a build error. (#60)
+
 - A path listed by `prerender()` was found only as `href()` writes it:
   asked as a browser writes it (`/tags/c++`, `/tags/a:b`), it was not its
   built file, and with `only: true` it was a 404. The build and the

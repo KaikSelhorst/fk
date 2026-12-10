@@ -1333,6 +1333,18 @@ const write = (path: string, body: string | Uint8Array) => {
   mkdirSync(dirname(to), { recursive: true });
   writeFileSync(to, body);
 };
+// a path's file, as a host finds it: it decodes the URL's path first (/posts/c%2B%2B is the file posts/c++.html)
+const fileOf = (path: string) =>
+  path
+    .split("/")
+    .filter((s) => s !== "")
+    .map((s) => {
+      const name = decodeURIComponent(s);
+      if (name.includes("/") || name.includes("\\\\") || name === "." || name === "..")
+        throw new Error("fk build --static: " + path + ": a parameter's value " + JSON.stringify(name) + " cannot be a file's name (a host reads a / in it as a folder): fk expected none in it; take it out of prerender()'s list, or use a [...rest] parameter");
+      return name;
+    })
+    .join("/");
 // what fk's own answer has; any other header is the app's, which a static host drops
 const OWN = new Set(["content-type", "content-length", "vary", "cache-control", "etag", "set-cookie"]);
 try {
@@ -1345,20 +1357,21 @@ try {
   const headers = new Set<string>();
   for (const p of pages) {
     if (p.redirect !== undefined) redirects++;
-    write(p.path === "/" ? "index.html" : p.path.slice(1) + ".html", p.html);
+    const file = fileOf(p.path);
+    write(file === "" ? "index.html" : file + ".html", p.html);
     for (const [key, json] of p.data) {
-      write((p.path === "/" ? "" : p.path.slice(1) + "/") + "__fk/" + key.slice(0, key.indexOf(" ")) + ".json", json);
+      write((file === "" ? "" : file + "/") + "__fk/" + key.slice(0, key.indexOf(" ")) + ".json", json);
       data++;
     }
     for (const [h] of p.headers) if (!OWN.has(h) && !h.startsWith("x-fk-")) headers.add(h);
   }
   // each endpoint's GET a file at its path (a sitemap's pages() knows the pages by now)
   const files = await prerenderEndpoints(routes, answer);
-  for (const f of files) write(f.path.slice(1), f.body);
+  for (const f of files) write(fileOf(f.path), f.body);
   // any other path: the error page (a 404), as GitHub Pages and Netlify send it
   const missing = await answer(new Request("http://localhost/__fk/not-found", { headers: { host: "localhost", accept: "text/html" } }));
   write("404.html", await missing.text());
-  console.log(JSON.stringify({ pages: pages.length - redirects, redirects, data, files: files.map((f) => f.path.slice(1)), headers: [...headers] }));
+  console.log(JSON.stringify({ pages: pages.length - redirects, redirects, data, files: files.map((f) => fileOf(f.path)), headers: [...headers] }));
   process.exit(0);
 } catch (e) {
   console.error(e instanceof Error ? e.message : e);

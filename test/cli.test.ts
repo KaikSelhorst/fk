@@ -2893,6 +2893,32 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
       .filter((e) => e.isFile())
       .map((e) => join(e.parentPath, e.name).slice(dir.length + 1));
 
+  test("--static: a parameter a URL encodes (c++, café) as the file a host finds, the host decoding the path as it does; a / in one, an error", async () => {
+    const app = { ...APP, "routes/posts/[slug].tsx": APP["routes/posts/[slug].tsx"]!.replace('[{ slug: "a" }, { slug: "b" }]', '[{ slug: "c++" }, { slug: "café" }, { slug: "a b" }]') };
+    await site(app, ["--static"], async (_dir, out, b) => {
+      expect(b.stderr).toBe("");
+      expect(b.exitCode).toBe(0);
+      const written = files(out);
+      for (const f of ["posts/c++.html", "posts/café.html", "posts/a b.html"]) expect(written).toContain(f);
+      const h = host(out, "");
+      try {
+        for (const [path, slug] of [["/posts/c%2B%2B", "c++"], ["/posts/c++", "c++"], ["/posts/caf%C3%A9", "café"], ["/posts/a%20b", "a b"]]) {
+          const r = await fetch(h.base + path);
+          expect([path, r.status, await page(r)]).toEqual([path, 200, expect.stringContaining(`post ${slug}</h1>`)]);
+        }
+        // a navigation's data, beside its page
+        expect((await fetch(`${h.base}/posts/c%2B%2B/__fk/${written.find((f) => f.startsWith("posts/c++/__fk/"))!.slice("posts/c++/__fk/".length)}`)).status).toBe(200);
+      } finally {
+        h.stop();
+      }
+    });
+    const slash = { ...APP, "routes/posts/[slug].tsx": APP["routes/posts/[slug].tsx"]!.replace('[{ slug: "a" }, { slug: "b" }]', '[{ slug: "a/b" }]') };
+    await site(slash, ["--static"], async (_dir, _out, b) => {
+      expect(b.exitCode).toBe(1);
+      expect(b.stderr).toContain('"a/b"');
+    });
+  }, 60000);
+
   test("--static --base: every page and its data as files at their paths, every URL under the base, served by a plain file host", async () => {
     const withRedirect = { ...APP, "routes/old.tsx": 'import { redirect } from "fk/routes";\nexport const load = () => redirect("/about");\nexport default () => null;\n' };
     await site(withRedirect, ["--static", "--base", "/repo/"], async (_dir, out, b) => {
