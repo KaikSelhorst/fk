@@ -92,6 +92,38 @@ function notify(h: Handler, key: PropertyKey, value: unknown) {
 
 const read = (value: unknown) => (wrappable(value) ? wrap(value) : value);
 
+/**
+ * A value written into a store, raw all the way down: a store's proxies
+ * inside it (`state.todos = state.todos.filter(…)`: an array of them,
+ * `{ ...item }`: its nested ones) are replaced by their objects, in place.
+ * Otherwise the raw data holds proxies: a list sees other items than the
+ * ones it has (every row made again), and structuredClone(unwrap(…)) throws.
+ * An object already in a store (it has a proxy) is raw: not walked again.
+ */
+function raw(value: unknown, seen?: Set<object>): unknown {
+  const v = unwrap(value);
+  if (v === null || typeof v !== "object" || (v as Bag)[PROXY] !== undefined || !wrappable(v) || seen?.has(v)) return v;
+  // (a cycle goes through an object with objects inside: each of those kept once walked; a flat row never is)
+  let kept = false;
+  if (Array.isArray(v)) {
+    for (let i = 0; i < v.length; i++) {
+      const x = v[i];
+      if (x === null || typeof x !== "object") continue;
+      if (!kept) (seen ??= new Set()).add(v), (kept = true);
+      const r = raw(x, seen);
+      if (r !== x) v[i] = r;
+    }
+  } else
+    for (const k in v) {
+      const x = (v as Bag)[k];
+      if (x === null || typeof x !== "object") continue;
+      if (!kept) (seen ??= new Set()).add(v), (kept = true);
+      const r = raw(x, seen);
+      if (r !== x) (v as Bag)[k] = r;
+    }
+  return v;
+}
+
 const objects: ProxyHandler<Bag> = {
   get(this: Handler, target, key, receiver) {
     if (key === RAW) return target;
@@ -102,19 +134,19 @@ const objects: ProxyHandler<Bag> = {
     return read(value);
   },
   set(this: Handler, target, key, value, receiver) {
-    const raw = unwrap(value);
+    const v = raw(value);
     const had = key in target;
-    if (had && target[key] === raw) return true;
+    if (had && target[key] === v) return true;
     // a setter runs with the proxy as `this`: its writes notify too. Not
-    // Reflect.set(target, key, raw, receiver): it writes a plain property
+    // Reflect.set(target, key, v, receiver): it writes a plain property
     // through the proxy as well (2.75× slower in V8, measured)
     const d = Object.getOwnPropertyDescriptor(target, key);
-    if (d === undefined || "value" in d) target[key] = raw;
-    else if (d.set !== undefined) d.set.call(receiver, raw);
-    if (had) notify(this, key, raw);
+    if (d === undefined || "value" in d) target[key] = v;
+    else if (d.set !== undefined) d.set.call(receiver, v);
+    if (had) notify(this, key, v);
     else
       batch(() => {
-        notify(this, key, raw);
+        notify(this, key, v);
         notify(this, ITEMS, 0);
       });
     return true;
@@ -142,7 +174,7 @@ const objects: ProxyHandler<Bag> = {
 
 /** Runs an array method on the raw array, then notifies once. */
 function mutate(h: Handler, target: unknown[], method: string, args: unknown[]) {
-  for (let i = 0; i < args.length; i++) args[i] = unwrap(args[i]);
+  for (let i = 0; i < args.length; i++) args[i] = raw(args[i]);
   const result = (Array.prototype as unknown as Record<string, Function>)[method]!.apply(target, args);
   notify(h, ITEMS, 0);
   return method === "splice" ? result : read(result);
@@ -171,9 +203,9 @@ const arrays: ProxyHandler<unknown[]> = {
     return read(value);
   },
   set(this: Handler, target, key, value) {
-    const raw = unwrap(value);
-    if ((target as unknown as Bag)[key] === raw && key in target) return true;
-    (target as unknown as Bag)[key] = raw;
+    const v = raw(value);
+    if ((target as unknown as Bag)[key] === v && key in target) return true;
+    (target as unknown as Bag)[key] = v;
     notify(this, ITEMS, 0);
     return true;
   },
@@ -195,7 +227,7 @@ const arrays: ProxyHandler<unknown[]> = {
 /** Makes a plain object or array (and everything reachable from it) reactive. */
 export function store<T extends object>(value: T): T {
   useStoreText(storeText);
-  return wrap(unwrap(value));
+  return wrap(raw(value) as T);
 }
 
 /** The plain object behind a store (or the value itself). Reading it is not tracked. */

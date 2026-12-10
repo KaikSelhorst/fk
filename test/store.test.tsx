@@ -111,6 +111,30 @@ describe("store", () => {
 });
 
 describe("store with lists", () => {
+  test("an array made from the store's own items (filter, a spread, an item moved in): its rows kept, its raw data with no proxy in it", () => {
+    const state = store({ todos: [{ text: "a", done: false, tags: ["x"] }, { text: "b", done: true, tags: [] as string[] }, { text: "c", done: false, tags: [] as string[] }] });
+    const root = container();
+    // (a getter: without the compiler, a prop is read once)
+    render(() => <ul><For each={() => state.todos}>{(t) => <li>{t.text}</li>}</For></ul>, root);
+    const rows = () => [...root.firstChild!.childNodes].filter((n) => n.nodeType === 1);
+    const [a, , c] = rows();
+    state.todos = state.todos.filter((t) => !t.done);
+    const [a1, c1] = rows();
+    expect(a1 === a && c1 === c).toBe(true);
+    // a copy of an item, its nested array the store's: plain all the way down
+    state.todos.push({ ...state.todos[0]!, text: "a2" });
+    const plain = unwrap(state);
+    expect(structuredClone(plain).todos.map((t) => t.text)).toEqual(["a", "c", "a2"]);
+    expect(plain.todos[2]!.tags).toBe(plain.todos[0]!.tags);
+    // a cycle in what is written: walked once
+    const node: any = { name: "n" };
+    node.self = node;
+    node.kids = [node, { up: node }];
+    const tree = store({ node: null as any });
+    tree.node = node;
+    expect(unwrap(tree).node.self).toBe(node);
+  });
+
   interface Row { id: number; label: string }
   const setup = () => {
     const state = store({ rows: [] as Row[] });

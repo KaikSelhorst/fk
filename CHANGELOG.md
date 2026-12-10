@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A store kept proxies in its raw data when a value written into it was
+  made from its own items: after `state.todos = state.todos.filter(…)`
+  every row of a `For` over it was made again (an input lost what was
+  typed), and `structuredClone(unwrap(state))` threw after a spread of an
+  item. A value written into a store is now raw all the way down. (#54)
+
 - The async guide said a server function's `error()` in a resource
   reaches the `ErrorBoundary` around it and the error page; it is the
   resource's `error` (a `Response`), never thrown. The guide says so, and
