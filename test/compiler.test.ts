@@ -58,6 +58,13 @@ describe("compiler", () => {
     expect(run("const A = ({ n }) => { n = 1; return <p>{n}</p>; };").warnings[0]).toContain("assigns to");
   });
 
+  test("names with letters past ASCII (a component, an attribute) compiled, not left as JSX for the runtime", () => {
+    const out = compile(`const C = () => <div data-ü="1"><Ñandú título={1} /></div>;`);
+    expect(out).toContain('_$template("<div data-ü=1>"');
+    expect(out).toContain('_$c(Ñandú, { "título": (1) })');
+    expect(compile(`const C = () => <div data-ü="1"><Ñandú /></div>;`, { ssr: true })).not.toContain("<Ñandú");
+  });
+
   test("an early return on a signal or the props, in a component or a row's function: a warning with the fix; a live `() => {…}` child, a constant test, a ternary: none", () => {
     const warned = (code: string) => {
       const w: string[] = [];

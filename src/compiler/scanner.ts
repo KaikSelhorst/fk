@@ -618,7 +618,8 @@ export class Scanner {
 
   private name(attr: boolean): string {
     const start = this.i;
-    const re = attr ? /[\w$:-]/ : /[\w$.:-]/;
+    // (letters past ASCII too: `<Ñandú />`, `data-ü`, as JSX names them)
+    const re = attr ? /[\w$:\u0080-\uffff-]/ : /[\w$.:\u0080-\uffff-]/;
     while (this.i < this.src.length && re.test(this.src[this.i]!)) this.i++;
     if (this.i === start) throw new ParseError("expected a name");
     return this.src.slice(start, this.i);

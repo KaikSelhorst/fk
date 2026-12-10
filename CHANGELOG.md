@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- JSX with a letter past ASCII in a tag or attribute name (`<Ñandú />`,
+  `data-ü`) was left uncompiled, element and all, for the runtime's
+  slower path without live props or animations. Such names now compile.
+  (#57)
+
 - `fk build` crashed with an unnamed `RangeError` on a damaged font, one
   whose kerning or `head` pointed past its table's end. Such a font now
   gets no fitted fallback, and damaged kerning is left out of the widths.
