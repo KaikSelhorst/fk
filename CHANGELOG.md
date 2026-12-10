@@ -20,6 +20,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An error thrown in `onMount` passed the `ErrorBoundary` around it (an
+  uncaught error, the content left as it was), where an effect's goes to
+  it. It goes to the boundary now; with none, it is thrown as before. (#52)
+
 - An app rendered in a shadow root (a web component's) got none of its
   delegated events: `onClick`, `onInput`, `onChange`, `onSubmit`… never
   ran, since `document`'s listener sees an event from inside retargeted to

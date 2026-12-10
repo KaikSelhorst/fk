@@ -1623,7 +1623,13 @@ export function resolve(value: unknown): DocumentFragment {
 export function onMount(fn: () => void): void {
   const owner = getOwner();
   queueMicrotask(() => {
-    if (owner === null || !owner.disposed) runWithOwner(owner, () => untrack(fn));
+    if (owner !== null && owner.disposed) return;
+    // (an error: to the boundary around it, as an effect's)
+    try {
+      runWithOwner(owner, () => untrack(fn));
+    } catch (e) {
+      fail(owner, e);
+    }
   });
 }
 

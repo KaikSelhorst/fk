@@ -1,6 +1,6 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { effect, ErrorBoundary, memo, onCleanup, render, signal } from "fk";
+import { effect, ErrorBoundary, memo, onCleanup, onMount, render, signal } from "fk";
 
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
 
@@ -93,6 +93,24 @@ describe("ErrorBoundary", () => {
     expect(html(root)).toBe("<b>child</b>");
     n.value = 1;
     expect(html(root)).toBe("<p>caught</p>");
+  });
+
+  test("an error in onMount inside the boundary: the fallback shows, as for an effect's", async () => {
+    const Mounted = () => {
+      onMount(() => {
+        throw new Error("measured nothing");
+      });
+      return <p>content</p>;
+    };
+    const root = container();
+    render(
+      <ErrorBoundary fallback={(e: Error) => <p>failed: {e.message}</p>}>
+        <Mounted />
+      </ErrorBoundary>,
+      root,
+    );
+    await Promise.resolve();
+    expect(html(root)).toBe("<p>failed: measured nothing</p>");
   });
 
   test("a branch that appears later and throws", () => {
