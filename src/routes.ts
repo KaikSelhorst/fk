@@ -2125,12 +2125,15 @@ function localeCookie(request: Request): string | undefined {
 function preferred(request: Request): string | undefined {
   const chosen = localeCookie(request);
   if (chosen !== undefined && i18n!.all.includes(chosen)) return chosen;
+  // (RFC 9110: `tag;q=0.5`, with spaces around the `;` too and `Q` in any case; q=0 is "not this one")
   const asked = (request.headers.get("accept-language") ?? "")
     .split(",")
     .map((x) => {
-      const [tag, q] = x.trim().split(";q=");
-      return { tag: tag!.toLowerCase(), q: q === undefined ? 1 : Number(q) };
+      const [tag, ...params] = x.split(";").map((p) => p.trim());
+      const w = params.find((p) => /^q\s*=/i.test(p));
+      return { tag: tag!.toLowerCase(), q: w === undefined ? 1 : Number(w.slice(w.indexOf("=") + 1).trim()) };
     })
+    .filter((a) => a.q > 0 && a.q <= 1)
     .sort((a, b) => b.q - a.q);
   for (const { tag } of asked) {
     const hit = i18n!.all.find((l) => l.toLowerCase() === tag) ?? i18n!.all.find((l) => l.toLowerCase() === tag.split("-")[0]);

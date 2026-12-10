@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- With locales, the root read `Accept-Language`'s weights wrong: `q=0`
+  ("not this language") sent a reader to it, and an entry with a space
+  before its weight (`pt; q=0.5`, which RFC 9110 allows) or a `Q` was
+  never matched. (#49)
+
 - The compiler made a tab in JSX text a space (Babel's rule), where Bun's
   transform, fk's without the compiler, keeps one inside a line: the two
   modes rendered different text, and a `<pre>` lost its tabs. A tab inside

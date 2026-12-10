@@ -1343,6 +1343,22 @@ describe("pages() and sitemap()", () => {
     expect(r.stdout.toString()).toBe("0 item|1 item|1.5 item|2 itens|Nenhum item|1 item|2 itens\n");
   });
 
+  test("the root sends a reader to their language by Accept-Language's weights: q=0 is not one, spaces and a Q in any case read (RFC 9110)", () => {
+    // a process of its own: routes/i18n.ts is the server's, once
+    const script = `
+      const { configureLocales, locales, localize } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      configureLocales(locales({ default: "en", others: ["pt"] }));
+      const go = (al) => {
+        const r = localize(new Request("http://site.test/", { headers: { accept: "text/html", "accept-language": al } }));
+        return r instanceof Response ? r.headers.get("location") : "stays";
+      };
+      console.log(["pt;q=0, de", "de, pt; q=0.5", "de, pt ;q=0.5", "PT;Q=0.5", "fr;q=abc, pt;q=0.1", "pt-BR,en;q=0.9"].map(go).join("|"));
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(r.stderr.toString()).toBe("");
+    expect(r.stdout.toString()).toBe("stays|/pt|/pt|/pt|/pt|/pt\n");
+  });
+
   test("with locales, a call whose page header is no path nor URL: as one with none, never a 500", () => {
     // a process of its own: routes/i18n.ts is the server's, once
     const script = `
