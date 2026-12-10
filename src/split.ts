@@ -548,11 +548,64 @@ function declarators(m: string, from: number, to: number): { name: string; start
   }
 }
 
-/** The names a destructuring pattern declares (its keys too: more names, never fewer). */
+/**
+ * The names a declaration's destructuring patterns declare (masked code, from
+ * after `const`): their bindings, not their keys (`b` in `{ b: bee }`) nor
+ * the names their defaults read (`y = 3`, `{ r = other }`).
+ */
 function patternNames(t: string): string[] {
-  const eq = t.indexOf("=");
-  const pat = eq < 0 ? t : t.slice(0, eq);
-  return [...new Set([...pat.matchAll(IDENT)].map((x) => x[0]).filter((n) => !RESERVED.has(n)))];
+  const out = new Set<string>();
+  /** the text's parts at depth 0, split at `sep` (a comma, or the `=` of a default: its first) */
+  const top = (s: string, sep: string, once = false): string[] => {
+    const parts: string[] = [];
+    let depth = 0;
+    let from = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i]!;
+      if (c === "(" || c === "[" || c === "{") depth++;
+      else if (c === ")" || c === "]" || c === "}") depth--;
+      // (not `==`, `=>`, `<=`…: a default's `=` stands alone)
+      else if (depth === 0 && c === sep && (sep !== "=" || (s[i + 1] !== "=" && s[i + 1] !== ">" && !/[=!<>]/.test(s[i - 1] ?? "")))) {
+        parts.push(s.slice(from, i));
+        from = i + 1;
+        if (once) break;
+      }
+    }
+    parts.push(s.slice(from));
+    return parts;
+  };
+  /** a binding: a name, or a pattern, with an optional type (TypeScript's `: T` after a declarator's) */
+  const target = (s: string) => {
+    s = s.trim();
+    if (s.startsWith("...")) s = s.slice(3).trim();
+    if (s.startsWith("{") || s.startsWith("[")) return pattern(s);
+    const name = /^[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/.exec(s)?.[0];
+    if (name !== undefined && !RESERVED.has(name)) out.add(name);
+  };
+  const pattern = (s: string) => {
+    const open = s[0]!;
+    let depth = 0;
+    let end = s.length;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "(" || s[i] === "[" || s[i] === "{") depth++;
+      else if (s[i] === ")" || s[i] === "]" || s[i] === "}") if (--depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    for (let el of top(s.slice(1, end), ",")) {
+      el = top(el, "=", true)[0]!.trim();
+      if (el === "") continue;
+      if (open === "{" && !el.startsWith("...")) {
+        // `key: target`, `[computed]: target`, or a name that is both
+        const colon = top(el, ":", true);
+        target(colon.length > 1 ? colon[1]! : colon[0]!);
+      } else target(el);
+    }
+  };
+  // each declarator: a pattern or a name, before its `=`
+  for (const d of top(t, ",")) target(top(d, "=", true)[0]!);
+  return [...out];
 }
 
 /** The identifiers that may be references in masked code (not after a single `.`). */

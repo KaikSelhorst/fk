@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `fk build`'s split by export broke on a destructured export: a key
+  (`b` in `export const { b: bee } = obj`) was taken for an export, which
+  its part did not have (the build failed), and a pattern cut at a
+  default's `=` lost what came after it (`...rest`: no export). The split
+  reads the pattern's bindings now. (#46)
+
 - `cookies().set` wrote a `maxAge` or an `expires` that is no time as it
   was (`Max-Age=NaN`, `Expires=Invalid Date`, from an environment variable
   unset), and the browser ignored it: a cookie kept until it closes, with

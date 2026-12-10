@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk } from "../src/plugin";
-import { analyze, partCode, pureExpr, type Analysis } from "../src/split";
+import { analyze, facadeCode, partCode, pureExpr, type Analysis } from "../src/split";
 import { mask } from "../src/server-fns";
 
 const parts = (code: string, pure: string[] = []) => {
@@ -85,6 +85,34 @@ export default () => A();
     expect(w.a).toBe(0);
     expect(w.b).toBe(0);
     expect(w.big).not.toBe(0);
+  });
+
+  /** The module split, its parts run: its exports' values (a function's: called), as the whole file's. */
+  const sameRun = async (code: string, others: Record<string, string> = {}) => {
+    const a = parts(code);
+    const dir = mkdtempSync(join(tmpdir(), "fk-split-"));
+    try {
+      for (const [f, text] of Object.entries(others)) writeFileSync(join(dir, f), text);
+      writeFileSync(join(dir, "whole.ts"), code);
+      for (let k = 0; k < a.parts; k++) writeFileSync(join(dir, `p${k}.ts`), partCode(code, a, k, (j) => `./p${j}.ts`));
+      writeFileSync(join(dir, "split.ts"), facadeCode(a, (j) => `./p${j}.ts`));
+      const values = (m: Record<string, unknown>) => JSON.stringify(Object.keys(m).sort().map((k) => [k, typeof m[k] === "function" ? (m[k] as () => unknown)() : m[k]]));
+      expect(values(await import(join(dir, "split.ts")))).toBe(values(await import(join(dir, "whole.ts"))));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return a;
+  };
+
+  test("a destructured export: its bindings, not its keys nor its defaults' names; a rest too; split, the same values", async () => {
+    const a = await sameRun(`const obj = { a: 1, b: 2, p: { q: 3 }, extra: 4 };
+const arr = [5, 6, 7, 8];
+const other = 9;
+export const { a, b: bee, p: { q: deep }, r = other, ...more } = obj as any;
+export const [x, y = other === 9 ? 1 : 2, , ...rest] = arr;
+export const sum = () => a + bee + deep;
+`);
+    expect([...a.exports.keys()].sort()).toEqual(["a", "bee", "deep", "more", "r", "rest", "sum", "x", "y"]);
   });
 
   test("the module's exports are the file's: types left out, re-exports kept", () => {
