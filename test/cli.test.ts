@@ -2166,7 +2166,10 @@ describe("WebSockets", () => {
       "};\n",
     // publish() from an endpoint: the room by its path
     "app/routes/announce.ts":
-      'import { publish } from "fk/routes";\nexport const POST = async ({ request }: { request: Request }) => {\n  publish("/chat/lobby/socket", "chat", "announced: " + (await request.text()));\n  return { ok: true };\n};\n',
+      'import { publish } from "fk/routes";\nexport const POST = async ({ request }: { request: Request }) => {\n  publish(`/chat/${new URL(request.url).searchParams.get("room") ?? "lobby"}/socket`, "chat", "announced: " + (await request.text()));\n  return { ok: true };\n};\n',
+    // a room of a socket file deeper down: "a/b" is not the room "a%2Fb" of [room]
+    "app/routes/chat/[room]/[sub]/socket.ts":
+      'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/chat/[room]/[sub]/socket"> = { open(ws) { ws.subscribe("chat"); ws.send("sub"); } };\n',
     // a middleware's locals that are no plain data: a connection could not keep them on every platform
     "app/routes/rich/middleware.ts": "export default () => ({ since: new Date(0) });\n",
     "app/routes/rich/socket.ts": 'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/rich/socket"> = { open(ws) { ws.send("rich"); } };\n',
@@ -2217,6 +2220,23 @@ describe("WebSockets", () => {
     expect((await fetch(`${base}/announce`, { method: "POST", body: "news" })).status).toBe(200);
     expect(await ada.next()).toBe("announced: news");
     expect(await bob.next()).toBe("announced: news");
+    // a room's path as the browser opened it (encoded) and as written: one room; a segment's %2F is not a /
+    const dan = await connect(`${ws}/chat/caf%C3%A9/socket?user=dan`);
+    const eve = await connect(`${ws}/chat/a%2Fb/socket?user=eve`);
+    const fay = await connect(`${ws}/chat/a/b/socket?user=fay`);
+    if (dan === "failed" || eve === "failed" || fay === "failed") throw new Error("not connected");
+    expect(await dan.next()).toBe("hi dan in café");
+    expect(await eve.next()).toBe("hi eve in a/b");
+    expect(await fay.next()).toBe("sub");
+    for (const room of ["café", "caf%C3%A9"]) {
+      expect((await fetch(`${base}/announce?room=${encodeURIComponent(room)}`, { method: "POST", body: room })).status).toBe(200);
+      expect(await dan.next()).toBe("announced: " + room);
+    }
+    expect((await fetch(`${base}/announce?room=a/b`, { method: "POST", body: "deeper" })).status).toBe(200);
+    expect(await fay.next()).toBe("announced: deeper");
+    await Bun.sleep(100);
+    expect(eve.seen()).toEqual([]);
+    for (const c of [dan, eve, fay]) c.ws.close();
     // bytes come as an ArrayBuffer, as on every platform
     ada.ws.send(new Uint8Array([1, 2, 3]));
     expect(await ada.next()).toBe("bytes true 3");

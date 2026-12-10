@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A socket's room was its path decoded whole, and `publish()` took its path
+  as given: published to the encoded path (as the browser opens it,
+  `/chat/caf%C3%A9/socket`) it reached no one, and a room with `%2F` in a
+  segment was another socket file's room. Both now use one form: the
+  segments as the routes match them. (#58)
+
 - JSX with a letter past ASCII in a tag or attribute name (`<Ñandú />`,
   `data-ü`) was left uncompiled, element and all, for the runtime's
   slower path without live props or animations. Such names now compile.

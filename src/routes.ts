@@ -1567,12 +1567,21 @@ export function publish<P extends string>(path: SocketPath<P>, topic: string, me
     if (found === null || !(found.e.mod as RouteModule).socket)
       throw new Error(`fk/routes: publish("${path}", …): fk expected a socket's path (a file exporting socket matches it, as /chat/lobby/socket matches routes/chat/[room]/socket.ts) and found ${found === null ? "no route" : fileName(found.e)} there.`);
   }
-  const sent = platformNow.publish!(path, topic, message);
+  const sent = platformNow.publish!(roomOf(path), topic, message);
   if (sent === undefined) return DONE;
   // (delivered whether awaited or not: the request is kept alive for it, as for after())
   platformNow.waitUntil?.(sent);
   return sent;
 }
+
+/**
+ * A socket's room, from its path: the segments as the routes match them
+ * (decoded), each encoded again. So the path as the browser opened it
+ * (`/chat/caf%C3%A9/socket`) and as written (`/chat/café/socket`) are one
+ * room, and a segment's `%2F` is not a `/` (`/chat/a%2Fb/socket` is not
+ * `/chat/a/b/socket`, a room of another socket file).
+ */
+const roomOf = (path: string) => "/" + segments(path).map(encodeURIComponent).join("/");
 
 /** A route file's name, for an error ("routes/api/[...rest]"). */
 const fileName = (e: RouteEntry) => ["routes", ...e.dir, e.seg === "" ? "index" : e.seg].join("/");
@@ -1618,11 +1627,7 @@ export const handshakes = {
           `${fileName(e)}: a connection keeps its params and its middleware's locals (ws.data), and fk expected plain data under 1.5 kB (objects, arrays, strings, numbers): found ${size < 0 ? "a value that is not (a class instance, a function, a Date, a Map…)" : `${size} bytes`}. Keep an id in locals and read the rest where it is needed.`,
         );
     }
-    let room = path;
-    if (room.includes("%"))
-      try {
-        room = decodeURIComponent(room);
-      } catch {}
+    const room = roomOf(path);
     // the platform answers the handshake (Bun itself; a Worker with its room's 101)
     return platform?.upgrade?.(request, room, data, m.socket!, keyOf(e)) ?? new Response("expected a WebSocket handshake", { status: 400 });
   },
