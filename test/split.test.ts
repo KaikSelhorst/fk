@@ -115,6 +115,14 @@ export const sum = () => a + bee + deep;
     expect([...a.exports.keys()].sort()).toEqual(["a", "bee", "deep", "more", "r", "rest", "sum", "x", "y"]);
   });
 
+  test("names that are strings (ES2022's), exported and imported: split, the same values", async () => {
+    const a = await sameRun(`import { "x-y" as xy } from "./dep.ts";\nconst a = () => 1;\nconst b = () => xy();\nexport { a as "a-b", b };\nexport { "x-y" as "re-x" } from "./dep.ts";\n`, {
+      "dep.ts": 'const x = () => "dep";\nexport { x as "x-y" };\n',
+    });
+    expect([...a.exports.keys()].sort()).toEqual(["a-b", "b", "re-x"]);
+    expect(a.imports[0]!.spec).toBe("./dep.ts");
+  });
+
   test("the module's exports are the file's: types left out, re-exports kept", () => {
     const code = `export interface T { a: number }\nexport type U = string;\nexport { x as y } from "./x";\nexport * from "./z";\nexport * as ns from "./n";\nconst a = () => 1;\nexport { a as alias };\nexport const b = () => 2;\n`;
     const a = parts(code);

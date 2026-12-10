@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath } from "node:path";
 import { compile } from "./compiler";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
-import { analyze, facadeCode, importsOf, local, partCode, type Analysis, type ImportDecl } from "./split";
+import { analyze, facadeCode, importsOf, local, partCode, quoted, type Analysis, type ImportDecl } from "./split";
 
 /** The compiler's output; its build error (`fk: <p className>…`) said with the file it is in. */
 function compiled(source: string, path: string, options: Parameters<typeof compile>[1]): string {
@@ -495,9 +495,9 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
             const t = await target(abs, imported);
             if (t === null) whole.push([imported, as]);
             else if ("ns" in t) lines.push(`import * as ${as} from ${JSON.stringify(t.ns)};`);
-            else lines.push(`import { ${t.name} as ${as} } from ${JSON.stringify(t.spec)};`);
+            else lines.push(`import { ${quoted(t.name)} as ${as} } from ${JSON.stringify(t.spec)};`);
           }
-          if (whole.length > 0) lines.push(`import { ${whole.map(([i, l]) => `${i} as ${l}`).join(", ")} } from ${JSON.stringify(d.spec)};`);
+          if (whole.length > 0) lines.push(`import { ${whole.map(([i, l]) => `${quoted(i)} as ${l}`).join(", ")} } from ${JSON.stringify(d.spec)};`);
           // the statement's lines kept: what follows keeps its line numbers
           const breaks = code.slice(d.start, d.end).split("\n").length - 1;
           out = out.slice(0, d.start) + lines.join(" ") + "\n".repeat(breaks) + out.slice(d.end);

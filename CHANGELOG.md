@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `fk build`'s split by export broke on a name that is a string (ES2022:
+  `export { a as "a-b" }`, `import { "x-y" as xy } from "./m"`): the
+  lists were read with their strings blanked, the import's first quote
+  taken for its module, and the names written unquoted. (#47)
+
 - `fk build`'s split by export broke on a destructured export: a key
   (`b` in `export const { b: bee } = obj`) was taken for an export, which
   its part did not have (the build failed), and a pattern cut at a

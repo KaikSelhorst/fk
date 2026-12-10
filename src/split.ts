@@ -136,7 +136,8 @@ export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<
       const close = head.indexOf("}");
       const rest = head.slice(close + 1);
       const typeOnly = /^export\s+type\b/.test(head);
-      const list = named(head.slice(x[0].length, close));
+      // (from the file's text: a name may be a string, `"a-b"`, blank in the masked one)
+      const list = named(code.slice(s + x[0].length, s + close));
       const from = /^\s*from\s*["']/.exec(rest);
       if (from) {
         const spec = str(s + close + 1 + from[0].length - 1);
@@ -380,7 +381,7 @@ export function partCode(code: string, a: Analysis, part: number, self: (k: numb
   else if (a.base) lines.push(`import ${JSON.stringify(self(0))};`);
   for (const d of a.imports) {
     const names = d.named.filter(([, l]) => used.has(l));
-    if (names.length > 0) lines.push(`import { ${names.map(([i, l]) => (i === l ? i : `${i} as ${l}`)).join(", ")} } from ${JSON.stringify(d.spec)};`);
+    if (names.length > 0) lines.push(`import { ${names.map(([i, l]) => (i === l && IDENT_ONLY.test(i) ? i : `${quoted(i)} as ${l}`)).join(", ")} } from ${JSON.stringify(d.spec)};`);
     if (d.ns && used.has(d.ns)) lines.push(`import * as ${d.ns} from ${JSON.stringify(d.spec)};`);
   }
   const from = new Map<number, string[]>();
@@ -403,16 +404,20 @@ export function partCode(code: string, a: Analysis, part: number, self: (k: numb
  * base, then each export from the part that has it, the re-exports as they
  * were. The exports are the file's, no more.
  */
+/** A name as an export list writes it: itself, or a string (`"a-b"`, ES2022's). */
+const IDENT_ONLY = /^[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*$/;
+export const quoted = (name: string) => (IDENT_ONLY.test(name) ? name : JSON.stringify(name));
+
 export function facadeCode(a: Analysis, self: (k: number) => string): string {
   const lines: string[] = [];
   if (a.base) lines.push(`import ${JSON.stringify(self(0))};`);
   for (const [name, e] of a.exports) {
     if (e.kind === "local") {
       const t = local(a, name, e.local);
-      lines.push(`export { ${t.name === name ? name : `${t.name} as ${name}`} } from ${JSON.stringify(self(t.part))};`);
+      lines.push(`export { ${t.name === name ? name : `${t.name} as ${quoted(name)}`} } from ${JSON.stringify(self(t.part))};`);
     }
-    else if (e.kind === "re") lines.push(`export { ${e.name === name ? name : `${e.name} as ${name}`} } from ${JSON.stringify(e.spec)};`);
-    else lines.push(`export * as ${name} from ${JSON.stringify(e.spec)};`);
+    else if (e.kind === "re") lines.push(`export { ${e.name === name && IDENT_ONLY.test(name) ? name : `${quoted(e.name)} as ${quoted(name)}`} } from ${JSON.stringify(e.spec)};`);
+    else lines.push(`export * as ${quoted(name)} from ${JSON.stringify(e.spec)};`);
   }
   for (const spec of a.stars) lines.push(`export * from ${JSON.stringify(spec)};`);
   return lines.join("\n") + "\n";
@@ -427,7 +432,9 @@ export function local(a: Analysis, name: string, localName: string): { part: num
 /** An import statement at `s` (`head`: its masked text from there), "type" for one of types only, or null. */
 function parseImport(code: string, m: string, head: string, s: number, end: number): ImportDecl | "type" | null {
   if (/^import\s+type\b/.test(head) && !/^import\s+type\s*(?:,|from\b)/.test(head)) return "type";
-  const q = head.search(/["']/);
+  // the module's string: after `from` (a name before it may be a string too, `{ "a-b" as ab }`), or the only one
+  const from = /\bfrom\s*["']/.exec(head);
+  const q = from !== null ? from.index + from[0].length - 1 : head.search(/["']/);
   if (q < 0) return null;
   const quote = m[s + q]!;
   const spec = code.slice(s + q + 1, code.indexOf(quote, s + q + 1));
@@ -440,7 +447,8 @@ function parseImport(code: string, m: string, head: string, s: number, end: numb
   const ns = /\*\s*as\s+([\w$]+)/.exec(clause);
   if (ns) d.ns = ns[1]!;
   const braces = /\{([^}]*)\}/.exec(clause);
-  if (braces) for (const p of named(braces[1]!)) d.named.push(p);
+  // (from the file's text, as above)
+  if (braces) for (const p of named(code.substr(s + 6 + head.slice(6).indexOf(clause) + braces.index + 1, braces[1]!.length))) d.named.push(p);
   return d;
 }
 
