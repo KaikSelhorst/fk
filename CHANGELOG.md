@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A component or a row's function that returned early on a signal or its
+  props (`if (session.value) return <App />`) was decided once, silently:
+  it runs once. The compiler now warns, naming the line and the
+  expression to write instead (`return session.value ? <App /> : …`); the
+  control-flow guide says so. (#55)
+
 - A store kept proxies in its raw data when a value written into it was
   made from its own items: after `state.todos = state.todos.filter(…)`
   every row of a `For` over it was made again (an input lost what was

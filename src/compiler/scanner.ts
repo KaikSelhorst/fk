@@ -149,11 +149,13 @@ export class Scanner {
     let mapNext = false;
     // the function bodies whose own `return`s are scanned like a JSX child (a
     // component's; an arrow's inside JSX): their level, and the props' name
-    const bodies: { level: number; props: string | null }[] = [];
+    // (`who`: what runs once, for the warning about an early return: a component, a row's function; null for a
+    // `() => {…}` child, which is live)
+    const bodies: { level: number; props: string | null; who: string | null; warned?: boolean }[] = [];
     // a component's header was seen: its body (after `=>`, or the next `{`) is next
-    let pending: { level: number; props: string | null; arrow: boolean } | null = null;
+    let pending: { level: number; props: string | null; arrow: boolean; who: string | null } | null = null;
     // the next `{` is the body of the arrow just seen
-    let bodyNext: { props: string | null } | null = null;
+    let bodyNext: { props: string | null; who: string | null } | null = null;
     // ends the innermost frame, rewriting its code if it is a ternary or `&&` with JSX
     const close = () => {
       const f = frames.pop()!;
@@ -214,7 +216,7 @@ export class Scanner {
           // a component's (or a JSX arrow's) block body: its own returns are scanned
           const b = bodyNext ?? (pending !== null && !pending.arrow && pending.level === level() - 1 ? pending : null);
           if (b !== null) {
-            bodies.push({ level: level(), props: b.props });
+            bodies.push({ level: level(), props: b.props, who: b.who });
             if (b.props) this.propsNames.push(b.props);
           }
           if (b === pending) pending = null;
@@ -291,6 +293,7 @@ export class Scanner {
         if (word === "await" || word === "yield") this.waits++;
         // a return of a body being scanned: what it returns, up to its `;`
         const b = bodies[bodies.length - 1];
+        if (word === "return" && b !== undefined && b.who !== null && !b.warned) this.earlyReturn(b, start, level());
         if (word === "return" && b !== undefined && b.level === level()) {
           frames.push({ split: newSplit(), kind: "arrow", level: level(), start: out.length, waits: this.waits });
           wraps = this.nextIs("(");
@@ -327,7 +330,7 @@ export class Scanner {
           if (comp !== null) pending = null;
           if (comp !== null || tracking) {
             const p = comp?.props ?? null;
-            if (this.nextIs("{")) bodyNext = { props: p };
+            if (this.nextIs("{")) bodyNext = { props: p, who: comp !== null ? comp.who : this.hasParams(this.i - 2) ? "a row's function" : null };
             else {
               frames.push({ split: newSplit(), kind: "arrow", level: l, start: out.length, waits: this.waits, props: p });
               if (p) this.propsNames.push(p);
@@ -366,8 +369,58 @@ export class Scanner {
     return `_$c(_For, { children: (${fn}), $$: { each: () => (${list}) } })`;
   }
 
+  /** Warnings of the scan (see earlyReturn), reported if it compiles. */
+  readonly warnings: string[] = [];
+
+  /**
+   * A `return` at `at` under an `if` right before it, in a body that runs once
+   * (a component's, a row's function): when the condition reads a signal (or
+   * the component's props), the `if` is decided once and never again. Warned
+   * once per body, with the fix: the branch as an expression, which is live.
+   */
+  private earlyReturn(b: { level: number; props: string | null; who: string | null; warned?: boolean }, at: number, l: number) {
+    const s = this.src;
+    let j = at - 1;
+    while (j >= 0 && /\s/.test(s[j]!)) j--;
+    // `if (…) return` at the body's level, or `if (…) { return` one level down
+    if (s[j] === "{") {
+      if (l !== b.level + 1) return;
+      j--;
+      while (j >= 0 && /\s/.test(s[j]!)) j--;
+    } else if (l !== b.level) return;
+    if (s[j] !== ")") return;
+    let depth = 0;
+    let open = j;
+    for (; open >= 0; open--) {
+      if (s[open] === ")") depth++;
+      else if (s[open] === "(" && --depth === 0) break;
+    }
+    let k = open - 1;
+    while (k >= 0 && /\s/.test(s[k]!)) k--;
+    if (s.slice(k - 1, k + 1) !== "if" || /[\w$]/.test(s[k - 2] ?? "")) return;
+    const test = s.slice(open + 1, j);
+    const props = b.props !== null && b.props !== "_$p" && b.who !== "a row's function" ? new RegExp(`(?<![\\w$.])${b.props.replace(/\$/g, "\\$")}\\s*(?:\\.|\\?\\.|\\[)`) : null;
+    if (!/\.value\b/.test(test) && !props?.test(test)) return;
+    b.warned = true;
+    const line = s.slice(0, at).split("\n").length;
+    this.warnings.push(
+      `fk: ${b.who} returns early on \`if (${test.trim()})\` (line ${line}): it runs once, so this \`if\` is decided once and the branch never changes. ` +
+        `Write the branch as one expression, which stays live: \`return ${test.trim()} ? <A /> : <B />\` (or \`{() => …}\` around it)`,
+    );
+  }
+
+  /** Whether the arrow whose `=>` ends before `end` takes parameters (`(x) =>`, `x =>`): a row's function, not a `() => …` child. */
+  private hasParams(end: number): boolean {
+    let j = end - 1;
+    while (j >= 0 && /\s/.test(this.src[j]!)) j--;
+    if (this.src[j] !== ")") return /[\w$]/.test(this.src[j] ?? "");
+    let k = j - 1;
+    while (k >= 0 && /\s/.test(this.src[k]!)) k--;
+    return this.src[k] !== "(";
+  }
+
   /** A component's header at `start` (see COMPONENT): whether it is an arrow, and its props' name. */
-  private componentHeader(start: number): { arrow: boolean; props: string | null } | null {
+  private componentHeader(start: number): { arrow: boolean; props: string | null; who: string } | null {
     COMPONENT.lastIndex = start;
     const m = COMPONENT.exec(this.src);
     if (m === null) return null;
@@ -382,7 +435,7 @@ export class Scanner {
     }
     const params = this.src.slice(open + 1, close).trim();
     const props = /^[{[]/.test(params) ? "_$p" : (/^([A-Za-z_$][\w$]*)\s*(?:[:=]|$)/.exec(params)?.[1] ?? null);
-    return { arrow: !/\bfunction\b/.test(m[0]), props };
+    return { arrow: !/\bfunction\b/.test(m[0]), props, who: /([A-Z][\w$]*)\s*(?::[^=;]*)?(?:=|\()/.exec(m[0])?.[1] ?? "The default export" };
   }
 
   /** Whether the next character past whitespace is `c`. */

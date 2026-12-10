@@ -17,8 +17,10 @@ const ControlFlow = () => (
     <p>
       A ternary or <code>&&</code> shows a branch. Only the branch that shows is created, and it is kept while the condition stays truthy
       (or falsy): a new <code>user.value</code> updates the name in place, it does not make the paragraph again. The same holds inside an
-      arrow function (a row of <code>For</code> or <code>.map()</code>, a fallback, even a block with <code>return</code>), and for what a
-      component returns: <code>{"const Gate = () => (session.value ? <App /> : <Login />)"}</code> follows the session.
+      arrow function (a row of <code>For</code> or <code>.map()</code>, a fallback, even a block that <code>return</code>s the branch), and for
+      what a component returns: <code>{"const Gate = () => (session.value ? <App /> : <Login />)"}</code> follows the session. An early{" "}
+      <code>{"if (session.value) return <App />"}</code> is not a branch: a component (or a row) runs once, so that <code>if</code> is
+      decided once. The compiler warns about it, with the expression to write instead.
     </p>
     <Code>{`
       {user.value ? <p>Signed in as {user.value.name}</p> : <SignIn />}

@@ -48,6 +48,7 @@ export function compile(source: string, options: CompileOptions = {}): string {
       const scanner = new Scanner(source, options.module ?? "fk", skip, options.ssr, options.links ?? true, options.base ?? "");
       const out = scanner.run();
       for (const w of scanner.props.warnings) options.warn?.(w);
+      if (!options.ssr) for (const w of scanner.warnings) options.warn?.(w);
       if (options.warn !== undefined && !options.ssr) for (const w of formWarnings(source)) options.warn(w);
       return out;
     } catch (e) {

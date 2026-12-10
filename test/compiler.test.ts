@@ -58,6 +58,27 @@ describe("compiler", () => {
     expect(run("const A = ({ n }) => { n = 1; return <p>{n}</p>; };").warnings[0]).toContain("assigns to");
   });
 
+  test("an early return on a signal or the props, in a component or a row's function: a warning with the fix; a live `() => {…}` child, a constant test, a ternary: none", () => {
+    const warned = (code: string) => {
+      const w: string[] = [];
+      compile(code, { warn: (x) => w.push(x) });
+      return w.filter((x) => x.includes("returns early"));
+    };
+    expect(warned("const Gate = () => { if (session.value) return <App />; return <Login />; };")).toEqual([
+      "fk: Gate returns early on `if (session.value)` (line 1): it runs once, so this `if` is decided once and the branch never changes. Write the branch as one expression, which stays live: `return session.value ? <A /> : <B />` (or `{() => …}` around it)",
+    ]);
+    expect(warned("function Dialog(props) {\n  if (!props.open) {\n    return null;\n  }\n  return <dialog />;\n}")[0]).toStartWith("fk: Dialog returns early on `if (!props.open)` (line 3)");
+    expect(warned("const L = () => <ul><For each={rows}>{(r) => { if (r.done.value) return <li>done</li>; return <li>{r.text}</li>; }}</For></ul>;")[0]).toStartWith("fk: a row's function returns early on `if (r.done.value)`");
+    // live, or decided by a constant: nothing to say
+    expect(warned("const A = () => <div>{() => { if (s.value) return <b />; return null; }}</div>;")).toEqual([]);
+    expect(warned("const B = (p) => { const wide = 1; if (wide > 0) return <b />; return <i>{p.y}</i>; };")).toEqual([]);
+    expect(warned("const C = () => { return s.value ? <b /> : <i />; };")).toEqual([]);
+    // the server's build: the browser's says it
+    const w: string[] = [];
+    compile("const Gate = () => { if (session.value) return <App />; return <Login />; };", { ssr: true, warn: (x) => w.push(x) });
+    expect(w).toEqual([]);
+  });
+
   test("prop defaults: constants inline, anything else evaluated once into a slot of its own", () => {
     const out = compile("const A = ({ n = 1, s = 'x', o = {}, id = make() }: P) => <p>{n}{s}{o.k}{id}</p>;", { warn: () => {} });
     expect(out).toContain("const A = (_$p: P, _$d0, _$d1) =>");
