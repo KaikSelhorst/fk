@@ -38,6 +38,13 @@ describe("finding server functions", () => {
     expect(masked).not.toContain("don't");
   });
 
+  test("a `/` after a postfix `++` or `--` is a division, not a regex: the code after it on its line is still code", () => {
+    for (const code of ["let i = 0; const half = i++ / 2; export const load = () => 1;", "let n = 4; const q = n-- / 2 / 1; export const load = () => 1;"])
+      expect(mask(code)).toBe(code);
+    // a prefix one: a regex can follow an operator before it
+    expect(mask("const t = 1 + ++x; const r = /re/;")).toBe("const t = 1 + ++x; const r =     ;");
+  });
+
   test("the name server is imported under: fk/routes' only, not a type import, not one in a string", () => {
     const name = (code: string) => serverName(code, mask(code));
     expect(name(MODULE)).toBe("server");

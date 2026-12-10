@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A `/` after a postfix `++` or `--` (`i++ / 2`) was taken for a regex
+  when fk read a module (a route's exports, its server functions, the
+  split by export), and the rest of its line was not read: a route's
+  `load` on that line was not seen. (#50)
+
 - With locales, the root read `Accept-Language`'s weights wrong: `q=0`
   ("not this language") sent a reader to it, and an entry with a space
   before its weight (`pt; q=0.5`, which RFC 9110 allows) or a `Q` was

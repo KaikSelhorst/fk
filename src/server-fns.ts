@@ -181,6 +181,9 @@ export function mask(code: string, jsx = true): string {
       } else if (c >= "0" && c <= "9") {
         while (i < s.length && /[\w.]/.test(s[i]!)) i++;
         exprStart = false;
+      } else if ((c === "+" || c === "-") && next === c && !exprStart) {
+        // a postfix `++`/`--` (after an operand): what follows is an operator, `i++ / 2` a division
+        i += 2;
       } else {
         i++;
         exprStart = true;
