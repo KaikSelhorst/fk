@@ -1422,7 +1422,7 @@ async function prerenderBuild(server: string, out: string, names: Record<string,
     entry,
     `// written by fk build (do not edit): the static pages, rendered once
 import { answer, routes } from "./server.ts";
-import { prerenderEndpoints, prerenderPages } from "fk/internal/routes";
+import { pathKey, prerenderEndpoints, prerenderPages } from "fk/internal/routes";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const out = process.env.FK_STATIC!;
@@ -1434,16 +1434,21 @@ try {
   const byRoute: Record<string, string[]> = {};
   let n = 0;
   for (const p of pages) {
-    writeFileSync(join(out, (m.pages[p.path] = n++ + ".html")), p.html);
-    (byRoute[p.route] ??= []).push(m.pages[p.path]!);
+    // (by the path's one form: the browser's /tags/c++ is href()'s /tags/c%2B%2B)
+    const page = (m.pages[pathKey(p.path)] = n++ + ".html");
+    writeFileSync(join(out, page), p.html);
+    (byRoute[p.route] ??= []).push(page);
     // a layout's data is the same for the pages under its folder: once
-    for (const [key, json] of p.data) if (m.data[key] === undefined) writeFileSync(join(out, (m.data[key] = n++ + ".json")), json);
+    for (const [k, json] of p.data) {
+      const key = k.slice(0, k.indexOf(" ") + 1) + pathKey(k.slice(k.indexOf(" ") + 1));
+      if (m.data[key] === undefined) writeFileSync(join(out, (m.data[key] = n++ + ".json")), json);
+    }
   }
   // the endpoints written once (paths = prerender()), after the pages: a sitemap's pages() knows them
   for (const f of await prerenderEndpoints(routes, answer, false)) {
     const file = n++ + ".res";
     writeFileSync(join(out, file), f.body);
-    m.files[f.path] = [file, Object.fromEntries(f.headers)];
+    m.files[pathKey(f.path)] = [file, Object.fromEntries(f.headers)];
     (byRoute[f.route] ??= []).push(file);
   }
   writeFileSync(join(out, "manifest.json"), JSON.stringify(m));

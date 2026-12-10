@@ -1300,9 +1300,12 @@ describe("pages() and sitemap()", () => {
   });
 
   test("an endpoint with paths = prerender() and no files (fk dev): run on each request; outside its list with only, a 404", async () => {
-    const api: RouteEntry = { id: "a", kind: "endpoint", dir: ["api"], seg: "[slug]", load: false, mod: { GET: ({ params }: { params: { slug: string } }) => ({ slug: params.slug }), paths: prerender(() => [{ slug: "x" }], { only: true }) } as unknown as RouteModule };
+    const api: RouteEntry = { id: "a", kind: "endpoint", dir: ["api"], seg: "[slug]", load: false, mod: { GET: ({ params }: { params: { slug: string } }) => ({ slug: params.slug }), paths: prerender(() => [{ slug: "x" }, { slug: "c++" }, { slug: "a:b" }], { only: true }) } as unknown as RouteModule };
     expect(await (await endpointResponse([api], new Request("http://localhost/api/x")))!.json()).toEqual({ slug: "x" });
     expect((await endpointResponse([api], new Request("http://localhost/api/y")))!.status).toBe(404);
+    // a listed path however it is written: as the browser sends it, as href() writes it (#59)
+    for (const [p, slug] of [["/api/c++", "c++"], ["/api/c%2B%2B", "c++"], ["/api/a:b", "a:b"], ["/api/a%3ab", "a:b"]])
+      expect(await (await endpointResponse([api], new Request("http://localhost" + p)))!.json()).toEqual({ slug });
   });
 
   test("sitemap(): the app's own entries, lastmod as given or a Date's; escaped", async () => {

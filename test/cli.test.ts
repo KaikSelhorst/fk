@@ -1115,7 +1115,7 @@ export const paths = prerender();
 export const GET = () => sitemap("https://acme.com");
 `,
         "routes/api/[slug].ts": `import { prerender } from "fk/routes";
-export const paths = prerender(() => [{ slug: "hello" }], { only: true });
+export const paths = prerender(() => [{ slug: "hello" }, { slug: "c++" }], { only: true });
 export const GET = ({ params }: { params: { slug: string } }) =>
   new Response(JSON.stringify({ slug: params.slug, at: process.env.FK_STAMP || "server" }), { headers: { "content-type": "application/json", "cache-control": "public, max-age=60" } });
 export const POST = () => new Response("posted");
@@ -1132,7 +1132,7 @@ export const GET = () => sitemap("https://acme.com", Array.from({ length: 500 },
       expect(b.exitCode).toBe(0);
       expect(b.stdout.toString()).toMatch(/dist\/static routes\/sitemap\.xml +[\d.]+ kB  \(br [\d.]+ kB\)  1 file\n/);
       const m = JSON.parse(readFileSync(join(top, "dist/static/manifest.json"), "utf8"));
-      expect(Object.keys(m.files).sort()).toEqual(["/api/hello", "/sitemap.xml"]);
+      expect(Object.keys(m.files).sort()).toEqual(["/api/c%2B%2B", "/api/hello", "/sitemap.xml"]);
       const port = freePort();
       server = Bun.spawn([process.execPath, "dist/server.js"], { cwd: top, env: { ...process.env, PORT: String(port), FK_STAMP: "" }, stdout: "pipe", stderr: "pipe" });
       const base = `http://localhost:${port}`;
@@ -1149,6 +1149,8 @@ export const GET = () => sitemap("https://acme.com", Array.from({ length: 500 },
       // its own cache-control kept; written at the build
       const hello = await fetch(`${base}/api/hello`);
       expect([hello.headers.get("cache-control"), await hello.json()]).toEqual(["public, max-age=60", { slug: "hello", at: "build" }]);
+      // a listed path as the browser writes it (c++) and as href() does (c%2B%2B): its file
+      for (const p of ["/api/c++", "/api/c%2B%2B"]) expect(await (await fetch(base + p)).json()).toEqual({ slug: "c++", at: "build" });
       // outside the list with only: a 404; its POST runs; an endpoint without paths runs on each request
       expect((await fetch(`${base}/api/other`)).status).toBe(404);
       expect(await (await fetch(`${base}/api/hello`, { method: "POST", headers: { origin: base } })).text()).toBe("posted");

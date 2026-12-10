@@ -1575,13 +1575,15 @@ export function publish<P extends string>(path: SocketPath<P>, topic: string, me
 }
 
 /**
- * A socket's room, from its path: the segments as the routes match them
- * (decoded), each encoded again. So the path as the browser opened it
- * (`/chat/caf%C3%A9/socket`) and as written (`/chat/café/socket`) are one
- * room, and a segment's `%2F` is not a `/` (`/chat/a%2Fb/socket` is not
- * `/chat/a/b/socket`, a room of another socket file).
+ * A path in one form: its segments as the routes match them (decoded), each
+ * encoded again. The ways one path can be written are one key: as the
+ * browser sends it (`/tags/c++`, `/caf%c3%a9`) and as href() writes it
+ * (`/tags/c%2B%2B`, `/caf%C3%A9`); a segment's `%2F` stays in it, not a
+ * `/`. A socket's room (`/chat/a%2Fb/socket` is not `/chat/a/b/socket`, a
+ * room of another socket file), a static page's file.
  */
-const roomOf = (path: string) => "/" + segments(path).map(encodeURIComponent).join("/");
+export const pathKey = (path: string): string => "/" + segments(path).map(encodeURIComponent).join("/");
+const roomOf = pathKey;
 
 /** A route file's name, for an error ("routes/api/[...rest]"). */
 const fileName = (e: RouteEntry) => ["routes", ...e.dir, e.seg === "" ? "index" : e.seg].join("/");
@@ -1693,13 +1695,13 @@ export async function endpointResponse(routes: RouteEntry[], request: Request, p
     if (p !== null) {
       const path = from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q);
       const s = staticFiles();
-      const file = s?.files?.get(path);
+      const file = s?.files?.get(pathKey(path));
       if (file !== undefined) {
         const res = await s!.send(file[0], request, file[1]);
         return method === "HEAD" ? new Response(null, { status: res.status, headers: res.headers }) : res;
       }
       // outside its list: with `only`, a 404 (built: every listed path has its file); else run, as a page is
-      if (p.only && (s?.files !== undefined || !(await pathsOf(found.e, p)).includes(path))) return new Response("Not Found", { status: 404 });
+      if (p.only && (s?.files !== undefined || !(await pathsOf(found.e, p)).some((x) => pathKey(x) === pathKey(path)))) return new Response("Not Found", { status: 404 });
     }
   }
   const handler = m[method as Method] ?? (method === "HEAD" ? m.GET : undefined);
@@ -3352,8 +3354,8 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
     await localsOf(middlewareOf(routes, found.page), found.params, url, request);
     // a static page's: as the build wrote it
     const s = staticFiles();
-    const pub = i18n === undefined ? url.pathname : prefixOf(requestLocale(request)!) + url.pathname;
-    const file = s !== undefined && s.pages.has(pub) ? s.data.get(e.id + " " + dataKey(e, pub)) : undefined;
+    const pub = pathKey(i18n === undefined ? url.pathname : prefixOf(requestLocale(request)!) + url.pathname);
+    const file = s !== undefined && s.pages.has(pub) ? s.data.get(e.id + " " + pathKey(dataKey(e, pub))) : undefined;
     if (file !== undefined) return s!.send(file, request);
     data = await serverLoad(routes, e, found.params, url, request);
   } catch (err) {
@@ -3514,12 +3516,12 @@ export async function staticResponse(routes: RouteEntry[], request: Request): Pr
   // ran before); a form's result for this page (formResult) renders it
   const s = staticFiles();
   // (a locale's page under its prefix: its own file, see prerenderPages)
-  const file = s?.pages.get(i18n === undefined ? path : prefixOf(requestLocale(request)!) + path);
+  const file = s?.pages.get(pathKey(i18n === undefined ? path : prefixOf(requestLocale(request)!) + path));
   if (file !== undefined) return flashOf(request) !== null ? null : s!.send(file, request);
   // none: a page with a list, outside it (built), or fk dev's (no files)
   const found = findPage(routes, path);
   const p = found === null ? null : prerenderOf(found.page);
-  if (p === null || (s === undefined && (await pathsOf(found!.page, p)).includes(path))) return null;
+  if (p === null || (s === undefined && (await pathsOf(found!.page, p)).some((x) => pathKey(x) === pathKey(path)))) return null;
   // outside a list with `only`: a 404, for its error page (see pageResponse)
   if (p.only) {
     unlisted.add(request);

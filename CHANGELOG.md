@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A path listed by `prerender()` was found only as `href()` writes it:
+  asked as a browser writes it (`/tags/c++`, `/tags/a:b`), it was not its
+  built file, and with `only: true` it was a 404. The build and the
+  server now key static pages, their data and endpoint files by one form
+  of the path. (#59)
+
 - A socket's room was its path decoded whole, and `publish()` took its path
   as given: published to the encoded path (as the browser opens it,
   `/chat/caf%C3%A9/socket`) it reached no one, and a room with `%2F` in a
