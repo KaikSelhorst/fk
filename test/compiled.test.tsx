@@ -208,6 +208,22 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(html(root)).toBe('<p title="red">1px|api|prop|a</p>');
   });
 
+  test("a tab inside a line of text is kept, as Bun's JSX keeps it; lines are trimmed of tabs where they break", () => {
+    const root = container();
+    render(
+      () => (
+        <div>
+          <pre>a	b</pre>
+          <pre>	c	d	
+		e</pre>
+          <p>{"f"}	{"g"}</p>
+        </div>
+      ),
+      root,
+    );
+    expect(html(root)).toBe("<div><pre>a\tb</pre><pre>\tc\td e</pre><p>f\tg</p></div>");
+  });
+
   test("a table's rows in a <tbody>: the same tree from a template and from HTML (#36)", () => {
     const root = container();
     render(

@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The compiler made a tab in JSX text a space (Babel's rule), where Bun's
+  transform, fk's without the compiler, keeps one inside a line: the two
+  modes rendered different text, and a `<pre>` lost its tabs. A tab inside
+  a line is kept now; lines are trimmed of spaces and tabs where they
+  break, as before. (#48)
+
 - `fk build`'s split by export broke on a name that is a string (ES2022:
   `export { a as "a-b" }`, `import { "x-y" as xy } from "./m"`): the
   lists were read with their strings blanked, the import's first quote

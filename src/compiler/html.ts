@@ -114,18 +114,23 @@ export function misnested(parent: string, child: string, ancestors: string[], sv
   return null;
 }
 
-/** JSX text whitespace rules (same as Babel/TypeScript). Returns null when nothing remains. */
+/**
+ * JSX text whitespace rules, as Bun's (and TypeScript's) transform has them, the
+ * same in both of fk's modes: lines trimmed where they meet a line break, joined
+ * by a space; a tab inside a line kept (Babel's makes it a space). Returns null
+ * when nothing remains.
+ */
 export function cleanText(raw: string): string | null {
   const lines = raw.split(/\r\n|\n|\r/);
   let lastNonEmpty = -1;
   for (let i = 0; i < lines.length; i++) if (/[^ \t]/.test(lines[i]!)) lastNonEmpty = i;
   // whitespace on a single line (`{a} {b}`) is kept as it is
-  if (lastNonEmpty === -1) return lines.length === 1 ? lines[0]!.replace(/\t/g, " ") : null;
+  if (lastNonEmpty === -1) return lines.length === 1 ? lines[0]! : null;
   let out = "";
   for (let i = 0; i < lines.length; i++) {
-    let line = lines[i]!.replace(/\t/g, " ");
-    if (i !== 0) line = line.replace(/^ +/, "");
-    if (i !== lines.length - 1) line = line.replace(/ +$/, "");
+    let line = lines[i]!;
+    if (i !== 0) line = line.replace(/^[ \t]+/, "");
+    if (i !== lines.length - 1) line = line.replace(/[ \t]+$/, "");
     if (line) {
       if (i !== lastNonEmpty) line += " ";
       out += line;
