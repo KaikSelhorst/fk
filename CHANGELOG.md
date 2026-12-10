@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The async guide said a server function's `error()` in a resource
+  reaches the `ErrorBoundary` around it and the error page; it is the
+  resource's `error` (a `Response`), never thrown. The guide says so, and
+  its example reads it. (#53)
+
 - An error thrown in `onMount` passed the `ErrorBoundary` around it (an
   uncaught error, the content left as it was), where an effect's goes to
   it. It goes to the boundary now; with none, it is thrown as before. (#52)

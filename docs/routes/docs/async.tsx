@@ -95,8 +95,9 @@ const Async = () => (
     <h2>From a server function</h2>
     <p>
       A resource whose fetcher calls a <a href="/docs/server-functions">server function</a> holds the call's data, not its{" "}
-      <code>{"{ data }"}</code>. An <code>error()</code> the function gives is the resource's error: an <code>ErrorBoundary</code>{" "}
-      around it and the error page get it, with its status and body, as an endpoint's.
+      <code>{"{ data }"}</code>. An <code>error()</code> the function gives is the resource's <code>error</code>, a{" "}
+      <code>Response</code> with its status and body: shown where the resource is read, as any load that failed (an{" "}
+      <code>ErrorBoundary</code> does not get it: a resource's error is never thrown).
     </p>
     <Code title="routes/posts/[slug].tsx">{`
       import { resource } from "fk";
@@ -104,7 +105,7 @@ const Async = () => (
 
       export default (p: PageProps<typeof load>) => {
         const likes = resource(() => p.data.slug, countLikes); // a number: the call's data
-        return <p>{likes.value ?? "…"} likes</p>;
+        return likes.error ? <p>Likes unavailable ({(likes.error as Response).status})</p> : <p>{likes.value ?? "…"} likes</p>;
       };
     `}</Code>
     <p>
