@@ -215,8 +215,8 @@ not a new pattern.
 
 | Attribute | On | The signal says | fk gives |
 |---|---|---|---|
-| `modal` | `<dialog>` | which dialog is open | `showModal()`, Esc and a click outside turning it off, the exit before `close()`, its heading naming it |
-| `popover` | any element | which popover is open | `showPopover()`, its buttons as the platform's invokers, the exit |
+| `modal` | `<dialog>` | which dialog is open | `showModal()`, Esc and a click outside turning it off, the exit before `close()` (its CSS, or `leave`: any library's call, waited for; `enter` as it opens), its heading naming it |
+| `popover` | any element | which popover is open | `showPopover()`, its buttons as the platform's invokers, the exit when the app closes it (its CSS, or `leave`; `enter` as it opens) |
 | `opens`, `closes` | `<button>` | what it opens or closes | the click (after the button's `onClick`, which sees the signal as it was; `preventDefault()` keeps it), `aria-haspopup`, `type="button"` |
 | `tab`, `tabpanel` | `<button>`, any element | which tab is selected | roles, `aria-selected`, `aria-controls`, the arrows, Home and End, the other panels `hidden` |
 | `toggle` | `<button>` | which one is pressed (a boolean flipped, without `value`) | `aria-pressed`, the click |

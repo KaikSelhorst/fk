@@ -211,6 +211,51 @@ describe.skipIf(!compiled)("components", () => {
     expect([removing.value, which.value, view.value, bold.value]).toEqual([null, "x", "b", true]);
   });
 
+  test("modal with enter and leave: enter plays as it opens, each time; leave as it closes, what it returns waited for before close() (#97)", async () => {
+    const open = signal(false);
+    const calls: string[] = [];
+    let finish = () => {};
+    const root = await mount(() => (
+      <dialog
+        id="d"
+        aria-label="Hi"
+        modal={open}
+        enter={() => calls.push("enter")}
+        leave={() => (calls.push("leave"), new Promise<void>((r) => (finish = r)))}
+      >
+        <h2>Hi</h2>
+      </dialog>
+    ));
+    document.body.appendChild(root as any);
+    try {
+      const d = byId(root, "d");
+      // made closed: its enter waits for it to open
+      expect(calls).toEqual([]);
+      open.value = true;
+      await tick();
+      expect([d.open, calls]).toEqual([true, ["enter"]]);
+      open.value = false;
+      await tick();
+      // still open while its leave plays
+      expect([d.open, d.hasAttribute("data-closing"), calls]).toEqual([true, true, ["enter", "leave"]]);
+      finish();
+      await tick();
+      expect([d.open, d.hasAttribute("data-closing")]).toEqual([false, false]);
+      // opened again while it closes: enter again, and it stays open
+      open.value = true;
+      await tick();
+      open.value = false;
+      await tick();
+      open.value = true;
+      await tick();
+      finish();
+      await tick();
+      expect([d.open, d.hasAttribute("data-closing"), calls]).toEqual([true, false, ["enter", "leave", "enter", "leave", "enter"]]);
+    } finally {
+      document.body.removeChild(root as any);
+    }
+  });
+
   test("an onClick that calls preventDefault() keeps the state; one that stops the event still lets it change (#96)", async () => {
     const open = signal(true);
     const other = signal(true);

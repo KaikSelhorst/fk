@@ -1518,16 +1518,21 @@ export function $leave(el: Element, fn: unknown) {
 /** The elements created in this change with `enter`, and what animates each: run once they are in the page. */
 let entering: [Element, Animate][] = [];
 
+/** An element written with `enter`: what animates it; a dialog's or a popover's (`$o`) plays as it opens, each time (see popup.ts). */
+type Entering = Element & { $e?: Animate; $o?: true };
+
 /** `enter` (compiled): `fn` animates `el` once it is in the page; not hydrating (the server's element is already shown). */
 export function $enter(el: Element, fn: unknown) {
+  if (typeof fn !== "function") return;
+  (el as Entering).$e = fn as Animate;
   // one microtask for the whole change (a list's 1,000 rows), not one each
-  if (hy === null && typeof fn === "function" && entering.push([el, fn as Animate]) === 1) queueMicrotask(entered);
+  if (hy === null && entering.push([el, fn as Animate]) === 1) queueMicrotask(entered);
 }
 
 function entered() {
   const list = entering;
   entering = [];
-  for (const [el, fn] of list) fn(el, false);
+  for (const [el, fn] of list) (el as Entering).$o || fn(el, false);
 }
 
 // ---------------------------------------------------------------------------

@@ -175,9 +175,11 @@ export default () => {
           [<code>opens</code>, <code>{"<button>"}</code>, "a signal", "opens it, or closes it: the platform's invoker"],
           [<code>closes</code>, <code>{"<button>"}</code>, "a signal", "closes it"],
           [<code>value</code>, "all three", "any value, read once", "which popover, of several on one signal"],
+          [<code>enter</code>, "the popover", "a function of the element", "animates it each time it opens"],
+          [<code>leave</code>, "the popover", "a function of the element", "animates it as your app closes it (its signal set off); what it returns is waited for"],
         ]}
       />
-      <Cost bytes="985" />
+      <Cost bytes="1,052" />
 
       <h2>Not included</h2>
       <ul class="points">
@@ -189,6 +191,10 @@ export default () => {
         <li>
           <b>Opened from your code, under its button</b>: set the signal and it opens, but the anchor is the button only when the button
           opened it; place it with its CSS otherwise.
+        </li>
+        <li>
+          <b>Its exit when the browser closes it</b>: its buttons, <kbd>Esc</kbd> and a click outside hide it at once; the exit (
+          <code>[data-closing]</code>, <code>leave</code>) plays when your app sets the signal off.
         </li>
       </ul>
     </ComponentPage>

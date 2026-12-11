@@ -51,21 +51,33 @@ export function $closes(b: HTMLButtonElement, s: State, value?: unknown) {
   button(b, s, value, false);
 }
 
-/** `el` closed once its exit ends: `data-closing` set, its animations (the app's CSS, or `el.animate()`) waited for. */
-function shut(el: HTMLElement, s: State, value: unknown, done: () => void) {
+/** A dialog or a popover written with `enter` and `leave` (see $enter, $leave in dom.ts): it plays them as it opens and closes. */
+type Moving = HTMLElement & { $e?: (el: Element, leaving: boolean) => unknown; $l?: ((el: Element, leaving: boolean) => unknown) | true; $o?: true };
+
+/** Its `enter` as it opens; opened again while it closed, again, from where its exit got (a tween left its end on the element). */
+const enter = (el: Moving) => el.$e?.(el, false);
+
+/**
+ * `el` closed once its exit ends: `data-closing` set, its `leave` played (any library's call, `el.animate()`),
+ * and what it returns waited for (a promise, an Animation, a tween), with its CSS's animations.
+ */
+function shut(el: Moving, s: State, value: unknown, done: () => void) {
   el.setAttribute("data-closing", "");
   const end = () => {
     el.removeAttribute("data-closing");
     // opened again while it closed: it stays
     if (!on(s, value, false)) done();
   };
-  Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)).then(end, end);
+  const r = typeof el.$l === "function" ? el.$l(el, true) : undefined;
+  Promise.all([(r as Animation | null)?.finished ?? r, ...el.getAnimations({ subtree: true }).map((a) => a.finished)]).then(end, end);
 }
 
 /** `modal={signal}` (compiled): a modal <dialog> while the signal holds its `value`; Esc, a click outside and `close()` turn it off. */
 export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   if (tied(d, "modal")) return;
   tie(s, value, d);
+  // its enter plays as it opens, not once it is in the page
+  (d as Moving).$o = true;
   if (!d.hasAttribute("closedby")) d.setAttribute("closedby", "any");
   // Esc, a click outside: the signal says, and the exit plays while it is still modal; another
   // dialog of the same signal opened meanwhile is left alone
@@ -80,13 +92,15 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
       if (e.target === d && (d as HTMLDialogElement).getAttribute("closedby") === "any" && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
     });
   const show = () => {
-    if (d.open || !on(s, value, false)) return;
+    if (!on(s, value, false)) return;
+    if (d.open) return void (d.hasAttribute("data-closing") && enter(d));
     // made with its signal on: open once it is in the page (the change that made it puts it in)
     if (!d.isConnected) return void queueMicrotask(() => d.isConnected && show());
     // its first heading names it, unless the app named it
     const h = d.hasAttribute("aria-labelledby") || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
     if (h !== null) d.setAttribute("aria-labelledby", idOf(h));
     d.showModal();
+    enter(d);
   };
   effect(() => (on(s, value) ? show() : d.open && shut(d, s, value, () => d.close())));
   onCleanup(() => d.open && d.close());
@@ -101,6 +115,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   if (tied(el, "popover")) return;
   const st = s as State;
   tie(st, value, el);
+  (el as Moving).$o = true;
   if (!el.hasAttribute("popover")) el.popover = "auto";
   // the platform opening or closing it (its button, a click outside, Esc, another popover): the signal
   // follows at once, in the order the platform goes (toggle comes later, after the next one opened),
@@ -108,12 +123,14 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   let platform = false;
   el.addEventListener("beforetoggle", (e) => {
     platform = true;
-    if ((e as ToggleEvent).newState === "open") on(st, value, false) || put(st, value);
+    // its enter once it is shown (later in this task: showPopover() goes on after this event)
+    if ((e as ToggleEvent).newState === "open") on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
     else if (on(st, value, false)) off(st, value);
     platform = false;
   });
   const show = () => {
-    if (!on(st, value, false) || el.matches(":popover-open")) return;
+    if (!on(st, value, false)) return;
+    if (el.matches(":popover-open")) return void (el.hasAttribute("data-closing") && enter(el));
     // made with its signal on: open once it is in the page
     if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
     el.showPopover();

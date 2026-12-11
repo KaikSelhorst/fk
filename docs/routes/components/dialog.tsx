@@ -63,6 +63,13 @@ const CSS = `
     margin-top: 1.25rem;
   }
 
+  /* animated in JavaScript (enter, leave): no transition of its own; its backdrop still fades in CSS */
+  .dialog.js, .dialog.js[data-closing] {
+    transition: none;
+    opacity: 1;
+    translate: none;
+  }
+
   /* a drawer: the same dialog, at the side */
   .dialog.drawer {
     width: min(20rem, 85vw);
@@ -79,6 +86,11 @@ const CSS = `
   }
 `;
 
+/** In: from smaller, past its size and back. Any library's call works the same (anime.js's animate(el, …), GSAP's). */
+const pop = (el: Element) => el.animate([{ opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1 }], { duration: 320, easing: "cubic-bezier(.3,1.5,.6,1)" });
+/** Out: fk waits for the Animation it returns, then closes the dialog. */
+const drop = (el: Element) => el.animate([{ opacity: 1 }, { opacity: 0, scale: 0.92, translate: "0 12px" }], { duration: 200, easing: "ease-in" });
+
 const PEOPLE = [
   { id: 1, name: "Ada Lovelace", born: 1815 },
   { id: 2, name: "Alan Turing", born: 1912 },
@@ -93,6 +105,7 @@ export default () => {
   const person = signal<(typeof PEOPLE)[number] | null>(null);
   const leaving = signal(false);
   const menu = signal(false);
+  const moving = signal(false);
   return (
     <ComponentPage slug="dialog" description={description}>
       <Look css={CSS} />
@@ -285,6 +298,36 @@ export default () => {
         <dialog class="dialog drawer" modal={menu}>…</dialog>
       `}</Code>
 
+      <h3>Animated in JavaScript</h3>
+      <p>
+        <code>enter</code> and <code>leave</code> on the dialog, the same as on any element: <code>enter</code> plays each time it opens,{" "}
+        <code>leave</code> as it closes (its buttons, <kbd>Esc</kbd>, a click outside, your app), and fk closes it once what{" "}
+        <code>leave</code> returns has ended: an <code>Animation</code>, a promise, a library's tween.
+      </p>
+      <Demo state={`moving.value = ${moving.value}`}>
+        <div>
+          <button opens={moving}>Open</button>
+          <dialog class="dialog js" modal={moving} enter={pop} leave={drop}>
+            <h3>Springy</h3>
+            <p>In and out by the Web Animations API; the backdrop fades in CSS.</p>
+            <footer>
+              <button closes={moving}>Close</button>
+            </footer>
+          </dialog>
+        </div>
+      </Demo>
+      <Code>{`
+        const pop = (el: Element) => el.animate([{ opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1 }], { duration: 320, easing: "cubic-bezier(.3,1.5,.6,1)" });
+        const drop = (el: Element) => el.animate([{ opacity: 1 }, { opacity: 0, scale: 0.92 }], { duration: 200 });
+        // or a library's: (el) => animate(el, { opacity: 0, scale: 0.92 })   (anime.js)
+
+        <dialog class="dialog" modal={open} enter={pop} leave={drop}>…</dialog>
+      `}</Code>
+      <p class="note">
+        Opened again while its exit plays, it plays <code>enter</code> again from where the exit got, and stays open: give the{" "}
+        <code>enter</code> where it ends (<code>opacity: 1</code>), since a tween can leave its last values on the element.
+      </p>
+
       <h3>Closed by your app</h3>
       <p>
         Set the signal off where your code is done (a save that worked), instead of <code>closes</code> on the button:
@@ -334,7 +377,7 @@ export default () => {
           [<code>dialog[open]</code>, "the dialog while it is open (and while its exit plays)"],
           [<code>::backdrop</code>, "the layer behind it, over the page"],
           [<code>@starting-style</code>, "where it comes in from, as it opens"],
-          [<code>[data-closing]</code>, "while its exit plays: fk waits for its animations, then closes it"],
+          [<code>[data-closing]</code>, "while its exit plays: fk waits for its animations and its leave, then closes it"],
           [<code>html:has(dialog:modal)</code>, "the page while one is open (to stop it from scrolling)"],
         ]}
       />
@@ -355,9 +398,11 @@ export default () => {
           [<code>value</code>, "all three", "any value, read once", "which dialog, of several on one signal"],
           [<code>closedby</code>, <code>{"<dialog>"}</code>, <code>"any" | "closerequest" | "none"</code>, "HTML's: what closes it (fk writes any)"],
           [<code>role="alertdialog"</code>, <code>{"<dialog>"}</code>, "", "a dialog that asks for an answer"],
+          [<code>enter</code>, <code>{"<dialog>"}</code>, "a function of the element", "animates it each time it opens"],
+          [<code>leave</code>, <code>{"<dialog>"}</code>, "a function of the element", "animates it as it closes; what it returns is waited for"],
         ]}
       />
-      <Cost bytes="1,152" />
+      <Cost bytes="1,215" />
 
       <h2>Not included</h2>
       <ul class="points">

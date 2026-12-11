@@ -136,9 +136,9 @@ export default () => {
       <Ref
         head={["Component", "gzip"]}
         rows={[
-          ["Dialog", "1,152 B"],
-          ["Popover", "985 B"],
-          ["Menu (its popover included)", "1,477 B"],
+          ["Dialog", "1,215 B"],
+          ["Popover", "1,052 B"],
+          ["Menu (its popover included)", "1,540 B"],
           ["Tooltip", "831 B"],
           ["Toast", "749 B"],
           ["Accordion", "263 B"],

@@ -20,6 +20,12 @@ class MNode {
   get ownerDocument(): unknown {
     return this.inert ? INERT_DOC : (globalThis as any).document;
   }
+  /** in the page: under its body */
+  get isConnected(): boolean {
+    let n: MNode = this;
+    while (n.parentNode !== null) n = n.parentNode;
+    return n === (globalThis as any).document?.body;
+  }
   /** the topmost node above it: a shadow root (it has a host), the document, or a detached node */
   getRootNode(): MNode {
     let n: MNode = this;
@@ -168,6 +174,21 @@ class MElement extends MNode {
   /** a click by code (el.click()), as the browser sends it: up to the window */
   click() {
     fire(this, "click", { button: 0, composed: true });
+  }
+  /** a <dialog>'s, enough for modal: open while shown, a close event once closed; no animations of its CSS */
+  open = false;
+  showModal() {
+    this.open = true;
+    this.setAttribute("open", "");
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false;
+    this.removeAttribute("open");
+    fire(this, "close", { bubbles: false });
+  }
+  getAnimations() {
+    return [];
   }
   attributes = new Map<string, string>();
   listeners: Record<string, Function[]> = {};
