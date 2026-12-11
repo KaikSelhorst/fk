@@ -65,6 +65,10 @@ const Security = () => (
       Only <code>PUBLIC_</code> environment variables reach the browser's bundle. Any other, read by code the browser gets, is a build
       error: see <a href="/docs/environment">Environment variables</a>.
     </p>
+    <p>
+      A file of <code>public/</code> whose name starts with a dot (<code>.env</code>, <code>.git/</code>, <code>.DS_Store</code>) is not
+      sent, nor copied into the build: one left there by mistake does not leak. <code>.well-known/</code> is sent.
+    </p>
     <h2>Guarding pages</h2>
     <p>
       Guard a folder with its middleware, not with a layout's load. A navigation asks for each route's data on its own, so a page's data

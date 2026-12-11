@@ -1119,7 +1119,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
             );
       // public/'s files; a path that is not valid percent-encoding names none
       const file = path === "/" ? null : decoded(path);
-      if (file !== null && !file.includes("..")) {
+      if (file !== null && !file.includes("..") && !hidden(file)) {
         const f = Bun.file(join(pub, file));
         if (await f.exists()) return new Response(f);
       }
@@ -1173,6 +1173,13 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
 }
 
 /** A URL's path decoded ("a%20b" is "a b"); null when it is not valid percent-encoding, or holds a NUL (`%00`: no file's name has one, and Bun.file throws on it). */
+/**
+ * A path of public/ that is not sent: a name that starts with a dot (.env,
+ * .git/, .DS_Store), as Express and sirv keep them; .well-known/ (a
+ * certificate's challenge, an app's links) is sent.
+ */
+const hidden = (path: string) => path.split(/[\\/]/).some((s) => s.startsWith(".") && s !== ".well-known" && s !== "." && s !== "..");
+
 function decoded(path: string): string | null {
   try {
     const p = decodeURIComponent(path);
@@ -1870,7 +1877,7 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     "process.env.FK_CLIENT_STYLE": JSON.stringify(inline === null ? "" : absoluteUrls(inline, deployBase).replace(/<\/style/gi, "<\\/style")),
   };
   const pub = join(appRoot(server), "public");
-  if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true });
+  if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true, filter: (from) => !hidden(relative(pub, from)) });
   if (site !== undefined) {
     try {
       await staticSite(server, site, names, clientDir, t0);

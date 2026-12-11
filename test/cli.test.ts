@@ -3016,6 +3016,31 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
     });
   }, 60000);
 
+  test("public/'s hidden files (.env, .git/, .DS_Store) are not in the build, with a server or static; .well-known/ is (#73)", async () => {
+    const app = { ...APP, "public/.env": "TOKEN=secret\n", "public/.git/config": "[remote]\n", "public/img/.DS_Store": "x", "public/img/a.txt": "a", "public/.well-known/acme-challenge/t": "ok" };
+    await site(app, [], async (dir, out, b) => {
+      expect(b.exitCode).toBe(0);
+      const all = files(join(out, "client"));
+      expect(all.filter((f) => f.includes("/.") || f.startsWith(".")).sort()).toEqual([".well-known/acme-challenge/t"]);
+      expect(all).toContain("img/a.txt");
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 100 && !(await reachable(`${base}/img/a.txt`)); i++) await Bun.sleep(50);
+        for (const [path, status] of [["/.env", 404], ["/.git/config", 404], ["/img/.DS_Store", 404], ["/.well-known/acme-challenge/t", 200]] as const)
+          expect([path, (await fetch(base + path)).status]).toEqual([path, status]);
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+    await site(app, ["--static"], (_dir, out, b) => {
+      expect(b.exitCode).toBe(0);
+      expect(files(out).filter((f) => f.includes("/.") || f.startsWith(".")).sort()).toEqual([".nojekyll", ".well-known/acme-challenge/t"]);
+    });
+  }, 90000);
+
   test("--static: what needs a server stops the build, naming it and the fix", async () => {
     // an endpoint's GET is a file; one that answers only a POST needs a server
     await site({ ...APP, "routes/api/likes.ts": 'export const POST = () => new Response("ok");\n' }, ["--static"], (_dir, _out, b) => {

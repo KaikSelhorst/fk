@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A file of `public/` whose name starts with a dot (`.env`, `.git/`,
+  `.DS_Store`) was copied into the build and sent to anyone who asked: a
+  secret left there leaked. They are left out, in `fk dev` too;
+  `.well-known/` is still sent. (#73)
+
 - A link to another page's anchor (`/about#team`) landed at the top when
   the route loads lazily, as every page of `routes/` does: the anchor was
   not there yet. It is scrolled to once the page shows. (#72)
