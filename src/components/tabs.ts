@@ -11,7 +11,14 @@ function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
   const m = pairs.get(s) ?? (pairs.set(s, new Map()), pairs.get(s)!);
   const p = m.get(value) ?? (m.set(value, []), m.get(value)!);
   p[at] = el;
-  onCleanup(() => p[at] === el && (p[at] = undefined));
+  // gone (a panel behind a condition): the other no longer names it
+  onCleanup(() => {
+    if (p[at] !== el) return;
+    p[at] = undefined;
+    const other = p[at === 0 ? 1 : 0];
+    const name = at === 0 ? "aria-labelledby" : "aria-controls";
+    if (other !== undefined && other.getAttribute(name) === el.getAttribute("id")) other.removeAttribute(name);
+  });
   const [tab, panel] = p;
   if (tab !== undefined && panel !== undefined) {
     tab.setAttribute("aria-controls", idOf(panel));

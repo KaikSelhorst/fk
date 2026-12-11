@@ -86,6 +86,27 @@ describe.skipIf(!compiled)("components", () => {
     expect([byId(root, "nav").getAttribute("role"), byId(root, "w").getAttribute("role")]).toEqual([null, null]);
   });
 
+  test("a panel gone (behind a condition): its tab no longer names it; back, named again", async () => {
+    const view = signal("a");
+    const shown = signal(true);
+    const root = await mount(() => (
+      <div>
+        <div>
+          <button id="a" tab={view} value="a">A</button>
+        </div>
+        {shown.value ? <section tabpanel={view} value="a">…</section> : null}
+      </div>
+    ));
+    const a = byId(root, "a");
+    expect(a.getAttribute("aria-controls")).toMatch(/^fk-/);
+    shown.value = false;
+    await tick();
+    expect(a.getAttribute("aria-controls")).toBe(null);
+    shown.value = true;
+    await tick();
+    expect(a.getAttribute("aria-controls")).toMatch(/^fk-/);
+  });
+
   test("toggle: a boolean flipped, or one value of a group set", async () => {
     const sound = signal(false);
     const layout = signal("side");
