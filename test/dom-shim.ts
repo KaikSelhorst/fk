@@ -142,6 +142,8 @@ class MNode {
     return p ? (p.childNodes[p.childNodes.indexOf(this) - 1] ?? null) : null;
   }
   insertBefore(n: MNode, ref: MNode | null) {
+    // before itself: before its next sibling, where it already is (#114)
+    if (ref === n) ref = n.nextSibling;
     if (n.nodeType === 11) {
       for (const k of [...n.childNodes]) this.insertBefore(k, ref);
       return n;

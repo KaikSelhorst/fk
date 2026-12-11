@@ -266,4 +266,10 @@ describe("dom-shim", () => {
     $("p").attachShadow({ mode: "open" }).innerHTML = "<i>in</i>";
     expect((document as any).contains($("p").shadowRoot.firstChild)).toBe(false);
   });
+
+  test("insertBefore(node, node) leaves it where it is (#114)", () => {
+    page(`<p id="a">a</p><p id="b">b</p>`);
+    host.insertBefore($("a"), $("a"));
+    expect(host.innerHTML).toBe(`<p id="a">a</p><p id="b">b</p>`);
+  });
 });
