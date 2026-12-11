@@ -197,7 +197,7 @@ export default () => {
           [<code>value</code>, "both", "any value, read once", "which tip, of several on one signal"],
         ]}
       />
-      <Cost bytes="831" />
+      <Cost bytes="843" />
 
       <h2>Not included</h2>
       <ul class="points">

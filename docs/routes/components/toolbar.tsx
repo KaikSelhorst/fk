@@ -109,7 +109,8 @@ export default () => {
         </li>
         <li>
           <b>Its controls</b>: buttons, links, fields, anything with <code>tabindex</code>; not those disabled, nor those of a popover, a
-          menu or a list inside it (their keys are theirs). Controls added later join it.
+          menu or a list inside it (their keys are theirs). Controls added later join it; the one in the Tab order, once disabled (an Undo
+          used), gives its stop to the next.
         </li>
         <li>
           <b>Vertical</b>: <code>aria-orientation="vertical"</code>, and <kbd>↑</kbd> <kbd>↓</kbd> move instead of <kbd>←</kbd>{" "}
@@ -160,7 +161,7 @@ export default () => {
           [<code>aria-orientation</code>, "the toolbar", <code>"vertical"</code>, "↑ and ↓ move instead"],
         ]}
       />
-      <Cost bytes="505" />
+      <Cost bytes="519" />
 
       <h2>Not included</h2>
       <ul class="points">

@@ -31,11 +31,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   own prop of the same name stays its own. A `value` read from a signal (a
   row's index) is a build error: it is read once, so it names the item.
   Each its module in `src/components/`, gzip over the same app without
-  (`bench/meta/components.ts`, each with its buttons): dialog 1,228 B,
-  popover 1,059 B, menu 1,547 B (the popover's included), tooltip 831 B,
-  toast 748 B, details 263 B, tabs 1,161 B, toggle 461 B, combobox
-  948 B, a select (listbox, its popover included) 2,195 B, toolbar
-  505 B; 0 B for an app without them. A button's own `onClick` runs
+  (`bench/meta/components.ts`, each with its buttons): dialog 1,347 B,
+  popover 1,123 B, menu 1,617 B (the popover's included), tooltip 843 B,
+  toast 747 B, details 263 B, tabs 1,221 B, toggle 516 B, combobox
+  949 B, a select (listbox, its popover included) 2,242 B, toolbar
+  519 B; 0 B for an app without them. A button's own `onClick` runs
   before its component's change, with the state the click was on (the
   item a dialog asks about), and `preventDefault()` there keeps it.
   `enter` and `leave` on a dialog or a popover play as it opens and

@@ -215,6 +215,10 @@ export default () => {
           <code>aria-checked</code> on a toggle; <code>aria-haspopup="menu"</code> on its button.
         </li>
         <li>The items are out of the Tab order: the arrow keys move between them, so the menu is one stop.</li>
+        <li>
+          A <a href="/components/dialog">dialog</a> opened from an item gives the focus back to the menu's button once it closes: the item
+          is in a menu closed since.
+        </li>
       </ul>
 
       <h2>Styling</h2>
@@ -245,7 +249,7 @@ export default () => {
           [<code>value</code>, <code>menu</code>, "any value, read once", "which menu, of several on one signal"],
         ]}
       />
-      <Cost bytes="1,547 (the popover's included)" />
+      <Cost bytes="1,617 (the popover's included)" />
 
       <h2>Not included</h2>
       <ul class="points">

@@ -244,7 +244,7 @@ export default () => {
           [<code>aria-disabled</code>, "an option", <code>"true"</code>, "left out of the keys and the clicks"],
         ]}
       />
-      <Cost bytes="2,195 (a select: the popover's included)" />
+      <Cost bytes="2,242 (a select: the popover's included)" />
 
       <h2>Not included</h2>
       <ul class="points">

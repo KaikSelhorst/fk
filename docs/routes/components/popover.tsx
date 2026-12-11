@@ -179,7 +179,7 @@ export default () => {
           [<code>leave</code>, "the popover", "a function of the element", "animates it as your app closes it (its signal set off); what it returns is waited for"],
         ]}
       />
-      <Cost bytes="1,059" />
+      <Cost bytes="1,123" />
 
       <h2>Not included</h2>
       <ul class="points">

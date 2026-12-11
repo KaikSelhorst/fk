@@ -243,7 +243,7 @@ export default () => {
           [<code>value</code>, "an option", "any value, read once", "what it stands for: the item, its id"],
         ]}
       />
-      <Cost bytes="948" />
+      <Cost bytes="949" />
 
       <h2>Not included</h2>
       <ul class="points">
