@@ -3187,6 +3187,36 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
     });
   }, 90000);
 
+  test("locales under --base: each page in its locale, its messages its own, with a server and in a static build (#70)", async () => {
+    const files = {
+      "routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"] });\n',
+      "messages/en.ts": 'export const hi = () => "hi";\n',
+      "messages/pt.ts": 'export const hi = () => "oi";\n',
+      "routes/index.tsx": 'import { locale, messages } from "fk/i18n";\nexport default () => <p id="hi">{locale()} {messages().hi()}</p>;\n',
+    };
+    const text = (html: string) => /<p id="hi">([^]*?)<\/p>/.exec(html.replace(/<!--[^>]*-->/g, ""))?.[1];
+    await site(files, ["--base", "/repo"], async (dir, _out, b) => {
+      expect(b.exitCode).toBe(0);
+      const port = freePort();
+      const proc = Bun.spawn([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, PORT: String(port), HOST: "localhost" }, stdout: "pipe", stderr: "pipe" });
+      try {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 100 && !(await reachable(`${base}/repo/pt`)); i++) await Bun.sleep(50);
+        for (const [path, shown] of [["/repo/", "en hi"], ["/repo/pt", "pt oi"]]) {
+          const r = await fetch(base + path);
+          expect([path, r.status, text(await r.text())]).toEqual([path, 200, shown]);
+        }
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+    await site(files, ["--static", "--base", "/repo/"], (_dir, out, b) => {
+      expect(b.exitCode).toBe(0);
+      expect([text(readFileSync(join(out, "index.html"), "utf8")), text(readFileSync(join(out, "pt.html"), "utf8"))]).toEqual(["en hi", "pt oi"]);
+    });
+  }, 90000);
+
   test("locales: a route importing a stylesheet, a CSS module, an image or JSON builds, its messages found in its code (#69)", async () => {
     const files = {
       "routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"] });\n',

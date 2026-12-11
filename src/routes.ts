@@ -2271,8 +2271,8 @@ export function locale(): Locale {
   if (i18n.current !== undefined || process.env.FK_BROWSER === "1") return i18n.current! as Locale;
   const st = scope?.getStore();
   if (st !== undefined) return ((runs(st.request).get("locale") as string | undefined) ?? i18n.def) as Locale;
-  // rendering on the server: the router's base is its locale's prefix
-  const b = routerBase();
+  // rendering on the server: the router's base is its locale's prefix (after the deploy base: see localeBase)
+  const b = routerBase().slice(BASE.length);
   return (b === "" ? i18n.def : b.slice(1)) as Locale;
 }
 

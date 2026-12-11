@@ -20,6 +20,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- With locales and a deploy base (`--base`), `locale()` was the base's
+  name while a page rendered: `messages()` was undefined and every page
+  failed, with a server and in a static build. (#70)
+
 - With locales, a route importing a stylesheet, a CSS module, an image or
   JSON stopped the build: fk read it as TypeScript, looking for the
   messages the route uses. Only code is read now. (#69)
