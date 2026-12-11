@@ -1103,6 +1103,13 @@ function activate(path: any[]) {
     }
     if (n.localName === "a" && n.hasAttribute("href")) return;
     if (checkable(n)) return;
+    // a label: its control focused and clicked, unless the click was on it (#113)
+    if (n.localName === "label") {
+      const f = n.getAttribute("for");
+      const c = f !== null ? (n.getRootNode() as MNode).querySelector(`[id="${f}"]`) : n.querySelector("button,input:not([type=hidden]),select,textarea,meter,output,progress");
+      if (c && !path.includes(c)) c.focus(), c.click();
+      return;
+    }
   }
 }
 

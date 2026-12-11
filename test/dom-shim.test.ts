@@ -301,4 +301,14 @@ describe("dom-shim", () => {
     $("off").click();
     expect($("off").checked).toBe(false);
   });
+
+  test("a click on a label clicks and focuses its control (for=, or the one in it), not again when the click is on the control (#113)", () => {
+    page(`<label id="l1" for="c">One</label><input id="c" type="checkbox"><label id="l2">Two <input id="t" type="checkbox"></label>`);
+    tap($("l1"));
+    expect([$("c").checked, document.activeElement]).toEqual([true, $("c")]);
+    tap($("l2"));
+    expect($("t").checked).toBe(true);
+    tap($("t"));
+    expect($("t").checked).toBe(false);
+  });
 });
