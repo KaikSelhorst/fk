@@ -2,7 +2,7 @@
 // each naming the signal and its `value`. The signal says which tab is selected; fk gives the roles,
 // aria-selected, aria-controls, the panels' `hidden`, one tab in the Tab order and the arrow keys.
 import { effect, onCleanup } from "../reactive";
-import { idOf, listsOf, plain, tied, type State } from "./shared";
+import { click, idOf, listsOf, plain, tied, type State } from "./shared";
 
 /** Per signal, per value: its tab and its panel, to tie together (aria-controls, aria-labelledby). */
 const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
@@ -55,7 +55,7 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
   if (tied(b, "tab")) return;
   plain(b);
   b.setAttribute("role", "tab");
-  b.addEventListener("click", () => (s.value = value));
+  click(b, () => (s.value = value));
   b.addEventListener("keydown", keys);
   pair(s, value, b, 0);
   listsOf(pairs.get(s)!, () => tabsOf(s), "tablist");

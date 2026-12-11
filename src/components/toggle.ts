@@ -2,14 +2,14 @@
 // Without one, a boolean flipped; with one, the button sets it (several buttons of one signal: a group);
 // a signal holding a list: each button adds or removes its value.
 import { effect } from "../reactive";
-import { off, on, plain, put, tied, type State } from "./shared";
+import { click, off, on, plain, put, tied, type State } from "./shared";
 
 /** `toggle={signal}` (compiled): aria-pressed while the signal holds its `value` (is true, with none); a click sets it (flips it). */
 export function $toggle(b: HTMLElement, s: State, value?: unknown) {
   if (tied(b, "toggle")) return;
   plain(b);
   // a list: each its own (bold, italic); one value: a group, one pressed
-  b.addEventListener("click", () =>
+  click(b, () =>
     value === undefined ? (s.value = !s.peek()) : Array.isArray(s.peek()) && on(s, value, false) ? off(s, value) : put(s, value),
   );
   // in a menu, a checkbox of its (see menu.ts)

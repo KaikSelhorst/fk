@@ -177,7 +177,7 @@ export default () => {
           [<code>value</code>, "all three", "any value, read once", "which popover, of several on one signal"],
         ]}
       />
-      <Cost bytes="850" />
+      <Cost bytes="985" />
 
       <h2>Not included</h2>
       <ul class="points">

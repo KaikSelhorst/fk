@@ -192,6 +192,39 @@ describe.skipIf(!compiled)("components", () => {
     expect(byId(root, "o").getAttribute("type")).toBe("button");
   });
 
+  test("a button's onClick runs before its component's change: it reads the state the click was on (#96)", async () => {
+    const removing = signal<string | null>("ada");
+    const which = signal<string | null>(null);
+    const view = signal("a");
+    const bold = signal(false);
+    const seen: unknown[] = [];
+    const root = await mount(() => (
+      <div>
+        <button id="c" closes={removing} onClick={() => seen.push(removing.value)}>Remove</button>
+        <button id="o" opens={which} value="x" onClick={() => seen.push(which.value)}>Open</button>
+        <button id="t" tab={view} value="b" onClick={() => seen.push(view.value)}>B</button>
+        <button id="g" toggle={bold} onClick={() => seen.push(bold.value)}>Bold</button>
+      </div>
+    ));
+    for (const id of ["c", "o", "t", "g"]) byId(root, id).click();
+    expect(seen).toEqual(["ada", null, "a", false]);
+    expect([removing.value, which.value, view.value, bold.value]).toEqual([null, "x", "b", true]);
+  });
+
+  test("an onClick that calls preventDefault() keeps the state; one that stops the event still lets it change (#96)", async () => {
+    const open = signal(true);
+    const other = signal(true);
+    const root = await mount(() => (
+      <div>
+        <button id="p" closes={open} onClick={(e) => e.preventDefault()}>Save</button>
+        <button id="s" closes={other} onClick={(e) => e.stopPropagation()}>Close</button>
+      </div>
+    ));
+    byId(root, "p").click();
+    byId(root, "s").click();
+    expect([open.value, other.value]).toEqual([true, false]);
+  });
+
   test("given to a component, its spread on its element ties it the same", async () => {
     const view = signal("a");
     const Tab = (p: any) => <button class="tab" {...p} />;

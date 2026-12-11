@@ -234,7 +234,7 @@ export default () => {
           [<code>closes</code>, "a button in it", "the same signal", "takes it out now"],
         ]}
       />
-      <Cost bytes="746" />
+      <Cost bytes="749" />
     </ComponentPage>
   );
 };

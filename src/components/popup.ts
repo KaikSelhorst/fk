@@ -2,7 +2,7 @@
 // a <dialog> or a popover open while its signal holds its value (truthy, with none), and the buttons that
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
 import { effect, onCleanup } from "../reactive";
-import { idOf, off, on, plain, put, tied, type State } from "./shared";
+import { click, idOf, off, on, plain, put, tied, type State } from "./shared";
 
 type Button = [HTMLButtonElement, boolean];
 /** Per signal, per value: its element (the last made) and its buttons, tied again to each element made. */
@@ -27,7 +27,7 @@ function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
 function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) {
   plain(b);
   // a dialog's button sets the signal; a popover's is the platform's invoker (popoverTargetElement)
-  b.addEventListener("click", () => {
+  click(b, () => {
     if (b.popoverTargetElement) return;
     if (opens) put(s, value);
     else if (on(s, value, false)) off(s, value);

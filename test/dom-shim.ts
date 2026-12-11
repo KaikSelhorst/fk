@@ -534,6 +534,12 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
     preventDefault() {
       this.defaultPrevented = true;
     },
+    composedPath() {
+      const path = [];
+      for (let n = target; n; n = n.parentNode ?? n.host) path.push(n);
+      path.push(document, window);
+      return path;
+    },
     ...init,
   };
   // through a shadow root: its listeners see the target inside; past it, the event goes on from

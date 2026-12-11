@@ -2,7 +2,7 @@
 // `value`; `opens` on its button. fk gives the roles, the keys (↑ ↓ Home End, a letter), the focus on its
 // first item, and the close once an item is chosen; a `toggle` in it is a checkbox of the menu's.
 import { $popover } from "./popup";
-import { off, on, tied, type State } from "./shared";
+import { click, off, on, tied, type State } from "./shared";
 
 /** `menu={signal}` (compiled): a menu while the signal holds its `value` (is truthy, with none). */
 export function $menu(el: HTMLElement, s: State, value?: unknown) {
@@ -42,7 +42,7 @@ export function $menu(el: HTMLElement, s: State, value?: unknown) {
     all[to]!.focus();
   });
   // an item chosen: the menu closes (a checkbox's stays)
-  el.addEventListener("click", (e) => {
+  click(el, (e) => {
     const item = (e.target as Element).closest("[role^=menuitem]");
     if (item?.closest("[role=menu]") === el && item.getAttribute("role") !== "menuitemcheckbox" && on(s, value, false)) off(s, value);
   });

@@ -1,5 +1,6 @@
 // What fk's components share (src/components/*, see GUIDELINES.md, "Components"):
 // a signal the app owns, and the value an element stands for in it.
+import { $delegate } from "../dom";
 import type { Signal } from "../reactive";
 
 /** The signal a component is tied to: any value (which tab, which dialog), or a boolean. */
@@ -29,6 +30,29 @@ export const idOf = (el: Element) => {
   let id = el.getAttribute("id");
   if (!id) el.setAttribute("id", (id = `fk-${++ids}`));
   return id;
+};
+
+type Acting = EventTarget & { $act?: (e: MouseEvent) => void };
+let listening = false;
+
+/**
+ * `fn` on a click on `el` or inside it, after the app's own handlers: a delegated `onClick` runs from
+ * the document, so a listener on the element ran first, and the handler read the state the click had
+ * already changed (#96). The document's listener, added after fk's (a page's module loaded later
+ * delegates its clicks first), runs after them, even past one that stopped the event going up (both
+ * are on the document). One that calls `preventDefault()` keeps the state, as the platform's
+ * invokers do. The innermost element's first, out of a shadow root too.
+ */
+export const click = (el: Element, fn: (e: MouseEvent) => void) => {
+  const a = el as Acting;
+  const prev = a.$act;
+  a.$act = prev ? (e) => (prev(e), fn(e)) : fn;
+  if (listening) return;
+  listening = true;
+  $delegate("click");
+  document.addEventListener("click", (e) => {
+    if (!e.defaultPrevented) for (const n of e.composedPath() as Acting[]) n.$act?.(e);
+  });
 };
 
 /** A button that submits no form, unless its type is written. */

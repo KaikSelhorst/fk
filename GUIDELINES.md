@@ -217,7 +217,7 @@ not a new pattern.
 |---|---|---|---|
 | `modal` | `<dialog>` | which dialog is open | `showModal()`, Esc and a click outside turning it off, the exit before `close()`, its heading naming it |
 | `popover` | any element | which popover is open | `showPopover()`, its buttons as the platform's invokers, the exit |
-| `opens`, `closes` | `<button>` | what it opens or closes | the click, `aria-haspopup`, `type="button"` |
+| `opens`, `closes` | `<button>` | what it opens or closes | the click (after the button's `onClick`, which sees the signal as it was; `preventDefault()` keeps it), `aria-haspopup`, `type="button"` |
 | `tab`, `tabpanel` | `<button>`, any element | which tab is selected | roles, `aria-selected`, `aria-controls`, the arrows, Home and End, the other panels `hidden` |
 | `toggle` | `<button>` | which one is pressed (a boolean flipped, without `value`) | `aria-pressed`, the click |
 | `combobox`, `option` | `<input>`, any element | which option is active | roles, `aria-selected`, `aria-activedescendant`, ↑ ↓ and Enter, the active one scrolled into view |
@@ -307,7 +307,7 @@ needs a decision before it can be built.
 
 | Today | Rule | Verdict |
 |---|---|---|
-| A tab or an option gave its list role to the element right around it: a `<li>` around each became a list of one, and the arrow keys stopped | 2, 7 | **Done:** the list is the element the app wrote the role on, or the one that holds all of a signal's items; a `<li>`, `<ul>` or `<ol>` between gets `role="none"`. Found with the platform's `closest` and `contains`: tabs 1,017 B, listbox 937 B (`bench/meta/components.ts`, a component's `value` kept off the element). |
+| A tab or an option gave its list role to the element right around it: a `<li>` around each became a list of one, and the arrow keys stopped | 2, 7 | **Done:** the list is the element the app wrote the role on, or the one that holds all of a signal's items; a `<li>`, `<ul>` or `<ol>` between gets `role="none"`. Found with the platform's `closest` and `contains`: tabs 1,162 B, listbox 938 B (`bench/meta/components.ts`, a component's `value` kept off the element). |
 | Before it hydrated, a page's tabs had no list and named no panel | 8 | **Done:** the compiler writes the list's role where the items are in the same template, the server ties each tab to its panel with ids made from the signal and the value, and the browser keeps them. Items in a list's rows (`For`) get theirs as the page hydrates. |
 | A toast's time read from its value (`value.duration`) | Components, 4 | **Done:** `data-duration` on the element; the value is what it stands for, of any type. One that is no number warns in development. |
 | Settings with no place: tabs selected only as the arrows move (the APG's manual activation needs another), a tooltip's waits, a list's orientation, a popover that stays open on a click outside (`popover` given a signal cannot also be `"manual"`) | 1, 2 | **To decide:** an attribute HTML or ARIA already has where there is one (`aria-orientation`), or none until an app needs it. A study in the Lab, before tabs' manual activation and the menu's submenus. |

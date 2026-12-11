@@ -174,7 +174,8 @@ export default () => {
             <code>closes</code>
           </b>{" "}
           on a <code>{"<button>"}</code>: a click sets the signal on, or off. They can be anywhere: in the dialog, outside it, in another
-          component given the same signal.
+          component given the same signal. The button's own <code>onClick</code> runs first, with the signal as it was (the item a
+          dialog asks about); <code>e.preventDefault()</code> there keeps it (a form that does not check).
         </li>
         <li>
           <b>The signal</b> is a boolean, or any value: with <code>value</code>, the dialog is open while the signal holds it; without, while
@@ -356,7 +357,7 @@ export default () => {
           [<code>role="alertdialog"</code>, <code>{"<dialog>"}</code>, "", "a dialog that asks for an answer"],
         ]}
       />
-      <Cost bytes="1,012" />
+      <Cost bytes="1,152" />
 
       <h2>Not included</h2>
       <ul class="points">
