@@ -49,6 +49,7 @@ export function Page() {
         <li option={fruit} value="pear">Pear</li>
       </ul>
       <div role="toolbar"><button>B</button></div>
+      <section tabindex="-1" tabpanel={view} value="own">own</section>
     </main>
   );
 }

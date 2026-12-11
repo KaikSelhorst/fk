@@ -317,6 +317,10 @@ export default () => {
           <code>type="button"</code> unless you write one: a tab inside a form does not submit it.
         </li>
         <li>
+          Each panel is in the Tab order (<code>tabindex="0"</code>), so <kbd>Tab</kbd> from its tab reaches it, even with nothing to
+          focus in it; write your own <code>tabindex</code> and fk leaves it.
+        </li>
+        <li>
           A panel behind a condition: its tab names it only while it is in the page.
         </li>
       </ul>

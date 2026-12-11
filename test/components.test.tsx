@@ -39,6 +39,8 @@ describe.skipIf(!compiled)("components", () => {
     expect([a.getAttribute("role"), a.getAttribute("type"), pa.getAttribute("role")]).toEqual(["tab", "button", "tabpanel"]);
     expect([a.getAttribute("aria-selected"), b.getAttribute("aria-selected"), a.tabIndex, b.tabIndex]).toEqual(["true", "false", 0, -1]);
     expect([pa.hidden, pb.hidden]).toEqual([false, true]);
+    // a panel in the Tab order, reached from its tab with nothing to focus in it (#102)
+    expect([pa.tabIndex, pb.tabIndex]).toEqual([0, 0]);
     // each tab tied to its panel, both ways
     expect(a.getAttribute("aria-controls")).toBe(pa.getAttribute("id"));
     expect(pb.getAttribute("aria-labelledby")).toBe(b.getAttribute("id"));
@@ -452,7 +454,7 @@ describe.skipIf(!compiled)("components", () => {
     // the server's list and ids, kept: the first tab and its panel tied as written
     expect(html).toContain('<div role="tablist"><button type="button" role="tab" aria-selected="true" tabindex="0" id="fk-s1-code-t"');
     expect(byId(root, "fk-s1-code-t").getAttribute("aria-controls")).toBe("fk-s1-code-p");
-    expect(html).toContain('<section role="tabpanel" id="fk-s1-code-p" aria-labelledby="fk-s1-code-t"');
+    expect(html).toContain('<section role="tabpanel" tabindex="0" id="fk-s1-code-p" aria-labelledby="fk-s1-code-t"');
     // tabs with no panel written: their tie left out
     expect(html).toContain('<button type="button" role="tab" aria-selected="false" tabindex="-1" id="fk-s1-preview-t">');
     expect(html).toContain('id="fk-s1-spread-t"');
@@ -474,8 +476,8 @@ describe.skipIf(!compiled)("components", () => {
     // the list around the tabs, each tab and its panel tied by ids made from the signal and the value
     expect(html).toContain('<div role="tablist"><button type="button" role="tab" aria-selected="true" tabindex="0" id="fk-s1-code-t" aria-controls="fk-s1-code-p">Code</button>');
     expect(html).toContain('<button type="button" role="tab" aria-selected="false" tabindex="-1" id="fk-s1-preview-t" aria-controls="fk-s1-preview-p">Preview</button>');
-    expect(html).toContain('<section role="tabpanel" id="fk-s1-code-p" aria-labelledby="fk-s1-code-t">code</section>');
-    expect(html).toContain('<section role="tabpanel" hidden id="fk-s1-preview-p" aria-labelledby="fk-s1-preview-t">preview</section>');
+    expect(html).toContain('<section role="tabpanel" tabindex="0" id="fk-s1-code-p" aria-labelledby="fk-s1-code-t">code</section>');
+    expect(html).toContain('<section role="tabpanel" tabindex="0" hidden id="fk-s1-preview-p" aria-labelledby="fk-s1-preview-t">preview</section>');
     // a wrapper each (#88): the list holds them all, the wrappers role=none; a tab's own id kept
     expect(html).toMatch(/<ul role="tablist"><li role="none"><button type="button" role="tab" [^>]*>One<\/button><\/li><li role="none"><button id="two" type="button" role="tab" aria-selected="false" tabindex="-1" aria-controls="fk-s\d+-two-p"/);
     // options in groups: the element around the groups is the listbox
@@ -492,6 +494,8 @@ describe.skipIf(!compiled)("components", () => {
     // a listbox: its role and Tab stop written once (not the list role the options give too), its options' state
     expect(html).toContain('<ul popover="" role="listbox" tabindex="0"><li role="option" aria-selected="false">Apple</li><li role="option" aria-selected="true">Pear</li></ul>');
     expect(html).toContain('<div role="toolbar"><button>B</button></div>');
+    // its own tabindex written: kept, fk's left out (#102)
+    expect(html).toContain('<section tabindex="-1" role="tabpanel" hidden id="fk-s1-own-p" aria-labelledby');
     expect(html).toContain('<details><summary>Returns</summary></details>');
     expect(html).toContain('<button type="button" aria-pressed="true">B</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">I</button>');

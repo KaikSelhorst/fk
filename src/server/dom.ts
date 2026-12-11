@@ -213,7 +213,7 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
     if (k === "value" && valued) continue;
     if (k === "class") s += $scls(props[k]);
     else if ((UI.has(k) || k === "popover") && signal) {
-      const ui = $sui(k, props[k], props.value, typed, props.id != null);
+      const ui = $sui(k, props[k], props.value, typed, props.id != null, props.tabindex != null || props.tabIndex != null);
       typed ||= ui.startsWith(' type="button"');
       s += ui;
     } else if (!UI.has(k)) s += $sa(name, props[k]);
@@ -757,7 +757,7 @@ export const uiId = (s: unknown, value: unknown, tab: boolean) =>
  * type, which gets `type="button"` (it submits no form). `id`: whether the
  * element has its own.
  */
-export function $sui(name: string, s: unknown, value: unknown, typed: boolean, id = false): string {
+export function $sui(name: string, s: unknown, value: unknown, typed: boolean, id = false, tabbed = false): string {
   const v = typeof s === "object" && s !== null ? (s as { value: unknown }).value : s;
   const on = value === undefined ? !!v : Array.isArray(v) ? v.includes(value) : v === value;
   const type = typed ? "" : ' type="button"';
@@ -768,12 +768,12 @@ export function $sui(name: string, s: unknown, value: unknown, typed: boolean, i
     const tab = name === "tab";
     const own = id ? "" : ` id="${uiId(s, value, tab)}"`;
     const other = ` ${tab ? "aria-controls" : "aria-labelledby"}="${uiId(s, value, !tab)}"`;
-    return tab ? `${type} role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"${own}${other}` : ` role="tabpanel"${on ? "" : " hidden"}${own}${other}`;
+    return tab ? `${type} role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"${own}${other}` : ` role="tabpanel"${tabbed ? "" : ' tabindex="0"'}${on ? "" : " hidden"}${own}${other}`;
   }
   if (name === "toggle") return `${type} aria-pressed="${on}"`;
   if (name === "option") return ` role="option" aria-selected="${on}"`;
   if (name === "combobox") return ' role="combobox" aria-autocomplete="list"';
-  if (name === "listbox") return ' role="listbox" tabindex="0"';
+  if (name === "listbox") return ` role="listbox"${tabbed ? "" : ' tabindex="0"'}`;
   if (name === "menu") return ' role="menu" popover=""';
   if (name === "tooltip") return ' role="tooltip" popover="hint"';
   if (name === "open") return on ? " open" : "";

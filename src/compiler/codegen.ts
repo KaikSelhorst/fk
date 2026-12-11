@@ -851,7 +851,9 @@ export class Codegen {
           // `type="button"` once, on a <button> with none (a popover's is HTML's attribute, no type)
           if (name !== "popover") typedOnce = true;
           const id = el.attrs.some((x) => x.kind !== "spread" && x.name === "id");
-          dyn(`_$sui(${JSON.stringify(name)}, ${val({ code: codeOf(a), live: false, deref: false })}, ${val({ code: vc, live: false, deref: false })}, ${typed}${id ? ", true" : ""})`);
+          // its own tabindex written: fk's (a panel's, a listbox's) left out
+          const tabbed = el.attrs.some((x) => x.kind !== "spread" && x.name === "tabindex");
+          dyn(`_$sui(${JSON.stringify(name)}, ${val({ code: codeOf(a), live: false, deref: false })}, ${val({ code: vc, live: false, deref: false })}, ${typed}${id || tabbed ? `, ${id}` : ""}${tabbed ? ", true" : ""})`);
           continue;
         }
         if (a.kind === "expr" || PROPERTIES.has(name)) {

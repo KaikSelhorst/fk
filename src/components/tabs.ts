@@ -73,6 +73,8 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
 export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
   if (tied(p, "tabpanel")) return;
   p.setAttribute("role", "tabpanel");
+  // in the Tab order, so a panel with nothing to focus in it is reached from its tab (the APG's), unless the app said
+  if (!p.hasAttribute("tabindex")) p.tabIndex = 0;
   pair(s, value, p, 1);
   effect(() => (p.hidden = s.value !== value));
 }
