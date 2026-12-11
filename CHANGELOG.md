@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A link to the page shown got no `aria-current` when its path was written
+  another way than the page's (`/tags/c++` and `href()`'s
+  `/tags/c%2B%2B`): links now compare decoded segments, as the routes
+  match them. (#61)
+
 - `fk build --static` wrote a page whose parameter a URL encodes (`c++`,
   `café`, a space) under the encoded name (`posts/c%2B%2B.html`), which
   a host, decoding the path, never finds: a 404. Files are now named as

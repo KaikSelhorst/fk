@@ -253,6 +253,8 @@ describe("router", () => {
     // the link to the page rendered: aria-current in the HTML, before any script
     const one = await serverRender("routes", (app) => app.App({ url: "/users/1" }));
     expect(one).toContain('<a href="/users/1" aria-current="page">one</a>');
+    // the same path written another way (a percent-encoded character): the same page
+    expect(await serverRender("routes", (app) => app.App({ url: "/users/%31" }))).toContain('<a href="/users/1" aria-current="page">one</a>');
     navigate("/users/2");
     const warn = spyOn(console, "warn");
     const root = takeOver(markup, () => routes.App({}));

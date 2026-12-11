@@ -206,10 +206,20 @@ function browser(): RouterState {
 /** The page's links, kept to mark them on each navigation (see markLink); each leaves with what made it (its owner's cleanup). */
 const links = new Set<Element>();
 
-/** Whether `href` goes to the page at `url` (the same path: `aria-current="page"`, not a section). */
+/**
+ * Whether `href` goes to the page at `url` (the same path: `aria-current="page"`, not a section).
+ * The same path however it is written: `/tags/c++` and href()'s `/tags/c%2B%2B` are one page.
+ */
 const isCurrent = (href: string | URL | HTMLAnchorElement, url: URL) => {
   const u = typeof href === "string" ? new URL(href, url) : href;
-  return u.origin === url.origin && u.pathname === url.pathname;
+  if (u.origin !== url.origin) return false;
+  const a = u.pathname;
+  const b = url.pathname;
+  if (a === b) return true;
+  if (!a.includes("%") && !b.includes("%")) return false;
+  const x = segments(a);
+  const y = segments(b);
+  return x.length === y.length && x.every((s, i) => s === y[i]);
 };
 
 /** A link whose href changes on the same page is marked again (made once, for the first such link). */
