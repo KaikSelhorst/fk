@@ -17,6 +17,12 @@ function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
     tab.setAttribute("aria-controls", idOf(panel));
     panel.setAttribute("aria-labelledby", idOf(tab));
   }
+  // hydrated, the server's tie to one never written (a panel behind a condition) left out
+  else queueMicrotask(() => {
+    const [t, q] = p;
+    if (t !== undefined && q === undefined && t.getAttribute("aria-controls")?.startsWith("fk-s")) t.removeAttribute("aria-controls");
+    if (q !== undefined && t === undefined && q.getAttribute("aria-labelledby")?.startsWith("fk-s")) q.removeAttribute("aria-labelledby");
+  });
 }
 
 /** The arrow keys (Up and Down in a vertical list), Home and End: the next tab focused and selected. */

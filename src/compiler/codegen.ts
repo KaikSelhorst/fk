@@ -32,6 +32,53 @@ const isUi = (a: Attr): boolean => a.kind === "expr" && UI.has(a.name);
 const uiOn = (el: ElementNode) => (a: Attr): boolean => isUi(a) || (el.name === "details" && a.kind === "expr" && a.name === "open");
 /** Whether the element's `value` is its component's (what it stands for in its signal): a combobox's is the input's own. */
 const valued = (el: ElementNode) => el.attrs.some((a) => uiOn(el)(a) && nameOf(a) !== "combobox");
+/** The list role of the items' attribute (see listRoles). */
+const LIST_OF: Record<string, string> = { tab: "tablist", option: "listbox" };
+/**
+ * The roles the server writes for a template's tabs and options, as the
+ * browser gives them (`listsOf` in src/components/shared.ts), so the page is
+ * right before it hydrates: an item inside an element with the role written
+ * is in that one; the others of a signal are in the element that holds them
+ * all, which gets the role; a <li>, <ul> or <ol> between a list and its items
+ * gets role="none". An element with a spread is left as it is (its props are
+ * known only as it renders), and so are items in other templates (a list's
+ * rows): the browser gives theirs.
+ */
+function listRoles(root: ElementNode): Map<ElementNode, string> {
+  const out = new Map<ElementNode, string>();
+  const groups = new Map<string, ElementNode[][]>();
+  const roleOf = (el: ElementNode) => el.attrs.find((a) => a.kind !== "spread" && a.name === "role");
+  const open = (el: ElementNode) => roleOf(el) === undefined && !el.attrs.some((a) => a.kind === "spread");
+  const visit = (el: ElementNode, up: ElementNode[]) => {
+    for (const a of el.attrs)
+      if (a.kind === "expr" && LIST_OF[a.name] !== undefined && up.length > 0) {
+        const key = `${LIST_OF[a.name]} ${a.code}`;
+        groups.set(key, [...(groups.get(key) ?? []), up]);
+      }
+    for (const c of el.children) if (c.kind === "element" && isIntrinsic(c.name)) visit(c, [...up, el]);
+  };
+  visit(root, []);
+  for (const [key, paths] of groups) {
+    const role = key.slice(0, key.indexOf(" "));
+    const between = (up: ElementNode[], list: ElementNode) => {
+      for (const p of up.slice(up.indexOf(list) + 1)) if (open(p) && (p.name === "li" || p.name === "ul" || p.name === "ol")) out.set(p, "none");
+    };
+    const rest: ElementNode[][] = [];
+    for (const up of paths) {
+      const written = up.findLast((p) => { const r = roleOf(p); return r?.kind === "string" && r.value === role; });
+      if (written === undefined) rest.push(up);
+      else between(up, written);
+    }
+    if (rest.length === 0) continue;
+    let n = 0;
+    while (n < rest[0]!.length && rest.every((up) => up[n] === rest[0]![n])) n++;
+    const list = rest[0]![n - 1];
+    if (list === undefined) continue;
+    if (open(list)) out.set(list, role);
+    for (const up of rest) between(up, list);
+  }
+  return out;
+}
 const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
 const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
 const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$option", "$menu", "$tooltip", "$shows", "$toast", "$open", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Html", "$Meta", "$Link"];
@@ -750,6 +797,7 @@ export class Codegen {
     const value = (code: string) => `v(${values.push(code) - 1})`;
     // the value as the page shows it (`x.value` read, the server keeps no binding)
     const val = (x: Expr) => value(x.deref ? `(${x.code}).value` : x.code);
+    const lists = listRoles(root);
     const hasContent = (el: ElementNode) => el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
 
     const walk = (el: ElementNode, parentSvg: boolean, ancestors: string[]) => {
@@ -787,7 +835,8 @@ export class Codegen {
           const v = el.attrs.find((x): x is Exclude<Attr, { kind: "spread" }> => x.kind !== "spread" && x.name === "value");
           const vc = v === undefined ? "undefined" : v.kind === "expr" ? v.code : v.kind === "string" ? JSON.stringify(v.value) : "true";
           const typed = el.name !== "button" || el.attrs.some((x) => x.kind !== "spread" && x.name === "type");
-          dyn(`_$sui(${JSON.stringify(name)}, ${val({ code: codeOf(a), live: false, deref: false })}, ${val({ code: vc, live: false, deref: false })}, ${typed})`);
+          const id = el.attrs.some((x) => x.kind !== "spread" && x.name === "id");
+          dyn(`_$sui(${JSON.stringify(name)}, ${val({ code: codeOf(a), live: false, deref: false })}, ${val({ code: vc, live: false, deref: false })}, ${typed}${id ? ", true" : ""})`);
           continue;
         }
         if (a.kind === "expr" || PROPERTIES.has(name)) {
@@ -807,6 +856,9 @@ export class Codegen {
         stat += a.kind === "bool" ? ` ${name}="${enumerated(name, true) ?? ""}"` : ` ${name}="${escapeAttr(this.url(name, a.value))}"`;
       }
       if (cls !== null) dyn(`_$scls(${cls})`);
+      // the list of the tabs or options written in it, or an element between them and it (see listRoles)
+      const role = lists.get(el);
+      if (role !== undefined) stat += ` role="${role}"`;
       // a link to the page being rendered: aria-current, in the HTML (see $link)
       const link = this.links && el.name === "a" && !spread ? el.attrs.find((a) => a.kind !== "spread" && a.name === "href") : undefined;
       if (link !== undefined && link.kind !== "spread")

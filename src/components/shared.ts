@@ -24,7 +24,7 @@ export const off = (s: State, value: unknown) => {
 };
 
 let ids = 0;
-/** The element's id, given one if it has none (for aria-controls, aria-labelledby, aria-activedescendant). */
+/** The element's id, given one if it has none (for aria-controls, aria-labelledby, aria-activedescendant): `fk-<n>`, never the server's (`fk-s…`). */
 export const idOf = (el: Element) => {
   let id = el.getAttribute("id");
   if (!id) el.setAttribute("id", (id = `fk-${++ids}`));

@@ -11,6 +11,8 @@ export function Page() {
   const tip = signal(false);
   const faq = signal("shipping");
   const formats = signal(["bold"]);
+  const step = signal("one");
+  const active = signal("x");
   return (
     <main>
       <div>
@@ -30,6 +32,35 @@ export function Page() {
       <details open={faq} value="returns"><summary>Returns</summary></details>
       <button toggle={formats} value="bold">B</button>
       <button toggle={formats} value="italic">I</button>
+      <ul>
+        <li><button tab={step} value="one">One</button></li>
+        <li><button id="two" tab={step} value="two">Two</button></li>
+      </ul>
+      <input combobox={active} />
+      <div>
+        <div role="group"><li option={active} value="x">X</li></div>
+        <div role="group"><li option={active} value="y">Y</li></div>
+      </div>
+    </main>
+  );
+}
+
+/** Tabs only (the test DOM has no popover), to hydrate. */
+export function Tabs() {
+  const view = signal("code");
+  const step = signal("one");
+  return (
+    <main>
+      <div>
+        <button tab={view} value="code">Code</button>
+        <button tab={view} value="preview">Preview</button>
+        <Tab tab={view} value="spread">Spread</Tab>
+      </div>
+      <section tabpanel={view} value="code">code</section>
+      <ul>
+        <li><button tab={step} value="one">One</button></li>
+        <li><button id="two" tab={step} value="two">Two</button></li>
+      </ul>
     </main>
   );
 }

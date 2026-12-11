@@ -16,7 +16,7 @@ import { createRoot } from "./reactive";
 import { fnResponse, routeTail } from "./routes";
 import { shared } from "./resource";
 import { rtl } from "./head";
-import { collected, escAttr, markup, streaming, type Later } from "./server/dom";
+import { collected, escAttr, markup, streaming, type Later, type UiIds } from "./server/dom";
 
 export interface RenderOptions {
   /** how many times to render again for what loads (resources, lazy components) before giving up (default 10) */
@@ -33,9 +33,11 @@ interface Page {
   /** the `<html>` element's attributes a `<html lang>` rendered (null: one left off) */
   html: Map<string, string | null>;
   status: number;
+  /** the components' ids given so far (see uiId in server/dom.ts) */
+  ids: UiIds;
 }
 
-const newPage = (): Page => ({ head: new Map(), html: new Map(), status: 200 });
+const newPage = (): Page => ({ head: new Map(), html: new Map(), status: 200, ids: { of: new WeakMap(), n: 0 } });
 
 /** A page's resources' values by place (sent to the browser). */
 type Data = Record<string, unknown>;
@@ -58,6 +60,7 @@ function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, pa
   collected.head = page.head;
   collected.html = page.html;
   collected.status = page.status;
+  collected.ids = page.ids;
   try {
     return fn();
   } finally {
@@ -69,6 +72,7 @@ function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, pa
     collected.head = null;
     collected.html = null;
     collected.status = 200;
+    collected.ids = null;
   }
 }
 
@@ -172,7 +176,8 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           let wait = b.wait;
           for (let n = 1; ; n++) {
             await Promise.all(wait);
-            const r = pass(data, [], [], newPage(), b.render);
+            // the shell's ids go on: a boundary's never one the page already has
+            const r = pass(data, [], [], { ...newPage(), ids: page.ids }, b.render);
             if (r.wait.length > 0 && n < passes) {
               wait = r.wait;
               continue;

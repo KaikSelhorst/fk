@@ -206,7 +206,7 @@ function attrs(props: Record<string, unknown> | null | undefined): string {
     // a component's attribute: its state's HTML given a signal; any other value is the component's own prop, not
     // written (in the browser, not enumerable: see the compiler's uiRef); `popover` a string is HTML's
     const signal = (props[k] as { peek?: unknown } | null)?.peek !== undefined;
-    s += k === "class" ? $scls(props[k]) : (UI.has(k) || k === "popover") && signal ? $sui(k, props[k], props.value, true) : UI.has(k) ? "" : $sa(name, props[k]);
+    s += k === "class" ? $scls(props[k]) : (UI.has(k) || k === "popover") && signal ? $sui(k, props[k], props.value, true, props.id != null) : UI.has(k) ? "" : $sa(name, props[k]);
   }
   return s;
 }
@@ -671,8 +671,13 @@ export function hydrate(_code: unknown, _container: unknown): never {
 // The head's tags and the status (src/head.ts is the browser's side)
 // ---------------------------------------------------------------------------
 
-/** What a render collects: the head's tags by key, the `<html>` element's attributes, and the status (fk/server sets and reads it around each render). */
-export const collected: { head: Map<string, string> | null; html: Map<string, string | null> | null; status: number } = { head: null, html: null, status: 200 };
+/** What a render collects: the head's tags by key, the `<html>` element's attributes, the status, and the components' ids (fk/server sets and reads it around each render). */
+export const collected: { head: Map<string, string> | null; html: Map<string, string | null> | null; status: number; ids: UiIds | null } = {
+  head: null,
+  html: null,
+  status: 200,
+  ids: null,
+};
 
 /** A head tag, written for the page's head (the latest rendered for a key wins). */
 function headTag(tag: string, props: Record<string, unknown>): null {
@@ -721,19 +726,40 @@ export function Status(props: { code: number }): null {
   return null;
 }
 
+/** Per signal, and per value that is an object: a number for the ids the server gives (see uiId), counted per page. */
+export type UiIds = { of: WeakMap<object, number>; n: number };
+const outside: UiIds = { of: new WeakMap(), n: 0 };
+const numberOf = (o: object) => {
+  const ids = collected.ids ?? outside;
+  return ids.of.get(o) ?? (ids.of.set(o, ++ids.n), ids.n);
+};
+/**
+ * The id the server gives a tab (`t`) or its panel (`p`): `fk-s<signal>-<value>`, the same for both
+ * sides wherever each is written, and never one the browser gives (`fk-<n>`, see src/components/shared.ts).
+ */
+export const uiId = (s: unknown, value: unknown, tab: boolean) =>
+  `fk-s${typeof s === "object" && s !== null ? numberOf(s) : 0}-${typeof value === "object" && value !== null ? `o${numberOf(value)}` : escAttr(encodeURIComponent(String(value)))}-${tab ? "t" : "p"}`;
+
 /**
  * A component's attribute (compiled; src/components/): the HTML of its state
  * as the browser will set it, so a page shows it before it hydrates (a tab
  * selected, the other panels hidden). `typed`: false for a <button> with no
- * type, which gets `type="button"` (it submits no form).
+ * type, which gets `type="button"` (it submits no form). `id`: whether the
+ * element has its own.
  */
-export function $sui(name: string, s: unknown, value: unknown, typed: boolean): string {
+export function $sui(name: string, s: unknown, value: unknown, typed: boolean, id = false): string {
   const v = typeof s === "object" && s !== null ? (s as { value: unknown }).value : s;
   const on = value === undefined ? !!v : Array.isArray(v) ? v.includes(value) : v === value;
   const type = typed ? "" : ' type="button"';
   if (name === "popover") return typeof s === "object" && s !== null ? ' popover=""' : $sa("popover", s);
-  if (name === "tab") return `${type} role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"`;
-  if (name === "tabpanel") return ` role="tabpanel"${on ? "" : " hidden"}`;
+  // a tab and its panel tied by ids made from the signal and the value, so each names the other before
+  // either is written (one with its own id: the browser ties them again as it hydrates)
+  if (name === "tab" || name === "tabpanel") {
+    const tab = name === "tab";
+    const own = id ? "" : ` id="${uiId(s, value, tab)}"`;
+    const other = ` ${tab ? "aria-controls" : "aria-labelledby"}="${uiId(s, value, !tab)}"`;
+    return tab ? `${type} role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"${own}${other}` : ` role="tabpanel"${on ? "" : " hidden"}${own}${other}`;
+  }
   if (name === "toggle") return `${type} aria-pressed="${on}"`;
   if (name === "option") return ` role="option" aria-selected="${on}"`;
   if (name === "combobox") return ' role="combobox" aria-autocomplete="list"';
