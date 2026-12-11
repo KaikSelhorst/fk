@@ -1,6 +1,6 @@
 // A site with no server, and a deploy base (fk build --static, --base): the
 // pieces apart (the base on a URL, a navigation's data by path, the compiler).
-// The whole of it, built and served: cli.test.ts.
+// The whole of it, built and served: cli-static.test.ts.
 import { describe, expect, test } from "bun:test";
 import { compile } from "../src/compiler/index";
 import { baseUrl } from "../src/elements";

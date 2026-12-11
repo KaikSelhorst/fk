@@ -2,8 +2,8 @@
 // page; requests to the server) never becomes code or reaches what it should
 // not. Elsewhere: a write from another site refused (routes.test.ts, "a write
 // from another site"), a navigation's data only for its path's files
-// (routes.test.ts), fk dev's public files and an encoded `../`, fk build's
-// --outdir (cli.test.ts).
+// (routes.test.ts), fk dev's public files and an encoded `../`
+// (cli-server.test.ts), fk build's --outdir (cli-routes.test.ts).
 import { container } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Dynamic, ErrorBoundary, render, signal } from "fk";

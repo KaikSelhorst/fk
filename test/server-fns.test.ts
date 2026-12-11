@@ -1,7 +1,7 @@
 // Server functions at build time (src/server-fns.ts): what the plugin finds
 // in a module, what the server's and the browser's builds get of it, and the
 // misuses it refuses. Their runtime is in routes.test.ts, an app end to end in
-// cli.test.ts.
+// cli-routes.test.ts.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

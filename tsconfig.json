@@ -1,7 +1,7 @@
 {
   "include": ["src", "test", "bin"],
   // apps with a routes/ folder: their routes' types (fk-env.d.ts) would type
-  // every other test's links; each is checked on its own (test/cli.test.ts)
+  // every other test's links; each is checked on its own (test/cli-commands.test.ts)
   "exclude": ["node_modules", "test/typed-app*", "test/routes-app"],
   "compilerOptions": {
     "target": "ESNext",

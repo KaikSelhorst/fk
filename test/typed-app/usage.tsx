@@ -1,6 +1,6 @@
 // What the routes' types check, wherever a route is used: each line marked
 // as an expected error must be one (tsc fails if it is not), and nothing
-// else may be. test/cli.test.ts builds this app and runs tsc on it.
+// else may be. test/cli-commands.test.ts builds this app and runs tsc on it.
 import { api } from "fk/api";
 import type { JSX } from "fk";
 import { resource } from "fk";

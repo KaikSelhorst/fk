@@ -1,6 +1,6 @@
 // File-based routing: the scan of a routes/ folder (src/routes-scan.ts) and
 // the matching fk/routes does with it. The app end to end (server, data,
-// the browser's bundle) is in cli.test.ts.
+// the browser's bundle) is in cli-routes.test.ts.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
