@@ -38,7 +38,8 @@ export {
 export { $modal, $popover, $opens, $closes } from "./components/popup";
 export { $tab, $tabpanel } from "./components/tabs";
 export { $toggle } from "./components/toggle";
-export { $combobox, $option } from "./components/listbox";
+export { $combobox, $listbox, $option } from "./components/listbox";
+export { $toolbar } from "./components/toolbar";
 export { $menu } from "./components/menu";
 export { $tooltip, $shows } from "./components/tooltip";
 export { $toast } from "./components/toast";

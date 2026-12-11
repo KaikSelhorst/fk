@@ -123,8 +123,10 @@ type Common<E> = EventProps<E> & {
   popover?: AttrValue | Signal<any>;
   /** a tab's panel: shown while the signal holds its `value`, hidden otherwise (see `tab`) */
   tabpanel?: Signal<any>;
-  /** an option of a `combobox`'s list: active while the signal holds its `value` */
+  /** an option of a `combobox`'s or a `listbox`'s list: active (chosen, in a listbox) while the signal holds its `value` */
   option?: Signal<any>;
+  /** a list to choose from: the signal is its chosen option's `value`; ↑ ↓ Home End and letters move it, Enter, Space or a click chooses and closes the popover it is in */
+  listbox?: Signal<any>;
   /** a menu (a popover of actions, `opens` on its button): open while the signal holds its `value` (is truthy, with none) */
   menu?: Signal<any>;
   /** a tip, shown while the signal holds its `value` (is truthy, with none): `shows` on what it describes opens it */

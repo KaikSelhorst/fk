@@ -1,13 +1,18 @@
-// combobox and option (compiled, see GUIDELINES.md, "Components"): an input whose arrow keys move
-// through options, each naming the signal and its `value`. The signal is the active option; Enter
-// clicks it (its link or button, or itself). fk gives the roles, aria-selected and aria-activedescendant
-// (a screen reader says the option while focus stays in the input), and scrolls the active one into view.
+// combobox, listbox and option (compiled, see GUIDELINES.md, "Components"): options, each naming the
+// signal and its `value`, moved through from an input (combobox: the signal is the active option, Enter
+// clicks it, its link or button, or itself) or from their list (listbox: the signal is the chosen one,
+// a click or Enter chooses it and closes the popover it is in). fk gives the roles, aria-selected and
+// aria-activedescendant (a screen reader says the option while focus stays where it is), and scrolls
+// the active one into view.
 import { effect, onCleanup } from "../reactive";
-import { idOf, listsOf, tied, type State } from "./shared";
+import { click, idOf, listsOf, tied, type State } from "./shared";
 
 type Option = HTMLElement & { $v?: unknown };
-/** Per signal: its input, and its options by value. */
-const lists = new WeakMap<object, { input?: HTMLInputElement; list?: HTMLElement; options: Map<unknown, Option> }>();
+/** Per signal: its input (a combobox's) or its listbox, its list, its options by value, and how one is chosen (a listbox's). */
+const lists = new WeakMap<
+  object,
+  { input?: HTMLInputElement; box?: HTMLElement; list?: HTMLElement; options: Map<unknown, Option>; pick?: (o: Option) => void }
+>();
 const of = (s: State) => lists.get(s) ?? (lists.set(s, { options: new Map() }), lists.get(s)!);
 
 /** The input and the list tied (aria-controls), once both are known. */
@@ -42,6 +47,77 @@ export function $combobox(input: HTMLInputElement, s: State) {
   });
 }
 
+/** The options of a list a key can move to: in the page's order, those not disabled. */
+const enabled = (list: HTMLElement) =>
+  [...list.querySelectorAll<Option>("[role=option]")].filter((o) => "$v" in o && o.getAttribute("aria-disabled") !== "true");
+
+/**
+ * `listbox={signal}` (compiled): a list to choose from, the signal its chosen option's `value`. Focused
+ * (one stop in the Tab order), ↑ ↓ Home End move the choice, letters typed go to the option they start;
+ * Enter, Space or a click chooses and closes the popover it is in (a select: `opens` on its button),
+ * which gives it the focus as it opens.
+ */
+export function $listbox(box: HTMLElement, s: State) {
+  if (tied(box, "listbox")) return;
+  const l = of(s);
+  l.box = l.list = box;
+  box.setAttribute("role", "listbox");
+  if (!box.hasAttribute("tabindex")) box.tabIndex = 0;
+  // its options made first: the chosen one pointed at now (made later, each points itself)
+  const chosen = l.options.get(s.peek());
+  if (chosen !== undefined) box.setAttribute("aria-activedescendant", idOf(chosen));
+  const pop = () => box.closest<HTMLElement>("[popover]");
+  l.pick = (o) => {
+    if (o.getAttribute("aria-disabled") === "true") return;
+    s.value = o.$v;
+    const p = pop();
+    if (p?.matches(":popover-open")) p.hidePopover();
+  };
+  // an option clicked (its own, after the app's onClick)
+  click(box, (e) => {
+    const o = (e.target as Element).closest<Option>("[role=option]");
+    if (o !== null && "$v" in o && box.contains(o)) l.pick!(o);
+  });
+  // its popover, once it is in the page: as it opens, the focus on the list, its chosen option in view
+  queueMicrotask(() =>
+    pop()?.addEventListener("toggle", (e) => {
+      if ((e as ToggleEvent).newState !== "open") return;
+      box.focus();
+      l.options.get(s.peek())?.scrollIntoView({ block: "nearest" });
+    }),
+  );
+  let typed = "";
+  let at = -1e9;
+  box.addEventListener("keydown", (e) => {
+    const k = e.key;
+    const all = enabled(box);
+    const n = all.length;
+    const i = all.indexOf(l.options.get(s.peek())!);
+    // letters typed half a second apart at most are one search; a space then is one of them
+    const going = e.timeStamp - at < 500;
+    if (k === "Enter" || (k === " " && !going)) {
+      e.preventDefault();
+      const o = l.options.get(s.peek());
+      if (o !== undefined) l.pick!(o);
+      return;
+    }
+    let to = k === "ArrowDown" ? Math.min(i + 1, n - 1) : k === "ArrowUp" ? Math.max(i - 1, 0) : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
+    // letters typed: the next option they start; one letter again and again goes through those it starts
+    if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      typed = (going ? typed : "") + k.toLowerCase();
+      at = e.timeStamp;
+      const q = /^(.)\1*$/.test(typed) ? typed[0]! : typed;
+      for (let j = q.length === 1 ? 1 : 0; j <= n && to < 0; j++) {
+        const o = all[(i + j + n) % n];
+        if (o?.textContent!.trim().toLowerCase().startsWith(q)) to = (i + j + n) % n;
+      }
+    }
+    if (to < 0 || n === 0) return;
+    e.preventDefault();
+    s.value = all[to]!.$v;
+  });
+}
+
 /** `option={signal}` (compiled): an option of the list that holds the signal's options, active while the signal holds its `value`. */
 export function $option(o: Option, s: State, value: unknown) {
   if (tied(o, "option")) return;
@@ -50,7 +126,8 @@ export function $option(o: Option, s: State, value: unknown) {
   o.setAttribute("role", "option");
   idOf(o);
   l.options.set(value, o);
-  o.addEventListener("mousemove", () => s.peek() !== value && (s.value = value));
+  // a combobox's: the pointer makes it active (a listbox's: a click chooses it, see $listbox)
+  o.addEventListener("mousemove", () => l.input !== undefined && s.peek() !== value && (s.value = value));
   let first = true;
   listsOf(l, () => l.options.values(), "listbox", (p) => {
     l.list = p as HTMLElement;
@@ -60,7 +137,7 @@ export function $option(o: Option, s: State, value: unknown) {
     const active = s.value === value;
     o.setAttribute("aria-selected", String(active));
     if (active) {
-      l.input?.setAttribute("aria-activedescendant", idOf(o));
+      (l.input ?? l.box)?.setAttribute("aria-activedescendant", idOf(o));
       // into view when it becomes active, not as the list is made
       if (!first) o.scrollIntoView({ block: "nearest" });
     }
@@ -68,6 +145,7 @@ export function $option(o: Option, s: State, value: unknown) {
   });
   onCleanup(() => {
     if (l.options.get(value) === o) l.options.delete(value);
-    if (l.input?.getAttribute("aria-activedescendant") === idOf(o)) l.input.removeAttribute("aria-activedescendant");
+    const owner = l.input ?? l.box;
+    if (owner?.getAttribute("aria-activedescendant") === idOf(o)) owner.removeAttribute("aria-activedescendant");
   });
 }

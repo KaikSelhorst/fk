@@ -26,12 +26,16 @@ const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
  * The components' attributes (src/components/, GUIDELINES.md "Components"): each given a signal,
  * on the platform's element; `popover` too, given an expression (a string is HTML's attribute).
  */
-const UI = new Set(["modal", "popover", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "option", "menu", "tooltip", "shows", "toast"]);
+const UI = new Set(["modal", "popover", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "listbox", "option", "menu", "tooltip", "shows", "toast"]);
+/** A list's attribute (a combobox's input, a listbox): its element stands for no value, its `value` is its own. */
+const LIST = new Set(["combobox", "listbox"]);
 const isUi = (a: Attr): boolean => a.kind === "expr" && UI.has(a.name);
 /** On an element: its components' attributes, and `open={…}` on a <details> (a signal, or the attribute: see $open). */
 const uiOn = (el: ElementNode) => (a: Attr): boolean => isUi(a) || (el.name === "details" && a.kind === "expr" && a.name === "open");
 /** Whether the element's `value` is its component's (what it stands for in its signal): a combobox's is the input's own. */
-const valued = (el: ElementNode) => el.attrs.some((a) => uiOn(el)(a) && nameOf(a) !== "combobox");
+const valued = (el: ElementNode) => el.attrs.some((a) => uiOn(el)(a) && !LIST.has(nameOf(a)));
+/** `role="toolbar"` written as is: ARIA's attribute, given its keys (see src/components/toolbar.ts). */
+const isToolbar = (a: Attr) => a.kind === "string" && a.name === "role" && a.value === "toolbar";
 /** The list role of the items' attribute (see listRoles). */
 const LIST_OF: Record<string, string> = { tab: "tablist", option: "listbox" };
 /**
@@ -47,7 +51,10 @@ const LIST_OF: Record<string, string> = { tab: "tablist", option: "listbox" };
 function listRoles(root: ElementNode): Map<ElementNode, string> {
   const out = new Map<ElementNode, string>();
   const groups = new Map<string, ElementNode[][]>();
-  const roleOf = (el: ElementNode) => el.attrs.find((a) => a.kind !== "spread" && a.name === "role");
+  // `listbox={…}` writes its role (see $listbox)
+  const roleOf = (el: ElementNode): Attr | undefined =>
+    el.attrs.find((a) => a.kind !== "spread" && a.name === "role") ??
+    (el.attrs.some((a) => a.kind === "expr" && a.name === "listbox") ? ({ kind: "string", name: "role", raw: '"listbox"', value: "listbox", ws: " " } as Attr) : undefined);
   const open = (el: ElementNode) => roleOf(el) === undefined && !el.attrs.some((a) => a.kind === "spread");
   const visit = (el: ElementNode, up: ElementNode[]) => {
     for (const a of el.attrs)
@@ -81,7 +88,7 @@ function listRoles(root: ElementNode): Map<ElementNode, string> {
 }
 const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
 const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$option", "$menu", "$tooltip", "$shows", "$toast", "$open", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Html", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Html", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$Title", "$Html", "$Meta", "$Link"];
 
@@ -439,9 +446,11 @@ export class Codegen {
     const own = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "ref");
     const ui = attrs.filter(isUi);
     const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${vc}); }`);
+    // `role="toolbar"`: kept for the element, and its keys given to it
+    if (attrs.some(isToolbar)) calls.push("_$toolbar(_el);");
     const first = own === undefined ? "" : `(${own.kind === "expr" ? own.code : "undefined"})?.(_el); `;
     // its value is the attribute's (a combobox's alone, the input's own): read by the component, not spread on its element
-    const hide = v !== undefined && ui.some((a) => nameOf(a) !== "combobox") ? v : undefined;
+    const hide = v !== undefined && ui.some((a) => !LIST.has(nameOf(a))) ? v : undefined;
     return {
       attrs: [...attrs.filter((a) => !isUi(a) && a !== own && a !== hide), { kind: "expr", name: "ref", code: `(_el) => { ${first}${calls.join(" ")} }`, ws: " " }],
       hidden: [...ui.map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${codeOf(a)}) }`), ...(hide === undefined ? [] : [`"value": { get: () => ${vc.slice(2)} }`])].join(", "),
@@ -452,7 +461,7 @@ export class Codegen {
     this.compiled = true;
     // a component given a component's attribute: see uiRef
     let hidden = "";
-    if (!this.ssr && node.attrs.some(isUi)) {
+    if (!this.ssr && node.attrs.some((a) => isUi(a) || isToolbar(a))) {
       const r = this.uiRef(node.attrs);
       node = { ...node, attrs: r.attrs };
       hidden = r.hidden;
@@ -598,7 +607,7 @@ export class Codegen {
       const valueOwn = valued(el);
       if (valueAttr?.kind === "expr" && valueOwn && (classify(valueAttr.code).deref || /\.value\b/.test(valueAttr.code)))
         throw new Error(
-          `fk: value={${valueAttr.code}} on <${el.name}> (line ${this.src.slice(0, el.start).split("\n").length}) reads a signal, and ${nameOf(el.attrs.find((a) => ui(a) && nameOf(a) !== "combobox")!)} reads its value once: ` +
+          `fk: value={${valueAttr.code}} on <${el.name}> (line ${this.src.slice(0, el.start).split("\n").length}) reads a signal, and ${nameOf(el.attrs.find((a) => ui(a) && !LIST.has(nameOf(a)))!)} reads its value once: ` +
             "give it what the element stands for, which does not change (the item, its id: value={item}), not its position in a list",
         );
       const valueCode = valueAttr === undefined || !el.attrs.some(ui) ? "" : `, ${value(valueAttr.kind === "expr" ? valueAttr.code : valueAttr.kind === "string" ? JSON.stringify(valueAttr.value) : "true")}`;
@@ -607,6 +616,7 @@ export class Codegen {
           motion.push(`_$${a.name}(${ref(path)}, ${value(a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true")});`);
         // `open` read through a function: a signal, or a value whose reads it follows
         else if (ui(a)) motion.push(`_$${nameOf(a)}(${ref(path)}, ${value(nameOf(a) === "open" ? `() => (${codeOf(a)})` : codeOf(a))}${valueCode});`);
+        else if (isToolbar(a)) motion.push(`_$toolbar(${ref(path)});`);
       // a component's `value` is the signal's (an item, a name): not the element's
       const attrs = motion.length > 0 ? el.attrs.filter((a) => a.kind === "spread" || (a.name !== "enter" && a.name !== "leave" && !ui(a) && (a !== valueAttr || !valueOwn))) : el.attrs;
       // with a spread, every prop is applied at runtime, in order (a later one

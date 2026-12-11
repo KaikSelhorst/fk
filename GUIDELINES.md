@@ -225,9 +225,12 @@ not a new pattern.
 | `tooltip`, `shows` | any element | which tip is shown | a hint popover, `role="tooltip"`, `aria-describedby`, shown on hover after a wait (none from one tip to the next) and on keyboard focus, Esc, a tip the pointer can reach |
 | `toast` | any element | which messages are shown (a list) | off after `data-duration` ms (5000; 0 stays), the time held while the pointer or the focus is on the stack and while the page is hidden, read out by a screen reader |
 | `open` | `<details>` | which sections are open (one value: an accordion; a list: any) | the summary's click sets it; any other value is HTML's attribute |
+| `listbox`, `option` | any element | which option is chosen | roles, one Tab stop, `aria-selected`, `aria-activedescendant`, ↑ ↓ Home End and letters typed, Enter, Space or a click choosing (the disabled skipped); in a popover (a select): the focus as it opens, closed once one is chosen, its button's `aria-haspopup` |
+| `role="toolbar"` | any element (ARIA's attribute, written as is) | none: a toolbar has no state of its own | its controls one Tab stop (the last focused), ← → (↑ ↓ vertical) Home End between them, a field's arrows left to it |
 
 What the platform has is no component of fk's: a checkbox, a switch
-(`<input type="checkbox" role="switch">`), radios, a slider, a select,
+(`<input type="checkbox" role="switch">`), radios, a slider, a select (a
+`listbox` in a popover is for one that looks the same in every browser),
 `<progress>`, `<meter>`, a form's fields and its checks. An alert dialog is
 `modal` with `role="alertdialog"`; a drawer is `modal` with its CSS.
 
@@ -307,10 +310,11 @@ needs a decision before it can be built.
 
 | Today | Rule | Verdict |
 |---|---|---|
-| A tab or an option gave its list role to the element right around it: a `<li>` around each became a list of one, and the arrow keys stopped | 2, 7 | **Done:** the list is the element the app wrote the role on, or the one that holds all of a signal's items; a `<li>`, `<ul>` or `<ol>` between gets `role="none"`. Found with the platform's `closest` and `contains`: tabs 1,162 B, listbox 938 B (`bench/meta/components.ts`, a component's `value` kept off the element). |
+| A tab or an option gave its list role to the element right around it: a `<li>` around each became a list of one, and the arrow keys stopped | 2, 7 | **Done:** the list is the element the app wrote the role on, or the one that holds all of a signal's items; a `<li>`, `<ul>` or `<ol>` between gets `role="none"`. Found with the platform's `closest` and `contains`: tabs 1,161 B, listbox 948 B (`bench/meta/components.ts`, a component's `value` kept off the element). |
 | Before it hydrated, a page's tabs had no list and named no panel | 8 | **Done:** the compiler writes the list's role where the items are in the same template, the server ties each tab to its panel with ids made from the signal and the value, and the browser keeps them. Items in a list's rows (`For`) get theirs as the page hydrates. |
 | A toast's time read from its value (`value.duration`) | Components, 4 | **Done:** `data-duration` on the element; the value is what it stands for, of any type. One that is no number warns in development. |
 | Settings with no place: tabs selected only as the arrows move (the APG's manual activation needs another), a tooltip's waits, a list's orientation, a popover that stays open on a click outside (`popover` given a signal cannot also be `"manual"`) | 1, 2 | **Proposed** (decided 2026-12-12): what HTML or ARIA has, where it has it (`aria-orientation` on the list, `popover="manual"` written beside the signal); else a `data-*` on the element, as a toast's `data-duration` (`data-activation="manual"` on a tablist, `data-delay` on a tooltip). Not built yet; it comes before tabs' manual activation and the menu's submenus. |
 | `value` and its signal not tied in the types: `tab={view} value="cdoe"` type-checks | 7 | **Kept** (decided 2026-12-12): `value` stays its own attribute, written as HTML writes it. One attribute holding both (`tab={view.is("code")}`) would type it, but it changes rule 4 and adds a second way to read a signal. |
-| A menu has no submenu, menubar or context menu; a listbox needs an input (no select of its own); no toolbar | 2 | **Proposed:** each on the same pattern: a listbox with its button (typeahead, the disabled skipped), a toolbar as the tabs' one Tab stop and arrows. |
+| A listbox needed an input (no select of its own); no toolbar | 1, 2 | **Done:** `listbox={choice}` on a list with `option`s (in a popover with its button, a select: 2,195 B with the popover); a toolbar is ARIA's `role="toolbar"` written as is, with no signal since it has no state (505 B). The browser's `<select>` stays the select for what it does; a listbox is for a list in the page or one that looks the same everywhere. |
+| A menu has no submenu, menubar or context menu | 2 | **Proposed:** on the same pattern, after the settings above (a submenu's opening key). |
 | Measured in Edge only | 9 | **Proposed:** the /components page in Firefox (a tooltip's `showPopover({ source })` and anchor positioning, `closedby`), driven through its own protocol, no package. Safari: no machine to measure it on (2026-12-12); its gaps are handled where known (`closedby`, #94). |

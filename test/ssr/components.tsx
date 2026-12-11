@@ -13,6 +13,8 @@ export function Page() {
   const formats = signal(["bold"]);
   const step = signal("one");
   const active = signal("x");
+  const fruit = signal("pear");
+  const picking = signal(false);
   return (
     <main>
       <div>
@@ -41,6 +43,12 @@ export function Page() {
         <div role="group"><li option={active} value="x">X</li></div>
         <div role="group"><li option={active} value="y">Y</li></div>
       </div>
+      <button opens={picking}>{fruit.value}</button>
+      <ul popover={picking} listbox={fruit}>
+        <li option={fruit} value="apple">Apple</li>
+        <li option={fruit} value="pear">Pear</li>
+      </ul>
+      <div role="toolbar"><button>B</button></div>
     </main>
   );
 }

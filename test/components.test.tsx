@@ -1,7 +1,7 @@
 // The components' attributes (src/components/, GUIDELINES.md "Components"): compiled only (an app is
 // compiled; FK_COMPILE=0 leaves them as attributes). What needs a browser (a dialog's top layer, the
 // arrow keys' focus, popovers) is checked in Edge.
-import { document } from "./dom-shim";
+import { document, fire } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
 import { hydrate, signal } from "fk";
 import * as ssrPage from "./ssr/components";
@@ -384,6 +384,37 @@ describe.skipIf(!compiled)("components", () => {
     expect(() => compile(src.replace("value={i.value}", "value={r}"))).not.toThrow();
   });
 
+  test("listbox and option: roles, one Tab stop, the chosen one pointed at, a click choosing (a disabled one not)", async () => {
+    const fruit = signal("pear");
+    const root = await mount(() => (
+      <ul id="box" listbox={fruit}>
+        <li id="a" option={fruit} value="apple">Apple</li>
+        <li id="p" option={fruit} value="pear">Pear</li>
+        <li id="k" option={fruit} value="kiwi" aria-disabled="true">Kiwi</li>
+      </ul>
+    ));
+    const [box, a, p, k] = ["box", "a", "p", "k"].map((id) => byId(root, id));
+    expect([box.getAttribute("role"), box.tabIndex, a.getAttribute("role")]).toEqual(["listbox", 0, "option"]);
+    expect([a.getAttribute("aria-selected"), p.getAttribute("aria-selected")]).toEqual(["false", "true"]);
+    expect(box.getAttribute("aria-activedescendant")).toBe(p.getAttribute("id"));
+    a.click();
+    await tick();
+    expect(fruit.value).toBe("apple");
+    expect(box.getAttribute("aria-activedescendant")).toBe(a.getAttribute("id"));
+    k.click();
+    expect(fruit.value).toBe("apple");
+    // a combobox's options are made active by the pointer; a listbox's are not
+    fire(p, "mousemove");
+    expect(fruit.value).toBe("apple");
+  });
+
+  test("role=\"toolbar\" compiles to its keys, written as is or given to a component; any other role does not", async () => {
+    const { compile } = await import("../src/compiler");
+    expect(compile(`export const T = () => <div role="toolbar"><button>B</button></div>;`)).toContain("_$toolbar(");
+    expect(compile(`export const T = () => <Bar role="toolbar"><button>B</button></Bar>;`)).toContain("_$toolbar(_el)");
+    expect(compile(`export const T = () => <div role="group"><button>B</button></div>;`)).not.toContain("_$toolbar(");
+  });
+
   test("tabs with none selected: the first one stays in the Tab order", async () => {
     const view = signal<string | null>(null);
     const root = await mount(() => (
@@ -443,6 +474,9 @@ describe.skipIf(!compiled)("components", () => {
     expect(html).toContain('<div role="menu" popover=""><button>Copy</button></div>');
     expect(html).toContain('<span role="tooltip" popover="hint">Saves</span>');
     expect(html).toContain('<details open><summary>Shipping</summary></details>');
+    // a listbox: its role and Tab stop written once (not the list role the options give too), its options' state
+    expect(html).toContain('<ul popover="" role="listbox" tabindex="0"><li role="option" aria-selected="false">Apple</li><li role="option" aria-selected="true">Pear</li></ul>');
+    expect(html).toContain('<div role="toolbar"><button>B</button></div>');
     expect(html).toContain('<details><summary>Returns</summary></details>');
     expect(html).toContain('<button type="button" aria-pressed="true">B</button>');
     expect(html).toContain('<button type="button" aria-pressed="false">I</button>');

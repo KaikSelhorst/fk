@@ -277,11 +277,11 @@ class MElement extends MNode {
   getAttributeNames() {
     return [...this.attributes.keys()];
   }
-  /** only `[name=value]` (what fk's components look for) */
+  /** only `[name=value]` and `[name]` (what fk's components look for) */
   closest(sel: string): MElement | null {
-    const [, k, v] = /^\[([\w-]+)="?([^"\]]*)"?\]$/.exec(sel) ?? [];
+    const [, k, v] = /^\[([\w-]+)(?:="?([^"\]]*)"?)?\]$/.exec(sel) ?? [];
     if (k === undefined) throw new Error(`dom-shim: closest(${sel}) is not supported`);
-    for (let e: any = this; e?.nodeType === 1; e = e.parentNode) if (e.getAttribute(k) === v) return e;
+    for (let e: any = this; e?.nodeType === 1; e = e.parentNode) if (v === undefined ? e.hasAttribute(k) : e.getAttribute(k) === v) return e;
     return null;
   }
   scrollIntoView(options?: { behavior?: string }) {

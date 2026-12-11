@@ -13,7 +13,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `<dialog>` and `popover={signal}`, with `opens` and `closes` on their
   buttons; `menu`; `tooltip` and `shows`; `toast`; `open={signal}` on a
   `<details>` (an accordion); `tab` and `tabpanel`; `toggle`; `combobox`
-  and `option`. `value` says what an element stands for in its signal
+  and `option`; `listbox` and `option` (a list to choose from: ↑ ↓ Home
+  End and letters typed, the disabled skipped; in a popover with its
+  button, a select); `role="toolbar"` as ARIA writes it, its controls one
+  stop in the Tab order with the arrow keys between them. `value` says what an element stands for in its signal
   (which tab, which dialog of several, which toast); a signal holding a
   list has several on at once. fk gives the roles, the `aria-*`, the ids,
   the keys (arrows, Home, End, a letter in a menu, Enter), the exit before a
@@ -28,10 +31,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   own prop of the same name stays its own. A `value` read from a signal (a
   row's index) is a build error: it is read once, so it names the item.
   Each its module in `src/components/`, gzip over the same app without
-  (`bench/meta/components.ts`, each with its buttons): dialog 1,215 B,
-  popover 1,052 B, menu 1,540 B (the popover's included), tooltip 831 B,
-  toast 749 B, details 263 B, tabs 1,162 B, toggle 461 B, listbox
-  938 B; 0 B for an app without them. A button's own `onClick` runs
+  (`bench/meta/components.ts`, each with its buttons): dialog 1,228 B,
+  popover 1,059 B, menu 1,547 B (the popover's included), tooltip 831 B,
+  toast 748 B, details 263 B, tabs 1,161 B, toggle 461 B, combobox
+  948 B, a select (listbox, its popover included) 2,195 B, toolbar
+  505 B; 0 B for an app without them. A button's own `onClick` runs
   before its component's change, with the state the click was on (the
   item a dialog asks about), and `preventDefault()` there keeps it.
   `enter` and `leave` on a dialog or a popover play as it opens and

@@ -21,7 +21,12 @@ function tie(s: State, value: unknown, el: HTMLElement) {
 /** A button and its popup: a popover's, the platform's own invoker (no light dismiss on its click, aria-expanded); a dialog's, aria-haspopup. */
 function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
   if (el.localName !== "dialog") (b.popoverTargetElement = el), (b.popoverTargetAction = opens ? "toggle" : "hide");
-  if (opens && (el.localName === "dialog" || el.getAttribute("role") === "menu")) b.setAttribute("aria-haspopup", el.localName === "dialog" ? "dialog" : "menu");
+  // what it opens, once the template is wired: its role may come after its popover (`<ul popover={open} listbox={choice}>`)
+  if (opens)
+    queueMicrotask(() => {
+      const r = el.localName === "dialog" ? "dialog" : el.getAttribute("role");
+      if (r === "dialog" || r === "menu" || r === "listbox") b.setAttribute("aria-haspopup", r);
+    });
 }
 
 function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) {

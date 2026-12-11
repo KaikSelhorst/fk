@@ -356,7 +356,7 @@ export default () => {
           [<code>role="tablist"</code>, "any element", "", "that element is the list, instead of the one holding the tabs"],
         ]}
       />
-      <Cost bytes="1,162" />
+      <Cost bytes="1,161" />
 
       <h2>Not included</h2>
       <ul class="points">

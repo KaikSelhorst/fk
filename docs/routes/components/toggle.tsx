@@ -170,7 +170,7 @@ export default () => {
           <b>A switch</b> or <b>a checkbox</b>: HTML has them (<a href="/components/platform">The platform's own</a>).
         </li>
         <li>
-          <b>A toolbar</b> (one stop in the Tab order, the arrows between its buttons).
+          <b>One stop in the Tab order</b> for a row of them, the arrows between: a <a href="/components/toolbar">toolbar</a>.
         </li>
       </ul>
     </ComponentPage>

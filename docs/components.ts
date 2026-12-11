@@ -21,6 +21,8 @@ export const COMPONENTS: ComponentDoc[] = [
   { slug: "tabs", title: "Tabs", group: "Disclosure and selection", blurb: "One panel shown at a time, chosen by its tab.", attrs: ["tab", "tabpanel"] },
   { slug: "toggle", title: "Toggle", group: "Disclosure and selection", blurb: "A button pressed or not: alone, in a group of one, or each its own.", attrs: ["toggle"] },
   { slug: "combobox", title: "Combobox", group: "Disclosure and selection", blurb: "An input whose arrow keys move through a list of options.", attrs: ["combobox", "option"] },
+  { slug: "listbox", title: "Listbox", group: "Disclosure and selection", blurb: "A list to choose from: in the page, or a select in a popover under its button.", attrs: ["listbox", "option"] },
+  { slug: "toolbar", title: "Toolbar", group: "Disclosure and selection", blurb: "Controls that are one stop in the Tab order, the arrow keys between them.", attrs: ['role="toolbar"'] },
   { slug: "platform", title: "The platform's own", group: "Without fk", blurb: "A checkbox, a switch, radios, a select, a slider: HTML already has them.", attrs: [] },
 ];
 

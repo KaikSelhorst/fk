@@ -136,15 +136,17 @@ export default () => {
       <Ref
         head={["Component", "gzip"]}
         rows={[
-          ["Dialog", "1,215 B"],
-          ["Popover", "1,052 B"],
-          ["Menu (its popover included)", "1,540 B"],
+          ["Dialog", "1,228 B"],
+          ["Popover", "1,059 B"],
+          ["Menu (its popover included)", "1,547 B"],
           ["Tooltip", "831 B"],
-          ["Toast", "749 B"],
+          ["Toast", "748 B"],
           ["Accordion", "263 B"],
-          ["Tabs", "1,162 B"],
+          ["Tabs", "1,161 B"],
           ["Toggle", "461 B"],
-          ["Combobox", "938 B"],
+          ["Combobox", "948 B"],
+          ["Listbox, as a select (its popover included)", "2,195 B"],
+          ["Toolbar", "505 B"],
         ]}
       />
       <p class="note">

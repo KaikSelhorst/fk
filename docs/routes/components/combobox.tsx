@@ -243,7 +243,7 @@ export default () => {
           [<code>value</code>, "an option", "any value, read once", "what it stands for: the item, its id"],
         ]}
       />
-      <Cost bytes="938" />
+      <Cost bytes="948" />
 
       <h2>Not included</h2>
       <ul class="points">
@@ -252,7 +252,8 @@ export default () => {
           <a href="/components/popover">popover</a>, or behind a condition.
         </li>
         <li>
-          <b>A select of your own</b> (a listbox with its button, no input), and <kbd>Home</kbd> and <kbd>End</kbd>.
+          <b>A select of your own</b> (a list with its button, no input): a <a href="/components/listbox">listbox</a>. And{" "}
+          <kbd>Home</kbd> and <kbd>End</kbd>.
         </li>
       </ul>
     </ComponentPage>

@@ -8,7 +8,8 @@ import { join } from "node:path";
 const root = join(import.meta.dir, "../..");
 const { fk } = await import("../../src/plugin");
 const dir = mkdtempSync(join(root, ".bench-components-"));
-const apps: Record<string, [string, string]> = {
+// each: the app with the component, the same without, and what both declare first (another signal)
+const apps: Record<string, [string, string, string?]> = {
   dialog: [`<div><button opens={s}>Open</button><dialog modal={s}><button closes={s}>x</button></dialog></div>`, `<div><button>Open</button><dialog><button>x</button></dialog></div>`],
   popover: [`<div><button opens={s}>Open</button><div popover={s}>p</div></div>`, `<div><button>Open</button><div>p</div></div>`],
   menu: [`<div><button opens={s}>Open</button><div menu={s}><button>Copy</button></div></div>`, `<div><button>Open</button><div><button>Copy</button></div></div>`],
@@ -18,10 +19,12 @@ const apps: Record<string, [string, string]> = {
   tabs: [`<div><div><button tab={s} value="a">A</button></div><section tabpanel={s} value="a">a</section></div>`, `<div><div><button>A</button></div><section>a</section></div>`],
   toggle: [`<button toggle={s}>B</button>`, `<button>B</button>`],
   listbox: [`<div><input combobox={s} /><ul><li option={s} value="a">a</li></ul></div>`, `<div><input /><ul><li>a</li></ul></div>`],
+  select: [`<div><button opens={o}>Pick</button><ul popover={o} listbox={s}><li option={s} value="a">a</li></ul></div>`, `<div><button>Pick</button><ul><li>a</li></ul></div>`, "const o = signal(false);"],
+  toolbar: [`<div role="toolbar"><button>B</button><button>I</button></div>`, `<div><button>B</button><button>I</button></div>`],
 };
-const size = async (jsx: string) => {
+const size = async (jsx: string, setup = "") => {
   const f = join(dir, "main.tsx");
-  writeFileSync(f, `import { render, signal } from "fk";\nconst s = signal<any>(null);\nrender(() => ${jsx}, document.body);\n`);
+  writeFileSync(f, `import { render, signal } from "fk";\nconst s = signal<any>(null);\n${setup}\nrender(() => ${jsx}, document.body);\n`);
   const r = await Bun.build({ entrypoints: [f], minify: true, target: "browser", define: { "process.env.NODE_ENV": JSON.stringify("production") }, plugins: [fk()] });
   if (!r.success) throw new AggregateError(r.logs);
   let n = 0;
@@ -29,7 +32,7 @@ const size = async (jsx: string) => {
   return n;
 };
 try {
-  for (const [name, [withIt, without]] of Object.entries(apps)) console.log(`${name.padEnd(8)} ${(await size(withIt)) - (await size(without))} B`);
+  for (const [name, [withIt, without, setup]] of Object.entries(apps)) console.log(`${name.padEnd(8)} ${(await size(withIt, setup)) - (await size(without, setup))} B`);
 } finally {
   rmSync(dir, { recursive: true });
 }

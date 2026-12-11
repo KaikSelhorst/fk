@@ -180,7 +180,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
 
 const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText", ...NO_ATTRIBUTE]);
 /** The components' attributes (src/components/): their state's HTML, not themselves (see $sui). */
-const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "option", "menu", "tooltip", "shows", "toast"]);
+const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "listbox", "option", "menu", "tooltip", "shows", "toast"]);
 
 /**
  * A name HTML reads as one attribute: no space, quote, `>`, `/`, `=` or
@@ -201,7 +201,7 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
   // a <button> with no type: `type="button"` from its component's attribute, once (see $sui)
   let typed = tag !== "button" || props.type != null;
   // a component's value: what the element stands for in its signal, not its attribute (a combobox's alone is the input's)
-  const valued = Object.keys(props).some((k) => UI.has(k) && k !== "combobox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined);
+  const valued = Object.keys(props).some((k) => UI.has(k) && k !== "combobox" && k !== "listbox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined);
   for (const k of Object.keys(props)) {
     if (SKIP.has(k) || ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on…, any case (HTML reads ONCLICK as onclick) */ || !named(k)) continue;
     // a default is the attribute HTML has for it (as the compiler writes it); the value itself wins
@@ -773,6 +773,7 @@ export function $sui(name: string, s: unknown, value: unknown, typed: boolean, i
   if (name === "toggle") return `${type} aria-pressed="${on}"`;
   if (name === "option") return ` role="option" aria-selected="${on}"`;
   if (name === "combobox") return ' role="combobox" aria-autocomplete="list"';
+  if (name === "listbox") return ' role="listbox" tabindex="0"';
   if (name === "menu") return ' role="menu" popover=""';
   if (name === "tooltip") return ' role="tooltip" popover="hint"';
   if (name === "open") return on ? " open" : "";
