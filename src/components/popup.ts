@@ -76,15 +76,16 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
       const r = (d as HTMLDialogElement).getBoundingClientRect();
       if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
     });
-  effect(() => {
-    if (on(s, value)) {
-      if (d.open || !d.isConnected) return;
-      // its first heading names it, unless the app named it
-      const h = d.hasAttribute("aria-labelledby") || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
-      if (h !== null) d.setAttribute("aria-labelledby", idOf(h));
-      d.showModal();
-    } else if (d.open) shut(d, s, value, () => d.close());
-  });
+  const show = () => {
+    if (d.open || !on(s, value, false)) return;
+    // made with its signal on: open once it is in the page (the change that made it puts it in)
+    if (!d.isConnected) return void queueMicrotask(() => d.isConnected && show());
+    // its first heading names it, unless the app named it
+    const h = d.hasAttribute("aria-labelledby") || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
+    if (h !== null) d.setAttribute("aria-labelledby", idOf(h));
+    d.showModal();
+  };
+  effect(() => (on(s, value) ? show() : d.open && shut(d, s, value, () => d.close())));
   onCleanup(() => d.open && d.close());
 }
 
@@ -102,10 +103,15 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
     if ((e as ToggleEvent).newState === "open") on(st, value, false) || put(st, value);
     else if (on(st, value, false)) off(st, value);
   });
+  const show = () => {
+    if (!on(st, value, false) || el.matches(":popover-open")) return;
+    // made with its signal on: open once it is in the page
+    if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
+    el.showPopover();
+  };
   effect(() => {
-    const showing = el.matches(":popover-open");
-    if (on(st, value)) showing || !el.isConnected || el.showPopover();
-    else if (showing) shut(el, st, value, () => el.hidePopover());
+    if (on(st, value)) show();
+    else if (el.matches(":popover-open")) shut(el, st, value, () => el.hidePopover());
   });
   onCleanup(() => el.matches(":popover-open") && el.hidePopover());
 }
