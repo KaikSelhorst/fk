@@ -161,6 +161,7 @@ export default (p: { children?: any }) => {
         <Logo />
         <nav>
           <a href="/docs/introduction" class={{ active: docs.value }}>Docs</a>
+          <a href="/components">Components</a>
           <a href="/benchmarks">Benchmarks</a>
           {/* (the Lab in fk dev only: a build has none) */}
           {process.env.NODE_ENV !== "production" && <a href="/lab" class={{ active: lab.value }}>Lab</a>}

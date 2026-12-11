@@ -26,8 +26,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   Each its module in `src/components/`, gzip over the same app without:
   dialog 926 B, popover 810 B, menu 1,260 B (the popover's included),
   tooltip 810 B, toast 649 B, details 873 B, tabs 1,456 B, toggle 319 B,
-  listbox 749 B; 0 B for an app without them. The docs' search, the Lab's
-  options and the benchmarks' groups use them.
+  listbox 749 B; 0 B for an app without them. The docs show each, live, on
+  a new page, /components; the docs' search, the Lab's options and the
+  benchmarks' groups use them.
 
 ### Changed
 
