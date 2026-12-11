@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A symlink in `public/` was copied as a link, naming the build machine's
+  path: a linked folder's files were sent and a linked file was not, and a
+  link to nothing stopped the build with Node's raw error. What a link
+  names is copied as files; a link to nothing is fk's error. (#74)
+
 - A file of `public/` whose name starts with a dot (`.env`, `.git/`,
   `.DS_Store`) was copied into the build and sent to anyone who asked: a
   secret left there leaked. They are left out, in `fk dev` too;

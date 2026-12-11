@@ -1,6 +1,6 @@
 // The fk CLI (bin/fk.ts) and plugin, run as real processes.
 import { describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { brotliDecompressSync, constants as zlibConstants, gunzipSync } from "node:zlib";
 import { join, resolve } from "node:path";
@@ -3040,6 +3040,31 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
       expect(files(out).filter((f) => f.includes("/.") || f.startsWith(".")).sort()).toEqual([".nojekyll", ".well-known/acme-challenge/t"]);
     });
   }, 90000);
+
+  test("public/'s links: what they name copied into the build as files, sent alike; one to nothing, the build's error naming it (#74)", async () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-site-"));
+    try {
+      for (const [f, text] of Object.entries({ ...APP, "outside/one.txt": "one", "outside/d/f.txt": "in a folder" })) {
+        mkdirSync(join(dir, f, ".."), { recursive: true });
+        writeFileSync(join(dir, f), text);
+      }
+      symlinkSync("../outside/one.txt", join(dir, "public/file.txt"));
+      symlinkSync("../outside/d", join(dir, "public/dir"));
+      const build = () => Bun.spawnSync([process.execPath, CLI, "build"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      expect(build().exitCode).toBe(0);
+      for (const [f, text] of [["file.txt", "one"], ["dir/f.txt", "in a folder"]] as const) {
+        expect(lstatSync(join(dir, "dist/client", f)).isSymbolicLink()).toBe(false);
+        expect(read(join(dir, "dist/client", f))).toBe(text);
+      }
+      expect(lstatSync(join(dir, "dist/client/dir")).isSymbolicLink()).toBe(false);
+      symlinkSync("../nowhere", join(dir, "public/broken"));
+      const b = build();
+      expect(b.exitCode).toBe(1);
+      expect(b.stderr.toString()).toContain("public/broken: a link to ../nowhere, and fk found nothing there");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60000);
 
   test("--static: what needs a server stops the build, naming it and the fix", async () => {
     // an endpoint's GET is a file; one that answers only a POST needs a server

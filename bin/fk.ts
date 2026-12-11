@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative, sep } from "node:path";
 import { promisify } from "node:util";
@@ -1877,7 +1877,16 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
     "process.env.FK_CLIENT_STYLE": JSON.stringify(inline === null ? "" : absoluteUrls(inline, deployBase).replace(/<\/style/gi, "<\\/style")),
   };
   const pub = join(appRoot(server), "public");
-  if (existsSync(pub)) cpSync(pub, clientDir, { recursive: true, filter: (from) => !hidden(relative(pub, from)) });
+  if (existsSync(pub))
+    try {
+      // a link's file or folder copied in its place: a link would name this machine's path (another one,
+      // a Docker image, has none there), and the server would send a linked folder's files and not a linked file
+      cpSync(pub, clientDir, { recursive: true, dereference: true, filter: (from) => !hidden(relative(pub, from)) });
+    } catch (e) {
+      const at = (e as { path?: string }).path;
+      if ((e as { code?: string }).code !== "ENOENT" || at === undefined || !lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) throw e;
+      stop(`public/${relative(pub, at).replaceAll("\\", "/")}: a link to ${readlinkSync(at)}, and fk found nothing there (the build copies what a link names): point it at a file or a folder, or remove it`);
+    }
   if (site !== undefined) {
     try {
       await staticSite(server, site, names, clientDir, t0);
