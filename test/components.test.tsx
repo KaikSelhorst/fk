@@ -1,6 +1,6 @@
 // The components' attributes (src/components/, GUIDELINES.md "Components"): compiled only (an app is
-// compiled; FK_COMPILE=0 leaves them as attributes). What needs a browser (a dialog's top layer, the
-// arrow keys' focus, popovers) is checked in Edge.
+// compiled; FK_COMPILE=0 leaves them as attributes). Gone through as a user does (taps, keys, the
+// focus, popovers, dialogs): components-page.test.tsx.
 import { document, fire } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
 import { hydrate, signal } from "fk";
@@ -16,10 +16,7 @@ const mount = async (code: () => unknown) => {
   await tick();
   return root;
 };
-const byId = (root: Element, id: string) => {
-  const walk = (n: any): any => (n.getAttribute?.("id") === id ? n : [...(n.childNodes ?? [])].map(walk).find(Boolean));
-  return walk(root);
-};
+const byId = (root: Element, id: string): any => root.querySelector(`#${id}`);
 
 describe.skipIf(!compiled)("components", () => {
   test("tab and tabpanel: roles, the selected one, its panel shown, a click selecting another", async () => {

@@ -1046,16 +1046,7 @@ describe("JSX text and character references", () => {
   const title = (jsx: unknown) => {
     const root = container();
     render(jsx, root);
-    // the first element with a title, depth first (the shim has no querySelector)
-    const find = (n: Node): Element | null => {
-      if (n.nodeType === 1 && (n as Element).getAttribute("title") !== null) return n as Element;
-      for (const c of Array.from(n.childNodes)) {
-        const f = find(c);
-        if (f !== null) return f;
-      }
-      return null;
-    };
-    return find(root)?.getAttribute("title") ?? null;
+    return root.querySelector("[title]")?.getAttribute("title") ?? null;
   };
 
   test("named, decimal and hex references decode in text and attributes", () => {
