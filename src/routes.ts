@@ -184,8 +184,17 @@ export const error = <const T, const S extends number>(body: T, status: S, init?
 export function redirect<T extends string>(to: To<T>, ...options: WithParams<T>): Response {
   const location = href<string>(to, ...(options as unknown as []));
   // (an app's absolute path under the deploy base: href() adds it only where a router renders)
-  return new Response(null, { status: 302, headers: { location: BASE !== "" ? baseUrl(BASE, "href", location) : location } });
+  return new Response(null, { status: 302, headers: { location: asHeader(BASE !== "" ? baseUrl(BASE, "href", location) : location) } });
 }
+
+/**
+ * A URL as a header carries it: what is not printable ASCII (a space, `é`,
+ * `日本`) percent-encoded as UTF-8, as a browser encodes a link; the rest,
+ * a `%2B` already there too, as written. A header holds bytes: `日本` as is
+ * throws, and `é` is sent as one Latin-1 byte, which a browser reads as
+ * broken UTF-8.
+ */
+const asHeader = (url: string) => url.replace(/[^\x21-\x7e]+/g, (c) => encodeURI(c.toWellFormed()));
 
 /**
  * What an `error.tsx` gets: the status of what failed and its body, what
@@ -1378,7 +1387,7 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
     // see fk/server), which pageResponse answers with a 500 that names the
     // load's redirect() (marked in navigated, apart from a load's own)
     onRedirect: (to: string) => {
-      const res = new Response(null, { status: 302, headers: { location: to } });
+      const res = new Response(null, { status: 302, headers: { location: asHeader(to) } });
       navigated.add(res);
       throw res;
     },

@@ -20,6 +20,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `redirect()` to a path with letters past ASCII answered a 500 (`/日本`)
+  or sent `é` as one Latin-1 byte, which browsers read as broken UTF-8.
+  Its `Location` is now percent-encoded as a browser encodes a link. (#62)
+
 - A link to the page shown got no `aria-current` when its path was written
   another way than the page's (`/tags/c++` and `href()`'s
   `/tags/c%2B%2B`): links now compare decoded segments, as the routes

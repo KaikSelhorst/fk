@@ -1308,6 +1308,13 @@ describe("pages() and sitemap()", () => {
       expect(await (await endpointResponse([api], new Request("http://localhost" + p)))!.json()).toEqual({ slug });
   });
 
+  test("redirect() to a path with a space or letters past ASCII: its Location percent-encoded as UTF-8, a %2B already there kept (#62)", () => {
+    expect(redirect("/café").headers.get("location")).toBe("/caf%C3%A9");
+    expect(redirect("/日本?q=ação#a b").headers.get("location")).toBe("/%E6%97%A5%E6%9C%AC?q=a%C3%A7%C3%A3o#a%20b");
+    expect(redirect("/tags/c%2B%2B?x=1&y=2").headers.get("location")).toBe("/tags/c%2B%2B?x=1&y=2");
+    expect(redirect("https://exemplo.com/ação").headers.get("location")).toBe("https://exemplo.com/a%C3%A7%C3%A3o");
+  });
+
   test("sitemap(): the app's own entries, lastmod as given or a Date's; escaped", async () => {
     const xml = await (await sitemap("https://acme.com", ["/x?a&b", { path: "/y", lastmod: new Date("2026-12-01T00:00:00Z") }, { path: "/z", lastmod: "2026-12" }])).text();
     expect(xml).toContain("<url><loc>https://acme.com/x?a&amp;b</loc></url>");
