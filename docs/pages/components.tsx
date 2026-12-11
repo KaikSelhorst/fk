@@ -286,7 +286,7 @@ export function Components() {
         lead={
           <>
             <code>toast</code> on each message, its signal a list: a toast is shown while the list has it, taken out once its{" "}
-            <code>duration</code> ends.
+            <code>data-duration</code> ends.
           </>
         }
         demo={
@@ -302,7 +302,7 @@ export function Components() {
             <ol class={s.toasts}>
               <For each={toasts.value}>
                 {(t) => (
-                  <li toast={toasts} value={t} leave>
+                  <li toast={toasts} value={t} data-duration={t.duration} leave>
                     {t.text}
                     <button closes={toasts} value={t} aria-label="Dismiss">✕</button>
                   </li>
@@ -318,7 +318,7 @@ export function Components() {
           <ol class="toasts">
             <For each={toasts.value}>
               {(t) => (
-                <li toast={toasts} value={t} leave>
+                <li toast={toasts} value={t} data-duration={t.duration} leave>
                   {t.text}
                   <button closes={toasts} value={t} aria-label="Dismiss">✕</button>
                 </li>
@@ -328,7 +328,7 @@ export function Components() {
         `}
         gives={[
           <>
-            gone after <code>duration</code> ms (5000; <code>0</code> stays), its exit by <code>leave</code>
+            gone after <code>data-duration</code> ms (5000; <code>0</code> stays), its exit by <code>leave</code>
           </>,
           <>the time held while the pointer or the focus is on any toast, and while the page is hidden</>,
           <>read out by a screen reader (a live region there before the first toast), its buttons left out</>,

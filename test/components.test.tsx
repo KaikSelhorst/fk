@@ -233,13 +233,25 @@ describe.skipIf(!compiled)("components", () => {
     const toasts = signal([a, b]);
     const root = await mount(() => (
       <ol>
-        <li id="a" toast={toasts} value={a}>{a.text}</li>
-        <li id="b" toast={toasts} value={b}>{b.text}</li>
+        <li id="a" toast={toasts} value={a} data-duration={a.duration}>{a.text}</li>
+        <li id="b" toast={toasts} value={b} data-duration={b.duration}>{b.text}</li>
       </ol>
     ));
     expect(byId(root, "a")).toBeTruthy();
     await new Promise((r) => setTimeout(r, 60));
     expect(toasts.value).toEqual([b]);
+  });
+
+  test("toast: its time written on it (data-duration), its value any (#89)", async () => {
+    const toasts = signal(["Saved", "Offline"]);
+    await mount(() => (
+      <ol>
+        <li toast={toasts} value="Saved" data-duration={20}>Saved</li>
+        <li toast={toasts} value="Offline" data-duration={0}>Offline</li>
+      </ol>
+    ));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(toasts.value).toEqual(["Offline"]);
   });
 
   test("a value that changes (a row's index) is refused at build time, with the fix", async () => {

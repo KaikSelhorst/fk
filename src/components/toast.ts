@@ -1,5 +1,5 @@
 // toast (compiled, see GUIDELINES.md, "Components"): a message shown while its signal holds its `value`
-// (a list of them: has it), gone after its time: `value.duration` in ms (5000; 0 or Infinity: it stays).
+// (a list of them: has it), gone after its time: `data-duration` in ms (5000; 0 or Infinity: it stays).
 // The time waits while the pointer or the focus is on one of the signal's toasts (the stack holds still)
 // and while the page is hidden. Read out by a screen reader, its buttons' text left out.
 import { onCleanup } from "../reactive";
@@ -30,7 +30,8 @@ function announce(el: HTMLElement) {
 export function $toast(el: HTMLElement, s: State, value?: unknown) {
   if (tied(el, "toast")) return;
   const g = groups.get(s) ?? (groups.set(s, { held: 0, all: new Set() }), groups.get(s)!);
-  let left = (value as { duration?: number } | null)?.duration ?? 5000;
+  // its time, read once it is made (its attributes written): none yet, so nothing runs out before
+  let left = 0;
   let start = 0;
   let t: ReturnType<typeof setTimeout>;
   let paused = true;
@@ -63,5 +64,10 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
     if (over || inside) (g.held--, g.all.forEach((f) => f()));
     document.removeEventListener("visibilitychange", sync);
   });
-  queueMicrotask(() => (sync(), el.isConnected && announce(el)));
+  queueMicrotask(() => {
+    const d = el.getAttribute("data-duration");
+    left = d === null ? 5000 : +d;
+    sync();
+    el.isConnected && announce(el);
+  });
 }

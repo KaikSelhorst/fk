@@ -131,7 +131,7 @@ type Common<E> = EventProps<E> & {
   tooltip?: Signal<any>;
   /** hovered or focused from the keyboard, opens the `tooltip` of the same signal and `value`, which describes it */
   shows?: Signal<any>;
-  /** a message shown while the signal holds its `value` (a list: has it), gone after `value.duration` ms (5000; 0 stays) */
+  /** a message shown while the signal holds its `value` (a list: has it), gone after `data-duration` ms (5000; 0 stays) */
   toast?: Signal<any>;
   /** a form control's value; and what a component's attribute stands for in its signal: which tab, which dialog, which toast (a list of them: one in it) */
   value?: unknown;

@@ -223,7 +223,7 @@ not a new pattern.
 | `combobox`, `option` | `<input>`, any element | which option is active | roles, `aria-selected`, `aria-activedescendant`, ↑ ↓ and Enter, the active one scrolled into view |
 | `menu` | any element (`opens` on its button) | which menu is open | a popover with `role="menu"`, its items' roles (a `toggle` in it a checkbox), ↑ ↓ Home End and a letter, focus on its first item, closed once one is chosen or on Tab |
 | `tooltip`, `shows` | any element | which tip is shown | a hint popover, `role="tooltip"`, `aria-describedby`, shown on hover after a wait (none from one tip to the next) and on keyboard focus, Esc, a tip the pointer can reach |
-| `toast` | any element | which messages are shown (a list) | off after `value.duration` ms (5000; 0 stays), the time held while the pointer or the focus is on the stack and while the page is hidden, read out by a screen reader |
+| `toast` | any element | which messages are shown (a list) | off after `data-duration` ms (5000; 0 stays), the time held while the pointer or the focus is on the stack and while the page is hidden, read out by a screen reader |
 | `open` | `<details>` | which sections are open (one value: an accordion; a list: any) | the summary's click sets it; any other value is HTML's attribute |
 
 What the platform has is no component of fk's: a checkbox, a switch
