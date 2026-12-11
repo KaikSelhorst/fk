@@ -332,11 +332,11 @@ function keptBy(n: MNode | null): MElement | null {
       if (p && p.popover !== "manual" && (best === null || topLayer.indexOf(p) > topLayer.indexOf(best))) best = p;
   return best;
 }
-/** the auto and hint popovers shown above `keep` (all, with none), hidden from the top down */
-function hideAbove(keep: MElement | null, focusBack: boolean) {
+/** the auto and hint popovers shown above `keep` (all, with none), hidden from the top down; only the hints, for a hint shown */
+function hideAbove(keep: MElement | null, focusBack: boolean, hints = false) {
   for (let i = topLayer.length - 1; i >= 0 && topLayer[i] !== keep; i--) {
     const t = topLayer[i]!;
-    if (t.popoverShowing && t.popover !== "manual") t.hide(focusBack, true);
+    if (t.popoverShowing && (hints ? t.popover === "hint" : t.popover !== "manual")) t.hide(focusBack, true);
   }
 }
 /** Esc: the dialog or popover on top asked to close (a dialog first sends cancel, which can keep it) */
@@ -489,7 +489,8 @@ class MElement extends MNode {
     if (this.popoverShowing) return;
     if (!this.isConnected) throw new Error("InvalidStateError: showPopover() on a popover not in the page");
     if (fire(this, "beforetoggle", { bubbles: false, oldState: "closed", newState: "open" }).defaultPrevented || this.popoverShowing || !this.isConnected) return;
-    if (this.popover !== "manual") hideAbove(keptBy(o?.source ?? this.parentNode), false);
+    // a hint closes only the other hints (a tooltip leaves its menu open, #106); an auto one, both
+    if (this.popover !== "manual") hideAbove(keptBy(o?.source ?? this.parentNode), false, this.popover === "hint");
     this.popoverShowing = true;
     showing.add(this);
     topLayer.push(this);

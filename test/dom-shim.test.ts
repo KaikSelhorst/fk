@@ -190,4 +190,16 @@ describe("dom-shim", () => {
     expect(seen).toEqual(["childList:c:1/0:null", "attributes:c:disabled:null", "attributes:c:disabled:", "childList:r:0/1:null"]);
     o.disconnect();
   });
+
+  test("a hint popover shown leaves the auto popover open, closing only another hint; a tap outside closes both (#106)", () => {
+    page(`<div id="menu" popover>menu</div><span id="t1" popover="hint">1</span><span id="t2" popover="hint">2</span><p id="out">out</p>`);
+    const open = () => ["menu", "t1", "t2"].filter((id) => $(id).matches(":popover-open"));
+    $("menu").showPopover();
+    $("t1").showPopover();
+    expect(open()).toEqual(["menu", "t1"]);
+    $("t2").showPopover();
+    expect(open()).toEqual(["menu", "t2"]);
+    tap($("out"));
+    expect(open()).toEqual([]);
+  });
 });
