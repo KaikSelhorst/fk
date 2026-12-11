@@ -1,0 +1,193 @@
+// test/dom-shim.ts itself: what it does where a test can see it is what the browser does (Edge).
+import { document, fire, key, tab, tabOrder, tap } from "./dom-shim";
+import { afterEach, describe, expect, test } from "bun:test";
+
+const tick = () => new Promise((r) => setTimeout(r));
+let host: any;
+const page = (html: string) => {
+  host = document.body.appendChild(document.createElement("div") as any);
+  host.innerHTML = html;
+  return host;
+};
+const $ = (id: string): any => document.getElementById(id);
+afterEach(() => {
+  (document.activeElement as any).blur();
+  for (const p of host?.querySelectorAll("[popover]") ?? []) p.hidePopover();
+  for (const d of host?.querySelectorAll("dialog[open]") ?? []) d.close();
+  host?.remove();
+});
+
+describe("dom-shim", () => {
+  test("selectors: tags, ids, classes, attributes, combinators, lists, :not and the states", () => {
+    page(`<ul id="l" class="a b"><li id="x" role="option" data-v="one two">X</li><li id="y" role="menuitemcheckbox" lang="en-US"><button id="z" disabled>Z</button></li></ul><input id="t" type="text">`);
+    const ids = (sel: string) => host.querySelectorAll(sel).map((e: any) => e.id);
+    expect(ids("li")).toEqual(["x", "y"]);
+    expect(ids("ul.a.b > li[role=option]")).toEqual(["x"]);
+    expect(ids("[role^=menuitem], #t")).toEqual(["y", "t"]);
+    expect(ids('[data-v~="two"], [lang|=en]')).toEqual(["x", "y"]);
+    expect(ids("ul button")).toEqual(["z"]);
+    expect(ids("li + li")).toEqual(["y"]);
+    expect(ids("li:not([role=option]), input:not([type=button],[type=checkbox])")).toEqual(["y", "t"]);
+    expect(ids(":disabled")).toEqual(["z"]);
+    expect(ids("li:first-child")).toEqual(["x"]);
+    expect($("z").closest("[role=toolbar],ul")).toBe($("l"));
+    expect($("z").matches(":enabled")).toBe(false);
+    expect(document.querySelector("#y > button")).toBe($("z"));
+    expect(() => host.querySelector("li::before")).toThrow(/pseudo-element is not supported/);
+    expect(() => host.querySelector("li:hover")).toThrow(/:hover is not supported/);
+  });
+
+  test("events: capture from the window down, the target, then up while it bubbles; once, stopImmediatePropagation", () => {
+    page(`<div id="out"><button id="in">B</button></div>`);
+    const seen: string[] = [];
+    const log = (name: string) => (e: any) => seen.push(`${name}:${e.eventPhase}`);
+    document.addEventListener("x", log("doc-capture"), true);
+    $("out").addEventListener("x", log("out-capture"), { capture: true });
+    $("out").addEventListener("x", log("out"));
+    $("in").addEventListener("x", log("in"), { once: true });
+    $("in").addEventListener("x", log("in-capture"), true);
+    document.addEventListener("x", log("doc"));
+    fire($("in"), "x");
+    expect(seen).toEqual(["doc-capture:1", "out-capture:1", "in-capture:2", "in:2", "out:3", "doc:3"]);
+    seen.length = 0;
+    fire($("in"), "x", { bubbles: false });
+    expect(seen).toEqual(["doc-capture:1", "out-capture:1", "in-capture:2"]);
+    seen.length = 0;
+    $("out").addEventListener("y", (e: any) => (seen.push("first"), e.stopImmediatePropagation()));
+    $("out").addEventListener("y", () => seen.push("second"));
+    fire($("in"), "y");
+    expect(seen).toEqual(["first"]);
+  });
+
+  test("focus: what can be focused, focus/blur and focusin/focusout in order, the active element", () => {
+    page(`<button id="a">A</button><div id="d">text</div><span id="s" tabindex="-1">s</span><button id="off" disabled>Off</button><p hidden><button id="h">H</button></p>`);
+    const seen: string[] = [];
+    for (const t of ["focus", "blur", "focusin", "focusout"]) host.addEventListener(t, (e: any) => seen.push(`${t}:${e.target.id}`), true);
+    $("a").focus();
+    $("s").focus();
+    expect(seen).toEqual(["focus:a", "focusin:a", "blur:a", "focusout:a", "focus:s", "focusin:s"]);
+    for (const id of ["d", "off", "h"]) $(id).focus();
+    expect(document.activeElement).toBe($("s"));
+    expect([$("a").tabIndex, $("d").tabIndex, $("s").tabIndex]).toEqual([0, -1, -1]);
+    $("s").remove();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test("Tab: a tabindex above 0 first, then the page's order; from an element out of it, the next one after it", () => {
+    page(`<button id="a">A</button><span id="s" tabindex="-1">s</span><a id="l" href="/x">L</a><a>no href</a><input id="i" tabindex="2"><input type="hidden"><textarea id="t"></textarea>`);
+    expect(tabOrder().map((e) => e.id)).toEqual(["i", "a", "l", "t"]);
+    expect(tab()?.id).toBe("i");
+    expect(tab()?.id).toBe("a");
+    expect(tab(true)?.id).toBe("i");
+    $("s").focus();
+    expect(tab()?.id).toBe("l");
+    $("t").focus();
+    expect(tab()).toBe(null);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  test("keys: keydown then keyup on the element focused; Enter and Space click a button, unless cancelled", () => {
+    page(`<button id="b">B</button>`);
+    const seen: string[] = [];
+    for (const t of ["keydown", "keyup", "click"]) $("b").addEventListener(t, (e: any) => seen.push(`${t}:${e.key ?? ""}`));
+    $("b").focus();
+    key("Enter");
+    key(" ");
+    expect(seen).toEqual(["keydown:Enter", "click:", "keyup:Enter", "keydown: ", "keyup: ", "click:"]);
+    seen.length = 0;
+    $("b").addEventListener("keydown", (e: any) => e.preventDefault());
+    key("Enter");
+    expect(seen).toEqual(["keydown:Enter", "keyup:Enter"]);
+  });
+
+  test("popover: its button shows and hides it; beforetoggle can keep it closed; toggle later, once", async () => {
+    page(`<button id="b">B</button><div id="p" popover><button id="in">in</button></div>`);
+    const p = $("p");
+    $("b").popoverTargetElement = p;
+    const seen: string[] = [];
+    p.addEventListener("beforetoggle", (e: any) => seen.push(`before:${e.newState}`));
+    p.addEventListener("toggle", (e: any) => seen.push(`toggle:${e.oldState}>${e.newState}`));
+    expect(p.matches(":popover-open")).toBe(false);
+    $("in").focus();
+    expect(document.activeElement).toBe(document.body);
+    $("b").click();
+    expect(p.matches(":popover-open")).toBe(true);
+    await tick();
+    $("b").click();
+    $("b").click();
+    await tick();
+    expect(seen).toEqual(["before:open", "toggle:closed>open", "before:closed", "before:open", "toggle:open>open"]);
+    const keep = (e: any) => e.preventDefault();
+    p.hidePopover();
+    p.addEventListener("beforetoggle", keep);
+    p.showPopover();
+    expect(p.matches(":popover-open")).toBe(false);
+  });
+
+  test("popover: light dismiss on a tap outside, not in it nor on its button; Esc; another auto popover not in it closes it", () => {
+    page(`<button id="b">B</button><div id="p" popover><button id="b2">B2</button><div id="p2" popover>p2</div></div><div id="q" popover>q</div><p id="out">out</p>`);
+    $("b").popoverTargetElement = $("p");
+    $("b2").popoverTargetElement = $("p2");
+    const open = () => ["p", "p2", "q"].filter((id) => $(id).matches(":popover-open"));
+    tap($("b"));
+    tap($("b2"));
+    expect(open()).toEqual(["p", "p2"]);
+    tap($("p"));
+    expect(open()).toEqual(["p"]);
+    tap($("b2"));
+    key("Escape");
+    expect(open()).toEqual(["p"]);
+    $("q").showPopover();
+    expect(open()).toEqual(["q"]);
+    tap($("b"));
+    tap($("out"));
+    expect(open()).toEqual([]);
+  });
+
+  test("popover: hidden, the focus goes back where it was if it is in it; taken out of the page, hidden", () => {
+    page(`<button id="b">B</button><div id="p" popover><button id="in">in</button></div>`);
+    $("b").popoverTargetElement = $("p");
+    tap($("b"));
+    $("in").focus();
+    key("Escape");
+    expect(document.activeElement).toBe($("b"));
+    $("p").showPopover();
+    $("p").remove();
+    expect($("p")).toBe(null);
+  });
+
+  test("dialog: modal, the focus in it and the page behind inert; Esc sends cancel; closed, the focus back, close later", async () => {
+    page(`<button id="o">Open</button><dialog id="d"><p>text</p><button id="x">X</button></dialog>`);
+    const d = $("d");
+    const seen: string[] = [];
+    d.addEventListener("cancel", () => seen.push("cancel"));
+    d.addEventListener("close", () => seen.push("close"));
+    $("o").focus();
+    d.showModal();
+    expect([d.open, d.matches(":modal"), document.activeElement]).toEqual([true, true, $("x")]);
+    $("o").focus();
+    expect(document.activeElement).toBe($("x"));
+    expect(tabOrder()).toEqual([$("x")]);
+    key("Escape");
+    expect([d.open, document.activeElement, seen]).toEqual([false, $("o"), ["cancel"]]);
+    await tick();
+    expect(seen).toEqual(["cancel", "close"]);
+    expect(() => document.createElement("dialog").showModal()).toThrow(/not in the page/);
+  });
+
+  test("MutationObserver: children and attributes, under the node with subtree, its filter and old value", async () => {
+    page(`<div id="r"><p id="c"></p></div>`);
+    const seen: string[] = [];
+    const o = new MutationObserver((rs: any[]) => rs.forEach((r) => seen.push(`${r.type}:${r.target.id}:${r.attributeName ?? r.addedNodes.length + "/" + r.removedNodes.length}:${r.oldValue}`)));
+    o.observe($("r"), { childList: true, subtree: true, attributeFilter: ["disabled"], attributeOldValue: true });
+    $("c").appendChild(document.createElement("b"));
+    $("c").setAttribute("disabled", "");
+    $("c").setAttribute("title", "t");
+    $("c").removeAttribute("disabled");
+    $("c").remove();
+    expect(seen).toEqual([]);
+    await Promise.resolve();
+    expect(seen).toEqual(["childList:c:1/0:null", "attributes:c:disabled:null", "attributes:c:disabled:", "childList:r:0/1:null"]);
+    o.disconnect();
+  });
+});

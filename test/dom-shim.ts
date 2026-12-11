@@ -1,4 +1,28 @@
-// Minimal DOM, for tests only (avoids depending on happy-dom/jsdom).
+// Minimal DOM, for tests only (avoids depending on happy-dom/jsdom). What it has follows the browser
+// (Edge, measured) where a test can see it: events with capture, bubbling and shadow roots; focus and
+// the Tab order; popovers, their buttons and light dismiss; <dialog>; MutationObserver; selectors.
+// One leniency: a detached tree's events still reach the document and the window (tests render
+// into a detached <div>, and fk delegates its events from the document).
+
+type Listener = { fn: Function | { handleEvent: Function }; capture: boolean; once: boolean; removed?: true };
+type Listeners = Record<string, Listener[]>;
+type ListenOptions = boolean | { capture?: boolean; once?: boolean; passive?: boolean; signal?: AbortSignal };
+const captures = (o?: ListenOptions) => (typeof o === "boolean" ? o : !!o?.capture);
+function listen(map: Listeners, type: string, fn: any, o?: ListenOptions) {
+  if (fn == null) return;
+  const capture = captures(o);
+  const list = (map[type] ??= []);
+  if (list.some((l) => l.fn === fn && l.capture === capture)) return;
+  if (typeof o === "object" && o.signal?.aborted) return;
+  list.push({ fn, capture, once: typeof o === "object" && !!o.once });
+  if (typeof o === "object" && o.signal) o.signal.addEventListener("abort", () => unlisten(map, type, fn, capture));
+}
+function unlisten(map: Listeners, type: string, fn: any, o?: ListenOptions) {
+  const capture = captures(o);
+  const list = map[type] ?? [];
+  const i = list.findIndex((l) => l.fn === fn && l.capture === capture);
+  if (i >= 0) list.splice(i, 1)[0]!.removed = true;
+}
 
 /** The document of `<template>` contents (see MNode.inert). */
 const INERT_DOC = { inert: true };
@@ -17,14 +41,27 @@ class MNode {
    * (an <a>'s pathname is ""), as in the browser.
    */
   inert = false;
+  listeners: Listeners = {};
+  addEventListener(type: string, fn: any, o?: ListenOptions) {
+    listen(this.listeners, type, fn, o);
+  }
+  removeEventListener(type: string, fn: any, o?: ListenOptions) {
+    unlisten(this.listeners, type, fn, o);
+  }
+  /** an Event made with `new Event()`/`new CustomEvent()`: dispatched as fire() does; false once cancelled */
+  dispatchEvent(ev: Event): boolean {
+    const e = fire(this, ev.type, { bubbles: ev.bubbles, cancelable: ev.cancelable, composed: ev.composed, detail: (ev as CustomEvent).detail, original: ev });
+    if (e.defaultPrevented) ev.preventDefault();
+    return !e.defaultPrevented;
+  }
   get ownerDocument(): unknown {
     return this.inert ? INERT_DOC : (globalThis as any).document;
   }
-  /** in the page: under its body */
+  /** in the page: under its body, a shadow root's nodes too once their host is */
   get isConnected(): boolean {
-    let n: MNode = this;
-    while (n.parentNode !== null) n = n.parentNode;
-    return n === (globalThis as any).document?.body;
+    let n: any = this;
+    while (n.parentNode !== null || n.host !== undefined) n = n.parentNode ?? n.host;
+    return n === (globalThis as any).document?.body || n === (globalThis as any).document?.head;
   }
   /** the topmost node above it: a shadow root (it has a host), the document, or a detached node */
   getRootNode(): MNode {
@@ -48,9 +85,40 @@ class MNode {
   get parentElement(): MNode | null {
     return this.parentNode?.nodeType === 1 ? this.parentNode : null;
   }
-  contains(n: MNode | null): boolean {
-    for (let c = n; c !== null; c = c.parentNode) if (c === this) return true;
+  contains(n: MNode | null | undefined): boolean {
+    for (let c = n ?? null; c !== null; c = c.parentNode) if (c === this) return true;
     return false;
+  }
+  get children(): MElement[] {
+    return this.childNodes.filter((c): c is MElement => c.nodeType === 1);
+  }
+  get childElementCount() {
+    return this.children.length;
+  }
+  get lastElementChild(): MElement | null {
+    return this.children.at(-1) ?? null;
+  }
+  get previousElementSibling(): MNode | null {
+    const p = this.parentNode;
+    return p ? (p.childNodes.slice(0, p.childNodes.indexOf(this)).findLast((c) => c.nodeType === 1) ?? null) : null;
+  }
+  /** the first element under it that matches (see compile() for the selectors) */
+  querySelector(sel: string): MElement | null {
+    return this.querySelectorAll(sel)[0] ?? null;
+  }
+  /** the elements under it that match, in document order (not in shadow roots or a template's contents) */
+  querySelectorAll(sel: string): MElement[] {
+    const test = compile(sel);
+    const out: MElement[] = [];
+    const walk = (n: MNode) => {
+      for (const c of n.childNodes)
+        if (c instanceof MElement) {
+          if (test(c)) out.push(c);
+          walk(c);
+        }
+    };
+    walk(this);
+    return out;
   }
   get nextSibling(): MNode | null {
     const p = this.parentNode;
@@ -84,6 +152,7 @@ class MNode {
       this.childNodes.splice(i, 0, n);
     }
     n.parentNode = this;
+    if (observing.size) changed(this, [n], []);
     return n;
   }
   appendChild(n: MNode) {
@@ -98,14 +167,21 @@ class MNode {
     if (i < 0) throw new Error("removeChild: not a child");
     this.childNodes.splice(i, 1);
     n.parentNode = null;
+    if (observing.size) changed(this, [], [n]);
+    // a popover shown, taken out of the page: hidden, without its events; a modal dialog leaves the top
+    // layer (no longer modal, still open), as the browser does
+    for (const p of [...showing]) if (!p.isConnected) p.hide(false, false);
+    for (const t of [...topLayer]) if (t.modal && !t.isConnected) topLayer.splice(topLayer.indexOf(t), 1), (t.modal = false);
     return n;
   }
   get textContent(): string {
     return this.childNodes.map((c) => c.textContent).join("");
   }
   set textContent(v: string) {
-    for (const c of this.childNodes) c.parentNode = null;
+    const gone = this.childNodes;
+    for (const c of gone) c.parentNode = null;
     this.childNodes = [];
+    if (observing.size && gone.length) changed(this, [], gone);
     if (v != null && v !== "") this.appendChild(new MText(String(v)));
   }
   cloneNode(deep = false): MNode {
@@ -154,19 +230,132 @@ class MText extends MNode {
 
 /** An element's shadow root (attachShadow): a fragment with a host, and listeners of its own. */
 class MShadowRoot extends MNode {
-  listeners: Record<string, Function[]> = {};
   constructor(
     readonly host: MElement,
     readonly mode = "open",
   ) {
     super(11, "#document-fragment");
   }
-  addEventListener(type: string, fn: Function) {
-    (this.listeners[type] ??= []).push(fn);
+  /** the element focused in it */
+  get activeElement(): MElement | null {
+    for (let f: any = focused; f; f = f.getRootNode().host) if (f.getRootNode() === this) return f;
+    return null;
   }
-  removeEventListener(type: string, fn: Function) {
-    this.listeners[type] = (this.listeners[type] ?? []).filter((f) => f !== fn);
+}
+
+/** Natively focusable: what Tab reaches without a tabindex */
+function natively(el: MElement): boolean {
+  switch (el.localName) {
+    case "a":
+    case "area":
+      return el.hasAttribute("href");
+    case "button":
+    case "select":
+    case "textarea":
+    case "iframe":
+      return true;
+    case "input":
+      return el.getAttribute("type") !== "hidden";
+    case "summary":
+      return el.parentNode instanceof MElement && el.parentNode.localName === "details" && el.parentNode.children.find((c) => c.localName === "summary") === el;
   }
+  return el.hasAttribute("contenteditable") && el.getAttribute("contenteditable") !== "false";
+}
+const FORM = new Set(["button", "input", "select", "textarea", "fieldset", "option", "optgroup"]);
+/** disabled: a form control with the attribute, or in a disabled <fieldset> (not in its first <legend>) */
+function disabledEl(el: MElement): boolean {
+  if (!FORM.has(el.localName)) return false;
+  if (el.hasAttribute("disabled")) return true;
+  if (el.localName === "option") return el.parentNode instanceof MElement && el.parentNode.localName === "optgroup" && el.parentNode.hasAttribute("disabled");
+  for (let c: MNode = el, p = el.parentNode; p instanceof MElement; c = p, p = p.parentNode)
+    if (p.localName === "fieldset" && p.hasAttribute("disabled")) return !(c instanceof MElement && c.localName === "legend" && p.children.find((x) => x.localName === "legend") === c);
+  return false;
+}
+/** shown: no hidden ancestor, no closed popover, dialog or details around it, no display: none */
+function rendered(el: MElement): boolean {
+  for (let c: any = el, p: any = el.parentNode; c; c = p, p = p?.parentNode ?? p?.host) {
+    if (!(c instanceof MElement)) continue;
+    if (c.hasAttribute("hidden") || c.style.display === "none") return false;
+    if (c.hasAttribute("popover") && !c.popoverShowing) return false;
+    if (c.localName === "dialog" && !c.hasAttribute("open")) return false;
+    if (p instanceof MElement && p.localName === "details" && !p.hasAttribute("open") && p.children.find((x) => x.localName === "summary") !== c) return false;
+  }
+  return true;
+}
+/** out of reach: under an inert ancestor, or behind a modal dialog (not in it, nor in what is shown above it) */
+function inert(el: MElement): boolean {
+  for (let c: any = el; c; c = c.parentNode ?? c.host) if (c instanceof MElement && c.hasAttribute("inert")) return true;
+  const m = topLayer.findLastIndex((t) => t.modal);
+  if (m < 0) return false;
+  return !topLayer.slice(m).some((t) => deepContains(t, el));
+}
+/** `a` holds `b`, through shadow roots too */
+function deepContains(a: MNode, b: MNode): boolean {
+  for (let c: any = b; c; c = c.parentNode ?? c.host) if (c === a) return true;
+  return false;
+}
+function focusable(el: MElement): boolean {
+  return el.isConnected && !disabledEl(el) && (el.hasAttribute("tabindex") || natively(el)) && rendered(el) && !inert(el);
+}
+
+/** The element focused, and whether it shows it (:focus-visible: reached from the keyboard, or a text field) */
+let focused: MElement | null = null;
+let visible = false;
+/** the last input: the keyboard (true) or a pointer; a script's focus() shows like it */
+let keyboard = true;
+/** where Tab goes from, with nothing focused: the last element tapped */
+let start: MElement | null = null;
+const TEXT = /^(text|search|email|url|tel|password|number|date|time|datetime-local|month|week)$/;
+function setFocus(next: MElement | null) {
+  const prev = focused && focused.isConnected ? focused : null;
+  if (prev === next) return;
+  focused = null;
+  if (prev) {
+    fire(prev, "blur", { bubbles: false, cancelable: false, composed: true, relatedTarget: next });
+    fire(prev, "focusout", { cancelable: false, composed: true, relatedTarget: next });
+  }
+  if (next === null || !next.isConnected) return;
+  focused = next;
+  visible = keyboard || next.localName === "textarea" || (next.localName === "input" && TEXT.test(next.getAttribute("type") ?? "text")) || next.hasAttribute("contenteditable");
+  fire(next, "focus", { bubbles: false, cancelable: false, composed: true, relatedTarget: prev });
+  fire(next, "focusin", { cancelable: false, composed: true, relatedTarget: prev });
+}
+
+/** The elements in the top layer (modal dialogs, popovers shown), the last on top; and the popovers shown. */
+const topLayer: MElement[] = [];
+const showing = new Set<MElement>();
+/** the shown auto (or hint) popover `n` is in, or whose button `n` is in: the one a click in `n` keeps */
+function keptBy(n: MNode | null): MElement | null {
+  let best: MElement | null = null;
+  for (let c: any = n; c; c = c.parentNode ?? c.host)
+    for (const p of [c.popoverShowing && c.popover !== "manual" ? c : null, c.popoverTargetElement?.popoverShowing ? c.popoverTargetElement : null])
+      if (p && p.popover !== "manual" && (best === null || topLayer.indexOf(p) > topLayer.indexOf(best))) best = p;
+  return best;
+}
+/** the auto and hint popovers shown above `keep` (all, with none), hidden from the top down */
+function hideAbove(keep: MElement | null, focusBack: boolean) {
+  for (let i = topLayer.length - 1; i >= 0 && topLayer[i] !== keep; i--) {
+    const t = topLayer[i]!;
+    if (t.popoverShowing && t.popover !== "manual") t.hide(focusBack, true);
+  }
+}
+/** Esc: the dialog or popover on top asked to close (a dialog first sends cancel, which can keep it) */
+function closeRequest() {
+  const t = topLayer.findLast((t) => t.modal || (t.popoverShowing && t.popover !== "manual"));
+  if (t === undefined) return;
+  if (t.modal) {
+    if (!fire(t, "cancel", { bubbles: false }).defaultPrevented) t.close();
+  } else t.hide(true, true);
+}
+/** a toggle event, sent later and once for several changes in a row (as the browser does) */
+function toggled(el: MElement, oldState: string, newState: string) {
+  const p = (el as any).$toggle;
+  if (p) return void (p.newState = newState);
+  const e = ((el as any).$toggle = { oldState, newState });
+  setTimeout(() => {
+    (el as any).$toggle = undefined;
+    fire(el, "toggle", { bubbles: false, cancelable: false, oldState: e.oldState, newState: e.newState });
+  });
 }
 
 class MElement extends MNode {
@@ -177,31 +366,170 @@ class MElement extends MNode {
     if (init.mode !== "closed") this.shadowRoot = root;
     return root;
   }
-  /** a click by code (el.click()), as the browser sends it: up to the window */
+  /** a click by code (el.click()), as the browser sends it: up to the window; none on a disabled control */
   click() {
-    fire(this, "click", { button: 0, composed: true });
+    if (disabledEl(this)) return;
+    fire(this, "click", { button: 0, composed: true, detail: 0 });
   }
-  /** a <dialog>'s, enough for modal: open while shown, a close event once closed; no animations of its CSS */
-  open = false;
+
+  // focus
+  focus(_?: { preventScroll?: boolean }) {
+    if (focusable(this)) setFocus(this);
+  }
+  blur() {
+    if (focused === this) setFocus(null);
+  }
+  /** the tabindex written, else 0 for what Tab reaches without one and -1 for the rest */
+  get tabIndex(): number {
+    const t = this.getAttribute("tabindex");
+    return t !== null && /^\s*-?\d+\s*$/.test(t) ? parseInt(t) : natively(this) ? 0 : -1;
+  }
+  set tabIndex(v: number) {
+    this.setAttribute("tabindex", String(Math.trunc(Number(v)) || 0));
+  }
+
+  // reflected attributes
+  get id(): string {
+    return this.getAttribute("id") ?? "";
+  }
+  set id(v: string) {
+    this.setAttribute("id", v);
+  }
+  get hidden() {
+    return this.hasAttribute("hidden");
+  }
+  set hidden(v: boolean) {
+    v ? this.setAttribute("hidden", "") : this.removeAttribute("hidden");
+  }
+  private own?: boolean;
+  /** a form control's reflects its attribute; any other element's is its own property */
+  get disabled(): boolean {
+    return FORM.has(this.localName) ? this.hasAttribute("disabled") : !!this.own;
+  }
+  set disabled(v: boolean) {
+    if (!FORM.has(this.localName)) this.own = v;
+    else v ? this.setAttribute("disabled", "") : this.removeAttribute("disabled");
+  }
+  /** a <dialog>'s and a <details>' reflect their attribute (a details sends toggle once it changes) */
+  get open(): boolean {
+    return this.hasAttribute("open");
+  }
+  set open(v: boolean) {
+    v ? this.setAttribute("open", "") : this.removeAttribute("open");
+  }
+  get closedBy(): string {
+    return this.getAttribute("closedby") ?? (this.modal ? "closerequest" : "none");
+  }
+  set closedBy(v: string) {
+    this.setAttribute("closedby", v);
+  }
+
+  // <dialog>
+  modal = false;
+  returnValue = "";
+  /** what was focused as it opened: focused again once it closes */
+  private before: MElement | null = null;
+  /** modal: in the top layer, the rest of the page inert; the focus to its autofocus, else its first focusable, else to it */
   showModal() {
-    this.open = true;
+    if (this.open) {
+      if (this.modal) return;
+      throw new Error("InvalidStateError: showModal() on a dialog open as non-modal");
+    }
+    if (!this.isConnected) throw new Error("InvalidStateError: showModal() on a dialog not in the page");
     this.setAttribute("open", "");
+    this.modal = true;
+    topLayer.push(this);
+    this.dialogFocus();
   }
-  close() {
+  show() {
+    if (this.open) return;
+    this.setAttribute("open", "");
+    this.dialogFocus();
+  }
+  private dialogFocus() {
+    this.before = focused;
+    hideAbove(null, false);
+    const all = this.querySelectorAll("*").filter(focusable);
+    const to = all.find((e) => e.hasAttribute("autofocus")) ?? all[0];
+    if (to) setFocus(to);
+    else if (this.isConnected) setFocus(this);
+  }
+  /** closed: the focus back where it was (a modal's always; a non-modal's while the focus is in it), then close, later */
+  close(value?: string) {
     if (!this.open) return;
-    this.open = false;
+    if (value !== undefined) this.returnValue = value;
+    const wasModal = this.modal;
     this.removeAttribute("open");
-    fire(this, "close", { bubbles: false });
+    this.modal = false;
+    if (topLayer.includes(this)) topLayer.splice(topLayer.indexOf(this), 1);
+    const back = this.before;
+    this.before = null;
+    if (back && (wasModal || deepContains(this, focused!))) back.focus();
+    setTimeout(() => fire(this, "close", { bubbles: false, cancelable: false }));
   }
-  getAnimations() {
+  requestClose(value?: string) {
+    if (!this.open) return;
+    if (!fire(this, "cancel", { bubbles: false }).defaultPrevented) this.close(value);
+  }
+
+  // popover
+  popoverShowing = false;
+  popoverTargetElement: MElement | null = null;
+  popoverTargetAction = "toggle";
+  get popover(): string | null {
+    const p = this.getAttribute("popover");
+    return p === null ? null : p === "manual" || p === "hint" ? p : "auto";
+  }
+  set popover(v: string | null) {
+    v === null ? this.removeAttribute("popover") : this.setAttribute("popover", v);
+  }
+  /** shown: beforetoggle (it can keep it closed), the other auto popovers that are not its own (it is in one, or its button is) hidden, toggle later */
+  showPopover(o?: { source?: MElement }) {
+    if (!this.hasAttribute("popover")) throw new Error("NotSupportedError: showPopover() on an element without popover");
+    if (this.popoverShowing) return;
+    if (!this.isConnected) throw new Error("InvalidStateError: showPopover() on a popover not in the page");
+    if (fire(this, "beforetoggle", { bubbles: false, oldState: "closed", newState: "open" }).defaultPrevented || this.popoverShowing || !this.isConnected) return;
+    if (this.popover !== "manual") hideAbove(keptBy(o?.source ?? this.parentNode), false);
+    this.popoverShowing = true;
+    showing.add(this);
+    topLayer.push(this);
+    this.before = focused;
+    toggled(this, "closed", "open");
+  }
+  hidePopover() {
+    this.hide(true, true);
+  }
+  togglePopover(force?: boolean | { force?: boolean; source?: MElement }) {
+    const f = typeof force === "object" ? force.force : force;
+    const show = f ?? !this.popoverShowing;
+    show ? this.showPopover(typeof force === "object" ? force : undefined) : this.hidePopover();
+    return this.popoverShowing;
+  }
+  /** hidden (the popovers shown above it first); the focus back where it was if it is in it */
+  hide(focusBack: boolean, events: boolean) {
+    if (!this.popoverShowing) return;
+    if (this.popover !== "manual") hideAbove(this, focusBack);
+    if (events) fire(this, "beforetoggle", { bubbles: false, cancelable: false, oldState: "open", newState: "closed" });
+    if (!this.popoverShowing) return;
+    this.popoverShowing = false;
+    showing.delete(this);
+    topLayer.splice(topLayer.indexOf(this), 1);
+    const back = this.before;
+    this.before = null;
+    if (focusBack && back && focused && deepContains(this, focused)) back.focus();
+    if (events) toggled(this, "open", "closed");
+  }
+
+  getAnimations(_?: { subtree?: boolean }) {
     return [];
   }
+  getBoundingClientRect() {
+    return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  }
   attributes = new Map<string, string>();
-  listeners: Record<string, Function[]> = {};
   style: any;
   value = "";
   checked = false;
-  disabled = false;
   /** the tag as written for SVG, lowercase for HTML (as browsers give it) */
   localName: string;
   constructor(
@@ -270,9 +598,26 @@ class MElement extends MNode {
     };
   }
   setAttribute(k: string, v: string) {
-    const changed = this.attributes.get(k) !== String(v);
+    const old = this.attributes.get(k) ?? null;
     this.attributes.set(k, String(v));
-    if (changed) observed(this, k);
+    this.attributeChanged(k, old);
+  }
+  removeAttribute(k: string) {
+    if (!this.attributes.has(k)) return;
+    const old = this.attributes.get(k)!;
+    this.attributes.delete(k);
+    this.attributeChanged(k, old);
+  }
+  toggleAttribute(k: string, force?: boolean) {
+    const on = force ?? !this.hasAttribute(k);
+    on ? this.hasAttribute(k) || this.setAttribute(k, "") : this.removeAttribute(k);
+    return on;
+  }
+  private attributeChanged(k: string, old: string | null) {
+    if (observing.size) attributeRecord(this, k, old);
+    // a <details> opened or closed: toggle, later
+    if (k === "open" && this.localName === "details" && (old === null) !== !this.hasAttribute("open"))
+      toggled(this, old === null ? "closed" : "open", old === null ? "open" : "closed");
   }
   getAttribute(k: string) {
     return this.attributes.get(k) ?? null;
@@ -283,22 +628,17 @@ class MElement extends MNode {
   getAttributeNames() {
     return [...this.attributes.keys()];
   }
-  /** only `[name=value]` and `[name]` (what fk's components look for) */
+  matches(sel: string): boolean {
+    return compile(sel)(this);
+  }
   closest(sel: string): MElement | null {
-    const [, k, v] = /^\[([\w-]+)(?:="?([^"\]]*)"?)?\]$/.exec(sel) ?? [];
-    if (k === undefined) throw new Error(`dom-shim: closest(${sel}) is not supported`);
-    for (let e: any = this; e?.nodeType === 1; e = e.parentNode) if (v === undefined ? e.hasAttribute(k) : e.getAttribute(k) === v) return e;
+    const test = compile(sel);
+    for (let e: any = this; e?.nodeType === 1; e = e.parentNode) if (test(e)) return e;
     return null;
   }
   scrollIntoView(options?: { behavior?: string }) {
     (globalThis as any).window.scrolledTo = this;
     (globalThis as any).window.scrollBehavior = options?.behavior;
-  }
-  removeAttribute(k: string) {
-    this.attributes.delete(k);
-  }
-  addEventListener(type: string, fn: Function) {
-    (this.listeners[type] ??= []).push(fn);
   }
   /** `<template>` contents (a fragment), like the real DOM */
   content: MNode | null = this.nodeName === "TEMPLATE" ? Object.assign(new MNode(11, "#document-fragment"), { inert: true }) : null;
@@ -307,8 +647,10 @@ class MElement extends MNode {
   }
   set innerHTML(html: string) {
     const target = this.content ?? this;
-    for (const c of target.childNodes) c.parentNode = null;
+    const gone = target.childNodes;
+    for (const c of gone) c.parentNode = null;
     target.childNodes = [];
+    if (observing.size && gone.length) changed(target, [], gone);
     parseHTML(html, target, this.namespaceURI === SVG_NS && this.nodeName !== "FOREIGNOBJECT");
   }
   protected override shallowClone() {
@@ -369,7 +711,6 @@ function parseHTML(html: string, root: MNode, svg: boolean) {
 }
 
 class MDocument extends MNode {
-  listeners: Record<string, Function[]> = {};
   /** the <html> element: its inline style is what the router reads and sets (scroll-behavior) */
   documentElement = new MElement("html");
   head = new MElement("head");
@@ -437,41 +778,74 @@ class MDocument extends MNode {
   createDocumentFragment() {
     return new MNode(11, "#document-fragment");
   }
-  addEventListener(type: string, fn: Function) {
-    (this.listeners[type] ??= []).push(fn);
+  /** the element focused (its host, for one in a shadow root), else <body> */
+  get activeElement(): MElement {
+    let f: any = focused;
+    if (!f || !f.isConnected) return this.body;
+    while (f.getRootNode().host !== undefined) f = f.getRootNode().host;
+    return f;
+  }
+  hasFocus() {
+    return true;
+  }
+  override querySelectorAll(sel: string): MElement[] {
+    return [...this.head.querySelectorAll(sel), ...this.body.querySelectorAll(sel)];
   }
 }
 
 /**
- * MutationObserver for attributes (what fk/router uses: a link's href):
- * records are delivered in a microtask, as browsers do.
+ * MutationObserver: attributes (with their filter and old value) and children added or removed, on
+ * the node or under it (subtree); records delivered in a microtask, as browsers do.
  */
-type Watch = { cb: (records: { target: unknown; attributeName: string }[]) => void; filter?: string[]; pending: { target: unknown; attributeName: string }[] };
-const watched = new Map<object, Watch[]>();
-function observed(el: object, name: string) {
-  for (const w of watched.get(el) ?? []) {
-    if (w.filter !== undefined && !w.filter.includes(name)) continue;
-    if (w.pending.push({ target: el, attributeName: name }) === 1)
-      queueMicrotask(() => {
-        const r = w.pending;
-        w.pending = [];
-        w.cb(r);
-      });
-  }
+type Options = { childList?: boolean; attributes?: boolean; attributeFilter?: string[]; attributeOldValue?: boolean; subtree?: boolean; characterData?: boolean };
+type Record_ = { type: string; target: MNode; attributeName: string | null; oldValue: string | null; addedNodes: MNode[]; removedNodes: MNode[]; previousSibling: null; nextSibling: null };
+/** per node watched: each observer and its options */
+const observing = new Map<MNode, Map<MMutationObserver, Options>>();
+function record(target: MNode, make: (o: Options, at: MNode) => Record_ | null) {
+  const told = new Set<MMutationObserver>();
+  for (let n: MNode | null = target; n; n = n.parentNode)
+    for (const [obs, o] of observing.get(n) ?? []) {
+      if (told.has(obs) || (n !== target && !o.subtree)) continue;
+      const r = make(o, n);
+      if (r) told.add(obs), obs.queue(r);
+    }
+}
+function attributeRecord(el: MNode, name: string, old: string | null) {
+  record(el, (o) =>
+    o.attributes && (o.attributeFilter === undefined || o.attributeFilter.includes(name))
+      ? { type: "attributes", target: el, attributeName: name, oldValue: o.attributeOldValue ? old : null, addedNodes: [], removedNodes: [], previousSibling: null, nextSibling: null }
+      : null,
+  );
+}
+function changed(parent: MNode, addedNodes: MNode[], removedNodes: MNode[]) {
+  record(parent, (o) => (o.childList ? { type: "childList", target: parent, attributeName: null, oldValue: null, addedNodes, removedNodes, previousSibling: null, nextSibling: null } : null));
 }
 class MMutationObserver {
-  private w: Watch;
-  constructor(cb: Watch["cb"]) {
-    this.w = { cb, pending: [] };
+  private records: Record_[] = [];
+  constructor(private cb: (records: Record_[], observer: MMutationObserver) => void) {}
+  queue(r: Record_) {
+    if (this.records.push(r) === 1)
+      queueMicrotask(() => {
+        const rs = this.takeRecords();
+        if (rs.length) this.cb(rs, this);
+      });
   }
-  observe(el: object, options: { attributeFilter?: string[] }) {
-    this.w.filter = options.attributeFilter;
-    const list = watched.get(el) ?? [];
-    if (!list.includes(this.w)) list.push(this.w);
-    watched.set(el, list);
+  observe(node: MNode, options: Options) {
+    const o = { ...options };
+    if (o.attributeFilter !== undefined || o.attributeOldValue) o.attributes ??= true;
+    if (!o.childList && !o.attributes && !o.characterData) throw new TypeError("observe(): childList, attributes or characterData must be true");
+    const m = observing.get(node) ?? new Map();
+    m.set(this, o);
+    observing.set(node, m);
   }
   disconnect() {
-    for (const [el, list] of watched) watched.set(el, list.filter((x) => x !== this.w));
+    for (const [n, m] of observing) if (m.delete(this) && m.size === 0) observing.delete(n);
+    this.records = [];
+  }
+  takeRecords() {
+    const r = this.records;
+    this.records = [];
+    return r;
   }
 }
 (globalThis as any).MutationObserver = MMutationObserver;
@@ -487,11 +861,17 @@ export const document = new MDocument();
 const ORIGIN = "http://localhost";
 const entries: { url: URL; state: unknown }[] = [{ url: new URL("/", ORIGIN), state: null }];
 let at = 0;
-const winListeners: Record<string, Function[]> = {};
 export const window: any = {
+  listeners: {} as Listeners,
   scrolledTo: null as unknown,
-  addEventListener(type: string, fn: Function) {
-    (winListeners[type] ??= []).push(fn);
+  addEventListener(type: string, fn: any, o?: ListenOptions) {
+    listen(window.listeners, type, fn, o);
+  },
+  removeEventListener(type: string, fn: any, o?: ListenOptions) {
+    unlisten(window.listeners, type, fn, o);
+  },
+  dispatchEvent(ev: Event) {
+    return MNode.prototype.dispatchEvent.call(window, ev);
   },
   scrollBehavior: undefined as string | undefined,
   scrollTo(x: number | { top?: number; left?: number; behavior?: string }, y?: number) {
@@ -524,7 +904,7 @@ export const window: any = {
 };
 const go = (d: number) => {
   at = Math.max(0, Math.min(entries.length - 1, at + d));
-  for (const fn of winListeners.popstate ?? []) fn({ type: "popstate", state: entries[at]!.state });
+  fire(window, "popstate", { bubbles: false, cancelable: false, state: entries[at]!.state });
 };
 export const history: any = {
   get state() {
@@ -547,48 +927,358 @@ export const history: any = {
 (globalThis as any).window = window;
 (globalThis as any).history = history;
 
-/** Fires an event that bubbles up to document. */
+/**
+ * Dispatches an event at `target`, as the browser does: capture listeners from the window down, the
+ * target's own, then up again while it bubbles (`bubbles: false` stops at the target). Past a shadow
+ * root it goes on from its host (the target its listeners see) when composed, and stops there when
+ * not. Cancelable unless said; a click then does what its element does (see activate()).
+ */
 export function fire(target: any, type: string, init: Record<string, any> = {}) {
+  // each node on the way and the target it sees
+  const path: [any, any][] = [];
+  let t = target;
+  let stopped = false;
+  for (let n = target; n; ) {
+    path.push([n, t]);
+    if (n.host !== undefined) {
+      if (!init.composed) {
+        stopped = true;
+        break;
+      }
+      n = t = n.host;
+    } else n = n.parentNode;
+  }
+  const top = path.at(-1)![0];
+  if (!stopped && top !== document && top !== window) path.push([document, t]);
+  if (!stopped && top !== window) path.push([window, t]);
+  let at = -1;
+  let now = false;
+  // accessors, as on the browser's events (fk redefines currentTarget on one it delegates)
+  let seenTarget = target;
+  let current: any = null;
   const e: any = {
     type,
-    target,
+    get target() {
+      return seenTarget;
+    },
+    get currentTarget() {
+      return current;
+    },
+    eventPhase: 0,
     bubbles: true,
+    cancelable: true,
+    composed: false,
     cancelBubble: false,
     defaultPrevented: false,
+    isTrusted: false,
+    timeStamp: performance.now(),
     stopPropagation() {
       this.cancelBubble = true;
     },
+    stopImmediatePropagation() {
+      this.cancelBubble = now = true;
+    },
     preventDefault() {
-      this.defaultPrevented = true;
+      if (this.cancelable) this.defaultPrevented = true;
     },
     // seen from outside a closed shadow root, its nodes are not in the path (as in the browser)
     composedPath() {
-      const path: any[] = [];
-      for (let n = target; n; n = n.parentNode ?? n.host) path.push(n);
-      path.push(document, window);
-      const at = path.indexOf(dispatching);
+      if (at < 0) return [];
       let cut = 0;
-      path.forEach((n, i) => n.host !== undefined && n.mode === "closed" && i < at && (cut = i + 1));
-      return path.slice(cut);
+      path.forEach(([n], i) => n.host !== undefined && n.mode === "closed" && i < at && (cut = i + 1));
+      return path.slice(cut).map(([n]) => n);
     },
-    ...init,
   };
-  let dispatching: any = null;
-  // through a shadow root: its listeners see the target inside; past it, the event goes on from
-  // its host (as its target) when it is composed (a click), and stops there when not (a change)
-  for (let n = target; n && !e.cancelBubble; n = n.parentNode) {
-    dispatching = n;
-    for (const fn of n.listeners?.[type] ?? []) fn.call(n, e);
-    if (n.host !== undefined) {
-      if (!e.composed) return e;
-      e.target = n = dispatching = n.host;
-      for (const fn of n.listeners?.[type] ?? []) if (!e.cancelBubble) fn.call(n, e);
+  for (const k in init) if (k !== "original" && k !== "target") e[k] = init[k];
+  const run = (i: number, capture: boolean) => {
+    const [n, seen] = path[i]!;
+    const list: Listener[] | undefined = n.listeners?.[type];
+    if (!list?.length) return;
+    at = i;
+    seenTarget = seen;
+    current = n;
+    e.eventPhase = n === seen ? 2 : capture ? 1 : 3;
+    for (const l of [...list]) {
+      if (l.removed || l.capture !== capture) continue;
+      if (l.once) unlisten(n.listeners, type, l.fn, l.capture);
+      typeof l.fn === "function" ? l.fn.call(n, e) : l.fn.handleEvent(e);
+      if (now) break;
     }
-  }
-  dispatching = document;
-  if (!e.cancelBubble) for (const fn of document.listeners[type] ?? []) fn.call(document, e);
-  if (!e.cancelBubble) for (const fn of winListeners[type] ?? []) fn.call(window, e);
+  };
+  for (let i = path.length - 1; i >= 0 && !e.cancelBubble; i--) run(i, true);
+  for (let i = 0; i < path.length && !e.cancelBubble; i++) if (e.bubbles || path[i]![0] === path[i]![1]) run(i, false);
+  at = -1;
+  e.eventPhase = 0;
+  current = null;
+  if (type === "click" && !e.defaultPrevented) activate(path.map(([n]) => n));
   return e;
+}
+
+/** A click's default, on the innermost element that has one: a popover's button shows or hides it, a <summary> opens its <details>. */
+function activate(path: any[]) {
+  for (const n of path) {
+    if (!(n instanceof MElement)) continue;
+    if (n.localName === "button" || (n.localName === "input" && /^(button|submit|reset|image)$/.test(n.getAttribute("type") ?? ""))) {
+      const p = n.popoverTargetElement;
+      if (disabledEl(n) || p === null) return;
+      const a = n.popoverTargetAction;
+      if (p.popoverShowing && a !== "show") p.hide(true, true);
+      else if (!p.popoverShowing && a !== "hide" && p.isConnected) p.showPopover({ source: n });
+      return;
+    }
+    if (n.localName === "summary" && natively(n)) {
+      const d = n.parentNode as MElement;
+      d.open = !d.open;
+      return;
+    }
+    if (n.localName === "a" && n.hasAttribute("href")) return;
+  }
+}
+
+/**
+ * A key pressed on the element focused (or `on`), as the keyboard does: keydown, then what the key
+ * does unless it was cancelled: Tab (Shift+Tab) moves the focus, Esc closes the dialog or popover on
+ * top, Enter clicks a button or a link and Space a button (on keyup); then keyup. Returns the keydown.
+ */
+export function key(k: string, init: { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean } = {}, on?: any) {
+  keyboard = true;
+  const t = () => on ?? (focused?.isConnected ? focused : document.body);
+  const target = t();
+  const ev = { key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, composed: true, repeat: false, isComposing: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...init };
+  const down = fire(target, "keydown", ev);
+  if (!down.defaultPrevented) {
+    if (k === "Tab") move(!!init.shiftKey);
+    else if (k === "Escape") closeRequest();
+    else if (k === "Enter" && target instanceof MElement && (target.localName === "button" || (target.localName === "a" && target.hasAttribute("href")))) target.click();
+  }
+  const up = fire(on ?? t(), "keyup", ev);
+  if (k === " " && !down.defaultPrevented && !up.defaultPrevented && target instanceof MElement && target.localName === "button") target.click();
+  return down;
+}
+/** Tab (Shift+Tab): the element focused next */
+export const tab = (shift = false) => (key("Tab", { shiftKey: shift }), document.activeElement === document.body ? null : focused);
+
+/** The elements in the order Tab goes: a tabindex above 0 first (by it), then in document order; a shadow root's in its host's place, a <slot>'s light children in its */
+export function tabOrder(): MElement[] {
+  const all: MElement[] = [];
+  const walk = (n: MNode, host: MElement | null) => {
+    for (const c of n.childNodes) {
+      if (!(c instanceof MElement)) continue;
+      if (c.localName === "slot" && host) walk(host, null);
+      else {
+        all.push(c);
+        c.shadowRoot ? walk(c.shadowRoot, c) : walk(c, host);
+      }
+    }
+  };
+  walk(document.body, null);
+  const order = all.filter((e) => e.tabIndex >= 0 && focusable(e));
+  return [...order.filter((e) => e.tabIndex > 0).sort((a, b) => a.tabIndex - b.tabIndex), ...order.filter((e) => e.tabIndex === 0)];
+}
+function move(back: boolean) {
+  const order = tabOrder();
+  const from = focused?.isConnected ? focused : start?.isConnected ? start : null;
+  let i = from ? order.indexOf(from) : -1;
+  let next: MElement | undefined;
+  if (i >= 0) next = order[back ? i - 1 : i + 1];
+  else if (from === null) next = back ? order.at(-1) : order[0];
+  else {
+    // from an element out of the order (tabindex="-1", a click on text): the next one after it in the
+    // page, of those without a tabindex above 0 (those come before all the others)
+    const doc = [...document.body.querySelectorAll("*")];
+    const p = doc.indexOf(from);
+    const zero = order.filter((e) => e.tabIndex === 0);
+    next = back ? zero.findLast((e) => doc.indexOf(e) < p) : zero.find((e) => doc.indexOf(e) > p);
+  }
+  start = null;
+  // past the last: out of the page (the browser's own controls)
+  setFocus(next ?? null);
+}
+
+/**
+ * A tap (a mouse's click) on `el`, as a user's: pointerdown and mousedown (the element tapped, or the
+ * nearest one that can be, focused; none: the focus leaves), pointerup and mouseup (the auto popovers
+ * not its own closed: light dismiss; behind a modal dialog, the tap is on its backdrop: one with
+ * closedby="any" asked to close), then the click.
+ */
+export function tap(el: any) {
+  keyboard = false;
+  const m = topLayer.findLast((t) => t.modal);
+  if (m && el instanceof MElement && inert(el)) el = m;
+  const init = { composed: true, button: 0, pointerType: "mouse", detail: 1 };
+  const down = fire(el, "pointerdown", init);
+  const mouse = fire(el, "mousedown", init);
+  if (!down.defaultPrevented && !mouse.defaultPrevented) {
+    let f: any = el;
+    while (f && !(f instanceof MElement && focusable(f))) f = f.parentNode ?? f.host;
+    if (f) setFocus(f);
+    else (setFocus(null), (start = el instanceof MElement ? el : null));
+  }
+  fire(el, "pointerup", init);
+  fire(el, "mouseup", init);
+  hideAbove(keptBy(el), false);
+  if (m && el === m && m.closedBy === "any") m.requestClose();
+  else if (!(el instanceof MElement && disabledEl(el))) fire(el, "click", init);
+}
+
+/**
+ * Selectors, as `querySelector`, `matches` and `closest` take them: tags, #id, .class, [attr] with
+ * = ~= ^= $= *= |= (and i), descendant, >, + and ~, lists, :not() :is() :where(), and :popover-open,
+ * :modal, :open, :disabled, :enabled, :checked, :focus, :focus-visible, :focus-within, :first-child,
+ * :last-child, :empty. Anything else throws, naming it.
+ */
+type Test = (el: MElement) => boolean;
+const compiled = new Map<string, Test>();
+function compile(sel: string): Test {
+  let t = compiled.get(sel);
+  if (t === undefined) compiled.set(sel, (t = parseSelector(sel)));
+  return t;
+}
+function parseSelector(sel: string): Test {
+  let i = 0;
+  const fail = (what: string): never => {
+    throw new Error(`dom-shim: selector ${JSON.stringify(sel)}: ${what} is not supported (at ${i})`);
+  };
+  const ws = () => {
+    const s = i;
+    while (/\s/.test(sel[i] ?? "")) i++;
+    return i > s;
+  };
+  const ident = () => {
+    const m = /^(?:\\.|[\w-])+/.exec(sel.slice(i));
+    if (!m) fail(`${JSON.stringify(sel[i] ?? "the end")} here`);
+    i += m![0].length;
+    return m![0].replace(/\\(.)/g, "$1");
+  };
+  const list = (): Test => {
+    const all = [complex()];
+    while (ws(), sel[i] === ",") i++, ws(), all.push(complex());
+    return all.length === 1 ? all[0]! : (el) => all.some((t) => t(el));
+  };
+  const complex = (): Test => {
+    const parts: { test: Test; comb: string }[] = [{ test: compound(), comb: "" }];
+    for (;;) {
+      const spaced = ws();
+      const c = sel[i];
+      if (c === ">" || c === "+" || c === "~") i++, ws(), parts.push({ test: compound(), comb: c });
+      else if (spaced && c !== undefined && c !== "," && c !== ")") parts.push({ test: compound(), comb: " " });
+      else break;
+    }
+    const from = (k: number, el: MElement): boolean => {
+      if (!parts[k]!.test(el)) return false;
+      if (k === 0) return true;
+      const comb = parts[k]!.comb;
+      const up = (e: MNode) => (e.parentNode instanceof MElement ? e.parentNode : null);
+      if (comb === ">") {
+        const p = up(el);
+        return p !== null && from(k - 1, p);
+      }
+      if (comb === " ") {
+        for (let p = up(el); p; p = up(p)) if (from(k - 1, p)) return true;
+        return false;
+      }
+      const before = el.parentNode ? el.parentNode.children.slice(0, el.parentNode.children.indexOf(el)) : [];
+      return comb === "+" ? before.length > 0 && from(k - 1, before.at(-1)!) : before.some((p) => from(k - 1, p));
+    };
+    return (el) => from(parts.length - 1, el);
+  };
+  const compound = (): Test => {
+    const tests: Test[] = [];
+    if (sel[i] === "*") i++;
+    else if (/[\w-]/.test(sel[i] ?? "")) {
+      const tag = ident().toLowerCase();
+      tests.push((el) => el.localName.toLowerCase() === tag);
+    }
+    for (;;) {
+      const c = sel[i];
+      if (c === "#") {
+        i++;
+        const id = ident();
+        tests.push((el) => el.getAttribute("id") === id);
+      } else if (c === ".") {
+        i++;
+        const cls = ident();
+        tests.push((el) => el.classList.contains(cls));
+      } else if (c === "[") tests.push(attribute());
+      else if (c === ":") tests.push(pseudo());
+      else break;
+    }
+    if (tests.length === 0 && sel[i - 1] !== "*") fail(`${JSON.stringify(sel[i] ?? "the end")} here`);
+    return (el) => tests.every((t) => t(el));
+  };
+  const attribute = (): Test => {
+    i++, ws();
+    const name = ident().toLowerCase();
+    ws();
+    const op = /^[~^$*|]?=/.exec(sel.slice(i))?.[0];
+    if (op === undefined) {
+      if (sel[i++] !== "]") fail("this attribute selector");
+      return (el) => el.hasAttribute(name);
+    }
+    i += op.length;
+    ws();
+    let v: string;
+    const q = sel[i];
+    if (q === '"' || q === "'") {
+      const end = sel.indexOf(q, i + 1);
+      v = sel.slice(i + 1, end);
+      i = end + 1;
+    } else v = ident();
+    ws();
+    const fold = /^i\b/i.test(sel.slice(i)) ? (i++, ws(), true) : false;
+    if (sel[i++] !== "]") fail("this attribute selector");
+    const want = fold ? v.toLowerCase() : v;
+    const ok: (a: string) => boolean =
+      op === "="
+        ? (a) => a === want
+        : op === "~="
+          ? (a) => a.split(/\s+/).includes(want)
+          : op === "^="
+            ? (a) => want !== "" && a.startsWith(want)
+            : op === "$="
+              ? (a) => want !== "" && a.endsWith(want)
+              : op === "*="
+                ? (a) => want !== "" && a.includes(want)
+                : (a) => a === want || a.startsWith(want + "-");
+    return (el) => {
+      const a = el.getAttribute(name);
+      return a !== null && ok(fold ? a.toLowerCase() : a);
+    };
+  };
+  const pseudo = (): Test => {
+    i++;
+    if (sel[i] === ":") fail("a pseudo-element");
+    const name = ident().toLowerCase();
+    if (name === "not" || name === "is" || name === "where") {
+      if (sel[i++] !== "(") fail(`:${name} without (`);
+      ws();
+      const inner = list();
+      ws();
+      if (sel[i++] !== ")") fail(`:${name}( not closed`);
+      return name === "not" ? (el) => !inner(el) : inner;
+    }
+    const field = (el: MElement) => FORM.has(el.localName) && el.localName !== "fieldset";
+    const simple: Record<string, Test> = {
+      "popover-open": (el) => el.popoverShowing,
+      modal: (el) => el.modal,
+      open: (el) => (el.localName === "details" || el.localName === "dialog") && el.hasAttribute("open"),
+      disabled: (el) => disabledEl(el),
+      enabled: (el) => field(el) && !disabledEl(el),
+      checked: (el) => (el.localName === "input" && el.checked) || (el.localName === "option" && (el.parentNode as any)?.value === (el as any).value),
+      focus: (el) => focused === el,
+      "focus-visible": (el) => focused === el && visible,
+      "focus-within": (el) => focused !== null && deepContains(el, focused),
+      "first-child": (el) => el.parentNode?.children[0] === el,
+      "last-child": (el) => el.parentNode?.children.at(-1) === el,
+      empty: (el) => el.childNodes.every((c) => c.nodeType === 8),
+    };
+    return simple[name] ?? fail(`:${name}`);
+  };
+  ws();
+  const test = list();
+  ws();
+  if (i < sel.length) fail(`${JSON.stringify(sel[i])} here`);
+  return test;
 }
 
 export const container = () => document.createElement("div") as unknown as HTMLElement;
