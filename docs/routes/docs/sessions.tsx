@@ -75,7 +75,9 @@ const Sessions = () => (
         <b>In development,</b> without it, fk makes one for the run: sessions end when the server restarts.
       </li>
       <li>
-        <b>In production,</b> the built server does not start without it, and says what to set.
+        <b>In production,</b> the built server does not start without it, and says what to set; nor with one shorter than 32
+        characters (each of a rotation's, a store's too): a short secret is guessed from a cookie, and with it anyone's session
+        written.
       </li>
     </ul>
     <h2 id="config">Options</h2>

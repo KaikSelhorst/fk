@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Security: a session secret of any length was taken (`SESSION_SECRET=abc`):
+  its key is one SHA-256, so a short one is guessed from a cookie, offline,
+  and with it any session written. In production one shorter than 32
+  characters (each of a rotation's, a store's too) stops the built server
+  at its start, saying how long one is; in development, a warning. (#78)
+
 - Security: `<Dynamic component={tag}>` with a tag from data of
   `"script"` (any case) made a `<script>` whose text ran, on the server's
   page and in the browser. It is an error, as a tag that is no name is.

@@ -2460,14 +2460,30 @@ export function configureSessions(s?: Sessions<unknown>): void {
 const nodeCrypto = () => process.getBuiltinModule("node:crypto") as typeof import("node:crypto");
 
 /**
+ * The fewest characters a secret has: a key is its SHA-256, one hash, so a short
+ * one is guessed from a cookie in moments, and with it any session written.
+ * (`openssl rand -base64 32` makes 44.)
+ */
+const SECRET_MIN = 32;
+
+/**
  * The keys that seal: one per secret (its SHA-256). None in development: one
  * made now, its sessions lasting until the server restarts; none in
- * production: an error naming what to set.
+ * production: an error naming what to set. A short secret: in production an
+ * error, in development a warning.
  */
 function keysOf(c: Resolved): Buffer[] {
   if (c.keys !== undefined) return c.keys;
   const crypto = nodeCrypto();
-  if (c.secrets.length > 0) return (c.keys = c.secrets.map((x) => crypto.createHash("sha256").update(x).digest()));
+  if (c.secrets.length > 0) {
+    const short = c.secrets.find((x) => x.length < SECRET_MIN);
+    if (short !== undefined) {
+      const why = `session(): a secret of ${short.length} characters. fk expected a long random string, ${SECRET_MIN} characters or more (\`openssl rand -base64 32\`): a short one is guessed from a cookie, and with it anyone's session written`;
+      if (process.env.NODE_ENV === "production") throw new Error(why);
+      console.warn(`\x1b[33mfk\x1b[0m ${why}`);
+    }
+    return (c.keys = c.secrets.map((x) => crypto.createHash("sha256").update(x).digest()));
+  }
   if (process.env.NODE_ENV === "production")
     throw new Error(
       "session(): no secret to seal sessions with. fk expected SESSION_SECRET in the environment (or `secret` in routes/session.ts): a long random string, the same on every server (`openssl rand -base64 32`). With a store, none is needed.",
@@ -2478,12 +2494,12 @@ function keysOf(c: Resolved): Buffer[] {
 
 /**
  * At the built server's start (routes/session.ts given): with the data in
- * the cookie and no secret, the error a first sign-in would give, now, so a
- * deploy fails at once and not at its first user. With a store, nothing to
- * check: no secret is needed.
+ * the cookie and no secret, or with a short one, the error a first sign-in
+ * would give, now, so a deploy fails at once and not at its first user. With
+ * a store, no secret is needed: only one given is checked.
  */
 export function checkSessions(): void {
-  if (sess !== undefined && sess.store === undefined) keysOf(sess);
+  if (sess !== undefined && (sess.store === undefined || sess.secrets.length > 0)) keysOf(sess);
 }
 
 /** `text` encrypted and authenticated with the first key: "1." and the nonce, ciphertext and tag, base64url. */

@@ -2451,10 +2451,13 @@ describe("sessions", () => {
     "app/routes/prefs.ts": 'import { session } from "fk/routes";\nexport const POST = () => (session().update({ theme: "dark" }), { ok: true });\nexport const GET = () => session().value ?? null;\n',
   };
   // the data checked as it is read; two secrets, the first sealing
+  // (secrets as long as fk takes: 32 characters or more)
+  const OLD = "an old secret, long and random enough";
+  const NEW = "a new secret, long and random enough";
   const COOKIE_CONFIG = 'import { sessions } from "fk/routes";\nexport default sessions({\n  secret: [process.env.KEY_NEW, process.env.KEY_OLD],\n  data: (raw) => {\n    const user = (raw as { user?: unknown }).user;\n    if (typeof user !== "string" || user === "drop") throw new Error("not a session");\n    return { user };\n  },\n});\n';
   const STORE_CONFIG = 'import { sessions, sqliteStore } from "fk/routes";\nexport default sessions<{ user: string }>({ store: sqliteStore("sessions.sqlite") });\n';
   // two seconds: renewed past one
-  const SHORT_CONFIG = 'import { sessions } from "fk/routes";\nexport default sessions<{ user: string; theme?: string }>({ secret: "a secret", maxAge: 2 });\n';
+  const SHORT_CONFIG = 'import { sessions } from "fk/routes";\nexport default sessions<{ user: string; theme?: string }>({ secret: "a secret of thirty-two characters or more", maxAge: 2 });\n';
 
   async function app(config: string | null, run: (dir: string) => Promise<void>) {
     const top = mkdtempSync(join(import.meta.dir, ".fk-session-"));
@@ -2496,7 +2499,7 @@ describe("sessions", () => {
       expect(readFileSync(join(dir, ".fk/routes.d.ts"), "utf8")).toContain('session: typeof import("../routes/session")["default"];');
       // routes/session.ts is not a page
       expect(readFileSync(join(dir, ".fk/server.ts"), "utf8")).toContain("configureSessions(sessions)");
-      const s = await serve(dir, { KEY_OLD: "old-secret" });
+      const s = await serve(dir, { KEY_OLD: OLD });
       try {
         const login = await fetch(`${s.base}/login`, { method: "POST", body: form({ user: "ada" }) });
         const c = setCookie(login);
@@ -2523,14 +2526,14 @@ describe("sessions", () => {
         await s.stop();
         expect(await new Response(s.proc.stderr).text()).toContain("too big for a cookie");
         // a new secret first, the old one still opening what it sealed
-        const r = await serve(dir, { KEY_NEW: "new-secret", KEY_OLD: "old-secret" });
+        const r = await serve(dir, { KEY_NEW: NEW, KEY_OLD: OLD });
         try {
           expect(await (await fetch(`${r.base}/me`, { headers: cookie })).json()).toEqual({ user: "ada" });
         } finally {
           await r.stop();
         }
         // the old one gone: what it sealed opens no more
-        const n = await serve(dir, { KEY_NEW: "new-secret" });
+        const n = await serve(dir, { KEY_NEW: NEW });
         try {
           expect(await (await fetch(`${n.base}/me`, { headers: cookie })).json()).toEqual({ user: null });
         } finally {
@@ -2636,6 +2639,25 @@ describe("sessions", () => {
       const r = Bun.spawnSync([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, SESSION_SECRET: undefined, PORT: String(freePort()) }, stdout: "pipe", stderr: "pipe" });
       expect(r.exitCode).not.toBe(0);
       expect(r.stderr.toString()).toContain("fk expected SESSION_SECRET in the environment");
+    });
+  }, 60000);
+
+  test("a short secret (one of a rotation's, a store's too): the built server does not start, saying how long one is (#78)", async () => {
+    await app('import { sessions } from "fk/routes";\nexport default sessions({ secret: [process.env.KEY_NEW, process.env.KEY_OLD] });\n', async (dir) => {
+      const start = (env: Record<string, string>) => Bun.spawnSync([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, ...env, PORT: String(freePort()) }, stdout: "pipe", stderr: "pipe", timeout: 3000 });
+      for (const env of [{ KEY_NEW: "abc" }, { KEY_NEW: NEW, KEY_OLD: "old-secret" }] as Record<string, string>[]) {
+        const r = start(env);
+        expect(r.exitCode).not.toBe(0);
+        expect(r.stderr.toString()).toContain("characters. fk expected a long random string, 32 characters or more (`openssl rand -base64 32`)");
+      }
+      // a long one: it starts (and runs until stopped)
+      const ok = start({ KEY_NEW: NEW });
+      expect(ok.stderr.toString()).not.toContain("fk expected a long random string");
+    });
+    await app('import { sessions, sqliteStore } from "fk/routes";\nexport default sessions({ store: sqliteStore(":memory:"), secret: "abc" });\n', async (dir) => {
+      const r = Bun.spawnSync([process.execPath, join(dir, "dist/server.js")], { cwd: dir, env: { ...process.env, PORT: String(freePort()) }, stdout: "pipe", stderr: "pipe" });
+      expect(r.exitCode).not.toBe(0);
+      expect(r.stderr.toString()).toContain("session(): a secret of 3 characters. fk expected a long random string");
     });
   }, 60000);
 });
