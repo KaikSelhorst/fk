@@ -69,7 +69,8 @@ const Uploads = () => (
     <p>
       A call's body is 10 MB at most: its arguments, its form and its files together, every byte sent (a part's headers too). <code>maxSize</code> sets another limit, in bytes.
       A larger body is refused with a 413 as it arrives, before the function runs, and the message names the function and the option.
-      Bun's server takes 128 MB at most.
+      Bun's server takes 128 MB at most; a Cloudflare Worker, 100 MB on its Free and Pro plans, the files held in its 128 MB of memory
+      (it has no disk).
     </p>
     <Code title="lib/videos.ts">{`
       export const upload = server(

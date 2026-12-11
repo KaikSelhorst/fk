@@ -1542,6 +1542,8 @@ export interface Platform {
   env?: Record<string, unknown>;
   /** Sessions kept by the platform itself (Cloudflare: a Durable Object per session), for objectStore(). */
   sessions?: SessionStore;
+  /** The largest body the platform itself takes, for a 413's message ("Bun's 128 MB" without one). */
+  maxBody?: string;
 }
 
 /** The platform fk serves the app on (see serving, publish). */
@@ -2925,7 +2927,7 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   } catch (e) {
     if (e instanceof TooLarge)
       return new Response(
-        `server function ${id}: its call's body is past its limit, ${limit} bytes: fk refused the rest. To take more: server(fn, { maxSize: ${Math.max(limit * 2, 50 * 1024 * 1024)} }) (bytes), up to Bun's 128 MB`,
+        `server function ${id}: its call's body is past its limit, ${limit} bytes: fk refused the rest. To take more: server(fn, { maxSize: ${Math.max(limit * 2, 50 * 1024 * 1024)} }) (bytes), up to ${platformNow?.maxBody ?? "Bun's 128 MB"}`,
         { status: 413 },
       );
     if (e instanceof BadBody) return new Response(`server function ${id}: ${e.message}`, { status: 400 });

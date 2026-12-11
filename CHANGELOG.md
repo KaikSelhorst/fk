@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a Cloudflare Worker, an upload's file was 3 to 4 copies in memory
+  while its form was read: 70 to 90 MB crashed the Worker (1102). It is
+  now made from its chunks, one copy. A 413's message names the
+  platform's own limit (Cloudflare's 100 MB), not Bun's. (#64)
+
 - After a deploy, a page opened before it showed the error page on a
   navigation to a route whose code changed (the old build's chunk gone:
   a 404). A route's code that fails to load in a navigation now loads

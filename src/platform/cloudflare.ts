@@ -114,6 +114,8 @@ export function worker({ handler, app, statics }: Worker) {
   if (statics !== undefined) staticPages(statics);
   const platform: Platform = {
     waitUntil,
+    // (no disk: a call's files are in the Worker's memory)
+    maxBody: "Cloudflare's 100 MB (its Free and Pro plans), its files held in the Worker's 128 MB of memory",
     env: env as unknown as Record<string, unknown>,
     // a handshake to its room's object, with what the connection keeps (encoded: a header holds bytes)
     upgrade(request, room, data, _socket, key) {

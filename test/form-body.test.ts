@@ -128,6 +128,9 @@ describe("a server function's limit (maxSize)", () => {
     );
     expect(await (await call("lib/up.ts#plain", 9 << 20)).json()).toBe(9 << 20);
     expect((await call("lib/up.ts#plain", 11 << 20)).status).toBe(413);
+    // on a platform with its own limit (a Cloudflare Worker), that one is named
+    serving({ maxBody: "Cloudflare's 100 MB (its Free and Pro plans), its files held in the Worker's 128 MB of memory" });
+    expect(await (await call("lib/up.ts#small", 2000)).text()).toEndWith("up to Cloudflare's 100 MB (its Free and Pro plans), its files held in the Worker's 128 MB of memory");
     expect(() => reg("lib/up.ts#bad", async () => 1, { maxSize: "10mb" })).toThrow("server function lib/up.ts#bad: maxSize is the largest body its call takes, in bytes (a whole number above 0: 50 * 1024 * 1024 for 50 MB), and found 10mb");
   });
 

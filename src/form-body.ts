@@ -111,11 +111,14 @@ export async function formBody(request: Request, limit: number, disk?: () => Dis
     if (p === null) return;
     part = null;
     if (p.filename === null) form.append(p.name, Buffer.concat(p.kept).toString("utf8"));
+    else if (p.sink !== null) form.append(p.name, new File([await p.sink.end()], p.filename, { type: p.type }));
     else {
-      let blob: Blob;
-      if (p.sink !== null) blob = await p.sink.end();
-      else blob = new Blob([Buffer.concat(p.kept)], { type: p.type });
-      form.append(p.name, new File([blob], p.filename, { type: p.type }));
+      // in memory (no disk: a Worker): the File made from its chunks, one copy
+      // (joined first, then a Blob, then a File, a 90 MB upload was 3 to 4
+      // copies at once, past a Worker's 128 MB)
+      const file = new File(p.kept as Uint8Array<ArrayBuffer>[], p.filename, { type: p.type });
+      p.kept = [];
+      form.append(p.name, file);
     }
   };
   try {
