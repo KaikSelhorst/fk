@@ -214,4 +214,12 @@ describe("dom-shim", () => {
     expect(seen).toEqual(["class:null", "class:a", "class:a b"]);
     expect($("p").className).toBe("b");
   });
+
+  test("a shadow root's innerHTML, read and written (#108)", () => {
+    const root = page(`<div id="h"></div>`) && $("h").attachShadow({ mode: "open" });
+    root.innerHTML = `<button id="in">In</button><!--x-->`;
+    expect([root.childNodes.length, root.firstChild.localName, root.innerHTML]).toEqual([2, "button", `<button id="in">In</button><!--x-->`]);
+    root.innerHTML = "";
+    expect(root.childNodes.length).toBe(0);
+  });
 });

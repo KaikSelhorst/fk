@@ -236,6 +236,17 @@ class MShadowRoot extends MNode {
   ) {
     super(11, "#document-fragment");
   }
+  /** its contents as HTML, read and written as an element's (#108) */
+  get innerHTML(): string {
+    return this.childNodes.map(serialize).join("");
+  }
+  set innerHTML(html: string) {
+    const gone = this.childNodes;
+    for (const c of gone) c.parentNode = null;
+    this.childNodes = [];
+    if (observing.size && gone.length) changed(this, [], gone);
+    parseHTML(html, this, false);
+  }
   /** the element focused in it */
   get activeElement(): MElement | null {
     for (let f: any = focused; f; f = f.getRootNode().host) if (f.getRootNode() === this) return f;
