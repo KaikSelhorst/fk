@@ -28,6 +28,7 @@
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
 import { FkElement, Fragment, resolve, useLinks, type AnyComponent, type Component } from "./dom";
+import { shared } from "./resource";
 import { effect, memo, onCleanup, runWithContext, runWithOwner, signal, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
 
 /** The parameters of the current route: `{ id: "42" }` for `/users/[id]`. */
@@ -712,10 +713,20 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
   if (props.url !== undefined) {
     const url = new URL(props.url, "http://localhost");
     s = fresh(signal(at(url, base, null, "")), url, base, props.onRedirect ?? (() => {}));
+    // the query the page was rendered with, for the browser to hydrate with (see below)
+    if (url.search !== "" && shared.data !== null) shared.data["?"] = url.search;
   } else {
     s = browser();
     s.base = base;
-    s.loc.value = read(s);
+    const real = (s.loc.value = read(s));
+    // hydrating: the location the HTML was rendered at first (no hash; no query for
+    // a page the build wrote once), then the browser's, so what reads search() or
+    // url() shows it instead of keeping the server's text
+    const sent = shared.data === null ? undefined : ((shared.data["?"] as string | undefined) ?? "");
+    if (sent !== undefined && (sent !== real.search || real.hash !== "")) {
+      s.loc.value = { ...real, search: sent, hash: "" };
+      queueMicrotask(() => (s.loc.value = real));
+    }
   }
   const list = (s.list = branches(collect(props.children, []), [], [], []).sort((a, b) => specific(a.pattern, b.pattern)));
   s.lazy = list.some((b) => b.routes.some((r) => typeof (r.component as MaybeLazy | undefined)?.preload === "function"));

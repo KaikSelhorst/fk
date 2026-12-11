@@ -1,8 +1,12 @@
 // fk/router for test/ssr.test.tsx: rendered for a URL on the server, hydrated at it.
 import { For } from "fk";
-import { Route, Router, params } from "fk/router";
+import { Route, Router, params, search, url } from "fk/router";
 
-const Home = () => <p>home</p>;
+const Home = () => {
+  const q = search();
+  const u = url();
+  return <p>home {() => q.value.q ?? "-"} {() => u.value.hash || "-"}</p>;
+};
 const User = () => {
   const p = params();
   return <p>user {() => p.value.id}</p>;

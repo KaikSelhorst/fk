@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A page the build wrote once (`prerender()`, `fk build --static`) opened
+  with a query showed `search()` as the build had it, with no query, after
+  hydrating; any page opened with a hash showed `url().hash` empty. The
+  router hydrates at the location the HTML was rendered at, then moves to
+  the browser's. (#67)
+
 - With sessions in a store, any value of the session cookie was asked of
   the store as an id: with `kvStore()`, one past 512 bytes (KV's largest
   key) was a 1101 on every request. Only an id of fk's shape reaches the

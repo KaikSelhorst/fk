@@ -267,6 +267,26 @@ describe("router", () => {
     expect(html(root)).toBe('<div><nav><a href="/">home</a><a href="/users/1" aria-current="page">one</a></nav><ul><a href="/items/a" class="card"><b>a</b><i>item</i></a><a href="/items/b" class="card"><b>b</b><i>item</i></a></ul><p>user 1</p></div>');
     navigate("/");
   });
+
+  test("a query and a hash the HTML was not rendered with (a page written once by the build; a hash, never sent): hydrated, then shown (#67)", async () => {
+    const page = (root: Element) => html(root).match(/<p>[^<]*<\/p>/)![0];
+    for (const [rendered, at, shown] of [
+      ["/", "/?q=hello#top", "<p>home hello #top</p>"],
+      ["/?q=hello", "/?q=hello", "<p>home hello -</p>"],
+      ["/?q=hello", "/?q=bye", "<p>home bye -</p>"],
+    ] as const) {
+      const markup = await serverRender("routes", (app) => app.App({ url: rendered }));
+      navigate(at);
+      const warn = spyOn(console, "warn");
+      const root = takeOver(markup, () => routes.App({}));
+      // taken over as the server wrote it: no mismatch
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+      await Promise.resolve();
+      expect([at, page(root)]).toEqual([at, shown]);
+      navigate("/");
+    }
+  });
 });
 
 describe("memos", () => {
