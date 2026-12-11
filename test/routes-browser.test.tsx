@@ -4,7 +4,7 @@ import { container, fire, history, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { ErrorBoundary, render, resource } from "fk";
 import { navigate } from "fk/router";
-import { errorPages, FileRouter, formResult, pending, progress, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
+import { errorPages, FileRouter, preloadRoutes, formResult, pending, progress, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
 import { remote } from "../src/fn";
 
 // fk/routes reads the page's location as a global, as in a browser
@@ -274,6 +274,26 @@ describe("a route's code gone (a deploy since the page loaded)", () => {
     expect(w.reloaded).toBe(before + 1);
     // no error page: the page left, until the load
     expect(html(root)).toBe('<a href="/dashboard" aria-current="page">dashboard</a>');
+  });
+});
+
+describe("the first page's code gone (its HTML from one build, the files of the next)", () => {
+  test("loaded again once, before hydrating; a second failure within 10 s is its error (#65)", async () => {
+    const store = new Map<string, string>();
+    (globalThis as any).sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
+    const gone: RouteEntry[] = [{ id: "gone-home", kind: "page", dir: [], seg: "", load: false, mod: () => Promise.reject(new TypeError("Failed to fetch dynamically imported module: /_fk/index-old.js")) }];
+    const w = window as unknown as { reloaded?: number };
+    const before = w.reloaded ?? 0;
+    let settled = false;
+    preloadRoutes(gone, undefined, "/").then(() => (settled = true), () => (settled = true));
+    await tick();
+    expect(w.reloaded).toBe(before + 1);
+    // waits for the load: no hydration of a page without its code
+    expect(settled).toBe(false);
+    // the page loaded again, its code still gone: the error, no second reload
+    await expect(preloadRoutes(gone, undefined, "/")).rejects.toThrow("Failed to fetch dynamically imported module");
+    expect(w.reloaded).toBe(before + 1);
+    delete (globalThis as any).sessionStorage;
   });
 });
 

@@ -3407,12 +3407,32 @@ export async function preloadRoutes(routes: RouteEntry[], at?: string, path: str
   const err = at !== undefined ? routes.find((e) => e.id === at) : undefined;
   const found = err !== undefined ? { page: err } : findPage(routes, path);
   if (found === null) return;
-  await Promise.all(
-    chainOf(routes, found.page).map(async (e) => {
-      if (typeof e.mod === "function" && !mods.has(e.id)) mods.set(e.id, await e.mod());
-    }),
-  );
+  try {
+    await Promise.all(
+      chainOf(routes, found.page).map(async (e) => {
+        if (typeof e.mod === "function" && !mods.has(e.id)) mods.set(e.id, await e.mod());
+      }),
+    );
+  } catch (err) {
+    // its code gone: the HTML of one build, the files of the next (a deploy
+    // spreading, a page kept by the browser). Loaded again, once: the page
+    // the server sends now, with its files; a second failure within 10 s is
+    // the error it is (no reload after reload)
+    let last = 0;
+    try {
+      last = Number(sessionStorage.getItem(RELOADED) ?? 0);
+      if (Date.now() - last > 10_000) sessionStorage.setItem(RELOADED, String(Date.now()));
+    } catch {
+      throw err;
+    }
+    if (Date.now() - last <= 10_000) throw err;
+    location.reload();
+    return new Promise(() => {});
+  }
 }
+
+/** When the page was last loaded again for its code (see preloadRoutes). */
+const RELOADED = "fk:reloaded";
 
 // ---------------------------------------------------------------------------
 // Static pages: prerender()

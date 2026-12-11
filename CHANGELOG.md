@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A page whose HTML was from the build before (a deploy spreading over
+  Cloudflare's network, an entry script from the browser's cache) did not
+  hydrate: its route's chunk was a 404. It now loads again once, the new
+  build's. (#65)
+
 - On a Cloudflare Worker, an upload's file was 3 to 4 copies in memory
   while its form was read: 70 to 90 MB crashed the Worker (1102). It is
   now made from its chunks, one copy. A 413's message names the
