@@ -847,7 +847,7 @@ bench/               benchmarks: reactive core, browser, servers, meta-framework
 
 ## Installation
 
-fk runs on Bun (tested with 1.4.4) and has no other dependency. It is not on
+fk runs on Bun (tested with 1.4.5) and has no other dependency. It is not on
 npm (the name `fk` there is another package): add it from its Git
 repository, at a release tag, and add it again with a newer tag to upgrade.
 
