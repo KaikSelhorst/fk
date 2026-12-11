@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- With sessions in a store, any value of the session cookie was asked of
+  the store as an id: with `kvStore()`, one past 512 bytes (KV's largest
+  key) was a 1101 on every request. Only an id of fk's shape reaches the
+  store now. (#66)
+
 - A page whose HTML was from the build before (a deploy spreading over
   Cloudflare's network, an entry script from the browser's cache) did not
   hydrate: its route's chunk was a 404. It now loads again once, the new

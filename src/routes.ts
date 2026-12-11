@@ -2713,7 +2713,10 @@ async function readSession(request: Request, c: Resolved): Promise<void> {
   const store = storeOf(c);
   if (store !== undefined) {
     const id = c.secrets.length > 0 ? unseal(c, raw) : raw;
-    if (id === undefined) return;
+    // an id fk made (sessionId: 22 characters), or none: any other cookie of that
+    // name (sent by hand, another app's on the domain) never reaches the store,
+    // where it could fail (KV takes keys of 512 bytes at most: a 1101, every request)
+    if (id === undefined || !SESSION_ID.test(id)) return;
     text = await (await store).get(id);
     if (text != null) st.id = id;
   } else text = unseal(c, raw);
@@ -2753,6 +2756,9 @@ function stored(c: Resolved, st: SessionState, text: string | null | undefined):
   // in use past half its lifetime: renewed for all of it, its data and id the same
   if (c.rolling && stored.m !== undefined && stored.e - Date.now() < (stored.m * 1000) / 2) st.api.update({});
 }
+
+/** What sessionId makes: 16 bytes, base64url. */
+const SESSION_ID = /^[\w-]{22}$/;
 
 /** A new session id: 128 random bits, no one guesses it. */
 const sessionId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");

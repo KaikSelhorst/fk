@@ -197,6 +197,13 @@ describe("fk build --target cloudflare", () => {
     expect(await (await ask("/", { headers: { cookie } })).text()).toContain('<p id="who">ada</p>');
     await ask("/login", { method: "DELETE", headers: { cookie } });
     expect(await (await ask("/", { headers: { cookie } })).text()).toContain('<p id="who">nobody</p>');
+    // a cookie of that name fk did not make (by hand, another app's): no session, never asked of the store (#66)
+    const before = objects.size;
+    for (const forged of ["x".repeat(600), "../x", "AAAA"]) {
+      res = await ask("/", { headers: { cookie: "session=" + forged } });
+      expect([res.status, (await res.text()).includes('<p id="who">nobody</p>')]).toEqual([200, true]);
+    }
+    expect(objects.size).toBe(before);
     // after(): given to the platform's waitUntil
     expect(waited.length).toBeGreaterThan(0);
     await Promise.all(waited);
