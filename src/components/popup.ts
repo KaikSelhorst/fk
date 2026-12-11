@@ -99,9 +99,15 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   const st = s as State;
   tie(st, value, el);
   if (!el.hasAttribute("popover")) el.popover = "auto";
-  el.addEventListener("toggle", (e) => {
+  // the platform opening or closing it (its button, a click outside, Esc, another popover): the signal
+  // follows at once, in the order the platform goes (toggle comes later, after the next one opened),
+  // and the effect leaves it to the platform
+  let platform = false;
+  el.addEventListener("beforetoggle", (e) => {
+    platform = true;
     if ((e as ToggleEvent).newState === "open") on(st, value, false) || put(st, value);
     else if (on(st, value, false)) off(st, value);
+    platform = false;
   });
   const show = () => {
     if (!on(st, value, false) || el.matches(":popover-open")) return;
@@ -110,8 +116,8 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
     el.showPopover();
   };
   effect(() => {
-    if (on(st, value)) show();
-    else if (el.matches(":popover-open")) shut(el, st, value, () => el.hidePopover());
+    if (on(st, value)) platform || show();
+    else if (!platform && el.matches(":popover-open")) shut(el, st, value, () => el.hidePopover());
   });
   onCleanup(() => el.matches(":popover-open") && el.hidePopover());
 }
