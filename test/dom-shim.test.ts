@@ -231,4 +231,13 @@ describe("dom-shim", () => {
     expect(tabOrder().map((e) => e.id || e.textContent)).toEqual(["a", "in-open", "c", "z"]);
     expect($("c").shadowRoot).toBe(null);
   });
+
+  test("getRootNode(): the shadow root a node is in; composed, the document past its hosts (#111)", () => {
+    page(`<div id="h"></div>`);
+    const root = $("h").attachShadow({ mode: "closed" });
+    root.innerHTML = `<p><b>x</b></p>`;
+    const b = root.firstChild.firstChild;
+    expect(b.getRootNode()).toBe(root);
+    expect(b.getRootNode({ composed: true })).toBe($("h").getRootNode());
+  });
 });

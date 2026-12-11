@@ -63,11 +63,14 @@ class MNode {
     while (n.parentNode !== null || n.host !== undefined) n = n.parentNode ?? n.host;
     return n === (globalThis as any).document?.body || n === (globalThis as any).document?.head;
   }
-  /** the topmost node above it: a shadow root (it has a host), the document, or a detached node */
-  getRootNode(): MNode {
-    let n: MNode = this;
-    while (n.parentNode !== null && (n as any).host === undefined) n = n.parentNode;
-    return n;
+  /** the topmost node above it: a shadow root (it has a host), the document, or a detached node; composed, past the hosts (#111) */
+  getRootNode(o?: { composed?: boolean }): MNode {
+    let n: any = this;
+    for (;;) {
+      while (n.parentNode !== null && n.host === undefined) n = n.parentNode;
+      if (!o?.composed || n.host === undefined) return n;
+      n = n.host;
+    }
   }
   constructor(
     public nodeType: number,
