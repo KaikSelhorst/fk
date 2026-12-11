@@ -321,8 +321,8 @@ describe("dom-shim", () => {
       o.observe(el, { attributes: true, subtree: true, childList: true });
       gone = new WeakRef(el);
     })();
-    await tick();
-    Bun.gc(true);
+    // Bun's collector scans the stack conservatively: a few collections, a turn apart, until it lets go
+    for (let i = 0; i < 50 && gone!.deref() !== undefined; i++) await tick(), Bun.gc(true);
     expect(gone!.deref()).toBe(undefined);
     page(`<p id="p"></p>`);
     const seen: unknown[] = [];
