@@ -2,7 +2,7 @@
 // each naming the signal and its `value`. The signal says which tab is selected; fk gives the roles,
 // aria-selected, aria-controls, the panels' `hidden`, one tab in the Tab order and the arrow keys.
 import { effect, onCleanup } from "../reactive";
-import { around, idOf, plain, tied, type State } from "./shared";
+import { idOf, listsOf, plain, tied, type State } from "./shared";
 
 /** Per signal, per value: its tab and its panel, to tie together (aria-controls, aria-labelledby). */
 const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
@@ -46,7 +46,7 @@ const reach = (s: State) =>
     if (first !== undefined && !tabs.some((t) => t.tabIndex === 0)) first.tabIndex = 0;
   });
 
-/** `tab={signal}` (compiled): a tab of the list around it, selected while the signal holds its `value`. */
+/** `tab={signal}` (compiled): a tab of the list that holds the signal's tabs, selected while the signal holds its `value`. */
 export function $tab(b: HTMLElement, s: State, value: unknown) {
   if (tied(b, "tab")) return;
   plain(b);
@@ -54,7 +54,8 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
   b.addEventListener("click", () => (s.value = value));
   b.addEventListener("keydown", keys);
   pair(s, value, b, 0);
-  around(b, "tablist");
+  const m = pairs.get(s)!;
+  listsOf(m, () => [...m.values()].map((p) => p[0]).filter((t) => t !== undefined), "tablist");
   effect(() => {
     const selected = s.value === value;
     b.setAttribute("aria-selected", String(selected));

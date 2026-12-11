@@ -51,6 +51,40 @@ describe.skipIf(!compiled)("components", () => {
     expect([a.getAttribute("aria-selected"), pa.hidden]).toEqual(["true", false]);
   });
 
+  test("tabs and options in a wrapper each (a <li>): the list holds them all, the wrappers get role=none (#88)", async () => {
+    const view = signal("a");
+    const active = signal("x");
+    const root = await mount(() => (
+      <div>
+        <ul id="tabs">
+          <li id="la"><button id="a" tab={view} value="a">A</button></li>
+          <li><button tab={view} value="b">B</button></li>
+        </ul>
+        <input id="in" combobox={active} />
+        <div id="list">
+          <div id="g" role="group"><li id="lx" option={active} value="x">X</li></div>
+          <div role="group"><li option={active} value="y">Y</li></div>
+        </div>
+      </div>
+    ));
+    await tick();
+    expect([byId(root, "tabs").getAttribute("role"), byId(root, "la").getAttribute("role")]).toEqual(["tablist", "none"]);
+    expect([byId(root, "list").getAttribute("role"), byId(root, "g").getAttribute("role")]).toEqual(["listbox", "group"]);
+    expect(byId(root, "in").getAttribute("aria-controls")).toBe(byId(root, "list").getAttribute("id"));
+  });
+
+  test("a list the app wrote (role=tablist) is kept, each of its tabs in it", async () => {
+    const view = signal("a");
+    const root = await mount(() => (
+      <nav id="nav">
+        <div id="top" role="tablist"><span id="w"><button tab={view} value="a">A</button></span></div>
+        <div id="bottom" role="tablist"><button tab={view} value="b">B</button></div>
+      </nav>
+    ));
+    await tick();
+    expect([byId(root, "nav").getAttribute("role"), byId(root, "w").getAttribute("role")]).toEqual([null, null]);
+  });
+
   test("toggle: a boolean flipped, or one value of a group set", async () => {
     const sound = signal(false);
     const layout = signal("side");

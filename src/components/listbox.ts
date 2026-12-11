@@ -3,7 +3,7 @@
 // clicks it (its link or button, or itself). fk gives the roles, aria-selected and aria-activedescendant
 // (a screen reader says the option while focus stays in the input), and scrolls the active one into view.
 import { effect, onCleanup } from "../reactive";
-import { around, idOf, tied, type State } from "./shared";
+import { idOf, listsOf, tied, type State } from "./shared";
 
 type Option = HTMLElement & { $v?: unknown };
 /** Per signal: its input, and its options by value. */
@@ -42,7 +42,7 @@ export function $combobox(input: HTMLInputElement, s: State) {
   });
 }
 
-/** `option={signal}` (compiled): an option of the list around it, active while the signal holds its `value`. */
+/** `option={signal}` (compiled): an option of the list that holds the signal's options, active while the signal holds its `value`. */
 export function $option(o: Option, s: State, value: unknown) {
   if (tied(o, "option")) return;
   const l = of(s);
@@ -52,7 +52,7 @@ export function $option(o: Option, s: State, value: unknown) {
   l.options.set(value, o);
   o.addEventListener("mousemove", () => s.peek() !== value && (s.value = value));
   let first = true;
-  around(o, "listbox", (p) => {
+  listsOf(l, () => l.options.values(), "listbox", (p) => {
     l.list = p as HTMLElement;
     tie(l);
   });
