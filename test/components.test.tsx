@@ -256,6 +256,21 @@ describe.skipIf(!compiled)("components", () => {
     }
   });
 
+  test("in a shadow root, open or closed: a component's click acts, once, after the app's onClick (#101)", async () => {
+    const { render } = await import("fk");
+    for (const mode of ["open", "closed"]) {
+      const on = signal(false);
+      const seen: unknown[] = [];
+      const host: any = document.body.appendChild(document.createElement("div") as any);
+      const root = host.attachShadow({ mode });
+      render(() => <button toggle={on} onClick={() => seen.push(on.value)}>T</button>, root);
+      await tick();
+      root.firstChild.click();
+      expect([mode, on.value, seen]).toEqual([mode, true, [false]]);
+      document.body.removeChild(host);
+    }
+  });
+
   test("an onClick that calls preventDefault() keeps the state; one that stops the event still lets it change (#96)", async () => {
     const open = signal(true);
     const other = signal(true);

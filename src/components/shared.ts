@@ -33,7 +33,18 @@ export const idOf = (el: Element) => {
 };
 
 type Acting = EventTarget & { $act?: (e: MouseEvent) => void };
-let listening = false;
+/** The roots listened on: the document, and the shadow roots fk's components are in. */
+const roots = new WeakSet<object>();
+
+/** Each element's click, the innermost first, once per click (`$fk`: acted on), unless the app called `preventDefault()`. */
+const act = (e: Event & { $fk?: true }) => {
+  if (e.$fk || e.defaultPrevented) return;
+  e.$fk = true;
+  for (const n of e.composedPath() as Acting[]) n.$act?.(e as MouseEvent);
+};
+
+/** Listens on `root` for clicks, after fk's own delegated listener there (installed first). */
+const listen = (root: Node) => roots.has(root) || (roots.add(root), $delegate("click"), root.addEventListener("click", act));
 
 /**
  * `fn` on a click on `el` or inside it, after the app's own handlers: a delegated `onClick` runs from
@@ -41,17 +52,18 @@ let listening = false;
  * already changed (#96). The document's listener, added after fk's (a page's module loaded later
  * delegates its clicks first), runs after them, even past one that stopped the event going up (both
  * are on the document). One that calls `preventDefault()` keeps the state, as the platform's
- * invokers do. The innermost element's first, out of a shadow root too.
+ * invokers do. In a shadow root its root listens too, as fk's delegation does (`listenIn`): seen
+ * from the document, a closed one's nodes are not in the event's path (#101).
  */
 export const click = (el: Element, fn: (e: MouseEvent) => void) => {
   const a = el as Acting;
   const prev = a.$act;
   a.$act = prev ? (e) => (prev(e), fn(e)) : fn;
-  if (listening) return;
-  listening = true;
-  $delegate("click");
-  document.addEventListener("click", (e) => {
-    if (!e.defaultPrevented) for (const n of e.composedPath() as Acting[]) n.$act?.(e);
+  listen(document);
+  // its root once it is in it (a template's element is put in after it is tied)
+  queueMicrotask(() => {
+    const r = el.getRootNode() as Node & { host?: Element };
+    if (r.host !== undefined) listen(r);
   });
 };
 
