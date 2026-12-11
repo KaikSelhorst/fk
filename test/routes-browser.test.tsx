@@ -253,6 +253,30 @@ describe("a click on a link", () => {
 });
 
 
+describe("a route's code gone (a deploy since the page loaded)", () => {
+  test("a navigation loads the page whole at its location, the page left kept meanwhile; a link pointed at does not (#63)", async () => {
+    globalThis.fetch = (async () => Response.json({ n: 1 })) as unknown as typeof fetch;
+    const gone: RouteEntry[] = routes.map((e) =>
+      // (an id of its own: a route's module, once loaded, is kept by its id)
+      e.id === "dashboard" ? { ...e, id: "gone", mod: () => Promise.reject(new TypeError("Failed to fetch dynamically imported module: /_fk/dashboard-old.js")) } : e,
+    );
+    const w = window as unknown as { reloaded?: number };
+    const before = w.reloaded ?? 0;
+    const root = container();
+    unmount = render(() => FileRouter({ routes: gone }), root);
+    // pointed at: its code asked for, failed, nothing more
+    fire(root.firstChild as unknown as Element, "pointerover", {});
+    await tick();
+    expect(w.reloaded ?? 0).toBe(before);
+    navigate("/dashboard");
+    await tick();
+    expect(location.pathname).toBe("/dashboard");
+    expect(w.reloaded).toBe(before + 1);
+    // no error page: the page left, until the load
+    expect(html(root)).toBe('<a href="/dashboard" aria-current="page">dashboard</a>');
+  });
+});
+
 describe("a layout's data below it", () => {
   test("a page reads it by the layout's key: the layout's request, not a second one", async () => {
     const asked: string[] = [];

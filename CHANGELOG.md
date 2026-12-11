@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- After a deploy, a page opened before it showed the error page on a
+  navigation to a route whose code changed (the old build's chunk gone:
+  a 404). A route's code that fails to load in a navigation now loads
+  the page whole, the new build's. (#63)
+
 - `redirect()` to a path with letters past ASCII answered a 500 (`/日本`)
   or sent `é` as one Latin-1 byte, which browsers read as broken UTF-8.
   Its `Location` is now percent-encoded as a browser encodes a link. (#62)

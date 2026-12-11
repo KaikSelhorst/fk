@@ -1147,6 +1147,13 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
               },
             )),
       ]).then((rs) => {
+        // its code gone (a deploy since this page loaded: the server has another
+        // build's files): a navigation loads the page whole, the new build's, at
+        // the location the router went to; the page left stays until it comes
+        if (data && rs[2]!.status === "rejected") {
+          location.reload();
+          return new Promise(() => {});
+        }
         for (const r of rs) if (r.status === "rejected") throw r.reason;
       });
     // a link pointed at or pressed: its data is asked for now, for the
