@@ -39,10 +39,13 @@ function keys(e: KeyboardEvent) {
   tabs[i]!.click();
 }
 
+/** The signal's tabs, in the order they were made. */
+const tabsOf = (s: State) => [...(pairs.get(s)?.values() ?? [])].map((p) => p[0] as HTMLButtonElement | undefined).filter((t) => t !== undefined);
+
 /** With no tab selected (none yet, or its tab gone), the first of the signal's tabs not disabled stays in the Tab order. */
 const reach = (s: State) =>
   queueMicrotask(() => {
-    const tabs = [...(pairs.get(s)?.values() ?? [])].map((p) => p[0] as HTMLButtonElement | undefined).filter((t) => t !== undefined);
+    const tabs = tabsOf(s);
     const first = tabs.find((t) => !t.disabled);
     if (first !== undefined && !tabs.some((t) => t.tabIndex === 0)) first.tabIndex = 0;
   });
@@ -55,8 +58,7 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
   b.addEventListener("click", () => (s.value = value));
   b.addEventListener("keydown", keys);
   pair(s, value, b, 0);
-  const m = pairs.get(s)!;
-  listsOf(m, () => [...m.values()].map((p) => p[0]).filter((t) => t !== undefined), "tablist");
+  listsOf(pairs.get(s)!, () => tabsOf(s), "tablist");
   effect(() => {
     const selected = s.value === value;
     b.setAttribute("aria-selected", String(selected));
