@@ -17,16 +17,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (which tab, which dialog of several, which toast); a signal holding a
   list has several on at once. fk gives the roles, the `aria-*`, the ids,
   the keys (arrows, Home, End, a letter in a menu, Enter), the exit before a
-  dialog closes (`data-closing`), a tooltip's waits, a toast's time and its
-  reading out, and the server writes the same state into the HTML. Styled
+  dialog closes (`data-closing`), a tooltip's waits, a toast's time
+  (`data-duration` on it) and its reading out. The list of tabs or options
+  is the element that holds them all (a `<li>` around each is fine), or the
+  one the app wrote the role on. The server writes the same state into the
+  HTML: the list's role, each tab tied to its panel by ids, so a page is
+  right before it hydrates. Styled
   by HTML's and ARIA's state (`[aria-selected="true"]`). Given to a
   component, they reach the element it spreads its props on; a component's
   own prop of the same name stays its own. A `value` read from a signal (a
   row's index) is a build error: it is read once, so it names the item.
-  Each its module in `src/components/`, gzip over the same app without:
-  dialog 926 B, popover 810 B, menu 1,260 B (the popover's included),
-  tooltip 810 B, toast 649 B, details 873 B, tabs 1,456 B, toggle 319 B,
-  listbox 749 B; 0 B for an app without them. The docs show each, live, on
+  Each its module in `src/components/`, gzip over the same app without
+  (`bench/meta/components.ts`, each with its buttons): dialog 994 B,
+  popover 851 B, menu 1,335 B (the popover's included), tooltip 831 B,
+  toast 1,364 B, details 869 B, tabs 1,640 B, toggle 316 B, listbox
+  1,547 B; 0 B for an app without them. The docs show each, live, on
   a new page, /components; the docs' search, the Lab's options and the
   benchmarks' groups use them.
 
