@@ -581,8 +581,9 @@ class MElement extends MNode {
   get className() {
     return this.attributes.get("class") ?? "";
   }
+  /** an attribute change, as classList's: a MutationObserver records it (#107) */
   set className(v: string) {
-    this.attributes.set("class", v);
+    this.setAttribute("class", v);
   }
   get classList() {
     const get = () => this.className.split(/\s+/).filter(Boolean);

@@ -202,4 +202,16 @@ describe("dom-shim", () => {
     tap($("out"));
     expect(open()).toEqual([]);
   });
+
+  test("className and classList change the class attribute: a MutationObserver records each (#107)", async () => {
+    page(`<p id="p"></p>`);
+    const seen: string[] = [];
+    new MutationObserver((rs: any[]) => rs.forEach((r) => seen.push(`${r.attributeName}:${r.oldValue}`))).observe($("p"), { attributeFilter: ["class"], attributeOldValue: true });
+    $("p").className = "a";
+    $("p").classList.add("b");
+    $("p").classList.toggle("a");
+    await Promise.resolve();
+    expect(seen).toEqual(["class:null", "class:a", "class:a b"]);
+    expect($("p").className).toBe("b");
+  });
 });
