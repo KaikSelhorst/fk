@@ -208,6 +208,13 @@ describe.skipIf(!compiled)("components", () => {
     expect(toasts.value).toEqual([b]);
   });
 
+  test("a value that changes (a row's index) is refused at build time, with the fix", async () => {
+    const { compile } = await import("../src/compiler");
+    const src = `export const L = () => <For each={rows.value}>{(r, i) => <li option={active} value={i.value}>{r.name}</li>}</For>;`;
+    expect(() => compile(src)).toThrow("value={i.value} on <li> (line 1) reads a signal, and option reads its value once");
+    expect(() => compile(src.replace("value={i.value}", "value={r}"))).not.toThrow();
+  });
+
   test("the server writes the state: roles, the selected tab, the other panels hidden, the pressed button", async () => {
     const html = await serverRender("components", (app) => app.Page());
     expect(html).toContain('<button type="button" role="tab" aria-selected="true" tabindex="0" value="code">Code</button>');

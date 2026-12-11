@@ -545,7 +545,13 @@ export class Codegen {
       const motion: string[] = [];
       const valueAttr = el.attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
       const ui = uiOn(el);
+      // a component's value is read once (it keys the signal's elements): one read from a signal is refused
       const valueOwn = valued(el);
+      if (valueAttr?.kind === "expr" && valueOwn && (classify(valueAttr.code).deref || /\.value\b/.test(valueAttr.code)))
+        throw new Error(
+          `fk: value={${valueAttr.code}} on <${el.name}> (line ${this.src.slice(0, el.start).split("\n").length}) reads a signal, and ${nameOf(el.attrs.find((a) => ui(a) && nameOf(a) !== "combobox")!)} reads its value once: ` +
+            "give it what the element stands for, which does not change (the item, its id: value={item}), not its position in a list",
+        );
       const valueCode = valueAttr === undefined || !el.attrs.some(ui) ? "" : `, ${value(valueAttr.kind === "expr" ? valueAttr.code : valueAttr.kind === "string" ? JSON.stringify(valueAttr.value) : "true")}`;
       for (const a of el.attrs)
         if (a.kind !== "spread" && (a.name === "enter" || a.name === "leave"))

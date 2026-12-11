@@ -121,15 +121,16 @@ export const openSearch = () => {
 
 const Search = () => {
   const hits = signal<Hit[]>([]);
-  const active = signal(0);
+  const active = signal<Hit | null>(null);
   const loading = signal(true);
   let all: Row[] = [];
 
   // the hits of what is typed (an empty query when the dialog opens again), and again once the index is in
   effect(() => {
     void loading.value;
-    hits.value = search(all, query.value);
-    active.value = 0;
+    const found = search(all, query.value);
+    hits.value = found;
+    active.value = found[0] ?? null;
   });
   // the guide, scrolled to the section: by the guides' layout once it has given the headings their ids
   // (the router's own scroll would run before, and find none), here when the guide is already shown
@@ -175,8 +176,8 @@ const Search = () => {
         </label>
         <ul class="search-results">
           <For each={hits.value}>
-            {(hit: Hit, i) => (
-              <li option={active} value={i.value}>
+            {(hit: Hit) => (
+              <li option={active} value={hit}>
                 <a
                   href={hit.link}
                   onClick={(e: MouseEvent) => {

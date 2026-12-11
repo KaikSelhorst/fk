@@ -21,7 +21,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   reading out, and the server writes the same state into the HTML. Styled
   by HTML's and ARIA's state (`[aria-selected="true"]`). Given to a
   component, they reach the element it spreads its props on; a component's
-  own prop of the same name stays its own.
+  own prop of the same name stays its own. A `value` read from a signal (a
+  row's index) is a build error: it is read once, so it names the item.
   Each its module in `src/components/`, gzip over the same app without:
   dialog 926 B, popover 810 B, menu 1,260 B (the popover's included),
   tooltip 810 B, toast 649 B, details 873 B, tabs 1,456 B, toggle 319 B,

@@ -199,7 +199,9 @@ one that does not is a study about why, not a new pattern.
    value: open while truthy). Off is `false` for a boolean, `null` for any
    other value. A signal holding a list: on while the list has the value
    (formats pressed together, toasts, sections open together), off out of
-   it.
+   it. The value is read once, so it is what the element stands for (the
+   item, its id), never a position: one read from a signal is a build
+   error.
 5. **Styled by the state HTML and ARIA already have.** `[open]`,
    `:popover-open`, `[aria-selected="true"]`, `[aria-pressed="true"]`,
    `[aria-checked="true"]`, `[hidden]`; `data-closing` while an exit plays (its animations waited
