@@ -240,4 +240,19 @@ describe("dom-shim", () => {
     expect(b.getRootNode()).toBe(root);
     expect(b.getRootNode({ composed: true })).toBe($("h").getRootNode());
   });
+
+  test("append, prepend, before, after and replaceChildren: nodes or strings (#118)", () => {
+    page(`<ul id="u"><li id="m">m</li></ul>`);
+    const li = (t: string) => Object.assign(document.createElement("li") as any, { textContent: t });
+    $("u").append(li("z"), "!");
+    $("u").prepend(li("a"));
+    $("m").before(li("l"));
+    $("m").after("n");
+    expect($("u").textContent).toBe("almnz!");
+    $("u").replaceChildren(li("only"));
+    expect($("u").innerHTML).toBe("<li>only</li>");
+    document.body.append(li("in body"));
+    expect(document.body.lastChild!.textContent).toBe("in body");
+    document.body.lastChild!.remove();
+  });
 });

@@ -161,6 +161,27 @@ class MNode {
   appendChild(n: MNode) {
     return this.insertBefore(n, null);
   }
+  /** nodes or strings (made text) at its end, at its start, before or after it, or in place of its children (#118) */
+  append(...ns: (MNode | string)[]) {
+    for (const n of ns) this.appendChild(typeof n === "string" ? new MText(n) : n);
+  }
+  prepend(...ns: (MNode | string)[]) {
+    const first = this.firstChild;
+    for (const n of ns) this.insertBefore(typeof n === "string" ? new MText(n) : n, first);
+  }
+  before(...ns: (MNode | string)[]) {
+    const p = this.parentNode;
+    for (const n of ns) p?.insertBefore(typeof n === "string" ? new MText(n) : n, this);
+  }
+  after(...ns: (MNode | string)[]) {
+    const p = this.parentNode;
+    const next = this.nextSibling;
+    for (const n of ns) p?.insertBefore(typeof n === "string" ? new MText(n) : n, next);
+  }
+  replaceChildren(...ns: (MNode | string)[]) {
+    for (const c of [...this.childNodes]) this.removeChild(c);
+    this.append(...ns);
+  }
   replaceChild(n: MNode, old: MNode) {
     this.insertBefore(n, old);
     return this.removeChild(old);
@@ -444,7 +465,7 @@ class MElement extends MNode {
   modal = false;
   returnValue = "";
   /** what was focused as it opened: focused again once it closes */
-  private before: MElement | null = null;
+  private focusedBefore: MElement | null = null;
   /** modal: in the top layer, the rest of the page inert; the focus to its autofocus, else its first focusable, else to it */
   showModal() {
     if (this.open) {
@@ -463,7 +484,7 @@ class MElement extends MNode {
     this.dialogFocus();
   }
   private dialogFocus() {
-    this.before = focused;
+    this.focusedBefore = focused;
     hideAbove(null, false);
     const all = this.querySelectorAll("*").filter(focusable);
     const to = all.find((e) => e.hasAttribute("autofocus")) ?? all[0];
@@ -478,8 +499,8 @@ class MElement extends MNode {
     this.removeAttribute("open");
     this.modal = false;
     if (topLayer.includes(this)) topLayer.splice(topLayer.indexOf(this), 1);
-    const back = this.before;
-    this.before = null;
+    const back = this.focusedBefore;
+    this.focusedBefore = null;
     if (back && (wasModal || deepContains(this, focused!))) back.focus();
     setTimeout(() => fire(this, "close", { bubbles: false, cancelable: false }));
   }
@@ -510,7 +531,7 @@ class MElement extends MNode {
     this.popoverShowing = true;
     showing.add(this);
     topLayer.push(this);
-    this.before = focused;
+    this.focusedBefore = focused;
     toggled(this, "closed", "open");
   }
   hidePopover() {
@@ -531,8 +552,8 @@ class MElement extends MNode {
     this.popoverShowing = false;
     showing.delete(this);
     topLayer.splice(topLayer.indexOf(this), 1);
-    const back = this.before;
-    this.before = null;
+    const back = this.focusedBefore;
+    this.focusedBefore = null;
     if (focusBack && back && focused && deepContains(this, focused)) back.focus();
     if (events) toggled(this, "open", "closed");
   }
