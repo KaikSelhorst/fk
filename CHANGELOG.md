@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A file the code imports (`import logo from "./logo.svg"`) had Bun's
+  relative URL (`./logo-1a2b.svg`): a 404 on any page below the root, and
+  outside the deploy base. Every build names it from the site's root, under
+  the base, the same in the HTML and the browser's code. (#71)
+
 - With locales and a deploy base (`--base`), `locale()` was the base's
   name while a page rendered: `messages()` was undefined and every page
   failed, with a server and in a static build. (#70)

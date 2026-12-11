@@ -2992,6 +2992,30 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
     });
   }, 60000);
 
+  test("a file the code imports (import logo from \"./logo.svg\"): one URL from the site's root, under the base, the same on a nested page and in the browser's bundle (#71)", async () => {
+    const filesOf = files;
+    const app = {
+      ...APP,
+      "routes/logo.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+      "routes/posts/[slug].tsx": APP["routes/posts/[slug].tsx"]!.replace("export default", 'import logo from "../logo.svg";\nexport default').replace("<h1", '<><img id="logo" src={logo} /><h1').replace("</h1>;", "</h1></>;"),
+    };
+    await site(app, ["--static", "--base", "/repo/"], async (_dir, out, b) => {
+      expect(b.stderr).toBe("");
+      expect(b.exitCode).toBe(0);
+      const src = /<img id="logo" src="([^"]+)"/.exec(read(join(out, "posts/a.html")))![1]!;
+      expect(src).toMatch(/^\/repo\/logo-\w+\.svg$/);
+      // the browser's code names it so too (a page it renders after a navigation)
+      expect(filesOf(out).filter((f) => f.endsWith(".js")).some((f) => read(join(out, f)).includes(JSON.stringify(src)))).toBe(true);
+      // and the host has it there
+      const h = host(out, "/repo");
+      try {
+        expect((await fetch(h.base + src)).status).toBe(200);
+      } finally {
+        h.stop();
+      }
+    });
+  }, 60000);
+
   test("--static: what needs a server stops the build, naming it and the fix", async () => {
     // an endpoint's GET is a file; one that answers only a POST needs a server
     await site({ ...APP, "routes/api/likes.ts": 'export const POST = () => new Response("ok");\n' }, ["--static"], (_dir, _out, b) => {

@@ -594,6 +594,9 @@ const clientBuild = async (client: string, production: boolean, outdir?: string,
   Bun.build({
     entrypoints: [client],
     outdir,
+    // a file the code imports (import logo from "./logo.svg") by its URL from the site's
+    // root, the same on any page (Bun's own, "./logo-1a2b.svg", is /docs/a's /docs/logo-1a2b.svg)
+    publicPath: deployBase + "/",
     target: "browser",
     minify: production,
     splitting: true,
@@ -704,7 +707,9 @@ function builtFonts(outputs: { path: string; kind: string }[], dir: string, base
     before,
     base,
     (url, i) => {
-      const f = resolve(dirname(sheets[i]!), url.replace(/[?#].*$/, ""));
+      const path = url.replace(/[?#].*$/, "");
+      // (a file the bundle wrote: by its URL from the site's root, under the base, see clientBuild)
+      const f = path.startsWith(base + "/") ? join(dir, path.slice(base.length)) : resolve(dirname(sheets[i]!), path);
       return existsSync(f) ? new Uint8Array(readFileSync(f)) : null;
     },
     (name, bytes) => {
@@ -1389,6 +1394,8 @@ try {
       outdir: temp,
       target: "bun",
       naming: "static.[ext]",
+      // (an imported file's URL as the browser's bundle has it: see clientBuild)
+      publicPath: deployBase + "/",
       define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
       env: "PUBLIC_*",
       plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
@@ -1481,6 +1488,7 @@ try {
       outdir: temp,
       target: "bun",
       naming: "prerender.[ext]",
+      publicPath: deployBase + "/",
       define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
       env: "PUBLIC_*",
       plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
@@ -1632,7 +1640,9 @@ export { FkSession };
     format: "esm",
     minify: true,
     sourcemap: "linked",
-    naming: "worker.[ext]",
+    // (an imported file's URL as the browser's bundle has it, under /_fk/: see clientBuild)
+    naming: { entry: "worker.[ext]", asset: "_fk/[name]-[hash].[ext]" },
+    publicPath: "/",
     external: ["node:*", "cloudflare:*"],
     metafile: true,
     // (Bun's global renamed where code reads it, not in a string: what is left of it found below; `typeof Bun` checks pass)
@@ -1892,6 +1902,7 @@ serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)}${
     minify: true,
     sourcemap: "linked",
     naming: "server.[ext]",
+    publicPath: deployBase + "/",
     define: { "process.env.NODE_ENV": '"production"', ...names },
     // the PUBLIC_ variables as the browser's bundle has them (written in at the
     // build), so a page and its hydration agree; the others read when it runs
