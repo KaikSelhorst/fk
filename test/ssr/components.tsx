@@ -46,6 +46,19 @@ export function Page() {
 }
 
 /** Tabs only (the test DOM has no popover), to hydrate. */
+/** Buttons given their attributes through a spread, or two at once: `type="button"` once, as the browser gives it. */
+export function Buttons() {
+  const open = signal(false);
+  const bold = signal(false);
+  return (
+    <form>
+      <Tab opens={open}>Spread</Tab>
+      <Tab opens={open} type="submit">Own type</Tab>
+      <button opens={open} toggle={bold}>Two</button>
+    </form>
+  );
+}
+
 export function Tabs() {
   const view = signal("code");
   const step = signal("one");

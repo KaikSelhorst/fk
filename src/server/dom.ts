@@ -156,7 +156,7 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
   if (!TAG.test(tag)) throw new Error(`fk: fk expected a tag name (div, my-element) and found ${JSON.stringify(tag)}: a tag is a letter, then no space, quote, <, >, / or =`);
   // a <select>'s value: its selected option (see $ssel), not an attribute
   const select = tag === "select" && props.value !== undefined;
-  let html = "<" + tag + attrs(select ? { ...props, value: undefined } : props) + (tag === "a" && "href" in props ? $scur(props.href) : "");
+  let html = "<" + tag + attrs(select ? { ...props, value: undefined } : props, tag) + (tag === "a" && "href" in props ? $scur(props.href) : "");
   html += ">";
   if (VOID.has(tag)) return html;
   if (!compiledChildren) {
@@ -194,10 +194,12 @@ const named = (k: string) => {
   return false;
 };
 
-/** The attributes of a props object (a spread, an element descriptor). */
-function attrs(props: Record<string, unknown> | null | undefined): string {
+/** The attributes of a props object (a spread, an element descriptor) of a `tag`. */
+function attrs(props: Record<string, unknown> | null | undefined, tag: string): string {
   if (props == null) return "";
   let s = "";
+  // a <button> with no type: `type="button"` from its component's attribute, once (see $sui)
+  let typed = tag !== "button" || props.type != null;
   for (const k of Object.keys(props)) {
     if (SKIP.has(k) || ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on…, any case (HTML reads ONCLICK as onclick) */ || !named(k)) continue;
     // a default is the attribute HTML has for it (as the compiler writes it); the value itself wins
@@ -206,7 +208,12 @@ function attrs(props: Record<string, unknown> | null | undefined): string {
     // a component's attribute: its state's HTML given a signal; any other value is the component's own prop, not
     // written (in the browser, not enumerable: see the compiler's uiRef); `popover` a string is HTML's
     const signal = (props[k] as { peek?: unknown } | null)?.peek !== undefined;
-    s += k === "class" ? $scls(props[k]) : (UI.has(k) || k === "popover") && signal ? $sui(k, props[k], props.value, true, props.id != null) : UI.has(k) ? "" : $sa(name, props[k]);
+    if (k === "class") s += $scls(props[k]);
+    else if ((UI.has(k) || k === "popover") && signal) {
+      const ui = $sui(k, props[k], props.value, typed, props.id != null);
+      typed ||= ui.startsWith(' type="button"');
+      s += ui;
+    } else if (!UI.has(k)) s += $sa(name, props[k]);
   }
   return s;
 }
@@ -332,9 +339,9 @@ export function $sraw(value: unknown): string {
 }
 
 /** A spread on a compiled element: its attributes (a select's value is not one: see $ssel). */
-export function $ss(props: Record<string, unknown> | null | undefined, select?: 1): string {
+export function $ss(props: Record<string, unknown> | null | undefined, tag: string): string {
   props = withoutMarkup(props);
-  return attrs(select === 1 && props != null && props.value !== undefined ? { ...props, value: undefined } : props);
+  return attrs(tag === "select" && props != null && props.value !== undefined ? { ...props, value: undefined } : props, tag);
 }
 
 /** A spread's children, when the JSX gives the element none. */

@@ -293,6 +293,13 @@ describe.skipIf(!compiled)("components", () => {
     unmount();
   });
 
+  test("a <button> given its attribute through a spread submits no form before it hydrates, and gets one type", async () => {
+    const html = await serverRender("components", (app) => app.Buttons());
+    expect(html).toContain('<button class="tab" type="button">Spread</button>');
+    expect(html).toContain('<button class="tab" type="submit">Own type</button>');
+    expect(html).toContain('<button type="button" aria-pressed="false">Two</button>');
+  });
+
   test("the server writes the state: roles, the selected tab, the other panels hidden, the pressed button", async () => {
     const html = await serverRender("components", (app) => app.Page());
     // the list around the tabs, each tab and its panel tied by ids made from the signal and the value
@@ -309,7 +316,7 @@ describe.skipIf(!compiled)("components", () => {
     expect(html).toContain('<div popover="">menu</div>');
     expect(html).toContain('<dialog>prefs</dialog>');
     // given to a component, through its spread: the same
-    expect(html).toContain('<button class="tab" role="tab" aria-selected="false" tabindex="-1" id="fk-s1-spread-t" aria-controls="fk-s1-spread-p" value="spread">Spread</button>');
+    expect(html).toContain('<button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1" id="fk-s1-spread-t" aria-controls="fk-s1-spread-p" value="spread">Spread</button>');
     expect(html).toContain('<div role="menu" popover=""><button>Copy</button></div>');
     expect(html).toContain('<span role="tooltip" popover="hint">Saves</span>');
     expect(html).toContain('<details open value="shipping"><summary>Shipping</summary></details>');

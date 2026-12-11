@@ -814,7 +814,7 @@ export class Codegen {
         const sources = propSources(markup.length > 0 ? el.attrs.filter((a) => !(markup as Attr[]).includes(a)) : el.attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
-        dyn(`_$ss(${p}${el.name === "select" ? ", 1" : ""})`);
+        dyn(`_$ss(${p}, ${JSON.stringify(el.name)})`);
         if (el.name === "select") selected = `${p}?.value`;
         if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p})`;
         for (const a of markup) {
@@ -825,6 +825,7 @@ export class Codegen {
         }
       }
       let cls: string | null = null;
+      let typedOnce = false;
       for (const a of el.attrs) {
         if (spread || a.kind === "spread") break;
         const name = a.name;
@@ -834,7 +835,9 @@ export class Codegen {
         if (uiOn(el)(a)) {
           const v = el.attrs.find((x): x is Exclude<Attr, { kind: "spread" }> => x.kind !== "spread" && x.name === "value");
           const vc = v === undefined ? "undefined" : v.kind === "expr" ? v.code : v.kind === "string" ? JSON.stringify(v.value) : "true";
-          const typed = el.name !== "button" || el.attrs.some((x) => x.kind !== "spread" && x.name === "type");
+          const typed = typedOnce || el.name !== "button" || el.attrs.some((x) => x.kind !== "spread" && x.name === "type");
+          // `type="button"` once, on a <button> with none (a popover's is HTML's attribute, no type)
+          if (name !== "popover") typedOnce = true;
           const id = el.attrs.some((x) => x.kind !== "spread" && x.name === "id");
           dyn(`_$sui(${JSON.stringify(name)}, ${val({ code: codeOf(a), live: false, deref: false })}, ${val({ code: vc, live: false, deref: false })}, ${typed}${id ? ", true" : ""})`);
           continue;
