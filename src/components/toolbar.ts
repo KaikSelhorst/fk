@@ -21,9 +21,10 @@ export function $toolbar(bar: HTMLElement) {
     at = to ?? (at !== undefined && all.includes(at) ? at : all[0]);
     for (const c of all) c.tabIndex = c === at ? 0 : -1;
   };
-  // once its controls are in the page, and again as they change
+  // once its controls are in the page, and again as they change: one added or gone, one disabled (an
+  // Undo once used: the one in the Tab order, Tab would skip the toolbar) or enabled again (#99)
   queueMicrotask(() => rove());
-  new MutationObserver(() => rove()).observe(bar, { childList: true, subtree: true });
+  new MutationObserver(() => rove()).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
   bar.addEventListener("focusin", (e) => own().includes(e.target as HTMLElement) && rove(e.target as HTMLElement));
   bar.addEventListener("keydown", (e) => {
     const t = e.target as HTMLElement;
