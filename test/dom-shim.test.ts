@@ -311,4 +311,27 @@ describe("dom-shim", () => {
     tap($("t"));
     expect($("t").checked).toBe(false);
   });
+
+  test("a MutationObserver holds what it watches weakly: a node gone and dropped is collected; disconnect() stops it (#117)", async () => {
+    const o = new MutationObserver(() => {});
+    let gone: WeakRef<object>;
+    (() => {
+      const el = document.createElement("div") as any;
+      el.innerHTML = "<p>".repeat(50);
+      o.observe(el, { attributes: true, subtree: true, childList: true });
+      gone = new WeakRef(el);
+    })();
+    await tick();
+    Bun.gc(true);
+    expect(gone!.deref()).toBe(undefined);
+    page(`<p id="p"></p>`);
+    const seen: unknown[] = [];
+    const o2 = new MutationObserver((rs) => seen.push(...rs));
+    o2.observe($("p"), { attributes: true });
+    o2.disconnect();
+    $("p").setAttribute("title", "x");
+    await Promise.resolve();
+    expect(seen).toEqual([]);
+    o.disconnect();
+  });
 });

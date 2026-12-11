@@ -157,7 +157,7 @@ class MNode {
       this.childNodes.splice(i, 0, n);
     }
     n.parentNode = this;
-    if (observing.size) changed(this, [n], []);
+    if (watching) changed(this, [n], []);
     return n;
   }
   appendChild(n: MNode) {
@@ -193,7 +193,7 @@ class MNode {
     if (i < 0) throw new Error("removeChild: not a child");
     this.childNodes.splice(i, 1);
     n.parentNode = null;
-    if (observing.size) changed(this, [], [n]);
+    if (watching) changed(this, [], [n]);
     // a popover shown, taken out of the page: hidden, without its events; a modal dialog leaves the top
     // layer (no longer modal, still open), as the browser does
     for (const p of [...showing]) if (!p.isConnected) p.hide(false, false);
@@ -208,7 +208,7 @@ class MNode {
     const gone = this.childNodes;
     for (const c of gone) c.parentNode = null;
     this.childNodes = [];
-    if (observing.size && gone.length) changed(this, [], gone);
+    if (watching && gone.length) changed(this, [], gone);
     if (v != null && v !== "") this.appendChild(new MText(String(v)));
   }
   cloneNode(deep = false): MNode {
@@ -274,7 +274,7 @@ class MShadowRoot extends MNode {
     const gone = this.childNodes;
     for (const c of gone) c.parentNode = null;
     this.childNodes = [];
-    if (observing.size && gone.length) changed(this, [], gone);
+    if (watching && gone.length) changed(this, [], gone);
     parseHTML(html, this, false);
   }
   /** the element focused in it */
@@ -659,7 +659,7 @@ class MElement extends MNode {
     return on;
   }
   private attributeChanged(k: string, old: string | null) {
-    if (observing.size) attributeRecord(this, k, old);
+    if (watching) attributeRecord(this, k, old);
     // a <details> opened or closed: toggle, later
     if (k === "open" && this.localName === "details" && (old === null) !== !this.hasAttribute("open"))
       toggled(this, old === null ? "closed" : "open", old === null ? "open" : "closed");
@@ -695,7 +695,7 @@ class MElement extends MNode {
     const gone = target.childNodes;
     for (const c of gone) c.parentNode = null;
     target.childNodes = [];
-    if (observing.size && gone.length) changed(target, [], gone);
+    if (watching && gone.length) changed(target, [], gone);
     parseHTML(html, target, this.namespaceURI === SVG_NS && this.nodeName !== "FOREIGNOBJECT");
   }
   protected override shallowClone() {
@@ -845,7 +845,10 @@ class MDocument extends MNode {
 type Options = { childList?: boolean; attributes?: boolean; attributeFilter?: string[]; attributeOldValue?: boolean; subtree?: boolean; characterData?: boolean };
 type Record_ = { type: string; target: MNode; attributeName: string | null; oldValue: string | null; addedNodes: MNode[]; removedNodes: MNode[]; previousSibling: null; nextSibling: null };
 /** per node watched: each observer and its options */
-const observing = new Map<MNode, Map<MMutationObserver, Options>>();
+/** held weakly, as the browser does: a node gone from every test's reach is not kept by an observer never disconnected (#117) */
+const observing = new WeakMap<MNode, Map<MMutationObserver, Options>>();
+/** registrations made and not disconnected: none, and a change records nothing (the common case) */
+let watching = 0;
 function record(target: MNode, make: (o: Options, at: MNode) => Record_ | null) {
   const told = new Set<MMutationObserver>();
   for (let n: MNode | null = target; n; n = n.parentNode)
@@ -867,6 +870,8 @@ function changed(parent: MNode, addedNodes: MNode[], removedNodes: MNode[]) {
 }
 class MMutationObserver {
   private records: Record_[] = [];
+  /** the nodes it watches, to stop watching them */
+  private nodes = new Set<WeakRef<MNode>>();
   constructor(private cb: (records: Record_[], observer: MMutationObserver) => void) {}
   queue(r: Record_) {
     if (this.records.push(r) === 1)
@@ -880,11 +885,16 @@ class MMutationObserver {
     if (o.attributeFilter !== undefined || o.attributeOldValue) o.attributes ??= true;
     if (!o.childList && !o.attributes && !o.characterData) throw new TypeError("observe(): childList, attributes or characterData must be true");
     const m = observing.get(node) ?? new Map();
+    if (!m.has(this)) watching++, this.nodes.add(new WeakRef(node));
     m.set(this, o);
     observing.set(node, m);
   }
   disconnect() {
-    for (const [n, m] of observing) if (m.delete(this) && m.size === 0) observing.delete(n);
+    for (const r of this.nodes) {
+      const n = r.deref();
+      if (n !== undefined && observing.get(n)?.delete(this)) watching--;
+    }
+    this.nodes.clear();
     this.records = [];
   }
   takeRecords() {
