@@ -2,7 +2,7 @@
 // a <dialog> or a popover open while its signal holds its value (truthy, with none), and the buttons that
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
 import { effect, onCleanup } from "../reactive";
-import { idOf, off, on, plain, tied, type State } from "./shared";
+import { idOf, off, on, plain, put, tied, type State } from "./shared";
 
 type Waiting = [HTMLButtonElement, boolean];
 /** Per signal, per value: its element, or, until it is made, the buttons waiting for it. */
@@ -19,7 +19,7 @@ function tie(s: State, value: unknown, el: HTMLElement) {
 /** A button and its popup: a popover's, the platform's own invoker (no light dismiss on its click, aria-expanded); a dialog's, aria-haspopup. */
 function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
   if (el.localName !== "dialog") (b.popoverTargetElement = el), (b.popoverTargetAction = opens ? "toggle" : "hide");
-  else if (opens) b.setAttribute("aria-haspopup", "dialog");
+  if (opens && (el.localName === "dialog" || el.getAttribute("role") === "menu")) b.setAttribute("aria-haspopup", el.localName === "dialog" ? "dialog" : "menu");
 }
 
 function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) {
@@ -27,7 +27,7 @@ function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) 
   // a dialog's button sets the signal; a popover's is the platform's invoker (popoverTargetElement)
   b.addEventListener("click", () => {
     if (b.popoverTargetElement) return;
-    if (opens) s.value = value === undefined ? true : value;
+    if (opens) put(s, value);
     else if (on(s, value, false)) off(s, value);
   });
   const m = slot(s);
@@ -99,7 +99,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   tie(st, value, el);
   if (!el.hasAttribute("popover")) el.popover = "auto";
   el.addEventListener("toggle", (e) => {
-    if ((e as ToggleEvent).newState === "open") on(st, value, false) || (st.value = value === undefined ? true : value);
+    if ((e as ToggleEvent).newState === "open") on(st, value, false) || put(st, value);
     else if (on(st, value, false)) off(st, value);
   });
   effect(() => {

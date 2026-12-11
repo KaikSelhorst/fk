@@ -1,0 +1,78 @@
+// tooltip and shows (compiled, see GUIDELINES.md, "Components"): a tip shown while its signal holds its
+// `value`; `shows` on what it describes opens it on hover (after a wait, none while another was just seen)
+// and on keyboard focus. fk gives role="tooltip", aria-describedby, Esc, and a tip the pointer can reach.
+import { effect, onCleanup } from "../reactive";
+import { idOf, off, on, put, tied, type State } from "./shared";
+
+type Tip = { el: HTMLElement; set: (open: boolean, wait: number) => void };
+/** Per signal, per value: its tip. */
+const tips = new WeakMap<object, Map<unknown, Tip>>();
+/** What the tip opening describes (its anchor), and when a tip was last seen (Infinity: one is). */
+let source: HTMLElement | undefined;
+let seen = 0;
+let esc: (() => void) | undefined;
+let listening = false;
+
+/** `tooltip={signal}` (compiled): a hint popover while the signal holds its `value` (is truthy, with none). */
+export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
+  if (tied(el, "tooltip")) return;
+  if (!el.hasAttribute("role")) el.setAttribute("role", "tooltip");
+  // a hint does not close an open menu; where hint is unknown, the same as manual
+  if (!el.hasAttribute("popover")) el.setAttribute("popover", "hint");
+  let t: ReturnType<typeof setTimeout>;
+  const set = (open: boolean, wait: number) => {
+    clearTimeout(t);
+    t = setTimeout(() => (open ? on(s, value, false) || put(s, value) : on(s, value, false) && off(s, value)), wait);
+  };
+  const m = tips.get(s) ?? (tips.set(s, new Map()), tips.get(s)!);
+  m.set(value, { el, set });
+  // the pointer on its way to the tip keeps it
+  el.addEventListener("pointerenter", () => clearTimeout(t));
+  el.addEventListener("pointerleave", () => set(false, 100));
+  // closed by the platform (a hint's Esc, another hint shown): the signal follows, the effect leaves it be
+  let platform = false;
+  el.addEventListener("beforetoggle", (e) => {
+    if ((e as ToggleEvent).newState === "open") return;
+    seen = Date.now();
+    platform = true;
+    on(s, value, false) && off(s, value);
+    platform = false;
+  });
+  // Esc anywhere hides the tip seen (a hint's own Esc, where hint is unknown)
+  if (!listening) (listening = true), addEventListener("keydown", (e) => (e as KeyboardEvent).key === "Escape" && esc?.());
+  effect(() => {
+    const showing = el.matches(":popover-open");
+    if (on(s, value)) {
+      if (showing || !el.isConnected) return;
+      esc = () => set(false, 0);
+      seen = Infinity;
+      (el.showPopover as (o?: { source?: HTMLElement }) => void)({ source });
+    } else if (showing && !platform) el.hidePopover();
+  });
+  onCleanup(() => {
+    clearTimeout(t);
+    m.get(value)?.el === el && m.delete(value);
+    el.matches(":popover-open") && el.hidePopover();
+  });
+}
+
+/** `shows={signal}` (compiled): hovered (a mouse's, a pen's) or focused from the keyboard, shows the tip of its `value`. */
+export function $shows(b: HTMLElement, s: State, value?: unknown) {
+  if (tied(b, "shows")) return;
+  const tip = () => tips.get(s)?.get(value);
+  const describe = (x = tip()) => x && b.setAttribute("aria-describedby", idOf(x.el));
+  const open = (wait: number) => {
+    const x = tip();
+    if (x === undefined) return;
+    describe(x);
+    source = b;
+    x.set(true, Date.now() - seen < 300 ? 0 : wait);
+  };
+  const close = (wait: number) => tip()?.set(false, wait);
+  b.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && open(600));
+  b.addEventListener("pointerleave", () => close(100));
+  b.addEventListener("focus", () => b.matches(":focus-visible") && open(0));
+  b.addEventListener("blur", () => close(0));
+  b.addEventListener("pointerdown", () => close(0));
+  queueMicrotask(() => b.hasAttribute("aria-describedby") || describe());
+}

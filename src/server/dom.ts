@@ -180,7 +180,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
 
 const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText", ...NO_ATTRIBUTE]);
 /** The components' attributes (src/components/): their state's HTML, not themselves (see $sui). */
-const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "option"]);
+const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "option", "menu", "tooltip", "shows", "toast"]);
 
 /**
  * A name HTML reads as one attribute: no space, quote, `>`, `/`, `=` or
@@ -729,7 +729,7 @@ export function Status(props: { code: number }): null {
  */
 export function $sui(name: string, s: unknown, value: unknown, typed: boolean): string {
   const v = typeof s === "object" && s !== null ? (s as { value: unknown }).value : s;
-  const on = value === undefined ? !!v : v === value;
+  const on = value === undefined ? !!v : Array.isArray(v) ? v.includes(value) : v === value;
   const type = typed ? "" : ' type="button"';
   if (name === "popover") return typeof s === "object" && s !== null ? ' popover=""' : $sa("popover", s);
   if (name === "tab") return `${type} role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"`;
@@ -737,5 +737,8 @@ export function $sui(name: string, s: unknown, value: unknown, typed: boolean): 
   if (name === "toggle") return `${type} aria-pressed="${on}"`;
   if (name === "option") return ` role="option" aria-selected="${on}"`;
   if (name === "combobox") return ' role="combobox" aria-autocomplete="list"';
+  if (name === "menu") return ' role="menu" popover=""';
+  if (name === "tooltip") return ' role="tooltip" popover="hint"';
+  if (name === "open") return on ? " open" : "";
   return name === "opens" || name === "closes" ? type : "";
 }

@@ -7,6 +7,10 @@ export function Page() {
   const layout = signal("side");
   const menu = signal(false);
   const prefs = signal(false);
+  const actions = signal(false);
+  const tip = signal(false);
+  const faq = signal("shipping");
+  const formats = signal(["bold"]);
   return (
     <main>
       <div>
@@ -20,6 +24,12 @@ export function Page() {
       <button opens={prefs}>Open</button>
       <dialog modal={prefs}>prefs</dialog>
       <Tab tab={view} value="spread">Spread</Tab>
+      <div menu={actions}><button>Copy</button></div>
+      <span tooltip={tip}>Saves</span>
+      <details open={faq} value="shipping"><summary>Shipping</summary></details>
+      <details open={faq} value="returns"><summary>Returns</summary></details>
+      <button toggle={formats} value="bold">B</button>
+      <button toggle={formats} value="italic">I</button>
     </main>
   );
 }

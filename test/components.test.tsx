@@ -153,6 +153,61 @@ describe.skipIf(!compiled)("components", () => {
     expect(on.value).toBe(true);
   });
 
+  test("toggle with a list: each button adds or removes its value", async () => {
+    const formats = signal<string[]>(["bold"]);
+    const root = await mount(() => (
+      <div>
+        <button id="b" toggle={formats} value="bold">B</button>
+        <button id="i" toggle={formats} value="italic">I</button>
+      </div>
+    ));
+    const [b, i] = ["b", "i"].map((id) => byId(root, id));
+    expect([b.getAttribute("aria-pressed"), i.getAttribute("aria-pressed")]).toEqual(["true", "false"]);
+    i.click();
+    await tick();
+    expect(formats.value).toEqual(["bold", "italic"]);
+    b.click();
+    await tick();
+    expect(formats.value).toEqual(["italic"]);
+    expect([b.getAttribute("aria-pressed"), i.getAttribute("aria-pressed")]).toEqual(["false", "true"]);
+  });
+
+  test("open on a details: a signal (one value: an accordion; a list: any), or the attribute", async () => {
+    const faq = signal<string | null>("a");
+    const many = signal<string[]>([]);
+    const plain = signal(true);
+    const root = await mount(() => (
+      <div>
+        <details id="a" open={faq} value="a"><summary>A</summary></details>
+        <details id="b" open={faq} value="b"><summary>B</summary></details>
+        <details id="m" open={many} value="m"><summary>M</summary></details>
+        <details id="p" open={plain.value}><summary>P</summary></details>
+      </div>
+    ));
+    const [a, b, m, p] = ["a", "b", "m", "p"].map((id) => byId(root, id));
+    expect([a.open, b.open, m.open, p.open]).toEqual([true, false, false, true]);
+    faq.value = "b";
+    many.value = ["m"];
+    plain.value = false;
+    await tick();
+    expect([a.open, b.open, m.open, p.open]).toEqual([false, true, true, false]);
+  });
+
+  test("toast: off after its duration (out of its list), a sticky one stays", async () => {
+    const a = { text: "Saved", duration: 20 };
+    const b = { text: "Offline", duration: 0 };
+    const toasts = signal([a, b]);
+    const root = await mount(() => (
+      <ol>
+        <li id="a" toast={toasts} value={a}>{a.text}</li>
+        <li id="b" toast={toasts} value={b}>{b.text}</li>
+      </ol>
+    ));
+    expect(byId(root, "a")).toBeTruthy();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(toasts.value).toEqual([b]);
+  });
+
   test("the server writes the state: roles, the selected tab, the other panels hidden, the pressed button", async () => {
     const html = await serverRender("components", (app) => app.Page());
     expect(html).toContain('<button type="button" role="tab" aria-selected="true" tabindex="0" value="code">Code</button>');
@@ -165,6 +220,12 @@ describe.skipIf(!compiled)("components", () => {
     expect(html).toContain('<dialog>prefs</dialog>');
     // given to a component, through its spread: the same
     expect(html).toContain('<button class="tab" role="tab" aria-selected="false" tabindex="-1" value="spread">Spread</button>');
-    expect(html).not.toMatch(/ (tab|tabpanel|toggle|modal|opens)=/);
+    expect(html).toContain('<div role="menu" popover=""><button>Copy</button></div>');
+    expect(html).toContain('<span role="tooltip" popover="hint">Saves</span>');
+    expect(html).toContain('<details open value="shipping"><summary>Shipping</summary></details>');
+    expect(html).toContain('<details value="returns"><summary>Returns</summary></details>');
+    expect(html).toContain('<button type="button" aria-pressed="true" value="bold">B</button>');
+    expect(html).toContain('<button type="button" aria-pressed="false" value="italic">I</button>');
+    expect(html).not.toMatch(/ (tab|tabpanel|toggle|modal|opens|menu|tooltip)=/);
   });
 });

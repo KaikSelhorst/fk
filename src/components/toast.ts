@@ -1,0 +1,63 @@
+// toast (compiled, see GUIDELINES.md, "Components"): a message shown while its signal holds its `value`
+// (a list of them: has it), gone after its time: `value.duration` in ms (5000; 0 or Infinity: it stays).
+// The time waits while the pointer or the focus is on one of the signal's toasts (the stack holds still)
+// and while the page is hidden. Read out by a screen reader, its buttons' text left out.
+import { onCleanup } from "../reactive";
+import { off, on, tied, type State } from "./shared";
+
+/** Per signal: its toasts' syncs, and how many of them have the pointer or the focus. */
+const groups = new WeakMap<object, { held: number; all: Set<() => void> }>();
+
+/** Where toasts are read out: there before they come, as a live region must be. */
+let region: HTMLElement | undefined;
+function announce(el: HTMLElement) {
+  if (region === undefined) {
+    region = document.createElement("div");
+    region.setAttribute("role", "status");
+    region.style.cssText = "position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
+    document.body.append(region);
+  }
+  const copy = el.cloneNode(true) as HTMLElement;
+  for (const b of copy.querySelectorAll("button")) b.remove();
+  setTimeout(() => (region!.textContent = copy.textContent!.trim()), 100);
+}
+
+/** `toast={signal}` (compiled): turns the signal off (out of its list) once its time ends. */
+export function $toast(el: HTMLElement, s: State, value?: unknown) {
+  if (tied(el, "toast")) return;
+  const g = groups.get(s) ?? (groups.set(s, { held: 0, all: new Set() }), groups.get(s)!);
+  let left = (value as { duration?: number } | null)?.duration ?? 5000;
+  let start = 0;
+  let t: ReturnType<typeof setTimeout>;
+  let paused = true;
+  let over = false;
+  let inside = false;
+  const sync = () => {
+    const p = g.held > 0 || document.hidden;
+    if (p === paused || !(left > 0 && left < 1e9)) return;
+    paused = p;
+    if (p) clearTimeout(t), (left -= Date.now() - start);
+    else (start = Date.now()), (t = setTimeout(() => on(s, value, false) && off(s, value), left));
+  };
+  // this toast holds the stack while the pointer or the focus is on it
+  const hold = (set: () => void) => {
+    const was = over || inside;
+    set();
+    if ((over || inside) === was) return;
+    g.held += was ? -1 : 1;
+    for (const f of g.all) f();
+  };
+  el.addEventListener("pointerenter", () => hold(() => (over = true)));
+  el.addEventListener("pointerleave", () => hold(() => (over = false)));
+  el.addEventListener("focusin", () => hold(() => (inside = true)));
+  el.addEventListener("focusout", (e) => hold(() => (inside = el.contains(e.relatedTarget as Node))));
+  g.all.add(sync);
+  document.addEventListener("visibilitychange", sync);
+  onCleanup(() => {
+    clearTimeout(t);
+    g.all.delete(sync);
+    if (over || inside) (g.held--, g.all.forEach((f) => f()));
+    document.removeEventListener("visibilitychange", sync);
+  });
+  queueMicrotask(() => (sync(), el.isConnected && announce(el)));
+}

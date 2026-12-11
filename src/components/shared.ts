@@ -5,15 +5,22 @@ import type { Signal } from "../reactive";
 /** The signal a component is tied to: any value (which tab, which dialog), or a boolean. */
 export type State = Signal<unknown>;
 
-/** Whether `s` holds the element's value; with none given, whether it is truthy (`modal={editing}`). */
+/** Whether `s` holds the element's value (a list: has it); with none given, whether it is truthy (`modal={editing}`). */
 export const on = (s: State, value: unknown, read = true): boolean => {
   const v = read ? s.value : s.peek();
-  return value === undefined ? !!v : v === value;
+  return value === undefined ? !!v : Array.isArray(v) ? v.includes(value) : v === value;
 };
 
-/** `s` off: false for a boolean, null for any other value (a name, an item). */
+/** `s` holds `value` (true, with none); a list gets it added. */
+export const put = (s: State, value: unknown) => {
+  const v = s.peek();
+  s.value = value === undefined ? true : Array.isArray(v) ? (v.includes(value) ? v : [...v, value]) : value;
+};
+
+/** `s` off: false for a boolean, null for any other value (a name, an item); a list loses `value`. */
 export const off = (s: State, value: unknown) => {
-  s.value = value === undefined && typeof s.peek() === "boolean" ? false : null;
+  const v = s.peek();
+  s.value = Array.isArray(v) ? v.filter((x) => x !== value) : value === undefined && typeof v === "boolean" ? false : null;
 };
 
 let ids = 0;

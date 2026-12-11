@@ -197,10 +197,12 @@ one that does not is a study about why, not a new pattern.
    signal each name their value: the tab and its panel, the dialogs that
    take turns, the options. Without one, the signal is a boolean (or any
    value: open while truthy). Off is `false` for a boolean, `null` for any
-   other value.
+   other value. A signal holding a list: on while the list has the value
+   (formats pressed together, toasts, sections open together), off out of
+   it.
 5. **Styled by the state HTML and ARIA already have.** `[open]`,
    `:popover-open`, `[aria-selected="true"]`, `[aria-pressed="true"]`,
-   `[hidden]`; `data-closing` while an exit plays (its animations waited
+   `[aria-checked="true"]`, `[hidden]`; `data-closing` while an exit plays (its animations waited
    for). No class names of fk's, no look.
 6. **The accessibility is fk's.** Roles, `aria-*`, the ids that tie a tab to
    its panel or an input to its active option, the keys (arrows, Home, End,
@@ -216,6 +218,15 @@ one that does not is a study about why, not a new pattern.
 | `tab`, `tabpanel` | `<button>`, any element | which tab is selected | roles, `aria-selected`, `aria-controls`, the arrows, Home and End, the other panels `hidden` |
 | `toggle` | `<button>` | which one is pressed (a boolean flipped, without `value`) | `aria-pressed`, the click |
 | `combobox`, `option` | `<input>`, any element | which option is active | roles, `aria-selected`, `aria-activedescendant`, ↑ ↓ and Enter, the active one scrolled into view |
+| `menu` | any element (`opens` on its button) | which menu is open | a popover with `role="menu"`, its items' roles (a `toggle` in it a checkbox), ↑ ↓ Home End and a letter, focus on its first item, closed once one is chosen or on Tab |
+| `tooltip`, `shows` | any element | which tip is shown | a hint popover, `role="tooltip"`, `aria-describedby`, shown on hover after a wait (none from one tip to the next) and on keyboard focus, Esc, a tip the pointer can reach |
+| `toast` | any element | which messages are shown (a list) | off after `value.duration` ms (5000; 0 stays), the time held while the pointer or the focus is on the stack and while the page is hidden, read out by a screen reader |
+| `open` | `<details>` | which sections are open (one value: an accordion; a list: any) | the summary's click sets it; any other value is HTML's attribute |
+
+What the platform has is no component of fk's: a checkbox, a switch
+(`<input type="checkbox" role="switch">`), radios, a slider, a select,
+`<progress>`, `<meter>`, a form's fields and its checks. An alert dialog is
+`modal` with `role="alertdialog"`; a drawer is `modal` with its CSS.
 
 ## Where fk stands
 

@@ -72,7 +72,7 @@ type EventProps<E> = { [N in Camel as `on${N}`]?: Handler<E, EventOf<Lowercase<N
 /** Props fk always sets as DOM properties, under their DOM names (see PROPERTIES in elements.ts). */
 type Kept = "value" | "checked" | "selected" | "muted" | "indeterminate" | "defaultValue" | "defaultChecked" | "innerHTML" | "textContent" | "innerText" | "srcObject" | "volume" | "playbackRate" | "defaultPlaybackRate" | "preservesPitch" | "currentTime";
 /** DOM properties that are no attribute (a node's, scrolling, ARIA's camel-case reflections: written `aria-*`). */
-type NotAttribute = keyof Node | "popover" | "scrollTop" | "scrollLeft" | "outerHTML" | "outerText" | "className" | "htmlFor" | `aria${string}`;
+type NotAttribute = keyof Node | "popover" | "open" | "scrollTop" | "scrollLeft" | "outerHTML" | "outerText" | "className" | "htmlFor" | `aria${string}`;
 /** Whether property K of O can be written (not `readonly`). */
 type Writable<O, K extends keyof O> =
   (<T>() => T extends { [P in K]: O[K] } ? 1 : 2) extends <T>() => T extends { -readonly [P in K]: O[K] } ? 1 : 2 ? true : false;
@@ -104,7 +104,8 @@ type Attributes<E> = {
     : never]?: K extends "href" ? HrefValue : AttrValue;
 } & {
   /** the props fk sets as DOM properties, under their DOM names, with their types (`value`, `checked`, `innerHTML`) */
-  [K in keyof E & Kept]?: Reactive<E[K] | null | undefined>;
+  // `value` also what a component's attribute stands for (`<li toast={toasts} value={t}>`): any value
+  [K in keyof E & Kept]?: K extends "value" ? unknown : Reactive<E[K] | null | undefined>;
 };
 
 /** What JSX can show: an element, text, a number, a node, a signal, a function of one of these, a list of them; nothing for null, undefined or a boolean. */
@@ -124,7 +125,15 @@ type Common<E> = EventProps<E> & {
   tabpanel?: Signal<any>;
   /** an option of a `combobox`'s list: active while the signal holds its `value` */
   option?: Signal<any>;
-  /** what `tab`, `tabpanel`, `option`, `toggle`, `modal`, `popover`, `opens` and `closes` stand for in their signal */
+  /** a menu (a popover of actions, `opens` on its button): open while the signal holds its `value` (is truthy, with none) */
+  menu?: Signal<any>;
+  /** a tip, shown while the signal holds its `value` (is truthy, with none): `shows` on what it describes opens it */
+  tooltip?: Signal<any>;
+  /** hovered or focused from the keyboard, opens the `tooltip` of the same signal and `value`, which describes it */
+  shows?: Signal<any>;
+  /** a message shown while the signal holds its `value` (a list: has it), gone after `value.duration` ms (5000; 0 stays) */
+  toast?: Signal<any>;
+  /** a form control's value; and what a component's attribute stands for in its signal: which tab, which dialog, which toast (a list of them: one in it) */
   value?: unknown;
   /** a string, or an object whose keys are classes, each on while its value is truthy: `class={{ active: on.value }}` */
   class?: Reactive<string | Record<string, Reactive<unknown>> | null | undefined | false>;
@@ -159,7 +168,9 @@ export namespace JSX {
     // Open Graph's key (RDFa), no property of the DOM's: <meta property="og:title" content="…" />
     meta: { property?: AttrValue };
     /** `modal={signal}`: a modal while the signal holds its `value` (is truthy, with none); Esc, a click outside and `close()` turn it off (false, or null) */
-    dialog: { modal?: Signal<any> };
+    dialog: { modal?: Signal<any>; open?: AttrValue };
+    /** `open={signal}`: open while the signal holds its `value` (a list: has it; truthy, with none); its summary sets it */
+    details: { open?: AttrValue | Signal<any> };
     button: {
       /** sets the signal to its `value` (true, with none): opens that dialog, toggles that popover */
       opens?: Signal<any>;
