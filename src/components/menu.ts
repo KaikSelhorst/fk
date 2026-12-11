@@ -41,9 +41,10 @@ export function $menu(el: HTMLElement, s: State, value?: unknown) {
     e.preventDefault();
     all[to]!.focus();
   });
-  // an item chosen: the menu closes (a checkbox's stays)
+  // an item chosen: the menu closes (a checkbox's stays; a disabled one is not chosen, #104)
   click(el, (e) => {
     const item = (e.target as Element).closest("[role^=menuitem]");
-    if (item?.closest("[role=menu]") === el && item.getAttribute("role") !== "menuitemcheckbox" && on(s, value, false)) off(s, value);
+    if (item?.closest("[role=menu]") === el && item.getAttribute("role") !== "menuitemcheckbox" && item.getAttribute("aria-disabled") !== "true" && on(s, value, false))
+      off(s, value);
   });
 }
