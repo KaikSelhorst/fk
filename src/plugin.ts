@@ -146,7 +146,15 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
  */
 async function cssModule(path: string): Promise<string> {
   const entry = join(dirname(path), "__fk_css_module.js");
-  const out = await Bun.build({ entrypoints: [entry], files: { [entry]: `export { default } from ${JSON.stringify(path)};` }, target: "bun", throw: false });
+  const out = await Bun.build({
+    entrypoints: [entry],
+    files: { [entry]: `export { default } from ${JSON.stringify(path)};` },
+    target: "bun",
+    throw: false,
+    // a URL it names (public/'s url(/img/bg.svg)) not looked for: only the names are read
+    // (the entry given back: a plugin that resolves nothing for it, Bun looks for it on the disk)
+    plugins: [{ name: "fk-css-names", setup: (b) => void b.onResolve({ filter: /^\/(?!\/)/ }, (a) => (/\.css$/.test(a.importer) ? { path: a.path, external: true } : a.path === entry ? { path: entry } : undefined)) }],
+  });
   const js = out.outputs.find((o) => o.kind === "entry-point");
   if (!out.success || js === undefined) throw new Error(`${relative(process.cwd(), path)}: ${out.logs.map(String).join("\n") || "not a CSS module Bun can bundle"}`);
   return js.text();
@@ -333,6 +341,22 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // (on the first line, so line numbers stay)
         return { contents: pragma === null && !/[\\/]node_modules[\\/]/.test(path) ? `/** @jsxImportSource ${module} */ ${contents}` : contents, loader };
       };
+      // a stylesheet's url(/img/bg.svg): a file of public/, served at that path (under the
+      // deploy base), as an <img src> names it; Bun would look for it on the disk's root
+      // (a bundle's: where code runs as it is, Bun never reads a stylesheet's URLs)
+      if (config !== undefined)
+        build.onResolve({ filter: /^\/(?!\/)/ }, ({ path, importer, kind }) => {
+          if (kind?.startsWith("entry-point") || !/\.css$/.test(importer ?? "") || existsSync(path)) return;
+          const file = path.replace(/[?#].*$/, "");
+          let name: string | undefined;
+          try {
+            name = decodeURIComponent(file);
+          } catch {}
+          if (name !== undefined && existsSync(join(root, "public", name))) return { path: (options.base ?? "") + path, external: true };
+          throw new Error(
+            `${fileId(root, importer)}: url(${path}): fk expected a file of public/ at that path (an absolute URL is one of public/'s), or a path from the stylesheet (url("./bg.svg"), bundled with it), and found no public${file}`,
+          );
+        });
       // CSS modules where code runs as it is (fk dev's server, tests,
       // fk/ssr-plugin), not bundled: Bun gives them no names there ({}), a
       // bundle (the browser's, a built server) does. Their names, as a bundle

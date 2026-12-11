@@ -181,6 +181,16 @@ describe("cli", () => {
       expect(ran.card).toMatch(/^card_[\w-]+$/);
       expect(ran.title).toMatch(/^base_[\w-]+ title_[\w-]+$/);
       expect(ran).toEqual(bundled);
+      // one naming a file of public/ (url(/img/bg.svg)): its names all the same (#68)
+      writeFileSync(join(dir, "hero.module.css"), ".hero { background: url(/img/bg.svg) }\n.sub { background: url('/img/a b.svg') }\n");
+      const hero = (await import(join(dir, "hero.module.css"))).default;
+      expect(Object.keys(hero)).toEqual(["hero", "sub"]);
+      expect(hero.hero).toMatch(/^hero_[\w-]+$/);
+      // the names a bundle gives it (the browser's, its URL left to the page)
+      writeFileSync(join(dir, "hero.ts"), 'export { default } from "./hero.module.css";\n');
+      const heroBuilt = await Bun.build({ entrypoints: [join(dir, "hero.ts")], target: "bun", outdir: join(dir, "out2"), plugins: [{ name: "public", setup: (b) => void b.onResolve({ filter: /^\/img\// }, (a) => ({ path: a.path, external: true })) }] });
+      expect(heroBuilt.success).toBe(true);
+      expect(hero).toEqual((await import(join(dir, "out2", "hero.js"))).default);
       // a file Bun cannot bundle: its error, with the file
       writeFileSync(join(dir, "bad.module.css"), '.a { composes: b from "./missing.module.css" }\n');
       await expect(import(join(dir, "bad.module.css"))).rejects.toThrow("bad.module.css");
@@ -2955,6 +2965,30 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
       } finally {
         h.stop();
       }
+    });
+  }, 60000);
+
+  test("a stylesheet's url(/img/bg.svg): public/'s file, under the base; one public/ lacks, the build's error naming it (#68)", async () => {
+    const css = {
+      ...APP,
+      "public/img/bg.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      "routes/global.css": '.g { background: url(/img/bg.svg) } .q { background: url("/img/bg.svg?v=1#x") }\n',
+      "routes/box.module.css": ".box { background-image: url('/img/bg.svg') }\n",
+      "routes/layout.tsx": APP["routes/layout.tsx"]!.replace("export default", 'import "./global.css";\nimport s from "./box.module.css";\nexport default').replace("{p.children}", '<div id="box" class={s.box} />{p.children}'),
+    };
+    await site(css, ["--static", "--base", "/repo/"], async (_dir, out, b) => {
+      expect(b.stderr).toBe("");
+      expect(b.exitCode).toBe(0);
+      const sheets = files(out).filter((f) => f.endsWith(".css") && f !== "style.css").map((f) => read(join(out, f))).join("");
+      expect(sheets).toContain("url(/repo/img/bg.svg)");
+      expect(sheets).toContain("url(/repo/img/bg.svg?v=1#x)");
+      expect(sheets).not.toMatch(/url\(["']?\/img/);
+      expect(read(join(out, "index.html"))).toMatch(/id="box" class="box_\w+"/);
+    });
+    await site({ ...css, "routes/global.css": ".g { background: url(/img/gone.svg) }\n" }, ["--static"], (_dir, _out, b) => {
+      expect(b.exitCode).toBe(1);
+      expect(b.stderr).toContain("routes/global.css: url(/img/gone.svg): fk expected a file of public/ at that path");
+      expect(b.stderr).toContain("found no public/img/gone.svg");
     });
   }, 60000);
 

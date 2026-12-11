@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A stylesheet the app imports naming a file of `public/` by its absolute
+  URL (`url(/img/bg.svg)`) stopped the build with Bun's "Could not resolve",
+  and a CSS module so was a 500 in `fk dev`. It stays a URL, under the
+  deploy base; one `public/` lacks is a build error naming it. (#68)
+
 - A page the build wrote once (`prerender()`, `fk build --static`) opened
   with a query showed `search()` as the build had it, with no query, after
   hydrating; any page opened with a hash showed `url().hash` empty. The
