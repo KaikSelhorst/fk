@@ -38,6 +38,14 @@ function keys(e: KeyboardEvent) {
   tabs[i]!.click();
 }
 
+/** With no tab selected (none yet, or its tab gone), the first of the signal's tabs not disabled stays in the Tab order. */
+const reach = (s: State) =>
+  queueMicrotask(() => {
+    const tabs = [...(pairs.get(s)?.values() ?? [])].map((p) => p[0] as HTMLButtonElement | undefined).filter((t) => t !== undefined);
+    const first = tabs.find((t) => !t.disabled);
+    if (first !== undefined && !tabs.some((t) => t.tabIndex === 0)) first.tabIndex = 0;
+  });
+
 /** `tab={signal}` (compiled): a tab of the list around it, selected while the signal holds its `value`. */
 export function $tab(b: HTMLElement, s: State, value: unknown) {
   if (tied(b, "tab")) return;
@@ -52,7 +60,9 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
     b.setAttribute("aria-selected", String(selected));
     // one tab in the Tab order: the selected one; the arrows move between them
     b.tabIndex = selected ? 0 : -1;
+    if (!selected) reach(s);
   });
+  onCleanup(() => reach(s));
 }
 
 /** `tabpanel={signal}` (compiled): the panel of the tab of the same `value`, hidden while another is selected. */

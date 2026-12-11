@@ -215,6 +215,18 @@ describe.skipIf(!compiled)("components", () => {
     expect(() => compile(src.replace("value={i.value}", "value={r}"))).not.toThrow();
   });
 
+  test("tabs with none selected: the first one stays in the Tab order", async () => {
+    const view = signal<string | null>(null);
+    const root = await mount(() => (
+      <div>
+        <button id="a" tab={view} value="a">A</button>
+        <button id="b" tab={view} value="b">B</button>
+      </div>
+    ));
+    await tick();
+    expect([byId(root, "a").tabIndex, byId(root, "b").tabIndex]).toEqual([0, -1]);
+  });
+
   test("the server writes the state: roles, the selected tab, the other panels hidden, the pressed button", async () => {
     const html = await serverRender("components", (app) => app.Page());
     expect(html).toContain('<button type="button" role="tab" aria-selected="true" tabindex="0" value="code">Code</button>');
