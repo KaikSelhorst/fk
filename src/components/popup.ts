@@ -5,8 +5,8 @@ import { effect, onCleanup } from "../reactive";
 import { click, idOf, off, on, plain, put, tied, type State } from "./shared";
 
 type Button = [HTMLButtonElement, boolean];
-/** Per signal, per value: its element (the last made) and its buttons, tied again to each element made. */
-const targets = new WeakMap<object, Map<unknown, { el?: HTMLElement; buttons: Button[] }>>();
+/** Per signal, per value: its element (the last made), its buttons, tied again to each element made, and the one that opened it last. */
+const targets = new WeakMap<object, Map<unknown, { el?: HTMLElement; buttons: Button[]; from?: HTMLButtonElement }>>();
 const slot = (s: State, value: unknown) => {
   const m = targets.get(s) ?? (targets.set(s, new Map()), targets.get(s)!);
   return m.get(value) ?? (m.set(value, { buttons: [] }), m.get(value)!);
@@ -21,6 +21,8 @@ function tie(s: State, value: unknown, el: HTMLElement) {
 /** A button and its popup: a popover's, the platform's own invoker (no light dismiss on its click, aria-expanded); a dialog's, aria-haspopup. */
 function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
   if (el.localName !== "dialog") (b.popoverTargetElement = el), (b.popoverTargetAction = opens ? "toggle" : "hide");
+  // a popover's button, for the focus to go back to (see $modal)
+  if (opens) (el as Moving).$b = b;
   // what it opens, once the template is wired: its role may come after its popover (`<ul popover={open} listbox={choice}>`)
   if (opens)
     queueMicrotask(() => {
@@ -32,12 +34,12 @@ function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
 function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) {
   plain(b);
   // a dialog's button sets the signal; a popover's is the platform's invoker (popoverTargetElement)
+  const t = slot(s, value);
   click(b, () => {
     if (b.popoverTargetElement) return;
-    if (opens) put(s, value);
+    if (opens) (t.from = b), put(s, value);
     else if (on(s, value, false)) off(s, value);
   });
-  const t = slot(s, value);
   const own: Button = [b, opens];
   t.buttons.push(own);
   onCleanup(() => t.buttons.splice(t.buttons.indexOf(own) >>> 0, 1));
@@ -57,7 +59,7 @@ export function $closes(b: HTMLButtonElement, s: State, value?: unknown) {
 }
 
 /** A dialog or a popover written with `enter` and `leave` (see $enter, $leave in dom.ts): it plays them as it opens and closes. */
-type Moving = HTMLElement & { $e?: (el: Element, leaving: boolean) => unknown; $l?: ((el: Element, leaving: boolean) => unknown) | true; $o?: true };
+type Moving = HTMLElement & { $e?: (el: Element, leaving: boolean) => unknown; $l?: ((el: Element, leaving: boolean) => unknown) | true; $o?: true; $b?: HTMLButtonElement };
 
 /** Its `enter` as it opens; opened again while it closed, again, from where its exit got (a tween left its end on the element). */
 const enter = (el: Moving) => el.$e?.(el, false);
@@ -89,7 +91,14 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   const close = () => on(s, value, false) && off(s, value);
   // Esc, unless closedby="none" is written (a browser without closedby, Safari, sends it anyway)
   d.addEventListener("cancel", (e) => (e.preventDefault(), d.getAttribute("closedby") !== "none" && close()));
-  d.addEventListener("close", close);
+  // closed, the focus back where it was; with nowhere to go (still in the dialog, or on <body>: the
+  // button that opened it is a menu's item, in a popover closed since), to the button of that popover (#100)
+  const t = slot(s, value);
+  d.addEventListener("close", () => {
+    close();
+    const a = document.activeElement;
+    if (!a || a === document.body || d.contains(a)) t.from?.closest<Moving>("[popover]")?.$b?.focus();
+  });
   // no closedby (Safari): a click on the backdrop, while closedby is "any"
   if (!("closedBy" in d))
     (d as HTMLDialogElement).addEventListener("click", (e) => {
