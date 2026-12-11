@@ -65,3 +65,16 @@ export const Style = (p: { css: string }) => (
     <style>{"a>b{color:red}"}{p.css}</style>
   </div>
 );
+
+/** A URL from data where an SVG animation writes a link's href (`<set to>`, `<animate values>`), or an object loads it. */
+export const Animated = (p: { url: string }) => (
+  <svg>
+    <a>
+      <set attributeName="href" to={p.url} />
+      <animate attributeName="href" values={"#a;" + p.url} from={p.url} by={p.url} />
+      <animate attributeName="opacity" values="0;1" />
+      <text>x</text>
+    </a>
+    <object data={p.url} />
+  </svg>
+);

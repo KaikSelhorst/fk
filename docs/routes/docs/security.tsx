@@ -40,8 +40,9 @@ const Security = () => (
     </ul>
     <h2>javascript: URLs are left out</h2>
     <p>
-      A <code>javascript:</code> URL from data in a link's <code>href</code>, a frame's <code>src</code> or a form's <code>action</code>{" "}
-      (<code>formaction</code>, <code>xlink:href</code>) is left out, on the server and in the browser, however it is written (
+      A <code>javascript:</code> URL from data in a link's <code>href</code>, a frame's <code>src</code>, a form's <code>action</code>{" "}
+      (<code>formaction</code>, <code>xlink:href</code>), an object's <code>data</code>, or what an SVG animation writes into a link (
+      <code>{"<set to>"}</code>, <code>{"<animate values>"}</code>, <code>from</code>, <code>by</code>) is left out, on the server and in the browser, however it is written (
       <code>JavaScript:</code>, spaces before it, a tab inside it). It would run as code when the link is clicked. Development warns
       each time. One written in the JSX itself (<code>{'<a href="javascript:void 0">'}</code>) is the app's own and stays. In any
       other attribute the value is text, as always.

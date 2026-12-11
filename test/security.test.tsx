@@ -81,6 +81,15 @@ describe("on the server", () => {
     expect(await serverRender("security", (app) => app.Urls({ url: "/javascript:x" }))).toContain('<iframe src="/javascript:x">');
   });
 
+  test("a javascript: URL from data is left out of an SVG animation's values (set to, animate values/from/by) and an object's data (#75)", async () => {
+    for (const url of SCRIPT_URLS) {
+      const html = await serverRender("security", (app) => app.Animated({ url }));
+      expect(html).not.toMatch(/ (to|from|by|values|data)="[^"]*j[^"]*a/i);
+      // an animation's own values stay
+      expect(html).toContain('values="0;1"');
+    }
+  });
+
   test("markup from a spread (innerHTML, srcdoc) is left out; written in the JSX beside one, it stays", async () => {
     // (without the compiler a spread is merged with the JSX's props: no telling them apart)
     if (!compiled) return;
@@ -161,6 +170,26 @@ describe("in the browser", () => {
       expect(live!.getAttribute("href")).toBeNull();
     }
     expect(warn.mock.calls[0]![0]).toBe('fk: href="javascript:alert(1)" is a javascript: URL: left out (one from data would run as code on a click; write a handler, onClick)');
+  });
+
+  test("a javascript: URL from data is never set where an SVG animation writes it into a link's href, nor an object's data (#75)", () => {
+    for (const url of SCRIPT_URLS) {
+      const root = container();
+      render(() => (
+        <svg>
+          <a>
+            <set attributeName="href" to={url} />
+            <animate attributeName="href" values={"#a;" + url} from={url} by={url} />
+            <animate attributeName="opacity" values="0;1" />
+          </a>
+          <object data={url} />
+        </svg>
+      ), root);
+      const [a, obj] = [...(root.firstChild as Element).childNodes] as Element[];
+      const [set, anim, own] = [...a!.childNodes] as Element[];
+      expect([set!.getAttribute("to"), anim!.getAttribute("values"), anim!.getAttribute("from"), anim!.getAttribute("by"), obj!.getAttribute("data")]).toEqual([null, null, null, null, null]);
+      expect(own!.getAttribute("values")).toBe("0;1");
+    }
   });
 
   test("markup from a spread (innerHTML, srcdoc) is left out; written in the JSX beside one, it stays", () => {

@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Security: a `javascript:` URL from data in an SVG animation
+  (`<set attributeName="href" to={url}>`, `<animate values={url}>`, `from`,
+  `by`) was written as it is: the animation set it as the link's href, and
+  a click ran it. It is left out, as in a link's `href`; an object's `data`
+  too. (#75)
+
 - A symlink in `public/` was copied as a link, naming the build machine's
   path: a linked folder's files were sent and a linked file was not, and a
   link to nothing stopped the build with Node's raw error. What a link

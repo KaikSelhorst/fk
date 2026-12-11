@@ -60,8 +60,11 @@ export const enumerated = (name: string, v: boolean): string | null =>
  */
 export const URL_ATTRS = new Set(["href", "src", "srcset", "action", "formaction", "poster"]);
 
-/** The attributes a browser runs a `javascript:` URL from (a link's, a frame's, a form's). */
-const RUNS = new Set(["href", "src", "action", "formaction", "xlink:href"]);
+/**
+ * The attributes a browser runs a `javascript:` URL from (a link's, a frame's, a form's, an
+ * object's), and those an SVG animation writes into a link's href (`<set to>`, `<animate values>`).
+ */
+const RUNS = new Set(["href", "src", "action", "formaction", "xlink:href", "data", "to", "from", "by"]);
 
 /**
  * Whether `value`, set on attribute `name`, is a `javascript:` URL as a
@@ -71,6 +74,8 @@ const RUNS = new Set(["href", "src", "action", "formaction", "xlink:href"]);
  * itself, a literal, is the app's and stays).
  */
 export function scriptUrl(name: string, value: string): boolean {
+  // an animation's list of values, one of them the URL (`0;javascript:…`)
+  if (name === "values") return value.split(";").some((v) => scriptUrl("to", v));
   const c = value.charCodeAt(0);
   // (most values start with neither j nor a space: the check ends there)
   return ((c | 32) === 106 || c <= 32) && RUNS.has(name) && /^[\x00-\x20]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i.test(value);
