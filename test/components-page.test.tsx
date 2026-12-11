@@ -88,7 +88,11 @@ describe.skipIf(!compiled)("components in the page", () => {
     tap($("out"));
     expect([open.value, shown("menu")]).toEqual([false, false]);
     tap($("m"));
+    await tick();
     tap($("m"));
+    // closed through the signal: its exit (none here) waited for
+    expect([open.value, shown("menu")]).toEqual([false, true]);
+    await settle();
     expect([open.value, shown("menu")]).toEqual([false, false]);
   });
 
@@ -186,6 +190,7 @@ describe.skipIf(!compiled)("components in the page", () => {
     tap($("bb"));
     expect([which.value, shown("pa"), shown("pb")]).toEqual(["b", false, true]);
     tap($("bb"));
+    await settle();
     expect([which.value, shown("pb")]).toEqual([null, false]);
     made.value = false;
     await tick();
@@ -293,5 +298,44 @@ describe.skipIf(!compiled)("components in the page", () => {
     row.value = false;
     await settle();
     expect([tip.value, shown("tip")]).toEqual([false, false]);
+  });
+
+  test("popover: its closes button, or its opens button while open, plays its exit before it hides; opened again meanwhile, it stays (#98)", async () => {
+    const help = signal(false);
+    let done = () => {};
+    const leaving: string[] = [];
+    const leave = (el: Element) => (leaving.push(el.id), new Promise<void>((r) => (done = r)));
+    await page(() => (
+      <main>
+        <button id="q" opens={help}>?</button>
+        <div id="p" popover={help} leave={leave}>
+          <button id="got" closes={help}>Got it</button>
+        </div>
+      </main>
+    ));
+    for (const by of ["got", "q"]) {
+      tap($("q"));
+      await tick();
+      tap($(by));
+      await tick();
+      // its exit playing: still shown, data-closing on it, the signal already off
+      expect([help.value, shown("p"), $("p").hasAttribute("data-closing")]).toEqual([false, true, true]);
+      done();
+      await settle();
+      expect([help.value, shown("p"), $("p").hasAttribute("data-closing"), active()]).toEqual([false, false, false, "q"]);
+    }
+    expect(leaving).toEqual(["p", "p"]);
+    // opened again while its exit plays: it stays open
+    tap($("q"));
+    await tick();
+    tap($("got"));
+    await tick();
+    tap($("q"));
+    done();
+    await settle();
+    expect([help.value, shown("p"), $("p").hasAttribute("data-closing")]).toEqual([true, true, false]);
+    // Esc and a click outside are the platform's light dismiss, which cannot wait: hidden at once (#98 stays open for them)
+    key("Escape");
+    expect([help.value, shown("p")]).toEqual([false, false]);
   });
 });

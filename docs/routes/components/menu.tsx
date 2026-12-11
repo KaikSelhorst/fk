@@ -249,7 +249,7 @@ export default () => {
           [<code>value</code>, <code>menu</code>, "any value, read once", "which menu, of several on one signal"],
         ]}
       />
-      <Cost bytes="1,617 (the popover's included)" />
+      <Cost bytes="1,628 (the popover's included)" />
 
       <h2>Not included</h2>
       <ul class="points">

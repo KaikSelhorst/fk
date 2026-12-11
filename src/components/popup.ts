@@ -18,9 +18,13 @@ function tie(s: State, value: unknown, el: HTMLElement) {
   for (const [b, opens] of t.buttons) link(b, el, opens);
 }
 
-/** A button and its popup: a popover's, the platform's own invoker (no light dismiss on its click, aria-expanded); a dialog's, aria-haspopup. */
+/**
+ * A button and its popup: a popover's opening one, the platform's own invoker, to show it only (no light
+ * dismiss on its click, aria-expanded); closing it goes through the signal, so its exit plays (#98). A
+ * dialog's, aria-haspopup.
+ */
 function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
-  if (el.localName !== "dialog") (b.popoverTargetElement = el), (b.popoverTargetAction = opens ? "toggle" : "hide");
+  if (opens && el.localName !== "dialog") (b.popoverTargetElement = el), (b.popoverTargetAction = "show");
   // a popover's button, for the focus to go back to (see $modal)
   if (opens) (el as Moving).$b = b;
   // what it opens, once the template is wired: its role may come after its popover (`<ul popover={open} listbox={choice}>`)
@@ -33,10 +37,13 @@ function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
 
 function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) {
   plain(b);
-  // a dialog's button sets the signal; a popover's is the platform's invoker (popoverTargetElement)
+  // a dialog's button sets the signal; a popover's opening one is the platform's invoker (popoverTargetElement),
+  // which shows it: clicked while it is open, the signal turns off (its exit plays, #98), and the platform's
+  // show is cancelled (with no exit to wait for, it is hidden by then: it would open it again); while it
+  // closes, on again
   const t = slot(s, value);
-  click(b, () => {
-    if (b.popoverTargetElement) return;
+  click(b, (e) => {
+    if (b.popoverTargetElement) return on(s, value, false) ? (e.preventDefault(), off(s, value)) : t.el?.hasAttribute("data-closing") && put(s, value);
     if (opens) (t.from = b), put(s, value);
     else if (on(s, value, false)) off(s, value);
   });

@@ -31,16 +31,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   own prop of the same name stays its own. A `value` read from a signal (a
   row's index) is a build error: it is read once, so it names the item.
   Each its module in `src/components/`, gzip over the same app without
-  (`bench/meta/components.ts`, each with its buttons): dialog 1,347 B,
-  popover 1,123 B, menu 1,617 B (the popover's included), tooltip 843 B,
+  (`bench/meta/components.ts`, each with its buttons): dialog 1,362 B,
+  popover 1,144 B, menu 1,628 B (the popover's included), tooltip 843 B,
   toast 747 B, details 263 B, tabs 1,221 B, toggle 516 B, combobox
-  949 B, a select (listbox, its popover included) 2,242 B, toolbar
+  949 B, a select (listbox, its popover included) 2,258 B, toolbar
   519 B; 0 B for an app without them. A button's own `onClick` runs
   before its component's change, with the state the click was on (the
   item a dialog asks about), and `preventDefault()` there keeps it.
   `enter` and `leave` on a dialog or a popover play as it opens and
   closes, any library's call (anime.js, GSAP, `el.animate()`), fk closing
-  it once what `leave` returns has ended. The docs give each its page under
+  it once what `leave` returns has ended; a popover's buttons close it
+  through its signal, so its exit plays (Esc and a click outside, the
+  browser's, hide it at once). The docs give each its page under
   /components: it live with its code and its CSS, its anatomy and
   examples, its keys, the HTML the page has as it changes, its selectors,
   the server's HTML and its attributes; an overview shows a signal and the
