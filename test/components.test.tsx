@@ -1,6 +1,6 @@
 // The components' attributes (src/components/, GUIDELINES.md "Components"): compiled only (an app is
 // compiled; FK_COMPILE=0 leaves them as attributes). What needs a browser (a dialog's top layer, the
-// arrow keys' focus, popovers) is checked in Edge (docs/routes/lab/demo/dialog-popover.tsx).
+// arrow keys' focus, popovers) is checked in Edge.
 import { document } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { signal } from "fk";

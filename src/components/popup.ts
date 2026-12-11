@@ -1,4 +1,4 @@
-// modal, popover, opens and closes (compiled, see GUIDELINES.md, "Components"; docs/lab/dialog-popover.ts):
+// modal, popover, opens and closes (compiled, see GUIDELINES.md, "Components"):
 // a <dialog> or a popover open while its signal holds its value (truthy, with none), and the buttons that
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
 import { effect, onCleanup } from "../reactive";
