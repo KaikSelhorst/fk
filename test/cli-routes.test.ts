@@ -1,6 +1,6 @@
 // The fk CLI (bin/fk.ts) and plugin, run as real processes: file-based routing and server functions.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fk } from "../src/plugin";
@@ -17,9 +17,12 @@ describe("file-based routing (a routes/ folder)", () => {
 
   test("fk dev: a page names the client's bundle as it is now (stale tags made Bun's client reload the page forever)", async () => {
     const port = freePort();
-    const file = join(APP, "routes/about.tsx");
+    // a copy of the app, changed (the app itself is shared: another run of the tests may be reading it)
+    const app = mkdtempSync(join(import.meta.dir, ".fk-routes-"));
+    cpSync(APP, app, { recursive: true });
+    const file = join(app, "routes/about.tsx");
     const original = await Bun.file(file).text();
-    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: APP, stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: app, stdout: "pipe", stderr: "pipe" });
     try {
       const base = `http://localhost:${port}`;
       await ready(base);
@@ -34,9 +37,9 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(after).not.toBe(before);
       expect(after).toBe(clientSrc(await (await fetch(`${base}/__fk/shell`)).text()));
     } finally {
-      await Bun.write(file, original);
       proc.kill();
       await proc.exited;
+      rmSync(app, { recursive: true, force: true });
     }
   }, 30000);
 
