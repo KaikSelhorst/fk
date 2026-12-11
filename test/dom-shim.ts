@@ -1050,13 +1050,38 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
       if (now) break;
     }
   };
+  const undo = type === "click" ? check(path.map(([n]) => n)) : null;
   for (let i = path.length - 1; i >= 0 && !e.cancelBubble; i--) run(i, true);
   for (let i = 0; i < path.length && !e.cancelBubble; i++) if (e.bubbles || path[i]![0] === path[i]![1]) run(i, false);
   at = -1;
   e.eventPhase = 0;
   current = null;
+  if (undo && e.defaultPrevented) undo();
+  else if (undo) fire(path[0]![0], "input", { cancelable: false, composed: true }), fire(path[0]![0], "change", { cancelable: false });
   if (type === "click" && !e.defaultPrevented) activate(path.map(([n]) => n));
   return e;
+}
+
+const checkable = (n: unknown): boolean => n instanceof MElement && n.localName === "input" && /^(checkbox|radio)$/.test(n.getAttribute("type") ?? "");
+/**
+ * A click on a checkbox or radio (the innermost element with a default): checked before the click's
+ * listeners run, a radio's others of its name unchecked; what puts it back if one of them cancels the
+ * click (then no input or change). Null: nothing changed (#112).
+ */
+function check(path: any[]): (() => void) | null {
+  const n: MElement | undefined = path.find((x) => x instanceof MElement && (checkable(x) || /^(button|summary|a|label)$/.test(x.localName)));
+  if (n === undefined || !checkable(n) || disabledEl(n)) return null;
+  if (n.getAttribute("type") === "checkbox") {
+    n.checked = !n.checked;
+    return () => (n.checked = !n.checked);
+  }
+  if (n.checked) return null;
+  const name = n.getAttribute("name");
+  const group = name === null ? [] : (n.getRootNode() as MNode).querySelectorAll(`input[type=radio][name="${name}"]`).filter((r) => r.closest("form") === n.closest("form"));
+  const was = group.find((r) => r.checked);
+  for (const r of group) r.checked = false;
+  n.checked = true;
+  return () => ((n.checked = false), was && (was.checked = true));
 }
 
 /** A click's default, on the innermost element that has one: a popover's button shows or hides it, a <summary> opens its <details>. */
@@ -1077,6 +1102,7 @@ function activate(path: any[]) {
       return;
     }
     if (n.localName === "a" && n.hasAttribute("href")) return;
+    if (checkable(n)) return;
   }
 }
 

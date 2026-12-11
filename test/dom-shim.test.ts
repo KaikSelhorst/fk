@@ -279,4 +279,26 @@ describe("dom-shim", () => {
     $("p").childNodes[1].textContent = "x";
     expect($("p").innerHTML).toBe("a<!--x-->b");
   });
+
+  test("a click on a checkbox checks it before its listeners, then input and change; cancelled, put back; a radio unchecks the others of its name (#112)", () => {
+    page(`<input id="c" type="checkbox"><input id="r1" type="radio" name="g" checked><input id="r2" type="radio" name="g"><input id="off" type="checkbox" disabled>`);
+    const seen: string[] = [];
+    for (const t of ["click", "input", "change"]) host.addEventListener(t, (e: any) => seen.push(`${t}:${e.target.id}:${e.target.checked}`));
+    $("c").click();
+    expect(seen).toEqual(["click:c:true", "input:c:true", "change:c:true"]);
+    seen.length = 0;
+    const cancel = (e: any) => e.preventDefault();
+    $("c").addEventListener("click", cancel);
+    $("c").click();
+    expect([$("c").checked, seen]).toEqual([true, ["click:c:false"]]);
+    $("r2").click();
+    expect([$("r1").checked, $("r2").checked]).toEqual([false, true]);
+    $("r2").addEventListener("click", cancel);
+    $("r1").click();
+    $("r1").addEventListener("click", cancel);
+    $("r2").click();
+    expect([$("r1").checked, $("r2").checked]).toEqual([true, false]);
+    $("off").click();
+    expect($("off").checked).toBe(false);
+  });
 });
