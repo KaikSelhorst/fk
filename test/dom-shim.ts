@@ -371,9 +371,11 @@ function toggled(el: MElement, oldState: string, newState: string) {
 
 class MElement extends MNode {
   shadowRoot: MShadowRoot | null = null;
+  /** its shadow root, open or closed: the keyboard goes through a closed one too (#109) */
+  root: MShadowRoot | null = null;
   /** a closed one is not the element's shadowRoot, as in the browser */
   attachShadow(init: { mode: string }) {
-    const root = new MShadowRoot(this, init.mode);
+    const root = (this.root = new MShadowRoot(this, init.mode));
     if (init.mode !== "closed") this.shadowRoot = root;
     return root;
   }
@@ -1080,7 +1082,7 @@ export function tabOrder(): MElement[] {
       if (c.localName === "slot" && host) walk(host, null);
       else {
         all.push(c);
-        c.shadowRoot ? walk(c.shadowRoot, c) : walk(c, host);
+        c.root ? walk(c.root, c) : walk(c, host);
       }
     }
   };

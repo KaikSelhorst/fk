@@ -222,4 +222,13 @@ describe("dom-shim", () => {
     root.innerHTML = "";
     expect(root.childNodes.length).toBe(0);
   });
+
+  test("Tab goes through a shadow root's controls in its host's place, a closed one's too (#109)", () => {
+    page(`<button id="a">A</button><div id="o"></div><div id="c"></div><button id="z">Z</button>`);
+    $("o").attachShadow({ mode: "open" }).innerHTML = `<button id="in-open">o</button>`;
+    const closed = $("c").attachShadow({ mode: "closed" });
+    closed.innerHTML = `<button>c</button>`;
+    expect(tabOrder().map((e) => e.id || e.textContent)).toEqual(["a", "in-open", "c", "z"]);
+    expect($("c").shadowRoot).toBe(null);
+  });
 });
