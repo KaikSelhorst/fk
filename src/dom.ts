@@ -1550,6 +1550,8 @@ export function $rest(props: Record<string, unknown>, used: string[]): Record<st
   return copyProps({}, props, used);
 }
 
+// (server/dom.ts has the same: one module for both moved it away from the code
+// like it in this bundle, and cost the browser 48 bytes of brotli)
 function copyProps(out: Record<string, unknown>, s: Bag, skip: string[] | null) {
   // a store's keys are all live: its proxy tracks them on read
   const store = s[RAW] !== undefined;

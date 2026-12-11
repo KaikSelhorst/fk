@@ -28,6 +28,9 @@ const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
 const HEAD_TAGS = new Set(["title", "meta", "link", "html"]);
+/** A child in a template: a static text, an element it builds itself, or a dynamic slot. */
+type Slot = { kind: "text"; text: string } | { kind: "el"; node: ElementNode } | { kind: "dyn"; x: Expr };
+
 const hoisted = (name: string, ancestors: string[]) => HEAD_TAGS.has(name) && !ancestors.includes("head") && !ancestors.includes("svg");
 
 const countNewlines = (s: string) => {
@@ -561,43 +564,7 @@ export class Codegen {
       const childSvg = svg && el.name !== "foreignObject";
       const inner = [...ancestors, el.name];
       // static structure of the children: text, elements and dynamic slots
-      type Slot = { kind: "text"; text: string } | { kind: "el"; node: ElementNode } | { kind: "dyn"; x: Expr };
-      const slots: Slot[] = [];
-      // a text-only tag (`<title>App - {page}</title>`): its content is one
-      // text, static in the template or one live expression
-      if (TEXT_TAGS.has(el.name)) {
-        const parts: string[] = [];
-        let live = false;
-        let text = "";
-        let dynamic = false;
-        for (const c of el.children) {
-          if (c.kind === "text") {
-            const t = jsxText(c.raw);
-            if (t !== null) (parts.push(JSON.stringify(t)), (text += t));
-          } else if (c.kind === "expr") {
-            const x = classify(c.code);
-            parts.push(`(${c.code})`);
-            live ||= x.live;
-            dynamic = true;
-          }
-        }
-        if (parts.length === 1 && dynamic) slots.push({ kind: "dyn", x: classify(parts[0]!.slice(1, -1)) });
-        else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `[${parts.join(", ")}].join("")`, live, deref: false } });
-        else if (text !== "") slots.push({ kind: "text", text });
-      } else for (const c of el.children) {
-        if (c.kind === "empty") continue;
-        if (c.kind === "text") {
-          const t = jsxText(c.raw);
-          if (t === null) continue;
-          const prev = slots[slots.length - 1];
-          // adjacent texts (around a comment) become one node when parsed
-          if (prev !== undefined && prev.kind === "text") prev.text += t;
-          else slots.push({ kind: "text", text: t });
-        } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
-        else if (c.kind === "element" && this.nests(el.name, c, inner, childSvg) && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
-          slots.push({ kind: "el", node: c });
-        else slots.push({ kind: "dyn", x: { code: this.within(inner, () => this.emit(c)), live: false, deref: false } });
-      }
+      const slots = this.childSlots(el, inner, childSvg, true);
 
       if (slots.length === 1 && slots[0]!.kind === "dyn") {
         const { v, extra } = arg((slots[0] as { x: Expr }).x);
@@ -639,6 +606,52 @@ export class Codegen {
       wire = `_wire$${n}`;
     }
     return this.instance(n, wire, values);
+  }
+
+  /**
+   * An element's children as its template holds them (the browser's and the
+   * server's alike): texts (adjacent ones, around a comment, one node when
+   * parsed), the elements the template builds itself, and dynamic slots. A
+   * text-only tag (`<title>App - {page}</title>`): one text, static in the
+   * template or one expression; `live`: whether that expression is noted as
+   * live when it joins several (the browser's, which updates it).
+   */
+  private childSlots(el: ElementNode, inner: string[], childSvg: boolean, live: boolean): Slot[] {
+    const slots: Slot[] = [];
+    if (TEXT_TAGS.has(el.name)) {
+      const parts: string[] = [];
+      let anyLive = false;
+      let text = "";
+      let dynamic = false;
+      for (const c of el.children) {
+        if (c.kind === "text") {
+          const t = jsxText(c.raw);
+          if (t !== null) (parts.push(JSON.stringify(t)), (text += t));
+        } else if (c.kind === "expr") {
+          parts.push(`(${c.code})`);
+          if (live) anyLive ||= classify(c.code).live;
+          dynamic = true;
+        }
+      }
+      if (parts.length === 1 && dynamic) slots.push({ kind: "dyn", x: classify(parts[0]!.slice(1, -1)) });
+      else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `[${parts.join(", ")}].join("")`, live: anyLive, deref: false } });
+      else if (text !== "") slots.push({ kind: "text", text });
+      return slots;
+    }
+    for (const c of el.children) {
+      if (c.kind === "empty") continue;
+      if (c.kind === "text") {
+        const t = jsxText(c.raw);
+        if (t === null) continue;
+        const prev = slots[slots.length - 1];
+        if (prev !== undefined && prev.kind === "text") prev.text += t;
+        else slots.push({ kind: "text", text: t });
+      } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
+      else if (c.kind === "element" && this.nests(el.name, c, inner, childSvg) && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
+        slots.push({ kind: "el", node: c });
+      else slots.push({ kind: "dyn", x: { code: this.within(inner, () => this.emit(c)), live: false, deref: false } });
+    }
+    return slots;
   }
 
   /** The code that makes an instance of template `n`: `_$tpl(…)` with its values getter. */
@@ -747,40 +760,8 @@ export class Codegen {
       const childSvg = svg && el.name !== "foreignObject";
       const inner = [...ancestors, el.name];
       // the same slots as the browser's template (see template)
-      type Slot = { kind: "text"; text: string } | { kind: "el"; node: ElementNode } | { kind: "dyn"; x: Expr };
-      const slots: Slot[] = [];
-      let textTag = false;
-      if (TEXT_TAGS.has(el.name)) {
-        textTag = true;
-        const parts: string[] = [];
-        let text = "";
-        let dynamic = false;
-        for (const c of el.children) {
-          if (c.kind === "text") {
-            const t = jsxText(c.raw);
-            if (t !== null) (parts.push(JSON.stringify(t)), (text += t));
-          } else if (c.kind === "expr") {
-            parts.push(`(${c.code})`);
-            dynamic = true;
-          }
-        }
-        if (parts.length === 1 && dynamic) slots.push({ kind: "dyn", x: classify(parts[0]!.slice(1, -1)) });
-        else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `[${parts.join(", ")}].join("")`, live: false, deref: false } });
-        else if (text !== "") slots.push({ kind: "text", text });
-      } else
-        for (const c of el.children) {
-          if (c.kind === "empty") continue;
-          if (c.kind === "text") {
-            const t = jsxText(c.raw);
-            if (t === null) continue;
-            const prev = slots[slots.length - 1];
-            if (prev !== undefined && prev.kind === "text") prev.text += t;
-            else slots.push({ kind: "text", text: t });
-          } else if (c.kind === "expr") slots.push({ kind: "dyn", x: classify(c.code) });
-          else if (c.kind === "element" && this.nests(el.name, c, inner, childSvg) && isIntrinsic(c.name) && !hoisted(c.name, inner) && canNest(el.name, c.name, inner, childSvg) && this.compilableElement(c))
-            slots.push({ kind: "el", node: c });
-          else slots.push({ kind: "dyn", x: { code: this.within(inner, () => this.emit(c)), live: false, deref: false } });
-        }
+      const textTag = TEXT_TAGS.has(el.name);
+      const slots = this.childSlots(el, inner, childSvg, false);
       if (selected !== null) flush();
       const start = parts.length;
       // (a style's text is raw: the browser does not decode it, see $srt)

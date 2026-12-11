@@ -1312,6 +1312,29 @@ function checkOutdir(outdir: string, root: string) {
  * copies: a host compresses itself). What needs a server is an error that
  * names it; what a static host drops (headers, cookies) a warning.
  */
+/**
+ * A script the build runs once, on Bun, with the app's server code (the static
+ * site's, the pages prerender() names): `outdir`/`name`.js. An error: its logs,
+ * and the build stops.
+ */
+async function buildToRun(entry: string, outdir: string, name: string, names: Record<string, string>, server: string): Promise<void> {
+  const built = await Bun.build({
+    entrypoints: [entry],
+    outdir,
+    target: "bun",
+    naming: name + ".[ext]",
+    // (an imported file's URL as the browser's bundle has it: see clientBuild)
+    publicPath: deployBase + "/",
+    define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
+    env: "PUBLIC_*",
+    plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
+  });
+  if (!built.success) {
+    for (const log of built.logs) console.error(log);
+    process.exit(1);
+  }
+}
+
 async function staticSite(server: string, out: string, names: Record<string, string>, clientDir: string, t0: number) {
   const root = join(routesRoot!, "routes");
   const routes = scanRoutes(root, () => {});
@@ -1393,21 +1416,7 @@ try {
   try {
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
-    const built = await Bun.build({
-      entrypoints: [entry],
-      outdir: temp,
-      target: "bun",
-      naming: "static.[ext]",
-      // (an imported file's URL as the browser's bundle has it: see clientBuild)
-      publicPath: deployBase + "/",
-      define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
-      env: "PUBLIC_*",
-      plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
-    });
-    if (!built.success) {
-      for (const log of built.logs) console.error(log);
-      process.exit(1);
-    }
+    await buildToRun(entry, temp, "static", names, server);
     const run = Bun.spawnSync([process.execPath, join(temp, "static.js")], {
       env: { ...process.env, NODE_ENV: "production", FK_SITE: resolve(out) },
       stdout: "pipe",
@@ -1487,20 +1496,7 @@ try {
   );
   const temp = mkdtempSync(join(tmpdir(), "fk-prerender-"));
   try {
-    const built = await Bun.build({
-      entrypoints: [entry],
-      outdir: temp,
-      target: "bun",
-      naming: "prerender.[ext]",
-      publicPath: deployBase + "/",
-      define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
-      env: "PUBLIC_*",
-      plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
-    });
-    if (!built.success) {
-      for (const log of built.logs) console.error(log);
-      process.exit(1);
-    }
+    await buildToRun(entry, temp, "prerender", names, server);
     // its own process: the app's modules (a database, timers) end with it
     const run = Bun.spawnSync([process.execPath, join(temp, "prerender.js")], {
       env: { ...process.env, NODE_ENV: "production", FK_STATIC: resolve(out) },

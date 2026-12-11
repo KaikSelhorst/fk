@@ -412,6 +412,7 @@ export function $rest(props: Record<string, unknown>, used: string[]): Record<st
   return copyProps({}, props, used);
 }
 
+// (the browser's the same, in dom.ts: kept apart, see there)
 function copyProps(out: Record<string, unknown>, s: Record<PropertyKey, unknown>, skip: string[] | null) {
   const store = s[RAW] !== undefined;
   for (const k of Object.keys(s)) {
