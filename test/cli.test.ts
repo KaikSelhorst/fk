@@ -632,6 +632,10 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(client).not.toContain("server-only-db-secret");
       expect(client).not.toContain("api/posts");
       expect(client).not.toContain("member=");
+      // each page a module Bun's hot updates reach (a plugin hook on a module's path made them
+      // hmr.require()s: every save then reloaded the page, #79)
+      expect(client).toContain('hmr.dynamicImport("routes/index.tsx")');
+      expect(client).not.toContain("hmr.require(");
     } finally {
       proc.kill();
       await proc.exited;

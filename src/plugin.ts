@@ -345,7 +345,9 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       // deploy base), as an <img src> names it; Bun would look for it on the disk's root
       // (a bundle's: where code runs as it is, Bun never reads a stylesheet's URLs)
       if (config !== undefined)
-        build.onResolve({ filter: /^\/(?!\/)/ }, ({ path, importer, kind }) => {
+        // (never a module's path: a hook that takes those, though it gives them back, costs fk dev its
+        // hot updates, every save a reload of the page)
+        build.onResolve({ filter: /^\/(?!\/)(?!.*\.(?:[cm]?[jt]sx?|json)$)/ }, ({ path, importer, kind }) => {
           if (kind?.startsWith("entry-point") || !/\.css$/.test(importer ?? "") || existsSync(path)) return;
           const file = path.replace(/[?#].*$/, "");
           let name: string | undefined;

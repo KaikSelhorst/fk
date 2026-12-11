@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `fk dev` reloaded the page on every save, where a component's new code
+  used to show in place (10 ms, the page's state kept; 97 ms with a reload).
+  The hook #68 added for a stylesheet's `url(/…)` took every module's
+  path too, and Bun's dev server then loaded each page as a module its hot
+  updates never reach. The hook takes no module's path. (#79)
+
 - Security: a session secret of any length was taken (`SESSION_SECRET=abc`):
   its key is one SHA-256, so a short one is guessed from a cookie, offline,
   and with it any session written. In production one shorter than 32
