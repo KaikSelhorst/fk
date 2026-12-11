@@ -97,8 +97,8 @@ export const study: Feature = {
       "`commandfor`, so nothing opens before hydration, as with every option but the platform's own.",
     "Decided: the attributes, made the pattern of every fk component (GUIDELINES.md, \"Components\"): the state the " +
       "app's signal, `value` for what an element stands for, the platform's elements, styled by HTML's and ARIA's " +
-      "state. Built on it, each its module in src/components/ (gzip over the same app without): dialog +867 B, " +
-      "popover +690 B, tabs +742 B, toggle +204 B, listbox +743 B; 0 B for an app without them. The docs use them: " +
+      "state. Built on it, each its module in src/components/ (gzip over the same app without): dialog +926 B, " +
+      "popover +810 B, menu +1,260 B, tooltip +810 B, toast +649 B, details +873 B, tabs +1,456 B, toggle +319 B, listbox +749 B; 0 B for an app without them. The docs use them: " +
       "the search (modal, combobox), the Lab's options (toggle, tabs), the benchmarks' groups (toggle).",
     "Not measured yet: Safari (no `closedby`: the prototype's click on the backdrop instead) and " +
       "Firefox (anchor positioning partial), iOS (the page behind with the keyboard open, VoiceOver), a screen " +
