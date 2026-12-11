@@ -2,7 +2,7 @@
 // compiled; FK_COMPILE=0 leaves them as attributes). What needs a browser (a dialog's top layer, the
 // arrow keys' focus, popovers) is checked in Edge.
 import { document } from "./dom-shim";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { hydrate, signal } from "fk";
 import * as ssrPage from "./ssr/components";
 import { serverRender } from "./ssr-helpers";
@@ -274,6 +274,14 @@ describe.skipIf(!compiled)("components", () => {
     ));
     await new Promise((r) => setTimeout(r, 60));
     expect(toasts.value).toEqual(["Offline"]);
+  });
+
+  test("toast: a data-duration that is no number warns, naming what it got", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const toasts = signal(["Saved"]);
+    await mount(() => <li toast={toasts} value="Saved" data-duration="5s">Saved</li>);
+    expect(warn.mock.calls[0]?.[0]).toContain('data-duration is its time in ms (a number, 0 or Infinity to stay), and got "5s"');
+    warn.mockRestore();
   });
 
   test("a value that changes (a row's index) is refused at build time, with the fix", async () => {

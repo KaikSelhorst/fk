@@ -67,6 +67,9 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
   queueMicrotask(() => {
     const d = el.getAttribute("data-duration");
     left = d === null ? 5000 : +d;
+    // not a number of ms: it would stay for ever, unsaid
+    if (process.env.NODE_ENV !== "production" && !(left >= 0))
+      console.warn(`fk: toast's data-duration is its time in ms (a number, 0 or Infinity to stay), and got ${JSON.stringify(d)}: it stays until its signal leaves it out`);
     sync();
     el.isConnected && announce(el);
   });
