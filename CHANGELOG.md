@@ -20,6 +20,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- With locales, a route importing a stylesheet, a CSS module, an image or
+  JSON stopped the build: fk read it as TypeScript, looking for the
+  messages the route uses. Only code is read now. (#69)
+
 - A stylesheet the app imports naming a file of `public/` by its absolute
   URL (`url(/img/bg.svg)`) stopped the build with Bun's "Could not resolve",
   and a CSS module so was a 500 in `fk dev`. It stays a URL, under the

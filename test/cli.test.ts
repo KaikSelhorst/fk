@@ -3186,4 +3186,27 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
       expect(pt).not.toContain("localhost");
     });
   }, 90000);
+
+  test("locales: a route importing a stylesheet, a CSS module, an image or JSON builds, its messages found in its code (#69)", async () => {
+    const files = {
+      "routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"] });\n',
+      "messages/en.ts": 'export const hi = () => "hi";\n',
+      "messages/pt.ts": 'export const hi = () => "oi";\n',
+      "routes/a.module.css": ".title { color: red }\n",
+      "routes/global.css": "p { margin: 0 }\n",
+      "routes/data.json": '{ "n": 1 }\n',
+      "routes/logo.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      "routes/index.tsx":
+        'import "./global.css";\nimport s from "./a.module.css";\nimport data from "./data.json";\nimport logo from "./logo.svg";\nimport { messages } from "fk/i18n";\nexport default () => <p class={s.title} data-n={data.n} data-logo={logo}>{messages().hi()}</p>;\n',
+    };
+    await site(files, ["--static"], (_dir, out, b) => {
+      expect(b.stderr).not.toContain("error");
+      expect(b.exitCode).toBe(0);
+      const pt = readFileSync(join(out, "pt.html"), "utf8").replace(/<!--[^>]*-->/g, "");
+      const p = /<p ([^>]*)>oi<\/p>/.exec(pt)![1]!;
+      expect(p).toMatch(/\bclass="title_[\w-]+"/);
+      expect(p).toContain('data-n="1"');
+      expect(p).toMatch(/\bdata-logo="[^"]+"/);
+    });
+  }, 90000);
 });

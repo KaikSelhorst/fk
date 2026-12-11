@@ -475,7 +475,8 @@ function routeMessages(file: string, names: string[], root: string, skip: string
     for (const i of new Bun.Transpiler({ loader }).scanImports(code)) {
       try {
         const r = Bun.resolveSync(i.path, dirname(f));
-        if (r.startsWith(root + sep) && !r.includes(`${sep}node_modules${sep}`) && !r.startsWith(skip)) todo.push(r);
+        // (code only: a stylesheet, an image or JSON it imports is no module to read)
+        if (/\.[cm]?[jt]sx?$/.test(r) && r.startsWith(root + sep) && !r.includes(`${sep}node_modules${sep}`) && !r.startsWith(skip)) todo.push(r);
       } catch {}
     }
   }
