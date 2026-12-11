@@ -70,13 +70,14 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   // Esc, a click outside: the signal says, and the exit plays while it is still modal; another
   // dialog of the same signal opened meanwhile is left alone
   const close = () => on(s, value, false) && off(s, value);
-  d.addEventListener("cancel", (e) => (e.preventDefault(), close()));
+  // Esc, unless closedby="none" is written (a browser without closedby, Safari, sends it anyway)
+  d.addEventListener("cancel", (e) => (e.preventDefault(), d.getAttribute("closedby") !== "none" && close()));
   d.addEventListener("close", close);
-  // no closedby (Safari): a click on the backdrop
+  // no closedby (Safari): a click on the backdrop, while closedby is "any"
   if (!("closedBy" in d))
     (d as HTMLDialogElement).addEventListener("click", (e) => {
       const r = (d as HTMLDialogElement).getBoundingClientRect();
-      if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
+      if (e.target === d && (d as HTMLDialogElement).getAttribute("closedby") === "any" && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close();
     });
   const show = () => {
     if (d.open || !on(s, value, false)) return;
