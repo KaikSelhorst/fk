@@ -45,15 +45,15 @@ describe.skipIf(!compiled)("components in the page", () => {
       </main>
     ));
     $("before").focus();
-    expect(tab()).toBe($("a"));
-    key("ArrowRight");
+    expect(await tab()).toBe($("a"));
+    await key("ArrowRight");
     expect([active(), view.value]).toEqual(["b", "b"]);
-    key("ArrowRight");
+    await key("ArrowRight");
     expect([active(), view.value]).toEqual(["a", "a"]);
-    key("End");
+    await key("End");
     await tick();
-    expect(tab()).toBe($("pb"));
-    expect(tab(true)).toBe($("b"));
+    expect(await tab()).toBe($("pb"));
+    expect(await tab(true)).toBe($("b"));
   });
 
   test("menu: its button opens it, the focus on its first item; ↑ ↓ Home End and a letter move; Esc closes it, the focus back", async () => {
@@ -70,29 +70,28 @@ describe.skipIf(!compiled)("components in the page", () => {
         <p id="out">out</p>
       </main>
     ));
-    tap($("m"));
+    await tap($("m"));
     await tick();
     expect([open.value, shown("menu"), active()]).toEqual([true, true, "copy"]);
-    key("ArrowDown");
+    await key("ArrowDown");
     expect(active()).toBe("paste");
-    key("End");
+    await key("End");
     expect(active()).toBe("cut");
-    key("ArrowDown");
+    await key("ArrowDown");
     expect(active()).toBe("copy");
-    key("p");
+    await key("p");
     expect(active()).toBe("paste");
-    key("Escape");
+    await key("Escape");
     expect([open.value, shown("menu"), active()]).toEqual([false, false, "m"]);
     // a tap outside closes it; its button again, too
-    tap($("m"));
-    tap($("out"));
+    await tap($("m"));
+    await tap($("out"));
     expect([open.value, shown("menu")]).toEqual([false, false]);
-    tap($("m"));
+    await tap($("m"));
     await tick();
-    tap($("m"));
-    // closed through the signal: its exit (none here) waited for
-    expect([open.value, shown("menu")]).toEqual([false, true]);
-    await settle();
+    // its button again: closed through the signal, the platform's show cancelled (with no exit, it is
+    // hidden within the click: the show would open it again, #98, #121)
+    await tap($("m"));
     expect([open.value, shown("menu")]).toEqual([false, false]);
   });
 
@@ -107,17 +106,17 @@ describe.skipIf(!compiled)("components in the page", () => {
         </div>
       </main>
     ));
-    tap($("m"));
+    await tap($("m"));
     await tick();
-    tap($("soon"));
+    await tap($("soon"));
     await settle();
     expect([open.value, shown("menu")]).toEqual([true, true]);
-    tap($("copy"));
+    await tap($("copy"));
     await settle();
     expect([open.value, shown("menu")]).toEqual([false, false]);
-    tap($("m"));
+    await tap($("m"));
     await tick();
-    key("Tab");
+    await key("Tab");
     await settle();
     expect([open.value, shown("menu")]).toEqual([false, false]);
   });
@@ -138,12 +137,12 @@ describe.skipIf(!compiled)("components in the page", () => {
       </main>
     ));
     for (const how of ["Escape", "button"]) {
-      tap($("m"));
+      await tap($("m"));
       await tick();
-      key("Enter");
+      await key("Enter");
       await settle();
       expect([renaming.value, $("d").open, actions.value, shown("menu"), active()]).toEqual([true, true, false, false, "name"]);
-      how === "Escape" ? key("Escape") : tap($("close"));
+      how === "Escape" ? await key("Escape") : await tap($("close"));
       await settle();
       expect([renaming.value, $("d").open, active()]).toEqual([false, false, "m"]);
     }
@@ -160,16 +159,16 @@ describe.skipIf(!compiled)("components in the page", () => {
         </dialog>
       </main>
     ));
-    tap($("o"));
+    await tap($("o"));
     await tick();
     expect([prefs.value, $("d").open, active()]).toEqual([true, true, "x"]);
-    expect(tab()).toBe(null);
-    key("Escape");
+    expect(await tab()).toBe(null);
+    await key("Escape");
     await settle();
     expect([prefs.value, $("d").open, active()]).toEqual([false, false, "o"]);
-    tap($("o"));
+    await tap($("o"));
     await tick();
-    tap($("behind"));
+    await tap($("behind"));
     await settle();
     expect([prefs.value, $("d").open]).toEqual([false, false]);
   });
@@ -185,20 +184,20 @@ describe.skipIf(!compiled)("components in the page", () => {
         <div id="pb" popover={which} value="b">b</div>
       </main>
     ));
-    tap($("ba"));
+    await tap($("ba"));
     expect([which.value, shown("pa"), shown("pb")]).toEqual(["a", true, false]);
-    tap($("bb"));
+    await tap($("bb"));
     expect([which.value, shown("pa"), shown("pb")]).toEqual(["b", false, true]);
-    tap($("bb"));
+    await tap($("bb"));
     await settle();
     expect([which.value, shown("pb")]).toEqual([null, false]);
     made.value = false;
     await tick();
     made.value = true;
     await tick();
-    tap($("ba"));
+    await tap($("ba"));
     expect([which.value, shown("pa")]).toEqual(["a", true]);
-    tap($("ba"));
+    await tap($("ba"));
     await settle();
     expect([which.value, shown("pa")]).toEqual([null, false]);
   });
@@ -218,29 +217,29 @@ describe.skipIf(!compiled)("components in the page", () => {
       </main>
     ));
     $("before").focus();
-    expect(tab()).toBe($("undo"));
-    key("ArrowLeft");
+    expect(await tab()).toBe($("undo"));
+    await key("ArrowLeft");
     expect(active()).toBe("italic");
-    key("Home");
-    key("ArrowRight");
+    await key("Home");
+    await key("ArrowRight");
     expect(active()).toBe("bold");
-    key("ArrowRight");
+    await key("ArrowRight");
     // a field keeps its arrows (the caret)
-    key("ArrowRight");
+    await key("ArrowRight");
     expect(active()).toBe("size");
-    expect(tab()).toBe($("after"));
-    expect(tab(true)).toBe($("size"));
+    expect(await tab()).toBe($("after"));
+    expect(await tab(true)).toBe($("size"));
     // in the field, Home is the caret's
-    key("Home");
+    await key("Home");
     expect(active()).toBe("size");
     $("undo").focus();
-    key("Enter");
+    await key("Enter");
     await tick();
     expect(undone.value).toBe(true);
     $("before").focus();
-    expect(tab()).toBe($("bold"));
-    expect(tab()).toBe($("after"));
-    expect(tab(true)).toBe($("bold"));
+    expect(await tab()).toBe($("bold"));
+    expect(await tab()).toBe($("after"));
+    expect(await tab(true)).toBe($("bold"));
   });
 
   test("a select: its button opens the list, focused; ↑ ↓ and letters move the choice; Enter chooses, closes, the focus back", async () => {
@@ -258,22 +257,22 @@ describe.skipIf(!compiled)("components in the page", () => {
       </main>
     ));
     $("s").focus();
-    key("Enter");
+    await key("Enter");
     await tick();
     expect([picking.value, shown("list"), active(), $("list").getAttribute("aria-activedescendant")]).toEqual([true, true, "list", "pear"]);
-    key("ArrowDown");
+    await key("ArrowDown");
     expect(fruit.value).toBe("kiwi");
-    key("ArrowDown");
+    await key("ArrowDown");
     expect(fruit.value).toBe("kiwi");
-    key("a");
+    await key("a");
     expect(fruit.value).toBe("apple");
-    key("Enter");
+    await key("Enter");
     await settle();
     expect([fruit.value, picking.value, shown("list"), active(), $("s").textContent]).toEqual(["apple", false, false, "s", "apple"]);
     // a tap on an option chooses it
-    tap($("s"));
+    await tap($("s"));
     await tick();
-    tap($("kiwi"));
+    await tap($("kiwi"));
     await settle();
     expect([fruit.value, shown("list")]).toEqual(["kiwi", false]);
   });
@@ -288,11 +287,11 @@ describe.skipIf(!compiled)("components in the page", () => {
         <span id="tip" tooltip={tip}>Saves</span>
       </main>
     ));
-    tap($("t"));
+    await tap($("t"));
     await tick();
     expect([tip.value, shown("tip")]).toEqual([false, false]);
     $("before").focus();
-    key("Tab");
+    await key("Tab");
     await tick();
     expect([active(), tip.value, shown("tip")]).toEqual(["t", true, true]);
     row.value = false;
@@ -314,9 +313,9 @@ describe.skipIf(!compiled)("components in the page", () => {
       </main>
     ));
     for (const by of ["got", "q"]) {
-      tap($("q"));
+      await tap($("q"));
       await tick();
-      tap($(by));
+      await tap($(by));
       await tick();
       // its exit playing: still shown, data-closing on it, the signal already off
       expect([help.value, shown("p"), $("p").hasAttribute("data-closing")]).toEqual([false, true, true]);
@@ -326,16 +325,16 @@ describe.skipIf(!compiled)("components in the page", () => {
     }
     expect(leaving).toEqual(["p", "p"]);
     // opened again while its exit plays: it stays open
-    tap($("q"));
+    await tap($("q"));
     await tick();
-    tap($("got"));
+    await tap($("got"));
     await tick();
-    tap($("q"));
+    await tap($("q"));
     done();
     await settle();
     expect([help.value, shown("p"), $("p").hasAttribute("data-closing")]).toEqual([true, true, false]);
     // Esc and a click outside are the platform's light dismiss, which cannot wait: hidden at once (#98 stays open for them)
-    key("Escape");
+    await key("Escape");
     expect([help.value, shown("p")]).toEqual([false, false]);
   });
 });

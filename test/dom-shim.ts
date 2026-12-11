@@ -1044,7 +1044,7 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
       return path.slice(cut).map(([n]) => n);
     },
   };
-  for (const k in init) if (k !== "original" && k !== "target") e[k] = init[k];
+  for (const k in init) if (k !== "original" && k !== "target" && k !== "later") e[k] = init[k];
   const run = (i: number, capture: boolean) => {
     const [n, seen] = path[i]!;
     const list: Listener[] | undefined = n.listeners?.[type];
@@ -1068,8 +1068,32 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
   current = null;
   if (undo && e.defaultPrevented) undo();
   else if (undo) fire(path[0]![0], "input", { cancelable: false, composed: true }), fire(path[0]![0], "change", { cancelable: false });
-  if (type === "click" && !e.defaultPrevented) activate(path.map(([n]) => n));
+  // a user's click (tap, Enter, Space): its default once the microtasks its listeners queued have run (see user())
+  if (type === "click" && init.later) e.activate = () => e.defaultPrevented || activate(path.map(([n]) => n));
+  else if (type === "click" && !e.defaultPrevented) activate(path.map(([n]) => n));
   return e;
+}
+
+/**
+ * The microtasks queued so far, and those they queue, run: a user's event runs them after each listener
+ * (a script's dispatch does not, while it is on the stack), so they come before its default and the
+ * next event (#121). The shim runs a dispatch's listeners back to back, then these.
+ */
+const settle = async () => {
+  for (let i = 0; i < 30; i++) await Promise.resolve();
+};
+/** an event of a user's (a tap's, a key's), then its microtasks */
+async function user(target: any, type: string, init: Record<string, any>) {
+  const e = fire(target, type, init);
+  await settle();
+  return e;
+}
+/** a click the user makes (a tap, Enter or Space on a button): its listeners, their microtasks, then its default */
+async function userClick(el: any, init: Record<string, any>) {
+  if (el instanceof MElement && disabledEl(el)) return;
+  const e = await user(el, "click", { ...init, later: true });
+  e.activate();
+  await settle();
 }
 
 const checkable = (n: unknown): boolean => n instanceof MElement && n.localName === "input" && /^(checkbox|radio)$/.test(n.getAttribute("type") ?? "");
@@ -1128,23 +1152,25 @@ function activate(path: any[]) {
  * does unless it was cancelled: Tab (Shift+Tab) moves the focus, Esc closes the dialog or popover on
  * top, Enter clicks a button or a link and Space a button (on keyup); then keyup. Returns the keydown.
  */
-export function key(k: string, init: { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean } = {}, on?: any) {
+export async function key(k: string, init: { shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean } = {}, on?: any) {
   keyboard = true;
   const t = () => on ?? (focused?.isConnected ? focused : document.body);
   const target = t();
   const ev = { key: k, code: k.length === 1 ? `Key${k.toUpperCase()}` : k, composed: true, repeat: false, isComposing: false, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...init };
-  const down = fire(target, "keydown", ev);
+  const clicks = (el: unknown) => el instanceof MElement && (el.localName === "button" || (k === "Enter" && el.localName === "a" && el.hasAttribute("href")));
+  const down = await user(target, "keydown", ev);
   if (!down.defaultPrevented) {
     if (k === "Tab") move(!!init.shiftKey);
     else if (k === "Escape") closeRequest();
-    else if (k === "Enter" && target instanceof MElement && (target.localName === "button" || (target.localName === "a" && target.hasAttribute("href")))) target.click();
+    else if (k === "Enter" && clicks(target)) await userClick(target, { composed: true, button: 0, detail: 0 });
+    await settle();
   }
-  const up = fire(on ?? t(), "keyup", ev);
-  if (k === " " && !down.defaultPrevented && !up.defaultPrevented && target instanceof MElement && target.localName === "button") target.click();
+  const up = await user(on ?? t(), "keyup", ev);
+  if (k === " " && !down.defaultPrevented && !up.defaultPrevented && clicks(target)) await userClick(target, { composed: true, button: 0, detail: 0 });
   return down;
 }
 /** Tab (Shift+Tab): the element focused next */
-export const tab = (shift = false) => (key("Tab", { shiftKey: shift }), document.activeElement === document.body ? null : focused);
+export const tab = async (shift = false) => (await key("Tab", { shiftKey: shift }), document.activeElement === document.body ? null : focused);
 
 /** The elements in the order Tab goes: a tabindex above 0 first (by it), then in document order; a shadow root's in its host's place, a <slot>'s light children in its */
 export function tabOrder(): MElement[] {
@@ -1189,24 +1215,26 @@ function move(back: boolean) {
  * not its own closed: light dismiss; behind a modal dialog, the tap is on its backdrop: one with
  * closedby="any" asked to close), then the click.
  */
-export function tap(el: any) {
+export async function tap(el: any) {
   keyboard = false;
   const m = topLayer.findLast((t) => t.modal);
   if (m && el instanceof MElement && inert(el)) el = m;
   const init = { composed: true, button: 0, pointerType: "mouse", detail: 1 };
-  const down = fire(el, "pointerdown", init);
-  const mouse = fire(el, "mousedown", init);
+  const down = await user(el, "pointerdown", init);
+  const mouse = await user(el, "mousedown", init);
   if (!down.defaultPrevented && !mouse.defaultPrevented) {
     let f: any = el;
     while (f && !(f instanceof MElement && focusable(f))) f = f.parentNode ?? f.host;
     if (f) setFocus(f);
     else (setFocus(null), (start = el instanceof MElement ? el : null));
+    await settle();
   }
-  fire(el, "pointerup", init);
-  fire(el, "mouseup", init);
+  await user(el, "pointerup", init);
+  await user(el, "mouseup", init);
   hideAbove(keptBy(el), false);
-  if (m && el === m && m.closedBy === "any") m.requestClose();
-  else if (!(el instanceof MElement && disabledEl(el))) fire(el, "click", init);
+  await settle();
+  if (m && el === m && m.closedBy === "any") m.requestClose(), await settle();
+  else await userClick(el, init);
 }
 
 /**

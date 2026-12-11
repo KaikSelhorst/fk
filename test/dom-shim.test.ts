@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 describe("dom-shim", () => {
-  test("selectors: tags, ids, classes, attributes, combinators, lists, :not and the states", () => {
+  test("selectors: tags, ids, classes, attributes, combinators, lists, :not and the states", async () => {
     page(`<ul id="l" class="a b"><li id="x" role="option" data-v="one two">X</li><li id="y" role="menuitemcheckbox" lang="en-US"><button id="z" disabled>Z</button></li></ul><input id="t" type="text">`);
     const ids = (sel: string) => host.querySelectorAll(sel).map((e: any) => e.id);
     expect(ids("li")).toEqual(["x", "y"]);
@@ -37,7 +37,7 @@ describe("dom-shim", () => {
     expect(() => host.querySelector("li:hover")).toThrow(/:hover is not supported/);
   });
 
-  test("events: capture from the window down, the target, then up while it bubbles; once, stopImmediatePropagation", () => {
+  test("events: capture from the window down, the target, then up while it bubbles; once, stopImmediatePropagation", async () => {
     page(`<div id="out"><button id="in">B</button></div>`);
     const seen: string[] = [];
     const log = (name: string) => (e: any) => seen.push(`${name}:${e.eventPhase}`);
@@ -59,7 +59,7 @@ describe("dom-shim", () => {
     expect(seen).toEqual(["first"]);
   });
 
-  test("focus: what can be focused, focus/blur and focusin/focusout in order, the active element", () => {
+  test("focus: what can be focused, focus/blur and focusin/focusout in order, the active element", async () => {
     page(`<button id="a">A</button><div id="d">text</div><span id="s" tabindex="-1">s</span><button id="off" disabled>Off</button><p hidden><button id="h">H</button></p>`);
     const seen: string[] = [];
     for (const t of ["focus", "blur", "focusin", "focusout"]) host.addEventListener(t, (e: any) => seen.push(`${t}:${e.target.id}`), true);
@@ -73,30 +73,30 @@ describe("dom-shim", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  test("Tab: a tabindex above 0 first, then the page's order; from an element out of it, the next one after it", () => {
+  test("Tab: a tabindex above 0 first, then the page's order; from an element out of it, the next one after it", async () => {
     page(`<button id="a">A</button><span id="s" tabindex="-1">s</span><a id="l" href="/x">L</a><a>no href</a><input id="i" tabindex="2"><input type="hidden"><textarea id="t"></textarea>`);
     expect(tabOrder().map((e) => e.id)).toEqual(["i", "a", "l", "t"]);
-    expect(tab()?.id).toBe("i");
-    expect(tab()?.id).toBe("a");
-    expect(tab(true)?.id).toBe("i");
+    expect((await tab())?.id).toBe("i");
+    expect((await tab())?.id).toBe("a");
+    expect((await tab(true))?.id).toBe("i");
     $("s").focus();
-    expect(tab()?.id).toBe("l");
+    expect((await tab())?.id).toBe("l");
     $("t").focus();
-    expect(tab()).toBe(null);
+    expect(await tab()).toBe(null);
     expect(document.activeElement).toBe(document.body);
   });
 
-  test("keys: keydown then keyup on the element focused; Enter and Space click a button, unless cancelled", () => {
+  test("keys: keydown then keyup on the element focused; Enter and Space click a button, unless cancelled", async () => {
     page(`<button id="b">B</button>`);
     const seen: string[] = [];
     for (const t of ["keydown", "keyup", "click"]) $("b").addEventListener(t, (e: any) => seen.push(`${t}:${e.key ?? ""}`));
     $("b").focus();
-    key("Enter");
-    key(" ");
+    await key("Enter");
+    await key(" ");
     expect(seen).toEqual(["keydown:Enter", "click:", "keyup:Enter", "keydown: ", "keyup: ", "click:"]);
     seen.length = 0;
     $("b").addEventListener("keydown", (e: any) => e.preventDefault());
-    key("Enter");
+    await key("Enter");
     expect(seen).toEqual(["keydown:Enter", "keyup:Enter"]);
   });
 
@@ -124,32 +124,32 @@ describe("dom-shim", () => {
     expect(p.matches(":popover-open")).toBe(false);
   });
 
-  test("popover: light dismiss on a tap outside, not in it nor on its button; Esc; another auto popover not in it closes it", () => {
+  test("popover: light dismiss on a tap outside, not in it nor on its button; Esc; another auto popover not in it closes it", async () => {
     page(`<button id="b">B</button><div id="p" popover><button id="b2">B2</button><div id="p2" popover>p2</div></div><div id="q" popover>q</div><p id="out">out</p>`);
     $("b").popoverTargetElement = $("p");
     $("b2").popoverTargetElement = $("p2");
     const open = () => ["p", "p2", "q"].filter((id) => $(id).matches(":popover-open"));
-    tap($("b"));
-    tap($("b2"));
+    await tap($("b"));
+    await tap($("b2"));
     expect(open()).toEqual(["p", "p2"]);
-    tap($("p"));
+    await tap($("p"));
     expect(open()).toEqual(["p"]);
-    tap($("b2"));
-    key("Escape");
+    await tap($("b2"));
+    await key("Escape");
     expect(open()).toEqual(["p"]);
     $("q").showPopover();
     expect(open()).toEqual(["q"]);
-    tap($("b"));
-    tap($("out"));
+    await tap($("b"));
+    await tap($("out"));
     expect(open()).toEqual([]);
   });
 
-  test("popover: hidden, the focus goes back where it was if it is in it; taken out of the page, hidden", () => {
+  test("popover: hidden, the focus goes back where it was if it is in it; taken out of the page, hidden", async () => {
     page(`<button id="b">B</button><div id="p" popover><button id="in">in</button></div>`);
     $("b").popoverTargetElement = $("p");
-    tap($("b"));
+    await tap($("b"));
     $("in").focus();
-    key("Escape");
+    await key("Escape");
     expect(document.activeElement).toBe($("b"));
     $("p").showPopover();
     $("p").remove();
@@ -168,7 +168,7 @@ describe("dom-shim", () => {
     $("o").focus();
     expect(document.activeElement).toBe($("x"));
     expect(tabOrder()).toEqual([$("x")]);
-    key("Escape");
+    await key("Escape");
     expect([d.open, document.activeElement, seen]).toEqual([false, $("o"), ["cancel"]]);
     await tick();
     expect(seen).toEqual(["cancel", "close"]);
@@ -191,7 +191,7 @@ describe("dom-shim", () => {
     o.disconnect();
   });
 
-  test("a hint popover shown leaves the auto popover open, closing only another hint; a tap outside closes both (#106)", () => {
+  test("a hint popover shown leaves the auto popover open, closing only another hint; a tap outside closes both (#106)", async () => {
     page(`<div id="menu" popover>menu</div><span id="t1" popover="hint">1</span><span id="t2" popover="hint">2</span><p id="out">out</p>`);
     const open = () => ["menu", "t1", "t2"].filter((id) => $(id).matches(":popover-open"));
     $("menu").showPopover();
@@ -199,7 +199,7 @@ describe("dom-shim", () => {
     expect(open()).toEqual(["menu", "t1"]);
     $("t2").showPopover();
     expect(open()).toEqual(["menu", "t2"]);
-    tap($("out"));
+    await tap($("out"));
     expect(open()).toEqual([]);
   });
 
@@ -215,7 +215,7 @@ describe("dom-shim", () => {
     expect($("p").className).toBe("b");
   });
 
-  test("a shadow root's innerHTML, read and written (#108)", () => {
+  test("a shadow root's innerHTML, read and written (#108)", async () => {
     const root = page(`<div id="h"></div>`) && $("h").attachShadow({ mode: "open" });
     root.innerHTML = `<button id="in">In</button><!--x-->`;
     expect([root.childNodes.length, root.firstChild.localName, root.innerHTML]).toEqual([2, "button", `<button id="in">In</button><!--x-->`]);
@@ -223,7 +223,7 @@ describe("dom-shim", () => {
     expect(root.childNodes.length).toBe(0);
   });
 
-  test("Tab goes through a shadow root's controls in its host's place, a closed one's too (#109)", () => {
+  test("Tab goes through a shadow root's controls in its host's place, a closed one's too (#109)", async () => {
     page(`<button id="a">A</button><div id="o"></div><div id="c"></div><button id="z">Z</button>`);
     $("o").attachShadow({ mode: "open" }).innerHTML = `<button id="in-open">o</button>`;
     const closed = $("c").attachShadow({ mode: "closed" });
@@ -232,7 +232,7 @@ describe("dom-shim", () => {
     expect($("c").shadowRoot).toBe(null);
   });
 
-  test("getRootNode(): the shadow root a node is in; composed, the document past its hosts (#111)", () => {
+  test("getRootNode(): the shadow root a node is in; composed, the document past its hosts (#111)", async () => {
     page(`<div id="h"></div>`);
     const root = $("h").attachShadow({ mode: "closed" });
     root.innerHTML = `<p><b>x</b></p>`;
@@ -241,7 +241,7 @@ describe("dom-shim", () => {
     expect(b.getRootNode({ composed: true })).toBe($("h").getRootNode());
   });
 
-  test("append, prepend, before, after and replaceChildren: nodes or strings (#118)", () => {
+  test("append, prepend, before, after and replaceChildren: nodes or strings (#118)", async () => {
     page(`<ul id="u"><li id="m">m</li></ul>`);
     const li = (t: string) => Object.assign(document.createElement("li") as any, { textContent: t });
     $("u").append(li("z"), "!");
@@ -256,7 +256,7 @@ describe("dom-shim", () => {
     document.body.lastChild!.remove();
   });
 
-  test("the document holds <html>, which holds <head> and <body>; document.contains() an element in the page (#110, #116)", () => {
+  test("the document holds <html>, which holds <head> and <body>; document.contains() an element in the page (#110, #116)", async () => {
     page(`<p id="p"><b>x</b></p>`);
     expect([document.childNodes, document.documentElement.childNodes] as any[]).toEqual([[document.documentElement], [document.head, document.body]]);
     expect([document.body.parentNode, $("p").closest("html"), $("p").getRootNode()]).toEqual([document.documentElement, document.documentElement, document]);
@@ -267,20 +267,20 @@ describe("dom-shim", () => {
     expect((document as any).contains($("p").shadowRoot.firstChild)).toBe(false);
   });
 
-  test("insertBefore(node, node) leaves it where it is (#114)", () => {
+  test("insertBefore(node, node) leaves it where it is (#114)", async () => {
     page(`<p id="a">a</p><p id="b">b</p>`);
     host.insertBefore($("a"), $("a"));
     expect(host.innerHTML).toBe(`<p id="a">a</p><p id="b">b</p>`);
   });
 
-  test("a comment's textContent is its data; an element's leaves comments out (#115)", () => {
+  test("a comment's textContent is its data; an element's leaves comments out (#115)", async () => {
     page(`<p id="p">a<!--note-->b</p>`);
     expect([$("p").textContent, $("p").childNodes[1].textContent]).toEqual(["ab", "note"]);
     $("p").childNodes[1].textContent = "x";
     expect($("p").innerHTML).toBe("a<!--x-->b");
   });
 
-  test("a click on a checkbox checks it before its listeners, then input and change; cancelled, put back; a radio unchecks the others of its name (#112)", () => {
+  test("a click on a checkbox checks it before its listeners, then input and change; cancelled, put back; a radio unchecks the others of its name (#112)", async () => {
     page(`<input id="c" type="checkbox"><input id="r1" type="radio" name="g" checked><input id="r2" type="radio" name="g"><input id="off" type="checkbox" disabled>`);
     const seen: string[] = [];
     for (const t of ["click", "input", "change"]) host.addEventListener(t, (e: any) => seen.push(`${t}:${e.target.id}:${e.target.checked}`));
@@ -302,13 +302,13 @@ describe("dom-shim", () => {
     expect($("off").checked).toBe(false);
   });
 
-  test("a click on a label clicks and focuses its control (for=, or the one in it), not again when the click is on the control (#113)", () => {
+  test("a click on a label clicks and focuses its control (for=, or the one in it), not again when the click is on the control (#113)", async () => {
     page(`<label id="l1" for="c">One</label><input id="c" type="checkbox"><label id="l2">Two <input id="t" type="checkbox"></label>`);
-    tap($("l1"));
+    await tap($("l1"));
     expect([$("c").checked, document.activeElement]).toEqual([true, $("c")]);
-    tap($("l2"));
+    await tap($("l2"));
     expect($("t").checked).toBe(true);
-    tap($("t"));
+    await tap($("t"));
     expect($("t").checked).toBe(false);
   });
 
@@ -333,5 +333,25 @@ describe("dom-shim", () => {
     await Promise.resolve();
     expect(seen).toEqual([]);
     o.disconnect();
+  });
+
+  test("a user's click (tap, Enter) runs the microtasks its listeners queued before its default; a script's el.click() after (#121)", async () => {
+    page(`<button id="b">B</button><div id="p" popover>p</div>`);
+    $("b").popoverTargetElement = $("p");
+    const seen: string[] = [];
+    $("b").addEventListener("click", () => queueMicrotask(() => seen.push("microtask")));
+    $("p").addEventListener("beforetoggle", (e: any) => seen.push(`default:${e.newState}`));
+    await tap($("b"));
+    expect(seen).toEqual(["microtask", "default:open"]);
+    $("p").hidePopover();
+    seen.length = 0;
+    $("b").focus();
+    await key("Enter");
+    expect(seen).toEqual(["microtask", "default:open"]);
+    $("p").hidePopover();
+    seen.length = 0;
+    $("b").click();
+    await Promise.resolve();
+    expect(seen).toEqual(["default:open", "microtask"]);
   });
 });
