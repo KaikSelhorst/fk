@@ -4,16 +4,18 @@
 import { effect, onCleanup } from "../reactive";
 import { idOf, off, on, plain, put, tied, type State } from "./shared";
 
-type Waiting = [HTMLButtonElement, boolean];
-/** Per signal, per value: its element, or, until it is made, the buttons waiting for it. */
-const targets = new WeakMap<object, Map<unknown, HTMLElement | Waiting[]>>();
-const slot = (s: State) => targets.get(s) ?? (targets.set(s, new Map()), targets.get(s)!);
+type Button = [HTMLButtonElement, boolean];
+/** Per signal, per value: its element (the last made) and its buttons, tied again to each element made. */
+const targets = new WeakMap<object, Map<unknown, { el?: HTMLElement; buttons: Button[] }>>();
+const slot = (s: State, value: unknown) => {
+  const m = targets.get(s) ?? (targets.set(s, new Map()), targets.get(s)!);
+  return m.get(value) ?? (m.set(value, { buttons: [] }), m.get(value)!);
+};
 
 function tie(s: State, value: unknown, el: HTMLElement) {
-  const m = slot(s);
-  const waiting = m.get(value);
-  m.set(value, el);
-  if (Array.isArray(waiting)) for (const [b, opens] of waiting) link(b, el, opens);
+  const t = slot(s, value);
+  t.el = el;
+  for (const [b, opens] of t.buttons) link(b, el, opens);
 }
 
 /** A button and its popup: a popover's, the platform's own invoker (no light dismiss on its click, aria-expanded); a dialog's, aria-haspopup. */
@@ -30,11 +32,11 @@ function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) 
     if (opens) put(s, value);
     else if (on(s, value, false)) off(s, value);
   });
-  const m = slot(s);
-  const el = m.get(value);
-  if (el === undefined) m.set(value, [[b, opens]]);
-  else if (Array.isArray(el)) el.push([b, opens]);
-  else link(b, el, opens);
+  const t = slot(s, value);
+  const own: Button = [b, opens];
+  t.buttons.push(own);
+  onCleanup(() => t.buttons.splice(t.buttons.indexOf(own) >>> 0, 1));
+  if (t.el !== undefined) link(b, t.el, opens);
 }
 
 /** `opens={signal}` (compiled): the button sets the signal to its `value` (true, with none), or toggles its popover. */
