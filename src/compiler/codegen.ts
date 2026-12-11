@@ -22,9 +22,17 @@ import { classify, type Expr } from "./live";
 
 /** A string literal, alone (`"/"`). */
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Html", "$Meta", "$Link"];
+/**
+ * The components' attributes (src/components/, GUIDELINES.md "Components"): each given a signal,
+ * on the platform's element; `popover` too, given an expression (a string is HTML's attribute).
+ */
+const UI = new Set(["modal", "popover", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "option"]);
+const isUi = (a: Attr): boolean => a.kind === "expr" && UI.has(a.name);
+const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
+const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$option", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Html", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$Title", "$Html", "$Meta", "$Link"];
+const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$Title", "$Html", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
 const HEAD_TAGS = new Set(["title", "meta", "link", "html"]);
@@ -367,8 +375,35 @@ export class Codegen {
    * when (and where) it uses them: `{props.name}` stays live, and a prop that
    * is never shown is never evaluated. Its children work the same way.
    */
+  /**
+   * A component given a component's attribute (`<Button tab={view} value="a">`), in the browser:
+   * a `ref` (the app's own called first) that ties it to the element the component spreads its props
+   * on, when its value is a signal; the prop itself kept for the component to read, not enumerable,
+   * so a spread does not write it as an attribute (`<OptionCard option={o}>` is the component's own).
+   * $spread knows nothing of them (0 B for an app without); the server's reads them as written.
+   */
+  private uiRef(attrs: Attr[]): { attrs: Attr[]; hidden: string } {
+    const v = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
+    const vc = v === undefined ? "" : `, ${v.kind === "expr" ? `(${v.code})` : v.kind === "string" ? JSON.stringify(v.value) : "true"}`;
+    const own = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "ref");
+    const ui = attrs.filter(isUi);
+    const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${vc}); }`);
+    const first = own === undefined ? "" : `(${own.kind === "expr" ? own.code : "undefined"})?.(_el); `;
+    return {
+      attrs: [...attrs.filter((a) => !isUi(a) && a !== own), { kind: "expr", name: "ref", code: `(_el) => { ${first}${calls.join(" ")} }`, ws: " " }],
+      hidden: ui.map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${codeOf(a)}) }`).join(", "),
+    };
+  }
+
   private component(node: ElementNode, type = node.name): string {
     this.compiled = true;
+    // a component given a component's attribute: see uiRef
+    let hidden = "";
+    if (!this.ssr && node.attrs.some(isUi)) {
+      const r = this.uiRef(node.attrs);
+      node = { ...node, attrs: r.attrs };
+      hidden = r.hidden;
+    }
     const kids = this.childValues(node.children);
     let children: string | null = null;
     if (kids.length > 0) {
@@ -383,7 +418,8 @@ export class Codegen {
     }
     const sources = propSources(node.attrs, children, thunks, this.pos);
     // with spreads, one object that keeps every source's getters (see $merge)
-    const props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
+    let props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
+    if (hidden !== "") props = `Object.defineProperties(${props}, { ${hidden} })`;
     return `_$c(${type}, ${props})`;
   }
 
@@ -500,11 +536,16 @@ export class Codegen {
       let html = `<${el.name}`;
       let refCode: string | null = null;
       // enter and leave: the element's animations, wherever they are written (a spread too)
+      // and the components' (`modal={open}`, `tab={view} value="code"`): the signal, and the element's
+      // `value`, which stays its attribute too
       const motion: string[] = [];
+      const valueAttr = el.attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
+      const valueCode = valueAttr === undefined || !el.attrs.some(isUi) ? "" : `, ${value(valueAttr.kind === "expr" ? valueAttr.code : valueAttr.kind === "string" ? JSON.stringify(valueAttr.value) : "true")}`;
       for (const a of el.attrs)
         if (a.kind !== "spread" && (a.name === "enter" || a.name === "leave"))
           motion.push(`_$${a.name}(${ref(path)}, ${value(a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true")});`);
-      const attrs = motion.length > 0 ? el.attrs.filter((a) => a.kind === "spread" || (a.name !== "enter" && a.name !== "leave")) : el.attrs;
+        else if (isUi(a)) motion.push(`_$${nameOf(a)}(${ref(path)}, ${value(codeOf(a))}${valueCode});`);
+      const attrs = motion.length > 0 ? el.attrs.filter((a) => a.kind === "spread" || (a.name !== "enter" && a.name !== "leave" && !isUi(a))) : el.attrs;
       // with a spread, every prop is applied at runtime, in order (a later one
       // wins); the template holds the tag and the children
       const spread = attrs.some((a) => a.kind === "spread");
@@ -726,6 +767,14 @@ export class Codegen {
         if (spread || a.kind === "spread") break;
         const name = a.name;
         if (name === "key" || name === "ref" || name === "enter" || name === "leave") continue;
+        // a component's: the HTML of its state (roles, aria-selected, a panel hidden), as the browser will set it
+        if (isUi(a)) {
+          const v = el.attrs.find((x): x is Exclude<Attr, { kind: "spread" }> => x.kind !== "spread" && x.name === "value");
+          const vc = v === undefined ? "undefined" : v.kind === "expr" ? v.code : v.kind === "string" ? JSON.stringify(v.value) : "true";
+          const typed = el.name !== "button" || el.attrs.some((x) => x.kind !== "spread" && x.name === "type");
+          dyn(`_$sui(${JSON.stringify(name)}, ${val({ code: codeOf(a), live: false, deref: false })}, ${val({ code: vc, live: false, deref: false })}, ${typed})`);
+          continue;
+        }
         if (a.kind === "expr" || PROPERTIES.has(name)) {
           if (a.kind === "expr" && name.startsWith("on")) continue;
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";

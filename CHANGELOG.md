@@ -6,6 +6,23 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Unstyled components, as attributes on the platform's elements, each tied
+  to a signal the app owns (GUIDELINES.md, "Components"): `modal` on a
+  `<dialog>` and `popover={signal}`, with `opens` and `closes` on their
+  buttons; `tab` and `tabpanel`; `toggle`; `combobox` and `option`. `value`
+  says what an element stands for in its signal (which tab, which dialog of
+  several, which option). fk gives the roles, the `aria-*`, the ids, the
+  keys (arrows, Home, End, Enter), the exit before a dialog closes
+  (`data-closing`), and the server writes the same state into the HTML.
+  Styled by HTML's and ARIA's state (`[aria-selected="true"]`). Given to a
+  component, they reach the element it spreads its props on; a component's
+  own prop of the same name stays its own. Each its module in
+  `src/components/`, gzip: dialog 867 B, popover 690 B, tabs 742 B, toggle
+  204 B, listbox 743 B; 0 B for an app without them. The docs' search,
+  the Lab's options and the benchmarks' groups use them.
+
 ### Changed
 
 - Nesting HTML does not keep is a build error naming what to write: a

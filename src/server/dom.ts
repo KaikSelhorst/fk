@@ -179,6 +179,8 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
 }
 
 const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText", ...NO_ATTRIBUTE]);
+/** The components' attributes (src/components/): their state's HTML, not themselves (see $sui). */
+const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "option"]);
 
 /**
  * A name HTML reads as one attribute: no space, quote, `>`, `/`, `=` or
@@ -201,7 +203,10 @@ function attrs(props: Record<string, unknown> | null | undefined): string {
     // a default is the attribute HTML has for it (as the compiler writes it); the value itself wins
     const name = k === "defaultValue" ? "value" : k === "defaultChecked" ? "checked" : k;
     if (name !== k && props[name] != null) continue;
-    s += k === "class" ? $scls(props[k]) : $sa(name, props[k]);
+    // a component's attribute: its state's HTML given a signal; any other value is the component's own prop, not
+    // written (in the browser, not enumerable: see the compiler's uiRef); `popover` a string is HTML's
+    const signal = (props[k] as { peek?: unknown } | null)?.peek !== undefined;
+    s += k === "class" ? $scls(props[k]) : (UI.has(k) || k === "popover") && signal ? $sui(k, props[k], props.value, true) : UI.has(k) ? "" : $sa(name, props[k]);
   }
   return s;
 }
@@ -714,4 +719,23 @@ export const $Link = (p: Record<string, unknown>) => headTag("link", p);
 export function Status(props: { code: number }): null {
   collected.status = props.code;
   return null;
+}
+
+/**
+ * A component's attribute (compiled; src/components/): the HTML of its state
+ * as the browser will set it, so a page shows it before it hydrates (a tab
+ * selected, the other panels hidden). `typed`: false for a <button> with no
+ * type, which gets `type="button"` (it submits no form).
+ */
+export function $sui(name: string, s: unknown, value: unknown, typed: boolean): string {
+  const v = typeof s === "object" && s !== null ? (s as { value: unknown }).value : s;
+  const on = value === undefined ? !!v : v === value;
+  const type = typed ? "" : ' type="button"';
+  if (name === "popover") return typeof s === "object" && s !== null ? ' popover=""' : $sa("popover", s);
+  if (name === "tab") return `${type} role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"`;
+  if (name === "tabpanel") return ` role="tabpanel"${on ? "" : " hidden"}`;
+  if (name === "toggle") return `${type} aria-pressed="${on}"`;
+  if (name === "option") return ` role="option" aria-selected="${on}"`;
+  if (name === "combobox") return ' role="combobox" aria-autocomplete="list"';
+  return name === "opens" || name === "closes" ? type : "";
 }

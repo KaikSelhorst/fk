@@ -175,6 +175,48 @@ Any API, new or one being reviewed, goes through these steps:
 6. **Done means:** tests in both compiler modes, the docs, the CHANGELOG,
    and the benchmark updated.
 
+## Components
+
+fk's unstyled components (a dialog, tabs, a listbox: behavior and
+accessibility, no look) follow one pattern, decided once in the Lab
+(dialog-popover). A component that fits it needs no study of its own;
+one that does not is a study about why, not a new pattern.
+
+1. **The state is the app's signal.** Written on the element as an
+   attribute: `modal={open}`, `tab={view}`. The app reads it and sets it as
+   any signal; whatever changes it (a click, Esc, a click outside, the
+   arrow keys) sets the same signal. No state hidden inside, no `onChange`.
+2. **The platform's elements.** A `<dialog>`, a `popover`, a `<button>`, an
+   `<input>`, written in the JSX as HTML. fk adds what HTML lacks and
+   nothing it has: the top layer, focus and Esc stay the browser's.
+3. **An attribute, not a component.** The compiler sees it, as `enter` and
+   `leave`: nothing to import or wrap, and an app without it carries none of
+   its code (each its own module in `src/components/`). Given to a
+   component, the component's spread on its element ties it the same.
+4. **`value` says what the element stands for.** Several elements of one
+   signal each name their value: the tab and its panel, the dialogs that
+   take turns, the options. Without one, the signal is a boolean (or any
+   value: open while truthy). Off is `false` for a boolean, `null` for any
+   other value.
+5. **Styled by the state HTML and ARIA already have.** `[open]`,
+   `:popover-open`, `[aria-selected="true"]`, `[aria-pressed="true"]`,
+   `[hidden]`; `data-closing` while an exit plays (its animations waited
+   for). No class names of fk's, no look.
+6. **The accessibility is fk's.** Roles, `aria-*`, the ids that tie a tab to
+   its panel or an input to its active option, the keys (arrows, Home, End,
+   Enter), one stop in the Tab order. The server writes the same state into
+   the HTML, so a page is right before it hydrates (the other panels
+   hidden, the selected tab marked).
+
+| Attribute | On | The signal says | fk gives |
+|---|---|---|---|
+| `modal` | `<dialog>` | which dialog is open | `showModal()`, Esc and a click outside turning it off, the exit before `close()`, its heading naming it |
+| `popover` | any element | which popover is open | `showPopover()`, its buttons as the platform's invokers, the exit |
+| `opens`, `closes` | `<button>` | what it opens or closes | the click, `aria-haspopup`, `type="button"` |
+| `tab`, `tabpanel` | `<button>`, any element | which tab is selected | roles, `aria-selected`, `aria-controls`, the arrows, Home and End, the other panels `hidden` |
+| `toggle` | `<button>` | which one is pressed (a boolean flipped, without `value`) | `aria-pressed`, the click |
+| `combobox`, `option` | `<input>`, any element | which option is active | roles, `aria-selected`, `aria-activedescendant`, ↑ ↓ and Enter, the active one scrolled into view |
+
 ## Where fk stands
 
 Today's API judged by these rules. **Done**: already follows them.

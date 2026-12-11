@@ -1,0 +1,170 @@
+// The components' attributes (src/components/, GUIDELINES.md "Components"): compiled only (an app is
+// compiled; FK_COMPILE=0 leaves them as attributes). What needs a browser (a dialog's top layer, the
+// arrow keys' focus, popovers) is checked in Edge (docs/routes/lab/demo/dialog-popover.tsx).
+import { document } from "./dom-shim";
+import { describe, expect, test } from "bun:test";
+import { signal } from "fk";
+import { serverRender } from "./ssr-helpers";
+
+const tick = () => new Promise((r) => setTimeout(r));
+const compiled = process.env.FK_COMPILE !== "0";
+const mount = async (code: () => unknown) => {
+  const { render } = await import("fk");
+  const root = document.createElement("div") as unknown as Element;
+  render(code, root);
+  await tick();
+  return root;
+};
+const byId = (root: Element, id: string) => {
+  const walk = (n: any): any => (n.getAttribute?.("id") === id ? n : [...(n.childNodes ?? [])].map(walk).find(Boolean));
+  return walk(root);
+};
+
+describe.skipIf(!compiled)("components", () => {
+  test("tab and tabpanel: roles, the selected one, its panel shown, a click selecting another", async () => {
+    const view = signal("code");
+    const root = await mount(() => (
+      <div>
+        <div>
+          <button id="a" tab={view} value="code">Code</button>
+          <button id="b" tab={view} value="preview">Preview</button>
+        </div>
+        <section id="pa" tabpanel={view} value="code">…</section>
+        <section id="pb" tabpanel={view} value="preview">…</section>
+      </div>
+    ));
+    const [a, b, pa, pb] = ["a", "b", "pa", "pb"].map((id) => byId(root, id));
+    expect(a.parentNode.getAttribute("role")).toBe("tablist");
+    expect([a.getAttribute("role"), a.getAttribute("type"), pa.getAttribute("role")]).toEqual(["tab", "button", "tabpanel"]);
+    expect([a.getAttribute("aria-selected"), b.getAttribute("aria-selected"), a.tabIndex, b.tabIndex]).toEqual(["true", "false", 0, -1]);
+    expect([pa.hidden, pb.hidden]).toEqual([false, true]);
+    // each tab tied to its panel, both ways
+    expect(a.getAttribute("aria-controls")).toBe(pa.getAttribute("id"));
+    expect(pb.getAttribute("aria-labelledby")).toBe(b.getAttribute("id"));
+    b.click();
+    await tick();
+    expect(view.value).toBe("preview");
+    expect([a.getAttribute("aria-selected"), b.getAttribute("aria-selected"), pa.hidden, pb.hidden]).toEqual(["false", "true", true, false]);
+    // the signal set by the app: the same
+    view.value = "code";
+    await tick();
+    expect([a.getAttribute("aria-selected"), pa.hidden]).toEqual(["true", false]);
+  });
+
+  test("toggle: a boolean flipped, or one value of a group set", async () => {
+    const sound = signal(false);
+    const layout = signal("side");
+    const root = await mount(() => (
+      <div>
+        <button id="s" toggle={sound}>Sound</button>
+        <button id="x" toggle={layout} value="side">Side</button>
+        <button id="y" toggle={layout} value="tabs">Tabs</button>
+      </div>
+    ));
+    const [s, x, y] = ["s", "x", "y"].map((id) => byId(root, id));
+    expect([s.getAttribute("aria-pressed"), x.getAttribute("aria-pressed"), y.getAttribute("aria-pressed")]).toEqual(["false", "true", "false"]);
+    s.click();
+    y.click();
+    await tick();
+    expect([sound.value, layout.value]).toEqual([true, "tabs"]);
+    expect([s.getAttribute("aria-pressed"), x.getAttribute("aria-pressed"), y.getAttribute("aria-pressed")]).toEqual(["true", "false", "true"]);
+    // pressed again: a group's value stays (a radio's way), a boolean flips back
+    y.click();
+    s.click();
+    await tick();
+    expect([sound.value, layout.value]).toEqual([false, "tabs"]);
+  });
+
+  test("combobox and option: roles, the active option, the input pointing at it", async () => {
+    const active = signal(0);
+    const items = signal(["a", "b", "c"]);
+    const root = await mount(() => (
+      <div>
+        <input id="in" combobox={active} />
+        <ul id="list">
+          {items.value.map((t, i) => (
+            <li option={active} value={i}>{t}</li>
+          ))}
+        </ul>
+      </div>
+    ));
+    const input = byId(root, "in");
+    const list = byId(root, "list");
+    const options = [...list.childNodes].filter((n: any) => n.tagName === "LI") as any[];
+    expect([input.getAttribute("role"), list.getAttribute("role"), options[0].getAttribute("role")]).toEqual(["combobox", "listbox", "option"]);
+    expect(input.getAttribute("aria-controls")).toBe(list.getAttribute("id"));
+    expect(options.map((o) => o.getAttribute("aria-selected"))).toEqual(["true", "false", "false"]);
+    expect(input.getAttribute("aria-activedescendant")).toBe(options[0].getAttribute("id"));
+    active.value = 2;
+    await tick();
+    expect(options.map((o) => o.getAttribute("aria-selected"))).toEqual(["false", "false", "true"]);
+    expect(input.getAttribute("aria-activedescendant")).toBe(options[2].getAttribute("id"));
+    // new options (another search): the active one's id given to the input again
+    items.value = ["x", "y", "z"];
+    await tick();
+    const fresh = [...list.childNodes].filter((n: any) => n.tagName === "LI") as any[];
+    expect(input.getAttribute("aria-activedescendant")).toBe(fresh[2].getAttribute("id"));
+  });
+
+  test("opens and closes: a dialog's buttons set the signal to their value and off", async () => {
+    const dialog = signal<string | null>(null);
+    const root = await mount(() => (
+      <div>
+        <button id="o" opens={dialog} value="prefs">Preferences</button>
+        <button id="c" closes={dialog}>Close</button>
+      </div>
+    ));
+    byId(root, "o").click();
+    expect(dialog.value).toBe("prefs");
+    byId(root, "c").click();
+    expect(dialog.value).toBe(null);
+    expect(byId(root, "o").getAttribute("type")).toBe("button");
+  });
+
+  test("given to a component, its spread on its element ties it the same", async () => {
+    const view = signal("a");
+    const Tab = (p: any) => <button class="tab" {...p} />;
+    const root = await mount(() => (
+      <div>
+        <Tab id="t1" tab={view} value="a">A</Tab>
+        <Tab id="t2" tab={view} value="b">B</Tab>
+      </div>
+    ));
+    const t2 = byId(root, "t2");
+    expect([t2.getAttribute("role"), t2.getAttribute("aria-selected"), t2.getAttribute("tab")]).toEqual(["tab", "false", null]);
+    t2.click();
+    expect(view.value).toBe("b");
+  });
+
+  test("a component's own prop of the same name (not a signal) stays its own, and nothing is tied", async () => {
+    const Card = (p: any) => <article class="card" {...p}>{p.option.name}</article>;
+    const root = await mount(() => <Card id="c" option={{ name: "Attributes" }} />);
+    const c = byId(root, "c");
+    expect(c.textContent).toBe("Attributes");
+    expect([c.getAttribute("role"), c.getAttribute("option")]).toEqual([null, null]);
+  });
+
+  test("written on the element and given through a spread too: tied once", async () => {
+    const on = signal(false);
+    const Toggle = (p: any) => <button {...p} toggle={p.toggle} />;
+    const root = await mount(() => <Toggle id="t" toggle={on}>T</Toggle>);
+    byId(root, "t").click();
+    await tick();
+    expect(on.value).toBe(true);
+  });
+
+  test("the server writes the state: roles, the selected tab, the other panels hidden, the pressed button", async () => {
+    const html = await serverRender("components", (app) => app.Page());
+    expect(html).toContain('<button type="button" role="tab" aria-selected="true" tabindex="0" value="code">Code</button>');
+    expect(html).toContain('<button type="button" role="tab" aria-selected="false" tabindex="-1" value="preview">Preview</button>');
+    expect(html).toContain('<section role="tabpanel" value="code">code</section>');
+    expect(html).toContain('<section role="tabpanel" hidden value="preview">preview</section>');
+    expect(html).toContain('<button type="button" aria-pressed="true" value="side">Side</button>');
+    expect(html).toContain('<button type="button">Open</button>');
+    expect(html).toContain('<div popover="">menu</div>');
+    expect(html).toContain('<dialog>prefs</dialog>');
+    // given to a component, through its spread: the same
+    expect(html).toContain('<button class="tab" role="tab" aria-selected="false" tabindex="-1" value="spread">Spread</button>');
+    expect(html).not.toMatch(/ (tab|tabpanel|toggle|modal|opens)=/);
+  });
+});

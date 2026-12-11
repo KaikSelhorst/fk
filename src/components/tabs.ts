@@ -1,0 +1,64 @@
+// tab and tabpanel (compiled, see GUIDELINES.md, "Components"): a button per tab and a panel per tab,
+// each naming the signal and its `value`. The signal says which tab is selected; fk gives the roles,
+// aria-selected, aria-controls, the panels' `hidden`, one tab in the Tab order and the arrow keys.
+import { effect, onCleanup } from "../reactive";
+import { around, idOf, plain, tied, type State } from "./shared";
+
+/** Per signal, per value: its tab and its panel, to tie together (aria-controls, aria-labelledby). */
+const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
+
+function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
+  const m = pairs.get(s) ?? (pairs.set(s, new Map()), pairs.get(s)!);
+  const p = m.get(value) ?? (m.set(value, []), m.get(value)!);
+  p[at] = el;
+  onCleanup(() => p[at] === el && (p[at] = undefined));
+  const [tab, panel] = p;
+  if (tab !== undefined && panel !== undefined) {
+    tab.setAttribute("aria-controls", idOf(panel));
+    panel.setAttribute("aria-labelledby", idOf(tab));
+  }
+}
+
+/** The arrow keys (Up and Down in a vertical list), Home and End: the next tab focused and selected. */
+function keys(e: KeyboardEvent) {
+  const tab = e.currentTarget as HTMLElement;
+  const list = tab.closest("[role=tablist]");
+  if (list === null) return;
+  const tabs = [...list.querySelectorAll<HTMLElement>("[role=tab]")].filter((t) => t.closest("[role=tablist]") === list && !t.matches(":disabled"));
+  const n = tabs.length;
+  const vertical = list.getAttribute("aria-orientation") === "vertical";
+  let i = tabs.indexOf(tab);
+  if (e.key === (vertical ? "ArrowDown" : "ArrowRight")) i = (i + 1) % n;
+  else if (e.key === (vertical ? "ArrowUp" : "ArrowLeft")) i = (i - 1 + n) % n;
+  else if (e.key === "Home") i = 0;
+  else if (e.key === "End") i = n - 1;
+  else return;
+  e.preventDefault();
+  tabs[i]!.focus();
+  tabs[i]!.click();
+}
+
+/** `tab={signal}` (compiled): a tab of the list around it, selected while the signal holds its `value`. */
+export function $tab(b: HTMLElement, s: State, value: unknown) {
+  if (tied(b, "tab")) return;
+  plain(b);
+  b.setAttribute("role", "tab");
+  b.addEventListener("click", () => (s.value = value));
+  b.addEventListener("keydown", keys);
+  pair(s, value, b, 0);
+  around(b, "tablist");
+  effect(() => {
+    const selected = s.value === value;
+    b.setAttribute("aria-selected", String(selected));
+    // one tab in the Tab order: the selected one; the arrows move between them
+    b.tabIndex = selected ? 0 : -1;
+  });
+}
+
+/** `tabpanel={signal}` (compiled): the panel of the tab of the same `value`, hidden while another is selected. */
+export function $tabpanel(p: HTMLElement, s: State, value: unknown) {
+  if (tied(p, "tabpanel")) return;
+  p.setAttribute("role", "tabpanel");
+  pair(s, value, p, 1);
+  effect(() => (p.hidden = s.value !== value));
+}

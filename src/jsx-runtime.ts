@@ -4,7 +4,7 @@
 import { $Html, $Link, $Meta, $Title, byIndex, FkElement, Fragment, useElements, type AnyComponent, type FkTemplate } from "./dom";
 import type { CAMEL } from "./events";
 import type { CustomEvents } from "./index";
-import type { ReadonlySignal, Reactive } from "./reactive";
+import type { ReadonlySignal, Reactive, Signal } from "./reactive";
 import type { RouteKey } from "./router";
 
 let ready = false;
@@ -72,7 +72,7 @@ type EventProps<E> = { [N in Camel as `on${N}`]?: Handler<E, EventOf<Lowercase<N
 /** Props fk always sets as DOM properties, under their DOM names (see PROPERTIES in elements.ts). */
 type Kept = "value" | "checked" | "selected" | "muted" | "indeterminate" | "defaultValue" | "defaultChecked" | "innerHTML" | "textContent" | "innerText" | "srcObject" | "volume" | "playbackRate" | "defaultPlaybackRate" | "preservesPitch" | "currentTime";
 /** DOM properties that are no attribute (a node's, scrolling, ARIA's camel-case reflections: written `aria-*`). */
-type NotAttribute = keyof Node | "scrollTop" | "scrollLeft" | "outerHTML" | "outerText" | "className" | "htmlFor" | `aria${string}`;
+type NotAttribute = keyof Node | "popover" | "scrollTop" | "scrollLeft" | "outerHTML" | "outerText" | "className" | "htmlFor" | `aria${string}`;
 /** Whether property K of O can be written (not `readonly`). */
 type Writable<O, K extends keyof O> =
   (<T>() => T extends { [P in K]: O[K] } ? 1 : 2) extends <T>() => T extends { -readonly [P in K]: O[K] } ? 1 : 2 ? true : false;
@@ -118,6 +118,14 @@ type Common<E> = EventProps<E> & {
   enter?: (el: E, leaving: false) => unknown;
   /** animates the element before fk removes it: a preset of fk/animate, or a function whose returned promise, Animation or tween fk waits for; written alone, its CSS animates it (`[data-leaving]`) */
   leave?: true | ((el: E, leaving: true) => unknown);
+  /** a popover: `auto`, `manual` or `hint`; or a signal, open while it holds `value` (is truthy, with none): a click outside and Esc turn it off */
+  popover?: AttrValue | Signal<any>;
+  /** a tab's panel: shown while the signal holds its `value`, hidden otherwise (see `tab`) */
+  tabpanel?: Signal<any>;
+  /** an option of a `combobox`'s list: active while the signal holds its `value` */
+  option?: Signal<any>;
+  /** what `tab`, `tabpanel`, `option`, `toggle`, `modal`, `popover`, `opens` and `closes` stand for in their signal */
+  value?: unknown;
   /** a string, or an object whose keys are classes, each on while its value is truthy: `class={{ active: on.value }}` */
   class?: Reactive<string | Record<string, Reactive<unknown>> | null | undefined | false>;
   /** a string, or an object of CSS properties, each live: `style={{ color: c.value }}` */
@@ -150,6 +158,20 @@ export namespace JSX {
   } & {
     // Open Graph's key (RDFa), no property of the DOM's: <meta property="og:title" content="…" />
     meta: { property?: AttrValue };
+    /** `modal={signal}`: a modal while the signal holds its `value` (is truthy, with none); Esc, a click outside and `close()` turn it off (false, or null) */
+    dialog: { modal?: Signal<any> };
+    button: {
+      /** sets the signal to its `value` (true, with none): opens that dialog, toggles that popover */
+      opens?: Signal<any>;
+      /** turns the signal off (false, or null) */
+      closes?: Signal<any>;
+      /** pressed while the signal holds its `value`, which a click sets; with none, a boolean flipped */
+      toggle?: Signal<any>;
+      /** a tab, selected while the signal holds its `value`: the arrow keys move between the tabs around it */
+      tab?: Signal<any>;
+    };
+    /** `combobox={signal}`: ↑ and ↓ move the signal through its options' values, Enter clicks the active one */
+    input: { combobox?: Signal<any> };
   } & {
     [K in Exclude<keyof SVGElementTagNameMap, keyof HTMLElementTagNameMap>]: OpenProps<SVGElementTagNameMap[K]>;
   } & { [tag: `${string}-${string}`]: OpenProps<HTMLElement> };

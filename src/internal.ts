@@ -35,3 +35,7 @@ export {
   $Meta,
   $Link,
 } from "./dom";
+export { $modal, $popover, $opens, $closes } from "./components/popup";
+export { $tab, $tabpanel } from "./components/tabs";
+export { $toggle } from "./components/toggle";
+export { $combobox, $option } from "./components/listbox";
