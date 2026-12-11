@@ -81,6 +81,15 @@ describe("on the server", () => {
     expect(await serverRender("security", (app) => app.Urls({ url: "/javascript:x" }))).toContain('<iframe src="/javascript:x">');
   });
 
+  test("an attribute's name in any case (HREF, Src, SRCDOC), as HTML reads it: a javascript: URL and a spread's markup left out all the same (#76)", async () => {
+    for (const url of SCRIPT_URLS) {
+      const html = await serverRender("security", (app) => app.Cased({ url, html: "<script>alert(1)</script>" }));
+      expect(html).not.toMatch(/="[^"]*javascript/i);
+      // (without the compiler a spread is merged with the JSX's props: no telling them apart)
+      if (compiled) expect(html).not.toMatch(/srcdoc=/i);
+    }
+  });
+
   test("a javascript: URL from data is left out of an SVG animation's values (set to, animate values/from/by) and an object's data (#75)", async () => {
     for (const url of SCRIPT_URLS) {
       const html = await serverRender("security", (app) => app.Animated({ url }));
@@ -170,6 +179,24 @@ describe("in the browser", () => {
       expect(live!.getAttribute("href")).toBeNull();
     }
     expect(warn.mock.calls[0]![0]).toBe('fk: href="javascript:alert(1)" is a javascript: URL: left out (one from data would run as code on a click; write a handler, onClick)');
+  });
+
+  test("an attribute's name in any case (HREF, Src, SRCDOC), as HTML reads it: a javascript: URL and a spread's markup never set (#76)", () => {
+    for (const url of SCRIPT_URLS) {
+      const root = container();
+      render(() => (
+        <div>
+          <a {...({ HREF: url } as any)} />
+          <a {...({ Href: url } as any)} />
+          <iframe {...({ SRC: url } as any)} />
+          <form {...({ ACTION: url } as any)} />
+          <iframe {...({ SRCDOC: "<script>alert(1)</script>", srcDoc: "<script>alert(1)</script>" } as any)} />
+          <svg><set {...({ TO: url, Values: "0;" + url } as any)} /></svg>
+        </div>
+      ), root);
+      const attrs = [...(root.firstChild as Element).childNodes].flatMap((e: any) => [e, ...e.childNodes]).flatMap((e: any) => (e.getAttributeNames ? e.getAttributeNames() : []));
+      expect(attrs).toEqual(compiled ? [] : ["SRCDOC", "srcDoc"]);
+    }
   });
 
   test("a javascript: URL from data is never set where an SVG animation writes it into a link's href, nor an object's data (#75)", () => {

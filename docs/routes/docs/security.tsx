@@ -27,7 +27,8 @@ const Security = () => (
       <li>
         <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>). A key that is not an attribute name is left out of the
         server's HTML. An event prop that is not a function (<code>onclick: "…"</code>, in any case) is ignored, never an inline handler.
-        Markup (<code>innerHTML</code>, an iframe's <code>srcdoc</code>) is left out: it is only written from the JSX itself. Each warns in
+        Markup (<code>innerHTML</code>, an iframe's <code>srcdoc</code>, <code>SRCDOC</code> in any case) is left out: it is only
+        written from the JSX itself. Each warns in
         development.
       </li>
       <li>
@@ -43,7 +44,8 @@ const Security = () => (
       A <code>javascript:</code> URL from data in a link's <code>href</code>, a frame's <code>src</code>, a form's <code>action</code>{" "}
       (<code>formaction</code>, <code>xlink:href</code>), an object's <code>data</code>, or what an SVG animation writes into a link (
       <code>{"<set to>"}</code>, <code>{"<animate values>"}</code>, <code>from</code>, <code>by</code>) is left out, on the server and in the browser, however it is written (
-      <code>JavaScript:</code>, spaces before it, a tab inside it). It would run as code when the link is clicked. Development warns
+      <code>JavaScript:</code>, spaces before it, a tab inside it), and under its attribute's name in any case (<code>HREF</code>, as HTML
+      reads it). It would run as code when the link is clicked. Development warns
       each time. One written in the JSX itself (<code>{'<a href="javascript:void 0">'}</code>) is the app's own and stays. In any
       other attribute the value is text, as always.
     </p>

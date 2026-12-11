@@ -9,7 +9,7 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { LF_TAGS, MARKUP, URL_ATTRS, baseUrl, enumerated } from "../elements";
+import { LF_TAGS, isMarkup, URL_ATTRS, baseUrl, enumerated } from "../elements";
 import { AMBIGUOUS_TAGS, an, canNest, misnested, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
@@ -510,7 +510,7 @@ export class Codegen {
       if (spread) {
         // markup written in the JSX (innerHTML, srcdoc): set on its own, after
         // the spread, which leaves a spread's out (see $spread)
-        const markup = attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && MARKUP.has(a.name));
+        const markup = attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && isMarkup(a.name));
         const sources = propSources(markup.length > 0 ? attrs.filter((a) => !(markup as Attr[]).includes(a)) : attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const hasChildren = el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
@@ -694,7 +694,7 @@ export class Codegen {
       let selected: string | null = null;
       if (spread) {
         // markup written in the JSX (innerHTML, srcdoc): its own, as a spread's is left out (see $ss)
-        const markup = el.attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && MARKUP.has(a.name));
+        const markup = el.attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && isMarkup(a.name));
         const sources = propSources(markup.length > 0 ? el.attrs.filter((a) => !(markup as Attr[]).includes(a)) : el.attrs, null, null);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;

@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { LF_TAGS, MARKUP, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
+import { LF_TAGS, isMarkup, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, htmlOnly, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -348,10 +348,10 @@ export const $slf = (html: string): string => (html.charCodeAt(0) === 10 ? "\n" 
  * for its attributes and its children: `quiet`, the second, warns of none.)
  */
 function withoutMarkup(props: Record<string, unknown> | null | undefined, quiet?: true): Record<string, unknown> | null | undefined {
-  if (props == null || !(("innerHTML" in props && props.innerHTML != null) || ("srcdoc" in props && props.srcdoc != null))) return props;
+  if (props == null || !Object.keys(props).some((k) => isMarkup(k) && props[k] != null)) return props;
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(props))
-    if (!MARKUP.has(k)) out[k] = props[k];
+    if (!isMarkup(k)) out[k] = props[k];
     else if (process.env.NODE_ENV !== "production" && quiet === undefined) console.warn(markupWarning(k));
   return out;
 }

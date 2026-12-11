@@ -32,13 +32,15 @@ export const PROPERTIES = new Set([
 ]);
 
 /**
- * Props that write markup as it is: an element's `innerHTML`, a frame's
+ * Whether prop `k` writes markup as it is: an element's `innerHTML`, a frame's
  * `srcdoc` (a page of this origin). Written in the JSX they are the app's
  * deliberate HTML; from a spread (an object from data) they are left out.
+ * `srcdoc` in any case, as HTML reads an attribute's name (`SRCDOC`, `srcDoc`);
+ * `innerHTML` is a property, only by that name.
  */
-export const MARKUP = new Set(["innerHTML", "srcdoc"]);
+export const isMarkup = (k: string) => k === "innerHTML" || (k.length === 6 && k.toLowerCase() === "srcdoc");
 
-/** In development, why a spread's markup prop was left out (see MARKUP). */
+/** In development, why a spread's markup prop was left out (see isMarkup). */
 export const markupWarning = (key: string) => `fk: ${key} from a spread ({...props}) is left out: it would write its markup as it is. Write ${key}={…} on the element, with markup you trust`;
 
 /** Of PROPERTIES, those with no attribute: the server writes nothing for them (a spread's `srcObject`, `volume`). */
@@ -75,10 +77,11 @@ const RUNS = new Set(["href", "src", "action", "formaction", "xlink:href", "data
  */
 export function scriptUrl(name: string, value: string): boolean {
   // an animation's list of values, one of them the URL (`0;javascript:…`)
-  if (name === "values") return value.split(";").some((v) => scriptUrl("to", v));
+  // (names in any case: HTML reads `HREF` and `Values` as href and values)
+  if (name.length === 6 && (name.charCodeAt(0) | 32) === 118 && name.toLowerCase() === "values") return value.split(";").some((v) => scriptUrl("to", v));
   const c = value.charCodeAt(0);
   // (most values start with neither j nor a space: the check ends there)
-  return ((c | 32) === 106 || c <= 32) && RUNS.has(name) && /^[\x00-\x20]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i.test(value);
+  return ((c | 32) === 106 || c <= 32) && RUNS.has(name.toLowerCase()) && /^[\x00-\x20]*j[\t\n\r]*a[\t\n\r]*v[\t\n\r]*a[\t\n\r]*s[\t\n\r]*c[\t\n\r]*r[\t\n\r]*i[\t\n\r]*p[\t\n\r]*t[\t\n\r]*:/i.test(value);
 }
 
 /** In development, why a value was left out (see scriptUrl). */

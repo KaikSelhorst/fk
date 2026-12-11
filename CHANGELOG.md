@@ -20,6 +20,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Security: the `javascript:` URL and markup guards read an attribute's
+  name as written, where HTML ignores its case: a spread from data with
+  `HREF`, `SRC`, `ACTION` or `SRCDOC` (or `srcDoc`) set a link that ran on
+  click, or a frame of this origin that ran its script. Names are read in
+  any case. (#76)
+
 - Security: a `javascript:` URL from data in an SVG animation
   (`<set attributeName="href" to={url}>`, `<animate values={url}>`, `from`,
   `by`) was written as it is: the animation set it as the link's href, and

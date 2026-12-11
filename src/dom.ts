@@ -41,7 +41,7 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
-import { MARKUP, PROPERTIES, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "./elements";
+import { isMarkup, PROPERTIES, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
@@ -1579,7 +1579,7 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
   for (const k of Object.keys(props)) {
     if (k === "key") continue;
     // markup as it is (innerHTML, srcdoc): only written in the JSX, never from data
-    if (MARKUP.has(k)) {
+    if (isMarkup(k)) {
       if (process.env.NODE_ENV !== "production" && props[k] != null) console.warn(markupWarning(k));
       continue;
     }

@@ -78,3 +78,23 @@ export const Animated = (p: { url: string }) => (
     <object data={p.url} />
   </svg>
 );
+
+/** A URL and markup from data under names in other cases, in the JSX and from a spread. */
+export const Cased = (p: { url: string; html: string }) => (
+  <div>
+    {/* @ts-expect-error: fk's types know href alone; a plain JS app (or a cast) writes it */}
+    <a HREF={p.url} />
+    <a {...({ Href: p.url } as any)} />
+    <iframe SRC={p.url} {...({ SRCDOC: p.html } as any)} />
+    <iframe {...({ srcDoc: p.html } as any)} />
+    {/* @ts-expect-error: as HREF */}
+    <form ACTION={p.url}>
+      {/* @ts-expect-error: as HREF */}
+      <button FORMACTION={p.url} />
+    </form>
+    <svg>
+      <set TO={p.url} />
+      <animate VALUES={"0;" + p.url} />
+    </svg>
+  </div>
+);
