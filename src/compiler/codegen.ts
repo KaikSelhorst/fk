@@ -440,9 +440,11 @@ export class Codegen {
     const ui = attrs.filter(isUi);
     const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${vc}); }`);
     const first = own === undefined ? "" : `(${own.kind === "expr" ? own.code : "undefined"})?.(_el); `;
+    // its value is the attribute's (a combobox's alone, the input's own): read by the component, not spread on its element
+    const hide = v !== undefined && ui.some((a) => nameOf(a) !== "combobox") ? v : undefined;
     return {
-      attrs: [...attrs.filter((a) => !isUi(a) && a !== own), { kind: "expr", name: "ref", code: `(_el) => { ${first}${calls.join(" ")} }`, ws: " " }],
-      hidden: ui.map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${codeOf(a)}) }`).join(", "),
+      attrs: [...attrs.filter((a) => !isUi(a) && a !== own && a !== hide), { kind: "expr", name: "ref", code: `(_el) => { ${first}${calls.join(" ")} }`, ws: " " }],
+      hidden: [...ui.map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${codeOf(a)}) }`), ...(hide === undefined ? [] : [`"value": { get: () => ${vc.slice(2)} }`])].join(", "),
     };
   }
 
@@ -588,7 +590,7 @@ export class Codegen {
       let refCode: string | null = null;
       // enter and leave: the element's animations, wherever they are written (a spread too)
       // and the components' (`modal={open}`, `tab={view} value="code"`): the signal, and the element's
-      // `value`, which stays its attribute too
+      // `value`, what it stands for in the signal: never its attribute or property (an <li>'s would number it)
       const motion: string[] = [];
       const valueAttr = el.attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
       const ui = uiOn(el);
@@ -605,8 +607,8 @@ export class Codegen {
           motion.push(`_$${a.name}(${ref(path)}, ${value(a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true")});`);
         // `open` read through a function: a signal, or a value whose reads it follows
         else if (ui(a)) motion.push(`_$${nameOf(a)}(${ref(path)}, ${value(nameOf(a) === "open" ? `() => (${codeOf(a)})` : codeOf(a))}${valueCode});`);
-      // a component's `value` written as an expression is the signal's (an item, an index): not an attribute
-      const attrs = motion.length > 0 ? el.attrs.filter((a) => a.kind === "spread" || (a.name !== "enter" && a.name !== "leave" && !ui(a) && (a !== valueAttr || !valueOwn || a.kind !== "expr"))) : el.attrs;
+      // a component's `value` is the signal's (an item, a name): not the element's
+      const attrs = motion.length > 0 ? el.attrs.filter((a) => a.kind === "spread" || (a.name !== "enter" && a.name !== "leave" && !ui(a) && (a !== valueAttr || !valueOwn))) : el.attrs;
       // with a spread, every prop is applied at runtime, in order (a later one
       // wins); the template holds the tag and the children
       const spread = attrs.some((a) => a.kind === "spread");
@@ -830,7 +832,7 @@ export class Codegen {
         if (spread || a.kind === "spread") break;
         const name = a.name;
         if (name === "key" || name === "ref" || name === "enter" || name === "leave") continue;
-        if (name === "value" && a.kind === "expr" && valued(el)) continue;
+        if (name === "value" && valued(el)) continue;
         // a component's: the HTML of its state (roles, aria-selected, a panel hidden), as the browser will set it
         if (uiOn(el)(a)) {
           const v = el.attrs.find((x): x is Exclude<Attr, { kind: "spread" }> => x.kind !== "spread" && x.name === "value");

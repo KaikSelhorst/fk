@@ -356,7 +356,7 @@ export default () => {
           [<code>role="alertdialog"</code>, <code>{"<dialog>"}</code>, "", "a dialog that asks for an answer"],
         ]}
       />
-      <Cost bytes="1,013" />
+      <Cost bytes="1,012" />
 
       <h2>Not included</h2>
       <ul class="points">

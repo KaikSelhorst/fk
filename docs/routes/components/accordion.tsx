@@ -205,7 +205,7 @@ export default () => {
           [<code>value</code>, <code>{"<details>"}</code>, "any value, read once", "which section"],
         ]}
       />
-      <Cost bytes="869" />
+      <Cost bytes="263" />
     </ComponentPage>
   );
 };

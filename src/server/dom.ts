@@ -200,6 +200,8 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
   let s = "";
   // a <button> with no type: `type="button"` from its component's attribute, once (see $sui)
   let typed = tag !== "button" || props.type != null;
+  // a component's value: what the element stands for in its signal, not its attribute (a combobox's alone is the input's)
+  const valued = Object.keys(props).some((k) => UI.has(k) && k !== "combobox" && (props[k] as { peek?: unknown } | null)?.peek !== undefined);
   for (const k of Object.keys(props)) {
     if (SKIP.has(k) || ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on…, any case (HTML reads ONCLICK as onclick) */ || !named(k)) continue;
     // a default is the attribute HTML has for it (as the compiler writes it); the value itself wins
@@ -208,6 +210,7 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
     // a component's attribute: its state's HTML given a signal; any other value is the component's own prop, not
     // written (in the browser, not enumerable: see the compiler's uiRef); `popover` a string is HTML's
     const signal = (props[k] as { peek?: unknown } | null)?.peek !== undefined;
+    if (k === "value" && valued) continue;
     if (k === "class") s += $scls(props[k]);
     else if ((UI.has(k) || k === "popover") && signal) {
       const ui = $sui(k, props[k], props.value, typed, props.id != null);
