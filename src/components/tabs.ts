@@ -7,29 +7,17 @@ import { idOf, listsOf, plain, tied, type State } from "./shared";
 /** Per signal, per value: its tab and its panel, to tie together (aria-controls, aria-labelledby). */
 const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
 
+/** Names `other` (its id) while it is there; else its tie, fk's or the server's (`fk-…`), goes: a panel behind a condition, gone or never written. */
+const tie = (el: Element | undefined, name: string, other: Element | undefined) =>
+  el && (other ? el.setAttribute(name, idOf(other)) : el.getAttribute(name)?.startsWith("fk-") && el.removeAttribute(name));
+
 function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
   const m = pairs.get(s) ?? (pairs.set(s, new Map()), pairs.get(s)!);
   const p = m.get(value) ?? (m.set(value, []), m.get(value)!);
   p[at] = el;
-  // gone (a panel behind a condition): the other no longer names it
-  onCleanup(() => {
-    if (p[at] !== el) return;
-    p[at] = undefined;
-    const other = p[at === 0 ? 1 : 0];
-    const name = at === 0 ? "aria-labelledby" : "aria-controls";
-    if (other !== undefined && other.getAttribute(name) === el.getAttribute("id")) other.removeAttribute(name);
-  });
-  const [tab, panel] = p;
-  if (tab !== undefined && panel !== undefined) {
-    tab.setAttribute("aria-controls", idOf(panel));
-    panel.setAttribute("aria-labelledby", idOf(tab));
-  }
-  // hydrated, the server's tie to one never written (a panel behind a condition) left out
-  else queueMicrotask(() => {
-    const [t, q] = p;
-    if (t !== undefined && q === undefined && t.getAttribute("aria-controls")?.startsWith("fk-s")) t.removeAttribute("aria-controls");
-    if (q !== undefined && t === undefined && q.getAttribute("aria-labelledby")?.startsWith("fk-s")) q.removeAttribute("aria-labelledby");
-  });
+  const sync = () => (tie(p[0], "aria-controls", p[1]), tie(p[1], "aria-labelledby", p[0]));
+  sync();
+  onCleanup(() => p[at] === el && ((p[at] = undefined), sync()));
 }
 
 /** The arrow keys (Up and Down in a vertical list), Home and End: the next tab focused and selected. */

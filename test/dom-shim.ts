@@ -39,6 +39,13 @@ class MNode {
   get firstElementChild(): MNode | null {
     return this.childNodes.find((c) => c.nodeType === 1) ?? null;
   }
+  get parentElement(): MNode | null {
+    return this.parentNode?.nodeType === 1 ? this.parentNode : null;
+  }
+  contains(n: MNode | null): boolean {
+    for (let c = n; c !== null; c = c.parentNode) if (c === this) return true;
+    return false;
+  }
   get nextSibling(): MNode | null {
     const p = this.parentNode;
     return p ? (p.childNodes[p.childNodes.indexOf(this) + 1] ?? null) : null;
@@ -248,6 +255,13 @@ class MElement extends MNode {
   }
   getAttributeNames() {
     return [...this.attributes.keys()];
+  }
+  /** only `[name=value]` (what fk's components look for) */
+  closest(sel: string): MElement | null {
+    const [, k, v] = /^\[([\w-]+)="?([^"\]]*)"?\]$/.exec(sel) ?? [];
+    if (k === undefined) throw new Error(`dom-shim: closest(${sel}) is not supported`);
+    for (let e: any = this; e?.nodeType === 1; e = e.parentNode) if (e.getAttribute(k) === v) return e;
+    return null;
   }
   scrollIntoView(options?: { behavior?: string }) {
     (globalThis as any).window.scrolledTo = this;

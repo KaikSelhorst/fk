@@ -311,7 +311,8 @@ describe.skipIf(!compiled)("components", () => {
     await tick();
     const html = root.innerHTML.replace(/<!--[^>]*-->/g, "");
     // the server's list and ids, kept: the first tab and its panel tied as written
-    expect(html).toContain('<div role="tablist"><button type="button" role="tab" aria-selected="true" tabindex="0" id="fk-s1-code-t" aria-controls="fk-s1-code-p"');
+    expect(html).toContain('<div role="tablist"><button type="button" role="tab" aria-selected="true" tabindex="0" id="fk-s1-code-t"');
+    expect(byId(root, "fk-s1-code-t").getAttribute("aria-controls")).toBe("fk-s1-code-p");
     expect(html).toContain('<section role="tabpanel" id="fk-s1-code-p" aria-labelledby="fk-s1-code-t"');
     // tabs with no panel written: their tie left out
     expect(html).toContain('<button type="button" role="tab" aria-selected="false" tabindex="-1" id="fk-s1-preview-t" value="preview">');
