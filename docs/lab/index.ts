@@ -32,6 +32,7 @@ import { study as socketsAnywhere } from "./sockets-anywhere";
 import { study as socketRooms } from "./socket-rooms";
 import { study as sessionStores } from "./session-stores";
 import { study as afterResponse } from "./after-response";
+import { study as dialogPopover } from "./dialog-popover";
 
 export * from "./types";
 import type { Feature } from "./types";
@@ -70,4 +71,5 @@ export const FEATURES: Feature[] = [
   socketRooms,
   sessionStores,
   afterResponse,
+  dialogPopover,
 ];
