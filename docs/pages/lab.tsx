@@ -109,7 +109,7 @@ const OptionCard = (p: { option: Option; chosen?: boolean }) => (
 export const LabFeature = (p: { feature: Feature; criteria: Criterion[] }) => {
   // side by side, or one option at a time (its tab)
   const view = signal<"side" | "tabs">("side");
-  const tab = signal(0);
+  const tab = signal(p.feature.options[0]?.id);
   return (
     <>
       <title>{p.feature.title} · Lab · fk</title>
@@ -135,26 +135,31 @@ export const LabFeature = (p: { feature: Feature; criteria: Criterion[] }) => {
       <Matrix feature={p.feature} criteria={p.criteria} />
       <div class="toolbar">
         <div class="segmented">
-          <button class={view.value === "side" ? "on" : ""} onClick={() => (view.value = "side")}>
+          <button toggle={view} value="side">
             Side by side
           </button>
-          <button class={view.value === "tabs" ? "on" : ""} onClick={() => (view.value = "tabs")}>
+          <button toggle={view} value="tabs">
             One at a time
           </button>
         </div>
       </div>
       {view.value === "tabs" ? <>
-        <div class="tabs">
+        <div class="tabs" aria-label="Options">
           <For each={p.feature.options}>
-            {(o: Option, i: { value: number }) => (
-              <button class={tab.value === i.value ? "on" : ""} onClick={() => (tab.value = i.value)}>
+            {(o: Option) => (
+              <button tab={tab} value={o.id}>
                 {o.name}
               </button>
             )}
           </For>
         </div>
-        {/* the selected option: the card stays, and shows the option it is given */}
-        {p.feature.options[tab.value] ? <OptionCard option={p.feature.options[tab.value]!} chosen={p.feature.options[tab.value]!.id === p.feature.chosen} /> : null}
+        <For each={p.feature.options}>
+          {(o: Option) => (
+            <div tabpanel={tab} value={o.id}>
+              <OptionCard option={o} chosen={o.id === p.feature.chosen} />
+            </div>
+          )}
+        </For>
       </> : <div class={p.feature.options.length > 3 ? "options many" : "options"} style={`--cols:${p.feature.options.length}`}>
             <For each={p.feature.options}>{(o: Option) => <OptionCard option={o} chosen={o.id === p.feature.chosen} />}</For>
           </div>}

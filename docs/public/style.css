@@ -1217,7 +1217,7 @@ a.card:hover {
   background: transparent;
   color: var(--prose);
 }
-.segmented button.on {
+.segmented button[aria-pressed="true"] {
   background: var(--muted-bg);
   color: var(--foreground);
 }
@@ -1234,7 +1234,7 @@ a.card:hover {
   background: transparent;
   color: var(--prose);
 }
-.tabs button.on {
+.tabs button[aria-selected="true"] {
   color: var(--foreground);
   border-bottom-color: var(--foreground);
 }
@@ -1444,7 +1444,7 @@ a.card:hover {
   font: 0.72rem var(--mono);
   color: var(--muted-fg);
 }
-.bench-tabs button.active {
+.bench-tabs button[aria-pressed="true"] {
   border-color: var(--foreground);
   color: var(--foreground);
 }

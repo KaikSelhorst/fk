@@ -267,7 +267,7 @@ export const Benchmarks = () => {
               {(g: string) => {
                 const s = score(g === "all" ? SECTIONS : SECTIONS.filter((x) => x.group === g));
                 return (
-                  <button class={() => (group.value === g ? "active" : "")} onFocus={reveal} onClick={(e) => ((group.value = g), reveal(e))}>
+                  <button toggle={group} value={g} onFocus={reveal} onClick={reveal}>
                     {g === "all" ? "Everything" : g}
                     <small>
                       {s.first}/{s.total}

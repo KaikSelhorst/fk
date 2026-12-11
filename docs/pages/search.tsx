@@ -1,6 +1,6 @@
 // The docs' search: a dialog over the page, its index (routes/search.json.tsx) fetched the first time it opens.
 // Imported by the site's layout when the reader first searches (openSearch), so a page pays nothing for it before.
-import { For, onCleanup, onMount, render, signal } from "fk";
+import { effect, For, onMount, render, signal } from "fk";
 import { href, navigate } from "fk/router";
 import type { Entry, SearchIndex } from "../routes/search.json";
 
@@ -106,92 +106,62 @@ const Glass = () => (
   </svg>
 );
 
-/** Shows the dialog, unless it is shown already; closing it removes it. */
+/** Whether the dialog is open: Esc, a click outside and a result chosen set it false. */
+const open = signal(false);
+const query = signal("");
+let made = false;
+
+/** Shows the dialog, empty: made the first time, kept after. */
 export const openSearch = () => {
-  if (document.querySelector("dialog.search") !== null) return;
-  const host = document.body.appendChild(document.createElement("div"));
-  const close = () => {
-    dispose();
-    host.remove();
-  };
-  const dispose = render(() => <Search onClose={close} />, host);
+  if (!made) render(() => <Search />, document.body.appendChild(document.createElement("div")));
+  made = true;
+  query.value = "";
+  open.value = true;
 };
 
-const Search = (p: { onClose: () => void }) => {
-  const query = signal("");
+const Search = () => {
   const hits = signal<Hit[]>([]);
   const active = signal(0);
   const loading = signal(true);
   let all: Row[] = [];
-  let dialog!: HTMLDialogElement;
-  let input!: HTMLInputElement;
-  let list!: HTMLUListElement;
 
-  const run = () => {
+  // the hits of what is typed (an empty query when the dialog opens again), and again once the index is in
+  effect(() => {
+    void loading.value;
     hits.value = search(all, query.value);
     active.value = 0;
-  };
+  });
   // the guide, scrolled to the section: by the guides' layout once it has given the headings their ids
   // (the router's own scroll would run before, and find none), here when the guide is already shown
   const go = (hit: Hit | undefined) => {
     if (hit === undefined) return;
-    p.onClose();
+    open.value = false;
     const same = location.pathname === href<string>(`/docs/${hit.row.guide.slug}`);
     // (a guide's opening, no section: the router scrolls to its top)
     navigate(hit.link, { scroll: hit.row.entry[2] === "" });
     if (same) (document.getElementById(hit.row.entry[2]) ?? document.documentElement).scrollIntoView({ behavior: "instant" });
   };
-  // a click on the backdrop (outside the box) lands on the dialog element itself
-  const outside = (e: MouseEvent) => e.target === dialog && p.onClose();
   const typed = (e: Event) => {
     query.value = (e.target as HTMLInputElement).value;
-    run();
-  };
-  const keys = (e: KeyboardEvent) => {
-    if (e.key === "ArrowDown") move(1);
-    else if (e.key === "ArrowUp") move(-1);
-    else if (e.key === "Enter") go(hits.value[active.value]);
-    else if (e.key === "Escape") p.onClose();
-    else return;
-    e.preventDefault();
-  };
-  const move = (by: number) => {
-    const n = hits.value.length;
-    if (n === 0) return;
-    active.value = (active.value + by + n) % n;
-    list.children[active.value]?.scrollIntoView({ block: "nearest" });
   };
 
+  // the index, fetched as the dialog is first shown
   onMount(() => {
-    dialog.showModal();
-    input.focus();
     load().then(
       (r) => {
         all = r;
         loading.value = false;
-        run();
       },
       () => (loading.value = false),
     );
-    onCleanup(() => dialog.close());
   });
 
   return (
-    <dialog
-      class="search"
-      ref={(el: HTMLDialogElement) => (dialog = el)}
-      aria-label="Search the docs"
-      onCancel={(e: Event) => {
-        e.preventDefault();
-        p.onClose();
-      }}
-      onClick={outside}
-    >
+    <dialog class="search" modal={open} aria-label="Search the docs">
       <div class="search-box">
         <label class="search-field">
           <Glass />
           <input
-            ref={(el: HTMLInputElement) => (input = el)}
             type="search"
             placeholder="Search the docs"
             aria-label="Search the docs"
@@ -199,17 +169,16 @@ const Search = (p: { onClose: () => void }) => {
             spellcheck={false}
             value={query.value}
             onInput={typed}
-            onKeyDown={keys}
+            combobox={active}
           />
           <kbd>Esc</kbd>
         </label>
-        <ul class="search-results" ref={(el: HTMLUListElement) => (list = el)} role="listbox">
+        <ul class="search-results">
           <For each={hits.value}>
             {(hit: Hit, i) => (
-              <li role="option" aria-selected={active.value === i.value ? "true" : "false"}>
+              <li option={active} value={i.value}>
                 <a
                   href={hit.link}
-                  onMouseMove={() => (active.value = i.value)}
                   onClick={(e: MouseEvent) => {
                     if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                     e.preventDefault();
