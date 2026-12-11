@@ -813,9 +813,6 @@ function compressPages(dir: string) {
   }
 }
 
-/** The client's script as the page refers to it (in development: Bun's dev server names it). */
-const clientURL = (client: string) => `/${basename(client).replace(/\.[jt]sx?$/, "")}.js`;
-
 /**
  * In development: the page reloads when the server restarts (it loses this
  * connection, then reloads once it answers again); a message tells it the

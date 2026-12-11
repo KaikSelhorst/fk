@@ -166,7 +166,7 @@ export function tablesOf(buf: Uint8Array): Map<string, DataView> | null {
 }
 
 /** A character's glyph, from a cmap's format 4 or 12 subtable (Unicode, BMP or full). */
-export function glyphOf(cmap: DataView): ((code: number) => number) | null {
+function glyphOf(cmap: DataView): ((code: number) => number) | null {
   const count = cmap.getUint16(2);
   let best: { offset: number; format: number } | null = null;
   for (let k = 0; k < count; k++) {
@@ -415,7 +415,7 @@ export function fallbackFace(family: string, m: FontMetrics): string {
 }
 
 /** The fallback families' names for `family`, as its lists name them after it. */
-export const fallbackNames = (family: string, m: FontMetrics): string[] => fallbacksOf(family, m).map(([n]) => n);
+const fallbackNames = (family: string, m: FontMetrics): string[] => fallbacksOf(family, m).map(([n]) => n);
 
 /**
  * Whether a face's `unicode-range` (its declaration's value; none: every
@@ -522,7 +522,7 @@ export function fitFonts(
     families.set(key, { names: fallbackNames(display, chosen.metrics), faces: fallbackFace(display, chosen.metrics), file: chosen.name, metrics: chosen.metrics });
   }
   if (families.size === 0) return { sheets: out, fonts: [] };
-  const done = out.map((css, i) => {
+  const done = out.map((css) => {
     // the families this sheet declares: their fallback faces go in it, in each that does (fk build's entry sheet holds every
     // rule, a route's its own: the faces wherever the family is, never only in a sheet no page has)
     const needs = new Set<string>();
@@ -558,11 +558,6 @@ export function fitFonts(
     };
   });
   return { sheets: done, fonts };
-}
-
-/** One stylesheet's fonts handled (see fitFonts). */
-export function fontCss(css: string, base: string, file: (url: string) => Uint8Array | null, write: (name: string, bytes: Uint8Array) => void): string {
-  return fitFonts([css], base, file, write).sheets[0]!;
 }
 
 /** An image's file kind, by its data: URL's type. */

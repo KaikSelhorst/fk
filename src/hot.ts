@@ -9,7 +9,7 @@
 // (Bun's hot module replacement runs the module again). A module that
 // exports anything else (a signal, a store) does not accept its update:
 // Bun passes it on, up to a reload of the page.
-import { useHot, type AnyComponent, type Component, type HotComponent } from "./dom";
+import { useHot, type AnyComponent, type HotComponent } from "./dom";
 import { signal, untrack, type Signal } from "./reactive";
 
 interface Hot {

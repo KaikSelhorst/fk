@@ -199,7 +199,7 @@ const ENV_READ = /(?<![\w$.])(process\s*\.\s*env|import\s*\.\s*meta\s*\.\s*env|B
  * would throw, `process` is not defined). For a bundle: the browser's, a
  * built server's (the same value as the browser's).
  */
-export function unsetPublicEnv(code: string, jsx: boolean): string {
+function unsetPublicEnv(code: string, jsx: boolean): string {
   if (!/\bPUBLIC_/.test(code)) return code;
   const reads = [...mask(code, jsx).matchAll(/(?<![\w$.])process\s*\.\s*env\s*\.\s*(PUBLIC_[\w$]*)/g)].filter((m) => process.env[m[1]!] === undefined);
   for (let i = reads.length - 1; i >= 0; i--) {
@@ -218,7 +218,7 @@ export function unsetPublicEnv(code: string, jsx: boolean): string {
  * is the module as the browser gets it (a route's `load`, a server
  * function's body removed); `source`, the file as written (for the line).
  */
-export function checkBrowserEnv(code: string, source: string, file: string, jsx: boolean): void {
+function checkBrowserEnv(code: string, source: string, file: string, jsx: boolean): void {
   if (!/\benv\b/.test(code)) return;
   const masked = mask(code, jsx);
   for (const m of masked.matchAll(ENV_READ)) {

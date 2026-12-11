@@ -65,7 +65,7 @@ export function compile(source: string, options: CompileOptions = {}): string {
  * build time (fk dev, fk build), as the line it is on. A form sent from
  * code (`onSubmit`, a FormData) needs none: not said.
  */
-export function formWarnings(source: string): string[] {
+function formWarnings(source: string): string[] {
   const out: string[] = [];
   for (let at = source.indexOf("<form"); at !== -1; at = source.indexOf("<form", at + 5)) {
     if (/[\w-]/.test(source[at + 5] ?? "")) continue;

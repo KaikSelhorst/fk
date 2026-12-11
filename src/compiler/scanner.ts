@@ -111,7 +111,7 @@ export class Scanner {
     private src: string,
     private module: string,
     skip: Set<number>,
-    private ssr = false,
+    ssr = false,
     links = true,
     base = "",
   ) {

@@ -638,11 +638,11 @@ export class Codegen {
       this.hoisted.push(`function _wire$${n}(r, v) { ${pre.join(" ")} ${ops.join(" ")} }`);
       wire = `_wire$${n}`;
     }
-    return this.instance(n, wire, values, root);
+    return this.instance(n, wire, values);
   }
 
   /** The code that makes an instance of template `n`: `_$tpl(…)` with its values getter. */
-  private instance(n: number, wire: string, values: string[], root: ElementNode): string {
+  private instance(n: number, wire: string, values: string[]): string {
     // `await`/`yield` cannot move into the getter: such expressions are
     // evaluated first, as the arguments of a function that builds the
     // template (once, as any expression that waits is)
@@ -806,7 +806,7 @@ export class Codegen {
     if (stat !== "") parts.push(JSON.stringify(stat));
     const pre = decls.length > 0 ? `const ${decls.join(", ")}; ` : "";
     this.hoisted.push(`function _tmpl$${n}(v) { ${pre}return ${parts.join(" + ")}; }`);
-    return this.instance(n, "null", values, root);
+    return this.instance(n, "null", values);
   }
 }
 
@@ -815,7 +815,7 @@ export class Codegen {
  * the directive prologue (`"use client";`), which must stay first. A call put
  * there runs before the module's own code, on the same line (no line moves).
  */
-export function codeStart(code: string): number {
+function codeStart(code: string): number {
   let i = 0;
   if (code.startsWith("#!")) {
     const nl = code.indexOf("\n");

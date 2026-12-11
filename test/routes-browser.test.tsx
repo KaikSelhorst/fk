@@ -2,7 +2,7 @@
 // follows what the server answers for it (test/routes.test.ts is the server).
 import { container, fire, history, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { ErrorBoundary, render, resource } from "fk";
+import { render, resource } from "fk";
 import { navigate } from "fk/router";
 import { errorPages, FileRouter, preloadRoutes, formResult, pending, progress, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
 import { remote } from "../src/fn";

@@ -19,7 +19,7 @@
 // browser, a navigation fetches the next route's data and code, and keeps
 // the page it leaves until both are there.
 import { baseUrl } from "./elements";
-import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent, type Component } from "./dom";
+import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent } from "./dom";
 import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Called, type Resource } from "./resource";
 import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type Pattern, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
@@ -889,7 +889,7 @@ export function dataRequest(request: Request): Request {
 const BASE: string = process.env.FK_BASE ?? "";
 
 /** A path of this site as the app's routes see it: without the deploy base ("/repo/docs" → "/docs"). */
-export const unbase = (path: string): string => {
+const unbase = (path: string): string => {
   // (read here: a build's define writes "" in, and an app without a base keeps the path as it is)
   const b = process.env.FK_BASE ?? "";
   return b !== "" && (path === b || path.startsWith(b + "/")) ? path.slice(b.length) || "/" : path;

@@ -21,7 +21,6 @@ import {
   signal,
   untrack,
   readContext,
-  type ContextKey,
   type Context,
   type Owner,
   type ReadonlySignal,
@@ -270,7 +269,7 @@ export function $ssel(value: unknown, options: string): string {
   const attr = escAttr(String(v));
   const text = String(v).replace(/\s+/g, " ").trim();
   let found = false;
-  return options.replace(/<option\b([^>]*)>([^<]*(?:<!--[^>]*-->[^<]*)*)/g, (all, a: string, inner: string) => {
+  return options.replace(/<option\b([^>]*)>([^<]*(?:<!--[^>]*-->[^<]*)*)/g, (_, a: string, inner: string) => {
     const m = /\svalue="([^"]*)"/.exec(a);
     const own = !found && (m !== null ? m[1] === attr : unescText(inner.replace(/<!--[^>]*-->/g, "")).replace(/\s+/g, " ").trim() === text);
     if (own) found = true;

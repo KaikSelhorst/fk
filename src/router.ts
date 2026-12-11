@@ -27,7 +27,7 @@
 //   render at the same time) and without touching `window`.
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
-import { FkElement, Fragment, resolve, useLinks, type AnyComponent, type Component } from "./dom";
+import { FkElement, Fragment, resolve, useLinks, type AnyComponent } from "./dom";
 import { shared } from "./resource";
 import { effect, memo, onCleanup, runWithContext, runWithOwner, signal, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
 
