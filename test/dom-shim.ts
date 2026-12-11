@@ -57,11 +57,11 @@ class MNode {
   get ownerDocument(): unknown {
     return this.inert ? INERT_DOC : (globalThis as any).document;
   }
-  /** in the page: under its body, a shadow root's nodes too once their host is */
+  /** in the page: under the document, a shadow root's nodes too once their host is */
   get isConnected(): boolean {
     let n: any = this;
     while (n.parentNode !== null || n.host !== undefined) n = n.parentNode ?? n.host;
-    return n === (globalThis as any).document?.body || n === (globalThis as any).document?.head;
+    return n === (globalThis as any).document;
   }
   /** the topmost node above it: a shadow root (it has a host), the document, or a detached node; composed, past the hosts (#111) */
   getRootNode(o?: { composed?: boolean }): MNode {
@@ -755,8 +755,11 @@ class MDocument extends MNode {
   head = new MElement("head");
   body = new MElement("body");
   title = "";
+  /** the document holds <html>, which holds <head> and <body>, as in the browser (#116) */
   constructor() {
     super(9, "#document");
+    this.documentElement.append(this.head, this.body);
+    this.appendChild(this.documentElement);
   }
   createElement(tag: string) {
     return new MElement(tag);
@@ -782,7 +785,7 @@ class MDocument extends MNode {
       }
       return null;
     };
-    return find(this.body);
+    return find(this);
   }
   createComment(v: string) {
     return new MComment(v);
@@ -826,9 +829,6 @@ class MDocument extends MNode {
   }
   hasFocus() {
     return true;
-  }
-  override querySelectorAll(sel: string): MElement[] {
-    return [...this.head.querySelectorAll(sel), ...this.body.querySelectorAll(sel)];
   }
 }
 

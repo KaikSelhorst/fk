@@ -255,4 +255,15 @@ describe("dom-shim", () => {
     expect(document.body.lastChild!.textContent).toBe("in body");
     document.body.lastChild!.remove();
   });
+
+  test("the document holds <html>, which holds <head> and <body>; document.contains() an element in the page (#110, #116)", () => {
+    page(`<p id="p"><b>x</b></p>`);
+    expect([document.childNodes, document.documentElement.childNodes] as any[]).toEqual([[document.documentElement], [document.head, document.body]]);
+    expect([document.body.parentNode, $("p").closest("html"), $("p").getRootNode()]).toEqual([document.documentElement, document.documentElement, document]);
+    expect(document.querySelector("html > body p > b")).toBe($("p").firstChild);
+    expect((document as any).contains($("p"))).toBe(true);
+    expect((document as any).contains(document.createElement("p"))).toBe(false);
+    $("p").attachShadow({ mode: "open" }).innerHTML = "<i>in</i>";
+    expect((document as any).contains($("p").shadowRoot.firstChild)).toBe(false);
+  });
 });
