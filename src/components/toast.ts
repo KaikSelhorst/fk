@@ -19,7 +19,11 @@ function announce(el: HTMLElement) {
   }
   const copy = el.cloneNode(true) as HTMLElement;
   for (const b of copy.querySelectorAll("button")) b.remove();
-  setTimeout(() => (region!.textContent = copy.textContent!.trim()), 100);
+  // each its own line, added (several at once are each read), gone once read
+  const line = document.createElement("p");
+  line.textContent = copy.textContent!.trim();
+  setTimeout(() => region!.append(line), 100);
+  setTimeout(() => line.remove(), 7000);
 }
 
 /** `toast={signal}` (compiled): turns the signal off (out of its list) once its time ends. */
