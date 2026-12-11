@@ -1025,6 +1025,77 @@ code, pre {
 }
 
 
+/* the components' pages: a live demo, the state of its signals, the overview's cards */
+.ui-demo {
+  margin: 1.5rem 0 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  overflow: hidden;
+}
+.ui-stage {
+  display: grid;
+  place-items: center;
+  min-height: 10rem;
+  padding: 2.25rem 1.5rem;
+}
+.ui-state {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.55rem 1rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--muted-fg);
+}
+.ui-state span {
+  font: 600 0.65rem var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  color: var(--subtle);
+}
+.ui-state code {
+  white-space: pre-wrap;
+}
+.ui-demo + .code {
+  margin-top: 0.75rem;
+}
+.ui-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.75rem;
+  margin: 1.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.ui-cards a {
+  display: grid;
+  gap: 0.35rem;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted-fg);
+  font-size: 0.85rem;
+  transition: border-color 0.12s, background 0.12s;
+}
+.ui-cards a:hover {
+  border-color: var(--border-strong);
+  background: var(--muted-bg);
+}
+.ui-cards b {
+  color: var(--foreground);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.ui-cards small {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--subtle);
+}
+
+
 /* tables */
 table {
   width: 100%;

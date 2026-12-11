@@ -28,11 +28,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   own prop of the same name stays its own. A `value` read from a signal (a
   row's index) is a build error: it is read once, so it names the item.
   Each its module in `src/components/`, gzip over the same app without
-  (`bench/meta/components.ts`, each with its buttons): dialog 994 B,
+  (`bench/meta/components.ts`, each with its buttons): dialog 1,013 B,
   popover 851 B, menu 1,335 B (the popover's included), tooltip 831 B,
   toast 1,364 B, details 869 B, tabs 1,640 B, toggle 316 B, listbox
-  1,547 B; 0 B for an app without them. The docs show each, live, on
-  a new page, /components; the docs' search, the Lab's options and the
+  1,547 B; 0 B for an app without them. The docs give each its page under
+  /components: it live with its code and its CSS, its anatomy and
+  examples, its keys, the HTML the page has as it changes, its selectors,
+  the server's HTML and its attributes; an overview shows a signal and the
+  HTML it keeps in step. The docs' search, the Lab's options and the
   benchmarks' groups use them.
 
 ### Changed

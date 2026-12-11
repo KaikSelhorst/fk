@@ -5,17 +5,20 @@ import { cue } from "./sound";
 
 const TSX =
   /(\/\/[^\n]*|\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(import|from|export|default|const|let|var|function|return|async|await|new|if|else|for|of|in|true|false|null|undefined|type|interface|extends|as)\b|(<\/?[A-Za-z][\w.:-]*|\/?>)|\b(\d+(?:\.\d+)?)\b|([A-Za-z_$][\w$]*)(?=\s*\()/g;
+/** CSS: comments, strings, at-rules, selectors' attributes and pseudo-classes, numbers, properties. */
+const CSS_RE =
+  /(\/\*[\s\S]*?\*\/)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(@[\w-]+)|(\[[^\]\n]*\]|::?[a-z][\w-]*(?:\([^)\n]*\))?)|((?<![\w-])-?\d*\.?\d+(?:px|rem|em|ms|s|%|vh|vw|deg|fr)?)|([a-z-]+)(?=\s*:\s)/g;
 const SH = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'[^'\n]*')|^(\s*)(bun|fk|cd|npm)\b/gm;
 
 const KIND = ["comment", "string", "keyword", "type", "number", "function"];
 
 /** The code as text and colored spans. */
-function tokens(code: string, lang: string): any[] {
+export function tokens(code: string, lang: string): any[] {
   // prose (a CLAUDE.md): no colors
   if (lang === "text") return [code];
   const out: any[] = [];
   let at = 0;
-  const re = lang === "sh" ? SH : TSX;
+  const re = lang === "sh" ? SH : lang === "css" ? CSS_RE : TSX;
   re.lastIndex = 0;
   for (let m: RegExpExecArray | null; (m = re.exec(code)) !== null; ) {
     if (m[0] === "") {
@@ -41,7 +44,7 @@ function tokens(code: string, lang: string): any[] {
 }
 
 /** `<Code>{`…`}</Code>`: the text's common indentation and blank ends removed. */
-export function Code(p: { children: string; lang?: "tsx" | "sh" | "text"; title?: string }) {
+export function Code(p: { children: string; lang?: "tsx" | "sh" | "css" | "text"; title?: string }) {
   const text = dedent(p.children);
   const copied = signal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
