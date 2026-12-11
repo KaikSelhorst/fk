@@ -360,6 +360,34 @@ describe("Router", () => {
     expect(html(root)).toBe("<p>page</p>");
   });
 
+  test("a navigation to a lazy route's #hash: its target scrolled to once the page shows, not left at the top (#72)", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/long" component={Page} />
+      </Router>,
+    );
+    // (in the document, where getElementById finds the target)
+    document.body.appendChild(root as never);
+    navigate("/long#part");
+    // not on the page yet: the top, for now
+    expect(window.scrolledTo).toEqual([0, 0]);
+    resolve({ default: () => <h2 id="part">part</h2> });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe('<h2 id="part">part</h2>');
+    expect([window.scrolledTo, window.scrollBehavior]).toEqual([document.getElementById("part"), "instant"]);
+    // gone elsewhere before it showed: no scroll to it later
+    navigate("/");
+    navigate("/long#part");
+    navigate("/");
+    window.scrolledTo = null;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(window.scrolledTo).toBe(null);
+    document.body.removeChild(root as never);
+  });
+
   test("a navigation away while a lazy route loads: the lazy one never shows", async () => {
     let resolve!: (m: { default: () => any }) => void;
     const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));

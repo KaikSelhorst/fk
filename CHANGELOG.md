@@ -20,6 +20,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A link to another page's anchor (`/about#team`) landed at the top when
+  the route loads lazily, as every page of `routes/` does: the anchor was
+  not there yet. It is scrolled to once the page shows. (#72)
+
 - A file the code imports (`import logo from "./logo.svg"`) had Bun's
   relative URL (`./logo-1a2b.svg`): a 404 on any page below the root, and
   outside the deploy base. Every build names it from the site's root, under

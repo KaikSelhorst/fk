@@ -337,7 +337,11 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
     const scroll = () => {
       const target = url.hash !== "" ? document.getElementById(decodedHash(url.hash)) : null;
       if (target !== null) target.scrollIntoView({ behavior: "instant" });
-      else window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+      else {
+        window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+        // a page still loading (a lazy route, its data): its target once it shows (see Router)
+        if (url.hash !== "") hashLater = href;
+      }
     };
     // a page shown in a view transition: scrolled with it, once the old one is captured
     swapping ? (afterSwap = scroll) : scroll();
@@ -350,6 +354,9 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
  * the transition), false to let the router show it as without. Undefined without.
  */
 let swap: ((m: Match | null, shown: Match | null | undefined, arrived: Signal<Match | null>, to: string, done: () => void, want: ReadonlySignal<Match | null>) => boolean) | undefined;
+/** A navigation's URL whose `#hash` target was not on the page yet: scrolled to once its route shows (see go). */
+let hashLater: string | undefined;
+
 /** A page waits for its view transition: a navigation's scroll goes with it (see go). */
 let swapping: boolean | undefined;
 let afterSwap: (() => void) | undefined;
@@ -741,7 +748,12 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
       const to = s.url.pathname + s.url.search;
       // loaded or failed (the route then throws its error), it shows if the location is still there
       const done = () => {
-        if (want.peek() === m) arrived.value = m;
+        if (want.peek() !== m) return;
+        arrived.value = m;
+        // the navigation's #hash, now that its page is there (and it is still the location)
+        const h = hashLater;
+        hashLater = undefined;
+        if (h !== undefined && h === s.url.href) document.getElementById(decodedHash(s.url.hash))?.scrollIntoView({ behavior: "instant" });
       };
       if (swap?.(m, shown, arrived, to, done, want)) return shown!;
       // the first page shows at once (a Suspense around shows its fallback)
