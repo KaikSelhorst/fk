@@ -272,4 +272,11 @@ describe("dom-shim", () => {
     host.insertBefore($("a"), $("a"));
     expect(host.innerHTML).toBe(`<p id="a">a</p><p id="b">b</p>`);
   });
+
+  test("a comment's textContent is its data; an element's leaves comments out (#115)", () => {
+    page(`<p id="p">a<!--note-->b</p>`);
+    expect([$("p").textContent, $("p").childNodes[1].textContent]).toEqual(["ab", "note"]);
+    $("p").childNodes[1].textContent = "x";
+    expect($("p").innerHTML).toBe("a<!--x-->b");
+  });
 });

@@ -200,8 +200,9 @@ class MNode {
     for (const t of [...topLayer]) if (t.modal && !t.isConnected) topLayer.splice(topLayer.indexOf(t), 1), (t.modal = false);
     return n;
   }
+  /** its text nodes', under it: comments left out (a comment's own is its data, #115) */
   get textContent(): string {
-    return this.childNodes.map((c) => c.textContent).join("");
+    return this.childNodes.map((c) => (c.nodeType === 8 ? "" : c.textContent)).join("");
   }
   set textContent(v: string) {
     const gone = this.childNodes;
@@ -226,7 +227,10 @@ class MComment extends MNode {
     super(8, "#comment");
   }
   override get textContent() {
-    return "";
+    return this.data;
+  }
+  override set textContent(v: string) {
+    this.data = v;
   }
   protected override shallowClone() {
     return new MComment(this.data);
