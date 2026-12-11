@@ -40,6 +40,13 @@ export const PROPERTIES = new Set([
  */
 export const isMarkup = (k: string) => k === "innerHTML" || (k.length === 6 && k.toLowerCase() === "srcdoc");
 
+/**
+ * Dynamic's tag (often from data: a CMS's block type) as a `<script>`, in any case: an error, as a
+ * tag that is no name is. Its children would run as code; a script is written in the JSX itself.
+ */
+export const dynamicScript = (tag: string): Error | null =>
+  tag.length === 6 && tag.toLowerCase() === "script" ? new Error(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <script> (its text would run as code, and a tag from data must not choose that): write the <script> in the JSX itself`) : null;
+
 /** In development, why a spread's markup prop was left out (see isMarkup). */
 export const markupWarning = (key: string) => `fk: ${key} from a spread ({...props}) is left out: it would write its markup as it is. Write ${key}={…} on the element, with markup you trust`;
 

@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { LF_TAGS, isMarkup, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
+import { dynamicScript, LF_TAGS, isMarkup, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, htmlOnly, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -497,7 +497,10 @@ export function Dynamic<P extends Record<string, unknown>>(props: P & { componen
     const c = props.component;
     const t = isSignal(c) ? c.value : c;
     if (t == null) return null;
-    return typeof t === "string" ? new Markup(element(t, rest, false)) : new FkElement(t, rest);
+    if (typeof t !== "string") return new FkElement(t, rest);
+    const script = dynamicScript(t);
+    if (script !== null) throw script;
+    return new Markup(element(t, rest, false));
   };
 }
 

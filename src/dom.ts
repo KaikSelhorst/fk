@@ -41,7 +41,7 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
-import { isMarkup, PROPERTIES, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "./elements";
+import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
@@ -1868,6 +1868,8 @@ export function Dynamic<P extends Record<string, unknown>>(
     const t = type.value;
     if (t == null) return null;
     if (typeof t !== "string") return new FkElement(t, rest);
+    const script = dynamicScript(t);
+    if (script !== null) throw script;
     return untrack(() => dynamicElement(t, rest, svg));
   };
 }

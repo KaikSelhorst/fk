@@ -87,7 +87,7 @@ const ControlFlow = () => (
     <h2>Chosen at runtime, rendered elsewhere</h2>
     <p>
       <code>Dynamic</code> renders a component, or a tag, chosen at runtime (a tag name only: <code>"h1"</code>, <code>"my-element"</code>;
-      anything else is an error, on the server as in the browser); <code>Portal</code> renders its children into another node (the
+      anything else is an error, on the server as in the browser, and so is <code>"script"</code>: a tag from data never makes code run); <code>Portal</code> renders its children into another node (the
       body by default), with the context of where it is written.
     </p>
     <Code>{`

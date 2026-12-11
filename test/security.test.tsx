@@ -6,7 +6,7 @@
 // --outdir (cli.test.ts).
 import { container } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { render, signal } from "fk";
+import { Dynamic, ErrorBoundary, render, signal } from "fk";
 import { serverBuild, serverRender } from "./ssr-helpers";
 
 const compiled = process.env.FK_COMPILE !== "0";
@@ -114,6 +114,13 @@ describe("on the server", () => {
     for (const tag of ["img src=x onerror=alert(1)", "a>b", 'x"', "1a", ""])
       await expect(serverRender("security", (app) => app.Tag({ tag }))).rejects.toThrow(`fk: fk expected a tag name (div, my-element) and found ${JSON.stringify(tag)}`);
     expect(await serverRender("security", (app) => app.Tag({ tag: "my-element" }))).toContain("<my-element>x</my-element>");
+  });
+
+  test("Dynamic's tag from data as a <script> (any case) is an error, never a script that runs its text (#77)", async () => {
+    for (const tag of ["script", "SCRIPT", "Script"])
+      await expect(serverRender("security", (app) => app.Tag({ tag }))).rejects.toThrow(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <script>`);
+    // a name that only starts so: a tag as any
+    expect(await serverRender("security", (app) => app.Tag({ tag: "script-x" }))).toContain("<script-x>x</script-x>");
   });
 
   test("a style's text is written as it is (a>b, &), never able to close its element", async () => {
@@ -242,6 +249,20 @@ describe("in the browser", () => {
     expect(ownFrame!.getAttribute("srcdoc")).toBe("<b>own</b>");
     own.value = "<i>again</i>";
     expect(ownDiv!.innerHTML).toBe("<i>again</i>");
+  });
+
+  test("Dynamic's tag from data as a <script> (any case) is an error, never a script that runs its text (#77)", () => {
+    for (const tag of ["script", "SCRIPT"]) {
+      const root = container();
+      const errors: unknown[] = [];
+      render(() => (
+        <ErrorBoundary fallback={(e: unknown) => (errors.push(e), <p>no</p>)}>
+          <Dynamic component={tag}>alert(1)</Dynamic>
+        </ErrorBoundary>
+      ), root);
+      expect(String(errors[0])).toContain(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <script>`);
+      expect(root.firstChild!.nodeName.toLowerCase()).toBe("p");
+    }
   });
 
   test("an event prop that is null, undefined or false sets nothing and warns of nothing", () => {

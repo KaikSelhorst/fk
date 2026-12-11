@@ -20,6 +20,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Security: `<Dynamic component={tag}>` with a tag from data of
+  `"script"` (any case) made a `<script>` whose text ran, on the server's
+  page and in the browser. It is an error, as a tag that is no name is.
+  (#77)
+
 - Security: the `javascript:` URL and markup guards read an attribute's
   name as written, where HTML ignores its case: a spread from data with
   `HREF`, `SRC`, `ACTION` or `SRCDOC` (or `srcDoc`) set a link that ran on
