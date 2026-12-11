@@ -9,21 +9,22 @@ export function $menu(el: HTMLElement, s: State, value?: unknown) {
   if (tied(el, "menu")) return;
   if (!el.hasAttribute("role")) el.setAttribute("role", "menu");
   $popover(el, s, value);
-  // its own items, not a menu's in it
-  const items = () =>
-    [...el.querySelectorAll<HTMLElement>("button:not(:disabled),a[href],[role^=menuitem]")].filter((i) => i.closest("[role=menu]") === el);
-  el.addEventListener("toggle", (e) => {
-    if ((e as ToggleEvent).newState !== "open") return;
-    const all = items();
-    for (const i of all) {
+  // its own items, not a menu's in it: each given its role and out of the Tab order (one added while it
+  // is open too); the keys move through those not disabled
+  const own = () => [...el.querySelectorAll<HTMLElement>("button,a[href],[role^=menuitem]")].filter((i) => i.closest("[role=menu]") === el);
+  const prepare = () => {
+    for (const i of own()) {
       i.tabIndex = -1;
       if (i.hasAttribute("role")) continue;
       const pressed = i.getAttribute("aria-pressed");
       i.setAttribute("role", pressed === null ? "menuitem" : "menuitemcheckbox");
       if (pressed !== null) i.setAttribute("aria-checked", pressed), i.removeAttribute("aria-pressed");
     }
-    all[0]?.focus();
-  });
+  };
+  const items = () => own().filter((i) => !i.matches(":disabled") && i.getAttribute("aria-disabled") !== "true");
+  prepare();
+  new MutationObserver(prepare).observe(el, { childList: true, subtree: true });
+  el.addEventListener("toggle", (e) => (e as ToggleEvent).newState === "open" && items()[0]?.focus());
   el.addEventListener("keydown", (e) => {
     const all = items();
     const n = all.length;
