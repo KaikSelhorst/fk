@@ -75,4 +75,6 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
   b.addEventListener("blur", () => close(0));
   b.addEventListener("pointerdown", () => close(0));
   queueMicrotask(() => b.hasAttribute("aria-describedby") || describe());
+  // gone while its tip is shown (or about to be): no pointerleave or blur will come, so the tip closes (#103)
+  onCleanup(() => source === b && ((source = undefined), close(0)));
 }
