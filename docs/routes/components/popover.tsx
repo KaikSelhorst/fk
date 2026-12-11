@@ -185,8 +185,8 @@ export default () => {
       <ul class="points">
         <li>
           <b>A popover that stays open on a click outside</b> (HTML's <code>popover="manual"</code>): given a signal,{" "}
-          <code>popover</code> cannot also take <code>"manual"</code>, and fk makes it <code>auto</code>. Where to write it is still to
-          decide.
+          <code>popover</code> cannot also take <code>"manual"</code>, and fk makes it <code>auto</code>. Decided, not built yet:{" "}
+          <code>popover="manual"</code> written beside the signal.
         </li>
         <li>
           <b>Opened from your code, under its button</b>: set the signal and it opens, but the anchor is the button only when the button
