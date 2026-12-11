@@ -25,7 +25,10 @@ const FLAGS = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", 
   // its URL again then paints ~55 ms later (Edge, CPU 4×): a cold load would
   // pay for the page before it, and only pages that can be cached would (a
   // response with Cache-Control: no-store, as Next.js sends, cannot)
-  "--disable-features=BackForwardCache"];
+  "--disable-features=BackForwardCache",
+  // the sounds a benchmark plays (fk/sound's, Tone.js's) not heard on the machine's speakers: the
+  // audio still runs (its clock, its nodes), only its output is silent
+  "--mute-audio"];
 /**
  * A browser that paints at the display's pace (vsync, 60 fps): for what
  * happens over frames (animations, view transitions), which the flags above
