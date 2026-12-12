@@ -180,7 +180,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
 
 const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "innerText", ...NO_ATTRIBUTE]);
 /** The components' attributes (src/components/): their state's HTML, not themselves (see $sui). */
-const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "listbox", "option", "menu", "tooltip", "shows", "toast"]);
+const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "listbox", "option", "menu", "tooltip", "shows", "toast", "contextmenu"]);
 
 /**
  * A name HTML reads as one attribute: no space, quote, `>`, `/`, `=` or

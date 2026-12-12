@@ -506,4 +506,271 @@ describe.skipIf(!compiled)("components in the page", () => {
     await settle();
     expect([open.value, shown("menu")]).toEqual([false, false]);
   });
+
+  /** A menu with a submenu: Copy, Share (its submenu: Email, Link), Delete. */
+  const withSub = async () => {
+    const open = signal(false);
+    const share = signal(false);
+    const chosen: string[] = [];
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open}>
+          <button id="copy" onClick={() => chosen.push("copy")}>Copy</button>
+          <button id="share" opens={share}>Share</button>
+          <div id="sub" menu={share}>
+            <button id="email" onClick={() => chosen.push("email")}>Email</button>
+            <button id="link">Link</button>
+          </div>
+          <button id="delete">Delete</button>
+        </div>
+        <p id="out">out</p>
+      </main>
+    ));
+    return { open, share, chosen };
+  };
+
+  test("submenu: its item a menuitem with aria-haspopup; → opens it (its first item focused), ← closes it (the focus back), Esc closes it alone", async () => {
+    const { open, share } = await withSub();
+    await tap($("m"));
+    await tick();
+    expect([$("share").getAttribute("role"), $("share").getAttribute("aria-haspopup"), $("sub").getAttribute("role")]).toEqual(["menuitem", "menu", "menu"]);
+    // the parent's keys pass over the submenu's items
+    await key("ArrowDown");
+    expect(active()).toBe("share");
+    await key("ArrowDown");
+    expect(active()).toBe("delete");
+    await key("ArrowUp");
+    await key("ArrowRight");
+    await settle();
+    expect([share.value, shown("sub"), active()]).toEqual([true, true, "email"]);
+    // its own keys: the parent's stay where they were
+    await key("ArrowDown");
+    expect(active()).toBe("link");
+    await key("ArrowLeft");
+    await settle();
+    expect([open.value, share.value, shown("menu"), shown("sub"), active()]).toEqual([true, false, true, false, "share"]);
+    // → again, then Esc: the submenu closes, the menu stays
+    await key("ArrowRight");
+    await settle();
+    await key("Escape");
+    await settle();
+    expect([open.value, share.value, shown("menu"), shown("sub"), active()]).toEqual([true, false, true, false, "share"]);
+    // → on an item with no submenu: nothing
+    await key("ArrowDown");
+    await key("ArrowRight");
+    expect([share.value, active()]).toEqual([false, "delete"]);
+  });
+
+  test("submenu: its item clicked opens it, the menu stays; an item chosen in it closes every menu, the focus back on the first button", async () => {
+    const { open, share, chosen } = await withSub();
+    await tap($("m"));
+    await tick();
+    await tap($("share"));
+    await settle();
+    expect([open.value, share.value, shown("menu"), shown("sub")]).toEqual([true, true, true, true]);
+    await tap($("email"));
+    await settle();
+    expect([open.value, share.value, shown("menu"), shown("sub"), chosen]).toEqual([false, false, false, false, ["email"]]);
+    expect(active()).toBe("m");
+  });
+
+  test("submenu: an item chosen while the pointer's wait to open it runs: no submenu opens after, alone (found in Edge)", async () => {
+    const { open, share } = await withSub();
+    await tap($("m"));
+    await tick();
+    // the pointer on its way: over Share, clicked, then Email clicked, within the wait
+    fire($("share"), "pointerover", { pointerType: "mouse" });
+    await tap($("share"));
+    await settle();
+    await tap($("email"));
+    await new Promise((r) => setTimeout(r, 200));
+    await settle();
+    expect([open.value, share.value, shown("menu"), shown("sub")]).toEqual([false, false, false, false]);
+  });
+
+  test("submenu: Tab in it closes every menu", async () => {
+    const { open, share } = await withSub();
+    await tap($("m"));
+    await tick();
+    await key("ArrowDown");
+    await key("ArrowRight");
+    await settle();
+    await key("Tab");
+    await settle();
+    expect([open.value, share.value, shown("menu"), shown("sub")]).toEqual([false, false, false, false]);
+  });
+
+  test("submenu: the pointer resting on its item opens it, the focus left where it is; on another item, it closes (a touch does neither)", async () => {
+    const { share } = await withSub();
+    await tap($("m"));
+    await tick();
+    const rest = () => new Promise((r) => setTimeout(r, 200));
+    fire($("share"), "pointerover", { pointerType: "mouse" });
+    await rest();
+    await settle();
+    expect([share.value, shown("sub"), active()]).toEqual([true, true, "copy"]);
+    // crossing an item on the way, back on its own within the wait: it stays
+    fire($("delete"), "pointerover", { pointerType: "mouse" });
+    fire($("share"), "pointerover", { pointerType: "mouse" });
+    await rest();
+    expect(shown("sub")).toBe(true);
+    fire($("copy"), "pointerover", { pointerType: "mouse" });
+    await rest();
+    await settle();
+    expect([share.value, shown("sub")]).toEqual([false, false]);
+    fire($("share"), "pointerover", { pointerType: "touch" });
+    await rest();
+    expect(shown("sub")).toBe(false);
+  });
+
+  test("submenu: a popover opened from a menu's item is no submenu (choosing that item closes the menu)", async () => {
+    const open = signal(false);
+    const info = signal(false);
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open}>
+          <button id="i" opens={info}>Info</button>
+        </div>
+        <div id="p" popover={info}>info</div>
+      </main>
+    ));
+    await tap($("m"));
+    await tick();
+    expect(active()).toBe("i");
+    await key("ArrowRight");
+    expect(info.value).toBe(false);
+    await tap($("i"));
+    await settle();
+    expect([open.value, info.value]).toEqual([false, true]);
+  });
+
+  /** A menubar: File (New, Open), Edit (Undo), Help (no menu). */
+  const bar = async () => {
+    const file = signal(false);
+    const edit = signal(false);
+    await page(() => (
+      <main>
+        <div id="bar" role="menubar">
+          <button id="f" opens={file}>File</button>
+          <div id="fm" menu={file}>
+            <button id="new">New</button>
+            <button id="open">Open</button>
+          </div>
+          <button id="e" opens={edit}>Edit</button>
+          <div id="em" menu={edit}>
+            <button id="undo">Undo</button>
+          </div>
+          <button id="h">Help</button>
+        </div>
+        <button id="after">After</button>
+      </main>
+    ));
+    return { file, edit };
+  };
+
+  test("menubar: its items one Tab stop, menuitems; ← → Home End move between them, wrapping", async () => {
+    await bar();
+    await tick();
+    expect(["f", "e", "h"].map((i) => [$(i).getAttribute("role"), $(i).tabIndex])).toEqual([
+      ["menuitem", 0],
+      ["menuitem", -1],
+      ["menuitem", -1],
+    ]);
+    expect(["new", "undo"].map((i) => $(i).getAttribute("role"))).toEqual(["menuitem", "menuitem"]);
+    $("f").focus();
+    await key("ArrowRight");
+    expect(active()).toBe("e");
+    await key("End");
+    expect(active()).toBe("h");
+    await key("ArrowRight");
+    expect(active()).toBe("f");
+    await key("ArrowLeft");
+    expect(active()).toBe("h");
+    await key("Home");
+    expect(active()).toBe("f");
+    // the last one focused is its Tab stop
+    await key("ArrowRight");
+    expect([$("e").tabIndex, $("f").tabIndex]).toEqual([0, -1]);
+    expect((await tab())?.id).toBe("after");
+    expect((await tab(true))?.id).toBe("e");
+  });
+
+  test("menubar: ↓ opens an item's menu, its first item focused; in it, → and ← go to the next item's menu; to an item with none, the menu closes", async () => {
+    const { file, edit } = await bar();
+    await tick();
+    $("f").focus();
+    await key("ArrowDown");
+    await settle();
+    expect([file.value, active()]).toEqual([true, "new"]);
+    await key("ArrowRight");
+    await settle();
+    expect([file.value, edit.value, shown("fm"), shown("em"), active()]).toEqual([false, true, false, true, "undo"]);
+    await key("ArrowLeft");
+    await settle();
+    expect([file.value, edit.value, active()]).toEqual([true, false, "new"]);
+    await key("ArrowLeft");
+    await settle();
+    expect([file.value, edit.value, active()]).toEqual([false, false, "h"]);
+  });
+
+  test("menubar: with a menu open, ← → on its items and the pointer on another item open that one's", async () => {
+    const { file, edit } = await bar();
+    await tick();
+    await tap($("f"));
+    await settle();
+    expect(file.value).toBe(true);
+    fire($("e"), "pointerover", { pointerType: "mouse" });
+    await settle();
+    expect([file.value, edit.value, active()]).toEqual([false, true, "undo"]);
+    // with none open, the pointer opens nothing
+    await key("Escape");
+    await settle();
+    fire($("f"), "pointerover", { pointerType: "mouse" });
+    await settle();
+    expect([file.value, edit.value]).toEqual([false, false]);
+  });
+
+  test("context menu: a right click opens the menu where the pointer is, its first item focused; closed, it is where its CSS puts it", async () => {
+    const ctx = signal(false);
+    await page(() => (
+      <main>
+        <section id="area" contextmenu={ctx}>
+          area
+        </section>
+        <div id="cm" menu={ctx}>
+          <button id="rename">Rename</button>
+        </div>
+        <button id="b" opens={ctx}>More</button>
+      </main>
+    ));
+    const e = fire($("area"), "contextmenu", { clientX: 40, clientY: 30, cancelable: true });
+    await settle();
+    expect(e.defaultPrevented).toBe(true);
+    expect([ctx.value, shown("cm"), active()]).toEqual([true, true, "rename"]);
+    expect([$("cm").style.position, $("cm").style.inset]).toEqual(["fixed", "30px auto auto 40px"]);
+    await tap($("rename"));
+    await settle();
+    // (the shim deletes a style property set to "", the browser reads "")
+    expect([ctx.value, shown("cm"), $("cm").style.position ?? "", $("cm").style.inset ?? ""]).toEqual([false, false, "", ""]);
+    // opened by its button: no place of the pointer's
+    await tap($("b"));
+    await settle();
+    expect([shown("cm"), $("cm").style.inset ?? ""]).toEqual([true, ""]);
+    await tap($("b"));
+    await settle();
+    // near the window's corner (1024 × 768 in the shim), kept on the screen: moved back by its size
+    $("cm").getBoundingClientRect = () => ({ width: 100, height: 50 });
+    fire($("area"), "contextmenu", { clientX: 1000, clientY: 760, cancelable: true });
+    await settle();
+    expect($("cm").style.inset).toBe("718px auto auto 924px");
+    await key("Escape");
+    await settle();
+    // from the keyboard (the ContextMenu key, Shift+F10: no pointer), under the focused element's corner
+    $("area").getBoundingClientRect = () => ({ left: 8, bottom: 120 });
+    fire($("area"), "contextmenu", { clientX: 0, clientY: 0, cancelable: true });
+    await settle();
+    expect([shown("cm"), $("cm").style.inset]).toEqual([true, "120px auto auto 8px"]);
+  });
 });

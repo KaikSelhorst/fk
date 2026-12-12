@@ -1,0 +1,62 @@
+// menubar (compiled, see GUIDELINES.md, "Components"): `role="menubar"` written in the JSX, ARIA's own
+// attribute, as a toolbar's. Its items (buttons, each `opens` a `menu`) are one stop in the Tab order
+// (the last one focused); ← → Home End move between them, ↓ opens an item's menu, and with a menu
+// open, ← → (in it, where no submenu takes them) and the pointer go to the next item's menu. No
+// signal: a menubar has no state of its own, its menus have theirs.
+import { tied } from "./shared";
+
+type Item = HTMLButtonElement & { popoverTargetElement: (HTMLElement & { $b?: HTMLElement }) | null };
+
+/** `role="menubar"` (compiled): its items, one Tab stop, moved through with the arrow keys, opening their menus. */
+export function $menubar(bar: HTMLElement) {
+  if (tied(bar, "menubar")) return;
+  // its own items: not a menu's in it, nor a disabled one
+  const own = () => [...bar.querySelectorAll<Item>("button,a[href],[role^=menuitem]")].filter((i) => !i.matches(":disabled") && i.parentElement!.closest("[role=menubar],[role=menu]") === bar);
+  let at: HTMLElement | undefined;
+  const rove = (to?: HTMLElement) => {
+    const all = own();
+    at = to ?? (at !== undefined && all.includes(at as Item) ? at : all[0]);
+    for (const i of all) (i.tabIndex = i === at ? 0 : -1), i.hasAttribute("role") || i.setAttribute("role", "menuitem");
+  };
+  queueMicrotask(() => rove());
+  new MutationObserver(() => rove()).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+  bar.addEventListener("focusin", (e) => own().includes(e.target as Item) && rove(e.target as HTMLElement));
+  /** The item whose menu is open, if one is. */
+  const opened = () => own().find((i) => i.popoverTargetElement?.matches(":popover-open"));
+  /** The focus on `to`, its menu opened if `open`; the one open before closed. */
+  const go = (to: Item, open: boolean) => {
+    const o = opened();
+    if (o && o !== to) o.popoverTargetElement!.hidePopover();
+    to.focus();
+    if (open && to.popoverTargetElement && !to.popoverTargetElement.matches(":popover-open")) to.click();
+  };
+  bar.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented) return;
+    const all = own();
+    const n = all.length;
+    const k = e.key;
+    const t = e.target as Element;
+    // in a menu of the bar's (its own keys taken first: a submenu's → and ←): ← → to the next item's menu
+    const menu = t.closest("[role=menu]");
+    const item = menu ? opened() : (t as Item);
+    const i = all.indexOf(item!);
+    if (i < 0) return;
+    const step = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0;
+    if (menu) {
+      // (a submenu's ← closes it, before: here, its → where no submenu of its own opens)
+      if (step === 0) return;
+      e.preventDefault();
+      return go(all[(i + step + n) % n]!, true);
+    }
+    const to = step ? (i + step + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
+    if (to >= 0) return e.preventDefault(), go(all[to]!, opened() !== undefined);
+    // ↓: its menu opens, the focus on its first item
+    if (k === "ArrowDown" && item!.popoverTargetElement) e.preventDefault(), go(item!, true);
+  });
+  // a menu open: the pointer on another item opens that one's
+  bar.addEventListener("pointerover", (e) => {
+    const o = opened();
+    const to = (e.target as Element).closest<Item>("button,a[href],[role^=menuitem]");
+    if (e.pointerType !== "touch" && o && to && to !== o && own().includes(to)) go(to, true);
+  });
+}

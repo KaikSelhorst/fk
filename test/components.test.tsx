@@ -427,6 +427,13 @@ describe.skipIf(!compiled)("components", () => {
     expect(compile(`export const T = () => <div role="toolbar"><button>B</button></div>;`)).toContain("_$toolbar(");
     expect(compile(`export const T = () => <Bar role="toolbar"><button>B</button></Bar>;`)).toContain("_$toolbar(_el)");
     expect(compile(`export const T = () => <div role="group"><button>B</button></div>;`)).not.toContain("_$toolbar(");
+    // role="menubar" too, with its own keys
+    expect(compile(`export const T = () => <div role="menubar"><button>B</button></div>;`)).toContain("_$menubar(");
+    expect(compile(`export const T = () => <Bar role="menubar" />;`)).toContain("_$menubar(_el)");
+    // contextmenu={signal}: the component's attribute, not the element's
+    const cm = compile(`export const T = () => <section contextmenu={ctx}>a</section>;`);
+    expect(cm).toContain("_$contextmenu(");
+    expect(cm).not.toContain('"contextmenu"');
   });
 
   test("tabs with none selected: the first one stays in the Tab order", async () => {
@@ -491,6 +498,9 @@ describe.skipIf(!compiled)("components", () => {
     // a listbox: its role and Tab stop written once (not the list role the options give too), its options' state
     expect(html).toContain('<ul popover="" role="listbox" tabindex="0"><li role="option" aria-selected="false">Apple</li><li role="option" aria-selected="true">Pear</li></ul>');
     expect(html).toContain('<div role="toolbar"><button>B</button></div>');
+    // a menubar's role as written; a context menu's signal is no attribute
+    expect(html).toContain('<div role="menubar"><button type="button">File</button></div>');
+    expect(html).toContain("<section>area</section>");
     // one that stays open on a click outside: popover="manual", its menu's too
     expect(html).toContain('<div popover="manual" data-popover="manual">pinned</div>');
     expect(html).toContain('<div role="menu" popover="manual" data-popover="manual"><button>Pinned</button></div>');

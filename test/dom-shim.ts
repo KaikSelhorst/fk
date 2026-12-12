@@ -988,6 +988,9 @@ export const history: any = {
 };
 (globalThis as any).window = window;
 (globalThis as any).history = history;
+// the viewport's size, a laptop's (a popup kept on the screen reads it), on the window and as globals
+window.innerWidth = (globalThis as any).innerWidth = 1024;
+window.innerHeight = (globalThis as any).innerHeight = 768;
 
 /**
  * Dispatches an event at `target`, as the browser does: capture listeners from the window down, the

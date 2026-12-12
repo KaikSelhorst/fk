@@ -162,7 +162,7 @@ export default () => {
           [<code>value</code>, <code>{"<button>"}</code>, "any value, read once", "what it stands for in a group or a list"],
         ]}
       />
-      <Cost bytes="516" />
+      <Cost bytes="517" />
 
       <h2>Not included</h2>
       <ul class="points">

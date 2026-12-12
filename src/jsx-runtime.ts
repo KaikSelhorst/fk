@@ -127,8 +127,10 @@ type Common<E> = EventProps<E> & {
   option?: Signal<any>;
   /** a list to choose from: the signal is its chosen option's `value`; ↑ ↓ Home End and letters move it, Enter, Space or a click chooses and closes the popover it is in */
   listbox?: Signal<any>;
-  /** a menu (a popover of actions, `opens` on its button): open while the signal holds its `value` (is truthy, with none) */
+  /** a menu (a popover of actions, `opens` on its button): open while the signal holds its `value` (is truthy, with none); written in a menu, opened by one of its items, a submenu */
   menu?: Signal<any>;
+  /** a right click, a long press, the ContextMenu key or Shift+F10 here opens the `menu` (or popover) of the same signal and `value`, where the pointer is */
+  contextmenu?: Signal<any>;
   /** a tip, shown while the signal holds its `value` (is truthy, with none): `shows` on what it describes opens it */
   tooltip?: Signal<any>;
   /** hovered or focused from the keyboard, opens the `tooltip` of the same signal and `value`, which describes it */

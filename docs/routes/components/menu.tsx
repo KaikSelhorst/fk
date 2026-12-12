@@ -1,4 +1,5 @@
-// /components/menu: menu, its button's opens, a toggle in it (src/components/menu.ts).
+// /components/menu: menu, its button's opens, a toggle in it, a submenu, a menubar and a context menu
+// (src/components/menu.ts, menubar.ts; contextmenu in popup.ts).
 import { signal } from "fk";
 import { prerender } from "fk/routes";
 import { Code } from "../../code";
@@ -6,7 +7,8 @@ import { ComponentPage, Cost, Demo, Keys, LiveHtml, Look, Ref } from "../../page
 
 export const paths = prerender();
 
-const description = "fk's menu: a popover of actions, opened by its button, moved through with the arrow keys and a letter, closed once one is chosen.";
+const description =
+  "fk's menu: a popover of actions, opened by its button, moved through with the arrow keys and a letter, closed once one is chosen; submenus, a menubar and a context menu.";
 
 const CSS = `
   .menu {
@@ -55,6 +57,28 @@ const CSS = `
   .menu [aria-checked="true"]::before {
     visibility: visible;
   }
+  /* a submenu: beside its item */
+  .menu .menu {
+    position-area: right span-bottom;
+    margin: 0 0 0 4px;
+  }
+  .menubar {
+    display: flex;
+    gap: 0.25rem;
+  }
+  /* a context menu: where the pointer is (fk places it), no anchor */
+  .menu.at-pointer {
+    position-area: none;
+    margin: 0;
+  }
+  .area {
+    display: grid;
+    place-items: center;
+    height: 8rem;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    color: var(--muted);
+  }
   .menu hr {
     margin: 0.3rem 0;
     border: 0;
@@ -70,6 +94,13 @@ export default () => {
   const account = signal(false);
   const view = signal(false);
   const panels = signal<string[]>(["files"]);
+  const more = signal(false);
+  const share = signal(false);
+  const file = signal(false);
+  const edit = signal(false);
+  const recent = signal(false);
+  const context = signal(false);
+  const picked = signal("");
   return (
     <ComponentPage slug="menu" description={description}>
       <Look css={CSS} />
@@ -194,6 +225,107 @@ export default () => {
         </div>
       `}</Code>
 
+      <h3>A submenu</h3>
+      <p>
+        A <code>menu</code> written in a menu, opened by one of its items (<code>opens</code>), is a submenu: <kbd>→</kbd> on its item
+        opens it, <kbd>←</kbd> or <kbd>Esc</kbd> closes it, the pointer resting on its item opens it, and an item chosen in it closes every
+        menu it is in. Beside its item, with CSS: <code>position-area: right span-bottom</code>.
+      </p>
+      <Demo state={`more.value = ${more.value} · share.value = ${share.value}${picked.value ? ` · last: ${picked.value}` : ""}`}>
+        <div>
+          <button opens={more}>More ▾</button>
+          <div class="menu" menu={more}>
+            <button onClick={() => (picked.value = "Duplicate")}>Duplicate</button>
+            <button opens={share}>Share ▸</button>
+            <div class="menu" menu={share}>
+              <button onClick={() => (picked.value = "Email")}>Email</button>
+              <button onClick={() => (picked.value = "Copy link")}>Copy link</button>
+            </div>
+            <button onClick={() => (picked.value = "Archive")}>Archive</button>
+          </div>
+        </div>
+      </Demo>
+      <Code>{`
+        <button opens={more}>More ▾</button>
+        <div menu={more}>
+          <button onClick={duplicate}>Duplicate</button>
+          <button opens={share}>Share ▸</button>
+          <div menu={share}>
+            <button onClick={email}>Email</button>
+            <button onClick={copyLink}>Copy link</button>
+          </div>
+          <button onClick={archive}>Archive</button>
+        </div>
+      `}</Code>
+
+      <h3>A menubar</h3>
+      <p>
+        <code>role="menubar"</code>, ARIA's attribute written as is (as a <a href="/components/toolbar">toolbar</a>'s): its buttons, each
+        opening a menu, are one stop in the Tab order. <kbd>←</kbd> <kbd>→</kbd> move between them, <kbd>↓</kbd> opens one's menu, and with
+        a menu open, <kbd>←</kbd> <kbd>→</kbd> and the pointer go to the next one's. No signal of its own: its menus have theirs.
+      </p>
+      <Demo state={`file.value = ${file.value} · edit.value = ${edit.value} · recent.value = ${recent.value}`}>
+        <div class="menubar" role="menubar">
+          <button opens={file}>File</button>
+          <div class="menu" menu={file}>
+            <button onClick={() => (picked.value = "New")}>New</button>
+            <button opens={recent}>Open recent ▸</button>
+            <div class="menu" menu={recent}>
+              <button onClick={() => (picked.value = "notes.md")}>notes.md</button>
+              <button onClick={() => (picked.value = "todo.md")}>todo.md</button>
+            </div>
+            <button onClick={() => (picked.value = "Save")}>Save</button>
+          </div>
+          <button opens={edit}>Edit</button>
+          <div class="menu" menu={edit}>
+            <button onClick={() => (picked.value = "Undo")}>Undo</button>
+            <button onClick={() => (picked.value = "Redo")}>Redo</button>
+          </div>
+        </div>
+      </Demo>
+      <Code>{`
+        <div role="menubar">
+          <button opens={file}>File</button>
+          <div menu={file}>
+            <button onClick={create}>New</button>
+            <button opens={recent}>Open recent ▸</button>
+            <div menu={recent}>…</div>
+            <button onClick={save}>Save</button>
+          </div>
+          <button opens={edit}>Edit</button>
+          <div menu={edit}>…</div>
+        </div>
+      `}</Code>
+
+      <h3>A context menu</h3>
+      <p>
+        <code>contextmenu</code> on an element, given the menu's signal (HTML's old attribute, which named a menu): a right click, a long
+        press, the <kbd>ContextMenu</kbd> key or <kbd>Shift</kbd>+<kbd>F10</kbd> in it opens the menu where the pointer is, kept on the screen.
+        fk places it (<code>position: fixed</code> and its <code>inset</code>, written on it while it is open); opened another way, it is
+        where its CSS puts it.
+      </p>
+      <Demo state={`context.value = ${context.value}${picked.value ? ` · last: ${picked.value}` : ""}`}>
+        <div>
+          <div class="area" contextmenu={context} tabindex="0">
+            Right click here
+          </div>
+          <div class="menu at-pointer" menu={context}>
+            <button onClick={() => (picked.value = "Rename")}>Rename</button>
+            <button onClick={() => (picked.value = "Delete")}>Delete</button>
+          </div>
+        </div>
+      </Demo>
+      <Code>{`
+        <div class="area" contextmenu={context} tabindex="0">Right click here</div>
+        <div menu={context}>
+          <button onClick={rename}>Rename</button>
+          <button onClick={remove}>Delete</button>
+        </div>
+
+        /* no anchor: fk places it */
+        [role="menu"] { position-area: none; margin: 0; }
+      `}</Code>
+
       <h2>Keyboard</h2>
       <Keys
         rows={[
@@ -201,8 +333,10 @@ export default () => {
           [["↓", "↑"], "the next item, the one before (around from the ends)"],
           [["Home", "End"], "the first item, the last"],
           [["a", "…", "z"], "the next item whose text starts with the letter"],
-          [["Esc"], "closes it, the focus back on its button"],
-          [["Tab"], "closes it, and goes on from its button"],
+          [["Esc"], "closes it (a submenu alone), the focus back on its button"],
+          [["Tab"], "closes it (with every menu it is in), and goes on from its button"],
+          [["→"], "on a submenu's item: opens it, the focus on its first item; in a menubar's menu, the next item's menu"],
+          [["←"], "in a submenu: closes it, the focus back on its item; in a menubar's menu, the item's before"],
         ]}
       />
 
@@ -215,6 +349,10 @@ export default () => {
           <code>aria-checked</code> on a toggle; <code>aria-haspopup="menu"</code> on its button.
         </li>
         <li>The items are out of the Tab order: the arrow keys move between them, so the menu is one stop.</li>
+        <li>
+          A submenu's item has <code>aria-haspopup="menu"</code> and the platform's <code>aria-expanded</code>; a menubar's buttons are{" "}
+          <code>menuitem</code>s, one of them in the Tab order.
+        </li>
         <li>
           A <a href="/components/dialog">dialog</a> opened from an item gives the focus back to the menu's button once it closes: the item
           is in a menu closed since.
@@ -247,15 +385,17 @@ export default () => {
           [<code>opens</code>, <code>{"<button>"}</code>, "a signal", "opens it, or closes it"],
           [<code>toggle</code>, "an item", "a signal", <>a checkbox item (see <a href="/components/toggle">Toggle</a>)</>],
           [<code>value</code>, <code>menu</code>, "any value, read once", "which menu, of several on one signal"],
+          [<code>role="menubar"</code>, "any element", "", "a menubar: its buttons one Tab stop, ← → between them, ↓ opening their menus"],
+          [<code>contextmenu</code>, "any element", "a signal", "a right click, a long press or the ContextMenu key in it opens the menu of the same signal, where the pointer is"],
         ]}
       />
-      <Cost bytes="1,643 (the popover's included)" />
+      <Cost bytes="1,912 (the popover's included; a menubar +404, a context menu +264)" />
 
       <h2>Not included</h2>
       <ul class="points">
         <li>
-          <b>Submenus</b> (<kbd>→</kbd> into one, <kbd>←</kbd> out), a <b>menubar</b>, and a <b>context menu</b> opened where the pointer
-          is.
+          <b>A menu kept from going off the screen</b> beside its button or item: that is CSS's (<code>position-try</code>). Only a context
+          menu, placed by fk, is moved back onto it.
         </li>
         <li>
           <b>Radio items</b> (<code>menuitemradio</code>): a <code>toggle</code> with a value is a checkbox item.

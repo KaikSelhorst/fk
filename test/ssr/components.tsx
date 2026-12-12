@@ -51,6 +51,8 @@ export function Page() {
         <li option={fruit} value="pear">Pear</li>
       </ul>
       <div role="toolbar"><button>B</button></div>
+      <div role="menubar"><button opens={actions}>File</button></div>
+      <section contextmenu={actions}>area</section>
       <section tabindex="-1" tabpanel={view} value="own">own</section>
     </main>
   );

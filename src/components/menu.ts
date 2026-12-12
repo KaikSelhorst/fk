@@ -1,11 +1,21 @@
 // menu (compiled, see GUIDELINES.md, "Components"): a popover of actions, open while its signal holds its
 // `value`; `opens` on its button. fk gives the roles, the keys (↑ ↓ Home End, a letter), the focus on its
-// first item, and the close once an item is chosen; a `toggle` in it is a checkbox of the menu's.
+// first item, and the close once an item is chosen; a `toggle` in it is a checkbox of the menu's. A menu
+// written in a menu, opened by one of its items, is a submenu: → opens it, ← and Esc close it, the
+// pointer resting on its item opens it, and an item chosen in it closes every menu it is in.
 import { $popover } from "./popup";
 import { click, off, on, tied, type State } from "./shared";
 
+type Menu = HTMLElement & { $b?: HTMLButtonElement; $i?: () => HTMLElement[]; $q?: boolean };
+
+/** A submenu's item: its submenu, opened or not (the platform's invoker of a menu; another popover is no submenu). */
+const subOf = (i: Element | null) => {
+  const m = (i as HTMLButtonElement | null)?.popoverTargetElement as Menu | null | undefined;
+  return m?.getAttribute("role") === "menu" ? m : null;
+};
+
 /** `menu={signal}` (compiled): a menu while the signal holds its `value` (is truthy, with none). */
-export function $menu(el: HTMLElement, s: State, value?: unknown) {
+export function $menu(el: Menu, s: State, value?: unknown) {
   if (tied(el, "menu")) return;
   if (!el.hasAttribute("role")) el.setAttribute("role", "menu");
   $popover(el, s, value);
@@ -21,16 +31,38 @@ export function $menu(el: HTMLElement, s: State, value?: unknown) {
       if (pressed !== null) i.setAttribute("aria-checked", pressed), i.removeAttribute("aria-pressed");
     }
   };
-  const items = () => own().filter((i) => !i.matches(":disabled") && i.getAttribute("aria-disabled") !== "true");
+  // the pointer resting on an item (a mouse's, a pen's): its submenu opens, another's closes; a moment
+  // later, so the pointer can cross the items on its way into the submenu (none once it closed)
+  let rest: ReturnType<typeof setTimeout> | undefined;
+  const items = (el.$i = () => own().filter((i) => !i.matches(":disabled") && i.getAttribute("aria-disabled") !== "true"));
   prepare();
   new MutationObserver(prepare).observe(el, { childList: true, subtree: true });
-  el.addEventListener("toggle", (e) => (e as ToggleEvent).newState === "open" && items()[0]?.focus());
+  // opened: the focus on its first item, unless the pointer opened it as a submenu (the focus stays);
+  // closed with the focus lost (on <body>, or still in it: a submenu's Esc, the pointer leaving its
+  // item), back on its button
+  el.addEventListener("toggle", (e) => {
+    const quiet = el.$q;
+    el.$q = false;
+    const a = document.activeElement;
+    if ((e as ToggleEvent).newState === "open") quiet || items()[0]?.focus();
+    // (a submenu the pointer was about to open stays closed: an item chosen meanwhile)
+    else if ((clearTimeout(rest), !a || a === document.body || el.contains(a))) el.$b?.focus();
+  });
   el.addEventListener("keydown", (e) => {
+    const k = e.key;
+    // Tab, from it or a submenu: every menu it is in closes
+    if (k === "Tab") return on(s, value, false) && off(s, value);
+    // a submenu's keys are its own
+    if ((e.target as Element).closest("[role=menu]") !== el) return;
     const all = items();
     const n = all.length;
-    const i = all.indexOf(document.activeElement as HTMLElement);
-    const k = e.key;
-    if (k === "Tab") return on(s, value, false) && off(s, value);
+    const at = document.activeElement as HTMLElement;
+    const i = all.indexOf(at);
+    const sub = subOf(at);
+    // → on a submenu's item: it opens (its first item focused), or the focus goes in
+    if (k === "ArrowRight" && sub) return e.preventDefault(), sub.matches(":popover-open") ? sub.$i?.()[0]?.focus() : at.click();
+    // ← in a submenu: it closes, the focus back on its item
+    if (k === "ArrowLeft" && el.parentElement?.closest("[role=menu]")) return e.preventDefault(), on(s, value, false) && off(s, value), el.$b?.focus();
     let to =
       k === "ArrowDown" ? (i + 1) % n : k === "ArrowUp" ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
     // a letter: the next item it starts
@@ -41,10 +73,24 @@ export function $menu(el: HTMLElement, s: State, value?: unknown) {
     e.preventDefault();
     all[to]!.focus();
   });
-  // an item chosen: the menu closes (a checkbox's stays; a disabled one is not chosen, #104)
+  el.addEventListener("pointerover", (e) => {
+    const item = (e.target as Element).closest("[role^=menuitem]");
+    if (e.pointerType === "touch" || item?.closest("[role=menu]") !== el) return;
+    clearTimeout(rest);
+    rest = setTimeout(() => {
+      const m = subOf(item);
+      // its submenu shown (another of this menu's closes, as the platform closes any auto popover not
+      // its own), or the one open closed
+      if (el.matches(":popover-open"))
+        m ? m.matches(":popover-open") || item!.matches(":disabled") || ((m.$q = true), m.showPopover({ source: item as HTMLElement })) : el.querySelector<HTMLElement>("[role=menu]:popover-open")?.hidePopover();
+    }, 150);
+  });
+
+  // an item chosen, in it or a submenu: it closes (a checkbox's stays, a submenu's item opens its
+  // submenu; a disabled one is not chosen, #104)
   click(el, (e) => {
     const item = (e.target as Element).closest("[role^=menuitem]");
-    if (item?.closest("[role=menu]") === el && item.getAttribute("role") !== "menuitemcheckbox" && item.getAttribute("aria-disabled") !== "true" && on(s, value, false))
+    if (item && el.contains(item) && !subOf(item) && item.getAttribute("role") !== "menuitemcheckbox" && item.getAttribute("aria-disabled") !== "true" && on(s, value, false))
       off(s, value);
   });
 }

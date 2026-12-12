@@ -21,6 +21,12 @@ const apps: Record<string, [string, string, string?]> = {
   listbox: [`<div><input combobox={s} /><ul><li option={s} value="a">a</li></ul></div>`, `<div><input /><ul><li>a</li></ul></div>`],
   select: [`<div><button opens={o}>Pick</button><ul popover={o} listbox={s}><li option={s} value="a">a</li></ul></div>`, `<div><button>Pick</button><ul><li>a</li></ul></div>`, "const o = signal(false);"],
   toolbar: [`<div role="toolbar"><button>B</button><button>I</button></div>`, `<div><button>B</button><button>I</button></div>`],
+  // a menu's bar, and a context menu: the menu's own cost not counted (the app without has its menus)
+  menubar: [
+    `<div role="menubar"><button opens={s}>File</button><div menu={s}><button>New</button></div></div>`,
+    `<div><button opens={s}>File</button><div menu={s}><button>New</button></div></div>`,
+  ],
+  contextmenu: [`<div><section contextmenu={s}>area</section><div menu={s}><button>Copy</button></div></div>`, `<div><section>area</section><div menu={s}><button>Copy</button></div></div>`],
 };
 const size = async (jsx: string, setup = "") => {
   const f = join(dir, "main.tsx");

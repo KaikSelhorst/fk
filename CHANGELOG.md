@@ -6,6 +6,22 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Submenus, a menubar and a context menu, on the menu's pattern. A
+  `menu` written in a menu and opened by one of its items (`opens`) is a
+  submenu: → opens it, ← and Esc close it with the focus back on its item,
+  the pointer resting on its item opens it, and an item chosen in it closes
+  every menu it is in. `role="menubar"`, ARIA's attribute written as is:
+  its buttons one stop in the Tab order, ← → Home End between them, ↓
+  opening one's menu, and with a menu open ← → and the pointer going to
+  the next one's. `contextmenu={signal}` on an element: a right click, a
+  long press, the ContextMenu key or Shift+F10 in it opens the menu of the
+  same signal where the pointer is, kept on the screen. Menu 1,643 →
+  1,912 B (every menu: a submenu's keys and pointer, since one from data
+  is out of the compiler's sight); a menubar +404 B, a context menu
+  +264 B, only where written.
+
 ## [0.54.0] - 2026-12-12
 
 Unstyled components: attributes on the platform's elements, each tied to a

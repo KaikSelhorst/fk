@@ -163,3 +163,31 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   });
   onCleanup(() => el.matches(":popover-open") && el.hidePopover());
 }
+
+/**
+ * `contextmenu={signal}` (compiled; HTML's old attribute, a menu's id once): a right click, a long press,
+ * the ContextMenu key or Shift+F10 in the element opens the menu (or popover) of the same signal and
+ * `value` where the pointer is, kept on the screen; opened another way after, it is where its CSS puts it.
+ */
+export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
+  if (tied(area, "contextmenu")) return;
+  area.addEventListener("contextmenu", (e) => {
+    const el = slot(s, value).el;
+    if (el === undefined) return;
+    e.preventDefault();
+    const st = el.style;
+    // from the keyboard, no pointer: under the focused element's corner
+    let { clientX: x, clientY: y } = e;
+    if (!x && !y) ({ left: x, bottom: y } = (e.target as Element).getBoundingClientRect());
+    const at = (x: number, y: number) => (st.inset = `${y}px auto auto ${x}px`);
+    st.position = "fixed";
+    st.margin = "0";
+    at(x, y);
+    const reset = (t: Event) => (t as ToggleEvent).newState === "closed" && (el.removeEventListener("toggle", reset), (st.position = st.margin = st.inset = ""));
+    el.addEventListener("toggle", reset);
+    put(s, value);
+    // on the screen: moved back by what goes past its right or bottom edge
+    const r = el.getBoundingClientRect();
+    at(Math.max(0, Math.min(x, innerWidth - r.width)), Math.max(0, Math.min(y, innerHeight - r.height)));
+  });
+}
