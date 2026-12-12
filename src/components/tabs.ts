@@ -21,6 +21,9 @@ function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
 }
 
 /** The arrow keys (Up and Down in a vertical list), Home and End: the next tab focused and selected. */
+/** Lists already warned of a data-activation around them (development only: none in production): once each. */
+const warned = process.env.NODE_ENV !== "production" ? new WeakSet<Element>() : null;
+
 function keys(e: KeyboardEvent) {
   const tab = e.currentTarget as HTMLElement;
   const list = tab.closest("[role=tablist]");
@@ -36,7 +39,10 @@ function keys(e: KeyboardEvent) {
   else return;
   e.preventDefault();
   tabs[i]!.focus();
-  tabs[i]!.click();
+  // manual activation (data-activation="manual" on the list): the arrows move the focus, Enter or Space selects
+  if (process.env.NODE_ENV !== "production" && !list.hasAttribute("data-activation") && list.parentElement?.closest("[data-activation]:not([role=tablist])") && !warned!.has(list) && warned!.add(list))
+    console.warn("fk: data-activation goes on the list that holds the tabs (role=\"tablist\"), and is on an element around it: the arrows select as they move", list);
+  if (list.getAttribute("data-activation") !== "manual") tabs[i]!.click();
 }
 
 /** The signal's tabs, in the order they were made. */

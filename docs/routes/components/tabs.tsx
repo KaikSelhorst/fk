@@ -357,17 +357,14 @@ export default () => {
           [<code>tabpanel</code>, "any element", "a signal", "shown while the signal holds its value"],
           [<code>value</code>, "both", "any value, read once", "what the tab and its panel stand for"],
           [<code>aria-orientation</code>, "the list", <code>"vertical"</code>, "↑ ↓ instead of ← →"],
+          [<code>data-activation</code>, "the list", <code>"manual"</code>, "the arrows move the focus only; Enter or Space selects (the APG's manual activation)"],
           [<code>role="tablist"</code>, "any element", "", "that element is the list, instead of the one holding the tabs"],
         ]}
       />
-      <Cost bytes="1,221" />
+      <Cost bytes="1,244" />
 
       <h2>Not included</h2>
       <ul class="points">
-        <li>
-          <b>Manual activation</b> (the arrows move the focus, <kbd>Enter</kbd> selects): the arrows select as they move. Where to write
-          such a setting is still to decide (GUIDELINES.md, "Where fk stands").
-        </li>
         <li>
           <b>Tabs that close</b>: a button beside each tab, taking the item out of the signal's list, as in "Tabs from data".
         </li>

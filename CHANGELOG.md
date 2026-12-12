@@ -21,7 +21,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   list has several on at once. fk gives the roles, the `aria-*`, the ids,
   the keys (arrows, Home, End, a letter in a menu, Enter), the exit before a
   dialog closes (`data-closing`), a tooltip's waits, a toast's time
-  (`data-duration` on it) and its reading out. The list of tabs or options
+  (`data-duration` on it) and its reading out. Their settings are HTML's
+  or ARIA's where those have one, else a `data-*` on the element:
+  `data-activation="manual"` on a list of tabs (the arrows move the focus,
+  Enter or Space selects), `aria-orientation="horizontal"` on a listbox,
+  `data-delay` on a tooltip (its wait on hover, 600 ms), and
+  `data-popover="manual"` on a popover or a menu (HTML's
+  `popover="manual"`: a click outside and Esc leave it open). The list of tabs or options
   is the element that holds them all (a `<li>` around each is fine), or the
   one the app wrote the role on. The server writes the same state into the
   HTML: the list's role, each tab tied to its panel by ids, so a page is
@@ -32,9 +38,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   row's index) is a build error: it is read once, so it names the item.
   Each its module in `src/components/`, gzip over the same app without
   (`bench/meta/components.ts`, each with its buttons): dialog 1,362 B,
-  popover 1,144 B, menu 1,628 B (the popover's included), tooltip 843 B,
-  toast 747 B, details 263 B, tabs 1,221 B, toggle 516 B, combobox
-  949 B, a select (listbox, its popover included) 2,258 B, toolbar
+  popover 1,160 B, menu 1,643 B (the popover's included), tooltip 895 B,
+  toast 747 B, details 263 B, tabs 1,244 B, toggle 516 B, combobox
+  949 B, a select (listbox, its popover included) 2,309 B, toolbar
   519 B; 0 B for an app without them. A button's own `onClick` runs
   before its component's change, with the state the click was on (the
   item a dialog asks about), and `preventDefault()` there keeps it.

@@ -140,7 +140,7 @@ export default () => {
       <Ref
         head={["What", "The tip"]}
         rows={[
-          ["The pointer (a mouse, a pen) on what it describes", "shown after 600 ms"],
+          ["The pointer (a mouse, a pen) on what it describes", "shown after 600 ms (its data-delay)"],
           ["Then on another of the same kind, within 300 ms", "shown at once (no wait from one tip to the next)"],
           ["The pointer leaves", "hidden after 100 ms: time to move onto the tip, which keeps it"],
           ["The keyboard's focus on it", "shown at once; hidden as the focus leaves"],
@@ -195,14 +195,16 @@ export default () => {
           [<code>tooltip</code>, "any element", "a signal", "a tip, shown while the signal holds its value (is truthy, without one)"],
           [<code>shows</code>, "any element", "a signal", "its hover and keyboard focus show the tip of the same value, which describes it"],
           [<code>value</code>, "both", "any value, read once", "which tip, of several on one signal"],
+          [<code>data-delay</code>, "the tip", "ms (600)", "its wait on hover; one that is no number warns in development and waits 600"],
         ]}
       />
-      <Cost bytes="843" />
+      <Cost bytes="895" />
 
       <h2>Not included</h2>
       <ul class="points">
         <li>
-          <b>Other waits</b> than 600, 300 and 100 ms: where to write such a setting is still to decide.
+          <b>Other waits</b> than the hover's: the next tip at once (300 ms after one closed) and the pointer's way to the tip (100 ms) are
+          fixed.
         </li>
         <li>
           <b>A tip on a disabled button</b>: a disabled button gets no hover or focus; describe it with text beside it.

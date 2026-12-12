@@ -213,7 +213,7 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
     if (k === "value" && valued) continue;
     if (k === "class") s += $scls(props[k]);
     else if ((UI.has(k) || k === "popover") && signal) {
-      const ui = $sui(k, props[k], props.value, typed, props.id != null, props.tabindex != null || props.tabIndex != null);
+      const ui = $sui(k, props[k], props.value, typed, props.id != null, props.tabindex != null || props.tabIndex != null, props["data-popover"] === "manual");
       typed ||= ui.startsWith(' type="button"');
       s += ui;
     } else if (!UI.has(k)) s += $sa(name, props[k]);
@@ -757,11 +757,11 @@ export const uiId = (s: unknown, value: unknown, tab: boolean) =>
  * type, which gets `type="button"` (it submits no form). `id`: whether the
  * element has its own.
  */
-export function $sui(name: string, s: unknown, value: unknown, typed: boolean, id = false, tabbed = false): string {
+export function $sui(name: string, s: unknown, value: unknown, typed: boolean, id = false, tabbed = false, manual = false): string {
   const v = typeof s === "object" && s !== null ? (s as { value: unknown }).value : s;
   const on = value === undefined ? !!v : Array.isArray(v) ? v.includes(value) : v === value;
   const type = typed ? "" : ' type="button"';
-  if (name === "popover") return typeof s === "object" && s !== null ? ' popover=""' : $sa("popover", s);
+  if (name === "popover") return typeof s === "object" && s !== null ? (manual ? ' popover="manual"' : ' popover=""') : $sa("popover", s);
   // a tab and its panel tied by ids made from the signal and the value, so each names the other before
   // either is written (one with its own id: the browser ties them again as it hydrates)
   if (name === "tab" || name === "tabpanel") {
@@ -774,7 +774,7 @@ export function $sui(name: string, s: unknown, value: unknown, typed: boolean, i
   if (name === "option") return ` role="option" aria-selected="${on}"`;
   if (name === "combobox") return ' role="combobox" aria-autocomplete="list"';
   if (name === "listbox") return ` role="listbox"${tabbed ? "" : ' tabindex="0"'}`;
-  if (name === "menu") return ' role="menu" popover=""';
+  if (name === "menu") return ` role="menu" popover="${manual ? "manual" : ""}"`;
   if (name === "tooltip") return ' role="tooltip" popover="hint"';
   if (name === "open") return on ? " open" : "";
   return name === "opens" || name === "closes" ? type : "";

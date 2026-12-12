@@ -101,7 +101,9 @@ export function $listbox(box: HTMLElement, s: State) {
       if (o !== undefined) l.pick!(o);
       return;
     }
-    let to = k === "ArrowDown" ? Math.min(i + 1, n - 1) : k === "ArrowUp" ? Math.max(i - 1, 0) : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
+    // a horizontal list (aria-orientation): ← → in place of ↑ ↓
+    const across = box.getAttribute("aria-orientation") === "horizontal";
+    let to = k === (across ? "ArrowRight" : "ArrowDown") ? Math.min(i + 1, n - 1) : k === (across ? "ArrowLeft" : "ArrowUp") ? Math.max(i - 1, 0) : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
     // letters typed: the next option they start; one letter again and again goes through those it starts
     if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       typed = (going ? typed : "") + k.toLowerCase();

@@ -137,15 +137,15 @@ export default () => {
         head={["Component", "gzip"]}
         rows={[
           ["Dialog", "1,362 B"],
-          ["Popover", "1,144 B"],
-          ["Menu (its popover included)", "1,628 B"],
-          ["Tooltip", "843 B"],
+          ["Popover", "1,160 B"],
+          ["Menu (its popover included)", "1,643 B"],
+          ["Tooltip", "895 B"],
           ["Toast", "747 B"],
           ["Accordion", "263 B"],
-          ["Tabs", "1,221 B"],
+          ["Tabs", "1,244 B"],
           ["Toggle", "516 B"],
           ["Combobox", "949 B"],
-          ["Listbox, as a select (its popover included)", "2,258 B"],
+          ["Listbox, as a select (its popover included)", "2,309 B"],
           ["Toolbar", "519 B"],
         ]}
       />

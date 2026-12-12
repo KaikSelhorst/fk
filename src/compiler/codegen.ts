@@ -853,7 +853,11 @@ export class Codegen {
           const id = el.attrs.some((x) => x.kind !== "spread" && x.name === "id");
           // its own tabindex written: fk's (a panel's, a listbox's) left out
           const tabbed = el.attrs.some((x) => x.kind !== "spread" && x.name === "tabindex");
-          dyn(`_$sui(${JSON.stringify(name)}, ${val({ code: codeOf(a), live: false, deref: false })}, ${val({ code: vc, live: false, deref: false })}, ${typed}${id || tabbed ? `, ${id}` : ""}${tabbed ? ", true" : ""})`);
+          // a popover (a menu) that stays open on a click outside: popover="manual"
+          const manual = el.attrs.some((x) => x.kind === "string" && x.name === "data-popover" && x.value === "manual");
+          const flags = [id, tabbed, manual];
+          while (flags.length > 0 && !flags.at(-1)) flags.pop();
+          dyn(`_$sui(${JSON.stringify(name)}, ${val({ code: codeOf(a), live: false, deref: false })}, ${val({ code: vc, live: false, deref: false })}, ${typed}${flags.map((f) => `, ${f}`).join("")})`);
           continue;
         }
         if (a.kind === "expr" || PROPERTIES.has(name)) {

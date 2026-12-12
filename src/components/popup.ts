@@ -137,7 +137,8 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   const st = s as State;
   tie(st, value, el);
   (el as Moving).$o = true;
-  if (!el.hasAttribute("popover")) el.popover = "auto";
+  // one that stays open on a click outside: data-popover="manual" (popover holds the signal)
+  if (!el.hasAttribute("popover")) el.popover = el.getAttribute("data-popover") === "manual" ? "manual" : "auto";
   // the platform opening or closing it (its button, a click outside, Esc, another popover): the signal
   // follows at once, in the order the platform goes (toggle comes later, after the next one opened),
   // and the effect leaves it to the platform

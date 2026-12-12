@@ -491,6 +491,9 @@ describe.skipIf(!compiled)("components", () => {
     // a listbox: its role and Tab stop written once (not the list role the options give too), its options' state
     expect(html).toContain('<ul popover="" role="listbox" tabindex="0"><li role="option" aria-selected="false">Apple</li><li role="option" aria-selected="true">Pear</li></ul>');
     expect(html).toContain('<div role="toolbar"><button>B</button></div>');
+    // one that stays open on a click outside: popover="manual", its menu's too
+    expect(html).toContain('<div popover="manual" data-popover="manual">pinned</div>');
+    expect(html).toContain('<div role="menu" popover="manual" data-popover="manual"><button>Pinned</button></div>');
     // its own tabindex written: kept, fk's left out (#102)
     expect(html).toContain('<section tabindex="-1" role="tabpanel" hidden id="fk-s1-own-p" aria-labelledby');
     expect(html).toContain('<details><summary>Returns</summary></details>');

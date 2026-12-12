@@ -177,17 +177,13 @@ export default () => {
           [<code>value</code>, "all three", "any value, read once", "which popover, of several on one signal"],
           [<code>enter</code>, "the popover", "a function of the element", "animates it each time it opens"],
           [<code>leave</code>, "the popover", "a function of the element", "animates it as it closes (its buttons, or its signal set off); what it returns is waited for"],
+          [<code>data-popover</code>, "the popover", <code>"manual"</code>, "HTML's popover=\"manual\" (popover holds the signal): a click outside and Esc leave it open, and another popover opening does not close it"],
         ]}
       />
-      <Cost bytes="1,144" />
+      <Cost bytes="1,160" />
 
       <h2>Not included</h2>
       <ul class="points">
-        <li>
-          <b>A popover that stays open on a click outside</b> (HTML's <code>popover="manual"</code>): given a signal,{" "}
-          <code>popover</code> cannot also take <code>"manual"</code>, and fk makes it <code>auto</code>. Decided, not built yet:{" "}
-          <code>popover="manual"</code> written beside the signal.
-        </li>
         <li>
           <b>Opened from your code, under its button</b>: set the signal and it opens, but the anchor is the button only when the button
           opened it; place it with its CSS otherwise.

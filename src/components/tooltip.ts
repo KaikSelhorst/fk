@@ -56,22 +56,34 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   });
 }
 
+/** Tips already warned of their data-delay (development only: none in production): once each. */
+const warned = process.env.NODE_ENV !== "production" ? new WeakSet<Element>() : null;
+/** A tip's data-delay that is no wait fk can keep (development): warned once. */
+function badDelay(el: Element) {
+  if (!warned!.has(el) && warned!.add(el))
+    console.warn(`fk: tooltip's data-delay is its wait on hover in ms (a number, 0 or more, under 2³¹: about 24 days), and got ${JSON.stringify(el.getAttribute("data-delay"))}: it waits 600`);
+}
+
 /** `shows={signal}` (compiled): hovered (a mouse's, a pen's) or focused from the keyboard, shows the tip of its `value`. */
 export function $shows(b: HTMLElement, s: State, value?: unknown) {
   if (tied(b, "shows")) return;
   const tip = () => tips.get(s)?.get(value);
   const describe = (x = tip()) => x && b.setAttribute("aria-describedby", idOf(x.el));
-  const open = (wait: number) => {
+  const open = (hover?: boolean) => {
     const x = tip();
     if (x === undefined) return;
     describe(x);
     source = b;
-    x.set(true, Date.now() - seen < 300 ? 0 : wait);
+    // its wait on hover: data-delay in ms (600), under 2³¹ (a timer past it, Infinity's too, fires at once)
+    const ms = +(x.el.getAttribute("data-delay") ?? 600);
+    const ok = ms >= 0 && ms < 2 ** 31;
+    if (process.env.NODE_ENV !== "production" && !ok) badDelay(x.el);
+    x.set(true, !hover || Date.now() - seen < 300 ? 0 : ok ? ms : 600);
   };
   const close = (wait: number) => tip()?.set(false, wait);
-  b.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && open(600));
+  b.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && open(true));
   b.addEventListener("pointerleave", () => close(100));
-  b.addEventListener("focus", () => b.matches(":focus-visible") && open(0));
+  b.addEventListener("focus", () => b.matches(":focus-visible") && open());
   b.addEventListener("blur", () => close(0));
   b.addEventListener("pointerdown", () => close(0));
   queueMicrotask(() => b.hasAttribute("aria-describedby") || describe());

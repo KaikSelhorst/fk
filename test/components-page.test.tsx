@@ -1,7 +1,7 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, key, tab, tap } from "./dom-shim";
-import { afterEach, describe, expect, test } from "bun:test";
+import { document, fire, key, tab, tap } from "./dom-shim";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { signal } from "fk";
 
 const tick = () => new Promise((r) => setTimeout(r));
@@ -336,5 +336,174 @@ describe.skipIf(!compiled)("components in the page", () => {
     // Esc and a click outside are the platform's light dismiss, which cannot wait: hidden at once (#98 stays open for them)
     await key("Escape");
     expect([help.value, shown("p")]).toEqual([false, false]);
+  });
+
+  test("data-activation on an element around the list: the arrows select as they move, and a warning in development says where it goes", async () => {
+    const view = signal("a");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    await page(() => (
+      <main data-activation="manual">
+        <div>
+          <button id="a" tab={view} value="a">A</button>
+          <button id="b" tab={view} value="b">B</button>
+        </div>
+      </main>
+    ));
+    $("a").focus();
+    await key("ArrowRight");
+    expect(view.value).toBe("b");
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("data-activation goes on the list that holds the tabs"), expect.anything());
+    // once a list, not once a key
+    await key("ArrowLeft");
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  test("data-activation on the list itself with another value (an expression): the arrows select, and no warning", async () => {
+    const view = signal("a");
+    const mode = signal("auto");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    await page(() => (
+      <main>
+        <div data-activation={mode.value as any}>
+          <button id="a" tab={view} value="a">A</button>
+          <button id="b" tab={view} value="b">B</button>
+        </div>
+      </main>
+    ));
+    $("a").focus();
+    await key("ArrowRight");
+    expect([view.value, warn.mock.calls.length]).toEqual(["b", 0]);
+    mode.value = "manual";
+    await tick();
+    await key("ArrowLeft");
+    expect([active(), view.value]).toEqual(["a", "b"]);
+    warn.mockRestore();
+  });
+
+  test("tabs with data-activation=\"manual\": the arrows move the focus only; Enter or Space selects", async () => {
+    const view = signal("a");
+    await page(() => (
+      <main>
+        <div data-activation="manual">
+          <button id="a" tab={view} value="a">A</button>
+          <button id="b" tab={view} value="b">B</button>
+        </div>
+        <section tabpanel={view} value="a">a</section>
+        <section tabpanel={view} value="b">b</section>
+      </main>
+    ));
+    $("a").focus();
+    await key("ArrowRight");
+    expect([active(), view.value]).toEqual(["b", "a"]);
+    await key("Enter");
+    expect(view.value).toBe("b");
+    await key("ArrowLeft");
+    await key(" ");
+    expect([active(), view.value]).toEqual(["a", "a"]);
+  });
+
+  test("a listbox with aria-orientation=\"horizontal\": ← → move the choice, ↑ ↓ do not", async () => {
+    const size = signal("m");
+    await page(() => (
+      <ul id="l" listbox={size} aria-orientation="horizontal" aria-label="Size">
+        <li option={size} value="s">S</li>
+        <li option={size} value="m">M</li>
+        <li option={size} value="l">L</li>
+      </ul>
+    ));
+    $("l").focus();
+    await key("ArrowRight");
+    expect(size.value).toBe("l");
+    await key("ArrowDown");
+    expect(size.value).toBe("l");
+    await key("ArrowLeft");
+    await key("ArrowLeft");
+    expect(size.value).toBe("s");
+  });
+
+  test("a popover with data-popover=\"manual\": a click outside and Esc leave it open; its buttons and its signal close it", async () => {
+    const pinned = signal(false);
+    await page(() => (
+      <main>
+        <button id="o" opens={pinned}>Pin</button>
+        <div id="p" popover={pinned} data-popover="manual">
+          <button id="x" closes={pinned}>Unpin</button>
+        </div>
+        <p id="out">out</p>
+      </main>
+    ));
+    expect($("p").getAttribute("popover")).toBe("manual");
+    await tap($("o"));
+    await tap($("out"));
+    await key("Escape");
+    expect([pinned.value, shown("p")]).toEqual([true, true]);
+    await tap($("x"));
+    await settle();
+    expect([pinned.value, shown("p")]).toEqual([false, false]);
+  });
+
+  test("tooltip: data-delay is its wait on hover in ms; one that is no number warns, naming what it got, and waits 600", async () => {
+    const quick = signal(false);
+    const odd = signal(false);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    await page(() => (
+      <main>
+        <button id="q" shows={quick}>Quick</button>
+        <span id="tq" tooltip={quick} data-delay="0">now</span>
+        <button id="w" shows={odd}>Odd</button>
+        <span id="tw" tooltip={odd} data-delay={"soon" as any}>later</span>
+      </main>
+    ));
+    fire($("q"), "pointerenter", { pointerType: "mouse", bubbles: false });
+    await tick();
+    expect([quick.value, shown("tq")]).toEqual([true, true]);
+    fire($("q"), "pointerleave", { bubbles: false });
+    // past the 300 ms after a tip closed (100 ms after the pointer left) where the next one shows at once
+    await new Promise((r) => setTimeout(r, 700));
+    fire($("w"), "pointerenter", { pointerType: "mouse", bubbles: false });
+    await tick();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('tooltip\'s data-delay is its wait on hover in ms (a number, 0 or more, under 2³¹: about 24 days), and got "soon"'));
+    expect(odd.value).toBe(false);
+    // Infinity (from an expression) is no number of ms either: a timer past 2³¹ ms would show it at once
+    fire($("w"), "pointerleave", { bubbles: false });
+    $("tw").setAttribute("data-delay", "Infinity");
+    fire($("w"), "pointerenter", { pointerType: "mouse", bubbles: false });
+    await tick();
+    expect(odd.value).toBe(false);
+    $("tw").setAttribute("data-delay", "soon");
+    // once a tip, not once a hover
+    fire($("w"), "pointerleave", { bubbles: false });
+    fire($("w"), "pointerenter", { pointerType: "mouse", bubbles: false });
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  test("a menu with data-popover=\"manual\": a click outside and Esc leave it open; an item chosen and Tab still close it", async () => {
+    const open = signal(false);
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open} data-popover="manual">
+          <button id="copy">Copy</button>
+        </div>
+        <p id="out">out</p>
+      </main>
+    ));
+    expect($("menu").getAttribute("popover")).toBe("manual");
+    await tap($("m"));
+    await tap($("out"));
+    await key("Escape");
+    expect([open.value, shown("menu")]).toEqual([true, true]);
+    await tap($("copy"));
+    await settle();
+    expect([open.value, shown("menu")]).toEqual([false, false]);
+    // the focus on its first item once it is open (its toggle event, a task later)
+    await tap($("m"));
+    await settle();
+    expect(document.activeElement).toBe($("copy"));
+    await key("Tab");
+    await settle();
+    expect([open.value, shown("menu")]).toEqual([false, false]);
   });
 });
