@@ -1,0 +1,87 @@
+{
+  "throttle": 4,
+  "runs": 10,
+  "n": 1000,
+  "results": {
+    "vanilla": {
+      "enterSeen": 264.1000000014901,
+      "enterLongest": 243,
+      "enterDropped": 20,
+      "exitSeen": 255,
+      "exitDone": 255,
+      "exitLongest": 222.29999999999995,
+      "exitDropped": 12
+    },
+    "fk": {
+      "enterSeen": 196.60000000149012,
+      "enterLongest": 174,
+      "enterDropped": 21,
+      "exitSeen": 197.5,
+      "exitDone": 260.20000000298023,
+      "exitLongest": 187.5999999999999,
+      "exitDropped": 12
+    },
+    "solid": {
+      "enterSeen": 280.40000000596046,
+      "enterLongest": 243,
+      "enterDropped": 21,
+      "exitSeen": 4057.5,
+      "exitDone": 4057.5,
+      "exitLongest": 257.3000000000002,
+      "exitDropped": 14
+    },
+    "svelte": {
+      "enterSeen": 678.6000000014901,
+      "enterLongest": 347.4000000000001,
+      "enterDropped": 38,
+      "exitSeen": 580,
+      "exitDone": 831.3000000044703,
+      "exitLongest": 451.39999999999964,
+      "exitDropped": 39
+    },
+    "vue": {
+      "enterSeen": 347.8999999985099,
+      "enterLongest": 194.29999999999995,
+      "enterDropped": 21,
+      "exitSeen": 388.80000000447035,
+      "exitDone": 650.5,
+      "exitLongest": 298.6999999999998,
+      "exitDropped": 30
+    },
+    "react": {
+      "enterSeen": 520,
+      "enterLongest": 486.10000000000014,
+      "enterDropped": 28,
+      "exitSeen": 503.19999999552965,
+      "exitDone": 618.1000000014901,
+      "exitLongest": 403,
+      "exitDropped": 32
+    }
+  },
+  "sizes": {
+    "vanilla": {
+      "gzip": 330,
+      "plain": 209
+    },
+    "fk": {
+      "gzip": 7115,
+      "plain": 6517
+    },
+    "solid": {
+      "gzip": 6978,
+      "plain": 5577
+    },
+    "svelte": {
+      "gzip": 20631,
+      "plain": 19345
+    },
+    "vue": {
+      "gzip": 26082,
+      "plain": 22857
+    },
+    "react": {
+      "gzip": 118447,
+      "plain": 66686
+    }
+  }
+}

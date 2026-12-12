@@ -6,6 +6,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-12
+
+Submenus (a menu in a menu, opened by one of its items), a menubar
+(`role="menubar"` as written) and a context menu (`contextmenu={signal}`,
+where the pointer is). A popover's exit plays on Esc and a click outside
+too, not only when its signal closes it, keeping its anchor and the focus
+where it went (#98). Tabs looked at their signal's tabs once per tab:
+with 1000 tabs, a change 36.9 → 0.7 ms (#126). What each component does
+once it is in the page runs in one microtask for all: 1000 rows with a
+menu, 18.6 → 2.8 ms of script after the render. The browser's runtime
+unchanged (8.44 kB gzip). fk first in 95 of 120 benchmarks, 17 tied, 8
+behind.
+
 ### Added
 
 - Submenus, a menubar and a context menu, on the menu's pattern. A
@@ -3053,7 +3066,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.54.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.55.0...HEAD
+[0.55.0]: https://github.com/KaikSelhorst/fk/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/KaikSelhorst/fk/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/KaikSelhorst/fk/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/KaikSelhorst/fk/compare/v0.51.1...v0.52.0
