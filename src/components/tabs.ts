@@ -48,13 +48,18 @@ function keys(e: KeyboardEvent) {
 /** The signal's tabs, in the order they were made. */
 const tabsOf = (s: State) => [...(pairs.get(s)?.values() ?? [])].map((p) => p[0] as HTMLButtonElement | undefined).filter((t) => t !== undefined);
 
+/** Signals whose tabs are looked at in the next microtask (once each: a list of n tabs made, n calls). */
+const due = new Set<State>();
 /** With no tab selected (none yet, or its tab gone), the first of the signal's tabs not disabled stays in the Tab order. */
 const reach = (s: State) =>
+  due.has(s) ||
+  (due.add(s),
   queueMicrotask(() => {
+    due.delete(s);
     const tabs = tabsOf(s);
     const first = tabs.find((t) => !t.disabled);
     if (first !== undefined && !tabs.some((t) => t.tabIndex === 0)) first.tabIndex = 0;
-  });
+  }));
 
 /** `tab={signal}` (compiled): a tab of the list that holds the signal's tabs, selected while the signal holds its `value`. */
 export function $tab(b: HTMLElement, s: State, value: unknown) {

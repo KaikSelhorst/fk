@@ -2,7 +2,7 @@
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
 import { document, fire, key, tab, tap } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { signal } from "fk";
+import { For, signal } from "fk";
 
 const tick = () => new Promise((r) => setTimeout(r));
 /** a few turns: an exit waited for (a promise), then a dialog's close event (a task) */
@@ -422,6 +422,24 @@ describe.skipIf(!compiled)("components in the page", () => {
     await key("ArrowLeft");
     expect([active(), view.value]).toEqual(["a", "b"]);
     warn.mockRestore();
+  });
+
+  test("tabs: a change looks at the signal's tabs once, not once per tab (#126)", async () => {
+    const s = signal(0);
+    const all = Array.from({ length: 50 }, (_, i) => i);
+    await page(() => (
+      <main>
+        <div>
+          <For each={all}>{(i) => <button id={`t${i}`} tab={s} value={i}>{i}</button>}</For>
+        </div>
+      </main>
+    ));
+    const queued = spyOn(globalThis, "queueMicrotask");
+    s.value = 7;
+    await settle();
+    expect(queued.mock.calls.length).toBeLessThan(5);
+    queued.mockRestore();
+    expect([$("t7").tabIndex, $("t0").tabIndex]).toEqual([0, -1]);
   });
 
   test("tabs with data-activation=\"manual\": the arrows move the focus only; Enter or Space selects", async () => {
