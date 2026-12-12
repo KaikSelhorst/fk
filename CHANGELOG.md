@@ -19,8 +19,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   long press, the ContextMenu key or Shift+F10 in it opens the menu of the
   same signal where the pointer is, kept on the screen. Menu 1,643 →
   1,912 B (every menu: a submenu's keys and pointer, since one from data
-  is out of the compiler's sight); a menubar +404 B, a context menu
-  +264 B, only where written.
+  is out of the compiler's sight); a menubar +403 B, a context menu
+  +295 B, only where written.
+
+### Changed
+
+- A popover's exit (`[data-closing]`, `leave`) plays on Esc and a click
+  outside too, as on its buttons: the browser hides it at once, so fk
+  shows it again before the page is drawn, plays its exit, then hides it.
+  Another popover opening still hides it at once. A menu's, a select's and
+  a context menu's too; Esc in a menu gives the focus back to its button
+  first, and a click outside leaves the focus where it went. Popover
+  1,160 → 1,257 B. (#98)
 
 ## [0.54.0] - 2026-12-12
 

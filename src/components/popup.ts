@@ -144,10 +144,28 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   // and the effect leaves it to the platform
   let platform = false;
   el.addEventListener("beforetoggle", (e) => {
+    // shown again by fk for its exit, or hidden during it: fk's own, not the platform's
+    if (el.hasAttribute("data-closing")) return;
     platform = true;
     // its enter once it is shown (later in this task: showPopover() goes on after this event)
     if ((e as ToggleEvent).newState === "open") on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
-    else if (on(st, value, false)) off(st, value);
+    else if (on(st, value, false)) {
+      off(st, value);
+      // hidden by the platform (Esc, a click outside, hidePopover()): shown again before the page is drawn
+      // for its exit, then hidden; not when another popover opening hid it, which it would close (#98).
+      // Once it is hidden: in a user's event the browser runs the microtasks after this listener, before
+      // it hides it; then in the frame's callbacks, still before the page is drawn
+      const exit = () => {
+        if (el.matches(":popover-open")) return void requestAnimationFrame(exit);
+        if (on(st, value, false) || !el.isConnected) return;
+        for (const p of document.querySelectorAll<HTMLElement>(":popover-open")) if (p.popover === "auto" && !p.contains(el)) return;
+        // (data-closing first: shown again for its exit, not opened)
+        el.setAttribute("data-closing", "");
+        el.showPopover();
+        shut(el, st, value, () => el.hidePopover());
+      };
+      queueMicrotask(exit);
+    }
     platform = false;
   });
   const show = () => {
@@ -163,6 +181,16 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   });
   onCleanup(() => el.matches(":popover-open") && el.hidePopover());
 }
+
+/** A context menu being placed where the pointer is (one at a time, whichever area of the page it is opened from). */
+let placing = false;
+/** A context menu opened another way after (its button, code): where its CSS puts it; shown again for its exit (#98), where it was. */
+const reset = (e: Event) => {
+  const el = e.target as HTMLElement;
+  if ((e as ToggleEvent).newState !== "open" || placing || el.hasAttribute("data-closing")) return;
+  el.removeEventListener("beforetoggle", reset);
+  el.style.position = el.style.margin = el.style.inset = "";
+};
 
 /**
  * `contextmenu={signal}` (compiled; HTML's old attribute, a menu's id once): a right click, a long press,
@@ -183,9 +211,10 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
     st.position = "fixed";
     st.margin = "0";
     at(x, y);
-    const reset = (t: Event) => (t as ToggleEvent).newState === "closed" && (el.removeEventListener("toggle", reset), (st.position = st.margin = st.inset = ""));
-    el.addEventListener("toggle", reset);
+    el.addEventListener("beforetoggle", reset);
+    placing = true;
     put(s, value);
+    placing = false;
     // on the screen: moved back by what goes past its right or bottom edge
     const r = el.getBoundingClientRect();
     at(Math.max(0, Math.min(x, innerWidth - r.width)), Math.max(0, Math.min(y, innerHeight - r.height)));

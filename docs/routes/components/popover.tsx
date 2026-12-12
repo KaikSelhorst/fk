@@ -153,7 +153,7 @@ export default () => {
         rows={[
           [<code>:popover-open</code>, "while it is open"],
           [<code>@starting-style</code>, "where it comes in from"],
-          [<code>[data-closing]</code>, "while its exit plays: fk waits for its animations, then hides it"],
+          [<code>[data-closing]</code>, "while its exit plays: fk waits for its animations, then hides it (pointer-events: none on it lets a click go through to the page)"],
           [<code>position-area</code>, "where it goes around its button (CSS anchor positioning)"],
         ]}
       />
@@ -176,11 +176,11 @@ export default () => {
           [<code>closes</code>, <code>{"<button>"}</code>, "a signal", "closes it"],
           [<code>value</code>, "all three", "any value, read once", "which popover, of several on one signal"],
           [<code>enter</code>, "the popover", "a function of the element", "animates it each time it opens"],
-          [<code>leave</code>, "the popover", "a function of the element", "animates it as it closes (its buttons, or its signal set off); what it returns is waited for"],
+          [<code>leave</code>, "the popover", "a function of the element", "animates it as it closes (its buttons, Esc, a click outside, its signal set off); what it returns is waited for"],
           [<code>data-popover</code>, "the popover", <code>"manual"</code>, "HTML's popover=\"manual\" (popover holds the signal): a click outside and Esc leave it open, and another popover opening does not close it. Any other value, or on an element with no signal, a build error says what to write"],
         ]}
       />
-      <Cost bytes="1,160" />
+      <Cost bytes="1,257" />
 
       <h2>Not included</h2>
       <ul class="points">
@@ -189,8 +189,8 @@ export default () => {
           opened it; place it with its CSS otherwise.
         </li>
         <li>
-          <b>Its exit on Esc or a click outside</b>: the browser hides it at once, with no way to wait; the exit (
-          <code>[data-closing]</code>, <code>leave</code>) plays when its buttons close it or your app sets the signal off.
+          <b>Its exit when another popover opening closes it</b>: hidden at once, as the browser does it; shown again for its exit, it
+          would close the other.
         </li>
       </ul>
     </ComponentPage>

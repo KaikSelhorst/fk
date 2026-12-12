@@ -38,15 +38,16 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   prepare();
   new MutationObserver(prepare).observe(el, { childList: true, subtree: true });
   // opened: the focus on its first item, unless the pointer opened it as a submenu (the focus stays);
-  // closed with the focus lost (on <body>, or still in it: a submenu's Esc, the pointer leaving its
-  // item), back on its button
+  // closed with the focus still in it (a submenu the pointer left, one hidden by code), back on its
+  // button; a click outside leaves it where it went
   el.addEventListener("toggle", (e) => {
     const quiet = el.$q;
     el.$q = false;
     const a = document.activeElement;
-    if ((e as ToggleEvent).newState === "open") quiet || items()[0]?.focus();
+    // (shown again for its exit, #98: not opened, the focus left where it is)
+    if ((e as ToggleEvent).newState === "open") quiet || el.hasAttribute("data-closing") || items()[0]?.focus();
     // (a submenu the pointer was about to open stays closed: an item chosen meanwhile)
-    else if ((clearTimeout(rest), !a || a === document.body || el.contains(a))) el.$b?.focus();
+    else if ((clearTimeout(rest), a && el.contains(a))) el.$b?.focus();
   });
   el.addEventListener("keydown", (e) => {
     const k = e.key;
@@ -54,6 +55,9 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     if (k === "Tab") return on(s, value, false) && off(s, value);
     // a submenu's keys are its own
     if ((e.target as Element).closest("[role=menu]") !== el) return;
+    // Esc: the platform hides it (a submenu alone), the focus back on its button first (a submenu's,
+    // nested in an open menu, the platform gives none back: it would be lost, #124)
+    if (k === "Escape") return el.$b?.focus();
     const all = items();
     const n = all.length;
     const at = document.activeElement as HTMLElement;

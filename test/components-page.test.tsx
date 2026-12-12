@@ -333,9 +333,52 @@ describe.skipIf(!compiled)("components in the page", () => {
     done();
     await settle();
     expect([help.value, shown("p"), $("p").hasAttribute("data-closing")]).toEqual([true, true, false]);
-    // Esc and a click outside are the platform's light dismiss, which cannot wait: hidden at once (#98 stays open for them)
+  });
+
+  test("popover: Esc, a click outside and hidePopover() play its exit too: shown again at once, hidden once it ends; another popover opening hides it at once (#98)", async () => {
+    const help = signal(false);
+    const other = signal(false);
+    let done = () => {};
+    const leaving: string[] = [];
+    const leave = (el: Element) => (leaving.push(el.id), new Promise<void>((r) => (done = r)));
+    await page(() => (
+      <main>
+        <button id="q" opens={help}>?</button>
+        <div id="p" popover={help} leave={leave}>
+          <button id="in">in</button>
+        </div>
+        <button id="o" opens={other}>other</button>
+        <div id="op" popover={other}>other</div>
+        <p id="out">out</p>
+      </main>
+    ));
+    const exits = async (close: () => Promise<unknown>, focus: string) => {
+      await tap($("q"));
+      await tick();
+      $("in").focus();
+      await close();
+      // its exit playing: shown again, data-closing on it, the signal off
+      expect([help.value, shown("p"), $("p").hasAttribute("data-closing")]).toEqual([false, true, true]);
+      done();
+      await settle();
+      expect([help.value, shown("p"), $("p").hasAttribute("data-closing"), active()]).toEqual([false, false, false, focus]);
+    };
+    await exits(() => key("Escape"), "q");
+    await exits(() => tap($("out")), "body");
+    await exits(async () => $("p").hidePopover(), "q");
+    expect(leaving).toEqual(["p", "p", "p"]);
+    // Esc, then opened again during its exit: it stays
+    await tap($("q"));
+    await tick();
     await key("Escape");
-    expect([help.value, shown("p")]).toEqual([false, false]);
+    await tap($("q"));
+    done();
+    await settle();
+    expect([help.value, shown("p"), $("p").hasAttribute("data-closing")]).toEqual([true, true, false]);
+    // another popover opened (from code): this one hidden at once, the other left open
+    $("op").showPopover();
+    await settle();
+    expect([help.value, shown("p"), other.value, shown("op")]).toEqual([false, false, true, true]);
   });
 
   test("data-activation on an element around the list: the arrows select as they move, and a warning in development says where it goes", async () => {
@@ -589,6 +632,35 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([open.value, share.value, shown("menu"), shown("sub")]).toEqual([false, false, false, false]);
   });
 
+  test("menu: a click outside leaves the focus where it went, not back on its button; Esc gives it back (found in Edge)", async () => {
+    const open = signal(false);
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open}>
+          <button id="copy">Copy</button>
+        </div>
+        <p id="out">out</p>
+        <button id="else">else</button>
+      </main>
+    ));
+    await tap($("m"));
+    await tick();
+    await tap($("out"));
+    await settle();
+    expect([open.value, active()]).toEqual([false, "body"]);
+    await tap($("m"));
+    await tick();
+    await tap($("else"));
+    await settle();
+    expect([open.value, active()]).toEqual([false, "else"]);
+    await tap($("m"));
+    await tick();
+    await key("Escape");
+    await settle();
+    expect([open.value, active()]).toEqual([false, "m"]);
+  });
+
   test("submenu: Tab in it closes every menu", async () => {
     const { open, share } = await withSub();
     await tap($("m"));
@@ -752,12 +824,12 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([$("cm").style.position, $("cm").style.inset]).toEqual(["fixed", "30px auto auto 40px"]);
     await tap($("rename"));
     await settle();
-    // (the shim deletes a style property set to "", the browser reads "")
-    expect([ctx.value, shown("cm"), $("cm").style.position ?? "", $("cm").style.inset ?? ""]).toEqual([false, false, "", ""]);
-    // opened by its button: no place of the pointer's
+    // closed: where it was (an exit may play there, #98); opened by its button after: no place of the
+    // pointer's (the shim deletes a style property set to "", the browser reads "")
+    expect([ctx.value, shown("cm"), $("cm").style.inset]).toEqual([false, false, "30px auto auto 40px"]);
     await tap($("b"));
     await settle();
-    expect([shown("cm"), $("cm").style.inset ?? ""]).toEqual([true, ""]);
+    expect([shown("cm"), $("cm").style.position ?? "", $("cm").style.inset ?? ""]).toEqual([true, "", ""]);
     await tap($("b"));
     await settle();
     // near the window's corner (1024 × 768 in the shim), kept on the screen: moved back by its size
@@ -772,5 +844,48 @@ describe.skipIf(!compiled)("components in the page", () => {
     fire($("area"), "contextmenu", { clientX: 0, clientY: 0, cancelable: true });
     await settle();
     expect([shown("cm"), $("cm").style.inset]).toEqual([true, "120px auto auto 8px"]);
+  });
+
+  test("context menu: Esc plays its exit where it is, not where its CSS puts it (#98)", async () => {
+    const ctx = signal(false);
+    let done = () => {};
+    await page(() => (
+      <main>
+        <section id="area" contextmenu={ctx}>
+          area
+        </section>
+        <div id="cm" menu={ctx} leave={() => new Promise<void>((r) => (done = r))}>
+          <button id="rename">Rename</button>
+        </div>
+      </main>
+    ));
+    fire($("area"), "contextmenu", { clientX: 40, clientY: 30, cancelable: true });
+    await settle();
+    await key("Escape");
+    await settle();
+    expect([ctx.value, shown("cm"), $("cm").hasAttribute("data-closing"), $("cm").style.inset]).toEqual([false, true, true, "30px auto auto 40px"]);
+    done();
+    await settle();
+    expect([shown("cm"), $("cm").style.inset]).toEqual([false, "30px auto auto 40px"]);
+  });
+
+  test("context menu: two areas of one menu, each placing it where the pointer is (found in Edge: the first's reset undid the second's place)", async () => {
+    const ctx = signal(false);
+    await page(() => (
+      <main>
+        <section id="a1" contextmenu={ctx}>one</section>
+        <section id="a2" contextmenu={ctx}>two</section>
+        <div id="cm" menu={ctx}>
+          <button id="rename">Rename</button>
+        </div>
+      </main>
+    ));
+    fire($("a1"), "contextmenu", { clientX: 10, clientY: 20, cancelable: true });
+    await settle();
+    await key("Escape");
+    await settle();
+    fire($("a2"), "contextmenu", { clientX: 300, clientY: 200, cancelable: true });
+    await settle();
+    expect([shown("cm"), $("cm").style.position, $("cm").style.inset]).toEqual([true, "fixed", "200px auto auto 300px"]);
   });
 });
