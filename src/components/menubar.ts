@@ -3,6 +3,7 @@
 // (the last one focused); ← → Home End move between them, ↓ opens an item's menu, and with a menu
 // open, ← → (in it, where no submenu takes them) and the pointer go to the next item's menu. No
 // signal: a menubar has no state of its own, its menus have theirs.
+import { open } from "./menu";
 import { tied } from "./shared";
 
 type Item = HTMLButtonElement & { popoverTargetElement: (HTMLElement & { $b?: HTMLElement }) | null };
@@ -21,14 +22,14 @@ export function $menubar(bar: HTMLElement) {
   queueMicrotask(() => rove());
   new MutationObserver(() => rove()).observe(bar, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
   bar.addEventListener("focusin", (e) => own().includes(e.target as Item) && rove(e.target as HTMLElement));
-  /** The item whose menu is open, if one is. */
-  const opened = () => own().find((i) => i.popoverTargetElement?.matches(":popover-open"));
-  /** The focus on `to`, its menu opened if `open`; the one open before closed. */
-  const go = (to: Item, open: boolean) => {
+  /** The item whose menu is open, if one is (not closing: its exit playing). */
+  const opened = () => own().find((i) => i.popoverTargetElement?.matches(open));
+  /** The focus on `to`, its menu opened (again, while its exit plays) if `show`; the one open before closed. */
+  const go = (to: Item, show: boolean) => {
     const o = opened();
     if (o && o !== to) o.popoverTargetElement!.hidePopover();
     to.focus();
-    if (open && to.popoverTargetElement && !to.popoverTargetElement.matches(":popover-open")) to.click();
+    if (show && to.popoverTargetElement && !to.popoverTargetElement.matches(open)) to.click();
   };
   bar.addEventListener("keydown", (e) => {
     if (e.defaultPrevented) return;

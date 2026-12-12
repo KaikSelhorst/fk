@@ -888,4 +888,156 @@ describe.skipIf(!compiled)("components in the page", () => {
     await settle();
     expect([shown("cm"), $("cm").style.position, $("cm").style.inset]).toEqual([true, "fixed", "200px auto auto 300px"]);
   });
+
+  // found sweeping #125 for bugs: a menu or a submenu whose exit plays is closed, not open
+  const exiting = async () => {
+    const open = signal(false);
+    const share = signal(false);
+    const file = signal(false);
+    const ends: (() => void)[] = [];
+    const leave = () => new Promise<void>((r) => ends.push(r));
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open}>
+          <button id="copy">Copy</button>
+          <button id="share" opens={share}>Share</button>
+          <div id="sub" menu={share} leave={leave}>
+            <button id="email">Email</button>
+          </div>
+        </div>
+        <div role="menubar">
+          <button id="f" opens={file}>File</button>
+          <div id="fm" menu={file} leave={leave}>
+            <button id="new">New</button>
+          </div>
+          <button id="h">Help</button>
+        </div>
+      </main>
+    ));
+    return { open, share, file, end: () => ends.splice(0).forEach((r) => r()) };
+  };
+
+  test("submenu: → on its item while its exit plays opens it again, the focus on its first item", async () => {
+    const { share, end } = await exiting();
+    await tap($("m"));
+    await tick();
+    await key("ArrowDown");
+    await key("ArrowRight");
+    await settle();
+    await key("ArrowLeft");
+    await settle();
+    expect([share.value, shown("sub"), $("sub").hasAttribute("data-closing"), active()]).toEqual([false, true, true, "share"]);
+    await key("ArrowRight");
+    await settle();
+    expect([share.value, active()]).toEqual([true, "email"]);
+    end();
+    await settle();
+    expect([shown("sub"), $("sub").hasAttribute("data-closing")]).toEqual([true, false]);
+  });
+
+  test("submenu: the pointer back on its item while its exit plays opens it again, the focus left where it is", async () => {
+    const { share, end } = await exiting();
+    await tap($("m"));
+    await tick();
+    const rest = () => new Promise((r) => setTimeout(r, 200));
+    fire($("share"), "pointerover", { pointerType: "mouse" });
+    await rest();
+    fire($("copy"), "pointerover", { pointerType: "mouse" });
+    await rest();
+    await settle();
+    expect([share.value, $("sub").hasAttribute("data-closing")]).toEqual([false, true]);
+    fire($("share"), "pointerover", { pointerType: "mouse" });
+    await rest();
+    await settle();
+    expect([share.value, active()]).toEqual([true, "copy"]);
+    end();
+    await settle();
+    expect(shown("sub")).toBe(true);
+  });
+
+  test("menubar: a menu whose exit plays is closed: → after Esc moves on without opening the next one; ↓ opens it again", async () => {
+    const { file, end } = await exiting();
+    await tap($("f"));
+    await tick();
+    await key("Escape");
+    await settle();
+    expect([file.value, $("fm").hasAttribute("data-closing"), active()]).toEqual([false, true, "f"]);
+    await key("ArrowDown");
+    await settle();
+    expect([file.value, active()]).toEqual([true, "new"]);
+    await key("Escape");
+    await settle();
+    await key("ArrowRight");
+    await settle();
+    end();
+    await settle();
+    expect([file.value, shown("fm"), active()]).toEqual([false, false, "h"]);
+  });
+
+  test("menu: Esc in one of data-popover=\"manual\" leaves it open and the focus in it", async () => {
+    const open = signal(false);
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open} data-popover="manual">
+          <button id="copy">Copy</button>
+        </div>
+      </main>
+    ));
+    await tap($("m"));
+    await tick();
+    await key("Escape");
+    await settle();
+    expect([open.value, shown("menu"), active()]).toEqual([true, true, "copy"]);
+  });
+
+  test("context menu: opened again while open (a right click does not close it): moved, the focus on its first item again", async () => {
+    const ctx = signal(false);
+    await page(() => (
+      <main>
+        <section id="area" contextmenu={ctx}>area</section>
+        <div id="cm" menu={ctx}>
+          <button id="rename">Rename</button>
+        </div>
+      </main>
+    ));
+    fire($("area"), "contextmenu", { clientX: 40, clientY: 30, cancelable: true });
+    await settle();
+    (document.activeElement as unknown as HTMLElement).blur();
+    fire($("area"), "contextmenu", { clientX: 200, clientY: 100, cancelable: true });
+    await settle();
+    expect([shown("cm"), $("cm").style.inset, active()]).toEqual([true, "100px auto auto 200px", "rename"]);
+  });
+
+  test("popover: shown again for its exit from where it was shown (its anchor), the focus not taken by an autofocus in it", async () => {
+    const open = signal(false);
+    let done = () => {};
+    await page(() => (
+      <main>
+        <button id="q" opens={open}>Help</button>
+        <div id="p" popover={open} leave={() => new Promise<void>((r) => (done = r))}>
+          <input id="in" autofocus />
+        </div>
+        <button id="out">out</button>
+      </main>
+    ));
+    const shows: unknown[] = [];
+    const show = $("p").showPopover;
+    $("p").showPopover = function (o?: { source?: HTMLElement }) {
+      shows.push(o?.source?.id);
+      show.call(this, o);
+      // (the shim has no autofocus: the browser's, as it shows it)
+      $("in").focus();
+    };
+    await tap($("q"));
+    await tick();
+    $("out").focus();
+    $("p").hidePopover();
+    await settle();
+    expect([open.value, shown("p"), active(), shows.at(-1)]).toEqual([false, true, "out", "q"]);
+    done();
+    await settle();
+    expect([shown("p"), active()]).toEqual([false, "out"]);
+  });
 });

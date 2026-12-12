@@ -66,7 +66,16 @@ export function $closes(b: HTMLButtonElement, s: State, value?: unknown) {
 }
 
 /** A dialog or a popover written with `enter` and `leave` (see $enter, $leave in dom.ts): it plays them as it opens and closes. */
-type Moving = HTMLElement & { $e?: (el: Element, leaving: boolean) => unknown; $l?: ((el: Element, leaving: boolean) => unknown) | true; $o?: true; $b?: HTMLButtonElement };
+type Moving = HTMLElement & {
+  $e?: (el: Element, leaving: boolean) => unknown;
+  $l?: ((el: Element, leaving: boolean) => unknown) | true;
+  $o?: true;
+  $b?: HTMLButtonElement;
+  /** A menu's: opened, or opened again while its exit played (the focus on its first item). */
+  $f?: () => void;
+  /** A popover's: its signal on (a submenu's, opened again by the pointer). */
+  $p?: () => void;
+};
 
 /** Its `enter` as it opens; opened again while it closed, again, from where its exit got (a tween left its end on the element). */
 const enter = (el: Moving) => el.$e?.(el, false);
@@ -114,7 +123,7 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     });
   const show = () => {
     if (!on(s, value, false)) return;
-    if (d.open) return void (d.hasAttribute("data-closing") && enter(d));
+    if (d.open) return void (d.hasAttribute("data-closing") && (d.removeAttribute("data-closing"), enter(d)));
     // made with its signal on: open once it is in the page (the change that made it puts it in)
     if (!d.isConnected) return void queueMicrotask(() => d.isConnected && show());
     // its first heading names it, unless the app named it
@@ -143,12 +152,16 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   // follows at once, in the order the platform goes (toggle comes later, after the next one opened),
   // and the effect leaves it to the platform
   let platform = false;
+  // what it was shown from, its anchor (a browser without ToggleEvent's source: its button), for its exit
+  let from: HTMLElement | undefined;
+  (el as Moving).$p = () => put(st, value);
   el.addEventListener("beforetoggle", (e) => {
     // shown again by fk for its exit, or hidden during it: fk's own, not the platform's
     if (el.hasAttribute("data-closing")) return;
     platform = true;
     // its enter once it is shown (later in this task: showPopover() goes on after this event)
-    if ((e as ToggleEvent).newState === "open") on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
+    if ((e as ToggleEvent).newState === "open")
+      (from = "source" in e ? ((e.source as HTMLElement) ?? undefined) : (el as Moving).$b), on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
     else if (on(st, value, false)) {
       off(st, value);
       // hidden by the platform (Esc, a click outside, hidePopover()): shown again before the page is drawn
@@ -156,12 +169,15 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
       // Once it is hidden: in a user's event the browser runs the microtasks after this listener, before
       // it hides it; then in the frame's callbacks, still before the page is drawn
       const exit = () => {
-        if (el.matches(":popover-open")) return void requestAnimationFrame(exit);
         if (on(st, value, false) || !el.isConnected) return;
+        if (el.matches(":popover-open")) return void requestAnimationFrame(exit);
         for (const p of document.querySelectorAll<HTMLElement>(":popover-open")) if (p.popover === "auto" && !p.contains(el)) return;
-        // (data-closing first: shown again for its exit, not opened)
+        // data-closing first: shown again for its exit, not opened; where it was (its anchor), the
+        // focus left where it went (not taken by an autofocus in it)
         el.setAttribute("data-closing", "");
-        el.showPopover();
+        const a = document.activeElement as HTMLElement | null;
+        el.showPopover({ source: from });
+        if (document.activeElement !== a) (document.activeElement as HTMLElement).blur(), a?.focus();
         shut(el, st, value, () => el.hidePopover());
       };
       queueMicrotask(exit);
@@ -170,7 +186,9 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   });
   const show = () => {
     if (!on(st, value, false)) return;
-    if (el.matches(":popover-open")) return void (el.hasAttribute("data-closing") && enter(el));
+    // opened again while its exit played: open at once (its CSS back, the platform's closes its own
+    // again), no toggle: a menu's focus given here
+    if (el.matches(":popover-open")) return void (el.hasAttribute("data-closing") && (el.removeAttribute("data-closing"), enter(el), (el as Moving).$f?.()));
     // made with its signal on: open once it is in the page
     if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
     el.showPopover();
@@ -212,6 +230,8 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
     st.margin = "0";
     at(x, y);
     el.addEventListener("beforetoggle", reset);
+    // open already (a right click does not close it): moved, a menu's focus given again (the click took it)
+    if (on(s, value, false)) (el as Moving).$f?.();
     placing = true;
     put(s, value);
     placing = false;

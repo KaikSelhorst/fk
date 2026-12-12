@@ -180,7 +180,7 @@ export default () => {
           [<code>data-popover</code>, "the popover", <code>"manual"</code>, "HTML's popover=\"manual\" (popover holds the signal): a click outside and Esc leave it open, and another popover opening does not close it. Any other value, or on an element with no signal, a build error says what to write"],
         ]}
       />
-      <Cost bytes="1,257" />
+      <Cost bytes="1,335" />
 
       <h2>Not included</h2>
       <ul class="points">

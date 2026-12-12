@@ -6,7 +6,10 @@
 import { $popover } from "./popup";
 import { click, off, on, tied, type State } from "./shared";
 
-type Menu = HTMLElement & { $b?: HTMLButtonElement; $i?: () => HTMLElement[]; $q?: boolean };
+type Menu = HTMLElement & { $b?: HTMLButtonElement; $i?: () => HTMLElement[]; $q?: boolean; $f?: () => void; $p?: () => void };
+
+/** Open, not closing (its exit playing, #98). */
+export const open = ":popover-open:not([data-closing])";
 
 /** A submenu's item: its submenu, opened or not (the platform's invoker of a menu; another popover is no submenu). */
 const subOf = (i: Element | null) => {
@@ -40,14 +43,13 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   // opened: the focus on its first item, unless the pointer opened it as a submenu (the focus stays);
   // closed with the focus still in it (a submenu the pointer left, one hidden by code), back on its
   // button; a click outside leaves it where it went
+  el.$f = () => (el.$q ? (el.$q = false) : items()[0]?.focus());
   el.addEventListener("toggle", (e) => {
-    const quiet = el.$q;
-    el.$q = false;
     const a = document.activeElement;
     // (shown again for its exit, #98: not opened, the focus left where it is)
-    if ((e as ToggleEvent).newState === "open") quiet || el.hasAttribute("data-closing") || items()[0]?.focus();
+    if ((e as ToggleEvent).newState === "open") el.hasAttribute("data-closing") || el.$f!();
     // (a submenu the pointer was about to open stays closed: an item chosen meanwhile)
-    else if ((clearTimeout(rest), a && el.contains(a))) el.$b?.focus();
+    else if ((clearTimeout(rest), (el.$q = false), a && el.contains(a))) el.$b?.focus();
   });
   el.addEventListener("keydown", (e) => {
     const k = e.key;
@@ -57,14 +59,16 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     if ((e.target as Element).closest("[role=menu]") !== el) return;
     // Esc: the platform hides it (a submenu alone), the focus back on its button first (a submenu's,
     // nested in an open menu, the platform gives none back: it would be lost, #124)
-    if (k === "Escape") return el.$b?.focus();
+    // (one of data-popover="manual" stays open: the focus too)
+    if (k === "Escape") return el.popover === "auto" && el.$b?.focus();
     const all = items();
     const n = all.length;
     const at = document.activeElement as HTMLElement;
     const i = all.indexOf(at);
     const sub = subOf(at);
     // → on a submenu's item: it opens (its first item focused), or the focus goes in
-    if (k === "ArrowRight" && sub) return e.preventDefault(), sub.matches(":popover-open") ? sub.$i?.()[0]?.focus() : at.click();
+    // (one whose exit plays is opened again)
+    if (k === "ArrowRight" && sub) return e.preventDefault(), sub.matches(open) ? sub.$i?.()[0]?.focus() : at.click();
     // ← in a submenu: it closes, the focus back on its item
     if (k === "ArrowLeft" && el.parentElement?.closest("[role=menu]")) return e.preventDefault(), on(s, value, false) && off(s, value), el.$b?.focus();
     let to =
@@ -85,8 +89,11 @@ export function $menu(el: Menu, s: State, value?: unknown) {
       const m = subOf(item);
       // its submenu shown (another of this menu's closes, as the platform closes any auto popover not
       // its own), or the one open closed
-      if (el.matches(":popover-open"))
-        m ? m.matches(":popover-open") || item!.matches(":disabled") || ((m.$q = true), m.showPopover({ source: item as HTMLElement })) : el.querySelector<HTMLElement>("[role=menu]:popover-open")?.hidePopover();
+      // (one whose exit plays opened again, without a click: none of the item's own)
+      if (el.matches(open))
+        m
+          ? m.matches(open) || item!.matches(":disabled") || ((m.$q = true), m.hasAttribute("data-closing") ? m.$p!() : m.showPopover({ source: item as HTMLElement }))
+          : el.querySelector<HTMLElement>(`[role=menu]${open}`)?.hidePopover();
     }, 150);
   });
 

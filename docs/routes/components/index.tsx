@@ -136,10 +136,10 @@ export default () => {
       <Ref
         head={["Component", "gzip"]}
         rows={[
-          ["Dialog", "1,362 B"],
-          ["Popover", "1,257 B"],
-          ["Menu (its popover included)", "1,995 B"],
-          ["Menubar (its menus not included)", "403 B"],
+          ["Dialog", "1,364 B"],
+          ["Popover", "1,335 B"],
+          ["Menu (its popover included)", "2,085 B"],
+          ["Menubar (its menus not included)", "372 B"],
           ["Context menu (its menu not included)", "295 B"],
           ["Tooltip", "892 B"],
           ["Toast", "747 B"],
@@ -147,7 +147,7 @@ export default () => {
           ["Tabs", "1,244 B"],
           ["Toggle", "517 B"],
           ["Combobox", "949 B"],
-          ["Listbox, as a select (its popover included)", "2,396 B"],
+          ["Listbox, as a select (its popover included)", "2,464 B"],
           ["Toolbar", "519 B"],
         ]}
       />
