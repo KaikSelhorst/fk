@@ -6,6 +6,23 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-12
+
+Unstyled components: attributes on the platform's elements, each tied to a
+signal the app owns (a dialog, a popover, a menu, a tooltip, a toast,
+`<details>`, tabs, a toggle, a combobox, a listbox or a select, a
+toolbar). fk gives the roles, the `aria-*`, the keys and the focus, and
+the HTML of their state from the server; their settings are HTML's or
+ARIA's where those have one, else a `data-*`, typed and checked at build.
+HTML the browser would nest another way is a build error naming what to
+write (#36). Security and correctness fixes across the server, the
+build and the compiler. Bun 1.4.5. The tests run in parallel (67 s →
+15 s), the components' with a DOM that follows Edge (focus, keys,
+popovers, dialogs). The browser's runtime +0.15 kB gzip (8.29 → 8.44).
+fk first in 94 of 120 benchmarks, 20 tied, 6 behind. The server's memory
+(+9 MB) and its start (30 → 40 ms) moved with Bun 1.4.5, not fk: an A/B
+on one commit gives the same to Bun alone (+8 to +13 MB).
+
 ### Added
 
 - Unstyled components, as attributes on the platform's elements, each tied
@@ -2997,7 +3014,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.53.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.54.0...HEAD
+[0.54.0]: https://github.com/KaikSelhorst/fk/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/KaikSelhorst/fk/compare/v0.52.0...v0.53.0
 [0.52.0]: https://github.com/KaikSelhorst/fk/compare/v0.51.1...v0.52.0
 [0.51.1]: https://github.com/KaikSelhorst/fk/compare/v0.51.0...v0.51.1
