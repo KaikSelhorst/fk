@@ -442,6 +442,30 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([$("t7").tabIndex, $("t0").tabIndex]).toEqual([0, -1]);
   });
 
+  test("a list of menus: what each does once it is in the page runs in one microtask for all, not one each", async () => {
+    const open = signal<number | null>(null);
+    const all = Array.from({ length: 50 }, (_, i) => i);
+    const queued = spyOn(globalThis, "queueMicrotask");
+    await page(() => (
+      <main>
+        <For each={all}>
+          {(i) => (
+            <div>
+              <button id={`b${i}`} opens={open} value={i}>…</button>
+              <div menu={open} value={i}>
+                <button>Edit</button>
+              </div>
+            </div>
+          )}
+        </For>
+      </main>
+    ));
+    const n = queued.mock.calls.length;
+    queued.mockRestore();
+    expect(n).toBeLessThan(10);
+    expect([$("b0").getAttribute("aria-haspopup"), $("b49").getAttribute("aria-haspopup")]).toEqual(["menu", "menu"]);
+  });
+
   test("tabs with data-activation=\"manual\": the arrows move the focus only; Enter or Space selects", async () => {
     const view = signal("a");
     await page(() => (

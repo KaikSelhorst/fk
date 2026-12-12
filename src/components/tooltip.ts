@@ -2,7 +2,7 @@
 // `value`; `shows` on what it describes opens it on hover (after a wait, none while another was just seen)
 // and on keyboard focus. fk gives role="tooltip", aria-describedby, Esc, and a tip the pointer can reach.
 import { effect, onCleanup } from "../reactive";
-import { idOf, off, on, put, tied, type State } from "./shared";
+import { idOf, later, off, on, put, tied, type State } from "./shared";
 
 type Tip = { el: HTMLElement; set: (open: boolean, wait: number) => void };
 /** Per signal, per value: its tip. */
@@ -86,7 +86,7 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
   b.addEventListener("focus", () => b.matches(":focus-visible") && open());
   b.addEventListener("blur", () => close(0));
   b.addEventListener("pointerdown", () => close(0));
-  queueMicrotask(() => b.hasAttribute("aria-describedby") || describe());
+  later(() => b.hasAttribute("aria-describedby") || describe());
   // gone while its tip is shown (or about to be): no pointerleave or blur will come, so the tip closes (#103)
   onCleanup(() => source === b && ((source = undefined), close(0)));
 }

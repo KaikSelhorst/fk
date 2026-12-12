@@ -402,7 +402,7 @@ export default () => {
           [<code>leave</code>, <code>{"<dialog>"}</code>, "a function of the element", "animates it as it closes; what it returns is waited for"],
         ]}
       />
-      <Cost bytes="1,364" />
+      <Cost bytes="1,397" />
 
       <h2>Not included</h2>
       <ul class="points">

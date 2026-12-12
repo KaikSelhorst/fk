@@ -2,7 +2,7 @@
 // a <dialog> or a popover open while its signal holds its value (truthy, with none), and the buttons that
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
 import { effect, onCleanup } from "../reactive";
-import { click, idOf, off, on, plain, put, tied, type State } from "./shared";
+import { click, idOf, later, off, on, plain, put, tied, type State } from "./shared";
 
 type Button = [HTMLButtonElement, boolean];
 /** Per signal, per value: its element (the last made), its buttons, tied again to each element made, and the one that opened it last. */
@@ -29,7 +29,7 @@ function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
   if (opens) (el as Moving).$b = b;
   // what it opens, once the template is wired: its role may come after its popover (`<ul popover={open} listbox={choice}>`)
   if (opens)
-    queueMicrotask(() => {
+    later(() => {
       const r = el.localName === "dialog" ? "dialog" : el.getAttribute("role");
       if (r === "dialog" || r === "menu" || r === "listbox") b.setAttribute("aria-haspopup", r);
     });

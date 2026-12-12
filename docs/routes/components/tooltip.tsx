@@ -198,7 +198,7 @@ export default () => {
           [<code>data-delay</code>, "the tip", "ms (600)", "its wait on hover. On the shows element, or not a number, a build error says what to write"],
         ]}
       />
-      <Cost bytes="892" />
+      <Cost bytes="923" />
 
       <h2>Not included</h2>
       <ul class="points">

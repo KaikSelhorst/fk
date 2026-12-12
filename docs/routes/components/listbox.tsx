@@ -245,7 +245,7 @@ export default () => {
           [<code>aria-orientation</code>, "the list", <code>"horizontal"</code>, "← → instead of ↑ ↓"],
         ]}
       />
-      <Cost bytes="2,464 (a select: the popover's included)" />
+      <Cost bytes="2,502 (a select: the popover's included)" />
 
       <h2>Not included</h2>
       <ul class="points">

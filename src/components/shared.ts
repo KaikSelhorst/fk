@@ -61,11 +61,20 @@ export const click = (el: Element, fn: (e: MouseEvent) => void) => {
   a.$act = prev ? (e) => (prev(e), fn(e)) : fn;
   listen(document);
   // its root once it is in it (a template's element is put in after it is tied)
-  queueMicrotask(() => {
+  later(() => {
     const r = el.getRootNode() as Node & { host?: Element };
     if (r.host !== undefined) listen(r);
   });
 };
+
+/** What runs once the change that made the elements is done: one microtask for all (a list of a thousand rows, not a thousand). */
+const queue: (() => void)[] = [];
+export const later = (fn: () => void) =>
+  queue.push(fn) === 1 &&
+  // (taken out first: one that throws leaves none behind, one queued meanwhile gets its own microtask)
+  queueMicrotask(() => {
+    for (const f of queue.splice(0)) f();
+  });
 
 /** A button that submits no form, unless its type is written. */
 export const plain = (b: Element) => b.hasAttribute("type") || b.setAttribute("type", "button");

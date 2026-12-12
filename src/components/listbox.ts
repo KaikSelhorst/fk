@@ -5,7 +5,7 @@
 // aria-activedescendant (a screen reader says the option while focus stays where it is), and scrolls
 // the active one into view.
 import { effect, onCleanup } from "../reactive";
-import { click, idOf, listsOf, tied, type State } from "./shared";
+import { click, idOf, later, listsOf, tied, type State } from "./shared";
 
 type Option = HTMLElement & { $v?: unknown };
 /** Per signal: its input (a combobox's) or its listbox, its list, its options by value, and how one is chosen (a listbox's). */
@@ -79,7 +79,7 @@ export function $listbox(box: HTMLElement, s: State) {
     if (o !== null && "$v" in o && box.contains(o)) l.pick!(o);
   });
   // its popover, once it is in the page: as it opens, the focus on the list, its chosen option in view
-  queueMicrotask(() =>
+  later(() =>
     pop()?.addEventListener("toggle", (e) => {
       if ((e as ToggleEvent).newState !== "open") return;
       box.focus();

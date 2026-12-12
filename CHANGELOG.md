@@ -19,7 +19,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   long press, the ContextMenu key or Shift+F10 in it opens the menu of the
   same signal where the pointer is, kept on the screen. Menu 1,643 →
   1,912 B (every menu: a submenu's keys and pointer, since one from data
-  is out of the compiler's sight); a menubar +372 B, a context menu
+  is out of the compiler's sight); a menubar +376 B, a context menu
   +295 B, only where written.
 
 ### Changed
@@ -33,7 +33,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
   it stays where it was (its anchor) and an `autofocus` in it takes no
   focus. Opened again while its exit plays, it is open at once:
   `data-closing` goes, so Esc and a click outside close it again, and a
-  menu's focus goes to its first item. Popover 1,160 → 1,335 B. (#98)
+  menu's focus goes to its first item. Popover 1,160 → 1,357 B. (#98)
+- A list of components is made faster: what each one does once it is in
+  the page (its button's `aria-haspopup`, a shadow root it is in, a
+  tooltip's `aria-describedby`, a toast's time) runs in one microtask for
+  all, not one each. 1000 rows with a menu: 18.6 → 2.8 ms of script after
+  the render; +22 to +36 B per component.
+
+### Fixed
+
+- Tabs: a change looked at the signal's tabs once per tab, O(n²): with
+  1000 tabs, a change 36.9 → 0.7 ms, making them 50 → 24.5 ms. (#126)
 
 ## [0.54.0] - 2026-12-12
 

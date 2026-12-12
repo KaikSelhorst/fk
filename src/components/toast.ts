@@ -3,7 +3,7 @@
 // The time waits while the pointer or the focus is on one of the signal's toasts (the stack holds still)
 // and while the page is hidden. Read out by a screen reader, its buttons' text left out.
 import { onCleanup } from "../reactive";
-import { off, on, tied, type State } from "./shared";
+import { later, off, on, tied, type State } from "./shared";
 
 /** Per signal: its toasts' syncs, and how many of them have the pointer or the focus. */
 const groups = new WeakMap<object, { held: number; all: Set<() => void> }>();
@@ -64,7 +64,7 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
     if (over || inside) (g.held--, g.all.forEach((f) => f()));
     document.removeEventListener("visibilitychange", sync);
   });
-  queueMicrotask(() => {
+  later(() => {
     const d = el.getAttribute("data-duration");
     left = d === null ? 5000 : +d;
     // not a number of ms: it would stay for ever, unsaid
