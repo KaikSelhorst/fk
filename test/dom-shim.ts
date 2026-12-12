@@ -534,10 +534,12 @@ class MElement extends MNode {
     if (fire(this, "beforetoggle", { bubbles: false, oldState: "closed", newState: "open" }).defaultPrevented || this.popoverShowing || !this.isConnected) return;
     // a hint closes only the other hints (a tooltip leaves its menu open, #106); an auto one, both
     if (this.popover !== "manual") hideAbove(keptBy(o?.source ?? this.parentNode), false, this.popover === "hint");
+    // the focus goes back on hide only to one shown while no auto popover was open: a popover nested in an
+    // open one (a submenu) gives none back, its focus is lost (#124)
+    this.focusedBefore = [...showing].some((p) => p.popover === "auto") ? null : focused;
     this.popoverShowing = true;
     showing.add(this);
     topLayer.push(this);
-    this.focusedBefore = focused;
     toggled(this, "closed", "open");
   }
   hidePopover() {
@@ -560,7 +562,12 @@ class MElement extends MNode {
     topLayer.splice(topLayer.indexOf(this), 1);
     const back = this.focusedBefore;
     this.focusedBefore = null;
-    if (focusBack && back && focused && deepContains(this, focused)) back.focus();
+    // the focus in it: back where it was; with nowhere to go, lost a moment later, as the browser's focus
+    // fixup leaves an element no longer shown as the page is drawn (a popover around it hidden meanwhile,
+    // its parent menu, still gives the focus back where it was before: its own, #124)
+    const f = focused;
+    if (f && deepContains(this, f))
+      focusBack && back ? back.focus() : queueMicrotask(() => focused === f && !this.popoverShowing && f.blur());
     if (events) toggled(this, "open", "closed");
   }
 

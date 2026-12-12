@@ -156,6 +156,21 @@ describe("dom-shim", () => {
     expect($("p")).toBe(null);
   });
 
+  test("popover: one opened while another auto popover is open (a submenu) gives no focus back: it is lost, on <body>, as in Edge (#124)", async () => {
+    page(`<button id="m">m</button><div id="menu" popover><button id="share">share</button><div id="sub" popover><button id="email">email</button></div></div>`);
+    $("m").popoverTargetElement = $("menu");
+    $("share").popoverTargetElement = $("sub");
+    await tap($("m"));
+    await tap($("share"));
+    $("email").focus();
+    await key("Escape");
+    expect([$("menu").matches(":popover-open"), $("sub").matches(":popover-open"), document.activeElement]).toEqual([true, false, document.body]);
+    // the top-level one still gives it back
+    $("share").focus();
+    await key("Escape");
+    expect(document.activeElement).toBe($("m"));
+  });
+
   test("dialog: modal, the focus in it and the page behind inert; Esc sends cancel; closed, the focus back, close later", async () => {
     page(`<button id="o">Open</button><dialog id="d"><p>text</p><button id="x">X</button></dialog>`);
     const d = $("d");
