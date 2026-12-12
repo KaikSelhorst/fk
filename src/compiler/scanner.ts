@@ -95,6 +95,51 @@ const RENAMED: Record<string, string> = {
   htmlFor: "for",
 };
 
+/**
+ * A component's setting (GUIDELINES.md, "Components") with a value fk does not read, or on an element where
+ * it does nothing: what to write instead, for a build error. Only what one element shows; a setting above
+ * the list it is for (a wrapper around it) warns in development.
+ */
+function setting(attrs: Attr[]): string | null {
+  const get = (n: string) => attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === n);
+  // a spread may bring the component's own attribute: where a setting is, unknown; its value, still checked
+  const spread = attrs.some((a) => a.kind === "spread");
+  const signal = (n: string) => spread || get(n)?.kind === "expr";
+  const text = (n: string) => {
+    const a = get(n);
+    return a?.kind === "string" ? a.value : a?.kind === "bool" ? "" : null;
+  };
+  const manual = (n: string, what: string) => {
+    const v = text(n);
+    return v !== null && v !== "manual" ? `${n} takes "manual" (${what}), and got ${JSON.stringify(v)}` : null;
+  };
+  if (get("data-popover")) {
+    if (get("data-popover")!.kind === "expr") return `data-popover is read once, as the popover is made (the server writes popover="manual"): write it as a string, data-popover="manual"`;
+    if (get("popover")?.kind === "string") return `write popover="manual" alone: data-popover is for a popover holding a signal (popover={open} data-popover="manual")`;
+    if (!signal("popover") && !signal("menu")) return `data-popover goes on the popover or the menu (popover={…} or menu={…}) it keeps open`;
+    const bad = manual("data-popover", `HTML's popover="manual": a click outside and Esc leave it open`);
+    if (bad) return bad;
+  }
+  if (get("data-delay")) {
+    if (!signal("tooltip"))
+      return signal("shows") ? "data-delay goes on the tip (tooltip={…}), not on what it describes (shows={…})" : "data-delay goes on a tip (tooltip={…}): its wait on hover";
+    const v = text("data-delay");
+    // under 2³¹ ms: a timer past it, Infinity's too, fires at once
+    if (v !== null && !(v.trim() !== "" && +v >= 0 && +v < 2 ** 31)) return `data-delay is the tip's wait on hover in ms (a number, 0 or more, under 2³¹: about 24 days; data-delay="200"), and got ${JSON.stringify(v)}`;
+  }
+  if (get("data-activation")) {
+    const on = spread ? null : signal("tab") ? "a tab" : signal("tabpanel") ? "a panel" : null;
+    if (on) return `data-activation goes on the list that holds the tabs (the element around the tab={…} buttons), not on ${on}`;
+    const bad = manual("data-activation", "the arrows move the focus, Enter or Space selects");
+    if (bad) return bad;
+  }
+  if (get("aria-orientation")) {
+    const on = spread ? null : signal("option") ? "an option" : signal("tab") ? "a tab" : null;
+    if (on) return `aria-orientation goes on the list (listbox={…}, or the element around the tab={…} buttons), not on ${on}`;
+  }
+  return null;
+}
+
 const isIdentStart = (c: string) => /[A-Za-z_$\u0080-\uffff]/.test(c);
 const isIdentPart = (c: string) => /[\w$\u0080-\uffff]/.test(c);
 
@@ -637,6 +682,10 @@ export class Scanner {
     const attrs: Attr[] = [];
     for (;;) {
       const ws = this.tagSpace();
+      if (this.src.startsWith("/>", this.i) || this.src[this.i] === ">") {
+        const fix = /^[a-z]/.test(name) && !name.includes(".") ? setting(attrs) : null;
+        if (fix !== null) throw new Error(`fk: <${name}> (line ${this.src.slice(0, start).split("\n").length}): ${fix}`);
+      }
       if (this.src.startsWith("/>", this.i)) {
         this.i += 2;
         return { kind: "element", name, attrs, children: [], selfClosing: true, tail: ws, start, end: this.i };

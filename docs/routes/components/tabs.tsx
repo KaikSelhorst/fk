@@ -357,7 +357,7 @@ export default () => {
           [<code>tabpanel</code>, "any element", "a signal", "shown while the signal holds its value"],
           [<code>value</code>, "both", "any value, read once", "what the tab and its panel stand for"],
           [<code>aria-orientation</code>, "the list", <code>"vertical"</code>, "↑ ↓ instead of ← →"],
-          [<code>data-activation</code>, "the list", <code>"manual"</code>, "the arrows move the focus only; Enter or Space selects (the APG's manual activation)"],
+          [<code>data-activation</code>, "the list", <code>"manual"</code>, "the arrows move the focus only; Enter or Space selects (the APG's manual activation). On a tab, a build error says where it goes"],
           [<code>role="tablist"</code>, "any element", "", "that element is the list, instead of the one holding the tabs"],
         ]}
       />

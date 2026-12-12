@@ -332,6 +332,40 @@ export const after = 1;
     expect(() => compile(`const el = <Button className="x" />;`)).not.toThrow();
   });
 
+  test("a component's setting with a value fk does not read, or on an element where it does nothing, is a build error with the fix", () => {
+    const fails = (jsx: string, fix: string) => expect(() => compile(`const el = ${jsx};`)).toThrow(fix);
+    fails(`<div popover={p} data-popover="manul" />`, `fk: <div> (line 1): data-popover takes "manual" (HTML's popover="manual": a click outside and Esc leave it open), and got "manul"`);
+    fails(`<div popover="auto" data-popover="manual" />`, `write popover="manual" alone`);
+    fails(`<div data-popover="manual" />`, "data-popover goes on the popover or the menu (popover={…} or menu={…}) it keeps open");
+    fails(`<button shows={t} data-delay="200">B</button>`, "data-delay goes on the tip (tooltip={…}), not on what it describes (shows={…})");
+    fails(`<span tooltip={t} data-delay="2s" />`, `data-delay is the tip's wait on hover in ms (a number, 0 or more, under 2³¹: about 24 days; data-delay="200"), and got "2s"`);
+    fails(`<span tooltip={t} data-delay="" />`, `and got ""`);
+    fails(`<span tooltip={t} data-delay="Infinity" />`, `and got "Infinity"`);
+    fails(`<span tooltip={t} data-delay="3000000000" />`, `and got "3000000000"`);
+    fails(`<span tooltip={t} data-delay />`, `and got ""`);
+    fails(`<div>\n<button tab={v} value="a" data-activation="manual">A</button></div>`, `fk: <button> (line 2): data-activation goes on the list that holds the tabs (the element around the tab={…} buttons), not on a tab`);
+    fails(`<div data-activation="on"><button tab={v} value="a">A</button></div>`, `data-activation takes "manual" (the arrows move the focus, Enter or Space selects), and got "on"`);
+    fails(`<li option={c} value="a" aria-orientation="horizontal">A</li>`, "aria-orientation goes on the list (listbox={…}, or the element around the tab={…} buttons), not on an option");
+    fails(`<div popover={p} data-popover={m} />`, `data-popover is read once, as the popover is made (the server writes popover="manual"): write it as a string, data-popover="manual"`);
+    // with a spread, where the component's attribute is cannot be known: only the value is checked
+    fails(`<span {...tip} data-delay="2s" />`, `and got "2s"`);
+    // where they belong, and as expressions (read at runtime): fine; a component's props are its own
+    for (const ok of [
+      `<div popover={p} data-popover="manual" />`,
+      `<div menu={m} data-popover="manual" />`,
+      `<span tooltip={t} data-delay="0" />`,
+      `<span tooltip={t} data-delay={ms} />`,
+      `<div data-activation="manual"><button tab={v} value="a">A</button></div>`,
+      `<ul listbox={c} aria-orientation="horizontal" />`,
+      `<div role="toolbar" aria-orientation="vertical" />`,
+      `<Tip data-delay="soon" />`,
+      `<span {...tip} data-delay="200" />`,
+      `<div {...pop} data-popover="manual" />`,
+      `<button {...t} data-activation="manual" />`,
+    ])
+      expect(() => compile(`const el = ${ok};`)).not.toThrow();
+  });
+
   test("DOM properties are always set at runtime", () => {
     const out = compile(`const el = <input value="x" />;`);
     expect(templates(out)).toEqual(["<input>"]);

@@ -135,6 +135,14 @@ type Common<E> = EventProps<E> & {
   shows?: Signal<any>;
   /** a message shown while the signal holds its `value` (a list: has it), gone after `data-duration` ms (5000; 0 stays) */
   toast?: Signal<any>;
+  /** on a `popover={signal}` or a `menu`: HTML's `popover="manual"`, a click outside and Esc leave it open */
+  "data-popover"?: "manual";
+  /** on a `tooltip`: its wait on hover, in ms (600) */
+  "data-delay"?: Reactive<number | `${number}`>;
+  /** on the list of tabs: the arrows move the focus only, Enter or Space selects */
+  "data-activation"?: "manual";
+  /** on a list: which arrows move in it; tabs and a toolbar ← → (vertical: ↑ ↓), a listbox ↑ ↓ (horizontal: ← →) */
+  "aria-orientation"?: Reactive<"horizontal" | "vertical" | undefined>;
   /** a form control's value; and what a component's attribute stands for in its signal: which tab, which dialog, which toast (a list of them: one in it) */
   value?: unknown;
   /** a string, or an object whose keys are classes, each on while its value is truthy: `class={{ active: on.value }}` */

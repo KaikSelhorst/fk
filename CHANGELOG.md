@@ -27,7 +27,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   Enter or Space selects), `aria-orientation="horizontal"` on a listbox,
   `data-delay` on a tooltip (its wait on hover, 600 ms), and
   `data-popover="manual"` on a popover or a menu (HTML's
-  `popover="manual"`: a click outside and Esc leave it open). The list of tabs or options
+  `popover="manual"`: a click outside and Esc leave it open). Their
+  values are typed, and one on the wrong element is a build error naming
+  where it goes. The list of tabs or options
   is the element that holds them all (a `<li>` around each is fine), or the
   one the app wrote the role on. The server writes the same state into the
   HTML: the list's role, each tab tied to its panel by ids, so a page is

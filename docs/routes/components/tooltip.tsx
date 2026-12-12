@@ -195,7 +195,7 @@ export default () => {
           [<code>tooltip</code>, "any element", "a signal", "a tip, shown while the signal holds its value (is truthy, without one)"],
           [<code>shows</code>, "any element", "a signal", "its hover and keyboard focus show the tip of the same value, which describes it"],
           [<code>value</code>, "both", "any value, read once", "which tip, of several on one signal"],
-          [<code>data-delay</code>, "the tip", "ms (600)", "its wait on hover; one that is no number warns in development and waits 600"],
+          [<code>data-delay</code>, "the tip", "ms (600)", "its wait on hover. On the shows element, or not a number, a build error says what to write"],
         ]}
       />
       <Cost bytes="895" />

@@ -43,6 +43,23 @@ test("public types", () => {
   // @ts-expect-error not an attribute of <meta>
   <meta propertee="og:title" />;
 
+  // components' settings: their values typed, a misspelled one an error
+  const on = signal(false);
+  <div popover={on} data-popover="manual" />;
+  <span tooltip={on} data-delay={200} />;
+  <span tooltip={on} data-delay="200" />;
+  <div data-activation="manual" aria-orientation="vertical" />;
+  // (a wrong one is a build error too: checked here through the props' type, no JSX to compile)
+  type Div = JSX.IntrinsicElements["div"];
+  // @ts-expect-error "manual" only
+  ({ popover: on, "data-popover": "manul" }) satisfies Div;
+  // @ts-expect-error a number of ms
+  ({ tooltip: on, "data-delay": "2s" }) satisfies JSX.IntrinsicElements["span"];
+  // @ts-expect-error "manual" only
+  ({ "data-activation": "auto" }) satisfies Div;
+  // @ts-expect-error horizontal or vertical
+  ({ "aria-orientation": "sideways" }) satisfies Div;
+
   // lazy keeps the component's type, from a module or a component
   const Card = (p: { title: string }) => <p>{p.title}</p>;
   const LazyCard = lazy(async () => ({ default: Card }));
