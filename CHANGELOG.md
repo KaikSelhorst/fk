@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.55.1] - 2026-12-13
+
+A popover's exit plays on a click outside in Firefox too (#127). No new
+benchmark: nothing measured changed (the browser's runtime 8.44 kB gzip).
+
+### Fixed
+
+- A popover's exit on a click outside, in Firefox: Firefox styles it
+  hidden while it hit-tests the click, and shown again for its exit it
+  started from its `@starting-style` (opacity 0 → 0), hidden at once. Its
+  exit now plays from its open look, as on Esc and in Chromium. (#127)
+
 ## [0.55.0] - 2026-12-12
 
 Submenus (a menu in a menu, opened by one of its items), a menubar
@@ -3066,7 +3078,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.55.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.55.1...HEAD
+[0.55.1]: https://github.com/KaikSelhorst/fk/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/KaikSelhorst/fk/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/KaikSelhorst/fk/compare/v0.53.0...v0.54.0
 [0.53.0]: https://github.com/KaikSelhorst/fk/compare/v0.52.0...v0.53.0
