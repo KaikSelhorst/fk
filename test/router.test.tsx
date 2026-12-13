@@ -229,6 +229,56 @@ describe("Router", () => {
     expect(html(root)).toBe("<p>about</p>");
   });
 
+  test("back and forward put each entry's scroll back once its page is drawn, not over the page still showing (#133)", async () => {
+    let resolve!: (m: { default: () => any }) => void;
+    const Page = lazy(() => new Promise<{ default: () => any }>((r) => (resolve = r)));
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/page" component={Page} />
+        <Route path="/about" component={About} />
+      </Router>,
+    );
+    const scroll = (y: number) => (window.scrollTo(0, y), fire(window, "scroll", { bubbles: false }));
+    scroll(300);
+    navigate("/page");
+    // the page loading (the one it leaves on screen): scrolled in it
+    scroll(900);
+    navigate("/about");
+    expect(history.scrollRestoration).toBe("manual");
+    expect(window.scrollY).toBe(0);
+    history.back();
+    // /page has not loaded: the scroll waits for it, the page showing left where it is
+    expect(html(root)).toBe("<p>about</p>");
+    expect(window.scrollY).toBe(0);
+    resolve({ default: () => <p>page</p> });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe("<p>page</p>");
+    expect(window.scrollY).toBe(900);
+    // drawn at once: at once
+    history.back();
+    expect([html(root), window.scrollY]).toEqual(["<p>home</p>", 300]);
+    history.forward();
+    expect([html(root), window.scrollY]).toEqual(["<p>page</p>", 900]);
+    // a navigation meanwhile: its own scroll (the top), not back's
+    history.forward();
+    navigate("/");
+    expect(window.scrollY).toBe(0);
+    // an entry never scrolled (no scroll event): back to its top
+    navigate("/about");
+    scroll(700);
+    history.back();
+    expect([html(root), window.scrollY]).toEqual(["<p>home</p>", 0]);
+    // an anchor the browser went to (a new entry, its popstate in Firefox): left where the browser scrolled
+    window.scrollTo(0, 450);
+    history.pushState(null, "", "/#x");
+    fire(window, "popstate", { bubbles: false });
+    expect(window.scrollY).toBe(450);
+    // leaving the page: the browser's own again (a reload restores it)
+    fire(window, "pagehide", { bubbles: false });
+    expect(history.scrollRestoration).toBe("auto");
+  });
+
   test("back puts the page where it was at once: an app's smooth scrolling is held while the browser restores it", async () => {
     mount(
       <Router>

@@ -918,10 +918,12 @@ export const document = new MDocument();
 /**
  * A window with the History API, as the router uses it: `location` (path,
  * search, hash, origin), `history` (push, replace, back, forward: popstate
- * fires on back/forward), `scrollTo`.
+ * fires on back/forward), `scrollTo` (and `scrollY`), the Navigation API's
+ * `navigation.currentEntry.key`.
  */
 const ORIGIN = "http://localhost";
-const entries: { url: URL; state: unknown }[] = [{ url: new URL("/", ORIGIN), state: null }];
+let keys = 0;
+const entries: { url: URL; state: unknown; key: string }[] = [{ url: new URL("/", ORIGIN), state: null, key: "0" }];
 let at = 0;
 export const window: any = {
   listeners: {} as Listeners,
@@ -938,6 +940,7 @@ export const window: any = {
   scrollBehavior: undefined as string | undefined,
   scrollTo(x: number | { top?: number; left?: number; behavior?: string }, y?: number) {
     window.scrolledTo = typeof x === "object" ? [x.left ?? 0, x.top ?? 0] : [x, y];
+    (globalThis as any).scrollY = window.scrollY = window.scrolledTo[1];
     window.scrollBehavior = typeof x === "object" ? x.behavior : undefined;
   },
   location: {
@@ -977,17 +980,23 @@ export const history: any = {
   },
   pushState(state: unknown, _: string, url: string) {
     entries.length = at + 1;
-    entries.push({ url: new URL(url, entries[at]!.url), state });
+    entries.push({ url: new URL(url, entries[at]!.url), state, key: String(++keys) });
     at++;
   },
   replaceState(state: unknown, _: string, url: string) {
-    entries[at] = { url: new URL(url, entries[at]!.url), state };
+    entries[at] = { url: new URL(url, entries[at]!.url), state, key: entries[at]!.key };
   },
   back: () => go(-1),
   forward: () => go(1),
 };
+window.navigation = {
+  get currentEntry() {
+    return { key: entries[at]!.key };
+  },
+};
 (globalThis as any).window = window;
 (globalThis as any).history = history;
+(globalThis as any).scrollY = window.scrollY = 0;
 // the viewport's size, a laptop's (a popup kept on the screen reads it), on the window and as globals
 window.innerWidth = (globalThis as any).innerWidth = 1024;
 window.innerHeight = (globalThis as any).innerHeight = 768;

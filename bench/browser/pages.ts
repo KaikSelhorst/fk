@@ -95,23 +95,27 @@ async function router(d: Driver, r: Result) {
     if ((await d.eval<string>(`document.title`)) === title) fail("the title did not change");
     if (!(await d.eval<boolean>(`!!document.querySelector('[aria-current="page"][href="/docs/quick-start"]')`))) fail("no aria-current on the link to the page");
   });
-  await check("router: back and forward, each page's scroll restored", async (fail) => {
+  await check("router: back and forward, each page's scroll restored (a long page from a short one too, after a reload too)", async (fail) => {
+    const y = () => d.eval<number>(`Math.round(scrollY)`);
+    const to = async (top: number) => (await d.eval(`(scrollTo({ top: ${top}, behavior: "instant" }), true)`), await wait(200), y());
     await d.navigate(`${base}/docs/reactivity`);
     await wait(500);
-    await d.eval(`(scrollTo({ top: 1200, behavior: "instant" }), true)`);
-    await wait(200);
-    const y = await d.eval<number>(`scrollY`);
+    // past the most /docs/router scrolls: what the browser's own restoring cut it to
+    const long = await to(3000);
     await clickLink("/docs/router");
     if ((await path()) !== "/docs/router") fail(`at ${await path()}`);
-    if ((await d.eval<number>(`scrollY`)) > 5) fail(`the new page not at its top: ${await d.eval(`scrollY`)}`);
-    await d.eval(`(history.back(), true)`);
-    await wait(800);
-    if ((await path()) !== "/docs/reactivity") fail(`back: at ${await path()}`);
-    const back = await d.eval<number>(`scrollY`);
-    if (Math.abs(back - y) > 30) fail(`back: scrolled to ${back}, was ${y}`);
-    await d.eval(`(history.forward(), true)`);
-    await wait(800);
-    if ((await path()) !== "/docs/router") fail(`forward: at ${await path()}`);
+    if ((await y()) > 5) fail(`the new page not at its top: ${await y()}`);
+    const short = await to(400);
+    const step = async (what: string, run: string, want: string, at: number) => {
+      await d.eval(`(${run}, true)`);
+      await wait(1000);
+      if ((await path()) !== want) fail(`${what}: at ${await path()}, wanted ${want}`);
+      else if (Math.abs((await y()) - at) > 30) fail(`${what}: scrolled to ${await y()}, was ${at}`);
+    };
+    await step("back", "history.back()", "/docs/reactivity", long);
+    await step("forward", "history.forward()", "/docs/router", short);
+    await step("a reload", "location.reload()", "/docs/router", short);
+    await step("back after a reload", "history.back()", "/docs/reactivity", long);
   });
   await check("router: an anchor of the page scrolls to its heading", async (fail) => {
     // a page with sections (/docs/router has none: no "On this page")
@@ -123,6 +127,10 @@ async function router(d: Driver, r: Result) {
     if ((await d.eval<string>(`location.hash`)) !== href) fail(`hash ${await d.eval(`location.hash`)}, wanted ${href}`);
     const top = await d.eval<number>(`document.getElementById(decodeURIComponent(${JSON.stringify(href.slice(1))})).getBoundingClientRect().top`);
     if (top < -5 || top > 200) fail(`its heading at ${Math.round(top)} px from the top`);
+    await d.eval(`(history.back(), true)`);
+    await wait(800);
+    if ((await d.eval<string>(`location.hash`)) !== "") fail("back: the hash still there");
+    if ((await d.eval<number>(`scrollY`)) > 30) fail(`back: scrolled to ${await d.eval(`scrollY`)}, was the top`);
   });
   await check("header: the search finds a page and goes to it", async (fail) => {
     await d.navigate(`${base}/docs/introduction`);

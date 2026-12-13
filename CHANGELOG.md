@@ -6,6 +6,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Back and forward put each page where the reader left it, once that page
+  is drawn: the browser restored the scroll at popstate, over the page still
+  showing, cut to its height (back from a short page to 3000 px of a long one
+  landed at 964 px, in Chrome and Firefox). The router keeps each history
+  entry's scroll by the Navigation API's key, in the tab across a reload too;
+  without the API, the browser's as before (#133). +189 B gzip with the router.
+
 ## [0.55.1] - 2026-12-13
 
 A popover's exit plays on a click outside in Firefox too (#127). No new

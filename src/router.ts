@@ -179,6 +179,24 @@ function browser(): RouterState {
   if (typeof window === "undefined") throw new Error("fk/router: on the server, render inside a <Router url>");
   const s: RouterState = (page = fresh(null!, null!, "", null));
   s.loc = signal(read(s), { equals: false });
+  // each history entry's scroll, by its key (the Navigation API; without it, the browser's own
+  // restoring): back and forward put it back once that entry's page is drawn, which the browser,
+  // restoring it at popstate over the page still showing, would cut to that page's height (#133)
+  nav = (window as any).navigation;
+  if (nav) {
+    // kept in the tab across a reload (back to an entry from before it); storage may be off
+    try {
+      Object.assign(scrolled, JSON.parse(sessionStorage["fk:scroll"]));
+    } catch {}
+    window.addEventListener("scroll", () => (scrolled[nav!.currentEntry.key] = scrollY));
+    window.addEventListener("pagehide", () => {
+      // a reload, a page from another site and back: the browser's own again, for the page it loads
+      history.scrollRestoration = "auto";
+      try {
+        sessionStorage["fk:scroll"] = JSON.stringify(scrolled);
+      } catch {}
+    });
+  }
   window.addEventListener("popstate", () => {
     // back or forward: the browser puts the page where it was at once, as a page load does, not
     // sliding it from the top as an app's `scroll-behavior: smooth` (for its anchors) would
@@ -187,7 +205,13 @@ function browser(): RouterState {
       root.scrollBehavior = "auto";
       setTimeout(() => (root.scrollBehavior = ""), 300);
     }
+    // (none: an entry just made, an anchor's that the browser scrolled to, which Firefox fires popstate for)
+    const y = nav && scrolled[nav.currentEntry.key];
+    later = y === undefined ? undefined : () => window.scrollTo({ top: y, behavior: "instant" });
+    afterSwap = undefined;
     s.loc.value = read(s);
+    // its page drawn already: now; else once it is (see Router)
+    if (s.want?.peek() === s.match?.peek()) drawn();
   });
   // on window: a click reaches it after every handler of the page (fk's
   // delegated ones are on document), which may have prevented it
@@ -323,6 +347,9 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
     if (/^https?:$/.test(url.protocol)) window.location.assign(url.href);
     return;
   }
+  later = undefined;
+  // the router puts back each entry's scroll (see browser), this one's kept as it is left (never scrolled: 0)
+  if (nav) (history.scrollRestoration = "manual"), (scrolled[nav.currentEntry.key] = scrollY);
   // the same URL again adds no entry
   const href = url.href;
   const replace = options.replace || href === s.url.href;
@@ -340,7 +367,7 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
       else {
         window.scrollTo({ top: 0, left: 0, behavior: "instant" });
         // a page still loading (a lazy route, its data): its target once it shows (see Router)
-        if (url.hash !== "") hashLater = href;
+        if (url.hash !== "") later = () => document.getElementById(decodedHash(url.hash))?.scrollIntoView({ behavior: "instant" });
       }
     };
     // a page shown in a view transition: scrolled with it, once the old one is captured
@@ -354,8 +381,15 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
  * the transition), false to let the router show it as without. Undefined without.
  */
 let swap: ((m: Match | null, shown: Match | null | undefined, arrived: Signal<Match | null>, to: string, done: () => void, want: ReadonlySignal<Match | null>) => boolean) | undefined;
-/** A navigation's URL whose `#hash` target was not on the page yet: scrolled to once its route shows (see go). */
-let hashLater: string | undefined;
+/** The scroll of a navigation whose page was not drawn yet (its `#hash` target, back's place): once it shows. */
+let later: (() => void) | undefined;
+const drawn = () => {
+  later?.();
+  later = undefined;
+};
+/** The Navigation API, where the browser has it; each entry's scroll by its key. */
+let nav: { currentEntry: { key: string } } | undefined;
+const scrolled: Record<string, number> = {};
 
 /** A page waits for its view transition: a navigation's scroll goes with it (see go). */
 let swapping: boolean | undefined;
@@ -750,10 +784,8 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
       const done = () => {
         if (want.peek() !== m) return;
         arrived.value = m;
-        // the navigation's #hash, now that its page is there (and it is still the location)
-        const h = hashLater;
-        hashLater = undefined;
-        if (h !== undefined && h === s.url.href) document.getElementById(decodedHash(s.url.hash))?.scrollIntoView({ behavior: "instant" });
+        // the navigation's scroll, now that its page is there (and it is still the location)
+        drawn();
       };
       if (swap?.(m, shown, arrived, to, done, want)) return shown!;
       // the first page shows at once (a Suspense around shows its fallback)

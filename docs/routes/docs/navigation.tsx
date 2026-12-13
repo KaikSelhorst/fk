@@ -52,7 +52,8 @@ const Navigation = () => (
         <b>Ahead of the click.</b> The pointer over a link loads the route's code; a lazy route keeps the page it leaves until it has loaded.
       </li>
       <li>
-        <b>The scroll.</b> A navigation goes to the top, or to the <code>#hash</code> target; <code>scroll: false</code> keeps it.
+        <b>The scroll.</b> A navigation goes to the top, or to the <code>#hash</code> target; <code>scroll: false</code> keeps it. Back
+        and forward put each page where the reader left it, once that page is drawn (a long page from a short one too).
       </li>
     </ul>
     <table>
