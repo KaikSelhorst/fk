@@ -116,11 +116,17 @@ const HELPERS = `window.Q = {
   box(e) { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; },
   focused: () => { const a = document.activeElement; return !a || a === document.body ? "body" : Q.name(a).slice(0, 40) || a.localName; },
   shown: (e) => { e = e.closest("[popover], dialog") ?? e; return e.matches(":popover-open") || (e.localName === "dialog" && e.open); },
-  // the transitions or animations an exit (data-closing) started with: 0 is an exit skipped
-  watch(e) {
+  // an exit (data-closing; a toast's leave: data-leaving) followed frame by frame until it ends: the most
+  // animations seen meanwhile, one number per exit (0: skipped, the element hidden at once)
+  watch(e, attr = "data-closing") {
     e.$exits = [];
-    new MutationObserver(() => e.hasAttribute("data-closing") && e.$exits.push(e.getAnimations({ subtree: true }).length))
-      .observe(e, { attributes: true, attributeFilter: ["data-closing"] });
+    let most = -1;
+    const tick = () => {
+      if (e.isConnected && e.hasAttribute(attr)) (most = Math.max(most, e.getAnimations({ subtree: true }).length)), requestAnimationFrame(tick);
+      else e.$exits.push(most), (most = -1);
+    };
+    new MutationObserver(() => e.hasAttribute(attr) && most < 0 && ((most = 0), tick())).observe(e, { attributes: true, attributeFilter: [attr] });
+    return true;
   },
 }`;
 
@@ -140,6 +146,8 @@ type Ctx = {
   /** a check: the value it saw and the one it wanted */
   is(what: string, got: unknown, want: unknown): void;
   ok(what: string, cond: boolean, saw?: unknown): void;
+  /** the exits of the element `el` (an expression) watched by Q.watch: each played, none skipped */
+  played(what: string, el: string): Promise<void>;
   /** this browser, driven, cannot do it: the check is skipped, saying why */
   skip(why: string): never;
 };
@@ -162,7 +170,7 @@ check("popover", "opens under its button; a click outside closes it, its exit pl
   await c.outside();
   await wait(500);
   c.ok("closed", !(await c.shown(0, "A popover")));
-  c.ok("its exit played", await c.q(`(Q.el(0, "A popover").$exits + "") > "0"`), await c.q(`Q.el(0, "A popover").$exits`));
+  await c.played("its exit played", `Q.el(0, "A popover")`);
   c.is("signal", await c.state(0), "info.value = false");
 });
 check("popover", "Esc closes it, its exit played, the focus on its button", async (c) => {
@@ -172,7 +180,7 @@ check("popover", "Esc closes it, its exit played, the focus on its button", asyn
   await c.key("Escape");
   await wait(500);
   c.ok("closed", !(await c.shown(0, "A popover")));
-  c.ok("its exit played", await c.q(`(Q.el(0, "A popover").$exits + "") > "0"`), await c.q(`Q.el(0, "A popover").$exits`));
+  await c.played("its exit played", `Q.el(0, "A popover")`);
   c.is("focus", await c.focused(), "What is this?");
 });
 check("popover", "one signal: the other button shows the other popover", async (c) => {
@@ -452,6 +460,193 @@ check("listbox", "a list: the arrows select", async (c) => {
   c.is("signal", await c.state(1), `size.value = "m"`);
 });
 
+// ---------------------------------------------------------------- every other demo, and every exit
+const dialog = (i: number, n = 0) => `Q.demo(${i}).querySelectorAll("dialog")[${n}]`;
+check("dialog", "its exit plays on Esc and on its button", async (c) => {
+  await c.q(`Q.watch(${dialog(0)})`);
+  await c.click(0, "Edit profile");
+  await wait(400);
+  await c.key("Escape");
+  await wait(600);
+  await c.click(0, "Edit profile");
+  await wait(400);
+  await c.click(0, "Cancel");
+  await wait(600);
+  c.ok("closed", !(await c.q(`${dialog(0)}.open`)));
+  await c.played("its exits played", dialog(0));
+});
+check("dialog", "one signal, two dialogs: each button opens its own", async (c) => {
+  await c.click(1, "Delete…");
+  await wait(400);
+  c.is("open", await c.q(`[${dialog(1, 0)}.open, ${dialog(1, 1)}.open]`), [false, true]);
+  c.is("signal", await c.state(1), `which.value = "delete"`);
+  await c.click(1, "Keep it");
+  await wait(500);
+  await c.click(1, "Profile");
+  await wait(400);
+  c.is("the other", await c.q(`[${dialog(1, 0)}.open, ${dialog(1, 1)}.open]`), [true, false]);
+  await c.key("Escape");
+  await wait(500);
+  c.is("signal", await c.state(1), "which.value = null");
+});
+check("dialog", "opened by data: its content is the signal's, Close clears it", async (c) => {
+  await c.click(2, "Alan Turing");
+  await wait(400);
+  c.ok("open", await c.q(`${dialog(2)}.open`));
+  c.ok("its content", (await c.q<string>(`${dialog(2)}.textContent`)).includes("Alan Turing"));
+  await c.click(2, "Close");
+  await wait(500);
+  c.ok("closed", !(await c.q(`${dialog(2)}.open`)));
+  c.is("signal", await c.state(2), "person.value = null");
+});
+check("dialog", "a drawer at the right edge; Close closes it", async (c) => {
+  await c.click(4, "Menu");
+  await wait(500);
+  const r = await c.q(`Q.box(${dialog(4)})`);
+  const w = await c.q<number>(`document.documentElement.clientWidth`);
+  c.ok("at the right edge", Math.abs(r.right - w) < 2 && r.top < 2, { box: r, width: w });
+  await c.click(4, "Close");
+  await wait(600);
+  c.ok("closed", !(await c.q(`${dialog(4)}.open`)));
+});
+check("dialog", "enter and leave in JavaScript (Web Animations): both play", async (c) => {
+  await c.q(`Q.watch(${dialog(5)})`);
+  await c.click(5, "Open");
+  await wait(50);
+  c.ok("its enter playing", (await c.q<number>(`${dialog(5)}.getAnimations().length`)) > 0);
+  await wait(800);
+  await c.click(5, "Close");
+  await wait(1000);
+  c.ok("closed", !(await c.q(`${dialog(5)}.open`)));
+  await c.played("its leave played", dialog(5));
+});
+
+check("menu", "its exit plays on Esc, on an item chosen and on a click outside", async (c) => {
+  const menu = `Q.el(0, "Rename").parentElement`;
+  await c.q(`Q.watch(${menu})`);
+  for (const close of [() => c.key("Escape"), () => c.click(0, "Rename"), () => c.outside()]) {
+    await c.click(0, "Actions");
+    await wait(400);
+    await close();
+    await wait(500);
+  }
+  c.ok("closed", !(await c.shown(0, "Rename")));
+  await c.played("its exits played", menu);
+  c.is("three exits", (await c.q<number[]>(`${menu}.$exits`)).length, 3);
+});
+check("menu", "a link is an item: Enter follows it and closes the menu", async (c) => {
+  await c.q(`Q.el(1, "Account").focus()`);
+  await c.key("Enter");
+  await wait(300);
+  c.is("on Profile", await c.focused(), "Profile");
+  if (!c.d.activates) await c.q(`(document.activeElement.click(), true)`);
+  else await c.key("Enter");
+  await wait(500);
+  c.ok("followed", (await c.q<string>(`location.hash`)) === "#links-and-a-disabled-item", await c.q(`location.hash`));
+  c.ok("closed", !(await c.shown(1, "Profile")));
+});
+check("menu", "a toggle in a menu is a checkbox: it stays open, checked", async (c) => {
+  await c.click(2, "View");
+  await wait(300);
+  c.is("role", await c.q(`Q.el(2, "Search").getAttribute("role")`), "menuitemcheckbox");
+  await c.click(2, "Search");
+  await wait(300);
+  c.ok("still open", await c.shown(2, "Search"));
+  c.is("checked", await c.q(`Q.el(2, "Search").getAttribute("aria-checked")`), "true");
+  c.is("signal", await c.state(2), `panels.value = ["files","search"]`);
+});
+
+check("tooltip", "the pointer moving onto the tip keeps it; leaving both hides it", async (c) => {
+  await c.hover(0, "Bold");
+  await wait(1300);
+  c.ok("shown", await c.shown(0, "Bold (Ctrl+B)"));
+  await c.hover(0, "Bold (Ctrl+B)");
+  await wait(400);
+  c.ok("kept on the tip", await c.shown(0, "Bold (Ctrl+B)"));
+  await c.d.move(5, 5);
+  await wait(500);
+  c.ok("hidden", !(await c.shown(0, "Bold (Ctrl+B)")));
+});
+
+check("toast", "it leaves by itself after its time, its leave played; the pointer on it holds it", async (c) => {
+  await c.click(0, "Save");
+  await wait(300);
+  await c.q(`Q.watch(Q.demo(0).querySelector("li"), "data-leaving")`);
+  await c.q(`(window.$t = Q.demo(0).querySelector("li"), true)`);
+  await c.hover(0, "Saved");
+  await wait(5000);
+  c.ok("held while the pointer is on it", await c.q(`$t.isConnected`));
+  await c.d.move(5, 5);
+  await wait(5000);
+  c.ok("gone", !(await c.q(`$t.isConnected`)));
+  await c.played("its leave played", `$t`);
+});
+check("toast", "Undo dismisses it; one without a time stays", async (c) => {
+  await c.click(0, "Delete");
+  await c.click(0, "Go offline");
+  await wait(400);
+  c.is("two", await c.q(`Q.demo(0).querySelectorAll("li").length`), 2);
+  await c.click(0, "Undo");
+  await wait(800);
+  c.is("Undo dismissed its own", await c.q(`[...Q.demo(0).querySelectorAll("li")].map((l) => l.firstChild.textContent.trim())`), ["You are offline"]);
+  await wait(6500);
+  c.is("the offline one stays", await c.q(`Q.demo(0).querySelectorAll("li").length`), 1);
+});
+
+check("tabs", "tabs in a list; a tab added is a tab, its panel tied", async (c) => {
+  await c.click(3, "Yearly");
+  await wait(100);
+  c.is("in a list", await c.state(3), `plan.value = "yearly"`);
+  c.is("its panel", await c.q(`[...Q.demo(3).querySelectorAll("[role=tabpanel]")].map((p) => !p.hidden).join()`), "false,true");
+  const before = await c.q<number>(`Q.demo(5).querySelectorAll("[role=tab]").length`);
+  await c.click(5, "Add a file");
+  await wait(200);
+  const tabs = await c.q<string[]>(`[...Q.demo(5).querySelectorAll("[role=tab]")].map((t) => t.textContent.trim())`);
+  c.is("one more tab", tabs.length, before + 1);
+  await c.click(5, tabs.at(-1)!);
+  await wait(100);
+  c.is("its panel shown", await c.q(`[...Q.demo(5).querySelectorAll("[role=tabpanel]")].filter((p) => !p.hidden).length`), 1);
+  c.ok("selected", (await c.q<string>(`Q.demo(5).querySelector("[aria-selected=true]").textContent`)).trim() === tabs.at(-1));
+});
+
+check("accordion", "several open at once; one alone; opened from outside", async (c) => {
+  // Shipping open as it starts
+  await c.click(1, "Returns");
+  await wait(200);
+  c.is("several", await c.q(`[...Q.demo(1).querySelectorAll("details")].map((d) => d.open).join()`), "true,true");
+  c.is("their signal", await c.state(1), `many.value = ["shipping","returns"]`);
+  await c.click(3, "Show more");
+  await wait(200);
+  c.is("alone", await c.state(3), "more.value = true");
+  await c.click(2, "How long is the warranty?");
+  await wait(200);
+  c.is("from outside", await c.q(`[...Q.demo(0).querySelectorAll("details")].map((d) => d.open).join()`), "false,false,true");
+});
+
+check("combobox", "options in groups: the arrows go through them all", async (c) => {
+  await c.click(1, "Food");
+  const seen: string[] = [];
+  for (let i = 0; i < 3; i++) await c.key("ArrowDown"), seen.push(await c.state(1));
+  c.is("through the groups", seen, [`food.value = "leek"`, `food.value = "fig"`, `food.value = "kiwi"`]);
+});
+
+check("listbox", "letters typed go to the option they start", async (c) => {
+  await c.click(1, "Small");
+  await c.key("l");
+  await wait(100);
+  c.is("l", await c.state(1), `size.value = "l"`);
+  await wait(600);
+  await c.key("m");
+  await wait(100);
+  c.is("m", await c.state(1), `size.value = "m"`);
+});
+
+check("index", "the toggle of the overview", async (c) => {
+  await c.click(0, "L");
+  await wait(100);
+  c.is("signal", await c.state(0), `size.value = "l"`);
+});
+
 // ---------------------------------------------------------------- run
 const only = arg("only")?.split(",");
 const which = arg("browser");
@@ -478,7 +673,7 @@ for (const b of browsers) {
   console.log(`\n${d.name}${d.activates ? "" : " (Enter and Space on a button do not click it here: the check clicks it)"}`);
   for (const k of list) {
     const fails: string[] = [];
-    await d.navigate(`http://127.0.0.1:${port}/components/${k.page}`);
+    await d.navigate(`http://127.0.0.1:${port}/components${k.page === "index" ? "" : `/${k.page}`}`);
     await d.eval(`(${HELPERS}, true)`);
     // the page's own scripts in place (components set up in a microtask, the fonts)
     await wait(400);
@@ -500,6 +695,10 @@ for (const b of browsers) {
         if (activate) await d.eval(`(window.$k = document.activeElement.closest("button, summary, a[href]"), true)`);
         await d.key(k, m);
         if (activate) await d.eval(`(window.$k?.click(), true)`);
+      },
+      async played(what, el) {
+        const exits = await d.eval<number[]>(`${el}.$exits`);
+        c.ok(what, exits.length > 0 && exits.every((n) => n > 0), exits);
       },
       skip(why) {
         throw new Skip(why);
