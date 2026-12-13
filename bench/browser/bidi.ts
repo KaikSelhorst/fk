@@ -50,12 +50,14 @@ const KEYS: Record<string, string> = {
 export class BiDi {
   private id = 0;
   private pending = new Map<number, { res: (v: any) => void; rej: (e: any) => void }>();
+  private listeners = new Map<string, (params: any) => void>();
   /** the tab, a browsing context */
   context = "";
   browser = "";
   constructor(private t: Transport) {
     t.onMessage((raw) => {
       const msg = JSON.parse(raw);
+      if (msg.type === "event") return this.listeners.get(msg.method)?.(msg.params);
       const p = msg.id !== undefined && this.pending.get(msg.id);
       if (!p) return;
       this.pending.delete(msg.id);
@@ -66,6 +68,10 @@ export class BiDi {
     const id = ++this.id;
     this.t.send(JSON.stringify({ id, method, params }));
     return new Promise((res, rej) => this.pending.set(id, { res, rej }));
+  }
+  /** Listens to an event (one listener each; session.subscribe sends it). */
+  on(method: string, fn: (params: any) => void) {
+    this.listeners.set(method, fn);
   }
   /** Loads `url` and waits until it has loaded. */
   async navigate(url: string): Promise<void> {

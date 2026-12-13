@@ -56,6 +56,18 @@ bun browsers.ts --pin    # move to today's stable versions: Firefox's hash from 
                          # Chrome's computed after checking Google's MD5; commit browsers.json alone
 ```
 
+## The docs in Chrome and Firefox
+
+`bun run test:browsers` runs both scripts below, each in Chrome then
+Firefox, and exits 1 if anything failed (CI runs it before the deploy).
+`drivers.ts` drives either browser the same way and gathers what went wrong
+in the page: an exception, a console error, a request that failed.
+
+```bash
+bun pages.ts                          # every page of the sitemap, each button of its content pressed; the router, the header
+bun pages.ts --only /docs/forms       # the pages whose path starts so
+```
+
 ## Components in Chrome and Firefox
 
 ```bash
