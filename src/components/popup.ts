@@ -221,14 +221,34 @@ const reset = (e: Event) => {
  */
 export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
   if (tied(area, "contextmenu")) return;
+  // a pointer pressed in it, not yet released (its release found anywhere: it may leave the area), and
+  // the menu to open once it is
+  let held = false;
+  let then: (() => void) | undefined;
+  const ends = ["pointerup", "pointercancel"];
+  const up = () => {
+    held = false;
+    for (const t of ends) document.removeEventListener(t, up, true);
+    // after the platform's light dismiss for this release, which would close it
+    if (then) setTimeout(then), (then = undefined);
+  };
+  area.addEventListener("pointerdown", () => {
+    held = true;
+    for (const t of ends) document.addEventListener(t, up, true);
+  });
   area.addEventListener("contextmenu", (e) => {
     const el = slot(s, value).el;
     if (el === undefined) return;
     e.preventDefault();
-    const st = el.style;
     // from the keyboard, no pointer: under the focused element's corner
     let { clientX: x, clientY: y } = e;
     if (!x && !y) ({ left: x, bottom: y } = (e.target as Element).getBoundingClientRect());
+    // fired as the button is pressed (Firefox, every browser on macOS and Linux, a long press): opened
+    // once it is released (#129)
+    held ? (then = () => place(el, x, y)) : place(el, x, y);
+  });
+  const place = (el: HTMLElement, x: number, y: number) => {
+    const st = el.style;
     const at = (x: number, y: number) => (st.inset = `${y}px auto auto ${x}px`);
     st.position = "fixed";
     st.margin = "0";
@@ -242,5 +262,5 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
     // on the screen: moved back by what goes past its right or bottom edge
     const r = el.getBoundingClientRect();
     at(Math.max(0, Math.min(x, innerWidth - r.width)), Math.max(0, Math.min(y, innerHeight - r.height)));
-  });
+  };
 }

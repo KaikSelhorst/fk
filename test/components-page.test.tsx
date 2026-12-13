@@ -1,6 +1,6 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, key, tab, tap } from "./dom-shim";
+import { document, fire, key, rightClick, tab, tap } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { For, signal } from "fk";
 
@@ -886,6 +886,28 @@ describe.skipIf(!compiled)("components in the page", () => {
     fire($("area"), "contextmenu", { clientX: 0, clientY: 0, cancelable: true });
     await settle();
     expect([shown("cm"), $("cm").style.inset]).toEqual([true, "120px auto auto 8px"]);
+  });
+
+  test("context menu: a right click opens it whether contextmenu fires as the button is pressed (Firefox, macOS, Linux) or released (Windows): the release's light dismiss does not close it (#129)", async () => {
+    const ctx = signal(false);
+    await page(() => (
+      <main>
+        <section id="area" contextmenu={ctx}>
+          area
+        </section>
+        <div id="cm" menu={ctx}>
+          <button id="rename">Rename</button>
+        </div>
+      </main>
+    ));
+    for (const fires of ["down", "up"] as const) {
+      const e = await rightClick($("area"), { clientX: 40, clientY: 30 }, fires);
+      await settle();
+      expect([fires, e.defaultPrevented, ctx.value, shown("cm"), active(), $("cm").style.inset]).toEqual([fires, true, true, true, "rename", "30px auto auto 40px"]);
+      await key("Escape");
+      await settle();
+      expect([ctx.value, shown("cm")]).toEqual([false, false]);
+    }
   });
 
   test("context menu: Esc plays its exit where it is, not where its CSS puts it (#98)", async () => {

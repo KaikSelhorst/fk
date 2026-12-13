@@ -1248,6 +1248,27 @@ export async function tap(el: any) {
 }
 
 /**
+ * A right click on `el` at `at` (clientX, clientY), as a user's: its `contextmenu` fired as the button is
+ * pressed (`"down"`: Firefox, and every browser on macOS and Linux; a long press) or once it is released
+ * (`"up"`: Chrome and Edge on Windows), the pointerup's light dismiss as `tap`'s. Returns the contextmenu.
+ */
+export async function rightClick(el: any, at: { clientX: number; clientY: number }, fires: "down" | "up") {
+  keyboard = false;
+  const init = { composed: true, button: 2, buttons: 2, pointerType: "mouse", detail: 1, cancelable: true, ...at };
+  let menu: any;
+  const open = async () => ((menu = await user(el, "contextmenu", init)), await settle());
+  await user(el, "pointerdown", init);
+  await user(el, "mousedown", init);
+  if (fires === "down") await open();
+  await user(el, "pointerup", { ...init, buttons: 0 });
+  await user(el, "mouseup", { ...init, buttons: 0 });
+  hideAbove(keptBy(el), false);
+  await settle();
+  if (fires === "up") await open();
+  return menu;
+}
+
+/**
  * Selectors, as `querySelector`, `matches` and `closest` take them: tags, #id, .class, [attr] with
  * = ~= ^= $= *= |= (and i), descendant, >, + and ~, lists, :not() :is() :where(), and :popover-open,
  * :modal, :open, :disabled, :enabled, :checked, :focus, :focus-visible, :focus-within, :first-child,
