@@ -178,6 +178,10 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
         const a = document.activeElement as HTMLElement | null;
         el.showPopover({ source: from });
         if (document.activeElement !== a) (document.activeElement as HTMLElement).blur(), a?.focus();
+        // its exit from its open look: a browser that styled it hidden meanwhile (Firefox, hit testing
+        // a click's pointerup) shows it from its @starting-style, which its entry's transitions end
+        el.removeAttribute("data-closing");
+        for (const t of el.getAnimations({ subtree: true })) (t as CSSTransition).transitionProperty && t.finish();
         shut(el, st, value, () => el.hidePopover());
       };
       queueMicrotask(exit);
