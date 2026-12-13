@@ -11,7 +11,7 @@ bash ../all.sh v0.30.0                          # every benchmark of the reposit
 bun run bench                                   # build + every framework, 10 runs
 bun run.ts --runs 3 --only fk,solid             # subset
 bun run.ts --throttle 4                         # 4x slower CPU
-bun run.ts --browser chromium                   # local Chromium (optional CHROME=/path)
+bun run.ts --browser chromium                   # the pinned Chrome (browsers.json; CHROME=/path for another)
 bun run.ts --report results/baseline/script-1x.json   # reprint a saved report
 bun prof.ts                                     # CPU profile of fk per operation
 bun memory.ts --framework solid                 # JS heap retained per row (heap snapshots)
@@ -27,8 +27,53 @@ bun ab.ts HEAD --aa --bench async               # A/A: the same code twice, to s
 ```
 
 On WSL the default is **Windows Edge**, with a throwaway temporary profile.
+It stays the benchmarks' browser: measured against the pinned Chrome running
+in WSL (2026-12-13, the same Chromium 159, two rounds each of the table at
+CPU 4×, the animations and the cold load), Chrome headless in WSL has no GPU
+and paints off the display: its animations 0.66× Edge's time and noisier
+(5.7% between rounds, Edge 2.8%), its cold load's script 3× Edge's, a
+remove row 4×, and an outlier now and then (a select row 1.8 → 78 ms); fk's
+standing moved on two rows of the table. Edge measures what a reader's
+machine does, and keeps the results comparable from version to version.
+The pinned Chrome is for what does not depend on timing: the components'
+behaviour (`components.ts`), here and in CI.
 DevTools listens only on `127.0.0.1` on Windows; `cdp-bridge.ps1` relays the
 messages over stdin/stdout through WSL interop, without exposing any port.
+
+## Browsers
+
+Chrome and Firefox come from `browsers.json`: a version, its URL at its
+maker (Google's Chrome for Testing, Mozilla's archive) and its SHA-256. The
+first run downloads them into `~/.cache/fk-browsers/`, checks the hash
+before extracting anything, and says which system libraries are missing, if
+any, with the `apt install` line. Nothing to install by hand; everyone, CI
+too, drives the same builds. `CHROME=/path` or `FIREFOX=/path` uses another
+one.
+
+```bash
+bun browsers.ts          # download what is missing, print where each one is
+bun browsers.ts --pin    # move to today's stable versions: Firefox's hash from Mozilla's SHA256SUMS,
+                         # Chrome's computed after checking Google's MD5; commit browsers.json alone
+```
+
+## Components in Chrome and Firefox
+
+```bash
+bun components.ts                        # every check, Chrome then Firefox, and where they differ
+bun components.ts --browser firefox      # one browser: chromium, firefox, or edge (Windows', from WSL)
+bun components.ts --only menu,listbox    # some pages of /components
+```
+
+The docs' /components pages, driven as a user would: clicks, keys, the
+pointer resting, checked through each demo's signal, the focus, where a
+popover is drawn and whether an exit played. Chrome through the DevTools
+Protocol (`cdp.ts`), Firefox through WebDriver BiDi (`bidi.ts`), no package.
+
+Firefox driven by BiDi never gives its page the focus (headless or not):
+Enter or Space on a button is no click there, and `:focus-visible` never
+matches. The checks click the focused button after such a key (the run says
+so), and skip what needs `:focus-visible`; the keys' own handling in fk
+(arrows, Esc, Enter in a list) runs as it does for a user.
 
 ## Methodology
 

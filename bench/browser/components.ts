@@ -1,0 +1,534 @@
+// The /components pages of the docs, as a user goes through them, in Edge (DevTools Protocol) and in
+// Firefox (WebDriver BiDi): the same clicks and keys, the same checks, a table of what each browser did.
+// test/dom-shim.ts does these as Edge does; this is where the browsers themselves are compared.
+//
+//   bun components.ts                    # Chrome and Firefox, the versions of browsers.json (downloaded once)
+//   bun components.ts --browser firefox  # one of them: chromium, firefox, or edge (Windows', from WSL)
+//   bun components.ts --only menu,tabs   # some pages
+import { join } from "node:path";
+import { openBrowser } from "./cdp.ts";
+import { openFirefox } from "./bidi.ts";
+
+const arg = (name: string) => {
+  const i = process.argv.indexOf(`--${name}`);
+  return i > 0 ? process.argv[i + 1] : undefined;
+};
+
+/** What a check needs from a browser. */
+interface Driver {
+  name: string;
+  navigate(url: string): Promise<void>;
+  eval<T = any>(expr: string): Promise<T>;
+  click(x: number, y: number, button?: number): Promise<unknown>;
+  move(x: number, y: number): Promise<unknown>;
+  key(key: string, modifiers?: string[]): Promise<unknown>;
+  type(text: string): Promise<unknown>;
+  close(): Promise<void>;
+  /** Enter and Space on a focused button click it (Firefox driven headless: never, its window unfocused) */
+  activates: boolean;
+  /** the page can have the focus: :focus-visible, focus events (not in Firefox driven headless) */
+  focusable: boolean;
+}
+
+// ---------------------------------------------------------------- Edge / Chromium
+const CODES: Record<string, [string, number, string?]> = {
+  Escape: ["Escape", 27], Enter: ["Enter", 13, "\r"], Tab: ["Tab", 9], " ": ["Space", 32, " "], Backspace: ["Backspace", 8],
+  ArrowUp: ["ArrowUp", 38], ArrowDown: ["ArrowDown", 40], ArrowLeft: ["ArrowLeft", 37], ArrowRight: ["ArrowRight", 39],
+  Home: ["Home", 36], End: ["End", 35], Shift: ["ShiftLeft", 16], Control: ["ControlLeft", 17], Alt: ["AltLeft", 18],
+};
+const MODS: Record<string, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
+
+async function edge(browser: string): Promise<Driver> {
+  // --frames: painting at the display's pace, so transitions end (they stall without it)
+  const { cdp, close } = await openBrowser(browser, ["--frames"]);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+  const mouse = async (x: number, y: number, types: string[], button = 0) => {
+    for (const type of types)
+      await cdp.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : button === 2 ? "right" : "left", clickCount: 1, buttons: type === "mousePressed" ? (button === 2 ? 2 : 1) : 0 });
+  };
+  const key = async (key: string, modifiers: string[] = []) => {
+    const m = modifiers.reduce((a, k) => a | (MODS[k] ?? 0), 0);
+    const [code, keyCode, text] = CODES[key] ?? [`Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0), key];
+    const base = { key, code, windowsVirtualKeyCode: keyCode, modifiers: m };
+    await cdp.send("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", ...base, ...(text ? { text } : {}) });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+  };
+  return {
+    name: browser === "edge" ? "Edge" : "Chrome",
+    navigate: (url) => cdp.navigate(url),
+    eval: async (expr) => {
+      const v = await cdp.eval<string | undefined>(`(async () => JSON.stringify(await (${expr})))()`);
+      return v === undefined ? undefined : JSON.parse(v);
+    },
+    click: (x, y, button = 0) => mouse(x, y, ["mouseMoved", "mousePressed", "mouseReleased"], button),
+    move: (x, y) => mouse(x, y, ["mouseMoved"]),
+    key,
+    async type(text) {
+      for (const c of text) await key(c);
+    },
+    close,
+    activates: true,
+    focusable: true,
+  };
+}
+
+async function firefox(): Promise<Driver> {
+  const { page, close } = await openFirefox();
+  // what this Firefox does with keys: a button focused, Enter pressed
+  await page.navigate(`data:text/html,<button onclick="window.n=1">b</button>`);
+  await page.eval(`(document.querySelector("button").focus(), true)`);
+  await page.key("Enter");
+  const activates = !!(await page.eval(`window.n`));
+  const focusable = await page.eval<boolean>(`document.hasFocus()`);
+  return {
+    activates,
+    focusable,
+    name: page.browser.replace(/^\w/, (c) => c.toUpperCase()),
+    navigate: (url) => page.navigate(url),
+    eval: (expr) => page.eval(expr),
+    click: (x, y, button) => page.click(x, y, button),
+    move: (x, y) => page.move(x, y),
+    key: (k, m) => page.key(k, m),
+    type: (t) => page.type(t),
+    close,
+  };
+}
+
+// ---------------------------------------------------------------- the page's side
+// Q: a demo by its index on the page, an element in it by its text or label, what has the focus
+const HELPERS = `window.Q = {
+  demo: (i) => document.querySelectorAll("figure.ui-demo")[i],
+  state: (i) => Q.demo(i).querySelector("figcaption code")?.textContent ?? "",
+  name: (e) => (e.getAttribute("aria-label") || e.textContent || e.getAttribute("placeholder") || "").trim(),
+  el(i, t) {
+    const all = [...Q.demo(i).querySelectorAll("button, summary, li, a, input, [option], [role=option], [popover], dialog, [tabpanel], details, .area, .tip, .menu, .popover")];
+    const e = all.find((e) => Q.name(e) === t) ?? all.find((e) => Q.name(e).startsWith(t));
+    if (!e) throw new Error("no element " + JSON.stringify(t) + " in demo " + i);
+    return e;
+  },
+  // scrolled into view, then where it is once drawn (an anchored popover placed again a frame later)
+  async at(e) {
+    e.scrollIntoView({ block: "center", behavior: "instant" });
+    for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    const r = e.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  },
+  box(e) { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; },
+  focused: () => { const a = document.activeElement; return !a || a === document.body ? "body" : Q.name(a).slice(0, 40) || a.localName; },
+  shown: (e) => { e = e.closest("[popover], dialog") ?? e; return e.matches(":popover-open") || (e.localName === "dialog" && e.open); },
+  // the transitions or animations an exit (data-closing) started with: 0 is an exit skipped
+  watch(e) {
+    e.$exits = [];
+    new MutationObserver(() => e.hasAttribute("data-closing") && e.$exits.push(e.getAnimations({ subtree: true }).length))
+      .observe(e, { attributes: true, attributeFilter: ["data-closing"] });
+  },
+}`;
+
+type Ctx = {
+  d: Driver;
+  /** an element's center, scrolled into view */
+  at(i: number, t: string): Promise<{ x: number; y: number }>;
+  click(i: number, t: string, button?: number): Promise<void>;
+  hover(i: number, t: string): Promise<void>;
+  key(k: string, mods?: string[]): Promise<void>;
+  state(i: number): Promise<string>;
+  focused(): Promise<string>;
+  shown(i: number, t: string): Promise<boolean>;
+  q<T = any>(expr: string): Promise<T>;
+  /** clicks a spot of the page away from the demos (its left margin, at mid height) */
+  outside(): Promise<void>;
+  /** a check: the value it saw and the one it wanted */
+  is(what: string, got: unknown, want: unknown): void;
+  ok(what: string, cond: boolean, saw?: unknown): void;
+  /** this browser, driven, cannot do it: the check is skipped, saying why */
+  skip(why: string): never;
+};
+class Skip extends Error {}
+const wait = (ms: number) => Bun.sleep(ms);
+
+/** A check: a page, what it does, and the steps. */
+type Check = { page: string; name: string; run: (c: Ctx) => Promise<void> };
+const checks: Check[] = [];
+const check = (page: string, name: string, run: Check["run"]) => checks.push({ page, name, run });
+
+// ---------------------------------------------------------------- popover
+check("popover", "opens under its button; a click outside closes it, its exit played", async (c) => {
+  await c.q(`Q.watch(Q.el(0, "A popover"))`);
+  await c.click(0, "What is this?");
+  await wait(300);
+  c.ok("open", await c.shown(0, "A popover"));
+  const [b, p] = await c.q<any[]>(`[Q.box(Q.el(0, "What is this?")), Q.box(Q.el(0, "A popover"))]`);
+  c.ok("under its button (anchor positioning)", p.top >= b.bottom - 1 && p.top - b.bottom < 40, { button: b, popover: p });
+  await c.outside();
+  await wait(500);
+  c.ok("closed", !(await c.shown(0, "A popover")));
+  c.ok("its exit played", await c.q(`(Q.el(0, "A popover").$exits + "") > "0"`), await c.q(`Q.el(0, "A popover").$exits`));
+  c.is("signal", await c.state(0), "info.value = false");
+});
+check("popover", "Esc closes it, its exit played, the focus on its button", async (c) => {
+  await c.q(`Q.watch(Q.el(0, "A popover"))`);
+  await c.click(0, "What is this?");
+  await wait(300);
+  await c.key("Escape");
+  await wait(500);
+  c.ok("closed", !(await c.shown(0, "A popover")));
+  c.ok("its exit played", await c.q(`(Q.el(0, "A popover").$exits + "") > "0"`), await c.q(`Q.el(0, "A popover").$exits`));
+  c.is("focus", await c.focused(), "What is this?");
+});
+check("popover", "one signal: the other button shows the other popover", async (c) => {
+  await c.click(1, "Price");
+  await wait(300);
+  await c.click(1, "Delivery");
+  await wait(500);
+  c.ok("price closed", !(await c.shown(1, "Taxes")));
+  c.ok("delivery open", await c.shown(1, "Two days"));
+  c.is("signal", await c.state(1), `help.value = "delivery"`);
+});
+
+// ---------------------------------------------------------------- dialog
+check("dialog", "opens modal with the focus in it; Esc closes it, the focus back on its button", async (c) => {
+  await c.click(0, "Edit profile");
+  await wait(400);
+  c.ok("modal", await c.q(`Q.demo(0).querySelector("dialog").matches(":modal")`));
+  c.ok("focus in it", await c.q(`Q.demo(0).querySelector("dialog").contains(document.activeElement)`), await c.focused());
+  await c.key("Escape");
+  await wait(500);
+  c.ok("closed", !(await c.q(`Q.demo(0).querySelector("dialog").open`)));
+  c.is("focus", await c.focused(), "Edit profile");
+  c.is("signal", await c.state(0), "editing.value = false");
+});
+check("dialog", "a click outside closes it (closedby=any)", async (c) => {
+  await c.click(0, "Edit profile");
+  await wait(400);
+  await c.d.click(8, 8);
+  await wait(500);
+  c.ok("closed", !(await c.q(`Q.demo(0).querySelector("dialog").open`)));
+  c.is("signal", await c.state(0), "editing.value = false");
+});
+check("dialog", "closedby=none: Esc and a click outside leave it open, its button closes it", async (c) => {
+  await c.click(3, "Leave the page");
+  await wait(400);
+  await c.key("Escape");
+  await wait(300);
+  c.ok("open after Esc", await c.q(`Q.demo(3).querySelector("dialog").open`));
+  await c.d.click(8, 8);
+  await wait(300);
+  c.ok("open after a click outside", await c.q(`Q.demo(3).querySelector("dialog").open`));
+  await c.click(3, "Stay");
+  await wait(500);
+  c.ok("closed by Stay", !(await c.q(`Q.demo(3).querySelector("dialog").open`)));
+  c.is("signal", await c.state(3), "leaving.value = false");
+});
+
+// ---------------------------------------------------------------- menu
+check("menu", "a click opens it, the arrows, Home and End move the focus, Enter picks and closes", async (c) => {
+  await c.click(0, "Actions");
+  await wait(300);
+  c.ok("open", await c.shown(0, "Rename"));
+  await c.key("ArrowDown");
+  const first = await c.focused();
+  await c.key("End");
+  c.is("End", await c.focused(), "Archive");
+  await c.key("Home");
+  c.is("Home", await c.focused(), "Rename");
+  await c.key("ArrowDown");
+  c.is("ArrowDown", await c.focused(), "Duplicate");
+  await c.key("Enter");
+  await wait(500);
+  c.ok("closed", !(await c.shown(0, "Rename")));
+  c.ok("picked", (await c.state(0)).includes("last: Duplicate"), await c.state(0));
+  c.is("focus", await c.focused(), "Actions ▾");
+  c.ok("the first arrow on an item", ["Rename", "Duplicate"].includes(first), first);
+});
+check("menu", "from its button by the keys: Enter opens it on its first item, Esc gives the focus back", async (c) => {
+  await c.q(`Q.el(0, "Actions").focus()`);
+  await c.key("Enter");
+  await wait(300);
+  c.ok("open", await c.shown(0, "Rename"));
+  c.is("focus", await c.focused(), "Rename");
+  await c.key("Escape");
+  await wait(500);
+  c.ok("closed", !(await c.shown(0, "Rename")));
+  c.is("focus", await c.focused(), "Actions ▾");
+});
+check("menu", "a disabled item is skipped", async (c) => {
+  await c.q(`Q.el(1, "Account").focus()`);
+  await c.key("Enter");
+  await wait(300);
+  await c.key("ArrowDown");
+  await c.key("ArrowDown");
+  c.is("after Settings", await c.focused(), "Sign out");
+});
+check("menu", "a submenu: ArrowRight opens it on its first item, ArrowLeft closes it", async (c) => {
+  await c.q(`Q.el(3, "More").focus()`);
+  await c.key("Enter");
+  await wait(300);
+  await c.key("ArrowDown");
+  c.is("on Share", await c.focused(), "Share ▸");
+  await c.key("ArrowRight");
+  await wait(300);
+  c.ok("submenu open", await c.shown(3, "Email"));
+  c.is("focus", await c.focused(), "Email");
+  const [item, sub] = await c.q<any[]>(`[Q.box(Q.el(3, "Share")), Q.box(Q.el(3, "Email").parentElement)]`);
+  c.ok("beside its item", sub.left >= item.right - 8, { item, sub });
+  await c.key("ArrowLeft");
+  await wait(400);
+  c.ok("submenu closed", !(await c.shown(3, "Email")));
+  c.ok("menu open", await c.shown(3, "Duplicate"));
+  c.is("focus", await c.focused(), "Share ▸");
+  await c.key("Escape");
+  await wait(400);
+});
+check("menu", "a submenu by the pointer: hovering its item opens it, a click on an item picks and closes all", async (c) => {
+  await c.click(3, "More");
+  await wait(300);
+  await c.hover(3, "Share");
+  await wait(600);
+  c.ok("submenu open", await c.shown(3, "Email"));
+  await c.click(3, "Copy link");
+  await wait(500);
+  c.ok("all closed", !(await c.shown(3, "Email")) && !(await c.shown(3, "Duplicate")));
+  c.ok("picked", (await c.state(3)).includes("last: Copy link"), await c.state(3));
+});
+check("menu", "a menubar: ArrowRight goes to the next menu, open", async (c) => {
+  await c.click(4, "File");
+  await wait(300);
+  c.ok("File open", await c.shown(4, "New"));
+  await c.key("ArrowRight");
+  await wait(400);
+  c.ok("File closed", !(await c.shown(4, "New")));
+  c.ok("Edit open", await c.shown(4, "Undo"));
+  await c.key("Escape");
+  await wait(400);
+  c.is("focus", await c.focused(), "Edit");
+});
+check("menu", "a context menu: opened where the pointer was, Esc closes it", async (c) => {
+  const a = await c.at(5, "Right click here");
+  const x = a.x - 40, y = a.y + 5;
+  await c.d.click(x, y, 2);
+  await wait(400);
+  c.ok("open", await c.shown(5, "Rename"));
+  const m = await c.q(`Q.box(Q.el(5, "Rename").parentElement)`);
+  c.ok("at the pointer", Math.abs(m.left - x) < 12 && Math.abs(m.top - y) < 12, { pointer: { x, y }, menu: m });
+  c.is("focus", await c.focused(), "Rename");
+  await c.key("Escape");
+  await wait(500);
+  c.ok("closed", !(await c.shown(5, "Rename")));
+});
+
+// ---------------------------------------------------------------- tooltip
+check("tooltip", "hover shows it above its button after a wait; the next one at once", async (c) => {
+  await c.hover(0, "Bold");
+  await wait(100);
+  c.ok("not yet", !(await c.shown(0, "Bold (Ctrl+B)")));
+  await wait(1200);
+  c.ok("shown", await c.shown(0, "Bold (Ctrl+B)"));
+  const [b, t] = await c.q<any[]>(`[Q.box(Q.el(0, "Bold")), Q.box(Q.el(0, "Bold (Ctrl+B)"))]`);
+  c.ok("above its button (anchor positioning)", t.bottom <= b.top + 1 && b.top - t.bottom < 20 && t.right > b.left && t.left < b.right, { button: b, tip: t });
+  await c.hover(0, "Italic");
+  await wait(150);
+  c.ok("the next at once", await c.shown(0, "Italic (Ctrl+I)"));
+  c.ok("the first hidden", !(await c.shown(0, "Bold (Ctrl+B)")));
+  const [i, t2] = await c.q<any[]>(`[Q.box(Q.el(0, "Italic")), Q.box(Q.el(0, "Italic (Ctrl+I)"))]`);
+  c.ok("above its own button", t2.bottom <= i.top + 1 && t2.right > i.left && t2.left < i.right, { button: i, tip: t2 });
+  await c.key("Escape");
+  await wait(300);
+  c.ok("Esc hides it", !(await c.shown(0, "Italic (Ctrl+I)")));
+});
+check("tooltip", "keyboard focus shows it", async (c) => {
+  if (!c.d.focusable) c.skip("the window has no focus: no :focus-visible");
+  await c.d.move(5, 5);
+  await c.q(`Q.el(1, "Publish").scrollIntoView({ block: "center" })`);
+  await c.q(`(Q.el(0, "Link").focus(), true)`);
+  for (let i = 0; i < 8 && (await c.focused()) !== "Publish"; i++) await c.key("Tab");
+  await wait(400);
+  c.is("focus", await c.focused(), "Publish");
+  c.ok("shown", await c.shown(1, "Everyone"));
+  await c.key("Escape");
+});
+
+// ---------------------------------------------------------------- toast
+check("toast", "shown, then dismissed by its button", async (c) => {
+  await c.click(0, "Save");
+  await wait(400);
+  c.ok("shown", await c.q(`[...Q.demo(0).querySelectorAll("li")].some((l) => l.textContent.startsWith("Saved") && l.getBoundingClientRect().height > 0)`));
+  await c.click(0, "Dismiss");
+  await wait(800);
+  c.is("gone", await c.q(`Q.demo(0).querySelectorAll("li").length`), 0);
+});
+
+// ---------------------------------------------------------------- tabs
+check("tabs", "a click selects; the arrows select and focus, round the end; Tab goes to the panel", async (c) => {
+  await c.click(0, "Password");
+  await wait(100);
+  c.is("signal", await c.state(0), `tab.value = "password"`);
+  c.ok("its panel only", await c.q(`[...Q.demo(0).querySelectorAll("[role=tabpanel]")].map((p) => !p.hidden).join() === "false,true,false"`));
+  await c.key("ArrowRight");
+  await c.key("ArrowRight");
+  await wait(100);
+  c.is("round the end", await c.focused(), "Account");
+  c.is("selected", await c.state(0), `tab.value = "account"`);
+  await c.key("Tab");
+  c.is("Tab to the panel", await c.focused(), "Your name, email and photo.");
+});
+check("tabs", "vertical: ArrowDown; a disabled tab skipped", async (c) => {
+  await c.click(2, "General");
+  await c.key("ArrowDown");
+  await wait(100);
+  c.is("vertical", await c.state(2), `side.value = "privacy"`);
+  await c.click(4, "Shipping");
+  await c.key("ArrowRight");
+  await wait(100);
+  c.is("disabled skipped", await c.state(4), `step.value = "cart"`);
+});
+
+// ---------------------------------------------------------------- toggle, toolbar, accordion
+check("toggle", "pressed alone, one of a group, several of a group", async (c) => {
+  await c.click(0, "Bold");
+  await c.click(0, "Center");
+  await c.click(0, "Right");
+  await c.click(0, "I");
+  await c.click(0, "U");
+  await wait(100);
+  c.is("signal", await c.state(0), `bold.value = true · align.value = "right" · marks.value = ["bold","italic","underline"]`);
+  c.is("aria-pressed", await c.q(`Q.el(0, "Bold").getAttribute("aria-pressed")`), "true");
+});
+check("toolbar", "one stop in Tab, the arrows move the focus, Home and End", async (c) => {
+  await c.click(0, "Italic");
+  await c.key("ArrowRight");
+  c.is("ArrowRight", await c.focused(), "Left");
+  await c.key("End");
+  c.is("End", await c.focused(), "Zoom in");
+  await c.key("Home");
+  c.is("Home", await c.focused(), "Bold");
+  await c.key("Enter");
+  await wait(100);
+  c.ok("Enter presses", (await c.state(0)).startsWith("bold.value = true"), await c.state(0));
+});
+check("accordion", "one open at a time; Enter on a summary", async (c) => {
+  await c.click(0, "Returns");
+  await wait(200);
+  c.is("signal", await c.state(0), `faq.value = "returns"`);
+  c.is("open", await c.q(`[...Q.demo(0).querySelectorAll("details")].map((d) => d.open).join()`), "false,true,false");
+  await c.key("Tab");
+  await c.key("Enter");
+  await wait(200);
+  c.is("Enter on the next", await c.state(0), `faq.value = "warranty"`);
+});
+
+// ---------------------------------------------------------------- combobox, listbox
+check("combobox", "typing filters, the arrows move the active option, Enter picks", async (c) => {
+  await c.click(0, "Fruit");
+  await c.d.type("an");
+  await wait(200);
+  const n = await c.q<number>(`Q.demo(0).querySelectorAll("li").length`);
+  c.ok("filtered", n > 0 && n < 10, n);
+  await c.key("ArrowDown");
+  await wait(100);
+  const s = await c.state(0);
+  c.ok("an active option", /active.value = "\w+"/.test(s), s);
+  c.ok("aria-activedescendant", await c.q(`!!Q.el(0, "Fruit").getAttribute("aria-activedescendant")`));
+  await c.key("Enter");
+  await wait(100);
+  c.ok("chosen", (await c.state(0)).includes("chosen:"), await c.state(0));
+});
+check("listbox", "a select: opens on its option, the arrows and Enter pick, closed with the focus back", async (c) => {
+  const before = await c.state(0);
+  await c.click(0, "Pick a fruit");
+  await wait(300);
+  c.ok("open", await c.q(`Q.demo(0).querySelector("ul").matches(":popover-open")`));
+  c.ok("focus in it", await c.q(`Q.demo(0).querySelector("ul").contains(document.activeElement)`), await c.focused());
+  await c.key("ArrowDown");
+  await c.key("Enter");
+  await wait(500);
+  c.ok("closed", !(await c.q(`Q.demo(0).querySelector("ul").matches(":popover-open")`)));
+  c.ok("picked another", (await c.state(0)) !== before, await c.state(0));
+  c.ok("focus on its button", await c.q(`document.activeElement === Q.demo(0).querySelector("button")`), await c.focused());
+});
+check("listbox", "a list: the arrows select", async (c) => {
+  await c.click(1, "Small");
+  await c.key("ArrowDown");
+  await wait(100);
+  c.is("signal", await c.state(1), `size.value = "m"`);
+});
+
+// ---------------------------------------------------------------- run
+const only = arg("only")?.split(",");
+const which = arg("browser");
+const browsers = which ? [which] : ["chromium", "firefox"];
+
+const FK = join(import.meta.dir, "../..");
+const port = 3931;
+const dev = Bun.spawn(["bun", "bin/fk.ts", "dev", "docs", "--port", String(port)], { cwd: FK, stdout: "ignore", stderr: "pipe" });
+process.on("exit", () => dev.kill());
+for (let i = 0; ; i++) {
+  try {
+    if ((await fetch(`http://127.0.0.1:${port}/components/menu`)).ok) break;
+  } catch {}
+  if (i > 150) throw new Error("the docs' dev server did not start");
+  await wait(200);
+}
+
+const list = checks.filter((k) => !only || only.includes(k.page));
+const results: Record<string, Record<string, string[]>> = {};
+const names: string[] = [];
+for (const b of browsers) {
+  const d = b === "firefox" ? await firefox() : await edge(b);
+  names.push(d.name);
+  console.log(`\n${d.name}${d.activates ? "" : " (Enter and Space on a button do not click it here: the check clicks it)"}`);
+  for (const k of list) {
+    const fails: string[] = [];
+    await d.navigate(`http://127.0.0.1:${port}/components/${k.page}`);
+    await d.eval(`(${HELPERS}, true)`);
+    // the page's own scripts in place (components set up in a microtask, the fonts)
+    await wait(400);
+    const c: Ctx = {
+      d,
+      at: (i, t) => d.eval(`Q.at(Q.el(${i}, ${JSON.stringify(t)}))`),
+      async click(i, t, button) {
+        const p = await c.at(i, t);
+        await d.click(p.x, p.y, button);
+      },
+      async hover(i, t) {
+        const p = await c.at(i, t);
+        await d.move(p.x, p.y);
+      },
+      async key(k, m) {
+        // a button's Enter or Space, which this browser driven does not turn into a click: the click, on
+        // the one focused as the key was pressed (not the one the key gave the focus to: a select's button)
+        const activate = !d.activates && (k === "Enter" || k === " ");
+        if (activate) await d.eval(`(window.$k = document.activeElement.closest("button, summary, a[href]"), true)`);
+        await d.key(k, m);
+        if (activate) await d.eval(`(window.$k?.click(), true)`);
+      },
+      skip(why) {
+        throw new Skip(why);
+      },
+      state: (i) => d.eval(`Q.state(${i})`),
+      focused: () => d.eval(`Q.focused()`),
+      shown: (i, t) => d.eval(`Q.shown(Q.el(${i}, ${JSON.stringify(t)}))`),
+      q: (e) => d.eval(e),
+      outside: async () => void (await d.click(8, 450)),
+      is: (what, got, want) => void (JSON.stringify(got) !== JSON.stringify(want) && fails.push(`${what}: ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`)),
+      ok: (what, cond, saw) => void (!cond && fails.push(saw === undefined ? what : `${what} (${JSON.stringify(saw)})`)),
+    };
+    let skipped = "";
+    try {
+      await k.run(c);
+    } catch (e) {
+      if (e instanceof Skip) skipped = e.message;
+      else fails.push(`threw: ${(e as Error).message}`);
+    }
+    ((results[`${k.page}: ${k.name}`] ??= {})[d.name] = skipped ? [`skipped: ${skipped}`] : fails);
+    console.log(`  ${skipped ? "–" : fails.length ? "✗" : "✓"} ${k.page}: ${k.name}${skipped ? ` (skipped: ${skipped})` : fails.map((f) => `\n      ${f}`).join("")}`);
+  }
+  await d.close();
+}
+
+if (names.length > 1) {
+  const differ = Object.entries(results).filter(([, r]) => names.some((n) => (r[n]?.length ?? 0) !== (r[names[0]!]?.length ?? 0)));
+  console.log(`\n${list.length} checks; ${differ.length} where ${names.join(" and ")} differ${differ.length ? ":" : ""}`);
+  for (const [k, r] of differ) console.log(`  ${k}\n${names.map((n) => `    ${n}: ${r[n]!.length ? r[n]!.join("; ") : "ok"}`).join("\n")}`);
+}
+// a check failed in some browser (one skipped is no failure): exit 1, for CI
+process.exit(Object.values(results).some((r) => Object.values(r).some((f) => f.length && !f[0]!.startsWith("skipped:"))) ? 1 : 0);

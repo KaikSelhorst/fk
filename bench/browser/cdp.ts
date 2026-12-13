@@ -1,20 +1,14 @@
 // Chromium/Edge control via the DevTools Protocol, using only Bun APIs.
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import { browser } from "./browsers.ts";
 
 // ---------------------------------------------------------------- browser
 const EDGE = "/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
 const POWERSHELL = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe";
 export const defaultBrowser = async () => (process.env.CHROME ? "chromium" : (await Bun.file(EDGE).exists()) ? "edge" : "chromium");
 
-function findChrome(): string {
-  if (process.env.CHROME) return process.env.CHROME;
-  const base = join(homedir(), ".cache/ms-playwright");
-  const dir = readdirSync(base).filter((d) => /^chromium-\d+$/.test(d)).sort().pop();
-  if (!dir) throw new Error("Chromium not found (set CHROME=/path or use --browser edge)");
-  return join(base, dir, "chrome-linux64/chrome");
-}
 
 const FLAGS = ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check",
   "--window-size=1280,900", "--disable-extensions", "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
@@ -73,7 +67,7 @@ export async function launch(BROWSER: string, extra: string[] = []): Promise<{ t
     const profile = mkdtempSync(join(tmpdir(), "fk-bench-"));
     // BROWSER_STDOUT=file: keeps what the browser prints (V8's --js-flags traces)
     const out = process.env.BROWSER_STDOUT;
-    const proc = Bun.spawn([findChrome(), ...flagsFor(extra), "--no-sandbox", `--user-data-dir=${profile}`, "about:blank"], { stderr: "pipe", stdout: out ? Bun.file(out) : "ignore" });
+    const proc = Bun.spawn([await browser("chrome"), ...flagsFor(extra), "--no-sandbox", `--user-data-dir=${profile}`, "about:blank"], { stderr: "pipe", stdout: out ? Bun.file(out) : "ignore" });
     const ws = new WebSocket(await devtoolsUrl(proc));
     await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
     return {
