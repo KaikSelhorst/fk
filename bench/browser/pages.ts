@@ -15,9 +15,8 @@ const browsers = arg("browser") ? [arg("browser")!] : ["chromium", "firefox"];
 const sitemap = await (await fetch(`${base}/sitemap.xml`)).text();
 const paths = [...sitemap.matchAll(/<loc>[^<]*?(\/[^<]*)<\/loc>/g)].map((m) => new URL(m[1]!, base).pathname).filter((p) => !only || p.startsWith(only));
 
-// the buttons of a page's content, each pressed in turn, what it opened closed again with Esc; not the
-// code blocks' Copy (the clipboard asks for the page's focus, which Firefox driven by BiDi never has)
-const BUTTONS = `[...document.querySelectorAll("main button:not([disabled])")].filter((b) => !/^copy/i.test(b.getAttribute("aria-label") || b.textContent.trim()) && b.getClientRects().length)`;
+// the buttons of a page's content, each pressed in turn, what it opened closed again with Esc
+const BUTTONS = `[...document.querySelectorAll("main button:not([disabled])")].filter((b) => b.getClientRects().length)`;
 
 type Result = Record<string, string[]>; // check -> problems
 const results: Record<string, Result> = {};
@@ -139,10 +138,7 @@ async function router(d: Driver, r: Result) {
     await d.click(at.x, at.y);
     await wait(800);
     if (!(await d.eval<boolean>(`!!document.querySelector("dialog[open]")`))) return fail("no search dialog open");
-    if (!(await d.eval<boolean>(`document.querySelector("dialog[open]").contains(document.activeElement)`))) {
-      // the focus is not where typing goes (Firefox driven: its page never focused): put it in the field
-      await d.eval(`(document.querySelector("dialog[open] input").focus(), true)`);
-    }
+    if (!(await d.eval<boolean>(`document.querySelector("dialog[open]").contains(document.activeElement)`))) fail("the focus not in the dialog");
     await d.type("sessions");
     await wait(600);
     const hits = await d.eval<string[]>(`[...document.querySelectorAll("dialog[open] a[href]")].map((a) => a.getAttribute("href"))`);

@@ -81,11 +81,12 @@ pointer resting, checked through each demo's signal, the focus, where a
 popover is drawn and whether an exit played. Chrome through the DevTools
 Protocol (`cdp.ts`), Firefox through WebDriver BiDi (`bidi.ts`), no package.
 
-Firefox driven by BiDi never gives its page the focus (headless or not):
-Enter or Space on a button is no click there, and `:focus-visible` never
-matches. The checks click the focused button after such a key (the run says
-so), and skip what needs `:focus-visible`; the keys' own handling in fk
-(arrows, Esc, Enter in a list) runs as it does for a user.
+Firefox driven by BiDi does not focus its window by itself (headless or
+not): its page would have no focus events, no `:focus-visible`, and Enter
+or Space on a button no click. `bidi.ts` starts this test Firefox with
+system access (`MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`) and focuses its window
+from the browser's own side, as a user's click on it would: every check
+then runs in Firefox as in Chrome, keys and focus rings included.
 
 ## Methodology
 

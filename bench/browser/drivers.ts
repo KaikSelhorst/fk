@@ -22,10 +22,6 @@ export interface Driver {
   close(): Promise<void>;
   /** what went wrong in the page since the last navigate: exceptions, console errors, failed requests */
   errors: string[];
-  /** Enter and Space on a focused button click it (Firefox driven by BiDi: never, its page unfocused) */
-  activates: boolean;
-  /** the page can have the focus: :focus-visible, focus events (not in Firefox driven by BiDi) */
-  focusable: boolean;
 }
 
 /** The browsers by name: chromium (the pinned Chrome), firefox (the pinned Firefox), edge (Windows', from WSL). */
@@ -74,8 +70,6 @@ async function chrome(browser: string): Promise<Driver> {
     },
     close,
     errors,
-    activates: true,
-    focusable: true,
   };
 }
 
@@ -86,15 +80,7 @@ async function firefox(): Promise<Driver> {
   page.on("log.entryAdded", (p) => p.level === "error" && errors.push(`${p.type === "javascript" ? "exception" : "console.error"}: ${p.text}`));
   page.on("network.responseCompleted", (p) => p.response.status >= 400 && errors.push(`network: ${p.response.status} (${p.response.url})`));
   await page.send("session.subscribe", { events: ["log.entryAdded", "network.responseCompleted"] });
-  // what this Firefox does with keys: a button focused, Enter pressed
-  await page.navigate(`data:text/html,<button onclick="window.n=1">b</button>`);
-  await page.eval(`(document.querySelector("button").focus(), true)`);
-  await page.key("Enter");
-  const activates = !!(await page.eval(`window.n`));
-  const focusable = await page.eval<boolean>(`document.hasFocus()`);
   return {
-    activates,
-    focusable,
     name: page.browser.replace(/^\w/, (c) => c.toUpperCase()),
     navigate: (url) => ((errors.length = 0), page.navigate(url)),
     eval: (expr) => page.eval(expr),

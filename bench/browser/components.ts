@@ -62,10 +62,7 @@ type Ctx = {
   ok(what: string, cond: boolean, saw?: unknown): void;
   /** the exits of the element `el` (an expression) watched by Q.watch: each played, none skipped */
   played(what: string, el: string): Promise<void>;
-  /** this browser, driven, cannot do it: the check is skipped, saying why */
-  skip(why: string): never;
 };
-class Skip extends Error {}
 const wait = (ms: number) => Bun.sleep(ms);
 
 /** A check: a page, what it does, and the steps. */
@@ -173,6 +170,21 @@ check("menu", "from its button by the keys: Enter opens it on its first item, Es
   c.ok("closed", !(await c.shown(0, "Rename")));
   c.is("focus", await c.focused(), "Actions ▾");
 });
+check("menu", "from its button, Space opens it on its first item too; Tab shows a focus ring", async (c) => {
+  await c.q(`Q.el(0, "Actions").focus()`);
+  await c.key(" ");
+  await wait(300);
+  c.ok("open", await c.shown(0, "Rename"));
+  c.is("focus", await c.focused(), "Rename");
+  await c.key("Escape");
+  await wait(500);
+  c.is("focus back", await c.focused(), "Actions ▾");
+  // the next stop by Tab: :focus-visible, and a ring the reader sees
+  await c.key("Tab");
+  const ring = await c.q<any>(`(() => { const e = document.activeElement, s = getComputedStyle(e); return { on: Q.name(e), visible: e.matches(":focus-visible"), outline: s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0, shadow: s.boxShadow !== "none" }; })()`);
+  c.ok("focus-visible", ring.visible, ring);
+  c.ok("a ring drawn", ring.outline || ring.shadow, ring);
+});
 check("menu", "a disabled item is skipped", async (c) => {
   await c.q(`Q.el(1, "Account").focus()`);
   await c.key("Enter");
@@ -258,7 +270,6 @@ check("tooltip", "hover shows it above its button after a wait; the next one at 
   c.ok("Esc hides it", !(await c.shown(0, "Italic (Ctrl+I)")));
 });
 check("tooltip", "keyboard focus shows it", async (c) => {
-  if (!c.d.focusable) c.skip("the window has no focus: no :focus-visible");
   await c.d.move(5, 5);
   await c.q(`Q.el(1, "Publish").scrollIntoView({ block: "center" })`);
   await c.q(`(Q.el(0, "Link").focus(), true)`);
@@ -367,6 +378,16 @@ check("listbox", "a select: opens on its option, the arrows and Enter pick, clos
   c.ok("picked another", (await c.state(0)) !== before, await c.state(0));
   c.ok("focus on its button", await c.q(`document.activeElement === Q.demo(0).querySelector("button")`), await c.focused());
 });
+check("listbox", "a select: Space picks too", async (c) => {
+  const before = await c.state(0);
+  await c.click(0, "Pick a fruit");
+  await wait(300);
+  await c.key("ArrowDown");
+  await c.key(" ");
+  await wait(500);
+  c.ok("closed", !(await c.q(`Q.demo(0).querySelector("ul").matches(":popover-open")`)));
+  c.ok("picked another", (await c.state(0)) !== before, await c.state(0));
+});
 check("listbox", "a list: the arrows select", async (c) => {
   await c.click(1, "Small");
   await c.key("ArrowDown");
@@ -453,8 +474,7 @@ check("menu", "a link is an item: Enter follows it and closes the menu", async (
   await c.key("Enter");
   await wait(300);
   c.is("on Profile", await c.focused(), "Profile");
-  if (!c.d.activates) await c.q(`(document.activeElement.click(), true)`);
-  else await c.key("Enter");
+  await c.key("Enter");
   await wait(500);
   c.ok("followed", (await c.q<string>(`location.hash`)) === "#links-and-a-disabled-item", await c.q(`location.hash`));
   c.ok("closed", !(await c.shown(1, "Profile")));
@@ -505,6 +525,17 @@ check("toast", "Undo dismisses it; one without a time stays", async (c) => {
   c.is("Undo dismissed its own", await c.q(`[...Q.demo(0).querySelectorAll("li")].map((l) => l.firstChild.textContent.trim())`), ["You are offline"]);
   await wait(6500);
   c.is("the offline one stays", await c.q(`Q.demo(0).querySelectorAll("li").length`), 1);
+});
+check("toast", "the focus on its Undo holds it past its time; gone once the focus leaves", async (c) => {
+  await c.click(0, "Delete");
+  await wait(300);
+  await c.q(`(window.$t = Q.demo(0).querySelector("li"), Q.el(0, "Undo").focus(), true)`);
+  c.is("focus", await c.focused(), "Undo");
+  await wait(7000);
+  c.ok("held (6 s) while it has the focus", await c.q(`$t.isConnected`));
+  await c.q(`(Q.el(0, "Save").focus(), true)`);
+  await wait(7000);
+  c.ok("gone", !(await c.q(`$t.isConnected`)));
 });
 
 check("tabs", "tabs in a list; a tab added is a tab, its panel tied", async (c) => {
@@ -574,7 +605,7 @@ const names: string[] = [];
 for (const b of browsers) {
   const d = await drive(b);
   names.push(d.name);
-  console.log(`\n${d.name}${d.activates ? "" : " (Enter and Space on a button do not click it here: the check clicks it)"}`);
+  console.log(`\n${d.name}`);
   for (const k of list) {
     const fails: string[] = [];
     await d.navigate(`${base}/components${k.page === "index" ? "" : `/${k.page}`}`);
@@ -592,20 +623,10 @@ for (const b of browsers) {
         const p = await c.at(i, t);
         await d.move(p.x, p.y);
       },
-      async key(k, m) {
-        // a button's Enter or Space, which this browser driven does not turn into a click: the click, on
-        // the one focused as the key was pressed (not the one the key gave the focus to: a select's button)
-        const activate = !d.activates && (k === "Enter" || k === " ");
-        if (activate) await d.eval(`(window.$k = document.activeElement.closest("button, summary, a[href]"), true)`);
-        await d.key(k, m);
-        if (activate) await d.eval(`(window.$k?.click(), true)`);
-      },
+      key: async (k, m) => void (await d.key(k, m)),
       async played(what, el) {
         const exits = await d.eval<number[]>(`${el}.$exits`);
         c.ok(what, exits.length > 0 && exits.every((n) => n > 0), exits);
-      },
-      skip(why) {
-        throw new Skip(why);
       },
       state: (i) => d.eval(`Q.state(${i})`),
       focused: () => d.eval(`Q.focused()`),
@@ -615,17 +636,15 @@ for (const b of browsers) {
       is: (what, got, want) => void (JSON.stringify(got) !== JSON.stringify(want) && fails.push(`${what}: ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`)),
       ok: (what, cond, saw) => void (!cond && fails.push(saw === undefined ? what : `${what} (${JSON.stringify(saw)})`)),
     };
-    let skipped = "";
     try {
       await k.run(c);
     } catch (e) {
-      if (e instanceof Skip) skipped = e.message;
-      else fails.push(`threw: ${(e as Error).message}`);
+      fails.push(`threw: ${(e as Error).message}`);
     }
     // anything that went wrong in the page meanwhile: an exception, a console error, a request that failed
     fails.push(...d.errors.map((e) => `page: ${e}`));
-    ((results[`${k.page}: ${k.name}`] ??= {})[d.name] = skipped ? [`skipped: ${skipped}`] : fails);
-    console.log(`  ${skipped ? "–" : fails.length ? "✗" : "✓"} ${k.page}: ${k.name}${skipped ? ` (skipped: ${skipped})` : fails.map((f) => `\n      ${f}`).join("")}`);
+    ((results[`${k.page}: ${k.name}`] ??= {})[d.name] = fails);
+    console.log(`  ${fails.length ? "✗" : "✓"} ${k.page}: ${k.name}${fails.map((f) => `\n      ${f}`).join("")}`);
   }
   await d.close();
 }
@@ -635,5 +654,5 @@ if (names.length > 1) {
   console.log(`\n${list.length} checks; ${differ.length} where ${names.join(" and ")} differ${differ.length ? ":" : ""}`);
   for (const [k, r] of differ) console.log(`  ${k}\n${names.map((n) => `    ${n}: ${r[n]!.length ? r[n]!.join("; ") : "ok"}`).join("\n")}`);
 }
-// a check failed in some browser (one skipped is no failure): exit 1, for CI
-process.exit(Object.values(results).some((r) => Object.values(r).some((f) => f.length && !f[0]!.startsWith("skipped:"))) ? 1 : 0);
+// a check failed in some browser: exit 1, for CI
+process.exit(Object.values(results).some((r) => Object.values(r).some((f) => f.length)) ? 1 : 0);

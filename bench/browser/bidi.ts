@@ -1,9 +1,9 @@
 // Firefox control via WebDriver BiDi, using only Bun APIs (cdp.ts's counterpart for Chrome and Edge).
 // The Firefox of browsers.json, downloaded the first time (browsers.ts); FIREFOX=/path: another one.
 //
-// Driven by BiDi, Firefox's page never has the focus (headless or not, focusmanager.testmode or not): no
-// focus events, no :focus-visible, and a key does not do what the platform does with it (Enter or Space
-// on a button is no click; typing works). components.ts clicks the button instead, and says so.
+// Driven by BiDi, Firefox's window is never focused by itself (headless or not): its page would have no
+// focus events, no :focus-visible, and Enter or Space on a button no click. openFirefox focuses it from
+// the browser's own side (system access, given to this test browser only), as a user's click on it does.
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -30,7 +30,12 @@ async function until(s: ReadableStream<Uint8Array>, re: RegExp, ms: number): Pro
 
 async function launch(bin: string, port: number): Promise<{ transport: Transport; cleanup: () => void }> {
   const profile = mkdtempSync(join(tmpdir(), "fk-firefox-"));
-  const proc = Bun.spawn([bin, "--headless", "--no-remote", `--remote-debugging-port=${port}`, "-profile", profile, "about:blank"], { stderr: "pipe", stdout: "ignore" });
+  const proc = Bun.spawn([bin, "--headless", "--no-remote", `--remote-debugging-port=${port}`, "-profile", profile, "about:blank"], {
+    stderr: "pipe",
+    stdout: "ignore",
+    // the browser's own windows reachable over BiDi (see openFirefox): its focus
+    env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
+  });
   const [, url] = await until(proc.stderr, /WebDriver BiDi listening on (ws:\/\/[\d.]+:\d+)/, 30000);
   const ws = new WebSocket(`${url}/session`);
   await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)));
@@ -128,6 +133,10 @@ export async function openFirefox(port = 9471) {
   page.browser = `${s.capabilities.browserName} ${s.capabilities.browserVersion}`;
   page.context = (await page.send("browsingContext.getTree", {})).contexts[0].context;
   await page.send("browsingContext.setViewport", { context: page.context, viewport: { width: 1280, height: 900 } });
+  // the window focused, from its own code, and its tab in it: the page has the focus, as a user's
+  const chrome = (await page.send("browsingContext.getTree", { "moz:scope": "chrome" })).contexts[0].context;
+  await page.send("script.evaluate", { expression: "Services.focus.focusedWindow = window, gBrowser.selectedBrowser.focus()", target: { context: chrome }, awaitPromise: false });
+  if (!(await page.eval<boolean>("document.hasFocus()"))) throw new Error("Firefox's page did not get the focus");
   return {
     page,
     async close() {
