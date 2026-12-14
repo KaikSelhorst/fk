@@ -81,6 +81,9 @@ export async function launch(BROWSER: string, extra: string[] = []): Promise<{ t
   const temp = (await Bun.$`${POWERSHELL} -NoProfile -Command "[IO.Path]::GetTempPath()"`.cwd(win.cwd).text()).trim();
   const profile = `${temp}fk-bench-profile-${process.pid}`;
   const script = `${temp}fk-cdp-bridge.ps1`;
+  // the profiles of runs that stopped before their cleanup (a crash, Ctrl+C): those no Edge uses
+  Bun.spawnSync([POWERSHELL, "-NoProfile", "-Command",
+    `$used = (Get-CimInstance Win32_Process -Filter "Name='msedge.exe'").CommandLine -join ' '; Get-ChildItem '${temp}' -Directory -Filter 'fk-bench-profile-*' | Where-Object { $used -notlike "*$($_.Name)*" } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue`], win);
   await Bun.write(`/mnt/${temp[0]!.toLowerCase()}/${temp.slice(3).replaceAll("\\", "/")}fk-cdp-bridge.ps1`, Bun.file(join(import.meta.dir, "cdp-bridge.ps1")));
   const edge = Bun.spawn([EDGE, ...flagsFor(extra), `--user-data-dir=${profile}`, "about:blank"], { ...win, stderr: "pipe", stdout: "ignore" });
   const url = await devtoolsUrl(edge);
@@ -94,7 +97,9 @@ export async function launch(BROWSER: string, extra: string[] = []): Promise<{ t
       edge.kill();
       // kill only the headless processes of this profile, never the user's Edge
       Bun.spawnSync([POWERSHELL, "-NoProfile", "-Command",
-        `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*fk-bench-profile-${process.pid}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '${profile}'`], win);
+        `Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*fk-bench-profile-${process.pid}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; ` +
+        // its files held a moment by the processes as they exit: removed once they let go
+        `for ($i = 0; $i -lt 20 -and (Test-Path '${profile}'); $i++) { Remove-Item -Recurse -Force -ErrorAction SilentlyContinue '${profile}'; if (Test-Path '${profile}') { Start-Sleep -Milliseconds 250 } }`], win);
     },
   };
 }
