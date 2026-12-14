@@ -6,8 +6,21 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.55.2] - 2026-12-13
+
+Back and forward put each page where the reader left it, a long page from
+a short one too (#133); a context menu opens where it was asked for on
+Firefox, macOS, Linux and a long press too (#129). The docs and their
+components are now checked in Chrome and Firefox before each deploy. No new
+benchmark: nothing measured changed.
+
 ### Fixed
 
+- A context menu opened by a pointer that `contextmenu` fires for as it is
+  pressed (Firefox; every browser on macOS and Linux; a long press) closed
+  at once: that pointer's release was a click outside it. It now opens once
+  the pointer is released, where it was asked for, as in Chrome and Edge on
+  Windows. +96 B gzip with a context menu. (#129)
 - Back and forward put each page where the reader left it, once that page
   is drawn: the browser restored the scroll at popstate, over the page still
   showing, cut to its height (back from a short page to 3000 px of a long one
@@ -3087,7 +3100,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.55.1...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.55.2...HEAD
+[0.55.2]: https://github.com/KaikSelhorst/fk/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/KaikSelhorst/fk/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/KaikSelhorst/fk/compare/v0.54.0...v0.55.0
 [0.54.0]: https://github.com/KaikSelhorst/fk/compare/v0.53.0...v0.54.0
