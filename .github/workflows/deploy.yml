@@ -1,17 +1,19 @@
 # The docs at fk.selhorst.dev, a Cloudflare Worker (fk build --target cloudflare), on each push to main
-# once the tests pass. The repository's secrets (Settings → Secrets and variables →
+# once the tests pass. A pull request runs the tests only (in Chrome and Firefox too), before its merge. The repository's secrets (Settings → Secrets and variables →
 # Actions): CLOUDFLARE_API_TOKEN, a token with Workers Scripts: Edit and Account
 # Settings: Read, and CLOUDFLARE_ACCOUNT_ID. The domain is linked in the dashboard.
 name: Deploy
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+# deploys one after the other; a pull request's run gives way to its next push
 concurrency:
-  group: deploy
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -40,6 +42,7 @@ jobs:
       - run: bun bench/browser/browsers.ts
       - run: bun run test:browsers
   deploy:
+    if: github.event_name != 'pull_request'
     needs: [test, browsers]
     runs-on: ubuntu-latest
     environment:
