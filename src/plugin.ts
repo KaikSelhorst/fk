@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath } from "node:path";
 import { compile } from "./compiler";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
-import { analyze, facadeCode, importsOf, local, partCode, quoted, type Analysis, type ImportDecl } from "./split";
+import { analyze, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
 
 /** The compiler's output; its build error (`fk: <p className>…`) said with the file it is in. */
 function compiled(source: string, path: string, options: Parameters<typeof compile>[1]): string {
@@ -126,8 +126,8 @@ function hotModule(source: string, code: string, path: string, module: string, s
  * option), and the imports only the removed code used (`load`'s, a server
  * function's).
  */
-const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx") =>
-  new Bun.Transpiler({
+const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx") => {
+  const out = new Bun.Transpiler({
     loader,
     exports: { eliminate: load ? ["load", "paths"] : [] },
     trimUnusedImports: true,
@@ -136,6 +136,88 @@ const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx"
     define: { "process.env.NODE_ENV": "process.env.NODE_ENV" },
     tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } },
   }).transformSync(code);
+  return inPlace(code, out, load, loader) ?? out;
+};
+
+/**
+ * What the transpiler dropped (`out`: its output), blanked in the file's own
+ * text: the browser's lines and columns stay the file's (the transpiler
+ * prints the module again, its blank lines and dropped statements gone, and
+ * DevTools, a stack, Bun's source map would point lines above: #138). Kept:
+ * every statement whose names `out` still has, an import's names `out`
+ * imports, what declares nothing (the module's code that runs, its default
+ * export). Null, and the transpiler's output used, for a module fk cannot read
+ * for certain (see scan), or one whose kept code still names a dropped
+ * import.
+ */
+function inPlace(code: string, out: string, load: boolean, loader: "tsx" | "ts" | "js"): string | null {
+  const a = scan(code);
+  if (typeof a === "string") return null;
+  const used = new Set(mask(out, false).match(IDENTS) ?? []);
+  const kept = importsOf(out);
+  const keptLocal = new Set(kept.flatMap((d) => [...d.named.map((n) => n[1]), ...(d.ns !== undefined ? [d.ns] : [])]));
+  const keptSpec = new Set(kept.map((d) => d.spec));
+  const cuts: { start: number; end: number; text: string }[] = [];
+  /** `code` from `start` to `end` replaced by `text` and as many newlines as it held, its lines kept */
+  const cut = (start: number, end: number, text = "") => {
+    const lines = code.slice(start, end).split("\n").length - 1;
+    cuts.push({ start, end, text: text + "\n".repeat(Math.max(0, lines - (text.split("\n").length - 1))) });
+  };
+  const dropped = new Set<string>();
+  for (const d of a.imports) {
+    const locals = [...d.named.map((n) => n[1]), ...(d.ns !== undefined ? [d.ns] : [])];
+    const stay = d.named.filter((n) => keptLocal.has(n[1]));
+    for (const l of locals) if (!keptLocal.has(l)) dropped.add(l);
+    if (locals.length === 0) {
+      if (!keptSpec.has(d.spec)) cut(d.start, d.end);
+    } else if (stay.length === 0 && (d.ns === undefined || !keptLocal.has(d.ns))) cut(d.start, d.end);
+    else if (stay.length < d.named.length) {
+      if (d.ns !== undefined) return null;
+      const def = stay.find((n) => n[0] === "default");
+      const named = stay.filter((n) => n[0] !== "default").map((n) => (n[0] === n[1] ? n[1] : `${quoted(n[0])} as ${n[1]}`));
+      cut(d.start, d.end, `import ${def !== undefined ? def[1] + (named.length > 0 ? ", " : "") : ""}${named.length > 0 ? `{ ${named.join(", ")} }` : ""} from ${JSON.stringify(d.spec)};`);
+    }
+  }
+  const gone = (it: (typeof a.items)[number]) => it.names.length > 0 && ((load && it.exported === "named" && it.names.some((n) => n === "load" || n === "paths")) || it.names.every((n) => !used.has(n)));
+  // a `const`/`let`/`var`: its declarators all gone (the statement cut, `export` and all) or all kept
+  const decls = new Map<number, boolean[]>();
+  for (const it of a.items) {
+    if (it.decl === undefined) {
+      if (gone(it)) cut(it.start, it.end);
+      continue;
+    }
+    decls.set(it.decl.kw[0], [...(decls.get(it.decl.kw[0]) ?? []), gone(it)]);
+    if (it.decl.last) {
+      const all = decls.get(it.decl.kw[0])!;
+      if (all.every((g) => g)) cut(it.decl.kw[0], it.decl.stmtEnd);
+      else if (all.some((g) => g)) return null;
+    }
+  }
+  // `export { load }`: a list fk does not cut
+  if (load && (a.exports.has("load") || a.exports.has("paths")) && !used.has("load") && !used.has("paths") && a.items.every((it) => it.exported !== "named" || !it.names.some((n) => n === "load" || n === "paths"))) return null;
+  cuts.sort((x, y) => x.start - y.start);
+  let res = "";
+  let at = 0;
+  for (const c of cuts) {
+    if (c.start < at) return null;
+    res += code.slice(at, c.start) + c.text;
+    at = c.end;
+  }
+  res += code.slice(at);
+  // a dropped import still named by kept code (a reference the transpiler saw go with what it
+  // dropped), its types aside (a name imported for a type only is no reference)
+  let plain: string;
+  try {
+    plain = new Bun.Transpiler({ loader, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(res);
+  } catch {
+    return null;
+  }
+  const left = new Set(mask(plain, false).match(IDENTS) ?? []);
+  for (const d of dropped) if (left.has(d) && !keptLocal.has(d)) return null;
+  return res;
+}
+
+const IDENTS = /[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/g;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 

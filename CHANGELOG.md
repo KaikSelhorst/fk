@@ -16,6 +16,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   is one fk exports, that its code parses, and that the reserved files of
   `routes/` it lists are the ones fk looks for.
 
+### Fixed
+
+- In the browser, a route file with a `load` (or `paths`, or a call to a
+  server function) had its lines moved up in `fk dev`: in DevTools, in a
+  stack, in Bun's source map (#138). fk now blanks what the browser does not
+  get in the file's own text, its lines and columns kept.
+
 ## [0.55.2] - 2026-12-13
 
 Back and forward put each page where the reader left it, a long page from

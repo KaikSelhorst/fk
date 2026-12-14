@@ -101,8 +101,128 @@ const RESERVED = new Set(
  * the base.
  */
 export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), small = SMALL): Analysis | string {
+  if (/(?<![\w$.])import\s*\.\s*meta\b/.test(mask(code, false))) return "import.meta (a part's URL is not the file's)";
+  const read = scan(code, pureCalls);
+  if (typeof read === "string") return read;
+  const { m, imports, exports, stars, specs, items, declared } = read;
+
+  // parts: union-find over the items
+  const parent = items.map((_, k) => k);
+  const find = (k: number): number => (parent[k] === k ? k : (parent[k] = find(parent[k]!)));
+  const union = (a: number, b: number) => {
+    parent[find(a)] = find(b);
+  };
+  // a name declared twice (`var a; var a`) is one item's
+  for (const ks of declared.values()) for (const k of ks) union(k, ks[0]!);
+  // a let/var with every item that uses it
+  items.forEach((it, k) => {
+    for (const r of it.refs) {
+      const ks = declared.get(r);
+      if (ks !== undefined && ks.some((j) => items[j]!.mutable)) union(k, ks[0]!);
+    }
+  });
+  // cycles: items that reach each other
+  const out = items.map((it) => [...it.refs].flatMap((r) => declared.get(r) ?? []));
+  for (const scc of components(out)) for (const k of scc) union(k, scc[0]!);
+  // the base: what runs, and all it uses
+  const inBase = new Set<number>();
+  const visit = (k: number) => {
+    if (inBase.has(find(k))) return;
+    inBase.add(find(k));
+    items.forEach((_, j) => {
+      if (find(j) === find(k)) for (const n of out[j]!) visit(n);
+    });
+  };
+  items.forEach((it, k) => {
+    if (!it.pure) visit(k);
+  });
+  // a part nothing imports from outside (not exported) and only one part uses goes in that part:
+  // no module of its own for a template or a helper of one component
+  const exportedLocals = new Set<string>();
+  for (const e of exports.values()) if (e.kind === "local") exportedLocals.add(e.local);
+  const root = (k: number) => (inBase.has(find(k)) ? -1 : find(k));
+  for (let changed = true; changed; ) {
+    changed = false;
+    const users = new Map<number, Set<number>>();
+    const open = new Set<number>();
+    items.forEach((it, k) => {
+      const r = root(k);
+      if (it.exported !== false || it.names.some((n) => exportedLocals.has(n))) open.add(r);
+      for (const j of out[k]!) {
+        const rj = root(j);
+        if (rj !== r) users.set(rj, (users.get(rj) ?? new Set()).add(r));
+      }
+    });
+    for (const [r, us] of users) {
+      if (r === -1 || open.has(r) || us.size !== 1) continue;
+      const [u] = us;
+      const into = items.findIndex((_, k) => root(k) === u);
+      // into the base: with all it uses (the base imports from no part)
+      if (u === -1) items.forEach((_, k) => find(k) === r && visit(k));
+      else union(r, into);
+      changed = true;
+      break;
+    }
+  }
+  // a part with little code (under SMALL characters) costs more as a chunk of its own (its imports
+  // and exports, a request) than in the base, when it brings nothing more there
+  const size = new Map<number, number>();
+  items.forEach((it, k) => {
+    const r = root(k);
+    size.set(r, (size.get(r) ?? 0) + code.slice(it.start, it.end).replace(/\s+/g, "").length);
+  });
+  for (const [r, n] of size) {
+    if (r === -1 || n >= small) continue;
+    const closed = items.every((_, k) => root(k) !== r || out[k]!.every((j) => root(j) === r || root(j) === -1));
+    if (closed) items.forEach((_, k) => find(k) === r && visit(k));
+  }
+  const ids = new Map<number, number>();
+  const partOf = items.map((_, k) => {
+    const r = find(k);
+    if (inBase.has(r)) return 0;
+    if (!ids.has(r)) ids.set(r, ids.size + 1);
+    return ids.get(r)!;
+  });
+  const parts = ids.size + 1;
+  // nothing an import could leave out: no part but the base, or one part and a base with no export
+  const baseExports = items.some((it, k) => partOf[k] === 0 && (it.exported !== false || it.names.some((n) => exportedLocals.has(n))));
+  // (a module that re-exports others is kept: an import from it goes where the export is)
+  const reexports = stars.length > 0 || [...exports.values()].some((e) => e.kind !== "local");
+  if (!reexports && (parts === 1 || (parts === 2 && !baseExports))) return "one part: nothing to split";
+  const locals: string[][] = Array.from({ length: parts }, () => []);
+  const where = new Map<string, number>();
+  items.forEach((it, k) => {
+    for (const n of it.names) {
+      if (n === "default" && it.exported === "default") continue;
+      if (!where.has(n)) locals[partOf[k]!]!.push(n);
+      where.set(n, partOf[k]!);
+    }
+    if (it.exported === "default") where.set("default", partOf[k]!);
+  });
+  const base = partOf.includes(0) || specs.length > 0;
+  return { imports, exports, stars, specs, items, partOf, parts, locals, where, base };
+}
+
+/** A module read (see analyze): its imports, exports and top-level items, each item's references filled. */
+export interface Scan {
+  /** the code masked */
+  m: string;
+  imports: ImportDecl[];
+  exports: Map<string, Export>;
+  stars: string[];
+  specs: string[];
+  items: Item[];
+  /** a top-level name → the items that declare it */
+  declared: Map<string, number[]>;
+}
+
+/**
+ * A module's imports, exports and top-level statements, or why fk cannot
+ * read it for certain (a string): analyze's reading, without its parts. Its
+ * items keep the file's positions.
+ */
+export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set()): Scan | string {
   const m = mask(code, false);
-  if (/(?<![\w$.])import\s*\.\s*meta\b/.test(m)) return "import.meta (a part's URL is not the file's)";
   if (/(?<![\w$.])(?:eval|require)\s*\(|(?<![\w$.])with\s*\(|(?<![\w$.])(?:module\.exports|exports\.)|\bexport\s*=|\bimport\s+[\w$]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
   const stmts = statements(m);
   const imports: ImportDecl[] = [];
@@ -243,102 +363,7 @@ export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<
     const text = m.slice(it.start, it.end);
     for (const id of idents(text)) if ((declared.has(id) || imported.has(id)) && !it.names.includes(id)) it.refs.add(id);
   }
-
-  // parts: union-find over the items
-  const parent = items.map((_, k) => k);
-  const find = (k: number): number => (parent[k] === k ? k : (parent[k] = find(parent[k]!)));
-  const union = (a: number, b: number) => {
-    parent[find(a)] = find(b);
-  };
-  // a name declared twice (`var a; var a`) is one item's
-  for (const ks of declared.values()) for (const k of ks) union(k, ks[0]!);
-  // a let/var with every item that uses it
-  items.forEach((it, k) => {
-    for (const r of it.refs) {
-      const ks = declared.get(r);
-      if (ks !== undefined && ks.some((j) => items[j]!.mutable)) union(k, ks[0]!);
-    }
-  });
-  // cycles: items that reach each other
-  const out = items.map((it) => [...it.refs].flatMap((r) => declared.get(r) ?? []));
-  for (const scc of components(out)) for (const k of scc) union(k, scc[0]!);
-  // the base: what runs, and all it uses
-  const inBase = new Set<number>();
-  const visit = (k: number) => {
-    if (inBase.has(find(k))) return;
-    inBase.add(find(k));
-    items.forEach((_, j) => {
-      if (find(j) === find(k)) for (const n of out[j]!) visit(n);
-    });
-  };
-  items.forEach((it, k) => {
-    if (!it.pure) visit(k);
-  });
-  // a part nothing imports from outside (not exported) and only one part uses goes in that part:
-  // no module of its own for a template or a helper of one component
-  const exportedLocals = new Set<string>();
-  for (const e of exports.values()) if (e.kind === "local") exportedLocals.add(e.local);
-  const root = (k: number) => (inBase.has(find(k)) ? -1 : find(k));
-  for (let changed = true; changed; ) {
-    changed = false;
-    const users = new Map<number, Set<number>>();
-    const open = new Set<number>();
-    items.forEach((it, k) => {
-      const r = root(k);
-      if (it.exported !== false || it.names.some((n) => exportedLocals.has(n))) open.add(r);
-      for (const j of out[k]!) {
-        const rj = root(j);
-        if (rj !== r) users.set(rj, (users.get(rj) ?? new Set()).add(r));
-      }
-    });
-    for (const [r, us] of users) {
-      if (r === -1 || open.has(r) || us.size !== 1) continue;
-      const [u] = us;
-      const into = items.findIndex((_, k) => root(k) === u);
-      // into the base: with all it uses (the base imports from no part)
-      if (u === -1) items.forEach((_, k) => find(k) === r && visit(k));
-      else union(r, into);
-      changed = true;
-      break;
-    }
-  }
-  // a part with little code (under SMALL characters) costs more as a chunk of its own (its imports
-  // and exports, a request) than in the base, when it brings nothing more there
-  const size = new Map<number, number>();
-  items.forEach((it, k) => {
-    const r = root(k);
-    size.set(r, (size.get(r) ?? 0) + code.slice(it.start, it.end).replace(/\s+/g, "").length);
-  });
-  for (const [r, n] of size) {
-    if (r === -1 || n >= small) continue;
-    const closed = items.every((_, k) => root(k) !== r || out[k]!.every((j) => root(j) === r || root(j) === -1));
-    if (closed) items.forEach((_, k) => find(k) === r && visit(k));
-  }
-  const ids = new Map<number, number>();
-  const partOf = items.map((_, k) => {
-    const r = find(k);
-    if (inBase.has(r)) return 0;
-    if (!ids.has(r)) ids.set(r, ids.size + 1);
-    return ids.get(r)!;
-  });
-  const parts = ids.size + 1;
-  // nothing an import could leave out: no part but the base, or one part and a base with no export
-  const baseExports = items.some((it, k) => partOf[k] === 0 && (it.exported !== false || it.names.some((n) => exportedLocals.has(n))));
-  // (a module that re-exports others is kept: an import from it goes where the export is)
-  const reexports = stars.length > 0 || [...exports.values()].some((e) => e.kind !== "local");
-  if (!reexports && (parts === 1 || (parts === 2 && !baseExports))) return "one part: nothing to split";
-  const locals: string[][] = Array.from({ length: parts }, () => []);
-  const where = new Map<string, number>();
-  items.forEach((it, k) => {
-    for (const n of it.names) {
-      if (n === "default" && it.exported === "default") continue;
-      if (!where.has(n)) locals[partOf[k]!]!.push(n);
-      where.set(n, partOf[k]!);
-    }
-    if (it.exported === "default") where.set("default", partOf[k]!);
-  });
-  const base = partOf.includes(0) || specs.length > 0;
-  return { imports, exports, stars, specs, items, partOf, parts, locals, where, base };
+  return { m, imports, exports, stars, specs, items, declared };
 }
 
 /**
