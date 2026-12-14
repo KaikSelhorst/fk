@@ -1,0 +1,87 @@
+{
+  "throttle": 4,
+  "runs": 10,
+  "n": 1000,
+  "results": {
+    "vanilla": {
+      "enterSeen": 247.1000000089407,
+      "enterLongest": 226.80000000000007,
+      "enterDropped": 19,
+      "exitSeen": 252.70000000298023,
+      "exitDone": 252.70000000298023,
+      "exitLongest": 226.80000000000018,
+      "exitDropped": 13
+    },
+    "fk": {
+      "enterSeen": 207.5,
+      "enterLongest": 186.79999999999995,
+      "enterDropped": 17,
+      "exitSeen": 289.69999998807907,
+      "exitDone": 458.5,
+      "exitLongest": 227.19999999999982,
+      "exitDropped": 19
+    },
+    "solid": {
+      "enterSeen": 273.20000000298023,
+      "enterLongest": 240.10000000000036,
+      "enterDropped": 19,
+      "exitSeen": 4031.7999999970198,
+      "exitDone": 4031.7999999970198,
+      "exitLongest": 253.59999999999945,
+      "exitDropped": 14
+    },
+    "svelte": {
+      "enterSeen": 675.5,
+      "enterLongest": 333.5,
+      "enterDropped": 37,
+      "exitSeen": 568.8000000119209,
+      "exitDone": 804.7999999970198,
+      "exitLongest": 440.2000000000003,
+      "exitDropped": 37
+    },
+    "vue": {
+      "enterSeen": 346.30000001192093,
+      "enterLongest": 186.80000000000018,
+      "enterDropped": 19,
+      "exitSeen": 384.5,
+      "exitDone": 666.4000000059605,
+      "exitLongest": 293.5,
+      "exitDropped": 29
+    },
+    "react": {
+      "enterSeen": 508.29999999701977,
+      "enterLongest": 466.5999999999999,
+      "enterDropped": 27,
+      "exitSeen": 481.6000000089407,
+      "exitDone": 604.7000000029802,
+      "exitLongest": 373.7000000000003,
+      "exitDropped": 30
+    }
+  },
+  "sizes": {
+    "vanilla": {
+      "gzip": 330,
+      "plain": 209
+    },
+    "fk": {
+      "gzip": 7115,
+      "plain": 6517
+    },
+    "solid": {
+      "gzip": 6978,
+      "plain": 5577
+    },
+    "svelte": {
+      "gzip": 20631,
+      "plain": 19345
+    },
+    "vue": {
+      "gzip": 26082,
+      "plain": 22857
+    },
+    "react": {
+      "gzip": 118447,
+      "plain": 66686
+    }
+  }
+}
