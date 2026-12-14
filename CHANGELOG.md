@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `/llms-small.txt` in the docs: the whole API in short (about 5,500 tokens,
+  a tenth of `/llms-full.txt`), the rules assistants get wrong first, for an
+  assistant to keep in context in every session. `/llms.txt` and the AI
+  assistants guide point to it, and the guide's `CLAUDE.md` snippet now reads
+  it first. Written by hand; a test checks that every name its code imports
+  is one fk exports, that its code parses, and that the reserved files of
+  `routes/` it lists are the ones fk looks for.
+
 ## [0.55.2] - 2026-12-13
 
 Back and forward put each page where the reader left it, a long page from

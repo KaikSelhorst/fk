@@ -7,7 +7,7 @@ import { GuidePage } from "../../pages/guide";
 export const paths = prerender();
 
 /** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
-export const description = "fk's docs for AI assistants: llms.txt, llms-full.txt and every guide as Markdown, what to put in CLAUDE.md or AGENTS.md, and what assistants get wrong.";
+export const description = "fk's docs for AI assistants: llms.txt, llms-small.txt, llms-full.txt and every guide as Markdown, what to put in CLAUDE.md or AGENTS.md, and what assistants get wrong.";
 
 export default () => <GuidePage slug="ai" description={description} Page={Ai} />;
 
@@ -47,6 +47,17 @@ const Ai = () => (
         </tr>
         <tr>
           <td>
+            <a href="/llms-small.txt" rel="external">
+              /llms-small.txt
+            </a>
+          </td>
+          <td>
+            the whole API in short, the rules assistants get wrong first, about a tenth of llms-full.txt: for an assistant to keep in context
+            in every session
+          </td>
+        </tr>
+        <tr>
+          <td>
             <code>/docs/&lt;guide&gt;.md</code>
           </td>
           <td>
@@ -56,7 +67,10 @@ const Ai = () => (
         </tr>
       </tbody>
     </table>
-    <p>Each is written by the build from the guides themselves, so it says what the site says, code blocks included.</p>
+    <p>
+      The guides' files are written by the build from the guides themselves, so they say what the site says, code blocks included.
+      llms-small.txt is written by hand, short; fk's tests check that every name it imports is one fk exports and that its code parses.
+    </p>
     <h2>In a project</h2>
     <p>
       Tell the assistant once, in the file it reads at the start of each session: <code>CLAUDE.md</code> for Claude Code,{" "}
@@ -64,8 +78,8 @@ const Ai = () => (
     </p>
     <Code title="CLAUDE.md" lang="text">{`
       This app uses fk, a reactive web framework for Bun (not React, not Solid).
-      Before writing fk code, read https://fk.selhorst.dev/llms.txt and the guides it links to;
-      https://fk.selhorst.dev/llms-full.txt has all of them.
+      Before writing fk code, read https://fk.selhorst.dev/llms-small.txt (the whole API in short);
+      for more on a part, the guides https://fk.selhorst.dev/llms.txt links to.
     `}</Code>
     <p>
       An editor that indexes documentation (Cursor's <code>@Docs</code>, for one) takes <code>https://fk.selhorst.dev/llms-full.txt</code> as

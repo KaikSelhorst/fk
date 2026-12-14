@@ -14,7 +14,8 @@ export const GET = () => {
     "> fk is a reactive web framework for Bun: components run once, and only what a signal changes is updated, with no virtual DOM. " +
     "An app is a routes/ folder (pages rendered on the server and hydrated, layouts, loads, server functions, endpoints, middleware, " +
     "sessions, WebSockets), built with one CLI (fk dev, fk build) for a Bun server, a Cloudflare Worker or a static site.\n\n" +
-    "Each guide below is Markdown. All of them in one file: " + SITE + "/llms-full.txt\n\n" +
+    "Each guide below is Markdown. All of them in one file: " + SITE + "/llms-full.txt. " +
+    "The whole API in short, the rules assistants get wrong first, to keep in context: " + SITE + "/llms-small.txt\n\n" +
     sections
       .map((s) => `## ${s}\n\n` + GUIDES.filter((g) => g.section === s).map((g) => `- [${g.head ?? g.title}](${SITE}/docs/${g.slug}.md): ${descriptionOf(g)}`).join("\n"))
       .join("\n\n") +
