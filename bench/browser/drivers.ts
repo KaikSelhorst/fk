@@ -113,9 +113,11 @@ export async function docs(port: number) {
   process.on("exit", () => dev.kill());
   for (let i = 0; ; i++) {
     try {
-      if ((await fetch(`http://127.0.0.1:${port}/`)).ok) return `http://127.0.0.1:${port}`;
+      if ((await fetch(`http://localhost:${port}/`)).ok) return `http://localhost:${port}`;
     } catch {}
-    if (i > 150) throw new Error("the docs' dev server did not start");
+    // what it wrote, if it stopped (it listens on localhost: ::1 on some machines, not 127.0.0.1)
+    if (i > 150 || dev.exitCode !== null)
+      throw new Error(`the docs' dev server did not answer on http://localhost:${port}/${dev.exitCode !== null ? `; it exited with ${dev.exitCode}:\n${await new Response(dev.stderr).text()}` : ""}`);
     await Bun.sleep(200);
   }
 }
