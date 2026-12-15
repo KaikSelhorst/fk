@@ -15,6 +15,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   it first. Written by hand; a test checks that every name its code imports
   is one fk exports, that its code parses, and that the reserved files of
   `routes/` it lists are the ones fk looks for.
+- `fk dev`'s terminal says what the browser says (#137): `console.log`,
+  `info`, `warn`, `error` and `debug`, an uncaught error and a rejected
+  promise, each at the app's file and line (the dev bundle's stack mapped
+  back through its source map), an error with the code around it. Before,
+  only `console.log` and `console.error` reached it, with the bundle's
+  lines, and every warning fk gives in development (`console.warn`) never
+  did. For whoever reads only the terminal: an AI assistant, mostly.
 
 ### Fixed
 

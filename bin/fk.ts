@@ -13,6 +13,8 @@ import { serverFiles } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
+import { browserError, browserLine, devErrorOf, formatError, parseStack, SourceMaps, type BrowserLog } from "../src/dev-log";
+import { relay } from "../src/dev-relay";
 import { covers, cssImages, fitFonts, rangeOf } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { COMPRESSIBLE, disk, sockets as bunSockets } from "../src/platform/bun";
@@ -824,59 +826,12 @@ const LIVE =
 /** fk dev's error overlay (src/dev-overlay.ts), its source as a script each page ends with. */
 const OVERLAY = `<script>(${overlay.toString()})()</script>`;
 
-/** The app's frames in a stack (not fk's, not a package's): fk dev's overlay opens them. */
-const STACK_LINE = /^\s*at (?:(.*?) \()?(.+?):(\d+):(\d+)\)?$/;
-
 /**
- * An error as fk dev's overlay shows it: fk's message, the first frame in the
- * app's files with the lines around it, the stack with the app's frames
- * marked. A Bun build error (a save that does not parse) gives its own
- * position.
+ * fk dev's relay (src/dev-relay.ts), its source as a script: the page's console and its errors
+ * to fk dev's terminal, with the app's files and lines (#137). Written before the app's modules
+ * run (they are deferred), so what they log as they start is sent too.
  */
-function devErrorOf(error: unknown, kind: DevError["kind"], where: string, root: string, isApp: (file: string) => boolean): DevError {
-  const out: DevError = { kind, title: kind === "load" ? "The server's code failed to load" : "Server error", where, message: "" };
-  // Bun's build errors: one (BuildMessage, ResolveMessage) or several (AggregateError)
-  const first = (error as { errors?: unknown[] })?.errors?.[0] ?? error;
-  const pos = (first as { position?: { file: string; line: number; column: number } } | null)?.position;
-  if (error instanceof Error || (typeof error === "object" && error !== null && "message" in error)) {
-    const e = error as Error;
-    out.message = e.message || String(first);
-    if (pos?.file) out.message = String((first as { message?: string }).message ?? out.message);
-    const cause = (e as { cause?: unknown }).cause;
-    if (cause !== undefined) out.cause = cause instanceof Error ? cause.message : String(cause);
-  } else out.message = String(error);
-  const stack: NonNullable<DevError["stack"]> = [];
-  for (const l of (error instanceof Error ? (error.stack ?? "") : "").split("\n")) {
-    const m = STACK_LINE.exec(l);
-    if (m === null) continue;
-    const file = m[2]!;
-    stack.push({ fn: m[1] ?? "", file: file.startsWith(root + sep) ? relative(root, file) : file, line: Number(m[3]), column: Number(m[4]), app: isApp(file) });
-  }
-  if (stack.length > 0) out.stack = stack;
-  const at = pos?.file ? { file: resolve(root, pos.file), line: pos.line, column: pos.column } : (() => {
-    const f = stack.find((x) => x.app);
-    return f === undefined ? null : { file: resolve(root, f.file), line: f.line, column: f.column };
-  })();
-  if (at !== null) {
-    out.file = relative(root, at.file);
-    out.line = at.line;
-    out.column = at.column;
-    try {
-      const lines = readFileSync(at.file, "utf8").split("\n");
-      // a position the file does not have (compiled JSX maps loosely): its file only, never the wrong lines
-      if (at.line > lines.length || at.column > lines[at.line - 1]!.length + 1) {
-        delete out.line;
-        delete out.column;
-        throw 0;
-      }
-      const from = Math.max(1, at.line - 2);
-      const to = Math.min(lines.length, at.line + 2);
-      out.frame = [];
-      for (let n = from; n <= to; n++) out.frame.push({ n, text: lines[n - 1]!.slice(0, 200), ...(n === at.line ? { at: true } : {}) });
-    } catch {}
-  }
-  return out;
-}
+const RELAY = `<script>(${relay.toString()})()</script>`;
 
 /** Whether `host` (a Host header, an Origin's host) names this machine: localhost, a name under .localhost, an IP address. */
 function localName(host: string): boolean {
@@ -1082,13 +1037,32 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const shell = (await import(shellPath)).default;
   const pub = join(appRoot(server), "public");
   const enc = new TextEncoder();
-  const live = enc.encode(LIVE + OVERLAY);
+  const live = enc.encode(RELAY + LIVE + OVERLAY);
+  // a browser's stacks mapped through the dev bundle's source maps (this server's own)
+  const maps = new SourceMaps(() => `http://localhost:${s!.port}`);
+  /** What the page's relay sent, written in the terminal: the app's file and line of a warning, an error (see src/dev-log.ts). */
+  const logged = async (log: BrowserLog) => {
+    const frames = (await maps.map(parseStack(log.stack ?? ""))).map((f) => ({
+      ...f,
+      app: ours(f.file),
+      file: f.file.startsWith(root + sep) ? relative(root, f.file) : f.file,
+    }));
+    if (log.level === "uncaught" || log.level === "rejection") {
+      const title = log.level === "uncaught" ? "Browser error" : "Browser error (a promise rejected, not handled)";
+      console.error(formatError(browserError(title, log.page, log.args.join(" "), frames, root)));
+      return;
+    }
+    const line = browserLine(log, frames.find((f) => f.app));
+    if (log.level === "warn" || log.level === "error") console.error(line);
+    else console.log(line);
+  };
   const options = {
     port: Number(flag("port", "3000")),
     hostname: flags.has("--host") ? "0.0.0.0" : "localhost",
     // the reload's connection stays open
     idleTimeout: 0,
-    development: { hmr: true, console: true },
+    // (not Bun's console relay: fk's own sends every level, with the app's files: see RELAY)
+    development: { hmr: true, console: false },
     routes: { "/__fk/shell": shell },
     // a connection's events to the socket it was opened for (after a save, a new connection gets the new module's)
     websocket: bunSockets.websocket,
@@ -1098,6 +1072,19 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       const foreign = devForeign(request);
       if (foreign !== null) return new Response(foreign, { status: 403, headers: { "content-type": "text/plain; charset=utf-8" } });
       const path = new URL(request.url).pathname;
+      // the page's relay: from a page of this app only (another site's page could write in the terminal)
+      if (path === "/__fk/dev/log" && request.method === "POST") {
+        const origin = request.headers.get("origin");
+        if (origin !== null && origin !== new URL(request.url).origin) return new Response("fk dev: fk expected a log from a page of this app", { status: 403 });
+        const body = await request.text();
+        if (body.length > 64 * 1024) return new Response(null, { status: 413 });
+        try {
+          await logged(JSON.parse(body) as BrowserLog);
+        } catch {
+          return new Response(null, { status: 400 });
+        }
+        return new Response(null, { status: 204 });
+      }
       if (path === "/__fk/live")
         return request.method === "HEAD"
           ? new Response(null, { status: 204 })
@@ -1152,7 +1139,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         return res;
       }
       // a page: the reload's script and the overlay at its end, and what failed for it
-      const tail = failed === null ? live : enc.encode(`<script type="application/json" id="fk-error">${JSON.stringify(failed).replace(/</g, "\\u003c")}</script>${LIVE}${OVERLAY}`);
+      const tail = failed === null ? live : enc.encode(`<script type="application/json" id="fk-error">${JSON.stringify(failed).replace(/</g, "\\u003c")}</script>${RELAY}${LIVE}${OVERLAY}`);
       const body = res.body!.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(tail) }));
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     },
