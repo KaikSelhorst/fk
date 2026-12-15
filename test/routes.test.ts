@@ -1535,4 +1535,37 @@ describe("after()", () => {
   test("outside a request: an error saying where it belongs", () => {
     expect(() => after(() => {})).toThrow("after(): no request being answered. fk expected it in a middleware, a load, an endpoint or a server function");
   });
+
+  test("work that fails: the server's log, as it is (after(): and the error); in fk dev, its hook only (it writes it as the overlay shows it)", async () => {
+    const given: Promise<unknown>[] = [];
+    serving({ waitUntil: (p) => given.push(p) });
+    const logged: unknown[][] = [];
+    const error = console.error;
+    console.error = (...a: unknown[]) => logged.push(a);
+    const HOOK = Symbol.for("fk.devError");
+    const g = globalThis as { [k: symbol]: unknown };
+    try {
+      const failure = new Error("analytics down");
+      const routes: RouteEntry[] = [
+        { id: "0", kind: "endpoint", dir: [], seg: "x", load: false, mod: { GET: () => (after(() => { throw failure; }), new Response("ok")) } },
+      ];
+      const answer = async () => {
+        const request = new Request("http://site.test/x");
+        await (await respond(request, endpointResponse(routes, request).then((r) => r!))).text();
+        await given.pop();
+      };
+      await answer();
+      expect(logged).toEqual([["after():", failure]]);
+      logged.length = 0;
+      const hooked: unknown[] = [];
+      g[HOOK] = (e: unknown) => hooked.push(e);
+      await answer();
+      expect(hooked).toEqual([failure]);
+      expect(logged).toEqual([]);
+    } finally {
+      console.error = error;
+      delete g[HOOK];
+      serving({});
+    }
+  });
 });

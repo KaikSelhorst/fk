@@ -901,14 +901,22 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   // the overlay's errors: those fk/routes catches while a request is answered
   // (a load, a render, a middleware, a server function, an endpoint), kept for
   // the request's page or sent to the open pages; the server's code failing to
-  // load after a save, shown on every page until a save that loads
-  const answering = new AsyncLocalStorage<{ request: Request; errors: unknown[] }>();
+  // load after a save, shown on every page until a save that loads. Each is
+  // written in the terminal as the overlay has it (formatError), once the
+  // request is answered: with the request, the app's file and line, its frames
+  const answering = new AsyncLocalStorage<{ request: Request; errors: unknown[]; done?: boolean }>();
   let broken: DevError | null = null;
   const where = (r: Request) => `${r.method} ${new URL(r.url).pathname}`;
   (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")] = (error: unknown) => {
     const store = answering.getStore();
-    if (store !== undefined) store.errors.push(error);
-    else tell("error " + JSON.stringify(devErrorOf(error, "request", "outside a request", root, ours)));
+    // while its request is answered: printed with it, on its page; after (an after() callback): now, on the open pages
+    if (store !== undefined && !store.done) {
+      if (!store.errors.includes(error)) store.errors.push(error);
+      return;
+    }
+    const e = devErrorOf(error, "request", store !== undefined ? `${where(store.request)}, after its response` : "outside a request", root, ours);
+    console.error(formatError(e));
+    tell("error " + JSON.stringify(e));
   };
   /** The dev server's platform (its sockets: Bun's), once it serves. */
   let platform: Platform | undefined;
@@ -959,8 +967,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   try {
     handler = await load();
   } catch (e) {
-    console.error(e);
     broken = devErrorOf(e, "load", "starting (no code has loaded yet: the next save that loads serves it)", root, ours);
+    console.error(formatError(broken));
     handler = notLoaded;
   }
   seen();
@@ -999,7 +1007,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         process.exit(RESTART);
       }
       // the last good code keeps serving until the next save; the pages show why
-      console.error(e);
+      console.error(formatError(now));
       broken = now;
       tell("error " + JSON.stringify(broken));
     }
@@ -1119,21 +1127,23 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         // and its CSS (the CSS the client's modules import), for the head
         process.env.FK_CLIENT_HEAD = (shell.match(/<link rel="stylesheet"[^>]*>/g) ?? []).join("");
       }
-      const store = { request, errors: [] as unknown[] };
+      const store: { request: Request; errors: unknown[]; done?: boolean } = { request, errors: [] };
       let res: Response;
       try {
         res = await answering.run(store, () => handler(request, platform));
       } catch (e) {
         // thrown past fk/routes (respond gives it back after its callbacks): a 500, its page the overlay's
-        console.error(e);
-        store.errors.push(e);
+        if (!store.errors.includes(e)) store.errors.push(e);
         // a page asked by the browser: one the overlay shows on; a navigation's data, a call, a fetch: a 500 as a server sends it
         const page = request.method === "GET" && !request.headers.has("x-fk-data") && !request.url.includes("/__fk/") && (request.headers.get("accept") ?? "").includes("text/html");
         res = page ? await notLoaded() : new Response("Internal Server Error", { status: 500 });
       }
       const html = res.body !== null && !!res.headers.get("content-type")?.includes("text/html");
       // what failed while answering: on this page when it is one, else on the open pages (a navigation's data, a call, a fetch)
+      store.done = true;
       const failed = store.errors.length > 0 ? devErrorOf(store.errors[0], "request", where(request), root, ours) : broken;
+      // the terminal: what failed while answering
+      for (const e of store.errors) console.error(formatError(e === store.errors[0] ? failed! : devErrorOf(e, "request", where(request), root, ours)));
       if (!html) {
         if (store.errors.length > 0) tell("error " + JSON.stringify(failed));
         return res;

@@ -22,6 +22,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   only `console.log` and `console.error` reached it, with the bundle's
   lines, and every warning fk gives in development (`console.warn`) never
   did. For whoever reads only the terminal: an AI assistant, mostly.
+- `fk dev` writes a server error in the terminal as its overlay shows it:
+  the request, fk's message, the app's file and line with the code around
+  it, the app's frames (fk's and the packages' counted, not listed); an
+  `after()` callback that fails once the response is sent, then, with its
+  request. Before, Bun's print of the error, with every fk frame.
 
 ### Fixed
 

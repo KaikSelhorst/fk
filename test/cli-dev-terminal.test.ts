@@ -1,7 +1,7 @@
 // The fk CLI (bin/fk.ts), run as a real process: fk dev's terminal. What
 // whoever reads it (a person, an AI assistant that sees only the terminal)
-// learns of the app: what the browser logs and throws, at the app's file
-// and line (#137).
+// learns of the app: a server error as the overlay shows it, what the
+// browser logs and throws, at the app's file and line (#137).
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,6 +59,21 @@ const until = async (f: () => boolean, what: string) => {
 };
 
 describe("fk dev's terminal", () => {
+  test("a server error as the overlay shows it, once: the request, the message, the app's file and line, the code around it", async () => {
+    await devTerminal(async (base, terminal) => {
+      expect((await fetch(`${base}/boom`)).status).toBe(500);
+      await until(() => terminal().includes("✖ Server error"), "the error");
+      const t = terminal();
+      expect(t).toContain("✖ Server error · GET /boom");
+      expect(t).toContain("routes/boom.tsx:2:");
+      expect(t).toMatch(/> 2 │ {3}throw new Error\("the database is down"\);/);
+      expect(t).toContain("at load (routes/boom.tsx:2:");
+      // once: not again as Bun prints a thrown error, with fk's frames
+      expect(t.split("the database is down").length - 1).toBe(2); // the message, the code's line
+      expect(t).not.toMatch(/src[\\/]routes\.ts:\d+/);
+    });
+  }, 60000);
+
   test("what the browser warns reaches the terminal, at the app's line (the dev bundle's mapped back): #137", async () => {
     await devTerminal(async (base, terminal) => {
       const page = await (await fetch(`${base}/`)).text();
@@ -101,6 +116,44 @@ describe("fk dev's terminal", () => {
       await Bun.sleep(200);
       expect(terminal()).not.toContain("FOREIGN");
     });
+  }, 60000);
+
+  test("an after() callback that fails, once the response is sent: in the terminal then, with its request", async () => {
+    await devTerminal(
+      async (base, terminal) => {
+        expect((await fetch(`${base}/later`)).status).toBe(200);
+        await until(() => terminal().includes("✖ Server error"), "the after() error");
+        expect(terminal()).toContain("GET /later, after its response");
+        expect(terminal()).toContain("the audit log is full");
+        expect(terminal()).toContain("routes/later.tsx:3:");
+      },
+      {
+        "routes/later.tsx":
+          'import { after } from "fk/routes";\nexport const load = () => {\n  after(() => { throw new Error("the audit log is full"); });\n  return {};\n};\nexport default () => <h1>later</h1>;\n',
+      },
+    );
+  }, 60000);
+
+  test("the server's code that fails to load, as it starts and after a save: as the overlay shows it", async () => {
+    await devTerminal(
+      async (base, terminal, top) => {
+        await until(() => terminal().includes("✖ The server's code failed to load"), "the error as it starts");
+        expect(terminal()).toContain("· starting");
+        expect(terminal()).toContain("the config is missing");
+        expect(terminal()).toContain("routes/bad.tsx:1:");
+        // fixed, then broken again by a save
+        writeFileSync(join(top, "routes/bad.tsx"), "export default () => <h1>fine</h1>;\n");
+        await until(() => terminal().includes("GET / 200") || terminal().split("✖").length > 1, "a start");
+        const before = terminal().length;
+        await Bun.sleep(500);
+        writeFileSync(join(top, "routes/index.tsx"), 'throw new Error("broken by a save");\nexport default () => <h1>x</h1>;\n');
+        await until(() => terminal().slice(before).includes("broken by a save"), "the error after a save");
+        const t = terminal().slice(before);
+        expect(t).toContain("✖ The server's code failed to load · a save");
+        expect(t).toContain("routes/index.tsx:1:");
+      },
+      { "routes/bad.tsx": 'throw new Error("the config is missing");\nexport default () => <h1>bad</h1>;\n' },
+    );
   }, 60000);
 
   test("a log that is not one: too large (413) or not JSON (400), nothing written", async () => {
