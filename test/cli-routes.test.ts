@@ -125,10 +125,11 @@ describe("file-based routing (a routes/ folder)", () => {
     }
   }, 30000);
 
-  test("fk build empties only a folder it built: never the app, routes/, public/ or a folder with other files", () => {
+  test("fk build empties only a folder it built: never the app or a folder holding it (#146), routes/, public/ or a folder with other files", () => {
     const build = (outdir: string) => Bun.spawnSync([process.execPath, CLI, "build", "--outdir", outdir], { cwd: APP, stdout: "pipe", stderr: "pipe" });
     for (const [outdir, says] of [
-      [".", "has files fk build did not write"],
+      [".", "is the app's folder"],
+      ["..", "holds the app"],
       ["routes", "is inside routes/"],
       ["public", "is inside public/"],
       ["public/out", "is inside public/"],
@@ -136,6 +137,18 @@ describe("file-based routing (a routes/ folder)", () => {
       const r = build(outdir);
       expect(r.exitCode).toBe(1);
       expect(r.stderr.toString()).toContain(says);
+    }
+    // a folder holding the app whose names are all ones fk build writes: refused, the app kept
+    const mono = mkdtempSync(join(tmpdir(), "fk-mono-"));
+    try {
+      mkdirSync(join(mono, "client", "routes"), { recursive: true });
+      writeFileSync(join(mono, "client", "routes", "index.tsx"), "export default () => <p>x</p>;\n");
+      const r = Bun.spawnSync([process.execPath, CLI, "build", "client", "--outdir", "."], { cwd: mono, stdout: "pipe", stderr: "pipe" });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr.toString()).toContain("--outdir . holds the app (client)");
+      expect(existsSync(join(mono, "client", "routes", "index.tsx"))).toBe(true);
+    } finally {
+      rmSync(mono, { recursive: true, force: true });
     }
     // the app as it was
     expect(existsSync(join(APP, "routes", "index.tsx"))).toBe(true);

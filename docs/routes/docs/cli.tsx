@@ -117,7 +117,8 @@ const Cli = () => (
         <b>
           <code>fk build</code> empties its output folder first.
         </b>{" "}
-        It takes a new or empty folder, or one it built before. Never the app's folder, <code>routes/</code> or <code>public/</code>.
+        It takes a new or empty folder, or one it built before. Never the app's folder or one holding it, <code>routes/</code> or{" "}
+        <code>public/</code>.
       </li>
       <li>
         <b>Types:</b> with <code>routes/</code>, both commands write the routes' types into <code>.fk/routes.d.ts</code>.{" "}

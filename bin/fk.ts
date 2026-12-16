@@ -1447,13 +1447,18 @@ function markBuilt(outdir: string) {
 /**
  * The output folder, checked before it is emptied: a new or empty folder,
  * or one an earlier `fk build` wrote. Anything else (`--outdir .`, `routes`,
- * a folder with your files) is refused: emptying it would delete them.
+ * a folder with your files, the app or a folder holding it) is refused:
+ * emptying it would delete them.
  */
 function checkOutdir(outdir: string, root: string) {
-  // inside public/ (copied into it) or routes/ (its files would be routes)
   const out = resolve(outdir);
+  const app = resolve(root);
+  // the app's folder or one holding it: emptied, the app would go with it
+  if (out === app || app.startsWith(out.endsWith(sep) ? out : out + sep))
+    stop(`--outdir ${outdir} ${out === app ? "is the app's folder" : `holds the app (${relative(process.cwd(), app) || "."})`}: fk build empties its folder first, and the app would go with it; give a folder of its own (default: dist)`);
+  // inside public/ (copied into it) or routes/ (its files would be routes)
   for (const name of ["public", "routes"]) {
-    const dir = join(resolve(root), name);
+    const dir = join(app, name);
     if (out === dir || out.startsWith(dir + "/") || out.startsWith(dir + "\\"))
       stop(`--outdir ${outdir} is inside ${name}/: ${name === "public" ? "public/ is copied into the build" : "its files would be taken for routes"}; give a folder outside it (default: dist)`);
   }
