@@ -10,7 +10,7 @@
 // exports anything else (a signal, a store) does not accept its update:
 // Bun passes it on, up to a reload of the page.
 import { useHot, type AnyComponent, type HotComponent } from "./dom";
-import { getOwner, onCleanup, signal, untrack, type Signal } from "./reactive";
+import { Computation, getOwner, onCleanup, signal, untrack, type Signal } from "./reactive";
 
 interface Hot {
   /** the component's latest code */
@@ -100,6 +100,9 @@ export function $named<T>(s: T, name: string, at: string, top?: 1): T {
 
 /** A signal's value (a store: itself), read without subscribing; what reading it threw, as text. */
 const valueOf = (s: object): unknown => {
+  // a memo nothing has read since it changed (or ever: CHECK, DIRTY): reading it would run it, and
+  // asking must not change the page (one that threw is read again: what it throws is the answer)
+  if (s instanceof Computation && (s as { state: number }).state > 0) return "(not computed: nothing has read it since it changed)";
   try {
     return untrack(() => ("value" in s ? (s as { value: unknown }).value : s));
   } catch (e) {

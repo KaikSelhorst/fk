@@ -32,7 +32,7 @@ function page() {
   const listeners = new Map<string, (e: any) => void>();
   const clock = { now: 1_000_000 };
   const fakeConsole: Record<string, (...a: unknown[]) => void> = {};
-  for (const level of ["log", "info", "warn", "error", "debug"]) fakeConsole[level] = (...a: unknown[]) => shown.push([level, a]);
+  for (const level of ["log", "info", "warn", "error", "debug", "table"]) fakeConsole[level] = (...a: unknown[]) => shown.push([level, a]);
   const states: { url: string; body: any }[] = [];
   const fetch = (url: string, init: { method: string; body: string; keepalive: boolean }) => {
     expect(init.method).toBe("POST");
@@ -78,6 +78,34 @@ describe("fk dev's relay", () => {
     expect(p.sent[2]!.stack).toContain("at ");
   });
 
+  test("an error the router caught, its error page shown: an error for fk dev (not a console line), the browser's console as before", () => {
+    const p = page();
+    const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devCaught")] as (e: unknown) => void;
+    const e = new Error("effect boom");
+    hook(e);
+    expect(p.sent).toEqual([{ level: "caught", args: ["effect boom"], stack: e.stack, page: "/posts/a" }]);
+    expect(p.shown).toEqual([["error", [e]]]);
+    // the router showing its error page again for the same error: once for fk dev
+    hook(e);
+    expect(p.sent.length).toBe(1);
+  });
+
+  test("console.table: its rows as a log's", () => {
+    const p = page();
+    p.console.table([{ a: 1 }, { a: 2 }]);
+    expect(p.sent).toEqual([{ level: "log", args: ['[{"a":1},{"a":2}]'], page: "/posts/a" }]);
+    expect(p.shown).toEqual([["table", [[{ a: 1 }, { a: 2 }]]]]);
+  });
+
+  test("a loop that logs, then nothing: how many were left out, said when the second ends", async () => {
+    const p = page();
+    for (let i = 0; i < 60; i++) p.console.log("spam", i);
+    expect(p.sent.length).toBe(50);
+    await Bun.sleep(1100);
+    expect(p.sent.at(-1)).toEqual({ level: "warn", args: ["10 more console messages in a second, not sent"], page: "/posts/a" });
+    expect(p.sent.length).toBe(51);
+  });
+
   test("an Error given to console.error: its own stack, not console's", () => {
     const p = page();
     const e = new Error("db down");
@@ -92,7 +120,7 @@ describe("fk dev's relay", () => {
     const cycle: Record<string, unknown> = { a: 1 };
     cycle.self = cycle;
     p.console.log({ a: [1, "x"] }, cycle, new FakeElement("button", "save"), function save() {}, 10n, undefined, { el: new FakeElement("p"), n: 2n });
-    expect(p.sent[0]!.args).toEqual(['{"a":[1,"x"]}', '{"a":1,"self":"[cycle]"}', "<button#save>", "[function save]", "10", "undefined", '{"el":"<p>","n":"2n"}']);
+    expect(p.sent[0]!.args).toEqual(['{"a":[1,"x"]}', '{"a":1,"self":"[cycle]"}', "<button#save>", "[function save]", "10n", "undefined", '{"el":"<p>","n":"2n"}']);
   });
 
   test("a long argument is cut", () => {
@@ -185,6 +213,30 @@ describe("fk dev's relay", () => {
     expect(data.list[50]).toBe("… 10 more");
   });
 
+  test("past what fk dev takes: each large load's data and signal's values said too large, with their size; the rest sent", () => {
+    const p = page();
+    const g = globalThis as unknown as Record<symbol, unknown>;
+    const grid = Array.from({ length: 50 }, () => Array.from({ length: 50 }, () => "z".repeat(2000)));
+    g[Symbol.for("fk.devRoutes")] = () => [
+      { route: "/", kind: "layout", params: {}, data: { user: "ada" } },
+      { route: "/huge", kind: "page", params: {}, data: { grid } },
+    ];
+    g[Symbol.for("fk.devSignals")] = () => [{ name: "rows", at: "routes/huge.tsx:4", count: 1, values: [grid] }];
+    try {
+      p.listeners.get("fk:state")!({ detail: "q2" });
+    } finally {
+      delete g[Symbol.for("fk.devRoutes")];
+      delete g[Symbol.for("fk.devSignals")];
+    }
+    const b = p.states[0]!.body;
+    expect(JSON.stringify(b).length).toBeLessThan(400_000);
+    expect(b.url).toBe("/posts/a?tab=2#c");
+    expect(b.routes[0].data).toEqual({ user: "ada" });
+    expect(b.routes[1].data).toMatch(/^\[too large to send: \d+ KB as JSON\]$/);
+    expect(b.signals[0]).toMatchObject({ name: "rows", at: "routes/huge.tsx:4" });
+    expect(b.signals[0].values).toMatch(/^\[too large to send: \d+ KB as JSON\]$/);
+  });
+
   test("no fk hook (a page without routes/, or a hook that throws): said so, the rest sent", () => {
     const p = page();
     const g = globalThis as unknown as Record<symbol, unknown>;
@@ -196,6 +248,6 @@ describe("fk dev's relay", () => {
     } finally {
       delete g[Symbol.for("fk.devSignals")];
     }
-    expect(p.states[0]!.body).toMatchObject({ routes: "(not an app of routes/)", signals: "[threw: broken]", title: "Post A" });
+    expect(p.states[0]!.body).toMatchObject({ routes: "(no router answered: not an app of routes/, or the page's code did not run, a save that does not parse: see errors)", signals: "[threw: broken]", title: "Post A" });
   });
 });

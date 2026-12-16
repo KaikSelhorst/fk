@@ -1,6 +1,8 @@
 // fk dev's terminal (src/dev-log.ts): stacks read, source maps decoded, lines written.
 import { describe, expect, test } from "bun:test";
-import { decodeMappings, formatError, parseStack, requestLine } from "../src/dev-log";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { browserError, decodeMappings, formatError, parseStack, requestLine } from "../src/dev-log";
 
 const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
@@ -60,5 +62,28 @@ describe("fk dev's terminal lines", () => {
       }),
     );
     expect(t).toBe("✖ Server error · GET /x\n  no\n  routes/x.tsx:2:3\n  > 2 │   boom()\n  at load (routes/x.tsx:2:3)\n  … 1 more frame (fk's, packages', the runtime's)");
+  });
+
+  test("a browser's error: kind browser; a column past its line's end (the compiled code's: JSX, line 1's templates and pragma): the line kept, not the column", () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-log-"));
+    try {
+      writeFileSync(join(dir, "a.tsx"), 'export const load = () => { throw new Error("x"); };\nconst b = 1;\n');
+      const frame = (line: number, column: number) => [{ fn: "load", file: "a.tsx", line, column, app: true }];
+      const first = browserError("Browser error", "/a", "x", frame(1, 90), dir);
+      expect(first).toMatchObject({ kind: "browser", file: "a.tsx", line: 1 });
+      expect(first.column).toBeUndefined();
+      expect(first.frame?.find((l) => l.at)?.n).toBe(1);
+      // the terminal: the file and line, no ":undefined"
+      expect(plain(formatError(first))).toContain("  a.tsx:1\n");
+      const other = browserError("Browser error", "/a", "x", frame(2, 90), dir);
+      expect(other).toMatchObject({ line: 2 });
+      expect(other.column).toBeUndefined();
+      // a line past the file's end: not the file's position at all
+      const past = browserError("Browser error", "/a", "x", frame(9, 1), dir);
+      expect(past.line).toBeUndefined();
+      expect(past.frame).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

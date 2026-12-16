@@ -13,8 +13,8 @@
 
 /** What fk dev sends: one error, ready to show (see devErrorOf in bin/fk.ts). */
 export interface DevError {
-  /** a request's error, or the server's code failing to load after a save (gone once a save loads) */
-  kind: "request" | "load";
+  /** a request's error, the server's code failing to load after a save (gone once a save loads), or the browser's */
+  kind: "request" | "load" | "browser";
   /** "Server error", "The server's code failed to load" */
   title: string;
   /** where: "GET /posts/x", "a save" */

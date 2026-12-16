@@ -43,11 +43,14 @@ function place(out: DevError, root: string, at: { file: string; line: number; co
   out.column = at.column;
   try {
     const lines = readFileSync(at.file, "utf8").split("\n");
-    if (at.line > lines.length || at.column > lines[at.line - 1]!.length + 1) {
+    if (at.line > lines.length) {
       delete out.line;
       delete out.column;
       return;
     }
+    // past the line's end: the compiled code's column (JSX compiled is longer; line 1 holds the
+    // compiler's templates and pragma), the line the file's (fk keeps every line where it was)
+    if (at.column > lines[at.line - 1]!.length + 1) delete out.column;
     const from = Math.max(1, at.line - 2);
     const to = Math.min(lines.length, at.line + 2);
     out.frame = [];
@@ -87,7 +90,7 @@ export function devErrorOf(error: unknown, kind: DevError["kind"], where: string
 
 /** An error the browser reported, its stack already mapped to the app's files: as devErrorOf's, for formatError. */
 export function browserError(title: string, where: string, message: string, stack: Frame[], root: string): DevError {
-  const out: DevError = { kind: "request", title, where, message };
+  const out: DevError = { kind: "browser", title, where, message };
   if (stack.length > 0) out.stack = stack;
   const app = stack.find((x) => x.app);
   if (app !== undefined) place(out, root, { file: resolve(root, app.file), line: app.line, column: app.column });
@@ -105,7 +108,7 @@ const DIM = (s: string) => `\x1b[2m${s}\x1b[0m`;
 export function formatError(e: DevError): string {
   const out = [`${RED("✖ " + e.title)} · ${e.where}`, `  ${e.message.split("\n").join("\n  ")}`];
   if (e.cause !== undefined) out.push(`  cause: ${e.cause}`);
-  if (e.file !== undefined) out.push(`  ${e.file}${e.line !== undefined ? `:${e.line}:${e.column}` : ""}`);
+  if (e.file !== undefined) out.push(`  ${e.file}${e.line !== undefined ? `:${e.line}${e.column !== undefined ? `:${e.column}` : ""}` : ""}`);
   if (e.frame !== undefined) {
     const w = String(e.frame[e.frame.length - 1]!.n).length;
     for (const l of e.frame) out.push(`  ${l.at ? RED(">") : " "} ${String(l.n).padStart(w)} │ ${l.text}`);
@@ -230,7 +233,7 @@ export class SourceMaps {
 
 /** What the page's relay sends (see src/dev-relay.ts). */
 export interface BrowserLog {
-  level: "log" | "info" | "warn" | "error" | "debug" | "uncaught" | "rejection";
+  level: "log" | "info" | "warn" | "error" | "debug" | "uncaught" | "rejection" | "caught";
   /** console's arguments as text; for an uncaught error or a rejection, its message */
   args: string[];
   /** where it was logged (warn, error) or thrown */

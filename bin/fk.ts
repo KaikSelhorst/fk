@@ -1125,8 +1125,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       app: ours(f.file),
       file: f.file.startsWith(root + sep) ? relative(root, f.file) : f.file,
     }));
-    if (log.level === "uncaught" || log.level === "rejection") {
-      const title = log.level === "uncaught" ? "Browser error" : "Browser error (a promise rejected, not handled)";
+    if (log.level === "uncaught" || log.level === "rejection" || log.level === "caught") {
+      const title = log.level === "uncaught" ? "Browser error" : log.level === "caught" ? "Browser error (its error page shown)" : "Browser error (a promise rejected, not handled)";
       report(browserError(title, log.page, log.args.join(" "), frames, root));
       return;
     }

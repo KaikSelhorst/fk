@@ -79,12 +79,27 @@ describe("named signals: what the page holds", () => {
       $named(store({ items: ["a"] }), "cart", "routes/cart.tsx:3"),
     ];
     const total = $named(memo(() => (keep[0] as { value: number }).value + 1), "total", "routes/post.tsx:6");
+    expect((total as { value: number }).value).toBe(42);
     const listed = namedSignals();
     expect(listed.find((s) => s.name === "views")).toEqual({ name: "views", at: "routes/post.tsx:5", count: 1, values: [41] });
     expect(listed.find((s) => s.name === "likes")).toEqual({ name: "likes", at: "routes/row.tsx:9", count: 4, values: [1, 2, 3] });
     expect(listed.find((s) => s.name === "total")!.values).toEqual([42]);
     expect(JSON.parse(JSON.stringify(listed.find((s) => s.name === "cart")!.values[0]))).toEqual({ items: ["a"] });
     expect(total).toBeDefined();
+  });
+
+  test("a memo nothing has read: said, not run by asking (asking never changes the page); read, its value", () => {
+    let runs = 0;
+    const source = signal(1);
+    const unread = $named(memo(() => (runs++, source.value * 10)), "unread", "routes/me.tsx:2");
+    expect(namedSignals().find((s) => s.name === "unread")!.values).toEqual(["(not computed: nothing has read it since it changed)"]);
+    expect(runs).toBe(0);
+    expect(unread.value).toBe(10);
+    expect(namedSignals().find((s) => s.name === "unread")!.values).toEqual([10]);
+    // changed, and not read since: the same, its old value never shown as if current
+    source.value = 2;
+    expect(namedSignals().find((s) => s.name === "unread")!.values).toEqual(["(not computed: nothing has read it since it changed)"]);
+    expect(runs).toBe(1);
   });
 
   test("a memo that throws when read: what it threw, the others listed", () => {
@@ -95,6 +110,7 @@ describe("named signals: what the page holds", () => {
       "user",
       "routes/me.tsx:4",
     );
+    expect(() => keep.value).toThrow("no user");
     expect(namedSignals().find((s) => s.name === "user")!.values).toEqual(["[threw: no user]"]);
     expect(keep).toBeDefined();
   });

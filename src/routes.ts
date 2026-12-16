@@ -337,6 +337,14 @@ const responseFns = (done: Map<string, unknown>) => {
   return fns;
 };
 
+/** fk dev: an error the router caught in the browser, its error page shown instead, given to the relay (src/dev-relay.ts sets the hook): whether it took it. */
+function devCaught(error: unknown): boolean {
+  const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devCaught")];
+  if (typeof hook !== "function") return false;
+  hook(error);
+  return true;
+}
+
 /** fk dev: an error caught while a request is answered, for its overlay (bin/fk.ts sets the hook; none elsewhere). */
 function devError(error: unknown): void {
   const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")];
@@ -1332,7 +1340,8 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
       () =>
         new FkElement(ErrorBoundary, {
           fallback: (e: unknown, reset: () => void) => {
-            if (!(e instanceof Response)) console.error(e);
+            // (fk dev: an error of the browser's, in its terminal and the assistant tools, see src/dev-relay.ts)
+            if (!(e instanceof Response)) (process.env.NODE_ENV !== "production" && devCaught(e)) || console.error(e);
             return shown(propsOf(e), reset);
           },
           get children() {

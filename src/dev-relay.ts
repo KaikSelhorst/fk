@@ -17,25 +17,37 @@ export function relay(): void {
     } catch {}
   };
   // a loop that logs: the first 50 a second, then one line saying how many were left out
+  // (when the second ends: sent then, even if nothing is logged after)
   let count = 0;
   let since = 0;
   let dropped = 0;
+  let waiting = false;
+  const leftOut = () => {
+    if (dropped > 0) send({ level: "warn", args: [`${dropped} more console messages in a second, not sent`], page: page() });
+    dropped = 0;
+  };
   const allowed = () => {
     const now = Date.now();
     if (now - since > 1000) {
-      if (dropped > 0) send({ level: "warn", args: [`${dropped} more console messages in a second, not sent`], page: page() });
+      leftOut();
       since = now;
       count = 0;
-      dropped = 0;
     }
     if (++count <= 50) return true;
-    dropped++;
+    if (dropped++ === 0 && !waiting) {
+      waiting = true;
+      setTimeout(() => {
+        waiting = false;
+        leftOut();
+      }, 1000);
+    }
     return false;
   };
   /** An argument as text: an object as JSON (an element as its tag, a cycle as [cycle]), short. */
   const text = (v: unknown): string => {
     if (typeof v === "string") return v;
     // a number, a bigint, a boolean, a symbol, null, undefined: as the console writes them
+    if (typeof v === "bigint") return `${v}n`;
     if ((typeof v !== "object" && typeof v !== "function") || v === null) return String(v);
     if (v instanceof Error) return v.stack?.includes(v.message) ? v.stack : `${v.name}: ${v.message}`;
     if (typeof v === "function") return `[function ${v.name || "anonymous"}]`;
@@ -57,6 +69,25 @@ export function relay(): void {
       return String(v);
     }
   };
+  // an error the router caught, its error page shown: the console's as before, and an error for fk dev (see devCaught in src/routes.ts)
+  const consoleError = console.error;
+  // (once an error: the router may render its error page more than once for it)
+  const caught = new WeakSet<object>();
+  (globalThis as unknown as Record<symbol, unknown>)[Symbol.for("fk.devCaught")] = (e: unknown) => {
+    consoleError.call(console, e);
+    if (typeof e === "object" && e !== null) {
+      if (caught.has(e)) return;
+      caught.add(e);
+    }
+    send({ level: "caught", args: [e instanceof Error ? e.message : text(e)], stack: e instanceof Error ? e.stack : undefined, page: page() });
+  };
+  // console.table: its rows as a log's
+  const table = console.table;
+  if (typeof table === "function")
+    console.table = function (this: Console, ...args: unknown[]) {
+      table.apply(this, args as Parameters<Console["table"]>);
+      if (allowed()) send({ level: "log", args: args.slice(0, 1).map((a) => text(a).slice(0, 4000)), page: page() });
+    };
   for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     const original = console[level];
     console[level] = function (this: Console, ...args: unknown[]) {
@@ -117,13 +148,25 @@ export function relay(): void {
     const state = {
       url: location.pathname + location.search + location.hash,
       title: document.title,
-      routes: plain(hook("fk.devRoutes") ?? "(not an app of routes/)"),
+      routes: plain(hook("fk.devRoutes") ?? "(no router answered: not an app of routes/, or the page's code did not run, a save that does not parse: see errors)"),
       signals: plain(hook("fk.devSignals") ?? []),
       focused: plain(document.activeElement),
       text: (document.body?.innerText ?? "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000),
     };
+    // fk dev takes 512 KB: past 400 KB, each load's data and each signal's values said too large
+    // (their size), the rest kept: an answer that is not "no page open"
+    let body = JSON.stringify(state);
+    if (body.length > 400_000) {
+      const large = (v: unknown) => {
+        const n = JSON.stringify(v)?.length ?? 0;
+        return n > 20_000 ? `[too large to send: ${Math.round(n / 1000)} KB as JSON]` : v;
+      };
+      if (Array.isArray(state.routes)) state.routes = state.routes.map((r) => (typeof r === "object" && r !== null && "data" in r ? { ...r, data: large((r as { data: unknown }).data) } : r));
+      if (Array.isArray(state.signals)) state.signals = state.signals.map((s) => (typeof s === "object" && s !== null && "values" in s ? { ...s, values: large((s as { values: unknown }).values) } : s));
+      body = JSON.stringify(state);
+    }
     try {
-      void fetch("/__fk/dev/state?id=" + encodeURIComponent(id), { method: "POST", body: JSON.stringify(state), headers: { "content-type": "application/json" } }).catch(() => {});
+      void fetch("/__fk/dev/state?id=" + encodeURIComponent(id), { method: "POST", body, headers: { "content-type": "application/json" } }).catch(() => {});
     } catch {}
   });
   addEventListener("error", (e) => {

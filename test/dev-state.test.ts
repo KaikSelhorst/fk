@@ -43,6 +43,8 @@ describe("fk dev's assistant tools", () => {
     s.errors.push({ message: "a" } as never);
     s.errors.push({ message: "b" } as never);
     expect(await callTool(s, "errors", { last: 1 })).toEqual([{ message: "b" }]);
+    // (under one: one, never every one)
+    expect(await callTool(s, "errors", { last: 0.5 })).toEqual([{ message: "b" }]);
     for (let i = 0; i < 150; i++) s.logs.push(`line ${i}`);
     expect((await callTool(s, "logs")) as string).toStartWith("line 50\n");
     expect(await callTool(s, "logs", { last: 2 })).toBe("line 148\nline 149");

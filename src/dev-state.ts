@@ -100,7 +100,8 @@ export interface DevState {
 
 /** A tool's answer, by its name (null: no such tool). */
 export async function callTool(state: DevState, name: string, args: Record<string, unknown> = {}): Promise<unknown> {
-  const last = typeof args.last === "number" && args.last > 0 ? Math.floor(args.last) : undefined;
+  // (at least one: 0.5 is 1, not 0, which would be every one)
+  const last = typeof args.last === "number" && args.last > 0 ? Math.max(1, Math.floor(args.last)) : undefined;
   switch (name) {
     case "errors": {
       const errors = state.errors.list(last ?? 20);
