@@ -411,6 +411,9 @@ export class Scanner {
     const head = /^\s*(?:async\s+)?(?:[A-Za-z_$][\w$]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(fn);
     if (head === null || (head[1] !== undefined && (head[1].trim() === "" || topLevelComma(head[1])))) return null;
     this.codegen.uses();
+    // `items?.map(…)`: the `?` of its `?.` left out, no list rendering nothing
+    const optional = /\?\s*$/.exec(list);
+    if (optional !== null) return `_$c(_For, { children: (${fn}), $$: { each: () => (${list.slice(0, optional.index)}) ?? [] } })`;
     return `_$c(_For, { children: (${fn}), $$: { each: () => (${list}) } })`;
   }
 

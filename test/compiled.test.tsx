@@ -255,4 +255,21 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(div.firstChild.namespaceURI).not.toBe("http://www.w3.org/2000/svg");
     expect(div.lastChild.firstChild.namespaceURI).toBe("http://www.w3.org/2000/svg");
   });
+  test("an optional .map over a live list ({items?.map(…)}) renders its rows, none while it is undefined (#154)", () => {
+    const root = container();
+    const items = signal<string[] | undefined>(undefined);
+    const props: { items?: string[] } = { items: ["p"] };
+    render(
+      <div>
+        <ul>{items.value?.map((x) => <li>{x}</li>)}</ul>
+        <ol>{props.items?.map((x) => <li>{x}</li>)}</ol>
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><ul></ul><ol><li>p</li></ol></div>");
+    // (without the compiler a child read once: a function of its own is live)
+    if (!compiled) return;
+    items.value = ["a", "b"];
+    expect(html(root)).toBe("<div><ul><li>a</li><li>b</li></ul><ol><li>p</li></ol></div>");
+  });
 });
