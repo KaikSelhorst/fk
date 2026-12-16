@@ -654,7 +654,8 @@ declare module "*.css" {}
 const appRoot = (server: string) => routesRoot ?? dirname(resolve(server));
 
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
-const clientBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void) =>
+// (split: by export, production's own, see src/split.ts; fk check builds without it: it finds nothing of the app's, 110 of 370 ms for the docs)
+const clientBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void, split = production) =>
   Bun.build({
     entrypoints: [client],
     outdir,
@@ -680,7 +681,7 @@ const clientBuild = async (client: string, production: boolean, outdir?: string,
     metafile: true,
     // fk's, then the app's own (bunfig.toml's: Tailwind's)
     // (split by export in production: a page loads the exports it imports, see src/split.ts)
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase, split: production, warn }), ...(await appPlugins(root ?? process.cwd(), true))],
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase, split, warn }), ...(await appPlugins(root ?? process.cwd(), true))],
   });
 
 /**
@@ -2159,7 +2160,7 @@ async function check(): Promise<never> {
       server = entry;
       client = clientOf(entry);
     }
-    if (client !== undefined) await build(() => clientBuild(client, true, undefined, root, warn));
+    if (client !== undefined) await build(() => clientBuild(client, true, undefined, root, warn, false));
     if (server !== undefined)
       await build(() =>
         Bun.build({ entrypoints: [server], target: "bun", define: { "process.env.NODE_ENV": '"production"' }, env: "PUBLIC_*", plugins: [fk({ ssr: true, root, base: deployBase, warn })] }),

@@ -51,7 +51,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   frameworks' habits: an import from React, Next.js, Solid, Vue or Svelte,
   `useState` or `useEffect` called when nothing declares them, `<Show>`,
   `<Link>`, `<Index>`, `<Head>`, `"use client"`, `"use server"`, `"use
-  cache"`, an import from `fk/internal`. 0.7 s for the docs' 85 files. In
+  cache"`, an import from `fk/internal`. 0.5 s for the docs' 85 files. In
   `fk dev`, the same answer is a fifth tool, `check`.
 
 ### Changed
