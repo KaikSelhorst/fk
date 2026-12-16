@@ -673,6 +673,21 @@ export class Scanner {
     return this.src.slice(start, this.i);
   }
 
+  /** Skips a balanced `<…>` (a tag's type arguments). */
+  private typeArguments() {
+    let depth = 0;
+    for (; this.i < this.src.length; this.i++) {
+      const c = this.src[this.i];
+      if (c === "<") depth++;
+      else if (c === ">" && this.src[this.i - 1] !== "=") depth--;
+      if (depth === 0) {
+        this.i++;
+        return;
+      }
+    }
+    throw new ParseError("unterminated type arguments");
+  }
+
   private element(): JSXNode {
     const start = this.i;
     this.expect("<");
@@ -682,6 +697,8 @@ export class Scanner {
       return { kind: "fragment", children, start, end: this.i };
     }
     const written = this.name(false);
+    // a component's type arguments (`<List<Item> items={xs}>`): types only, left out
+    if (this.src[this.i] === "<" && !/^[a-z]/.test(written)) this.typeArguments();
     // a component that is a destructured prop (`({ icon: Icon }) => <Icon />`): the prop
     const name = /^[a-z]/.test(written) && !written.includes(".") ? written : this.props.tag(written);
     const attrs: Attr[] = [];

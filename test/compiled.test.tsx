@@ -313,4 +313,24 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     fire(button, "keydown", { key: "x" });
     expect(calls).toEqual(["setup BUTTON true", "show", "close", "close"]);
   });
+  test("a component with type arguments (<List<Item>>) is compiled with its children (#156)", () => {
+    const root = container();
+    type Item = { id: string };
+    const List = <T,>(p: { items: T[]; children?: any }) => (
+      <section>
+        {p.children}
+        {p.items.length}
+      </section>
+    );
+    render(
+      <div>
+        <List<Item> items={[{ id: "a" }]}>
+          <b>header</b>
+        </List>
+        <List<{ id: string; n: number }> items={[]} />
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><section><b>header</b>1</section><section>0</section></div>");
+  });
 });
