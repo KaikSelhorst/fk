@@ -226,13 +226,21 @@ const IDENTS = /[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/g;
  * bundle of fk dev only; its lines kept (what is added is on the
  * declaration's lines, the import on the last).
  */
-function namedSignals(code: string, file: string, module: string): string {
+function namedSignals(code: string, file: string, module: string, jsx = true): string {
   const fns = new Set<string>();
   for (const d of importsOf(code)) if (d.spec === module) for (const [name, local] of d.named) if (name === "signal" || name === "memo" || name === "store") fns.add(local);
   if (fns.size === 0) return code;
-  const m = mask(code);
+  const m = mask(code, jsx);
   const edits: { at: number; text: string }[] = [];
+  // the braces open where each declaration starts (0: the module's level), counted as the matches come
+  let braces = 0;
+  let from = 0;
   for (const x of m.matchAll(NAMED_DECL)) {
+    for (; from < x.index!; from++) {
+      const c = m[from];
+      if (c === "{") braces++;
+      else if (c === "}") braces--;
+    }
     if (!fns.has(x[2]!)) continue;
     const open = x.index! + x[0].length - 1;
     let depth = 0;
@@ -251,16 +259,17 @@ function namedSignals(code: string, file: string, module: string): string {
     const line = code.slice(0, x.index!).split("\n").length;
     // (the call's name: after the declaration's `=`)
     const start = x.index! + x[0].indexOf(x[2]!, x[0].indexOf("=") + 1);
-    edits.push({ at: start, text: "_$named(" }, { at: close + 1, text: `, ${JSON.stringify(x[1])}, ${JSON.stringify(`${file}:${line}`)})` });
+    edits.push({ at: start, text: "_$named(" }, { at: close + 1, text: `, ${JSON.stringify(x[1])}, ${JSON.stringify(`${file}:${line}`)}${braces === 0 ? ", 1" : ""})` });
   }
   if (edits.length === 0) return code;
   edits.sort((a, b) => b.at - a.at);
   for (const e of edits) code = code.slice(0, e.at) + e.text + code.slice(e.at);
-  return code + `;import { $named as _$named } from ${JSON.stringify(module + "/internal/hot")};`;
+  // (on a line of its own: the file may end in a // comment)
+  return code + `\n;import { $named as _$named } from ${JSON.stringify(module + "/internal/hot")};`;
 }
 
-/** `const name = fn(` (`let`, `var`; a type annotation, a type argument): name, fn. */
-const NAMED_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+?)?=\s*([A-Za-z_$][\w$]*)\s*(?:<[^>;()]*>)?\s*\(/g;
+/** `const name = fn(` (`let`, `var`; a type annotation, type arguments, nested ones too): name, fn. */
+const NAMED_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+?)?=\s*([A-Za-z_$][\w$]*)\s*(?:<[^;]*?>)?\s*\(/g;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -504,6 +513,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false);
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);
+        if (options.hot && browser) contents = namedSignals(contents, fileId(root, path), module, false);
         return { contents, loader };
       };
       const jsxFilter = options.filter ?? /\.[jt]sx$/;

@@ -1418,8 +1418,10 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
  * the data its load returned (or how it failed), as the browser holds them.
  */
 function shownRoutes(routes: RouteEntry[]) {
-  const path = unbase(location.pathname) + location.search;
-  const segs = segments(unbase(location.pathname));
+  // as the router sees it: without the deploy base, nor the locale's prefix ("/pt/about" is /about)
+  const local = i18n !== undefined ? underLocale(unbase(location.pathname))[1] : unbase(location.pathname);
+  const path = local + location.search;
+  const segs = segments(local);
   const page = rankedOf(routes).find((e) => e.kind === "page" && matchPattern(patternOf(e), segs, false) !== null);
   const shown = routes.filter((e) => e.kind === "layout" && matchPattern(patternOf(e), segs, true) !== null).sort((a, b) => a.dir.length - b.dir.length);
   if (page !== undefined) shown.push(page);

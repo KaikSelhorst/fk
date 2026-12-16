@@ -9,7 +9,7 @@ import { brotliCompress, brotliCompressSync, constants, gzip as gzipCb } from "n
 const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
 import { fk } from "../src/plugin";
-import { serverFiles } from "../src/server-fns";
+import { findServerCalls, mask, serverFiles, serverName } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
@@ -1099,7 +1099,11 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       const ids = new Set(((globalThis as { [k: symbol]: unknown })[Symbol.for("fk.serverFns")] as Map<string, unknown> | undefined)?.keys() ?? []);
       for (const [rel, abs] of serverFiles()) {
         try {
-          for (const m of readFileSync(abs, "utf8").matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*server\s*\(/g)) ids.add(`${rel}#${m[1]}`);
+          // (found as the compiler finds them: a type annotation, type arguments, `server` imported under another name)
+          const code = readFileSync(abs, "utf8");
+          const masked = mask(code, /x$/.test(abs));
+          const local = serverName(code, masked);
+          if (local !== null) for (const c of findServerCalls(masked, local, rel)) ids.add(`${rel}#${c.name}`);
         } catch {}
       }
       return { routes: routesOf(readFileSync(resolve(server), "utf8"), manifest, (f) => (f.startsWith(root + sep) ? relative(root, f) : f)), serverFunctions: [...ids].sort() };

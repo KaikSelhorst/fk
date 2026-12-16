@@ -10,7 +10,7 @@
 // exports anything else (a signal, a store) does not accept its update:
 // Bun passes it on, up to a reload of the page.
 import { useHot, type AnyComponent, type HotComponent } from "./dom";
-import { signal, untrack, type Signal } from "./reactive";
+import { getOwner, onCleanup, signal, untrack, type Signal } from "./reactive";
 
 interface Hot {
   /** the component's latest code */
@@ -64,22 +64,37 @@ interface Named {
   ref: WeakRef<object>;
   name: string;
   at: string;
+  /** gone from the page, though not collected yet: its owner disposed (a page left, a component saved), its module run again */
+  gone?: true;
 }
 /** The signals named, alive or collected: pruned as it grows (a WeakRef each: 56–120 ns a signal, measured for GUIDELINES.md, Tooling). */
 let named: Named[] = [];
 let prune = 1024;
 
+/** The module-level signals, by file and name: a module run again (saved) makes them anew. */
+const tops = new Map<string, Named>();
+
 const pruned = () => {
-  named = named.filter((n) => n.ref.deref() !== undefined);
+  named = named.filter((n) => n.gone !== true && n.ref.deref() !== undefined);
   prune = Math.max(1024, named.length * 2);
 };
 
-/** `s`, named `name` (its declaration's) at `at` (its file and line): what the compiler writes in fk dev. */
-export function $named<T>(s: T, name: string, at: string): T {
-  if (typeof s === "object" && s !== null) {
-    named.push({ ref: new WeakRef(s), name, at });
-    if (named.length > prune) pruned();
-  }
+/**
+ * `s`, named `name` (its declaration's) at `at` (its file and line): what the
+ * compiler writes in fk dev; `top`, a declaration of the module's own level.
+ */
+export function $named<T>(s: T, name: string, at: string, top?: 1): T {
+  if (typeof s !== "object" || s === null) return s;
+  const n: Named = { ref: new WeakRef(s), name, at };
+  if (top === 1) {
+    // a module-level one: its module's earlier run's, if any, is gone (the file saved)
+    const key = at.slice(0, at.lastIndexOf(":")) + " " + name;
+    const was = tops.get(key);
+    if (was !== undefined) was.gone = true;
+    tops.set(key, n);
+  } else if (getOwner() !== null) onCleanup(() => (n.gone = true));
+  named.push(n);
+  if (named.length > prune) pruned();
   return s;
 }
 
@@ -101,7 +116,7 @@ export function namedSignals(): { name: string; at: string; count: number; value
   pruned();
   const by = new Map<string, { name: string; at: string; count: number; values: unknown[] }>();
   for (const n of named) {
-    const s = n.ref.deref();
+    const s = n.gone === true ? undefined : n.ref.deref();
     if (s === undefined) continue;
     const key = n.at + " " + n.name;
     let e = by.get(key);

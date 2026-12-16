@@ -13,7 +13,9 @@ const APP: Record<string, string> = {
   "routes/posts/[slug].tsx": "export const load = ({ params }: { params: { slug: string } }) => ({ title: params.slug });\nexport default (p: { data: { title: string } }) => <h1>{p.data.title}</h1>;\n",
   "routes/api/items.ts": "export const GET = () => [1];\nexport const POST = () => ({ ok: true });\n",
   "routes/boom.tsx": 'export const load = () => {\n  throw new Error("the database is down");\n};\nexport default () => <h1>never</h1>;\n',
-  "lib/count.ts": 'import { server } from "fk/routes";\nexport const bump = server(async (n: number) => n + 1);\n',
+  // (a type annotation, type arguments: found as the compiler finds them)
+  "lib/count.ts":
+    'import { server as fn } from "fk/routes";\nexport const bump = fn(async (n: number) => n + 1);\nexport const reset: () => Promise<number> = fn(async () => 0);\nexport const named = fn<[string], string>(async (s) => s);\n',
   "routes/count.tsx": 'import { bump } from "../lib/count";\nexport default () => <button onClick={() => bump(1)}>+</button>;\n',
 };
 
@@ -66,7 +68,7 @@ describe("fk dev's assistant tools", () => {
       expect(r.routes).toContainEqual({ path: "/posts/[slug]", kind: "page", file: "routes/posts/[slug].tsx", exports: ["load"] });
       expect(r.routes).toContainEqual({ path: "/api/items", kind: "endpoint", file: "routes/api/items.ts", exports: ["GET", "POST"] });
       expect(r.routes).toContainEqual({ path: "/", kind: "layout", file: "routes/layout.tsx", exports: [] });
-      expect(r.serverFunctions).toEqual(["lib/count.ts#bump"]);
+      expect(r.serverFunctions).toEqual(["lib/count.ts#bump", "lib/count.ts#named", "lib/count.ts#reset"]);
     });
   }, 60000);
 
@@ -109,7 +111,7 @@ describe("fk dev's assistant tools", () => {
       const tools = await (await rpc(base, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
       expect(tools.result.tools.map((t: { name: string }) => t.name)).toEqual(["errors", "logs", "routes", "page"]);
       const call = await (await rpc(base, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "routes", arguments: {} } })).json();
-      expect(JSON.parse(call.result.content[0].text).serverFunctions).toEqual(["lib/count.ts#bump"]);
+      expect(JSON.parse(call.result.content[0].text).serverFunctions).toEqual(["lib/count.ts#bump", "lib/count.ts#named", "lib/count.ts#reset"]);
       // a page of another site (a browser sends its Origin): no tool for it
       expect((await rpc(base, { jsonrpc: "2.0", id: 4, method: "tools/list" }, { origin: "https://evil.example" })).status).toBe(403);
       // the tools' requests are not the app's: no request line for them
