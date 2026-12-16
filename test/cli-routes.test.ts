@@ -170,6 +170,29 @@ describe("file-based routing (a routes/ folder)", () => {
     }
   }, 60000);
 
+  test("a failed fk build keeps the previous build in its place; a successful one replaces it (#147)", () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-build-"));
+    try {
+      mkdirSync(join(top, "routes"));
+      writeFileSync(join(top, "routes/index.tsx"), "export default () => <p>one</p>;\n");
+      const build = () => Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      expect(build().exitCode).toBe(0);
+      const before = readFileSync(join(top, "dist/server.js"), "utf8");
+      writeFileSync(join(top, "routes/broken.tsx"), "export default () => <p>{</p>;\n");
+      expect(build().exitCode).toBe(1);
+      expect(readFileSync(join(top, "dist/server.js"), "utf8")).toBe(before);
+      // nothing left beside it
+      expect(readdirSync(top).filter((f) => f.includes("fk-previous"))).toEqual([]);
+      rmSync(join(top, "routes/broken.tsx"));
+      writeFileSync(join(top, "routes/index.tsx"), "export default () => <p>two</p>;\n");
+      expect(build().exitCode).toBe(0);
+      expect(readFileSync(join(top, "dist/server.js"), "utf8")).toContain("two");
+      expect(readdirSync(top).filter((f) => f.includes("fk-previous"))).toEqual([]);
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("fk build: dist/server.js answers pages and data; no load in dist/client/", async () => {
     const out = mkdtempSync(join(tmpdir(), "fk-routes-build-"));
     try {

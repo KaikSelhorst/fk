@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative, sep } from "node:path";
 import { format as formatArgs, promisify } from "node:util";
@@ -1477,6 +1477,26 @@ function checkOutdir(outdir: string, root: string) {
 }
 
 /**
+ * The outdir's previous build, moved aside while this one runs: back in its
+ * place when the build fails (a failing deploy step still has the last one to
+ * serve), deleted when it succeeds.
+ */
+function setAside(outdir: string) {
+  if (!existsSync(outdir)) return;
+  const out = resolve(outdir);
+  const previous = join(dirname(out), `.${basename(out)}.fk-previous`);
+  rmSync(previous, { recursive: true, force: true });
+  renameSync(out, previous);
+  process.on("exit", (code) => {
+    if (code === 0) return rmSync(previous, { recursive: true, force: true });
+    rmSync(out, { recursive: true, force: true });
+    renameSync(previous, out);
+  });
+  // stopped (Ctrl+C): put back too
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(130));
+}
+
+/**
  * fk build --static: the app as a folder of files any static host serves
  * (GitHub Pages, Netlify, S3), no server running. Every page is a file
  * (`docs/x.html`; one with parameters, each path of its list), each route's
@@ -1911,10 +1931,12 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   // a static site (fk build --static): the app built aside, rendered into `site`
   if (site !== undefined) {
     checkOutdir(site, appRoot(server));
+    setAside(site);
     outdir = mkdtempSync(join(tmpdir(), "fk-static-"));
+  } else {
+    checkOutdir(outdir, appRoot(server));
+    setAside(outdir);
   }
-  checkOutdir(outdir, appRoot(server));
-  rmSync(outdir, { recursive: true, force: true });
   // the client's files: Bun's server sends dist/client; for Workers, Cloudflare serves dist/assets (under the deploy base)
   const clientDir = target === "cloudflare" ? join(outdir, "assets", deployBase) : join(outdir, "client");
   const built = await clientBuild(client, true, clientDir, appRoot(server));
