@@ -283,7 +283,7 @@ export const after = 1;
     expect(templates(compile(`const el = <div><textarea>hi</textarea></div>;`))).toEqual(["<textarea>hi", "<div>"]);
   });
 
-  test("nesting HTML does not keep is a build error naming what to write: the server's HTML would be another tree (#36)", () => {
+  test("nesting HTML does not keep is a build error naming what to write: the server's HTML would be another tree (#36, #158)", () => {
     const err = (code: string) => {
       try {
         compile(`const el = ${code};`);
@@ -302,6 +302,11 @@ export const after = 1;
     expect(err("<tbody><td /></tbody>")).toContain("put it in a <tr>");
     expect(err("<div><td /></div>")).toContain("a <td> goes in a <tr>");
     expect(err("<form><div><form /></div></form>")).toContain("a <form> cannot hold another");
+    // past the direct parent, as the parser looks (#158)
+    expect(err("<p><span><div>x</div></span>{y}</p>")).toBe("fk: a <div> in a <span> (line 1): HTML ends the <p> around it where a <div> starts: make the <p> a <div>");
+    expect(err("<p><b><ul><li>x</li></ul></b></p>")).toContain("HTML ends the <p> around it where a <ul> starts");
+    expect(err("<h1><h2>x</h2>{y}</h1>")).toContain("a heading cannot hold another");
+    expect(err("<ul><li><div><li>x</li></div></li></ul>")).toContain("HTML ends a <li> around it where another starts");
     // what HTML keeps: no error
     for (const ok of [
       "<table><caption>c</caption><colgroup><col /></colgroup><thead><tr><th>h</th></tr></thead><tbody><tr><td>a</td></tr></tbody></table>",
@@ -309,6 +314,9 @@ export const after = 1;
       "<svg><a href=\"#\"><a href=\"#2\"><text>x</text></a></a></svg>",
       "<select><option>a</option></select>",
       "<p><Block /></p>",
+      "<ul><li><ul><li>x</li></ul></li></ul>",
+      "<p><button><div>x</div></button></p>",
+      "<dl><dd><dl><dt>x</dt></dl></dd></dl>",
     ])
       expect(err(ok)).toBe(null);
   });

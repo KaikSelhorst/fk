@@ -41,6 +41,44 @@ const CLOSES_P = new Set([
 
 const TABLE_PARTS = new Set(["caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th"]);
 
+/** What ends a search for an open <p> (HTML's "button scope"): a <p> outside one of these is not closed. */
+const BUTTON_SCOPE = new Set(["applet", "caption", "html", "table", "td", "th", "marquee", "object", "template", "button"]);
+/** HTML's "special" elements, which end the search for an open <li>, <dd> or <dt> (except address, div and p). */
+const SPECIAL = new Set([
+  "address", "applet", "area", "article", "aside", "base", "basefont", "bgsound", "blockquote", "body", "br", "button", "caption",
+  "center", "col", "colgroup", "dd", "details", "dir", "div", "dl", "dt", "embed", "fieldset", "figcaption", "figure", "footer", "form",
+  "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hgroup", "hr", "html", "iframe", "img", "input", "keygen",
+  "li", "link", "listing", "main", "marquee", "menu", "meta", "nav", "noembed", "noframes", "noscript", "object", "ol", "p", "param",
+  "plaintext", "pre", "script", "search", "section", "select", "source", "style", "summary", "table", "tbody", "td", "template",
+  "textarea", "tfoot", "th", "thead", "title", "tr", "track", "ul", "wbr", "xmp",
+]);
+const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
+
+/**
+ * The open element (of `ancestors`, the parent last) that the HTML parser
+ * ends where `child` starts, as it looks past the direct parent: a <p> up
+ * to a button-scope boundary (`<p><span><div>`), an <li> (a <dd>, a <dt>)
+ * up to a special element (`<li><div><li>`), a heading right around a
+ * heading. Null when the tree stays as written.
+ */
+function closedBy(child: string, ancestors: string[]): string | null {
+  if (CLOSES_P.has(child))
+    for (let k = ancestors.length - 1; k >= 0; k--) {
+      const a = ancestors[k]!;
+      if (a === "p") return a;
+      if (BUTTON_SCOPE.has(a)) break;
+    }
+  if (child === "li" || child === "dd" || child === "dt")
+    for (let k = ancestors.length - 1; k >= 0; k--) {
+      const a = ancestors[k]!;
+      if (child === "li" ? a === "li" : a === "dd" || a === "dt") return a;
+      if (SPECIAL.has(a) && a !== "address" && a !== "div" && a !== "p") break;
+    }
+  const parent = ancestors[ancestors.length - 1];
+  if (HEADINGS.has(child) && parent !== undefined && HEADINGS.has(parent)) return parent;
+  return null;
+}
+
 
 
 /** A lowercase, plain name: an HTML/SVG element (`<div>`), not a component (`<For>`, `<a.b>`). */
@@ -63,9 +101,7 @@ export function canNest(parent: string, child: string, ancestors: string[], svg:
   if (parent === "optgroup") return child === "option";
   if (parent === "option") return false;
   if (TABLE_PARTS.has(child)) return false;
-  if (parent === "p" && CLOSES_P.has(child)) return false;
-  if ((child === "li" && parent === "li") || ((child === "dd" || child === "dt") && (parent === "dd" || parent === "dt")))
-    return false;
+  if (closedBy(child, ancestors) !== null) return false;
   if ((child === "a" || child === "button" || child === "form") && ancestors.includes(child)) return false;
   return true;
 }
@@ -106,9 +142,12 @@ export function misnested(parent: string, child: string, ancestors: string[], sv
   if (parent === "colgroup" && child !== "col") return `only <col> goes in a <colgroup>: HTML ends the <colgroup> at a <${child}>`;
   if (Object.hasOwn(TABLE_PARENT, child) && !TABLE_PARENT[child]!.includes(parent))
     return `a <${child}> goes in a <${TABLE_PARENT[child]!.join(">, <")}>: HTML drops the tag of one written in a <${parent}>`;
-  if (parent === "p" && CLOSES_P.has(child)) return `HTML ends the <p> where a <${child}> starts: make the <p> a <div>`;
-  if (child === "li" && parent === "li") return "HTML ends a <li> where another starts: put the inner items in a <ul> or an <ol>";
-  if ((child === "dd" || child === "dt") && (parent === "dd" || parent === "dt")) return `HTML ends a <${parent}> where a <${child}> starts: put the inner ones in a <dl>`;
+  const closed = closedBy(child, ancestors);
+  const around = closed === parent ? "" : ` around it`;
+  if (closed === "p") return `HTML ends the <p>${around} where a <${child}> starts: make the <p> a <div>`;
+  if (closed === "li") return `HTML ends a <li>${around} where another starts: put the inner items in a <ul> or an <ol>`;
+  if (closed === "dd" || closed === "dt") return `HTML ends a <${closed}>${around} where a <${child}> starts: put the inner ones in a <dl>`;
+  if (closed !== null) return `HTML ends a <${closed}> where a <${child}> starts: a heading cannot hold another; make the outer one a <div>`;
   if ((child === "a" || child === "button" || child === "form") && ancestors.includes(child))
     return `HTML ends the outer <${child}> where this one starts: ${an(child)} cannot hold another`;
   return null;
