@@ -352,6 +352,17 @@ export const after = 1;
     expect(templates(compile("const el = <p>{a} {b}</p>;"))).toEqual(["<p><!> <!>"]);
   });
 
+  test("JSX text: the whitespace and line breaks Bun's JSX takes (a no-break space, \\v, U+2028) give the same text (#166)", () => {
+    const bun = new Bun.Transpiler({ loader: "tsx" });
+    for (const text of ["a\u00a0\n b", "a\u2028b", "a\v\n b", "a\n\u3000b", "a\n\u00a0\nb", "a \u00a0b", "\u00a0a\u00a0", "a\u200b\n b", "a\tb"]) {
+      const theirs = bun.transformSync(`const x = <p>${text}</p>;`);
+      const lit = /("(?:[^"\\]|\\.)*")/.exec(theirs.slice(theirs.indexOf('"p"') + 3))![1]!;
+      const expected = new Function(`return ${lit}`)() as string;
+      const html = templates(compile(`const el = <p>${text}</p>;`))[0]!;
+      expect([text, html]).toEqual([text, `<p>${expected}`]);
+    }
+  });
+
   test("static attributes: boolean, class/for and quoting", () => {
     const out = compile(`const el = <label class="x" for="i"><input disabled title='say "hi"' /></label>;`);
     expect(templates(out)).toEqual(['<label class=x for=i><input disabled title="say &quot;hi&quot;">']);

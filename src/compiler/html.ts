@@ -160,16 +160,17 @@ export function misnested(parent: string, child: string, ancestors: string[], sv
  * when nothing remains.
  */
 export function cleanText(raw: string): string | null {
-  const lines = raw.split(/\r\n|\n|\r/);
+  // (as Bun's lexer: JS's line terminators, its whitespace trimmed at a line's edges, a no-break space too)
+  const lines = raw.split(/\r\n|[\n\r\u2028\u2029]/);
   let lastNonEmpty = -1;
-  for (let i = 0; i < lines.length; i++) if (/[^ \t]/.test(lines[i]!)) lastNonEmpty = i;
+  for (let i = 0; i < lines.length; i++) if (/\S/.test(lines[i]!)) lastNonEmpty = i;
   // whitespace on a single line (`{a} {b}`) is kept as it is
   if (lastNonEmpty === -1) return lines.length === 1 ? lines[0]! : null;
   let out = "";
   for (let i = 0; i < lines.length; i++) {
     let line = lines[i]!;
-    if (i !== 0) line = line.replace(/^[ \t]+/, "");
-    if (i !== lines.length - 1) line = line.replace(/[ \t]+$/, "");
+    if (i !== 0) line = line.replace(/^\s+/, "");
+    if (i !== lines.length - 1) line = line.replace(/\s+$/, "");
     if (line) {
       if (i !== lastNonEmpty) line += " ";
       out += line;
