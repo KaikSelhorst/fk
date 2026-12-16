@@ -2303,6 +2303,9 @@ switch (command) {
       break;
     }
     const t0 = performance.now();
+    // the same folder rules as with a server: never the app's, emptied (the last build's chunks gone)
+    checkOutdir(outdir, dirname(resolve(entry)));
+    setAside(outdir);
     const result = await Bun.build({
       entrypoints: [entry],
       outdir,
@@ -2322,6 +2325,8 @@ switch (command) {
     }
     // the fonts its stylesheets carry, files beside it (any static host serves them)
     builtFonts(result.outputs, outdir, "");
+    // what it wrote, for the next build to empty (and GitHub Pages runs no Jekyll)
+    markBuilt(outdir);
     for (const out of result.outputs) {
       const size = out.size;
       const gz = Bun.gzipSync(await out.arrayBuffer()).length;

@@ -22,6 +22,30 @@ describe("cli", () => {
     }
   }, 30000);
 
+  test("fk build index.html: the outdir checked and emptied as with routes/ (#148)", () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));
+    try {
+      cpSync(EXAMPLE, dir, { recursive: true });
+      rmSync(join(dir, "dist"), { recursive: true, force: true });
+      const source = readFileSync(join(dir, "index.html"), "utf8");
+      const build = (...a: string[]) => Bun.spawnSync([process.execPath, CLI, "build", ...a], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      const here = build("--outdir", ".");
+      expect(here.exitCode).toBe(1);
+      expect(here.stderr.toString()).toContain("is the app's folder");
+      expect(readFileSync(join(dir, "index.html"), "utf8")).toBe(source);
+      expect(build().exitCode).toBe(0);
+      writeFileSync(join(dir, "dist", "chunk-old.js"), "");
+      // a file fk did not write: refused
+      expect(build().exitCode).toBe(1);
+      rmSync(join(dir, "dist", "chunk-old.js"));
+      expect(build().exitCode).toBe(0);
+      expect(build().exitCode).toBe(0);
+      expect(readdirSync(join(dir, "dist"))).toContain("index.html");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
+
   test("a missing value or an unknown option is an error with the usage", () => {
     for (const args of [["build", "--outdir"], ["build", "--outdir", "--port"], ["dev", "--nope"], ["build", "a.html", "b.html"]]) {
       const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });
