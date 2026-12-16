@@ -333,4 +333,32 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     );
     expect(html(root)).toBe("<div><section><b>header</b>1</section><section>0</section></div>");
   });
+  test("a .map whose rows read a signal outside their JSX updates when it changes (#157)", () => {
+    const root = container();
+    const items = signal(["a", "b"]);
+    const suffix = signal("!");
+    render(
+      <div>
+        <p>{() => items.value.map((x) => x + suffix.value)}</p>
+        <ul>
+          {() =>
+            items.value.map((x) => {
+              const l = x + suffix.value;
+              return <li>{l}</li>;
+            })
+          }
+        </ul>
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><p>a!b!</p><ul><li>a!</li><li>b!</li></ul></div>");
+    suffix.value = "?";
+    expect(html(root)).toBe("<div><p>a?b?</p><ul><li>a?</li><li>b?</li></ul></div>");
+    if (!compiled) return;
+    // written as a plain child, as the issue does: the compiler keeps it live too
+    const root2 = container();
+    render(<p>{items.value.map((x) => x + suffix.value)}</p>, root2);
+    suffix.value = "!";
+    expect(html(root2)).toBe("<p>a!b!</p>");
+  });
 });

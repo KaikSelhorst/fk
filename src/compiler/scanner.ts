@@ -6,7 +6,7 @@
 import { Codegen } from "./codegen";
 import { type Attr, type Child, type JSXNode, ParseError } from "./jsx";
 import { decodeEntities } from "./html";
-import { PropsRewriter } from "./props";
+import { matching, PropsRewriter } from "./props";
 import { CAMEL } from "../events";
 
 /** A DOM event's camel-case name by its name (`keydown` → `KeyDown`): `on:keydown` is a build error naming `onKeyDown`. */
@@ -410,6 +410,16 @@ export class Scanner {
     // one parameter: `t =>`, `(t) =>`, `({ id, text }) =>`, `(t: Todo) =>`
     const head = /^\s*(?:async\s+)?(?:[A-Za-z_$][\w$]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(fn);
     if (head === null || (head[1] !== undefined && (head[1].trim() === "" || topLevelComma(head[1])))) return null;
+    // a row runs once per item: a signal or a prop it reads outside its JSX (a template, a component,
+    // a branch, whose expressions stay live), as `x + suffix.value` does, would never update it: kept a .map
+    let row = fn.slice(head[0].length);
+    for (let k = row.search(/_\$(?:tpl|c|if)\(/); k !== -1; k = row.search(/_\$(?:tpl|c|if)\(/)) {
+      const end = matching(row, row.indexOf("(", k));
+      if (end === null) return null;
+      row = row.slice(0, k) + row.slice(end);
+    }
+    const reads = [...this.propsNames, "_$p", "props"].map((n) => n.replace(/\$/g, "\\$")).join("|");
+    if (/\.value\b/.test(row) || new RegExp(`(?<![\\w$.])(?:${reads})\\s*[.?[]`).test(row)) return null;
     this.codegen.uses();
     // `items?.map(…)`: the `?` of its `?.` left out, no list rendering nothing
     const optional = /\?\s*$/.exec(list);

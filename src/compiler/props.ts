@@ -377,7 +377,7 @@ export class PropsRewriter {
 const lineOf = (s: string, at: number) => s.slice(0, at).split("\n").length;
 
 /** Index after the bracket matching the one at `at` (skipping strings), or null. */
-function matching(s: string, at: number): number | null {
+export function matching(s: string, at: number): number | null {
   let depth = 0;
   for (let k = at; k < s.length; k++) {
     const c = s[k]!;

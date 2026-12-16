@@ -17,7 +17,8 @@ const Lists = () => (
     <p>
       A list is a <code>.map()</code>. Over something live (a signal's <code>.value</code>, or props), the compiler makes it a{" "}
       <code>For</code>: one row per item. When the list changes, rows are moved instead of made again, with the fewest moves, so they keep
-      their state. Over a fixed array it stays a plain <code>.map()</code>, and costs nothing.
+      their state. Over a fixed array it stays a plain <code>.map()</code>, and costs nothing. So does a row that reads a signal outside its
+      JSX (<code>{"(x) => x + suffix.value"}</code>): the whole list is made again when that signal changes, so the row is never stale.
     </p>
     <Code>{`
       <ul>{todos.value.map((todo) => <Todo todo={todo} />)}</ul>
