@@ -53,6 +53,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `fk dev` in an app with locales (`routes/i18n.ts`) rendered every page as
+  `[object Object]`, and a save then stopped it (#140): it read the locales
+  and messages in its own process, which loaded fk's runtime for the browser
+  before its plugin compiled it for the server. They are read in a child
+  process now (22 ms, again only when one of their files changes).
 - In the browser, a route file with a `load` (or `paths`, or a call to a
   server function) had its lines moved up in `fk dev`: in DevTools, in a
   stack, in Bun's source map (#138). fk now blanks what the browser does not

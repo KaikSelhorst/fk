@@ -202,6 +202,36 @@ describe("locales", () => {
     });
   }, 60000);
 
+  test("fk dev: each locale's page rendered on the server, and again after a save (#140)", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-i18n-dev-"));
+    const dir = join(top, "app");
+    for (const [f, text] of Object.entries(APP)) {
+      mkdirSync(join(top, f, ".."), { recursive: true });
+      writeFileSync(join(top, f), text);
+    }
+    const port = freePort();
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    const base = `http://localhost:${port}`;
+    const about = async (path: string) => text(await (await fetch(base + path)).text(), "about");
+    try {
+      for (let i = 0; i < 200 && !(await reachable(`${base}/about`)); i++) await Bun.sleep(100);
+      // (the app's elements, not "[object Object]": fk's runtime the server's)
+      expect(await about("/about")).toBe("About us");
+      expect(await about("/pt/about")).toBe("Sobre nós");
+      // a save: the routes written again, routes/i18n.ts and the messages read again
+      writeFileSync(join(dir, "messages/pt.ts"), APP["app/messages/pt.ts"]!.replace("Sobre nós", "Quem somos"));
+      writeFileSync(join(dir, "routes/about.tsx"), APP["app/routes/about.tsx"]!.replace('id="about"', 'id="about" class="saved"'));
+      let saved: string | undefined;
+      for (let i = 0; i < 100 && (saved = await about("/pt/about")) !== "Quem somos"; i++) await Bun.sleep(100);
+      expect(saved).toBe("Quem somos");
+      expect(proc.exitCode).toBeNull();
+    } finally {
+      proc.kill();
+      await proc.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("messages as a default export: the build stops, saying each message is an export of its own", async () => {
     await app({ ...APP, "app/messages/pt.ts": 'export default { hello: (n: string) => n };\n' }, async (_dir, b) => {
       expect(b.exitCode).not.toBe(0);

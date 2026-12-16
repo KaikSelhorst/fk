@@ -275,11 +275,8 @@ const LAYOUT_TYPE = /:active-view-transition-type\([^)]*\blayout\b/;
  * warning (a translation under way).
  */
 function readLocales(root: string, config: string, strict: boolean): { def: string; files: Record<string, string>; names: string[]; source: (l: string, name: string) => string } {
-  const load = (f: string) => {
-    delete require.cache[f];
-    return require(f);
-  };
-  const c = load(config).default?.config as { default?: string; others?: string[]; fallback?: Record<string, string> } | undefined;
+  const read = localesOf(root, config);
+  const c = read.config as { default?: string; others?: string[]; fallback?: Record<string, string> } | undefined;
   if (c === undefined || typeof c.default !== "string" || !Array.isArray(c.others))
     stop(`routes/i18n.ts: fk expected its default export to be locales({ default: "en", others: ["pt"] }), and found ${c === undefined ? "none" : "another value"}`);
   const files: Record<string, string> = {};
@@ -291,12 +288,12 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
   }
   // each message an export of its own (the browser's bundle keeps a page's only)
   const exportsOf = (l: string) => {
-    const m = load(files[l]!) as Record<string, unknown>;
-    if ("default" in m)
+    const m = read.messages[l] ?? { default: false, keys: {} };
+    if (m.default)
       stop(
         `${relative(root, files[l]!)}: fk expected each message as an export of its own (\`export const hello = (name: string) => …\`) and found a default export: a page's bundle keeps only the messages it reads, and a bundler cannot take some of an object's properties`,
       );
-    return m;
+    return m.keys;
   };
   const all = [c.default, ...c.others];
   for (const [from, to] of Object.entries(c.fallback ?? {}))
@@ -307,7 +304,7 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
     for (let f = c.fallback?.[l]; f !== undefined && !out.includes(f); f = c.fallback?.[f]) out.push(f);
     return out;
   };
-  const loaded = new Map<string, Record<string, unknown>>();
+  const loaded = new Map<string, Record<string, number>>();
   const exp = (l: string) => {
     if (!loaded.has(l)) loaded.set(l, files[l] === undefined ? {} : exportsOf(l));
     return loaded.get(l)!;
@@ -322,8 +319,8 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
         // a variant's: from its fallback, when the chain has it
         if (!(k in m) && chain(l).slice(1).some((f) => k in exp(f))) continue;
         if (!(k in m)) problems.push(`${name}: fk expected \`${k}\` (in ${relative(root, files[c.default]!)}) and found none: add it, or a page in "${l}" shows nothing there${c.fallback?.[l] === undefined ? ` (or name a fallback for "${l}" in routes/i18n.ts)` : ""}`);
-        else if (typeof def[k] === "function" && (typeof m[k] !== "function" || (m[k] as Function).length !== (def[k] as Function).length))
-          problems.push(`${name}: \`${k}\` takes ${typeof m[k] === "function" ? (m[k] as Function).length : "no"} parameter(s) where ${relative(root, files[c.default]!)}'s takes ${(def[k] as Function).length}`);
+        else if (def[k]! >= 0 && m[k] !== def[k])
+          problems.push(`${name}: \`${k}\` takes ${m[k]! >= 0 ? m[k] : "no"} parameter(s) where ${relative(root, files[c.default]!)}'s takes ${def[k]}`);
       }
       for (const k of Object.keys(m)) if (!(k in def)) problems.push(`${name}: \`${k}\` is not in ${relative(root, files[c.default]!)}: the default locale's messages name every key (a typo?)`);
     }
@@ -334,6 +331,56 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
   // the file a locale's message comes from: its own, or the chain's first that has it
   const source = (l: string, n: string) => files[chain(l).find((x) => n in exp(x)) ?? l]!;
   return { def: c.default, files, names: def === undefined ? [] : Object.keys(def), source };
+}
+
+/** What a child process read of routes/i18n.ts and messages/: the locales, and each locale's messages (a message's parameter count; -1, not a function). */
+interface LocalesRead {
+  config: unknown;
+  messages: Record<string, { default: boolean; keys: Record<string, number> }>;
+}
+/** The last read, by routes/i18n.ts's path: with its files' times, read again once one changes (a function: `fk messages` runs before this file's constants are set). */
+function localesRead(): Map<string, { stamp: string; read: LocalesRead }> {
+  return ((globalThis as { [k: symbol]: any })[Symbol.for("fk.localesRead")] ??= new Map());
+}
+
+/**
+ * routes/i18n.ts's locales and their messages' exports, loaded in a child
+ * process: loaded in this one, they would load fk's runtime with them, before
+ * fk dev's plugin compiles it for the server (every page then renders as
+ * [object Object]), and with it a save's `require` of them fails (#140).
+ */
+function localesOf(root: string, config: string): LocalesRead {
+  const dir = join(root, "messages");
+  const files = [config, ...(existsSync(dir) ? readdirSync(dir).map((f) => join(dir, f)) : [])];
+  const stamp = files.map((f) => {
+    try {
+      return f + " " + statSync(f).mtimeMs;
+    } catch {
+      return f;
+    }
+  }).join("\n");
+  const was = localesRead().get(config);
+  if (was?.stamp === stamp) return was.read;
+  const script = `
+    const { appFile } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes-scan.ts"))});
+    const c = (await import(${JSON.stringify(config)})).default?.config;
+    const out = { config: c ?? null, messages: {} };
+    if (c && typeof c.default === "string" && Array.isArray(c.others))
+      for (const l of [c.default, ...c.others]) {
+        const f = appFile(${JSON.stringify(dir)}, l);
+        if (f === null) continue;
+        const m = await import(f);
+        const keys = {};
+        for (const k of Object.keys(m)) if (k !== "default") keys[k] = typeof m[k] === "function" ? m[k].length : -1;
+        out.messages[l] = { default: "default" in m, keys };
+      }
+    process.stdout.write(JSON.stringify(out));`;
+  const r = Bun.spawnSync([process.execPath, "-e", script], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) throw new Error(`routes/i18n.ts and messages/: fk could not load them:\n${r.stderr.toString().trim()}`);
+  const read = JSON.parse(r.stdout.toString()) as LocalesRead;
+  if (read.config === null) read.config = undefined;
+  localesRead().set(config, { stamp, read });
+  return read;
 }
 
 /** A message written as text: its parameters as declared, their names, and its text with `{name}` for each ("Olá, {name}"); undefined with logic (a plural, JSX, a condition). */
