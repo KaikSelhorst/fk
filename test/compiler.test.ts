@@ -102,6 +102,9 @@ describe("compiler", () => {
     expect(warned("const A = () => <div>{() => { if (s.value) return <b />; return null; }}</div>;")).toEqual([]);
     expect(warned("const B = (p) => { const wide = 1; if (wide > 0) return <b />; return <i>{p.y}</i>; };")).toEqual([]);
     expect(warned("const C = () => { return s.value ? <b /> : <i />; };")).toEqual([]);
+    // a handler or a function given to a prop: the component's to call, no row (#165)
+    expect(warned("const D = () => <button onClick={(e) => { if (busy.value) return; go(); }}>x</button>;")).toEqual([]);
+    expect(warned("const E = () => <Form validate={(v) => { if (strict.value) return check(v); return true; }} />;")).toEqual([]);
     // the server's build: the browser's says it
     const w: string[] = [];
     compile("const Gate = () => { if (session.value) return <App />; return <Login />; };", { ssr: true, warn: (x) => w.push(x) });

@@ -375,7 +375,9 @@ export class Scanner {
           if (comp !== null) pending = null;
           if (comp !== null || tracking) {
             const p = comp?.props ?? null;
-            if (this.nextIs("{")) bodyNext = { props: p, who: comp !== null ? comp.who : this.hasParams(this.i - 2) ? "a row's function" : null };
+            // (a row's function: an arrow with parameters in a child, `{(t) => …}`, `{list.map((t) => …)}`; one given to a prop
+            // is the component's to call, maybe each time, as an event handler is)
+            if (this.nextIs("{")) bodyNext = { props: p, who: comp !== null ? comp.who : split !== null && this.hasParams(this.i - 2) ? "a row's function" : null };
             else {
               frames.push({ split: newSplit(), kind: "arrow", level: l, start: out.length, waits: this.waits, props: p });
               if (p) this.propsNames.push(p);
