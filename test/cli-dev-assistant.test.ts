@@ -17,6 +17,8 @@ const APP: Record<string, string> = {
   "lib/count.ts":
     'import { server as fn } from "fk/routes";\nexport const bump = fn(async (n: number) => n + 1);\nexport const reset: () => Promise<number> = fn(async () => 0);\nexport const named = fn<[string], string>(async (s) => s);\n',
   "routes/count.tsx": 'import { bump } from "../lib/count";\nexport default () => <button onClick={() => bump(1)}>+</button>;\n',
+  // (a habit of React's, for the check tool)
+  "routes/habit.tsx": '"use client";\nexport default () => <p>habit</p>;\n',
 };
 
 async function devApp(run: (base: string) => Promise<void>) {
@@ -109,9 +111,14 @@ describe("fk dev's assistant tools", () => {
       expect(init.result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "fk-dev" }, capabilities: { tools: {} } });
       expect((await rpc(base, { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
       const tools = await (await rpc(base, { jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
-      expect(tools.result.tools.map((t: { name: string }) => t.name)).toEqual(["errors", "logs", "routes", "page"]);
+      expect(tools.result.tools.map((t: { name: string }) => t.name)).toEqual(["errors", "logs", "routes", "page", "check"]);
       const call = await (await rpc(base, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "routes", arguments: {} } })).json();
       expect(JSON.parse(call.result.content[0].text).serverFunctions).toEqual(["lib/count.ts#bump", "lib/count.ts#named", "lib/count.ts#reset"]);
+      // fk check, run on the app's files from fk dev
+      const checked = await (await rpc(base, { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "check", arguments: {} } })).json();
+      expect(JSON.parse(checked.result.content[0].text)).toMatchObject({ ok: true, errors: 0, warnings: 1, problems: [{ file: "routes/habit.tsx", line: 1, level: "warning" }] });
+      // and with a GET, as every tool
+      expect(await (await fetch(`${base}/__fk/dev/check`)).json()).toMatchObject({ ok: true, warnings: 1 });
       // a page of another site (a browser sends its Origin): no tool for it
       expect((await rpc(base, { jsonrpc: "2.0", id: 4, method: "tools/list" }, { origin: "https://evil.example" })).status).toBe(403);
       // the tools' requests are not the app's: no request line for them

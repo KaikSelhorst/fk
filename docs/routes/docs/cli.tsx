@@ -124,6 +124,44 @@ const Cli = () => (
         <code>fk-env.d.ts</code> brings them into TypeScript: commit it. In CI, run <code>fk build && tsc --noEmit</code>.
       </li>
     </ul>
+    <h2 id="check">Checking</h2>
+    <p>
+      <code>fk check</code> says what is wrong without running the app, each problem at its file and line with the fix. It builds the app
+      as <code>fk build</code> does, writing no build (only the routes' types, as <code>fk dev</code> does): the compiler's errors and warnings, the routes', the server functions', an import
+      that is not there. Then it reads the app's files for the habits of other frameworks fk has no place for. Run it after an edit, in
+      CI, or let an assistant run it.
+    </p>
+    <Code title="terminal" lang="text">{`
+      $ fk check
+      routes/index.tsx:1:26  error  an import from "react": React is not part of an fk app (useState)
+        fix: useState: const count = signal(0): read and write count.value (no setter, no getter call)
+        see https://fk.selhorst.dev/docs/ai/mistakes#state
+      routes/about.tsx:4  error  <label htmlFor>: use for instead of htmlFor
+      routes/posts/[slug].tsx:4  warning  Post reads the prop \`title\` once, outside JSX and functions, so this read does not update. …
+      fk check: 2 errors, 1 warning
+
+      $ fk check --json          # the same list as JSON: { ok, errors, warnings, problems: [{ file, line, column, level, message, fix, docs }] }
+      $ fk check server.tsx      # an app without routes/: its server entry, or index.html
+    `}</Code>
+    <ul class="points">
+      <li>
+        <b>Other frameworks' habits:</b> an import from React, Next.js, Solid, Vue or Svelte; <code>useState</code>,{" "}
+        <code>useEffect</code> and the like called when nothing in the file declares them; <code>&lt;Show&gt;</code>,{" "}
+        <code>&lt;Link&gt;</code>, <code>&lt;Index&gt;</code>, <code>&lt;Head&gt;</code>; <code>"use client"</code>,{" "}
+        <code>"use server"</code>, <code>"use cache"</code>; an import from <code>fk/internal</code>. See{" "}
+        <a href="/docs/ai/mistakes">Common mistakes</a>.
+      </li>
+      <li>
+        <b>It exits with 1 on an error</b>, 0 with warnings only: <code>fk check</code> in CI stops a merge on the first.
+      </li>
+      <li>
+        <b>Types are TypeScript's:</b> <code>fk check && tsc --noEmit</code> for both.
+      </li>
+      <li>
+        <b>In fk dev,</b> the same answer is the <code>check</code> tool, for an assistant over MCP (see{" "}
+        <a href="/docs/ai/debugging#check">Debugging</a>).
+      </li>
+    </ul>
     <h2>Deploying</h2>
     <p>
       <code>fk build</code> makes a server to run with Bun, and <code>fk build --static</code> a folder of files for any static host. How

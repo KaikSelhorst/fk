@@ -41,6 +41,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
   params and each load's data, the signals alive on it by name, file and
   line with their values (the compiler names them in `fk dev` only; 0 B in a
   build), its text. Reading only; a page of another site is refused.
+- `fk check [--json]`: what is wrong in an app, found without running it,
+  each problem at its file and line with the fix, for an assistant after an
+  edit and for CI (exit 1 on an error). It builds the app as `fk build` does,
+  writing no build (only the routes' types, as `fk dev` does): the
+  compiler's errors and warnings (`className`, a prop read once, an `if`
+  decided once), the routes', the server functions', an import that is not
+  there. And it reads the app's files for other
+  frameworks' habits: an import from React, Next.js, Solid, Vue or Svelte,
+  `useState` or `useEffect` called when nothing declares them, `<Show>`,
+  `<Link>`, `<Index>`, `<Head>`, `"use client"`, `"use server"`, `"use
+  cache"`, an import from `fk/internal`. 0.7 s for the docs' 85 files. In
+  `fk dev`, the same answer is a fifth tool, `check`.
 
 ### Changed
 

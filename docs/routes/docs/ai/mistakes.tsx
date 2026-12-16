@@ -17,7 +17,9 @@ const Mistakes = () => (
     <h1>Common mistakes</h1>
     <p class="lead">
       An assistant brings the habits of the frameworks it learned from. Each below is what it writes, then what fk does instead. The same
-      rules open <a href="/llms-small.txt">llms-small.txt</a>, so an assistant that read it starts without them.
+      rules open <a href="/llms-small.txt">llms-small.txt</a>, so an assistant that read it starts without them, and{" "}
+      <a href="/docs/ai/debugging#check">fk check</a> finds most of them in the code: an import from React, <code>useState</code>,{" "}
+      <code>&lt;Show&gt;</code>, <code>className</code>, <code>"use client"</code>, a prop read once.
     </p>
     <h2 id="runs-once">A component runs once</h2>
     <p>

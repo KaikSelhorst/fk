@@ -15,11 +15,16 @@ import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
 import { browserError, browserLine, devErrorOf, formatError, parseStack, requestLine, SourceMaps, type BrowserLog } from "../src/dev-log";
 import { relay } from "../src/dev-relay";
-import { callTool, mcp, Ring, routesOf, type DevState } from "../src/dev-state";
+import { callTool, mcp, Ring, routesOf, TOOLS, type DevState } from "../src/dev-state";
+import { formatProblems, fromBuild, habits, sorted, type Problem } from "../src/check";
 import { covers, cssImages, fitFonts, rangeOf } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { COMPRESSIBLE, disk, sockets as bunSockets } from "../src/platform/bun";
 import type { Platform } from "../src/routes";
+
+/** fk check is running: what would stop fk is one of its problems (see check). (Declared before any code that may stop.) */
+let checking = false;
+class Stopped extends Error {}
 
 // in development: the plugin with hot components (see src/hot.ts)
 const PLUGIN = resolve(import.meta.dir, "../src/dev-plugin.ts");
@@ -46,20 +51,26 @@ const USAGE = `usage:
   fk build server.tsx [--client client.tsx] [--outdir dist]
                                                  dist/server.js (run it: bun dist/server.js) and dist/client/
 
+  what is wrong, found without running the app (after an edit, in CI, by an assistant):
+  fk check [folder | server.tsx | index.html] [--json]
+                                                 the build's errors and warnings and other frameworks' habits
+                                                 (useState, "use client", <Show>), each at its file and line
+                                                 with the fix; exits 1 on an error. --json: as JSON
+
   with locales (routes/i18n.ts, messages/<locale>.ts), for translators:
   fk messages export                             translations/<locale>.json: each locale's messages as text
   fk messages import translations/pt.json        its texts written back into messages/pt.ts`;
 
 // Flags may come before or after the entry: `fk dev --port 4000` has none.
 const VALUE_FLAGS = new Set(["--port", "--outdir", "--client", "--base", "--target"]);
-const BOOLEAN_FLAGS = new Set(["--host", "--static"]);
+const BOOLEAN_FLAGS = new Set(["--host", "--static", "--json"]);
 const [command, ...args] = Bun.argv.slice(2);
 // no command, or help: how fk is used; a command it does not have is an error (a typo in a CI step must not pass)
 if (command === undefined || command === "help" || command === "--help" || command === "-h") {
   console.log(USAGE);
   process.exit(0);
 }
-if (command !== "dev" && command !== "build" && command !== "messages") fail(`fk expected a command, dev, build or messages, and found ${command}`);
+if (command !== "dev" && command !== "build" && command !== "check" && command !== "messages") fail(`fk expected a command, dev, build, check or messages, and found ${command}`);
 // the app's server knows it runs under fk dev (its cookies over plain HTTP: see isLocal in fk/routes)
 if (command === "dev") process.env.FK_DEV = "1";
 // fk messages export | import <file>: its own arguments (see messagesCommand)
@@ -94,15 +105,16 @@ const routesRoot =
       : null;
 const entry = given ?? "index.html";
 // nothing to run: say what fk looks for, not a module resolution error
-if ((command === "dev" || command === "build") && routesRoot === null && given !== undefined && existsSync(given) && statSync(given).isDirectory()) {
+if (flags.has("--json") && command !== "check") fail(`--json is for fk check: fk expected fk check [folder] --json, and found fk ${command}`);
+if ((command === "dev" || command === "build" || command === "check") && routesRoot === null && given !== undefined && existsSync(given) && statSync(given).isDirectory()) {
   const pages = existsSync(join(given, "pages")) ? `\n  (${join(given, "pages")}/ found: fk's pages go in ${join(given, "routes")}/)` : "";
   stop(`${given} has no routes/ folder: fk ${command} <folder> runs the pages in <folder>/routes/${pages}`);
 }
-if ((command === "dev" || command === "build") && routesRoot === null && !existsSync(entry)) {
+if ((command === "dev" || command === "build" || command === "check") && routesRoot === null && !existsSync(entry)) {
   if (given !== undefined) stop(`${given}: fk expected a folder holding routes/, an index.html or a server's .tsx, and found nothing there`);
   const near = ["src/routes", "pages", "src/pages", "app", "src/app"].find((d) => existsSync(d) && statSync(d).isDirectory());
   stop(
-    `nothing to run in ${process.cwd()}: fk ${command} looks for a routes/ folder or an index.html here` +
+    `nothing to ${command === "check" ? "check" : "run"} in ${process.cwd()}: fk ${command} looks for a routes/ folder or an index.html here` +
       (near !== undefined ? `\n  (${near}/ found: fk's pages go in routes/ at the app's root, or run fk ${command} <folder> with the folder holding routes/)` : "") +
       `\n  or give the entry: fk ${command} index.html, fk ${command} server.tsx, fk ${command} <folder>`,
   );
@@ -159,6 +171,8 @@ function fail(message: string): never {
 
 /** Anything else that stops fk (a folder, a file, a config, the build): what fk expected, what it found and the fix, without the usage (the command was right). */
 function stop(message: string): never {
+  // (fk check: one of its problems, in its list)
+  if (checking) throw new Stopped(message);
   console.error(`\x1b[31mfk\x1b[0m ${message}`);
   process.exit(1);
 }
@@ -640,7 +654,7 @@ declare module "*.css" {}
 const appRoot = (server: string) => routesRoot ?? dirname(resolve(server));
 
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
-const clientBuild = async (client: string, production: boolean, outdir?: string, root?: string) =>
+const clientBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void) =>
   Bun.build({
     entrypoints: [client],
     outdir,
@@ -666,7 +680,7 @@ const clientBuild = async (client: string, production: boolean, outdir?: string,
     metafile: true,
     // fk's, then the app's own (bunfig.toml's: Tailwind's)
     // (split by export in production: a page loads the exports it imports, see src/split.ts)
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase, split: production }), ...(await appPlugins(root ?? process.cwd(), true))],
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase, split: production, warn }), ...(await appPlugins(root ?? process.cwd(), true))],
   });
 
 /**
@@ -1168,6 +1182,17 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       return got;
     },
     url: () => `http://localhost:${s!.port}/`,
+    check: async () => {
+      // in a process of its own: the app built aside, nothing of this server's modules touched
+      const env: Record<string, string | undefined> = { ...process.env, FK_SSR_CHILD: undefined, FK_DEV: undefined };
+      const p = Bun.spawn([process.execPath, import.meta.path, "check", routesRoot ?? server, "--json"], { env, stdout: "pipe", stderr: "pipe" });
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+      try {
+        return JSON.parse(out);
+      } catch {
+        return { ok: false, note: `fk check stopped: ${err.replace(/\x1b\[[0-9;]*m/g, "").trim()}` };
+      }
+    },
   };
   const version = (JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")) as { version: string }).version;
   const options = {
@@ -1193,8 +1218,9 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       };
       // the assistant tools: MCP, and the same answers as JSON with a GET (src/dev-state.ts)
       if (path === "/__fk/mcp") return foreignPage() ? new Response("fk dev: fk expected an assistant's request, and found one from a page of another site", { status: 403 }) : mcp(tools, request, version);
-      const tool = /^\/__fk\/dev\/(errors|logs|routes|page)$/.exec(path);
-      if (tool !== null && request.method === "GET") {
+      // (every MCP tool, by its name)
+      const tool = /^\/__fk\/dev\/([a-z]+)$/.exec(path);
+      if (tool !== null && request.method === "GET" && TOOLS.some((t) => t.name === tool[1])) {
         const last = Number(new URL(request.url).searchParams.get("last"));
         const out = await callTool(tools, tool[1]!, last > 0 ? { last } : {});
         return typeof out === "string" ? new Response(out, { headers: { "content-type": "text/plain; charset=utf-8" } }) : Response.json(out);
@@ -2079,7 +2105,90 @@ serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)}${
 
 const ssr = routesRoot !== null || /\.[jt]sx?$/.test(entry);
 
+/** The app's own modules under `dir` (not node_modules, a dot folder, dist/ or public/), to read for other frameworks' habits. */
+function appModules(dir: string, out: string[] = []): string[] {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name.startsWith(".") || e.name === "node_modules" || e.name === "dist" || e.name === "public") continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) appModules(p, out);
+    else if (/\.[cm]?[jt]sx?$/.test(e.name) && !e.name.endsWith(".d.ts")) out.push(p);
+  }
+  return out;
+}
+
+/**
+ * fk check: the app built as fk build builds it, no build written (the
+ * routes' types are, as fk dev writes them): the compiler's errors and
+ * warnings, the routes', the server functions', an import that is not
+ * there; and its modules read for other frameworks' habits. The list
+ * printed (--json: as JSON), exit 1 on an error.
+ */
+async function check(): Promise<never> {
+  const root = routesRoot ?? dirname(resolve(entry));
+  const problems: Problem[] = [];
+  const t0 = performance.now();
+  checking = true;
+  // fk's warnings (a route, a locale, Tailwind), written as "fk <message>": collected
+  const consoleWarn = console.warn;
+  console.warn = (...a: unknown[]) => {
+    const text = formatArgs(...a).replace(/\x1b\[[0-9;]*m/g, "").replace(/^fk /, "");
+    problems.push(fromBuild({ message: text, level: "warning" }, root));
+  };
+  const warn = (file: string, message: string) => problems.push(fromBuild({ message: `${file}: ${message}`, level: "warning" }, root));
+  /** A build's messages, a failed one's thrown or returned (Bun's `throw` option either way). */
+  const build = async (run: () => Promise<Bun.BuildOutput>) => {
+    try {
+      const r = await run();
+      for (const log of r.logs) if (log.level === "error" || log.level === "warning") problems.push(fromBuild(log as never, root));
+    } catch (e) {
+      const logs = e instanceof AggregateError ? e.errors : [e];
+      for (const log of logs) problems.push(fromBuild(log instanceof Error || typeof log === "object" ? (log as never) : { message: String(log) }, root));
+    }
+  };
+  try {
+    let server: string | undefined;
+    let client: string | undefined;
+    if (routesRoot !== null) {
+      try {
+        ({ server, client } = generate(routesRoot, true));
+      } catch (e) {
+        if (!(e instanceof Stopped || (e instanceof Error && e.message.startsWith("routes/")))) throw e;
+        problems.push(fromBuild({ message: e.message }, root));
+      }
+    } else if (ssr) {
+      server = entry;
+      client = clientOf(entry);
+    }
+    if (client !== undefined) await build(() => clientBuild(client, true, undefined, root, warn));
+    if (server !== undefined)
+      await build(() =>
+        Bun.build({ entrypoints: [server], target: "bun", define: { "process.env.NODE_ENV": '"production"' }, env: "PUBLIC_*", plugins: [fk({ ssr: true, root, base: deployBase, warn })] }),
+      );
+    if (!ssr)
+      await build(async () =>
+        Bun.build({ entrypoints: [entry], target: "browser", splitting: true, define: { "process.env.NODE_ENV": '"production"', "process.env.FK_BROWSER": '"1"' }, env: "PUBLIC_*", plugins: [fk({ warn }), ...(await appPlugins(root, true))] }),
+      );
+  } catch (e) {
+    if (!(e instanceof Stopped)) throw e;
+    problems.push(fromBuild({ message: e.message }, root));
+  } finally {
+    console.warn = consoleWarn;
+    checking = false;
+  }
+  // the habits first: one is the cause of the build's error at its line (useState imported from fk)
+  const found: Problem[] = [];
+  for (const file of appModules(root)) found.push(...habits(readFileSync(file, "utf8"), relative(root, file).replaceAll("\\", "/")));
+  const list = sorted([...found, ...problems]);
+  const errors = list.filter((p) => p.level === "error").length;
+  if (flags.has("--json")) console.log(JSON.stringify({ ok: errors === 0, errors, warnings: list.length - errors, problems: list }, null, 2));
+  else console.log(formatProblems(list, process.stdout.isTTY === true) + (list.length === 0 ? ` (${(performance.now() - t0).toFixed(0)}ms)` : ""));
+  process.exit(errors > 0 ? 1 : 0);
+}
+
 switch (command) {
+  case "check":
+    await check();
+    break;
   case "dev": {
     if (routesRoot !== null) {
       // the child writes the server and the client from routes/ (anew on each restart)

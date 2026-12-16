@@ -17,7 +17,9 @@ bun run bench   # reactive core against Solid, Preact, alien-signals and Vue
 entry file. The entry can also be a folder with `routes/` (file-based
 routing; none given in such a folder means it) or a server entry
 (`server.tsx [--client client.tsx]`): see "Server rendering" and
-"File-based routing" below.
+"File-based routing" below. `fk check [--json]` says what is wrong without
+running the app (the build's errors and warnings, other frameworks' habits),
+each at its file and line with the fix; it exits 1 on an error.
 
 Where it runs: `fk build` makes a Bun server (`bun dist/server.js`, in any
 container: Fly, Railway, Render); `fk build --target cloudflare` the same app

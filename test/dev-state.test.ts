@@ -5,7 +5,7 @@ import { callTool, mcp, Ring, routesOf, TOOLS, type DevState } from "../src/dev-
 const state = (over: Partial<DevState> = {}): DevState => {
   const errors = new Ring<any>(50);
   const logs = new Ring<string>(500);
-  return { errors, logs, routes: () => ({ routes: [], serverFunctions: [] }), pages: async () => [], url: () => "http://localhost:3000/", ...over };
+  return { errors, logs, routes: () => ({ routes: [], serverFunctions: [] }), pages: async () => [], url: () => "http://localhost:3000/", check: async () => ({ ok: true, errors: 0, warnings: 0, problems: [] }), ...over };
 };
 const post = (body: unknown) => new Request("http://localhost:3000/__fk/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: typeof body === "string" ? body : JSON.stringify(body) });
 
@@ -73,7 +73,7 @@ describe("fk dev's assistant tools", () => {
     const batch = await (await mcp(s, post([{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", method: "notifications/initialized" }, { jsonrpc: "2.0", id: 2, method: "tools/list" }]), "1")).json();
     expect(batch.map((a: { id: number }) => a.id)).toEqual([1, 2]);
     const unknownTool = await (await mcp(s, post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "screenshot" } }), "1")).json();
-    expect(unknownTool.error).toEqual({ code: -32602, message: 'fk dev: no tool "screenshot"; the tools are errors, logs, routes, page' });
+    expect(unknownTool.error).toEqual({ code: -32602, message: 'fk dev: no tool "screenshot"; the tools are errors, logs, routes, page, check' });
     expect((await (await mcp(s, post({ jsonrpc: "2.0", id: 4, method: "resources/list" }), "1")).json()).error.code).toBe(-32601);
     expect((await (await mcp(s, post({ id: 5, method: "ping" }), "1")).json()).error.code).toBe(-32600);
     const bad = await mcp(s, post("{nope"), "1");

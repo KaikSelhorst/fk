@@ -28,6 +28,7 @@ const Project = () => (
       This app uses fk, a reactive web framework for Bun (not React, not Solid).
       Before writing fk code, read https://fk.selhorst.dev/llms-small.txt (the whole API in short);
       for more on a part, the guides https://fk.selhorst.dev/llms.txt links to.
+      After an edit, run bunx fk check and fix what it lists.
       While fk dev runs: curl localhost:3000/__fk/dev/errors (and logs, routes, page) to see what failed and what the page shows.
     `}</Code>
     <ul class="points">
@@ -37,6 +38,11 @@ const Project = () => (
       <li>
         <b>llms-small.txt</b> is about 5,500 tokens: the whole API and the rules assistants get wrong first. It fits in context in every
         session, where llms-full.txt (every guide) does not. See <a href="/docs/ai/docs">Docs for assistants</a>.
+      </li>
+      <li>
+        <b>fk check</b> finds what is wrong without running the app, each problem at its file and line with the fix: the build's errors
+        and the habits of other frameworks (<code>useState</code>, <code>"use client"</code>, <code>&lt;Show&gt;</code>). The assistant
+        fixes them before you see them. See <a href="/docs/ai/debugging#check">Debugging</a>.
       </li>
       <li>
         <b>The last line</b> works with any assistant that runs commands, MCP or not. See <a href="/docs/ai/debugging">Debugging</a>.

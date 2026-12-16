@@ -421,8 +421,11 @@ fk dev [--port 3000] [--host]               # in the folder with routes/: server
 fk build                                    # dist/server.js + dist/client/; run: bun dist/server.js (PORT, HOST)
 fk build --static [--base /repo/]           # dist/ for any static host
 fk build --target cloudflare                # a Worker; then: bunx wrangler deploy -c dist/wrangler.json
+fk check [--json]                           # what is wrong, each at its file and line with the fix; exit 1 on an error
 ```
+
+After an edit, run `bunx fk check`: the build's errors and warnings (compiler, routes, server functions, imports) and other frameworks' habits (`useState`, `"use client"`, `<Show>`, an import from React), without running the app.
 
 Docker: build with `bunx fk build` in `oven/bun:1.4`, run `bun dist/server.js`. Hot components: a module-level `signal` keeps its value across saves.
 
-fk dev's terminal shows each request (`· GET /posts/x 200 3.2 ms`), a server error with its file, line and code, and what the browser logs, warns and throws, mapped to the app's file and line: read it there, not in the browser. To ask the running app: `curl localhost:3000/__fk/dev/errors` (also `logs`, `routes`, and `page`: the open tab's URL, routes with params and loads' data, signals by name and value, text), or MCP at `/__fk/mcp` (`claude mcp add --transport http fk http://localhost:3000/__fk/mcp`).
+fk dev's terminal shows each request (`· GET /posts/x 200 3.2 ms`), a server error with its file, line and code, and what the browser logs, warns and throws, mapped to the app's file and line: read it there, not in the browser. To ask the running app: `curl localhost:3000/__fk/dev/errors` (also `logs`, `routes`, `page`: the open tab's URL, routes with params and loads' data, signals by name and value, text; and `check`: fk check's answer), or MCP at `/__fk/mcp` (`claude mcp add --transport http fk http://localhost:3000/__fk/mcp`).

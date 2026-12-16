@@ -64,7 +64,7 @@ const Debugging = () => (
     </ul>
     <h2 id="tools">Asking the running app</h2>
     <p>
-      <code>fk dev</code> answers four tools, over MCP at <code>/__fk/mcp</code> (registered once: see{" "}
+      <code>fk dev</code> answers five tools, over MCP at <code>/__fk/mcp</code> (registered once: see{" "}
       <a href="/docs/ai/project#mcp">Set up a project</a>) and as JSON with a GET at <code>/__fk/dev/</code> and the tool's name, for any
       assistant that runs commands. The same answers either way.
     </p>
@@ -99,6 +99,14 @@ const Debugging = () => (
             <a href="#page">page</a>
           </td>
           <td>what the open tab shows: its URL, routes with params and loads' data, signals by name, its text</td>
+        </tr>
+        <tr>
+          <td>
+            <a href="#check">check</a>
+          </td>
+          <td>
+            <code>fk check</code> run now: what is wrong in the code, each problem at its file and line with the fix
+          </td>
         </tr>
       </tbody>
     </table>
@@ -178,6 +186,22 @@ const Debugging = () => (
         signal's values still too large (past about 20 KB, in a page past 400 KB) are their size only.
       </li>
     </ul>
+    <h3 id="check">check</h3>
+    <p>
+      What is wrong, found without running the app: the app built as <code>fk build</code> builds it, no build written, and its files read
+      for the habits of other frameworks. The same as <code>fk check --json</code> in a terminal, which works without <code>fk dev</code>{" "}
+      (see <a href="/docs/cli#check">CLI</a>). Ask after an edit, before looking at the page.
+    </p>
+    <Code title="terminal" lang="text">{`
+      $ curl localhost:3000/__fk/dev/check
+      { "ok": false, "errors": 1, "warnings": 1, "problems": [
+        { "file": "routes/index.tsx", "line": 3, "column": 21, "level": "error",
+          "message": "useState() is not fk's, and nothing in this file declares it",
+          "fix": "const count = signal(0): read and write count.value (no setter, no getter call)",
+          "docs": "https://fk.selhorst.dev/docs/ai/mistakes#state" },
+        { "file": "routes/posts/[slug].tsx", "line": 4, "level": "warning",
+          "message": "Post reads the prop \`title\` once, outside JSX and functions, so this read does not update. …" } ] }
+    `}</Code>
     <h2 id="signals">Signals by name</h2>
     <p>
       A signal has no name of its own. In <code>fk dev</code> only, the compiler gives each the name of its declaration:

@@ -48,8 +48,9 @@ const Ai = () => (
             <a href="/docs/ai/debugging">Debugging</a>
           </td>
           <td>
-            the terminal with every error at the app's file and line, and four tools: <code>errors</code>, <code>logs</code>,{" "}
-            <code>routes</code>, and <code>page</code> (what the open tab shows, its signals by name)
+            <code>fk check</code> after each edit, the terminal with every error at the app's file and line, and five tools:{" "}
+            <code>errors</code>, <code>logs</code>, <code>routes</code>, <code>page</code> (what the open tab shows, its signals by name) and{" "}
+            <code>check</code>
           </td>
         </tr>
         <tr>
@@ -68,6 +69,7 @@ const Ai = () => (
       This app uses fk, a reactive web framework for Bun (not React, not Solid).
       Before writing fk code, read https://fk.selhorst.dev/llms-small.txt (the whole API in short);
       for more on a part, the guides https://fk.selhorst.dev/llms.txt links to.
+      After an edit, run bunx fk check and fix what it lists.
       While fk dev runs: curl localhost:3000/__fk/dev/errors (and logs, routes, page) to see what failed and what the page shows.
     `}</Code>
     <Code title="terminal" lang="sh">{`

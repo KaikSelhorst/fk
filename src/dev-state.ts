@@ -85,6 +85,12 @@ export const TOOLS: Tool[] = [
       "What the page open in the browser shows now, asked of the page itself: its URL and title, the layouts and page that render it with their params and the data each load returned, the signals alive on it by name (file and line, value), the focused element, the page's text. One entry per open tab; none when no page is open.",
     inputSchema: { type: "object", properties: {} },
   },
+  {
+    name: "check",
+    description:
+      "fk check, run now on the app's files: what is wrong without running it, each at its file and line with the fix: the build's errors and warnings (the compiler's, the routes', the server functions', an import that is not there) and other frameworks' habits fk has no place for (useState, \"use client\", <Show>, an import from React). Ask after an edit.",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
 
 /** What fk dev gives the tools. */
@@ -96,6 +102,8 @@ export interface DevState {
   pages(): Promise<unknown[]>;
   /** the app's URL, to open when no page is */
   url(): string;
+  /** fk check's answer (its --json), run on the app's files */
+  check(): Promise<unknown>;
 }
 
 /** A tool's answer, by its name (null: no such tool). */
@@ -115,6 +123,8 @@ export async function callTool(state: DevState, name: string, args: Record<strin
       const pages = await state.pages();
       return pages.length > 0 ? pages : { pages: [], note: `No page of the app is open: open ${state.url()} in a browser, then ask again.` };
     }
+    case "check":
+      return state.check();
   }
   return null;
 }

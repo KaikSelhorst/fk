@@ -34,7 +34,7 @@ describe("cli", () => {
     for (const args of [["biuld"], ["serve", "--port", "3000"]]) {
       const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });
       expect(r.exitCode).toBe(1);
-      expect(r.stderr.toString()).toContain(`fk expected a command, dev, build or messages, and found ${args[0]}`);
+      expect(r.stderr.toString()).toContain(`fk expected a command, dev, build, check or messages, and found ${args[0]}`);
     }
     for (const args of [[], ["help"], ["--help"], ["-h"]]) {
       const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });

@@ -37,6 +37,11 @@ export interface FkPluginOptions {
    */
   ssr?: boolean;
   /**
+   * Each warning of the compiler (a prop read once, an `if` decided once),
+   * with its file; default: written to the console (`fk check` collects them).
+   */
+  warn?: (file: string, message: string) => void;
+  /**
    * The app's `routes/` folder (file-based routing, fk/routes): in the
    * browser's build, its files lose their `load` export and what only it
    * imports (it runs on the server).
@@ -460,7 +465,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           // either separator: Windows paths use backslashes
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
-        const warn = (message: string) => console.warn(`${path}: ${message}`);
+        const warn = (message: string) => (options.warn !== undefined ? options.warn(path, message) : console.warn(`${path}: ${message}`));
         let contents = skip ? source : compiled(source, path, { module, warn, ssr, links, base: options.base });
         const fns = serverFns(contents, path);
         contents = fns.code;

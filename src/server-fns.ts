@@ -41,9 +41,10 @@ export const serverFiles = (): Map<string, string> => ((globalThis as any)[Symbo
  * comments, regexes, JSX's markup and text): spaces of the same length, the
  * line breaks kept, so a position is the same in both. A string keeps its
  * quotes; a template's `${…}` and JSX's `{…}` stay code. `jsx`: false for a
- * .ts or .js module, where `<T>x` is a cast, not markup.
+ * .ts or .js module, where `<T>x` is a cast, not markup. `tags`, given: each
+ * JSX element's name and where it starts (its `<`), pushed as they are met.
  */
-export function mask(code: string, jsx = true): string {
+export function mask(code: string, jsx = true, tags?: { name: string; at: number }[]): string {
   const s = code;
   const out = s.split("");
   let i = 0;
@@ -95,6 +96,7 @@ export function mask(code: string, jsx = true): string {
   const markup = () => {
     let from = i++;
     while (i < s.length && /[\w$.:-]/.test(s[i]!)) i++;
+    if (tags !== undefined && i > from + 1) tags.push({ name: s.slice(from + 1, i), at: from });
     for (;;) {
       while (i < s.length && /\s/.test(s[i]!)) i++;
       if (i >= s.length) return blank(from, i);
