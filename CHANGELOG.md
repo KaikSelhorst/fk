@@ -53,6 +53,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- An error thrown in a WebSocket handler (`open`, `message`, `close`), or a
+  promise it returned that rejected, stopped the whole server, `bun
+  dist/server.js` and `fk dev` alike: one client's message could take the app
+  down (#142). It is logged now (`fk: socket message: …`; in `fk dev`, as the
+  overlay shows it, with where), the connection and the server kept.
+- In `fk dev`, a page whose default export is on its file's first line
+  (`export default () => <p>…</p>;`) hydrated with a mismatch inside a layout,
+  and was not a hot component (#143).
 - `fk dev` in an app with locales (`routes/i18n.ts`) rendered every page as
   `[object Object]`, and a save then stopped it (#140): it read the locales
   and messages in its own process, which loaded fk's runtime for the browser

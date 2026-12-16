@@ -167,10 +167,15 @@ const Debugging = () => (
       </li>
       <li>
         <b>signals:</b> every signal, memo and store alive on the page, by the name of its declaration, its file and line. A row's signal
-        is one entry, with how many are alive and the first three values.
+        is one entry, with how many are alive and the first three values. A memo nothing has read since it changed says so: asking
+        never runs it.
       </li>
       <li>
         <b>text:</b> the page's visible text, the first 4,000 characters: what a reader sees, error page included.
+      </li>
+      <li>
+        <b>Long values are cut:</b> a list after 50 items, a string after 2,000 characters, an object after 6 levels. A load's data or a
+        signal's values still too large (past about 20 KB, in a page past 400 KB) are their size only.
       </li>
     </ul>
     <h2 id="signals">Signals by name</h2>
