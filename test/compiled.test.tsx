@@ -286,4 +286,31 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     render(<Btn icon={Star} as={Kit} label="go" />, root);
     expect(html(root)).toBe("<button><i>*</i>go<b>x</b></button>");
   });
+  test("a ternary or && with JSX in a handler (onClick, ref) runs as written, not as a rendered branch (#152)", () => {
+    const root = container();
+    const calls: string[] = [];
+    const Dialog = () => <dialog />;
+    let open = false;
+    const show = (x: unknown) => calls.push(x === null ? "none" : "show");
+    const close = () => calls.push("close");
+    const setup = (el: Element, tip: unknown) => calls.push(`setup ${el.nodeName} ${tip !== undefined}`);
+    render(
+      <button
+        onClick={() => (open ? close() : show(<Dialog />))}
+        onKeyDown={(e: KeyboardEvent) => {
+          return e.key === "x" ? close() : show(<Dialog />);
+        }}
+        ref={(el) => el && setup(el, <Dialog />)}
+      >
+        x
+      </button>,
+      root,
+    );
+    const button = root.firstChild as HTMLElement;
+    fire(button, "click");
+    open = true;
+    fire(button, "click");
+    fire(button, "keydown", { key: "x" });
+    expect(calls).toEqual(["setup BUTTON true", "show", "close", "close"]);
+  });
 });

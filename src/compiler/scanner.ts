@@ -742,7 +742,10 @@ export class Scanner {
       } else if (q === "{") {
         this.i++;
         const at = this.i;
-        const code = this.expression(null, true);
+        // a handler (onClick, on:name, ref) runs code, never renders what it returns: its
+        // ternaries and `&&` stay as written (a `$if` thunk would never call them)
+        const handler = attr === "ref" || /^on(?:[A-Z:]|$)/.test(attr);
+        const code = this.expression(null, !handler);
         this.expect("}");
         if (code.trim() === "") throw new ParseError("empty attribute expression");
         attrs.push({ kind: "expr", name: attr, code, ws, at });
