@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, chainOf, configureSessions, serving, sessions, sqliteStore, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import "./dom-shim";
 import { FkElement } from "../src/internal";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
@@ -1486,6 +1486,45 @@ describe("pages() and sitemap()", () => {
     await expect(sitemap("https://acme.com/blog", [])).rejects.toThrow("a path after it is the deploy base, which fk adds (fk build --base)");
     await expect(sitemap("https://acme.com", ["about"])).rejects.toThrow('fk expected each entry a page\'s path ("/posts/x") or { path, lastmod }, and found "about"');
     await expect(sitemap("https://acme.com", Array.from({ length: 50001 }, (_, i) => `/${i}`))).rejects.toThrow("sitemap(): 50001 URLs, and a sitemap holds 50,000 URLs and 50 MB at most: split the list");
+  });
+});
+
+describe("a session renewed by its request (#151)", () => {
+  /** A store whose writes are slower than its deletes. */
+  const kept = new Map<string, string>();
+  const store = {
+    get: (id: string) => kept.get(id),
+    set: async (id: string, text: string) => (await Bun.sleep(20), void kept.set(id, text)),
+    delete: (id: string) => void kept.delete(id),
+  };
+  const routes: RouteEntry[] = [
+    { id: "logout", kind: "endpoint", dir: [], seg: "logout", load: false, mod: { POST: () => (session().clear(), { ok: true }) } as never },
+    { id: "login", kind: "endpoint", dir: [], seg: "login", load: false, mod: { POST: () => (session().set({ user: "bob" }), { ok: true }) } as never },
+  ];
+  /** A request with a session past half its lifetime (10 s, 4 s left): it renews as it opens. */
+  const call = async (path: string) => {
+    const id = "a".repeat(22);
+    kept.clear();
+    kept.set(id, JSON.stringify({ d: { user: "ada" }, e: Date.now() + 4000, m: 10 }));
+    const request = new Request(`https://site.test${path}`, { method: "POST", headers: { cookie: `session=${id}`, origin: "https://site.test" } });
+    await openSession(request);
+    const r = await respond(request, (async () => (await endpointResponse(routes, request))!)());
+    return { id, cookie: r.headers.getSetCookie().find((c) => c.startsWith("session="))! };
+  };
+
+  test("a sign-out deletes the cookie and the session; a sign-in keeps only the new id", async () => {
+    configureSessions(sessions({ store, maxAge: 10 }));
+    try {
+      const out = await call("/logout");
+      expect(out.cookie).toContain("Max-Age=0");
+      expect(kept.size).toBe(0);
+      const login = await call("/login");
+      expect(kept.has(login.id)).toBe(false);
+      expect([...kept.values()].map((t) => JSON.parse(t).d)).toEqual([{ user: "bob" }]);
+      expect(login.cookie).toContain(`session=${[...kept.keys()][0]}`);
+    } finally {
+      configureSessions();
+    }
   });
 });
 

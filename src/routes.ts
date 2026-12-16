@@ -2732,6 +2732,10 @@ interface SessionState {
   /** its lifetime, in seconds (set's, or the app's) */
   maxAge: number;
   pending: Promise<unknown>[];
+  /** its store's writes, one after another (the last is pending's last) */
+  chain: Promise<unknown>;
+  /** how many times it was written: a write sees whether a later one superseded it */
+  writes: number;
   api: Session<unknown>;
 }
 
@@ -2752,7 +2756,7 @@ export function openSession(request: Request): Promise<void> | undefined {
 function stateOf(request: Request, c: Resolved): SessionState {
   let st = runs(request).get("session") as SessionState | undefined;
   if (st === undefined) {
-    st = { read: false, value: undefined, id: undefined, maxAge: c.maxAge, pending: [], api: null! };
+    st = { read: false, value: undefined, id: undefined, maxAge: c.maxAge, pending: [], chain: Promise.resolve(), writes: 0, api: null! };
     st.api = sessionApi(request, c, st);
     runs(request).set("session", st);
   }
@@ -2822,6 +2826,12 @@ const sessionId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).
 /** The largest session cookie value browsers keep for sure (4 kB, with its name and attributes). */
 const SESSION_MAX = 3800;
 
+/** A store's write, after the session's earlier ones (a write then a delete of the same id, in order). */
+function later(st: SessionState, work: () => Promise<unknown>): void {
+  st.chain = st.chain.catch(() => {}).then(work);
+  st.pending.push(st.chain);
+}
+
 function sessionApi(request: Request, c: Resolved, st: SessionState): Session<unknown> {
   const options = (maxAge: number) => ({ path: c.path, domain: c.domain, maxAge });
   /** Keeps `data` for `maxAge` seconds; `fresh`: a new session (a new id with a store, the old one deleted). */
@@ -2842,14 +2852,15 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
       // a new session, a new id: a sign-in never keeps the id the request came with
       const id = fresh || old === undefined ? sessionId() : old;
       st.id = id;
-      st.pending.push(
-        (async () => {
-          const s = await store;
-          if (old !== undefined && old !== id) await s.delete(old);
-          await s.set(id, text, new Date(Date.now() + maxAge * 1000));
-          jar.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
-        })(),
-      );
+      const write = ++st.writes;
+      later(st, async () => {
+        const s = await store;
+        if (old !== undefined && old !== id) await s.delete(old);
+        // a later set() or clear() in the same request (a renewal, then a sign-in or a sign-out): its data, not this
+        if (write !== st.writes) return;
+        await s.set(id, text, new Date(Date.now() + maxAge * 1000));
+        jar.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
+      });
     }
     st.value = data;
     st.maxAge = maxAge;
@@ -2869,9 +2880,10 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
       jarFor(request).api.delete(c.name, { path: c.path, domain: c.domain });
       st.value = undefined;
       const store = storeOf(c);
+      st.writes++;
       if (store !== undefined && st.id !== undefined) {
         const id = st.id;
-        st.pending.push(store.then((s) => s.delete(id)));
+        later(st, async () => (await store).delete(id));
       }
       st.id = undefined;
     },
