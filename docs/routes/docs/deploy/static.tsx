@@ -54,8 +54,8 @@ const Static = () => (
         <b>
           <code>.nojekyll</code>
         </b>{" "}
-        is written, because GitHub Pages' Jekyll would leave out the data's <code>__fk/</code> folders. There are no brotli or gzip copies:
-        the host compresses.
+        is written, because GitHub Pages' Jekyll would leave out the data's <code>__fk/</code> folders. It lists what the build wrote, so
+        the next build empties only a folder of fk's. There are no brotli or gzip copies: the host compresses.
       </li>
     </ul>
     <h2 id="the-base">The base</h2>

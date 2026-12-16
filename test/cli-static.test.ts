@@ -326,6 +326,23 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
     });
   }, 90000);
 
+  test("--static: a .nojekyll of your own is not fk's; one fk wrote lists what it built (#145)", async () => {
+    await site({ ...APP, ".nojekyll": "", "mydocs/.nojekyll": "", "mydocs/handwritten.md": "mine" }, ["--static"], (dir, out, b) => {
+      expect(b.exitCode).toBe(0);
+      expect(read(join(out, ".nojekyll")).split("\n")).toContain("about.html");
+      const again = (...a: string[]) => Bun.spawnSync([process.execPath, CLI, "build", "--static", ...a], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      // the app's folder and one with your files: refused, kept
+      expect(again("--outdir", ".").exitCode).toBe(1);
+      const mine = again("--outdir", "mydocs");
+      expect(mine.exitCode).toBe(1);
+      expect(mine.stderr.toString()).toContain("handwritten.md");
+      expect(read(join(dir, "mydocs/handwritten.md"))).toBe("mine");
+      expect(existsSync(join(dir, "routes/index.tsx"))).toBe(true);
+      // one fk built: built again
+      expect(again().exitCode).toBe(0);
+    });
+  }, 60000);
+
   test("--static and --base: for fk build and an app of routes/, a base from the root", () => {
     const dir = mkdtempSync(join(import.meta.dir, ".fk-site-"));
     try {

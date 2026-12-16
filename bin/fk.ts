@@ -1435,6 +1435,15 @@ function routesOrStop<T>(read: () => T): T {
 // (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker)
 const BUILT = new Set(["server.js", "server.js.map", "client", "static", "worker.js", "worker.js.map", "assets", "wrangler.json", ".wrangler"]);
 
+/** The first line of the .nojekyll fk writes into a static build, the names it wrote under it. */
+const BUILT_LIST = "# written by fk build: GitHub Pages runs no Jekyll here; what it built:";
+
+/** A static build's list of what fk wrote: `.nojekyll` lists the names (a folder emptied only when they are all fk's). */
+function markBuilt(outdir: string) {
+  const names = readdirSync(outdir).filter((n) => n !== ".nojekyll");
+  writeFileSync(join(outdir, ".nojekyll"), [BUILT_LIST, ...names].join("\n") + "\n");
+}
+
 /**
  * The output folder, checked before it is emptied: a new or empty folder,
  * or one an earlier `fk build` wrote. Anything else (`--outdir .`, `routes`,
@@ -1450,13 +1459,15 @@ function checkOutdir(outdir: string, root: string) {
   }
   if (!existsSync(outdir)) return;
   if (!statSync(outdir).isDirectory()) stop(`--outdir ${outdir}: a file, not a folder`);
-  // a static site fk built, or began to (fk build --static writes .nojekyll first)
-  if (existsSync(join(outdir, ".nojekyll"))) return;
-  const other = readdirSync(outdir).filter((n) => !BUILT.has(n));
+  // a static build: its .nojekyll lists what fk wrote (one of your own lists nothing)
+  const jekyll = join(outdir, ".nojekyll");
+  const listed = existsSync(jekyll) ? readFileSync(jekyll, "utf8").split("\n") : [];
+  const built = listed[0] === BUILT_LIST ? new Set([".nojekyll", ...listed.slice(1)]) : new Set<string>();
+  const other = readdirSync(outdir).filter((n) => !BUILT.has(n) && !built.has(n));
   if (other.length > 0)
     stop(
       `--outdir ${outdir} has files fk build did not write (${other.slice(0, 5).join(", ")}${other.length > 5 ? ", …" : ""}); ` +
-        `fk build empties its folder first: give it a new or empty folder, or one it built (server.js and client/, or a static site's .nojekyll)`,
+        `fk build empties its folder first: give it a new or empty folder, or one it built (server.js and client/, or a static build listed in its .nojekyll)`,
     );
 }
 
@@ -1538,9 +1549,6 @@ const fileOf = (path: string) =>
 // what fk's own answer has; any other header is the app's, which a static host drops
 const OWN = new Set(["content-type", "content-length", "vary", "cache-control", "etag", "set-cookie"]);
 try {
-  // GitHub Pages' Jekyll leaves out folders that begin with _ (__fk/): off. Written first, it also
-  // marks the folder as fk's, so the next build empties it even if this one stops
-  write(".nojekyll", "");
   const pages = await prerenderPages(routes, answer, true);
   let data = 0;
   let redirects = 0;
@@ -1591,6 +1599,8 @@ try {
       mkdirSync(dirname(to), { recursive: true });
       cpSync(from, to);
     }
+    // GitHub Pages' Jekyll leaves out folders that begin with _ (__fk/): off; it lists what fk wrote
+    markBuilt(out);
     console.log(`  ${at(out)}/  ${made.pages} page${made.pages === 1 ? "" : "s"}, ${made.data} data file${made.data === 1 ? "" : "s"}${made.redirects > 0 ? `, ${made.redirects} redirect${made.redirects === 1 ? "" : "s"}` : ""}${made.files.length > 0 ? `, ${made.files.join(", ")}` : ""}, 404.html`);
     console.log(`\x1b[36mfk\x1b[0m build --static in ${(performance.now() - t0).toFixed(0)}ms: ${at(out)}/ for any static host${deployBase === "" ? "" : `, served under ${deployBase}/`}`);
   } finally {
