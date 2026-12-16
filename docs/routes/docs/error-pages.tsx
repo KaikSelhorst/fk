@@ -114,7 +114,8 @@ const ErrorPages = () => (
     </p>
     <p>
       The terminal gets the same: a server error as the overlay has it, each request on a line, and what the browser logs, warns and throws,
-      with the app's file and line (not the bundle's). Whoever reads only the terminal, an AI assistant included, sees what failed and where.
+      with the app's file and line (not the bundle's). Whoever reads only the terminal, an AI assistant included, sees what failed and where;
+      an assistant can also ask <code>fk dev</code> for them (see <a href="/docs/ai/debugging">Debugging with an assistant</a>).
     </p>
     <Code title="fk dev" lang="text">{`
       · GET / 200 8.3 ms

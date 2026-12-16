@@ -52,7 +52,11 @@ import * as g43 from "./routes/docs/deploy/codeberg-pages.tsx";
 import * as g44 from "./routes/docs/deploy/vercel.tsx";
 import * as g45 from "./routes/docs/compiler.tsx";
 import * as g46 from "./routes/docs/security.tsx";
-import * as g47 from "./routes/docs/ai.tsx";
+import * as g47 from "./routes/docs/ai/index.tsx";
+import * as g48 from "./routes/docs/ai/project.tsx";
+import * as g49 from "./routes/docs/ai/docs.tsx";
+import * as g50 from "./routes/docs/ai/debugging.tsx";
+import * as g51 from "./routes/docs/ai/mistakes.tsx";
 
 /** Each guide's module (its page, its description), by its slug (a guide missing here stops the build). */
 export const PAGES: Record<string, { default: Component; description: string }> = {
@@ -104,6 +108,10 @@ export const PAGES: Record<string, { default: Component; description: string }> 
   "compiler": g45,
   "security": g46,
   "ai": g47,
+  "ai/project": g48,
+  "ai/docs": g49,
+  "ai/debugging": g50,
+  "ai/mistakes": g51,
 };
 
 /** A guide's own HTML: its page rendered alone (no layout), without what is not its text (see content). */

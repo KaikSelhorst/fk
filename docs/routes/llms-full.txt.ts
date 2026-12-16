@@ -1,5 +1,5 @@
 // /llms-full.txt: every guide as Markdown in one file, in the sidebar's order, for an AI assistant
-// to read whole (see /docs/ai). Written once by the build.
+// to read whole (see /docs/ai/docs). Written once by the build.
 import { prerender } from "fk/routes";
 import { guideMarkdown } from "../guide-pages";
 import { GUIDES } from "../guides";

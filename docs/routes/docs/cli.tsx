@@ -96,7 +96,7 @@ const Cli = () => (
       </li>
       <li>
         <b>An AI assistant can ask the running app</b> for its errors, its terminal, its routes and what the open page shows, over MCP at{" "}
-        <code>/__fk/mcp</code> or with a GET: see <a href="/docs/ai">AI assistants</a>.
+        <code>/__fk/mcp</code> or with a GET: see <a href="/docs/ai/debugging">Debugging with an assistant</a>.
       </li>
       <li>
         <b>Open it by localhost or an IP address.</b> <code>fk dev</code> with a server answers a request to <code>localhost</code>, a

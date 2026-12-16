@@ -1,4 +1,4 @@
-// A guide's page: its title, its content, the guide as Markdown (for an AI assistant: see /docs/ai),
+// A guide's page: its title, its content, the guide as Markdown (for an AI assistant: see /docs/ai/docs),
 // and the links to the guide before and after it (docs/guides.ts).
 import { signal, type Children } from "fk";
 import { GUIDES } from "../guides";

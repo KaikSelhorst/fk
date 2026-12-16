@@ -1,4 +1,4 @@
-// /docs/<guide>.md: a guide as Markdown, for AI assistants (see /docs/ai), each written once by the build.
+// /docs/<guide>.md: a guide as Markdown, for AI assistants (see /docs/ai/docs), each written once by the build.
 import { error, prerender, type LoadArgs } from "fk/routes";
 import { guideMarkdown } from "../../guide-pages";
 import { GUIDES } from "../../guides";

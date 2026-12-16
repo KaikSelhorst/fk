@@ -42,6 +42,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   line with their values (the compiler names them in `fk dev` only; 0 B in a
   build), its text. Reading only; a page of another site is refused.
 
+### Changed
+
+- The docs' AI assistants guide is a section of its own, as Deploy is: an
+  overview, Set up a project (CLAUDE.md or AGENTS.md, `fk dev` registered as
+  an MCP server in Claude Code and Cursor), Docs for assistants (which file
+  when, how they stay true), Debugging (the terminal, each tool with what it
+  answers, signals by name, what the tools do not do) and Common mistakes
+  (each habit with the code an assistant writes and fk's).
+
 ### Fixed
 
 - In the browser, a route file with a `load` (or `paths`, or a call to a

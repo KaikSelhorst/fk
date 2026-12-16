@@ -1,5 +1,5 @@
 // /llms.txt: the docs for AI assistants (llmstxt.org): what fk is, and every guide as Markdown
-// with what it covers. Written once by the build. See /docs/ai.
+// with what it covers. Written once by the build. See /docs/ai/docs.
 import { prerender } from "fk/routes";
 import { descriptionOf } from "../guide-pages";
 import { GUIDES } from "../guides";
