@@ -101,3 +101,11 @@ export const Cased = (p: { url: string; html: string }) => (
     </svg>
   </div>
 );
+
+/** Data in a script's text (JSON-LD), and the page after it. */
+export const Script = (p: { data: unknown }) => (
+  <div>
+    <script type="application/ld+json">{JSON.stringify(p.data)}</script>
+    <p id="after">after</p>
+  </div>
+);

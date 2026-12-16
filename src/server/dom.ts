@@ -172,7 +172,7 @@ function childrenOf(tag: string, props: Record<string, unknown>): string {
   if (props.innerHTML != null) return String(readThrough(props.innerHTML));
   const t = props.textContent ?? props.innerText;
   // a style's or a script's text: raw (see $srt)
-  if (tag === "style" || tag === "script") return rawText(t != null ? String(readThrough(t)) : text(props.children));
+  if (tag === "style" || tag === "script") return rawText(t != null ? String(readThrough(t)) : text(props.children), tag === "script");
   if (t != null) return escText(String(readThrough(t)));
   if (tag === "textarea" && (props.value ?? props.defaultValue) != null) return escText(String(readThrough(props.value ?? props.defaultValue)));
   return "children" in props ? content(props.children) : "";
@@ -327,13 +327,20 @@ export function $st(value: unknown): string {
  * A `<style>`'s (or a `<script>`'s) text: raw text, which the browser does
  * not decode (an `&gt;` stays `&gt;`, a CSS selector `a>b` broken), so
  * written as it is; only its closing tag cannot be in it (`</style` is
- * `<\/style`, no end of the element: the rest of the page stays the page).
+ * `<\/style`, no end of the element: the rest of the page stays the page),
+ * nor, in a script, `<!--` or `<script` (`\u003c!--`).
  */
 export function $srt(value: unknown): string {
   const v = readThrough(value);
   return v == null || v === false ? "" : rawText(String(v));
 }
-const rawText = (s: string) => (s.includes("</") ? s.replace(/<\/(style|script)/gi, "<\\/$1") : s);
+// (and in a script, no `<!--` or `<script`: they put the parser in the script's escaped state, where its own
+// `</script>` no longer ends it; `\u003c` is a `<` in a JSON or a JS string all the same)
+const rawText = (s: string, script = false) => {
+  if (!s.includes("<")) return s;
+  s = s.replace(/<\/(style|script)/gi, "<\\/$1");
+  return script ? s.replace(/<(?=!--|script)/gi, "\\u003c") : s;
+};
 
 /** A raw property that fills the element (`innerHTML`). */
 export function $sraw(value: unknown): string {

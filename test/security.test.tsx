@@ -130,6 +130,16 @@ describe("on the server", () => {
     expect(await serverRender("security", (app) => app.Tag({ tag: "script-x" }))).toContain("<script-x>x</script-x>");
   });
 
+  test("data in a script's text never puts the parser in its escaped state (<!--<script>): the page after it stays the page (#150)", async () => {
+    const data = { name: "<!--<script> </SCRIPT> <!-- x" };
+    const html = await serverRender("security", (app) => app.Script({ data }));
+    const text = html.slice(html.indexOf("<script"), html.indexOf("</script>"));
+    expect(text.slice(text.indexOf(">") + 1)).not.toMatch(/<(!--|script|\/script)/i);
+    // the same JSON once parsed
+    expect(JSON.parse(text.slice(text.indexOf(">") + 1))).toEqual(data);
+    expect(html).toContain('<p id="after">after</p>');
+  });
+
   test("a style's text is written as it is (a>b, &), never able to close its element", async () => {
     const html = await serverRender("security", (app) => app.Style({ css: 'a>b::after{content:"&"}' }));
     expect(html).toContain('<style>a>b::after{content:"&"}</style>');
