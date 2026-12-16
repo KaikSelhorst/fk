@@ -110,6 +110,13 @@ describe("on the server", () => {
     expect(warn.mock.calls.map((c) => c[0])).toContain("fk: innerHTML from a spread ({...props}) is left out: it would write its markup as it is. Write innerHTML={…} on the element, with markup you trust");
   });
 
+  test("Dynamic with a spread leaves its markup (innerHTML, srcdoc) out, as the browser does (#149)", async () => {
+    const props = { innerHTML: "<img src=x onerror=alert(9)>", srcdoc: "<script>alert(10)</script>", title: "t" };
+    const html = await serverRender("security", (app) => app.DynamicSpread({ tag: "iframe", props }));
+    expect(html).not.toContain("alert(");
+    expect(html).toContain('<iframe title="t"></iframe>');
+  });
+
   test("a tag from data that is no tag name is an error, never markup", async () => {
     for (const tag of ["img src=x onerror=alert(1)", "a>b", 'x"', "1a", ""])
       await expect(serverRender("security", (app) => app.Tag({ tag }))).rejects.toThrow(`fk: fk expected a tag name (div, my-element) and found ${JSON.stringify(tag)}`);

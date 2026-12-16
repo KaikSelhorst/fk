@@ -58,6 +58,9 @@ export const Markup = (p: { props: Record<string, unknown>; html: string }) => (
 /** A tag from data, through Dynamic. */
 export const Tag = (p: { tag: string }) => <Dynamic component={p.tag}>x</Dynamic>;
 
+/** A tag and its props from data, through Dynamic. */
+export const DynamicSpread = (p: { tag: string; props: Record<string, unknown> }) => <Dynamic component={p.tag} {...p.props} />;
+
 /** CSS from the app (a theme's, a selector with >) in a style element; and one that holds its own closing tag. */
 export const Style = (p: { css: string }) => (
   <div>

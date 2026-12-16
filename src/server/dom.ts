@@ -515,7 +515,8 @@ export function Dynamic<P extends Record<string, unknown>>(props: P & { componen
     if (typeof t !== "string") return new FkElement(t, rest);
     const script = dynamicScript(t);
     if (script !== null) throw script;
-    return new Markup(element(t, rest, false));
+    // its props are a spread's (from data, maybe): no markup as it is, as in the browser's (see $spread)
+    return new Markup(element(t, withoutMarkup(rest)!, false));
   };
 }
 
