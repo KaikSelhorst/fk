@@ -272,4 +272,18 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     items.value = ["a", "b"];
     expect(html(root)).toBe("<div><ul><li>a</li><li>b</li></ul><ol><li>p</li></ol></div>");
   });
+  test("a destructured prop used as a tag (({ icon: Icon }) => <Icon />, <Tag.Item />) renders that component (#153)", () => {
+    const root = container();
+    const Star = (p: { children?: any }) => <i>*{p.children}</i>;
+    const Kit = { Item: (p: { children?: any }) => <b>{p.children}</b> };
+    const Btn = ({ icon: Icon, as: Tag, label }: { icon: typeof Star; as: typeof Kit; label: string }) => (
+      <button>
+        <Icon />
+        {label}
+        <Tag.Item>x</Tag.Item>
+      </button>
+    );
+    render(<Btn icon={Star} as={Kit} label="go" />, root);
+    expect(html(root)).toBe("<button><i>*</i>go<b>x</b></button>");
+  });
 });

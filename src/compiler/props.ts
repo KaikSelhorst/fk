@@ -193,6 +193,20 @@ export class PropsRewriter {
     return code;
   }
 
+  /**
+   * A JSX tag's name, `<Icon />` or `<Tag.Item />`: a destructured prop's
+   * alias (`({ icon: Icon })`) read as the prop (`_$p.icon`), as any read.
+   */
+  tag(name: string): string {
+    const dot = name.indexOf(".");
+    const first = dot === -1 ? name : name.slice(0, dot);
+    for (let k = this.scopes.length - 1; k >= 0; k--) {
+      const read = this.scopes[k]!.names.get(first);
+      if (read !== undefined) return read + (dot === -1 ? "" : name.slice(dot));
+    }
+    return name;
+  }
+
   /** The scanner's position, to roll back when a JSX parse fails. */
   save(): State {
     return { brackets: this.brackets.length, scopes: this.scopes.slice(), prev: this.prev };

@@ -681,7 +681,9 @@ export class Scanner {
       const children = this.children("");
       return { kind: "fragment", children, start, end: this.i };
     }
-    const name = this.name(false);
+    const written = this.name(false);
+    // a component that is a destructured prop (`({ icon: Icon }) => <Icon />`): the prop
+    const name = /^[a-z]/.test(written) && !written.includes(".") ? written : this.props.tag(written);
     const attrs: Attr[] = [];
     for (;;) {
       const ws = this.tagSpace();
@@ -695,7 +697,7 @@ export class Scanner {
       }
       if (this.src[this.i] === ">") {
         this.i++;
-        const children = this.children(name);
+        const children = this.children(written);
         return { kind: "element", name, attrs, children, selfClosing: false, tail: ws, start, end: this.i };
       }
       if (ws === "" && attrs.length > 0) throw new ParseError("attributes need whitespace");
