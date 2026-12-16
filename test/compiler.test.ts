@@ -7,6 +7,13 @@ const body = (out: string) => out.slice(0, out.indexOf("\n;import")).replace(PRE
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
+  test("destructured props: a type's optional or definite key (name?:, name!:) is a key, not a read (#160)", () => {
+    const warnings: string[] = [];
+    const out = body(compile("function Card({ name }) { let x: { a: 1; name?: string; name!: number } = {}; return <p>{name}</p>; }", { warn: (w) => warnings.push(w) }));
+    expect(out).toContain("let x: { a: 1; name?: string; name!: number } = {};");
+    expect(warnings).toEqual([]);
+  });
+
   test("a string with /*@ in JSX is text: the code compiles as written, the compiler ends (#155)", async () => {
     const a = compile('export const A = (x: string) => <p title={"src/*@(a|b)"}>{x}{"*/"}</p>;', { warn: () => {} })!;
     expect(a).toContain('"src/*@(a|b)"');

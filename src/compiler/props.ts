@@ -300,6 +300,8 @@ export class PropsRewriter {
     // shorthand property (`{ name }`, which must become `name: _$p.name`)
     const inObject = top !== undefined && top.ch === "{" && (this.prev === "{" || this.prev === ",");
     if (inObject && next === ":") return word;
+    // a type's member (`{ name?: string; id!: number }`): a key too
+    if (top !== undefined && top.ch === "{" && (this.prev === "{" || this.prev === "," || this.prev === ";") && /^\s*[?!]\s*:/.test(after)) return word;
     // a declaration or a write: the name would no longer be the prop
     if (DECLARATIONS.includes(this.prev) || this.pattern >= 0) this.bail(scope, "redeclares");
     if (/^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/.test(after) || /(?:\+\+|--)\s*$/.test(this.src.slice(Math.max(0, end - word.length - 4), end - word.length)))
