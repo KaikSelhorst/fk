@@ -18,6 +18,10 @@ const jsxText = (raw: string): string | null => {
   return t === null ? null : decodeEntities(t);
 };
 import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNode } from "./jsx";
+
+/** A position mark's ends (see place): private-use characters, never in the code it is placed in (a string's `/*@` is text). */
+const MARK = "\uE000";
+const MARK_END = "\uE001";
 import { classify, type Expr } from "./live";
 
 /** A string literal, alone (`"/"`). */
@@ -270,7 +274,7 @@ export class Codegen {
     if (p === undefined) return "";
     p.used = true;
     const [line, col] = this.lineCol(p.at);
-    return `/*@${line}:${col}*/`;
+    return `${MARK}${line}:${col}${MARK_END}`;
   };
 
   private lineCol(offset: number): [number, number] {
@@ -294,13 +298,14 @@ export class Codegen {
     const lines = countNewlines(this.src.slice(node.start, node.end));
     let out = code;
     // (no expression in it: nothing to place)
-    if (code.includes("/*@")) {
+    if (code.includes(MARK)) {
       let [line, col] = this.lineCol(node.start);
       out = "";
       let last = 0;
-      for (let k = code.indexOf("/*@"); k !== -1; k = code.indexOf("/*@", last)) {
-        const close = code.indexOf("*/", k);
-        const sep = code.indexOf(":", k);
+      for (let k = code.indexOf(MARK); k !== -1; k = code.indexOf(MARK, k + 1)) {
+        // (the code's own text, a string with this character: kept as it is)
+        const at = /^(\d+):(\d+)\uE001/.exec(code.slice(k + 1, k + 24));
+        if (at === null) continue;
         const text = code.slice(last, k);
         out += text;
         const nl = text.lastIndexOf("\n");
@@ -309,8 +314,8 @@ export class Codegen {
           line += countNewlines(text);
           col = text.length - nl - 1;
         }
-        const L = Number(code.slice(k + 3, sep));
-        const C = Number(code.slice(sep + 1, close));
+        const L = Number(at[1]);
+        const C = Number(at[2]);
         if (L > line) {
           out += "\n".repeat(L - line) + " ".repeat(C);
           line = L;
@@ -319,7 +324,7 @@ export class Codegen {
           out += " ".repeat(C - col);
           col = C;
         }
-        last = close + 2;
+        last = k + 1 + at[0].length;
       }
       out += code.slice(last);
     }

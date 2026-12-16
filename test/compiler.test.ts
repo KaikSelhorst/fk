@@ -7,6 +7,16 @@ const body = (out: string) => out.slice(0, out.indexOf("\n;import")).replace(PRE
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
+  test("a string with /*@ in JSX is text: the code compiles as written, the compiler ends (#155)", async () => {
+    const a = compile('export const A = (x: string) => <p title={"src/*@(a|b)"}>{x}{"*/"}</p>;', { warn: () => {} })!;
+    expect(a).toContain('"src/*@(a|b)"');
+    expect(a).toContain('"*/"');
+    const b = compile('export const B = (glob: (s: string) => string) => <p>{glob("**/*@(a|b)/*.ts")}</p>;', { warn: () => {} })!;
+    expect(b).toContain('glob("**/*@(a|b)/*.ts")');
+    // both parse
+    for (const code of [a, b]) expect(() => new Bun.Transpiler({ loader: "ts" }).transformSync(code.slice(0, code.indexOf("\n;import")))).not.toThrow();
+  });
+
   test("destructured props: a label, a method's or an accessor's name is not a read; a spread is (#41)", () => {
     const out = (code: string) => body(compile(code, { warn: () => {} }));
     // labels
