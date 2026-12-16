@@ -94,8 +94,8 @@ function usesRouter(root: string): boolean {
 const COMPONENT = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+|const\s+|let\s+|var\s+|class\s+)([A-Z][\w$]*)/gm;
 /** Exports that are not components (a store, a signal, a helper): the module cannot take its update alone. */
 const OTHER_EXPORT = /^export\s+(?:async\s+)?(?:const|let|var|function\*?|class)\s+(?!(?:load|paths)\b)[a-z_$]|^export\s*(?:\{|\*)/m;
-/** `export default` of an expression (an anonymous component), at the start of a line. */
-const DEFAULT_EXPR = /^export\s+default\s+(?!(?:async\s+)?function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])/m;
+/** `export default` of an expression (an anonymous component), at a line's start or after a `;` (the compiler writes its templates on line 1, before it, so every other line stays: #143). */
+const DEFAULT_EXPR = /(?:^|;)[ \t]*export\s+default\s+(?!(?:async\s+)?function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])/m;
 
 /** A module's code with its components registered for hot updates (see the hot option). */
 function hotModule(source: string, code: string, path: string, module: string, ssr: boolean): string {
@@ -103,8 +103,11 @@ function hotModule(source: string, code: string, path: string, module: string, s
   for (const m of source.matchAll(COMPONENT)) names.add(m[1]!);
   let entries = [...names];
   // an anonymous default export: named, so it can be registered
-  if (DEFAULT_EXPR.test(code)) {
-    code = code.replace(DEFAULT_EXPR, () => "const $$default = ") + "\nexport default $$default;";
+  // (found in the code with its strings and comments blanked: a `;export default` in a string is none)
+  const at = DEFAULT_EXPR.exec(mask(code));
+  if (at !== null) {
+    const start = at.index + at[0].indexOf("export");
+    code = code.slice(0, start) + "const $$default = " + code.slice(at.index + at[0].length) + "\nexport default $$default;";
     entries.push("default: $$default");
   }
   if (entries.length === 0) return code;

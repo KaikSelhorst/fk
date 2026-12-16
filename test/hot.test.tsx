@@ -150,6 +150,18 @@ describe("the plugin's hot option", () => {
     expect(out).toContain("import.meta.hot.accept();");
   });
 
+  test("a default export on line 1, after the templates the compiler writes there: registered as on the server (#143)", async () => {
+    for (const source of ["export default () => <ul><li>x</li></ul>;\n", 'export default () => <p>{"a;export default b"}</p>;\n']) {
+      const out = await transform(source);
+      expect(out).toMatch(/_\$register\("[^"]+", \{ default: \$\$default \}\)/);
+      expect(out.split("\n")[0]).toContain("const $$default = ");
+      expect(out).toContain("export default $$default;");
+      // the server's registers it too: the same regions on both sides
+      expect(await transform(source, { ssr: true })).toContain("default: $$default");
+      expect(() => new Bun.Transpiler({ loader: "tsx" }).transformSync(out.replace("import.meta.hot.accept();", ""))).not.toThrow();
+    }
+  });
+
   test("a route's load does not stop it; another export does", async () => {
     expect(await transform("export const load = () => 1;\nexport const Page = () => <b />;\n")).toContain("import.meta.hot.accept();");
     const store = await transform("export const count = 1;\nexport const Page = () => <b />;\n");
