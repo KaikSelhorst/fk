@@ -7,6 +7,11 @@ const body = (out: string) => out.slice(0, out.indexOf("\n;import")).replace(PRE
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
+  test("a capitalized constant in parentheses (const MAX = (1 + 2)) is no component: a later arrow's ternary stays as written (#163)", () => {
+    const out = body(compile("const MAX = (1 + 2);\nconst f = (x) => x ? <A /> : <B />;", { warn: () => {} }));
+    expect(out).toContain("const f = (x) => x ? _$c(A, {  }) : _$c(B, {  });");
+  });
+
   test("destructured props: a type's optional or definite key (name?:, name!:) is a key, not a read (#160)", () => {
     const warnings: string[] = [];
     const out = body(compile("function Card({ name }) { let x: { a: 1; name?: string; name!: number } = {}; return <p>{name}</p>; }", { warn: (w) => warnings.push(w) }));

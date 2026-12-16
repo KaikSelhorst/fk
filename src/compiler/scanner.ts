@@ -491,9 +491,12 @@ export class Scanner {
       if (c === "(" || c === "{" || c === "[") depth++;
       else if ((c === ")" || c === "}" || c === "]") && --depth === 0) break;
     }
+    const arrow = !/\bfunction\b/.test(m[0]);
+    // an arrow's `=>` after its parameters (a return type before it): `const MAX = (1 + 2)` is no component
+    if (arrow && !/^\s*(?::[^=]*)?=>/.test(this.src.slice(close + 1, close + 200))) return null;
     const params = this.src.slice(open + 1, close).trim();
     const props = /^[{[]/.test(params) ? "_$p" : (/^([A-Za-z_$][\w$]*)\s*(?:[:=]|$)/.exec(params)?.[1] ?? null);
-    return { arrow: !/\bfunction\b/.test(m[0]), props, who: /([A-Z][\w$]*)\s*(?::[^=;]*)?(?:=|\()/.exec(m[0])?.[1] ?? "The default export" };
+    return { arrow, props, who: /([A-Z][\w$]*)\s*(?::[^=;]*)?(?:=|\()/.exec(m[0])?.[1] ?? "The default export" };
   }
 
   /** Whether the next character past whitespace is `c`. */
