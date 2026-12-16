@@ -6,6 +6,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-16
+
+fk for AI assistants: `fk check` says what is wrong in an app without
+running it (the build's errors, the compiler's warnings, other frameworks'
+habits), each at its file and line with the fix; `fk dev` answers an
+assistant over MCP and HTTP (its errors, its terminal, its routes, what the
+open page shows with its signals by name); its terminal shows what the
+browser logs and throws at the app's file and line, and each request; and
+`/llms-small.txt` holds the whole API in short. The docs' AI guide is a
+section of its own. An error in a WebSocket handler no longer stops the
+server (#142).
+
 ### Added
 
 - `/llms-small.txt` in the docs: the whole API in short (about 5,500 tokens,
@@ -3177,7 +3189,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.55.2...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.56.0...HEAD
+[0.56.0]: https://github.com/KaikSelhorst/fk/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/KaikSelhorst/fk/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/KaikSelhorst/fk/compare/v0.55.0...v0.55.1
 [0.55.0]: https://github.com/KaikSelhorst/fk/compare/v0.54.0...v0.55.0
