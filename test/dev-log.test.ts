@@ -1,6 +1,6 @@
 // fk dev's terminal (src/dev-log.ts): stacks read, source maps decoded, lines written.
 import { describe, expect, test } from "bun:test";
-import { decodeMappings, formatError, parseStack } from "../src/dev-log";
+import { decodeMappings, formatError, parseStack, requestLine } from "../src/dev-log";
 
 const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
@@ -29,6 +29,17 @@ describe("fk dev's terminal lines", () => {
     ]);
     // a value of several digits (32 and over): 33 is "iC"
     expect(decodeMappings("iCAAA")[0]![0]![0]).toBe(33);
+  });
+
+  test("a request: what it was, its status, its time", () => {
+    expect(plain(requestLine(new Request("http://localhost/posts/a?x=1"), 200, 3.21))).toBe("· GET /posts/a?x=1 200 3.2 ms");
+    expect(plain(requestLine(new Request("http://localhost/posts/a/__fk/data.json"), 200, 12.4))).toBe("· GET /posts/a (data) 200 12 ms");
+    expect(plain(requestLine(new Request("http://localhost/__fk/fn/routes%2Fa.ts%23save", { method: "POST" }), 500, 1))).toBe("· fn routes/a.ts#save 500 1.0 ms");
+    expect(plain(requestLine(new Request("http://localhost/posts/a", { headers: { "x-fk-data": "2" } }), 200, 1))).toBe("· GET /posts/a (data) 200 1.0 ms");
+    expect(plain(requestLine(new Request("http://localhost/chat/socket", { headers: { upgrade: "websocket" } }), 200, 1))).toBe("· WS /chat/socket 101 1.0 ms");
+    // a handshake refused: as it is
+    expect(plain(requestLine(new Request("http://localhost/chat/socket", { headers: { upgrade: "websocket" } }), 403, 1))).toBe("· GET /chat/socket 403 1.0 ms");
+    expect(plain(requestLine(new Request("http://localhost/x"), 404, 150.4))).toBe("· GET /x 404 150 ms");
   });
 
   test("an error: the app's frames, the others counted", () => {

@@ -7,7 +7,7 @@
 // - formatError: the same, as text for the terminal
 // - SourceMaps: a browser's stack (the dev bundle's lines) mapped back to the
 //   app's files, through the bundle's source map
-// - browserLine: what the browser logs
+// - browserLine / requestLine: what the browser logs, and each request
 import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import type { DevError } from "./dev-overlay";
@@ -225,7 +225,7 @@ export class SourceMaps {
 }
 
 // ---------------------------------------------------------------------------
-// What the browser logs
+// What the browser logs, and each request
 // ---------------------------------------------------------------------------
 
 /** What the page's relay sends (see src/dev-relay.ts). */
@@ -248,4 +248,29 @@ export function browserLine(log: BrowserLog, at: Frame | undefined): string {
   const tag = log.level === "warn" ? "\x1b[33m[browser] warn\x1b[0m" : log.level === "error" ? RED("[browser] error") : `[browser]${log.level === "log" ? "" : " " + log.level}`;
   const text = log.args.join(" ");
   return `${tag} ${text}${at !== undefined ? `\n  at ${at.file}:${at.line}:${at.column}` : ""}`;
+}
+
+/**
+ * A request, for the terminal: its method and path, what it was (a page, a
+ * navigation's data, a server function's call, a socket's handshake), its
+ * status and the time to its first byte. Colored by status.
+ */
+export function requestLine(request: Request, status: number, ms: number): string {
+  const url = new URL(request.url);
+  const fn = url.pathname.match(/\/__fk\/fn\/(.+)$/)?.[1];
+  // (a navigation's data: its .json URL, or the page's with the route's id in x-fk-data)
+  const data = url.pathname.match(/^(.*?)\/__fk\/[\w-]+\.json$/)?.[1] ?? (request.headers.has("x-fk-data") ? url.pathname : undefined);
+  // a socket's handshake: Bun answers it (101), not the Response fk gives back
+  const socket = request.headers.get("upgrade")?.toLowerCase() === "websocket" && status < 300;
+  if (socket) status = 101;
+  const what = socket
+    ? `WS ${url.pathname}`
+    : fn !== undefined
+      ? `fn ${decodeURIComponent(fn)}`
+      : data !== undefined
+        ? `${request.method} ${data || "/"} (data)`
+        : `${request.method} ${url.pathname}${url.search}`;
+  const code = String(status);
+  const colored = status >= 500 ? RED(code) : status >= 400 ? `\x1b[33m${code}\x1b[0m` : code;
+  return `${DIM("·")} ${what} ${colored} ${DIM(`${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`)}`;
 }

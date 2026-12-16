@@ -85,6 +85,12 @@ const Ai = () => (
       An editor that indexes documentation (Cursor's <code>@Docs</code>, for one) takes <code>https://fk.selhorst.dev/llms-full.txt</code> as
       a source. In a chat with no web access, attach the file, or paste a guide with Copy as Markdown.
     </p>
+    <h2>While it runs</h2>
+    <p>
+      An assistant that runs <code>fk dev</code> reads what happens in its terminal: each request with its status and time, a server error
+      with the file, the line and the code around it, and what the browser logs, warns and throws, mapped back to the app's files. See{" "}
+      <a href="/docs/error-pages#in-development">Error pages</a>.
+    </p>
     <h2>What assistants get wrong</h2>
     <p>Habits from other frameworks, each with what fk does instead:</p>
     <ul class="points">

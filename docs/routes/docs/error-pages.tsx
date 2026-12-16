@@ -113,6 +113,25 @@ const ErrorPages = () => (
       in a build: <code>fk build</code>'s server and pages carry 0 B of it.
     </p>
     <p>
+      The terminal gets the same: a server error as the overlay has it, each request on a line, and what the browser logs, warns and throws,
+      with the app's file and line (not the bundle's). Whoever reads only the terminal, an AI assistant included, sees what failed and where.
+    </p>
+    <Code title="fk dev" lang="text">{`
+      · GET / 200 8.3 ms
+      [browser] warn the list has two items with the key "a"
+        at routes/index.tsx:9:13
+      ✖ Browser error · /
+        Cannot read properties of undefined (reading 'name')
+        routes/index.tsx:16:40
+        > 16 │   return <p>{user.name}</p>;
+      ✖ Server error · GET /posts/x
+        the database is down
+        routes/posts/[slug].tsx:2:9
+        > 2 │   throw new Error("the database is down");
+        at load (routes/posts/[slug].tsx:2:9)
+      · GET /posts/x 500 1.4 ms
+    `}</Code>
+    <p>
       An app without <code>error.tsx</code> carries none of its code. Inside a page, an <code>ErrorBoundary</code> still catches what fails
       in one part of it (a chart, a widget): see <a href="/docs/control-flow">Control flow</a>.
     </p>

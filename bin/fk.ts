@@ -13,7 +13,7 @@ import { serverFiles } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
-import { browserError, browserLine, devErrorOf, formatError, parseStack, SourceMaps, type BrowserLog } from "../src/dev-log";
+import { browserError, browserLine, devErrorOf, formatError, parseStack, requestLine, SourceMaps, type BrowserLog } from "../src/dev-log";
 import { relay } from "../src/dev-relay";
 import { covers, cssImages, fitFonts, rangeOf } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -1128,6 +1128,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         process.env.FK_CLIENT_HEAD = (shell.match(/<link rel="stylesheet"[^>]*>/g) ?? []).join("");
       }
       const store: { request: Request; errors: unknown[]; done?: boolean } = { request, errors: [] };
+      const started = performance.now();
       let res: Response;
       try {
         res = await answering.run(store, () => handler(request, platform));
@@ -1142,8 +1143,9 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       // what failed while answering: on this page when it is one, else on the open pages (a navigation's data, a call, a fetch)
       store.done = true;
       const failed = store.errors.length > 0 ? devErrorOf(store.errors[0], "request", where(request), root, ours) : broken;
-      // the terminal: what failed while answering
+      // the terminal: what failed while answering, then the request
       for (const e of store.errors) console.error(formatError(e === store.errors[0] ? failed! : devErrorOf(e, "request", where(request), root, ours)));
+      console.log(requestLine(request, res.status, performance.now() - started));
       if (!html) {
         if (store.errors.length > 0) tell("error " + JSON.stringify(failed));
         return res;

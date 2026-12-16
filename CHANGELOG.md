@@ -27,6 +27,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   it, the app's frames (fk's and the packages' counted, not listed); an
   `after()` callback that fails once the response is sent, then, with its
   request. Before, Bun's print of the error, with every fk frame.
+- `fk dev` writes each request on a line: `· GET /posts/x 200 3.2 ms`, a
+  navigation's data as `(data)`, a server function's call as `fn` and its
+  id, a WebSocket's handshake as `WS`, the status colored.
 
 ### Fixed
 

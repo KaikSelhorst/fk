@@ -424,3 +424,5 @@ fk build --target cloudflare                # a Worker; then: bunx wrangler depl
 ```
 
 Docker: build with `bunx fk build` in `oven/bun:1.4`, run `bun dist/server.js`. Hot components: a module-level `signal` keeps its value across saves.
+
+fk dev's terminal shows each request (`· GET /posts/x 200 3.2 ms`), a server error with its file, line and code, and what the browser logs, warns and throws, mapped to the app's file and line: read it there, not in the browser.

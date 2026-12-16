@@ -1,9 +1,9 @@
 // The fk CLI (bin/fk.ts), run as a real process: fk dev's terminal. What
 // whoever reads it (a person, an AI assistant that sees only the terminal)
-// learns of the app: a server error as the overlay shows it, what the
-// browser logs and throws, at the app's file and line (#137).
+// learns of the app: each request, a server error as the overlay shows it,
+// what the browser logs and throws, at the app's file and line (#137).
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLI, clientSrc, freePort, reachable } from "./cli-helpers";
 
@@ -59,10 +59,10 @@ const until = async (f: () => boolean, what: string) => {
 };
 
 describe("fk dev's terminal", () => {
-  test("a server error as the overlay shows it, once: the request, the message, the app's file and line, the code around it", async () => {
+  test("a server error as the overlay shows it, once: the request, the message, the app's file and line, the code around it; then the request's line", async () => {
     await devTerminal(async (base, terminal) => {
       expect((await fetch(`${base}/boom`)).status).toBe(500);
-      await until(() => terminal().includes("✖ Server error"), "the error");
+      await until(() => terminal().includes("GET /boom 500"), "the request's line");
       const t = terminal();
       expect(t).toContain("✖ Server error · GET /boom");
       expect(t).toContain("routes/boom.tsx:2:");
@@ -71,6 +71,17 @@ describe("fk dev's terminal", () => {
       // once: not again as Bun prints a thrown error, with fk's frames
       expect(t.split("the database is down").length - 1).toBe(2); // the message, the code's line
       expect(t).not.toMatch(/src[\\/]routes\.ts:\d+/);
+      // its error printed before its line
+      expect(t.indexOf("✖ Server error")).toBeLessThan(t.indexOf("GET /boom 500"));
+    });
+  }, 60000);
+
+  test("each request on a line: a page, a navigation's data, a missing file", async () => {
+    await devTerminal(async (base, terminal) => {
+      await fetch(`${base}/`);
+      await fetch(`${base}/nothing-here.png`);
+      await until(() => terminal().includes("GET /nothing-here.png 404"), "the 404's line");
+      expect(terminal()).toMatch(/· GET \/ 200 [\d.]+ ms/);
     });
   }, 60000);
 
@@ -116,6 +127,45 @@ describe("fk dev's terminal", () => {
       await Bun.sleep(200);
       expect(terminal()).not.toContain("FOREIGN");
     });
+  }, 60000);
+
+  test("a navigation's data and a server function's call, each labeled", async () => {
+    await devTerminal(
+      async (base, terminal, top) => {
+        const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
+        const id = [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith("routes/index.tsx"))![1]!;
+        expect((await fetch(`${base}/__fk/${id}.json`)).status).toBe(200);
+        const call = await fetch(`${base}/__fk/fn/${encodeURIComponent("lib/count.ts#bump")}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-fk-call": "1", "x-fk-page": "/" },
+          body: JSON.stringify([1]),
+        });
+        expect(call.status).toBe(200);
+        await until(() => terminal().includes("fn lib/count.ts#bump 200"), "the call's line");
+        expect(terminal()).toMatch(/· GET \/ \(data\) 200 [\d.]+ ms/);
+      },
+      {
+        "lib/count.ts": 'import { server } from "fk/routes";\nexport const bump = server(async (n: number) => n + 1);\n',
+        "routes/count.tsx": 'import { bump } from "../lib/count";\nexport default () => <button onClick={() => bump(1)}>+</button>;\n',
+      },
+    );
+  }, 60000);
+
+  test("a WebSocket: its handshake on a line, as the browser gets it (101)", async () => {
+    await devTerminal(
+      async (base, terminal) => {
+        const ws = new WebSocket(`${base.replace("http", "ws")}/live/socket`);
+        const got = await new Promise<string>((ok, no) => {
+          ws.onmessage = (m) => ok(String(m.data));
+          ws.onerror = () => no(new Error("the socket did not open"));
+        });
+        expect(got).toBe("hi");
+        ws.close();
+        await until(() => terminal().includes("WS /live/socket 101"), "the handshake's line");
+        expect(terminal()).not.toContain("GET /live/socket");
+      },
+      { "routes/live/socket.ts": 'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/live/socket"> = { open(ws) { ws.send("hi"); } };\n' },
+    );
   }, 60000);
 
   test("an after() callback that fails, once the response is sent: in the terminal then, with its request", async () => {
