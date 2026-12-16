@@ -816,7 +816,7 @@ export class Scanner {
         const bare = code.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, "").trim();
         if (bare === "") children.push({ kind: "empty", raw: s.slice(start, this.i) });
         // `{...items}`: an array shows its items, so it is the same as `{items}`
-        else if (bare.startsWith("...")) children.push({ kind: "expr", code: bare.slice(3) });
+        else if (bare.startsWith("...")) children.push({ kind: "expr", code: code.replace(/^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*\.\.\./, "") });
         else {
           children.push({ kind: "expr", code, at: start + 1 });
           this.codegen.at(code, start + 1);

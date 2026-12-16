@@ -384,4 +384,10 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(textarea!.textContent).toBe("x 12");
     expect(style!.textContent).toBe("x");
   });
+  test("a spread child with // or /* in a string is its items as written (#162)", () => {
+    const root = container();
+    const a = "y";
+    render(<p>{/* items */ ...["http://x", a, "/*z*/"]}</p>, root);
+    expect(html(root)).toBe("<p>http://xy/*z*/</p>");
+  });
 });
