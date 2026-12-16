@@ -7,6 +7,13 @@ const body = (out: string) => out.slice(0, out.indexOf("\n;import")).replace(PRE
 const templates = (out: string) => [...out.matchAll(/_\$template\((".*?"), (\d), (\d+)\)/g)].map((m) => JSON.parse(m[1]!));
 
 describe("compiler", () => {
+  test("destructured props: a member after a dot with spaces or a comment (obj. title) is no prop read (#164)", () => {
+    const out = body(compile("export const A = ({ title }) => { const obj = { title: 1 }; return <p>{obj. title}{obj /* c */ .title}{title}</p>; };", { warn: () => {} }));
+    expect(out).toContain("(obj. title)");
+    expect(out).toContain("(obj /* c */ .title)");
+    expect(out).toContain("(_$p.title)");
+  });
+
   test("a capitalized constant in parentheses (const MAX = (1 + 2)) is no component: a later arrow's ternary stays as written (#163)", () => {
     const out = body(compile("const MAX = (1 + 2);\nconst f = (x) => x ? <A /> : <B />;", { warn: () => {} }));
     expect(out).toContain("const f = (x) => x ? _$c(A, {  }) : _$c(B, {  });");

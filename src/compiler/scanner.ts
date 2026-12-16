@@ -302,12 +302,14 @@ export class Scanner {
         }
       } else if (isIdentStart(c)) {
         wraps = false;
-        if (s[this.i - 1] !== ".") mapNext = false;
+        // the token before it, past spaces and comments (`obj. title`, `obj /* c */ .title`)
+        const before = this.tokenBefore(this.i);
+        if (s[before] !== ".") mapNext = false;
         const start = this.i;
         while (this.i < s.length && isIdentPart(s[this.i]!)) this.i++;
         const word = s.slice(start, this.i);
         // `obj.default` is a property, not the keyword (`...name`, a spread, is a read)
-        if (start > 0 && s[start - 1] === "." && !s.startsWith("...", start - 3)) {
+        if (before >= 0 && s[before] === "." && !s.startsWith("...", before - 2)) {
           mapNext = false;
           // the child's `.map(`: a later one in a chain (`a.map(f).map(g)`) is the one
           if (m !== null && word === "map" && level() === 0 && this.nextIs("(")) {
@@ -499,6 +501,20 @@ export class Scanner {
     const params = this.src.slice(open + 1, close).trim();
     const props = /^[{[]/.test(params) ? "_$p" : (/^([A-Za-z_$][\w$]*)\s*(?:[:=]|$)/.exec(params)?.[1] ?? null);
     return { arrow, props, who: /([A-Z][\w$]*)\s*(?::[^=;]*)?(?:=|\()/.exec(m[0])?.[1] ?? "The default export" };
+  }
+
+  /** The index of the last character before `at` that is no space nor in a comment, or -1. */
+  private tokenBefore(at: number): number {
+    const s = this.src;
+    let j = at - 1;
+    for (;;) {
+      while (j >= 0 && /\s/.test(s[j]!)) j--;
+      if (j > 0 && s[j] === "/" && s[j - 1] === "*") {
+        const open = s.lastIndexOf("/*", j - 2);
+        if (open === -1) return j;
+        j = open - 1;
+      } else return j;
+    }
   }
 
   /** Whether the next character past whitespace is `c`. */
