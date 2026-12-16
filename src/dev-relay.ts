@@ -70,6 +70,62 @@ export function relay(): void {
       send({ level, args: args.map((a) => text(a).slice(0, 4000)), stack, page: page() });
     };
   }
+  /** A value as JSON can carry it, short: a cycle, an element, a function, a Map, a Set, a Date, an Error named; long lists and deep objects cut. */
+  const plain = (v: unknown, depth = 0, seen = new WeakSet<object>()): unknown => {
+    if (v === undefined) return "undefined";
+    if (typeof v === "bigint") return `${v}n`;
+    if (typeof v === "function") return `[function ${v.name || "anonymous"}]`;
+    if (typeof v === "symbol") return String(v);
+    if (typeof v !== "object" || v === null) return typeof v === "string" && v.length > 2000 ? v.slice(0, 2000) + "…" : v;
+    if (typeof Node !== "undefined" && v instanceof Node) return v instanceof Element ? `<${v.localName}${v.id ? "#" + v.id : ""}>` : `[${v.nodeName}]`;
+    if (v instanceof Date) return v.toISOString();
+    if (v instanceof Error) return `${v.name}: ${v.message}`;
+    if (seen.has(v)) return "[cycle]";
+    if (depth > 6) return "[…]";
+    seen.add(v);
+    const list = (xs: unknown[]) => {
+      const out = xs.slice(0, 50).map((x) => plain(x, depth + 1, seen));
+      if (xs.length > 50) out.push(`… ${xs.length - 50} more`);
+      return out;
+    };
+    if (Array.isArray(v)) return list(v);
+    if (v instanceof Set) return list([...v]);
+    if (v instanceof Map) return plain(Object.fromEntries([...v].slice(0, 50).map(([k, x]) => [String(k), x])), depth, seen);
+    const out: Record<string, unknown> = {};
+    const keys = Object.keys(v);
+    for (const k of keys.slice(0, 50)) {
+      try {
+        out[k] = plain((v as Record<string, unknown>)[k], depth + 1, seen);
+      } catch (e) {
+        out[k] = `[threw: ${e instanceof Error ? e.message : String(e)}]`;
+      }
+    }
+    if (keys.length > 50) out["…"] = `${keys.length - 50} more keys`;
+    return out;
+  };
+  // fk dev asking what the page shows (an assistant's tool: see src/dev-state.ts), on its live channel
+  addEventListener("fk:state", (e) => {
+    const id = (e as CustomEvent<string>).detail;
+    const hook = (name: string) => {
+      const f = (globalThis as unknown as Record<symbol, unknown>)[Symbol.for(name)];
+      try {
+        return typeof f === "function" ? (f as () => unknown)() : undefined;
+      } catch (err) {
+        return `[threw: ${err instanceof Error ? err.message : String(err)}]`;
+      }
+    };
+    const state = {
+      url: location.pathname + location.search + location.hash,
+      title: document.title,
+      routes: plain(hook("fk.devRoutes") ?? "(not an app of routes/)"),
+      signals: plain(hook("fk.devSignals") ?? []),
+      focused: plain(document.activeElement),
+      text: (document.body?.innerText ?? "").replace(/\n{3,}/g, "\n\n").trim().slice(0, 4000),
+    };
+    try {
+      void fetch("/__fk/dev/state?id=" + encodeURIComponent(id), { method: "POST", body: JSON.stringify(state), headers: { "content-type": "application/json" } }).catch(() => {});
+    } catch {}
+  });
   addEventListener("error", (e) => {
     if (!(e instanceof ErrorEvent)) return; // a resource that failed to load: the network's, not the code's
     send({ level: "uncaught", args: [e.error instanceof Error ? e.error.message : e.message], stack: e.error instanceof Error ? e.error.stack : `    at ${e.filename}:${e.lineno}:${e.colno}`, page: page() });

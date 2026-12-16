@@ -33,25 +33,31 @@ function page() {
   const clock = { now: 1_000_000 };
   const fakeConsole: Record<string, (...a: unknown[]) => void> = {};
   for (const level of ["log", "info", "warn", "error", "debug"]) fakeConsole[level] = (...a: unknown[]) => shown.push([level, a]);
+  const states: { url: string; body: any }[] = [];
   const fetch = (url: string, init: { method: string; body: string; keepalive: boolean }) => {
-    expect(url).toBe("/__fk/dev/log");
     expect(init.method).toBe("POST");
-    expect(init.keepalive).toBe(true);
-    sent.push(JSON.parse(init.body));
+    if (url.startsWith("/__fk/dev/state")) states.push({ url, body: JSON.parse(init.body) });
+    else {
+      expect(url).toBe("/__fk/dev/log");
+      expect(init.keepalive).toBe(true);
+      sent.push(JSON.parse(init.body));
+    }
     return Promise.resolve(new Response(null, { status: 204 }));
   };
   const globals = {
-    location: { pathname: "/posts/a" },
+    location: { pathname: "/posts/a", search: "?tab=2", hash: "#c" },
+    document: { title: "Post A", body: { innerText: "Post A\n\n\n\nhello" }, activeElement: new FakeElement("input", "q") },
     fetch,
     console: fakeConsole,
     addEventListener: (type: string, f: (e: any) => void) => listeners.set(type, f),
-    Date: { now: () => clock.now },
+    // (the real Date, its clock the test's: a Date in the data is still one)
+    Date: new Proxy(Date, { get: (t, k) => (k === "now" ? () => clock.now : Reflect.get(t, k)) }),
     Node: FakeNode,
     Element: FakeElement,
     ErrorEvent: FakeErrorEvent,
   };
   new Function(...Object.keys(globals), `(${relay.toString()})()`)(...Object.values(globals));
-  return { sent, shown, listeners, clock, console: fakeConsole as unknown as Console };
+  return { sent, states, shown, listeners, clock, console: fakeConsole as unknown as Console };
 }
 
 describe("fk dev's relay", () => {
@@ -153,5 +159,43 @@ describe("fk dev's relay", () => {
     };
     new Function(...Object.keys(globals), `(${relay.toString()})()`)(...Object.values(globals));
     expect(() => globals.console.warn!("x")).not.toThrow();
+  });
+
+  test("fk dev asking what the page shows: its URL, title, routes and signals (fk's hooks), focus, text, sent as JSON can carry them", async () => {
+    const p = page();
+    const g = globalThis as unknown as Record<symbol, unknown>;
+    const cycle: Record<string, unknown> = { n: 1 };
+    cycle.self = cycle;
+    g[Symbol.for("fk.devRoutes")] = () => [{ route: "/posts/[slug]", kind: "page", params: { slug: "a" }, data: { when: new Date(0), tags: new Set(["x"]), by: new Map([["k", 1]]), big: 2n, cycle, fn() {}, el: new FakeElement("p"), list: Array.from({ length: 60 }, (_, i) => i) } }];
+    g[Symbol.for("fk.devSignals")] = () => [{ name: "count", at: "routes/a.tsx:3", count: 1, values: [undefined] }];
+    try {
+      p.listeners.get("fk:state")!({ detail: "q1" });
+    } finally {
+      delete g[Symbol.for("fk.devRoutes")];
+      delete g[Symbol.for("fk.devSignals")];
+    }
+    expect(p.states).toHaveLength(1);
+    expect(p.states[0]!.url).toBe("/__fk/dev/state?id=q1");
+    const b = p.states[0]!.body;
+    expect(b).toMatchObject({ url: "/posts/a?tab=2#c", title: "Post A", focused: "<input#q>", text: "Post A\n\nhello" });
+    expect(b.signals).toEqual([{ name: "count", at: "routes/a.tsx:3", count: 1, values: ["undefined"] }]);
+    const data = b.routes[0].data;
+    expect(data).toMatchObject({ when: "1970-01-01T00:00:00.000Z", tags: ["x"], by: { k: 1 }, big: "2n", cycle: { n: 1, self: "[cycle]" }, fn: "[function fn]", el: "<p>" });
+    expect(data.list).toHaveLength(51);
+    expect(data.list[50]).toBe("… 10 more");
+  });
+
+  test("no fk hook (a page without routes/, or a hook that throws): said so, the rest sent", () => {
+    const p = page();
+    const g = globalThis as unknown as Record<symbol, unknown>;
+    g[Symbol.for("fk.devSignals")] = () => {
+      throw new Error("broken");
+    };
+    try {
+      p.listeners.get("fk:state")!({ detail: "q2" });
+    } finally {
+      delete g[Symbol.for("fk.devSignals")];
+    }
+    expect(p.states[0]!.body).toMatchObject({ routes: "(not an app of routes/)", signals: "[threw: broken]", title: "Post A" });
   });
 });

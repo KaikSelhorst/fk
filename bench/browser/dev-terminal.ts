@@ -1,6 +1,7 @@
 // fk dev's terminal, from real browsers (#137): a page of a new app opened in Chrome and Firefox,
 // what it logs, warns and throws checked in fk dev's terminal, each at the app's file and line (the
-// dev bundle's stack mapped back; Firefox's stacks are written `fn@url:line:col`).
+// dev bundle's stack mapped back; Firefox's stacks are written `fn@url:line:col`); then the
+// assistant tools' `page`, asked of the open tab: its route, its load's data, its signal by name.
 //
 //   bun dev-terminal.ts                      # Chrome and Firefox (browsers.json)
 //   bun dev-terminal.ts --browser firefox    # one of them: chromium, firefox, or edge
@@ -88,6 +89,19 @@ for (const b of browsers) {
     if (!ok) failed = true;
     console.log(`  ${ok ? "✓" : "✗"} ${name}`);
   }
+  // the assistant tools' page, asked of this tab: its route and load's data, its signal by name (the click made it 1)
+  const pages = (await (await fetch(`${base}/__fk/dev/page`)).json()) as { url: string; routes: { route: string; data: unknown }[]; signals: { name: string; at: string; values: unknown[] }[] }[];
+  const page = Array.isArray(pages) ? pages.find((p) => p.url === "/") : undefined;
+  const pageChecks: [string, boolean][] = [
+    ["the page tool: this tab's URL", page !== undefined],
+    ["the page tool: its route and load's data", JSON.stringify(page?.routes) === JSON.stringify([{ route: "/", kind: "page", params: {}, data: { n: 1 } }])],
+    ["the page tool: its signal by name, file and line, its value", JSON.stringify(page?.signals) === JSON.stringify([{ name: "count", at: `routes/index.tsx:${lineOf("const count")}`, count: 1, values: [1] }])],
+  ];
+  for (const [name, ok] of pageChecks) {
+    if (!ok) failed = true;
+    console.log(`  ${ok ? "✓" : "✗"} ${name}`);
+  }
+  if (pageChecks.some(([, ok]) => !ok)) console.log(`  the page tool answered: ${JSON.stringify(pages)}`);
   await d.close();
 }
 if (failed) console.log(`\nfk dev's terminal:\n${terminal()}`);

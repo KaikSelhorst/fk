@@ -80,6 +80,7 @@ const Ai = () => (
       This app uses fk, a reactive web framework for Bun (not React, not Solid).
       Before writing fk code, read https://fk.selhorst.dev/llms-small.txt (the whole API in short);
       for more on a part, the guides https://fk.selhorst.dev/llms.txt links to.
+      While fk dev runs: curl localhost:3000/__fk/dev/errors (and logs, routes, page) to see what failed and what the page shows.
     `}</Code>
     <p>
       An editor that indexes documentation (Cursor's <code>@Docs</code>, for one) takes <code>https://fk.selhorst.dev/llms-full.txt</code> as
@@ -90,6 +91,42 @@ const Ai = () => (
       An assistant that runs <code>fk dev</code> reads what happens in its terminal: each request with its status and time, a server error
       with the file, the line and the code around it, and what the browser logs, warns and throws, mapped back to the app's files. See{" "}
       <a href="/docs/error-pages#in-development">Error pages</a>.
+    </p>
+    <p>
+      It can also ask the running app. <code>fk dev</code> answers four tools, over MCP at <code>/__fk/mcp</code> and as JSON at{" "}
+      <code>/__fk/dev/</code> and the tool's name:
+    </p>
+    <ul class="points">
+      <li>
+        <b>errors:</b> every error so far, the server's and the browser's, with the file, the line, the code around it and the app's frames.
+      </li>
+      <li>
+        <b>logs:</b> the terminal's last lines.
+      </li>
+      <li>
+        <b>routes:</b> each route with its URL pattern, file and exports, and the server functions by id.
+      </li>
+      <li>
+        <b>page:</b> what the open tab shows, asked of the page itself: its URL, the layouts and page that render it with their params and
+        the data each load returned, the signals alive on it by name, file and line with their values, and its text.
+      </li>
+    </ul>
+    <Code title="terminal" lang="text">{`
+      # once, for Claude Code (Cursor, Codex: the same URL as an HTTP server)
+      claude mcp add --transport http fk http://localhost:3000/__fk/mcp
+
+      # or from any shell, nothing to register
+      curl localhost:3000/__fk/dev/page
+      [{ "url": "/posts/hello",
+         "routes": [{ "route": "/", "kind": "layout", "params": {}, "data": { "user": "ada" } },
+                    { "route": "/posts/[slug]", "kind": "page", "params": { "slug": "hello" },
+                      "data": { "title": "Post hello" } }],
+         "signals": [{ "name": "likes", "at": "routes/posts/[slug].tsx:8", "count": 1, "values": [4] }],
+         "text": "hi ada\\n\\nPost hello\\n4" }]
+    `}</Code>
+    <p>
+      The signals are named by the compiler in <code>fk dev</code> only (<code>const likes = signal(3)</code> is <code>likes</code>); a
+      build carries none of it, 0 B. The tools read, they never change the page. A page of another site cannot call them.
     </p>
     <h2>What assistants get wrong</h2>
     <p>Habits from other frameworks, each with what fk does instead:</p>

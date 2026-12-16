@@ -95,6 +95,10 @@ const Cli = () => (
         <a href="/docs/error-pages#in-development">Error pages</a>.
       </li>
       <li>
+        <b>An AI assistant can ask the running app</b> for its errors, its terminal, its routes and what the open page shows, over MCP at{" "}
+        <code>/__fk/mcp</code> or with a GET: see <a href="/docs/ai">AI assistants</a>.
+      </li>
+      <li>
         <b>Open it by localhost or an IP address.</b> <code>fk dev</code> with a server answers a request to <code>localhost</code>, a
         name under <code>.localhost</code> or an IP address, and refuses one to another name (403): a site whose name was pointed at your
         machine would read your pages and call your functions. A WebSocket opened by another site's page is refused too.

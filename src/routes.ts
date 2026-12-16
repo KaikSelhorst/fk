@@ -1388,6 +1388,7 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
     listenPress();
     errorFiles = props.errors !== undefined ? props.routes.filter((e) => e.kind === "error") : [];
     styles = props.styles;
+    if (process.env.NODE_ENV !== "production") (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devRoutes")] = () => shownRoutes(props.routes);
   }
   const app = new FkElement(Router, {
     // the URL as it was asked (under the deploy base, a locale's prefix): the router takes its base off itself
@@ -1409,6 +1410,30 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
   // for formResult (`form`: formFlash, which fk's server passes; the
   // browser's bundle never imports it)
   return props.form !== undefined ? props.form(request, app) : app;
+}
+
+/**
+ * fk dev, for the assistant tools (see src/dev-state.ts): the layouts and the
+ * page that render the location, outermost first, each with its params and
+ * the data its load returned (or how it failed), as the browser holds them.
+ */
+function shownRoutes(routes: RouteEntry[]) {
+  const path = unbase(location.pathname) + location.search;
+  const segs = segments(unbase(location.pathname));
+  const page = rankedOf(routes).find((e) => e.kind === "page" && matchPattern(patternOf(e), segs, false) !== null);
+  const shown = routes.filter((e) => e.kind === "layout" && matchPattern(patternOf(e), segs, true) !== null).sort((a, b) => a.dir.length - b.dir.length);
+  if (page !== undefined) shown.push(page);
+  return shown.map((e) => {
+    const c = cache.get(e.id);
+    const fresh = c !== undefined && c.key === dataKey(e, path);
+    return {
+      route: e.kind === "layout" ? "/" + e.dir.join("/") : keyOf(e),
+      kind: e.kind,
+      params: matchPattern(patternOf(e), segs, e.kind === "layout") ?? {},
+      // (none held: not loaded yet, or the page failed and an error page took its place, its data gone with it)
+      ...(!e.load ? {} : !fresh ? { data: "(none held: not loaded yet, or an error page shows instead)" } : c.failed !== undefined ? { failed: c.failed instanceof Response ? `a Response, status ${c.failed.status}` : String(c.failed) } : { data: c.data }),
+    };
+  });
 }
 
 /** A Response that is the answer as it is: a redirect, or any status under 400. */

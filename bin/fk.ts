@@ -3,7 +3,7 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve, relative, sep } from "node:path";
-import { promisify } from "node:util";
+import { format as formatArgs, promisify } from "node:util";
 import { brotliCompress, brotliCompressSync, constants, gzip as gzipCb } from "node:zlib";
 
 const brotli = promisify(brotliCompress);
@@ -15,6 +15,7 @@ import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
 import { browserError, browserLine, devErrorOf, formatError, parseStack, requestLine, SourceMaps, type BrowserLog } from "../src/dev-log";
 import { relay } from "../src/dev-relay";
+import { callTool, mcp, Ring, routesOf, type DevState } from "../src/dev-state";
 import { covers, cssImages, fitFonts, rangeOf } from "../src/fonts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { COMPRESSIBLE, disk, sockets as bunSockets } from "../src/platform/bun";
@@ -818,10 +819,12 @@ function compressPages(dir: string) {
 /**
  * In development: the page reloads when the server restarts (it loses this
  * connection, then reloads once it answers again); a message tells it the
- * server's modules were loaded again (routes load their data again).
+ * server's modules were loaded again (routes load their data again); fk dev
+ * asks it what it shows ("state <id>", for the assistant tools: see
+ * src/dev-state.ts).
  */
 const LIVE =
-  '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=(m)=>{if(m.data==="css")for(const l of document.querySelectorAll("link[rel=stylesheet]")){const u=new URL(l.href);if(u.origin===location.origin){u.searchParams.set("fk",Date.now());l.href=u.href}}else if(m.data==="reload")location.reload();else if(m.data.startsWith("error "))dispatchEvent(new CustomEvent("fk:error",{detail:JSON.parse(m.data.slice(6))}));else if(m.data==="ok")dispatchEvent(new Event("fk:loaded"));else{dispatchEvent(new Event("fk:server"));dispatchEvent(new Event("fk:data"))}};s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
+  '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=(m)=>{if(m.data==="css")for(const l of document.querySelectorAll("link[rel=stylesheet]")){const u=new URL(l.href);if(u.origin===location.origin){u.searchParams.set("fk",Date.now());l.href=u.href}}else if(m.data==="reload")location.reload();else if(m.data.startsWith("error "))dispatchEvent(new CustomEvent("fk:error",{detail:JSON.parse(m.data.slice(6))}));else if(m.data.startsWith("state "))dispatchEvent(new CustomEvent("fk:state",{detail:m.data.slice(6)}));else if(m.data==="ok")dispatchEvent(new Event("fk:loaded"));else{dispatchEvent(new Event("fk:server"));dispatchEvent(new Event("fk:data"))}};s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
 
 /** fk dev's error overlay (src/dev-overlay.ts), its source as a script each page ends with. */
 const OVERLAY = `<script>(${overlay.toString()})()</script>`;
@@ -907,6 +910,23 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const answering = new AsyncLocalStorage<{ request: Request; errors: unknown[]; done?: boolean }>();
   let broken: DevError | null = null;
   const where = (r: Request) => `${r.method} ${new URL(r.url).pathname}`;
+  // for the assistant tools (src/dev-state.ts): the errors seen, and the terminal's last lines
+  const errorsSeen = new Ring<DevError & { time: string; otherFrames?: number }>(50);
+  const lines = new Ring<string>(500);
+  /** An error written in the terminal as the overlay shows it, and kept for the `errors` tool. */
+  const report = (e: DevError) => {
+    console.error(formatError(e));
+    // (the app's frames only, the others counted: as the terminal has it)
+    const others = (e.stack ?? []).filter((f) => !f.app).length;
+    errorsSeen.push({ ...e, ...(e.stack !== undefined ? { stack: e.stack.filter((f) => f.app) } : {}), ...(others > 0 ? { otherFrames: others } : {}), time: new Date().toISOString() });
+  };
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+    const original = console[level].bind(console);
+    console[level] = (...args: unknown[]) => {
+      original(...args);
+      for (const l of formatArgs(...args).replace(/\x1b\[[0-9;]*m/g, "").split("\n")) lines.push(l);
+    };
+  }
   (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")] = (error: unknown) => {
     const store = answering.getStore();
     // while its request is answered: printed with it, on its page; after (an after() callback): now, on the open pages
@@ -915,11 +935,13 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       return;
     }
     const e = devErrorOf(error, "request", store !== undefined ? `${where(store.request)}, after its response` : "outside a request", root, ours);
-    console.error(formatError(e));
+    report(e);
     tell("error " + JSON.stringify(e));
   };
   /** The dev server's platform (its sockets: Bun's), once it serves. */
   let platform: Platform | undefined;
+  /** The server module's routes (the assistant tools' `routes`). */
+  let manifest: Parameters<typeof routesOf>[1] = [];
   /** The server module's hook for it (an app with sockets: see generate). */
   let serving: ((p: Platform) => void) | undefined;
   const load = async () => {
@@ -927,6 +949,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     const h = mod.default;
     if (typeof h !== "function") stop(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
     serving = mod.serving;
+    manifest = Array.isArray(mod.routes) ? mod.routes : [];
     // (once serving: after a save, the new module's)
     if (platform !== undefined) serving?.(platform);
     return h as (request: Request, platform?: Platform) => Promise<Response>;
@@ -968,7 +991,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     handler = await load();
   } catch (e) {
     broken = devErrorOf(e, "load", "starting (no code has loaded yet: the next save that loads serves it)", root, ours);
-    console.error(formatError(broken));
+    report(broken);
     handler = notLoaded;
   }
   seen();
@@ -1007,7 +1030,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         process.exit(RESTART);
       }
       // the last good code keeps serving until the next save; the pages show why
-      console.error(formatError(now));
+      report(now);
       broken = now;
       tell("error " + JSON.stringify(broken));
     }
@@ -1057,13 +1080,44 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     }));
     if (log.level === "uncaught" || log.level === "rejection") {
       const title = log.level === "uncaught" ? "Browser error" : "Browser error (a promise rejected, not handled)";
-      console.error(formatError(browserError(title, log.page, log.args.join(" "), frames, root)));
+      report(browserError(title, log.page, log.args.join(" "), frames, root));
       return;
     }
     const line = browserLine(log, frames.find((f) => f.app));
     if (log.level === "warn" || log.level === "error") console.error(line);
     else console.log(line);
   };
+  // the assistant tools (src/dev-state.ts): the open pages asked what they show, their answers by the question's id
+  const asked = new Map<string, unknown[]>();
+  const tools: DevState = {
+    errors: errorsSeen,
+    logs: lines,
+    routes: async () => {
+      // the server functions: those registered (their modules loaded), and those of the modules the browser's
+      // bundle has seen (one only the browser imports loads on the server when first called): built first
+      await fetch(`http://localhost:${s!.port}/__fk/shell`).then((r) => r.arrayBuffer(), () => {});
+      const ids = new Set(((globalThis as { [k: symbol]: unknown })[Symbol.for("fk.serverFns")] as Map<string, unknown> | undefined)?.keys() ?? []);
+      for (const [rel, abs] of serverFiles()) {
+        try {
+          for (const m of readFileSync(abs, "utf8").matchAll(/\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*server\s*\(/g)) ids.add(`${rel}#${m[1]}`);
+        } catch {}
+      }
+      return { routes: routesOf(readFileSync(resolve(server), "utf8"), manifest, (f) => (f.startsWith(root + sep) ? relative(root, f) : f)), serverFunctions: [...ids].sort() };
+    },
+    pages: async () => {
+      if (pages.size === 0) return [];
+      const id = crypto.randomUUID();
+      const got: unknown[] = [];
+      asked.set(id, got);
+      tell("state " + id);
+      // each open page answers in a few ms; a connection that is no page (a script's) never does: a second at most
+      for (let i = 0; i < 20 && got.length < pages.size; i++) await Bun.sleep(50);
+      asked.delete(id);
+      return got;
+    },
+    url: () => `http://localhost:${s!.port}/`,
+  };
+  const version = (JSON.parse(readFileSync(join(import.meta.dir, "../package.json"), "utf8")) as { version: string }).version;
   const options = {
     port: Number(flag("port", "3000")),
     hostname: flags.has("--host") ? "0.0.0.0" : "localhost",
@@ -1080,10 +1134,35 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       const foreign = devForeign(request);
       if (foreign !== null) return new Response(foreign, { status: 403, headers: { "content-type": "text/plain; charset=utf-8" } });
       const path = new URL(request.url).pathname;
+      // (a page of another site: a browser sends its Origin; an assistant's client, none)
+      const foreignPage = () => {
+        const origin = request.headers.get("origin");
+        return origin !== null && origin !== new URL(request.url).origin;
+      };
+      // the assistant tools: MCP, and the same answers as JSON with a GET (src/dev-state.ts)
+      if (path === "/__fk/mcp") return foreignPage() ? new Response("fk dev: fk expected an assistant's request, and found one from a page of another site", { status: 403 }) : mcp(tools, request, version);
+      const tool = /^\/__fk\/dev\/(errors|logs|routes|page)$/.exec(path);
+      if (tool !== null && request.method === "GET") {
+        const last = Number(new URL(request.url).searchParams.get("last"));
+        const out = await callTool(tools, tool[1]!, last > 0 ? { last } : {});
+        return typeof out === "string" ? new Response(out, { headers: { "content-type": "text/plain; charset=utf-8" } }) : Response.json(out);
+      }
+      // a page's answer to what it shows
+      if (path === "/__fk/dev/state" && request.method === "POST") {
+        if (foreignPage()) return new Response(null, { status: 403 });
+        const got = asked.get(new URL(request.url).searchParams.get("id") ?? "");
+        const body = await request.text();
+        if (got === undefined || body.length > 512 * 1024) return new Response(null, { status: got === undefined ? 404 : 413 });
+        try {
+          got.push(JSON.parse(body));
+        } catch {
+          return new Response(null, { status: 400 });
+        }
+        return new Response(null, { status: 204 });
+      }
       // the page's relay: from a page of this app only (another site's page could write in the terminal)
       if (path === "/__fk/dev/log" && request.method === "POST") {
-        const origin = request.headers.get("origin");
-        if (origin !== null && origin !== new URL(request.url).origin) return new Response("fk dev: fk expected a log from a page of this app", { status: 403 });
+        if (foreignPage()) return new Response("fk dev: fk expected a log from a page of this app", { status: 403 });
         const body = await request.text();
         if (body.length > 64 * 1024) return new Response(null, { status: 413 });
         try {
@@ -1144,7 +1223,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       store.done = true;
       const failed = store.errors.length > 0 ? devErrorOf(store.errors[0], "request", where(request), root, ours) : broken;
       // the terminal: what failed while answering, then the request
-      for (const e of store.errors) console.error(formatError(e === store.errors[0] ? failed! : devErrorOf(e, "request", where(request), root, ours)));
+      for (const e of store.errors) report(e === store.errors[0] ? failed! : devErrorOf(e, "request", where(request), root, ours));
       console.log(requestLine(request, res.status, performance.now() - started));
       if (!html) {
         if (store.errors.length > 0) tell("error " + JSON.stringify(failed));

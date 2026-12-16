@@ -52,3 +52,64 @@ export function $register(file: string, components: Record<string, unknown>): vo
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Named signals, for fk dev's assistant tools (see src/dev-state.ts): the
+// compiler, in fk dev only, writes `const count = $named(signal(0), "count",
+// "routes/index.tsx:6")`; an assistant asking what the page holds gets each
+// signal alive by its name and file. Nothing of it in a build.
+// ---------------------------------------------------------------------------
+
+interface Named {
+  ref: WeakRef<object>;
+  name: string;
+  at: string;
+}
+/** The signals named, alive or collected: pruned as it grows (a WeakRef each: 56–120 ns a signal, measured for GUIDELINES.md, Tooling). */
+let named: Named[] = [];
+let prune = 1024;
+
+const pruned = () => {
+  named = named.filter((n) => n.ref.deref() !== undefined);
+  prune = Math.max(1024, named.length * 2);
+};
+
+/** `s`, named `name` (its declaration's) at `at` (its file and line): what the compiler writes in fk dev. */
+export function $named<T>(s: T, name: string, at: string): T {
+  if (typeof s === "object" && s !== null) {
+    named.push({ ref: new WeakRef(s), name, at });
+    if (named.length > prune) pruned();
+  }
+  return s;
+}
+
+/** A signal's value (a store: itself), read without subscribing; what reading it threw, as text. */
+const valueOf = (s: object): unknown => {
+  try {
+    return untrack(() => ("value" in s ? (s as { value: unknown }).value : s));
+  } catch (e) {
+    return `[threw: ${e instanceof Error ? e.message : String(e)}]`;
+  }
+};
+
+/**
+ * The named signals alive on the page, one entry a declaration: its name, its
+ * file and line, how many are alive (a row's signal: one a row), the values of
+ * the first few.
+ */
+export function namedSignals(): { name: string; at: string; count: number; values: unknown[] }[] {
+  pruned();
+  const by = new Map<string, { name: string; at: string; count: number; values: unknown[] }>();
+  for (const n of named) {
+    const s = n.ref.deref();
+    if (s === undefined) continue;
+    const key = n.at + " " + n.name;
+    let e = by.get(key);
+    if (e === undefined) by.set(key, (e = { name: n.name, at: n.at, count: 0, values: [] }));
+    e.count++;
+    if (e.values.length < 3) e.values.push(valueOf(s));
+  }
+  return [...by.values()];
+}
+
+if (typeof window !== "undefined") (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devSignals")] = namedSignals;

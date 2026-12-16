@@ -578,3 +578,50 @@ describe("a resource fetching a server function", () => {
     expect(await count("b")).toEqual({ error: { code: "GONE" }, status: 410 });
   });
 });
+
+describe("fk dev: what the page shows, for the assistant tools", () => {
+  test("the layouts and the page that render the location, outermost first: params, each load's data, a route without one", async () => {
+    const shown: RouteEntry[] = [
+      { id: "root", kind: "layout", dir: [], seg: "", load: true, mod: { default: (p: { children?: any }) => <main>{p.children}</main> } },
+      { id: "posts", kind: "layout", dir: ["posts"], seg: "", load: false, mod: { default: (p: { children?: any }) => <div>{p.children}</div> } },
+      { id: "post", kind: "page", dir: ["posts"], seg: "[slug]", load: true, mod: { default: (p: { data: { title: string } }) => <h1>{p.data.title}</h1> } },
+      { id: "other", kind: "page", dir: [], seg: "about", load: false, mod: { default: () => <p>about</p> } },
+    ];
+    answer({ "/posts/hello": () => Response.json({ title: "Hello" }), "/posts": () => Response.json({}), "/": () => Response.json({ user: "ada" }) });
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const { id } = dataOf(input);
+      return Response.json(id === "root" ? { user: "ada" } : { title: "Hello" });
+    }) as typeof fetch;
+    const root = container();
+    unmount = render(() => FileRouter({ routes: shown }), root);
+    navigate("/posts/hello");
+    for (let i = 0; i < 20 && !html(root).includes("Hello"); i++) await tick();
+    const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devRoutes")] as () => unknown;
+    expect(hook()).toEqual([
+      { route: "/", kind: "layout", params: {}, data: { user: "ada" } },
+      { route: "/posts", kind: "layout", params: {} },
+      { route: "/posts/[slug]", kind: "page", params: { slug: "hello" }, data: { title: "Hello" } },
+    ]);
+  });
+
+  test("a load that failed (its error page shown, the page's data gone with it), one not loaded yet: said so", async () => {
+    // (an error page above it: the router shows it)
+    const shown: RouteEntry[] = [
+      { id: "item", kind: "page", dir: ["items"], seg: "[id]", load: true, mod: { default: (p: { data: { id: string } }) => <p>item {p.data.id}</p> } },
+      { id: "oops", kind: "error", dir: [], seg: "", load: false, mod: { default: (p: { status: number }) => <p>error {p.status}</p> } },
+    ];
+    globalThis.fetch = (async (input: RequestInfo | URL) => (dataOf(input).path === "/items/1" ? Response.json({ id: "1" }) : new Response("nope", { status: 404 }))) as typeof fetch;
+    const root = container();
+    unmount = render(() => FileRouter({ routes: shown, errors: errorPages }), root);
+    navigate("/items/1");
+    for (let i = 0; i < 20 && !html(root).includes("item 1"); i++) await tick();
+    const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devRoutes")] as () => Record<string, unknown>[];
+    expect(hook()[0]!.data).toEqual({ id: "1" });
+    navigate("/items/2");
+    for (let i = 0; i < 20 && !html(root).includes("error 404"); i++) await tick();
+    // the failure, while the page still holds it; once its error page took its place (the order its cleanup runs in), none
+    const h = hook()[0]!;
+    expect(h).toMatchObject({ route: "/items/[id]", kind: "page", params: { id: "2" } });
+    expect(h.failed === "a Response, status 404" || h.data === "(none held: not loaded yet, or an error page shows instead)").toBe(true);
+  });
+});

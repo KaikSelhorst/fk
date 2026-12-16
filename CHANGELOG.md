@@ -30,6 +30,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk dev` writes each request on a line: `· GET /posts/x 200 3.2 ms`, a
   navigation's data as `(data)`, a server function's call as `fn` and its
   id, a WebSocket's handshake as `WS`, the status colored.
+- An AI assistant can ask the running app: `fk dev` answers four tools over
+  MCP at `/__fk/mcp` (`claude mcp add --transport http fk
+  http://localhost:3000/__fk/mcp`) and as JSON with a GET at
+  `/__fk/dev/errors`, `logs`, `routes` and `page`. `errors`: every error so
+  far, the server's and the browser's, at the app's file and line with the
+  code around it. `logs`: the terminal's last lines. `routes`: each route's
+  pattern, file and exports, the server functions. `page`: what the open tab
+  shows, asked of it: its URL, the layouts and page rendering it with their
+  params and each load's data, the signals alive on it by name, file and
+  line with their values (the compiler names them in `fk dev` only; 0 B in a
+  build), its text. Reading only; a page of another site is refused.
 
 ### Fixed
 
