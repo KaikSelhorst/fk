@@ -31,6 +31,10 @@ describe("WebSockets", () => {
     // a middleware's locals that are no plain data: a connection could not keep them on every platform
     "app/routes/rich/middleware.ts": "export default () => ({ since: new Date(0) });\n",
     "app/routes/rich/socket.ts": 'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/rich/socket"> = { open(ws) { ws.send("rich"); } };\n',
+    // a handler that throws, sync or async (#142)
+    "app/routes/boom/socket.ts":
+      'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/boom/socket"> = {\n  async message(ws, text) { if (text === "bad") throw new Error("message boom"); ws.send("echo " + text); },\n};\n',
+    "app/routes/boom/open/socket.ts": 'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/boom/open/socket"> = { open() { throw new Error("open boom"); } };\n',
   };
   async function wsApp(run: (app: string) => Promise<void>, more: Record<string, string> = {}) {
     const top = mkdtempSync(join(import.meta.dir, ".fk-ws-"));
@@ -117,6 +121,23 @@ describe("WebSockets", () => {
       expect(output()).toContain("routes/rich/socket: a connection keeps its params and its middleware's locals (ws.data), and fk expected plain data under 1.5 kB");
     }
     for (const c of [ada, bob, cy]) c.ws.close();
+    // a handler's error logged, the connection and the server kept (Bun stops the process on one let through: #142)
+    const bad = await connect(`${ws}/boom/open/socket`);
+    const boom = await connect(`${ws}/boom/socket`);
+    if (bad === "failed" || boom === "failed") throw new Error("the boom socket refused a connection");
+    boom.ws.send("bad");
+    boom.ws.send("ok");
+    expect(await boom.next()).toBe("echo ok");
+    expect((await fetch(`${base}/`)).status).toBe(200);
+    for (let i = 0; i < 50 && !output().includes("message boom"); i++) await Bun.sleep(20);
+    expect(output()).toContain("open boom");
+    expect(output()).toContain("message boom");
+    // fk dev: where, as the overlay shows it, and in the assistant tools' errors
+    if (dev) {
+      expect(output()).toContain("WS /boom/socket, message");
+      expect(JSON.stringify(await (await fetch(`${base}/__fk/dev/errors`)).json())).toContain("WS /boom/socket, message");
+    } else expect(output()).toContain("fk: socket message:");
+    for (const c of [bad, boom]) c.ws.close();
   }
   /** A process's output so far (stdout and stderr), read as it comes. */
   const collect = (proc: ReturnType<typeof Bun.spawn>) => {
@@ -182,7 +203,7 @@ describe("WebSockets", () => {
 
   test("an app without a socket: its server has no WebSocket code", async () => {
     await wsApp(async (app) => {
-      for (const f of ["routes/chat", "routes/announce.ts", "routes/rich"]) rmSync(join(app, f), { recursive: true, force: true });
+      for (const f of ["routes/chat", "routes/announce.ts", "routes/rich", "routes/boom"]) rmSync(join(app, f), { recursive: true, force: true });
       const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
       expect(b.exitCode).toBe(0);
       expect(readFileSync(join(app, ".fk/server.ts"), "utf8")).not.toContain("handshakes");

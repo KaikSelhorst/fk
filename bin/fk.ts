@@ -974,14 +974,15 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       for (const l of formatArgs(...args).replace(/\x1b\[[0-9;]*m/g, "").split("\n")) lines.push(l);
     };
   }
-  (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")] = (error: unknown) => {
+  (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")] = (error: unknown, at?: string) => {
     const store = answering.getStore();
     // while its request is answered: printed with it, on its page; after (an after() callback): now, on the open pages
     if (store !== undefined && !store.done) {
       if (!store.errors.includes(error)) store.errors.push(error);
       return;
     }
-    const e = devErrorOf(error, "request", store !== undefined ? `${where(store.request)}, after its response` : "outside a request", root, ours);
+    // (a socket's event: where, from the platform, see src/platform/bun.ts)
+    const e = devErrorOf(error, "request", at ?? (store !== undefined ? `${where(store.request)}, after its response` : "outside a request"), root, ours);
     report(e);
     tell("error " + JSON.stringify(e));
   };

@@ -95,8 +95,26 @@ class Peer implements SocketPeer<any> {
 }
 type BunSocket = Bun.ServerWebSocket<Peer>;
 
-/** What an event returns: a promise Bun reports when it fails. */
-type Ret = void | Promise<void>;
+/**
+ * A socket's event run, what it throws (or its promise rejects with) logged:
+ * Bun stops the whole process on an error a WebSocket handler lets through, so
+ * one connection's bad message would take every page down. In fk dev, its
+ * error hook writes it as the overlay shows it, and keeps it for the
+ * assistant tools; elsewhere, the server's log. As on Cloudflare (report).
+ */
+const report = (p: Peer, what: string, run: () => unknown): void => {
+  const failed = (e: unknown) => {
+    const hook = process.env.NODE_ENV !== "production" ? (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")] : undefined;
+    if (typeof hook === "function") hook(e, `WS ${p.room}, ${what}`);
+    else console.error(`fk: socket ${what}:`, e);
+  };
+  try {
+    const r = run();
+    if (r instanceof Promise) r.catch(failed);
+  } catch (e) {
+    failed(e);
+  }
+};
 
 /** Bun's side of an app's sockets: the server's one WebSocket handler, and the platform fk/routes opens and publishes through. */
 export const sockets = {
@@ -106,10 +124,10 @@ export const sockets = {
       ws.binaryType = "arraybuffer";
       const p = ws.data;
       p.ws = ws;
-      return p.socket.open?.(p) as Ret;
+      report(p, "open", () => p.socket.open?.(p));
     },
-    message: (ws, message) => ws.data.socket.message?.(ws.data, message as string | ArrayBuffer) as Ret,
-    close: (ws, code, reason) => ws.data.socket.close?.(ws.data, code, reason) as Ret,
+    message: (ws, message) => report(ws.data, "message", () => ws.data.socket.message?.(ws.data, message as string | ArrayBuffer)),
+    close: (ws, code, reason) => report(ws.data, "close", () => ws.data.socket.close?.(ws.data, code, reason)),
   } satisfies Bun.WebSocketHandler<Peer>,
   /** The platform for a Bun server. */
   platform: (server: Bun.Server<Peer>): Platform => ({
