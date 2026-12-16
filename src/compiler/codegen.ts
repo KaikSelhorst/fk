@@ -752,8 +752,9 @@ export class Codegen {
           dynamic = true;
         }
       }
+      // (several parts: each as a child is, false, true, null and undefined nothing, an array its items)
       if (parts.length === 1 && dynamic) slots.push({ kind: "dyn", x: classify(parts[0]!.slice(1, -1)) });
-      else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `[${parts.join(", ")}].join("")`, live: anyLive, deref: false } });
+      else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `[${parts.join(", ")}].flat(Infinity).filter((v) => v != null && v !== false && v !== true).join("")`, live: anyLive, deref: false } });
       else if (text !== "") slots.push({ kind: "text", text });
       return slots;
     }

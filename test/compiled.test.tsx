@@ -361,4 +361,27 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     suffix.value = "!";
     expect(html(root2)).toBe("<p>a!b!</p>");
   });
+  test("a textarea's or a style's several children: false, true, null and undefined are nothing, an array its items (#161)", () => {
+    const root = container();
+    const a = "x";
+    const cond = false as boolean;
+    render(
+      <div>
+        <textarea>
+          {a} {cond && "y"}
+          {null}
+          {["1", "2"]}
+        </textarea>
+        <style>
+          {a}
+          {cond && "b{}"}
+          {true}
+        </style>
+      </div>,
+      root,
+    );
+    const [textarea, style] = [...(root.firstChild as Element).children] as HTMLElement[];
+    expect(textarea!.textContent).toBe("x 12");
+    expect(style!.textContent).toBe("x");
+  });
 });

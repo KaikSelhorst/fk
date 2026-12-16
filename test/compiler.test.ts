@@ -282,7 +282,7 @@ export const after = 1;
     expect(compile(`const el = <div><meta name="a" content={x} /><p>b</p></div>;`)).toContain('_$c(_$Meta, { name: "a", content: (x) })');
     expect(templates(compile(`const el = <textarea value={t.value} rows={3} />;`))).toEqual(["<textarea>"]);
     expect(templates(compile(`const el = <style>{css}</style>;`))).toEqual(["<style>"]);
-    expect(compile(`const el = <style>a > b {"{"}x{"}"}</style>;`)).toContain('["a > b ", ("{"), "x", ("}")].join("")');
+    expect(compile(`const el = <style>a > b {"{"}x{"}"}</style>;`)).toContain('["a > b ", ("{"), "x", ("}")].flat(Infinity).filter((v) => v != null && v !== false && v !== true).join("")');
     expect(templates(compile(`const el = <iframe src={u} />;`))).toEqual(["<iframe>"]);
     const script = `const el = <script src={u} />;`;
     expect(compile(script)).toBe(script);
