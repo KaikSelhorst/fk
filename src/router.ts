@@ -480,8 +480,8 @@ function linkTo(s: RouterState, e: Event): URL | null {
   return base === "" || url.pathname === base || url.pathname.startsWith(base + "/") ? url : null;
 }
 
-/** An `<a>`. */
-const isLink = (n: EventTarget): n is Element => (n as Element).nodeName === "A";
+/** An `<a>`, HTML's or SVG's (whose nodeName is "a", in lowercase). */
+const isLink = (n: EventTarget): n is Element => (n as Element).localName === "a";
 
 /** A click on a link to this app: navigate instead of loading the page. */
 function onClick(e: MouseEvent) {

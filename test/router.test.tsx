@@ -594,6 +594,19 @@ describe("links", () => {
     expect(html(root)).toContain("<p>about</p>");
   });
 
+  test("an SVG <a>, whose nodeName is lowercase in a browser, is taken (#230)", () => {
+    const root = app();
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const a = document.createElementNS("http://www.w3.org/2000/svg", "a");
+    // as the browser gives it (the shim writes it in uppercase)
+    Object.defineProperty(a, "nodeName", { value: "a" });
+    a.setAttribute("href", "/about");
+    svg.appendChild(a);
+    root.firstChild!.appendChild(svg as any);
+    expect(fire(a, "click", { button: 0 }).defaultPrevented).toBe(true);
+    expect(html(root)).toContain("<p>about</p>");
+  });
+
   test("not with a modifier key, another button, a target, download, rel=external, another origin, a hash only", () => {
     const root = app();
     const clicks: [string, Record<string, unknown>][] = [
