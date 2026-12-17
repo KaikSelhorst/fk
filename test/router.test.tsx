@@ -122,6 +122,22 @@ describe("Router", () => {
     expect(href("/docs/[...path].md", { params: { path: "deploy/docker" } } as never)).toBe("/docs/deploy/docker.md");
   });
 
+  test("a parameter followed by a static name ranks before a rest with an extension; a last parameter after it (#205)", () => {
+    const root = mount(
+      <Router>
+        <Route path="/[...path].md" component={() => <p>md</p>} />
+        <Route path="/[user]/readme.md" component={() => <p>readme</p>} />
+        <Route path="/[slug]" component={() => <p>slug</p>} />
+      </Router>,
+    );
+    navigate("/bob/readme.md");
+    expect(html(root)).toBe("<p>readme</p>");
+    navigate("/a.md");
+    expect(html(root)).toBe("<p>md</p>");
+    navigate("/a");
+    expect(html(root)).toBe("<p>slug</p>");
+  });
+
   test("a route stays mounted while it matches: only its parameters change", () => {
     let mounts = 0;
     let cleanups = 0;

@@ -680,7 +680,14 @@ function branches(routes: RouteDef[], parents: RouteDef[], pattern: Segment[], o
 export function specific(a: Segment[], b: Segment[]): number {
   const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i++) {
-    const d = (b[i]?.kind ?? END) - (a[i]?.kind ?? END);
+    const ka = a[i]?.kind ?? END;
+    const kb = b[i]?.kind ?? END;
+    // a rest with an extension before a parameter only where the parameter is the last segment
+    // (`/docs/a.md`: `[...path].md`, not `[slug]`); one followed by more is more specific
+    // (`/bob/readme.md`: `[user]/readme.md`, not `[...path].md`)
+    if (ka === SPLAT_EXT && kb === PARAM && i + 1 < b.length) return 1;
+    if (kb === SPLAT_EXT && ka === PARAM && i + 1 < a.length) return -1;
+    const d = kb - ka;
     if (d !== 0) return d;
   }
   return 0;
