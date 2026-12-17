@@ -100,7 +100,8 @@ const EMPTY = "<!--$-->";
 
 const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const escText = (s: string) => (/[&<>]/.test(s) ? s.replace(/[&<>]/g, (c) => ESC[c]!) : s);
-export const escAttr = (s: string) => (/[&"<]/.test(s) ? s.replace(/[&"<]/g, (c) => ESC[c]!) : s);
+// (and `>`: an attribute's markup never holds one, so $ssel reads each <option>'s attributes whole)
+export const escAttr = (s: string) => (/[&"<>]/.test(s) ? s.replace(/[&"<>]/g, (c) => ESC[c]!) : s);
 
 const reactive = (v: unknown) => typeof v === "function" || isSignal(v);
 

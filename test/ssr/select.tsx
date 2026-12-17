@@ -20,3 +20,12 @@ export const Spread = (p: { props: Record<string, unknown> }) => (
     <option>c</option>
   </select>
 );
+
+// an option's value with > in it, written or from data (#215)
+export const Arrows = (p: { v: string }) => (
+  <select value={p.v}>
+    <option value="a">a</option>
+    <option value="a>b">a&gt;b</option>
+    <option value={'b">a>b'}>quote</option>
+  </select>
+);

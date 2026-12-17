@@ -880,7 +880,8 @@ export class Codegen {
           else if (!PROPERTIES.has(name)) dyn(`_$sa(${JSON.stringify(name)}, ${v})`);
           continue;
         }
-        stat += a.kind === "bool" ? ` ${name}="${enumerated(name, true) ?? ""}"` : ` ${name}="${escapeAttr(this.url(name, a.value))}"`;
+        // (`>` too, as the server's escAttr: see $ssel)
+        stat += a.kind === "bool" ? ` ${name}="${enumerated(name, true) ?? ""}"` : ` ${name}="${escapeAttr(this.url(name, a.value)).replace(/>/g, "&gt;")}"`;
       }
       if (cls !== null) dyn(`_$scls(${cls})`);
       // the list of the tabs or options written in it, or an element between them and it (see listRoles)

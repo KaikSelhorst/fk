@@ -126,6 +126,13 @@ describe("server rendering and hydration", () => {
     expect((root.firstChild as HTMLSelectElement).value).toBe("m");
   });
 
+  test("a <select value> whose option's value has > in it: that option selected, the markup whole (#215)", async () => {
+    // each option whole, with its value as written (escaped), and the one selected
+    const options = async (v: string) => [...strip(await serverRender("select", (app) => app.Arrows({ v }))).matchAll(/<option value="([^"]*)"( selected="")?>/g)].map((m) => [m[1], m[2] !== undefined]);
+    expect(await options("a>b")).toEqual([["a", false], ["a&gt;b", true], ["b&quot;&gt;a&gt;b", false]]);
+    expect(await options('b">a>b')).toEqual([["a", false], ["a&gt;b", false], ["b&quot;&gt;a&gt;b", true]]);
+  });
+
   test("templates, holes, a branch, a list and a component: taken over, then live", async () => {
     const markup = await serverRender("basic", (app) => app.Basic({ title: "fk & co" }));
     // escaped as the browser would read it

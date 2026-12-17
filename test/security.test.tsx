@@ -52,7 +52,7 @@ describe("on the server", () => {
   test("text, attribute values and a textarea's value are escaped", async () => {
     const html = await serverRender("security", (app) => app.Text({ s: PAYLOAD }));
     expect(html).not.toContain("<script>");
-    expect(html).toContain(`title="&quot;'>&lt;script>alert(5)&lt;/script>&amp;amp;\u2028\u2029"`);
+    expect(html).toContain(`title="&quot;'&gt;&lt;script&gt;alert(5)&lt;/script&gt;&amp;amp;\u2028\u2029"`);
     expect(html).toContain(`>&quot;'&gt;&lt;script&gt;alert(5)&lt;/script&gt;&amp;amp;\u2028\u2029</p>`.replace("&quot;", '"'));
     expect(html).toContain(`"'&gt;&lt;script&gt;alert(5)&lt;/script&gt;&amp;amp;\u2028\u2029</textarea>`);
   });
@@ -106,7 +106,7 @@ describe("on the server", () => {
     const html = await serverRender("security", (app) => app.Markup({ props, html: "<b>own</b>" }));
     expect(html).not.toContain("alert(");
     expect(html).toContain('<div title="t"><b>own</b></div>');
-    expect(html).toContain('<iframe title="t" srcdoc="&lt;b>own&lt;/b>"></iframe>');
+    expect(html).toContain('<iframe title="t" srcdoc="&lt;b&gt;own&lt;/b&gt;"></iframe>');
     expect(warn.mock.calls.map((c) => c[0])).toContain("fk: innerHTML from a spread ({...props}) is left out: it would write its markup as it is. Write innerHTML={…} on the element, with markup you trust");
   });
 
