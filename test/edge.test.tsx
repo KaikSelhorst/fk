@@ -1206,8 +1206,19 @@ describe("select value", () => {
     const root = container();
     render(<select value="a"><For each={opts}>{(o) => <option value={o}>{o}</option>}</For></select>, root);
     (root.firstChild as HTMLSelectElement).value = "b"; // the user picks b
+    fire(root.firstChild, "change");
     opts.value = ["a", "b", "c"];
     expect(value(root)).toBe("b");
+  });
+
+  test("options made again (new objects, same values): the value is set again, not the first option (#190)", () => {
+    const v = signal("c");
+    const opts = signal([{ id: "a" }, { id: "b" }, { id: "c" }]);
+    const root = container();
+    render(<select value={v.value}><For each={opts}>{(o) => <option value={o.id}>{o.id}</option>}</For></select>, root);
+    expect(value(root)).toBe("c");
+    opts.value = [{ id: "a" }, { id: "b" }, { id: "c" }];
+    expect(value(root)).toBe("c");
   });
 });
 

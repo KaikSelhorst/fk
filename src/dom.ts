@@ -1439,17 +1439,23 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
     value = key === "preservesPitch" ? true : key === "volume" || key.endsWith("aybackRate") ? 1 : "";
   }
   el[key] = value;
-  // a <select>'s value set before the option exists (its options come after
-  // it, or load later): kept, and set again when its children change
-  if (key === "value" && el.nodeName === "SELECT") el.$$value = el[key] === String(value ?? "") ? undefined : value;
+  // a <select>'s value: kept, and set again when its children change (its options come
+  // after it, load later, or are made again: the selected one gone, the browser picks the first)
+  if (key === "value" && el.nodeName === "SELECT") {
+    // the reader's pick replaces it (a change of options keeps their choice)
+    if (!("$$value" in el)) (el as unknown as Element).addEventListener("change", picked);
+    el.$$value = value === "" ? undefined : value;
+  }
 }
 
-/** Sets a <select>'s pending value (see setProperty) once one of its options has it. */
+function picked(this: Bag) {
+  this.$$value = this.value;
+}
+
+/** Sets a <select>'s value again (see setProperty) once its options changed, if it is not the one selected. */
 function selectPending(el: Node) {
   const v = (el as unknown as Bag).$$value;
-  if (v === undefined) return;
-  (el as unknown as Bag).value = v;
-  if ((el as unknown as Bag).value === String(v)) (el as unknown as Bag).$$value = undefined;
+  if (v !== undefined && (el as unknown as Bag).value !== String(v)) (el as unknown as Bag).value = v;
 }
 
 function setAttribute(el: Element, key: string, value: unknown) {
