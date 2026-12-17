@@ -47,6 +47,22 @@ describe("scanning routes/", () => {
     }
   });
 
+  test("an export list: a load by the name it is exported as, not by its local name (#210)", () => {
+    const root = folder({
+      "a.tsx": "const getData = () => 1; export { getData as load };\n" + page,
+      "b.tsx": "const load = () => 1; export { load as getData };\n" + page,
+      "c.tsx": "const x = 1, load = () => 1; export { x, load };\n" + page,
+      "api/d.ts": "const handler = () => null; export { handler as GET };",
+    });
+    try {
+      const routes = scanRoutes(root, () => {});
+      expect(routes.filter((r) => r.load).map((r) => r.seg)).toEqual(["a", "c"]);
+      expect(routes.find((r) => r.seg === "d")!.kind).toBe("endpoint");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("a page whose own code asks not to be indexed, or whose load only redirects, is marked noindex (the manifest's), read from its code", () => {
     const meta = (attrs: string) => `export default () => <>\n  <meta ${attrs} />\n  <p>don't</p>\n</>;\n`;
     const root = folder({
