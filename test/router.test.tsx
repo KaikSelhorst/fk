@@ -803,6 +803,15 @@ describe("base", () => {
     fire(root.firstChild!.childNodes[1], "click", { button: 0 });
     expect(window.location.pathname).toBe("/app");
   });
+
+  test("a protocol-relative URL (//host) is another site's: no base added (#225)", () => {
+    const root = mount(
+      <Router base="/app">
+        <Route path="/" component={() => <a href={href("//cdn.example.com/lib.js")}>cdn</a>} />
+      </Router>,
+    );
+    expect(html(root)).toBe('<a href="//cdn.example.com/lib.js">cdn</a>');
+  });
 });
 
 describe("on the server: <Router url>", () => {

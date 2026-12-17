@@ -328,7 +328,8 @@ function cleanBase(b: string): string {
 
 /** An app path with the base: "/users" is "/app/users"; one that has it already (from href()) stays. */
 const withBase = (base: string, to: string) =>
-  base !== "" && to.startsWith("/") && to !== base && !to.startsWith(base + "/") ? (to === "/" ? base : base + to) : to;
+  // (`//host` and `/\\host` are another site's URL, as a browser reads them: no base)
+  base !== "" && to.startsWith("/") && to[1] !== "/" && to[1] !== "\\" && to !== base && !to.startsWith(base + "/") ? (to === "/" ? base : base + to) : to;
 
 /**
  * Goes to `to`, a path in the app ("/users/42", "?tab=2", "#top", "../") or
