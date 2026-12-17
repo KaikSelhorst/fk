@@ -100,6 +100,9 @@ describe("locales", () => {
         // the default's prefix: the page without it
         const prefixed = await get("/en/posts/x");
         expect([prefixed.status, prefixed.headers.get("location")]).toEqual([301, "/posts/x"]);
+        // HEAD as GET (#208)
+        const head = await fetch(`${base}/en/posts/x`, { method: "HEAD", redirect: "manual" });
+        expect([head.status, head.headers.get("location")]).toEqual([301, "/posts/x"]);
         // its leading slashes one: a path on this site, never another's (//evil.com)
         for (const p of ["/en//evil.com/login", "/en///evil.com/login", "/en/\\evil.com/login", "/en/%5Cevil.com/login"])
           expect((await get(p)).headers.get("location")).toMatch(/^\/(?![/\\])/);
