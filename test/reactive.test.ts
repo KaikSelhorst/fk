@@ -547,5 +547,35 @@ describe("errors and recovery", () => {
     });
     expect(runs).toBe(1);
   });
+
+  test("a throwing memo behind another memo runs once for one write; read again later, it runs again (#181)", () => {
+    const s = signal(0);
+    let runs = 0;
+    const m1 = memo(() => {
+      runs++;
+      if (s.value > 0) throw new Error("x");
+      return s.value;
+    });
+    const m2 = memo(() => m1.value);
+    const seen: unknown[] = [];
+    createRoot(() =>
+      effect(() => {
+        try {
+          seen.push(m2.value);
+        } catch (e) {
+          seen.push((e as Error).message);
+        }
+      }),
+    );
+    runs = 0;
+    s.value = 1;
+    expect(runs).toBe(1);
+    s.value = 2;
+    expect(runs).toBe(2);
+    expect(seen).toEqual([0, "x", "x"]);
+    // a read from outside: it tries again
+    expect(() => m1.value).toThrow("x");
+    expect(runs).toBe(3);
+  });
 });
 

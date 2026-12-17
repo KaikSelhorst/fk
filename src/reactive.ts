@@ -70,6 +70,8 @@ export class Source<T = unknown> {
   /** Reads the value without subscribing (a memo is brought up to date first, as by `.value`). */
   peek(): T {
     if (this.state !== CLEAN) updateIfNecessary(this as unknown as Computation);
+    else if (this.val === ERRORED) retry(this as unknown as Computation);
+    if (this.val === ERRORED) throw errors.get(this)!.e;
     return this.val;
   }
   /** Called from its sink's owner's cleanups (as a Selector's): stops writing text node `t`. */
@@ -282,12 +284,30 @@ function read<T>(node: Source<T>): T {
   // dependency of the reader, so a later change reaches it
   if (listener !== null && listener !== node) track(node);
   if (node.state !== CLEAN) updateIfNecessary(node as Computation<T>);
+  else if (node.val === ERRORED) retry(node as Computation<T>);
+  if (node.val === ERRORED) throw errors.get(node)!.e;
   return node.val;
+}
+
+/** A memo's error while it is its value (see run), and the pass it threw in. */
+const errors = new WeakMap<Source, { e: unknown; pass: number }>();
+/** Counts the writes: what one write brings (its flush) is one pass. */
+let pass = 0;
+
+/**
+ * A memo whose value is an error, read again: in the pass it threw in (a
+ * reader up its chain, the same write), the error as it is; after (a later
+ * write, a read from outside any computation), it runs again, as it might
+ * not throw now (what it read that is no signal).
+ */
+function retry(node: Computation) {
+  if (errors.get(node)!.pass !== pass || (listener === null && !flushing)) run(node);
 }
 
 function write<T>(node: Source<T>, value: T) {
   if (node.equals === defaultEquals ? node.val === value : node.equals !== false && node.equals(node.val, value)) return;
   node.val = value;
+  pass++;
   // written by the effect that read it, in this run: it runs again once done,
   // on its first run too (not yet an observer: subscribed when its run ends)
   // (inside untrack(): the effect it set aside; a memo run inside it since: seenBy is the memo's, a later run's id)
@@ -461,7 +481,7 @@ function failed(node: Computation) {
 /** No error caught (see cleanNode). */
 const NO_ERROR: unknown = Symbol("fk.noError");
 
-/** A memo's value while it is failed: no value equals it (see run). */
+/** A memo's value while it is an error: no value equals it (see run). */
 const ERRORED: unknown = Symbol("fk.errored");
 
 function run(node: Computation) {
@@ -487,16 +507,17 @@ function run(node: Computation) {
   node.state = CLEAN;
   let value: unknown;
   let again = false;
+  let threw = false;
   try {
     value = node.fn(node.val === ERRORED ? undefined : node.val);
   } catch (e) {
-    // a memo is not left CLEAN with its old value: the next read tries again,
-    // and its next value is a change whatever it is (its readers saw the error)
-    if (!node.effect) {
-      failed(node);
-      node.val = ERRORED;
-    }
-    throw e;
+    if (node.effect) throw e;
+    // a memo keeps its error as its value until a source changes: each read
+    // throws it (see read), none runs it again; its next value is a change
+    // whatever it is (its readers saw the error)
+    threw = true;
+    value = ERRORED;
+    errors.set(node, { e, pass });
   } finally {
     // reconcile dependencies: keep the stable prefix, replace only the tail
     // (the cast is needed: TS cannot see that track() assigns newSources)
@@ -530,7 +551,18 @@ function run(node: Computation) {
   }
   // a custom equals is not asked about a memo's first value: there is nothing
   // to compare it with (nor about any value after undefined)
-  if (node.effect) {
+  if (threw) {
+    node.val = ERRORED;
+    // every reader runs again, and its read throws there
+    const obs = node.observers;
+    if (obs !== null)
+      for (let i = 0; i < obs.length; i += 2) {
+        const o = obs[i] as Computation;
+        if (o === listener) continue;
+        if (o.state === CHECK) o.state = DIRTY;
+        else stale(o);
+      }
+  } else if (node.effect) {
     node.val = value;
     if (again) {
       stale(node);
