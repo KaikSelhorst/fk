@@ -1106,13 +1106,18 @@ function bubble(this: Node, e: Event) {
   const key = "$$" + e.type;
   let node = e.target as Listening | null;
   Object.defineProperty(e, "currentTarget", { configurable: true, get: () => node ?? document });
-  while (node != null && (node as unknown) !== this) {
-    const handler = node[key] as ((e: Event) => void) | undefined;
-    if (handler !== undefined && !node.disabled) {
-      handler.call(node, e);
-      if (e.cancelBubble) return;
+  try {
+    while (node != null && (node as unknown) !== this) {
+      const handler = node[key] as ((e: Event) => void) | undefined;
+      if (handler !== undefined && !node.disabled) {
+        handler.call(node, e);
+        if (e.cancelBubble) return;
+      }
+      node = (node.parentNode ?? node.host ?? null) as Listening | null;
     }
-    node = (node.parentNode ?? node.host ?? null) as Listening | null;
+  } finally {
+    // the walk over: the event's own currentTarget again, for the listeners after (window's)
+    delete (e as unknown as Bag).currentTarget;
   }
 }
 

@@ -1030,14 +1030,17 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
   // accessors, as on the browser's events (fk redefines currentTarget on one it delegates)
   let seenTarget = target;
   let current: any = null;
-  const e: any = {
-    type,
+  // (on its prototype, as Event's: an own currentTarget fk defines and deletes leaves this one)
+  const accessors = {
     get target() {
       return seenTarget;
     },
     get currentTarget() {
       return current;
     },
+  };
+  const e: any = Object.assign(Object.create(accessors), {
+    type,
     eventPhase: 0,
     bubbles: true,
     cancelable: true,
@@ -1062,7 +1065,7 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
       path.forEach(([n], i) => n.host !== undefined && n.mode === "closed" && i < at && (cut = i + 1));
       return path.slice(cut).map(([n]) => n);
     },
-  };
+  });
   for (const k in init) if (k !== "original" && k !== "target" && k !== "later") e[k] = init[k];
   const run = (i: number, capture: boolean) => {
     const [n, seen] = path[i]!;

@@ -225,6 +225,20 @@ describe("dom", () => {
     on.value = true;
     expect(root.innerHTML).toBe('<div class="a" style="color: red;"></div>');
   });
+
+  test("after a delegated click, a window listener sees the window as currentTarget (#189)", () => {
+    const root = container();
+    let seen: unknown = null;
+    const onWindow = (e: Event) => void (seen = e.currentTarget);
+    (globalThis as any).window.addEventListener("click", onWindow);
+    try {
+      render(<button onClick={() => {}}>x</button>, root);
+      fire(root.firstChild, "click");
+      expect(seen).toBe((globalThis as any).window);
+    } finally {
+      (globalThis as any).window.removeEventListener("click", onWindow);
+    }
+  });
 });
 
 describe("For by=\"index\"", () => {
