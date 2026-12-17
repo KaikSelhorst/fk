@@ -179,7 +179,8 @@ function mutate(h: Handler, target: unknown[], method: string, args: unknown[]) 
   for (let i = 0; i < args.length; i++) args[i] = raw(args[i]);
   const result = (Array.prototype as unknown as Record<string, Function>)[method]!.apply(target, args);
   notify(h, ITEMS, 0);
-  return method === "splice" ? result : read(result);
+  // splice's removed items, as pop()'s and shift()'s: the store's (a write to one is seen)
+  return method === "splice" ? (result as unknown[]).map(read) : read(result);
 }
 
 const arrays: ProxyHandler<unknown[]> = {

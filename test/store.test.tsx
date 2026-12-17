@@ -288,4 +288,14 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     items.push(3);
     expect(html(root2)).toBe("<p>1</p>");
   });
+  test("items splice() removes are the store's, as pop()'s and shift()'s: a write to one is seen (#172)", () => {
+    const list = store([{ done: false }, { done: false }]);
+    const [x] = list.splice(0, 1);
+    list.push(x!);
+    let seen: boolean | undefined;
+    root(() => effect(() => void (seen = list[1]!.done)));
+    x!.done = true;
+    expect(seen).toBe(true);
+    expect(unwrap(list)[1]).toBe(unwrap(x));
+  });
 });
