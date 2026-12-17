@@ -442,4 +442,24 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     const svg = "http://www.w3.org/2000/svg";
     expect([a.namespaceURI, a.firstElementChild!.namespaceURI]).toEqual([svg, svg]);
   });
+  test("a class object's key with spaces is each of its classes, live or not (#198)", () => {
+    const root = container();
+    const on = signal(true);
+    const list = new Set<string>();
+    render(
+      <div>
+        <p class={{ "btn primary": on.value, " x ": true }}>a</p>
+        {/* (compiled, live as written; without the compiler, a function) */}
+        {compiled ? <p class={{ "y  z": on.value }}>b</p> : <p class={{ "y  z": () => on.value }}>b</p>}
+      </div>,
+      root,
+    );
+    // (the browser's DOMTokenList takes no space in a token, nor an empty one)
+    const ps = root.querySelectorAll("p");
+    for (const p of ps) for (const c of p.classList) list.add(c);
+    expect([...list].sort()).toEqual(["btn", "primary", "x", "y", "z"]);
+    on.value = false;
+    expect(ps[1]!.className).toBe("");
+    if (compiled) expect(ps[0]!.className).toBe("x");
+  });
 });

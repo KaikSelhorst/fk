@@ -638,12 +638,20 @@ class MElement extends MNode {
   get classList() {
     const get = () => this.className.split(/\s+/).filter(Boolean);
     const set = (l: string[]) => (this.className = l.join(" "));
+    // a token with a space, or empty, throws, as the browser's DOMTokenList does
+    const token = (c: string) => {
+      if (c === "") throw new DOMException("The token provided must not be empty.", "SyntaxError");
+      if (/\s/.test(c)) throw new DOMException(`The token provided ('${c}') contains HTML space characters, which are not valid in tokens.`, "InvalidCharacterError");
+      return c;
+    };
     return {
-      add: (c: string) => !get().includes(c) && set([...get(), c]),
-      remove: (c: string) => set(get().filter((x) => x !== c)),
+      add: (c: string) => !get().includes(token(c)) && set([...get(), c]),
+      remove: (c: string) => set(get().filter((x) => x !== token(c))),
       contains: (c: string) => get().includes(c),
+      [Symbol.iterator]: () => get()[Symbol.iterator](),
       toggle: (c: string, force?: boolean) => {
-        const on = force ?? !get().includes(c);
+        const on = force ?? !get().includes(token(c));
+        token(c);
         set(on ? [...get().filter((x) => x !== c), c] : get().filter((x) => x !== c));
         return on;
       },

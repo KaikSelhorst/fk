@@ -1030,8 +1030,11 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
     const list = el.classList;
     for (const k in value) {
       const v = (value as Bag)[k];
-      if (reactive(v)) bind(updateToggle, list, v, k, false);
-      else if (v) list.add(k);
+      if (!reactive(v)) {
+        if (v) toggle(list, k, true);
+      } else if (oneClass(k)) bind(updateToggle, list, v, k, false);
+      // (several classes: each bound, split once)
+      else for (const c of k.split(/\s+/)) if (c !== "") bind(updateToggle, list, v, c, false);
     }
     return;
   }
@@ -1398,11 +1401,23 @@ function updateClassName(this: Binding<HTMLElement>) {
 const setClass = (el: HTMLElement, _: undefined, value: unknown) => setClassName(el, value);
 
 /** `class={{ active: on.value }}`: each key on or off (a live object, evaluated again as a whole). */
+/** A class object's key on or off: each of its classes (`"btn primary"`, as the server writes it; the DOM takes one, no space). */
+function toggle(list: DOMTokenList, key: string, on: boolean) {
+  if (oneClass(key)) list.toggle(key, on);
+  else for (const c of key.split(/\s+/)) if (c !== "") list.toggle(c, on);
+}
+
+/** No space in it, nor empty (a loop: a regex test is 2.5× its time, on every update of a class object). */
+function oneClass(key: string): boolean {
+  for (let i = 0; i < key.length; i++) if (key.charCodeAt(i) <= 32) return false;
+  return key !== "";
+}
+
 function toggleClasses(el: Element, value: Bag) {
   // the last object's keys this one has not: removed (`{ [c.value]: true }` from a to b)
   const prev = (el as unknown as Bag).$$classes as Bag | undefined;
-  if (prev !== undefined) for (const k in prev) if (!(k in value) && prev[k]) el.classList.remove(k);
-  for (const k in value) el.classList.toggle(k, !!value[k]);
+  if (prev !== undefined) for (const k in prev) if (!(k in value) && prev[k]) toggle(el.classList, k, false);
+  for (const k in value) toggle(el.classList, k, !!value[k]);
   (el as unknown as Bag).$$classes = value;
 }
 
