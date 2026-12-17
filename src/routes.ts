@@ -2171,6 +2171,18 @@ export const withMessages =
 /** A locale's prefix: "" for the default, "/pt" for another. */
 const prefixOf = (l: string) => (i18n === undefined || l === i18n.def ? "" : "/" + l);
 
+/**
+ * A load's data key at a page's public path (a built file's): under a locale's prefix, the key of the
+ * path without it, then prefixed (a folder's parameters where the routes see them: /pt/users/1 and
+ * /pt/users/2 are two keys, the root layout's data in each locale its own).
+ */
+function publicDataKey(e: RouteEntry, path: string): string {
+  if (i18n === undefined) return dataKey(e, path);
+  const [l, rest] = underLocale(path);
+  const key = dataKey(e, rest);
+  return prefixOf(l) + (key === "/" && l !== i18n.def ? "" : key);
+}
+
 /** A path's first segment ("/pt/posts/x": "pt"), without splitting it whole. */
 const firstSegment = (path: string) => {
   const end = path.indexOf("/", 1);
@@ -3462,7 +3474,7 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
     // a static page's: as the build wrote it
     const s = staticFiles();
     const pub = pathKey(i18n === undefined ? url.pathname : prefixOf(requestLocale(request)!) + url.pathname);
-    const file = s !== undefined && s.pages.has(pub) ? s.data.get(e.id + " " + pathKey(dataKey(e, pub))) : undefined;
+    const file = s !== undefined && s.pages.has(pub) ? s.data.get(e.id + " " + pathKey(publicDataKey(e, pub))) : undefined;
     if (file !== undefined) return s!.send(file, request);
     data = await serverLoad(routes, e, found.params, url, request);
   } catch (err) {
@@ -3737,7 +3749,7 @@ export async function prerenderPages(
         if (d === null || d.status !== 200) throw new Error(`routes${key}: ${path}: the load of routes${keyOf(r)} answered ${d?.status} when run for the build: a static page's loads give its data (take it out of prerender()'s list)`);
         json = await d.text();
       }
-      data.push([r.id + " " + dataKey(r, path), json]);
+      data.push([r.id + " " + publicDataKey(r, path), json]);
     }
     return { route: key, path, html, data, headers: [...res.headers] };
   };

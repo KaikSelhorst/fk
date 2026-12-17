@@ -120,6 +120,26 @@ describe("locales", () => {
     });
   }, 60000);
 
+  test("a static page's layout data under a folder with parameters: its own per page in each locale (#204)", async () => {
+    const files = {
+      "app/routes/i18n.ts": APP["app/routes/i18n.ts"]!,
+      "app/messages/en.ts": 'export const hi = () => "hi";\n',
+      "app/messages/pt.ts": 'export const hi = () => "oi";\n',
+      "app/routes/index.tsx": "export default () => <p>home</p>;\n",
+      "app/routes/users/[id]/layout.tsx": 'import type { Children } from "fk";\nimport { type LayoutProps } from "fk/routes";\nexport const load = ({ params }: { params: { id: string } }) => ({ user: params.id });\nexport default (p: LayoutProps<typeof load> & { children: Children }) => <section data-user={p.data.user}>{p.children}</section>;\n',
+      "app/routes/users/[id]/index.tsx": 'import { prerender } from "fk/routes";\nexport const paths = prerender(() => [{ id: "1" }, { id: "2" }]);\nexport default () => <p>user</p>;\n',
+    };
+    await app(files, async (dir, b) => {
+      expect(b.stderr.toString()).toBe("");
+      expect(b.exitCode).toBe(0);
+      const m = JSON.parse(readFileSync(join(dir, "dist/static/manifest.json"), "utf8")) as { data: Record<string, string> };
+      const keys = Object.keys(m.data).map((k) => k.slice(k.indexOf(" ") + 1)).sort();
+      expect(keys).toEqual(["/pt/users/1", "/pt/users/2", "/users/1", "/users/2"]);
+      const user2 = Object.entries(m.data).find(([k]) => k.endsWith(" /pt/users/2"))![1];
+      expect(JSON.parse(readFileSync(join(dir, "dist/static", user2), "utf8"))).toEqual({ user: "2" });
+    });
+  });
+
   test("a variant's missing messages from its fallback; a right-to-left language's dir; the locales typed", async () => {
     const files = {
       "app/routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["ar", "pt-BR", "pt-PT"], fallback: { "pt-PT": "pt-BR" } });\n',
