@@ -51,6 +51,18 @@ export default () => A();
     expect(w.other).not.toBe(w.n);
   });
 
+  test("a function or a class written to (handler = f) and every item that writes it: one part; a namespace keeps the module whole (#167)", () => {
+    const code = `function handler() { return 1; }\nexport function setHandler(f: () => number) { handler = f; }\nexport const call = () => handler();\nexport const other = () => 2;\nclass K {}\nK = class {};\nexport const k = () => new K();\n`;
+    const a = parts(code);
+    const w = where(a);
+    expect(w.setHandler).toBe(w.handler);
+    expect(w.call).toBe(w.handler);
+    expect(w.other).not.toBe(w.handler);
+    expect(w.k).toBe(w.K);
+    parse(code, a);
+    expect(analyze(`namespace Util { export const x = 1; }\nexport const a = () => Util.x;\nexport const b = () => 2;\n`, undefined, 0)).toContain("a namespace");
+  });
+
   test("declarations that use each other: one part", () => {
     const code = `export function even(n: number): boolean { return n === 0 || odd(n - 1); }\nexport function odd(n: number): boolean { return n !== 0 && even(n - 1); }\nexport const z = () => 0;\n`;
     const w = where(parts(code));

@@ -203,6 +203,12 @@ export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<
   return { imports, exports, stars, specs, items, partOf, parts, locals, where, base };
 }
 
+/** Whether the masked code writes to `name` (`name = …`, `name += …`, `name++`): a local of that name too (a bigger part, never a broken one). */
+function assigned(m: string, name: string): boolean {
+  const n = name.replace(/\$/g, "\\$");
+  return new RegExp(`(?<![\\w$.])${n}\\s*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])|(?:\\+\\+|--)\\s*${n}(?![\\w$])|(?<![\\w$.])${n}\\s*(?:\\+\\+|--)`).test(m);
+}
+
 /** A module read (see analyze): its imports, exports and top-level items, each item's references filled. */
 export interface Scan {
   /** the code masked */
@@ -291,13 +297,16 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
       exports.set("default", { kind: "local", local: local ?? "default" });
       continue;
     }
+    // a namespace's code (TypeScript's, `namespace Util {}`): a value of its own, kept whole
+    if (/^(?:namespace|module)\s+[\w$]/.test(body)) return "a namespace";
     if ((x = /^(?:async\s+)?function\b\s*\*?\s*([\w$]+)/.exec(body))) {
-      items.push({ start: s, end, names: [x[1]!], pure: true, mutable: false, refs: new Set(), exported: exported && "named" });
+      // written to (`handler = f`, here or in a function): as a let, one part with what writes it (an import is read-only)
+      items.push({ start: s, end, names: [x[1]!], pure: true, mutable: assigned(m, x[1]!), refs: new Set(), exported: exported && "named" });
       if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
       continue;
     }
     if ((x = /^(?:abstract\s+)?class\s+([\w$]+)/.exec(body))) {
-      items.push({ start: s, end, names: [x[1]!], pure: pureClass(m, off, end), mutable: false, refs: new Set(), exported: exported && "named" });
+      items.push({ start: s, end, names: [x[1]!], pure: pureClass(m, off, end), mutable: assigned(m, x[1]!), refs: new Set(), exported: exported && "named" });
       if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
       continue;
     }
