@@ -415,4 +415,35 @@ describe("errors and recovery", () => {
     b.value = 0;
     expect(got).toEqual([0, "err", 0]);
   });
+
+  test("a cleanup that throws: the other cleanups run, the children are disposed, the effect stays live (#170)", () => {
+    const a = signal(0);
+    const log: string[] = [];
+    const errors: unknown[] = [];
+    let child = 0;
+    createRoot(() =>
+      effect(() => {
+        a.value;
+        const id = ++child;
+        effect(() => void log.push(`child ${id} ${a.value}`));
+        onCleanup(() => log.push("first"));
+        onCleanup(() => {
+          throw new Error("cleanup");
+        });
+        onCleanup(() => log.push("third"));
+      }),
+    );
+    for (const v of [1, 2, 3])
+      try {
+        a.value = v;
+      } catch (e) {
+        errors.push((e as Error).message);
+      }
+    // each write: the cleanups but the throwing one, one child (the new), the effect run again
+    expect(log.filter((l) => l === "first").length).toBe(3);
+    expect(log.filter((l) => l === "third").length).toBe(3);
+    expect(log.filter((l) => l.startsWith("child")).sort()).toEqual(["child 1 0", "child 2 1", "child 3 2", "child 4 3"]);
+    expect(errors).toEqual(["cleanup", "cleanup", "cleanup"]);
+  });
 });
+

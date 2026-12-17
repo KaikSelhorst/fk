@@ -446,12 +446,22 @@ function failed(node: Computation) {
     }
 }
 
+/** No error caught (see cleanNode). */
+const NO_ERROR: unknown = Symbol("fk.noError");
+
 /** A memo's value while it is failed: no value equals it (see run). */
 const ERRORED: unknown = Symbol("fk.errored");
 
 function run(node: Computation) {
-  // most memos own nothing: skip the call
-  if (node.owned !== null || node.cleanups !== null) cleanNode(node, false);
+  // most memos own nothing: skip the call. A cleanup that throws: the run goes on (the node
+  // stays live, its children are gone), the error thrown after it
+  let cleanupError: unknown = NO_ERROR;
+  if (node.owned !== null || node.cleanups !== null)
+    try {
+      cleanNode(node, false);
+    } catch (e) {
+      cleanupError = e;
+    }
   const prevOwner = currentOwner;
   const prevListener = listener;
   const prevCursor = cursor;
@@ -522,6 +532,7 @@ function run(node: Computation) {
         else stale(o);
       }
   }
+  if (cleanupError !== NO_ERROR) throw cleanupError;
 }
 
 /**
@@ -644,25 +655,56 @@ function loop(i: number, j: number): never {
 // ---------------------------------------------------------------------------
 
 function cleanNode(o: Owner, unsubscribe: boolean) {
+  // every child disposed and every cleanup run, even when one throws: the first error after
+  let error: unknown = NO_ERROR;
   const owned = o.owned;
   if (owned !== null) {
     o.owned = null;
-    if (Array.isArray(owned)) for (let i = 0; i < owned.length; i++) disposeOwner(owned[i]!);
-    else disposeOwner(owned);
+    if (!Array.isArray(owned)) error = attempt(disposeOwner, owned, error);
+    else
+      for (let i = 0; ; ) {
+        // (one try around the loop: the fast path pays nothing per child)
+        try {
+          for (; i < owned.length; i++) disposeOwner(owned[i]!);
+          break;
+        } catch (e) {
+          if (error === NO_ERROR) error = e;
+          i++;
+        }
+      }
   }
   const cleanups = o.cleanups;
   if (cleanups !== null) {
     o.cleanups = null;
-    for (let i = 0; i < cleanups.length; i++) {
-      const c = cleanups[i];
-      if (typeof c === "function") c();
-      else (c as Unsubscriber).unsubscribe(cleanups[++i], o); // a selector, a resource…
+    for (let i = 0; ; ) {
+      try {
+        for (; i < cleanups.length; i++) {
+          const c = cleanups[i];
+          if (typeof c === "function") c();
+          else (c as Unsubscriber).unsubscribe(cleanups[++i], o); // a selector, a resource…
+        }
+        break;
+      } catch (e) {
+        if (error === NO_ERROR) error = e;
+        i++;
+      }
     }
   }
   if (unsubscribe && o instanceof Computation && o.sources !== null) {
     unlinkFrom(o, 0);
     o.sources = null;
   }
+  if (error !== NO_ERROR) throw error;
+}
+
+/** `fn(x)`, its error kept if it is the first. */
+function attempt<T>(fn: (x: T) => void, x: T, error: unknown): unknown {
+  try {
+    fn(x);
+  } catch (e) {
+    if (error === NO_ERROR) return e;
+  }
+  return error;
 }
 
 /** Disposes an owner and everything it owns (computations, cleanups). */
