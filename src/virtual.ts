@@ -104,7 +104,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
     const d = Object.getOwnPropertyDescriptor(props, k)!;
     // on…, any case: a handler, or nothing (a string would be an inline handler)
     if (/^on/i.test(k)) {
-      if (d.get === undefined && typeof d.value === "function") outer.addEventListener(k.slice(2).toLowerCase(), d.value);
+      if (d.get === undefined && typeof d.value === "function") outer.addEventListener(k.charCodeAt(2) === 58 /* on:name, as written */ ? k.slice(3) : k.slice(2).toLowerCase(), d.value);
     } else $attr(outer, k, d.get !== undefined ? () => props[k] : d.value);
   }
   outer.addEventListener("scroll", () => (top.value = outer.scrollTop), { passive: true });

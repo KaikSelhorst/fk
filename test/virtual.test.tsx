@@ -213,6 +213,20 @@ describe("VirtualList", () => {
     expect(scrolled).toBe(1);
   });
 
+  test("an on:name handler listens for the event of that name, its case kept (#196)", () => {
+    const seen: string[] = [];
+    const props = { "on:cart-add": (e: Event) => seen.push(e.type), "on:Picked": (e: Event) => seen.push(e.type) };
+    const root = mount(() => (
+      <VirtualList each={range(3)} rowHeight={10} height={50} {...props}>
+        {(item: any) => <p>{item}</p>}
+      </VirtualList>
+    ));
+    const { scroller } = parts(root);
+    fire(scroller, "cart-add");
+    fire(scroller, "Picked");
+    expect(seen).toEqual(["cart-add", "Picked"]);
+  });
+
   test("an on… prop that is not a function, in any case, is never an inline handler", () => {
     const evil: Record<string, unknown> = { onclick: "alert(1)", ONERROR: "alert(2)" }; // as data would have them
     const root = mount(() => (
