@@ -272,4 +272,20 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     s.rows[0]!.label = "B";
     expect(html(root)).toBe("<ul><li>B</li></ul>");
   });
+  test("an array's length as text updates as items come and go, from 0 too (#168)", () => {
+    const items = store<number[]>([]);
+    const root = container();
+    render(<p>{() => items.length}</p>, root);
+    items.push(1);
+    items.push(2);
+    expect(html(root)).toBe("<p>2</p>");
+    items.length = 0;
+    expect(html(root)).toBe("<p>0</p>");
+    if (process.env.FK_COMPILE === "0") return;
+    // as the compiler binds a member path
+    const root2 = container();
+    render(<p>{items.length}</p>, root2);
+    items.push(3);
+    expect(html(root2)).toBe("<p>1</p>");
+  });
 });

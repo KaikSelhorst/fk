@@ -30,6 +30,8 @@ type Nodes = Record<PropertyKey, StoreNode>;
 
 /** A store property: its value is always the property's own (see storeText). */
 class StoreNode extends Source {}
+/** An array's contents or an object's keys: its value is no property's (always 0), never a text's (see storeText). */
+class ItemsNode extends Source {}
 
 /** For the dom: a member path's text as a sink of the store property it read (see storeText in reactive.ts). */
 function storeText(v: unknown, s: string, parent: Node, before: Node | null): boolean {
@@ -79,7 +81,7 @@ function wrap<T extends object>(value: T): T {
 /** Reads `key`'s node (created on first use), so the current computation depends on it. */
 function track(h: Handler, key: PropertyKey, value: unknown) {
   const n = (h.nodes ??= Object.create(null) as Nodes);
-  (n[key] ??= new StoreNode(value, key === ITEMS ? false : equal)).value;
+  (n[key] ??= key === ITEMS ? new ItemsNode(value, false) : new StoreNode(value, equal)).value;
 }
 
 const equal = (a: unknown, b: unknown) => a === b;
