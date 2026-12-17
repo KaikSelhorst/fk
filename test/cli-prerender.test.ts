@@ -87,6 +87,7 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
       expect(tag).toMatch(/^W\/"/);
       const again = await fetch(`${base}/posts/hello`, { headers: { "if-none-match": tag } });
       expect([again.status, again.headers.get("x-site")]).toEqual([304, "blog"]);
+      expect((await fetch(`${base}/posts/hello`, { headers: { "if-none-match": `"a", ${tag}` } })).status).toBe(304);
       expect(existsSync(join(top, "dist/static", m.pages["/posts/hello"] + ".gz"))).toBe(true);
       // its data for a navigation, as the build wrote it
       const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");

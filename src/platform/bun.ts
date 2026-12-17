@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { crc32, createGzip, deflateRawSync, constants as Z } from "node:zlib";
 import type { Disk } from "../form-body";
 import type { Platform, Socket, SocketData, SocketPeer, SocketSend } from "../routes";
+import { fresh } from "./fresh";
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
 export const COMPRESSIBLE = /\.(js|mjs|css|html|json|svg|txt|xml|wasm|ico)$/;
@@ -182,7 +183,7 @@ function staticPages(statics: string) {
           ? { "cache-control": "no-cache", ...own, etag: h.tag }
           : { "content-type": "application/json", "cache-control": "no-store" };
       if (h.encodings.length > 0) headers.vary = process.env.FK_ENDPOINT_FILES === "1" && own?.vary ? own.vary + ", accept-encoding" : "accept-encoding";
-      if ((h.page || (process.env.FK_ENDPOINT_FILES === "1" && own !== undefined)) && request.headers.get("if-none-match") === h.tag) return new Response(null, { status: 304, headers });
+      if ((h.page || (process.env.FK_ENDPOINT_FILES === "1" && own !== undefined)) && fresh(request, h.tag)) return new Response(null, { status: 304, headers });
       const accept = request.headers.get("accept-encoding") ?? "";
       const enc = h.encodings.includes("br") && accept.includes("br") ? "br" : h.encodings.includes("gzip") && accept.includes("gzip") ? "gzip" : null;
       if (enc !== null) headers["content-encoding"] = enc;
@@ -407,7 +408,7 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
             file = path + EXT[enc];
           }
         }
-        return headers.etag !== undefined && request.headers.get("if-none-match") === headers.etag
+        return headers.etag !== undefined && fresh(request, headers.etag)
           ? new Response(null, { status: 304, headers })
           : new Response(Bun.file(dir + file), { headers });
       }

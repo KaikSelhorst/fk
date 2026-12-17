@@ -94,6 +94,9 @@ describe("server rendering (a server entry)", () => {
         expect(again.status).toBe(304);
         expect(await again.text()).toBe("");
         expect((await fetch(`${base}/style.css`, { headers: { "if-none-match": 'W/"other"' } })).status).toBe(200);
+        // a list of tags, compared weakly, or * (#223)
+        expect((await fetch(`${base}/style.css`, { headers: { "if-none-match": `W/"other", ${etag.slice(2)}` } })).status).toBe(304);
+        expect((await fetch(`${base}/style.css`, { headers: { "if-none-match": "*" } })).status).toBe(304);
         // compressed at build time: brotli, else gzip, else as it is; the same bytes once decoded
         const plain = await (await fetch(`${base}/${entry}`, { headers: { "accept-encoding": "identity" }, decompress: false })).arrayBuffer();
         const br = await fetch(`${base}/${entry}`, { headers: { "accept-encoding": "gzip, deflate, br" }, decompress: false });

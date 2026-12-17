@@ -190,6 +190,7 @@ describe("fk build --target cloudflare", () => {
     const tag = res.headers.get("etag")!;
     expect(tag).toMatch(/^W\/"[0-9a-z]+"$/);
     expect((await ask("/about", { headers: { "if-none-match": tag } })).status).toBe(304);
+    expect((await ask("/about", { headers: { "if-none-match": `W/"a", ${tag}` } })).status).toBe(304);
     // the assets failing: their answer, not a 200 with the page's tag a browser would keep (#213)
     env.ASSETS.failing = true;
     res = await ask("/about");

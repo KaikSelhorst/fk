@@ -15,6 +15,7 @@
 import * as workers from "cloudflare:workers";
 import type { Platform, RouteEntry, SessionStore, SocketData, SocketPeer, SocketSend } from "../routes";
 import { socketOf } from "../routes";
+import { fresh } from "./fresh";
 
 /** A WebSocket in a Durable Object: what it keeps through a sleep. */
 interface CfSocket extends WebSocket {
@@ -101,7 +102,7 @@ function staticPages({ manifest: m, tags, at }: NonNullable<Worker["statics"]>) 
       const tag = tags[f];
       if (tagged && tag !== undefined) {
         headers.set("etag", tag);
-        if (request.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers });
+        if (fresh(request, tag)) return new Response(null, { status: 304, headers });
       }
       const res = await bound.ASSETS.fetch(new Request(new URL(at + f, request.url)));
       // its fetch failed: that answer as it is, never with the page's tag (a browser would keep the error as the page)
