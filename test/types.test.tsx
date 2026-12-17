@@ -135,6 +135,17 @@ test("server rendering types", () => {
   expect(typesOnly).toBeDefined();
 });
 
+test("attributes whose DOM property is a token list: sizes, sandbox, part (#268)", () => {
+  const typesOnly = () => {
+    <link rel="icon" sizes="32x32" href="/icon-32.png" />;
+    <iframe sandbox="allow-scripts" />;
+    <div part="label" />;
+    // @ts-expect-error a token list's other names are no attributes
+    <a relList="x" />;
+  };
+  expect(typesOnly).toBeDefined();
+});
+
 test("event props: the event and its element", () => {
   const typesOnly = () => {
     // the element as currentTarget, delegated or not; the event by its name

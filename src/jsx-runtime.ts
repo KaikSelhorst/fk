@@ -90,6 +90,9 @@ type HrefValue = Reactive<Exclude<RouteKey<"page">, `${string}[${string}`> | (st
  * number or boolean property, under its HTML name (the property's name in
  * lowercase: `tabindex`, `maxlength`, `readonly`).
  */
+/** HTML attributes whose DOM property is a DOMTokenList (classList and relList are `class` and `rel`, typed as strings). */
+type TokenLists = "sizes" | "sandbox" | "part";
+
 type Attributes<E> = {
   [K in keyof E as K extends string
     ? string extends K
@@ -102,6 +105,9 @@ type Attributes<E> = {
           : never
         : never
     : never]?: K extends "href" ? HrefValue : AttrValue;
+} & {
+  /** the attributes whose DOM property is a list of tokens, not a string: `sizes`, `sandbox`, `part` */
+  [K in keyof E & TokenLists]?: AttrValue;
 } & {
   /** the props fk sets as DOM properties, under their DOM names, with their types (`value`, `checked`, `innerHTML`) */
   // `value` also what a component's attribute stands for (`<li toast={toasts} value={t}>`): any value
