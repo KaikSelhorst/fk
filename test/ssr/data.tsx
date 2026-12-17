@@ -40,3 +40,19 @@ export const Waits = () => (
     </Suspense>
   </div>
 );
+
+// values JSON does not keep as they are (#214): the server renders what the browser hydrates
+const Kinds = () => {
+  const v = resource(async () => ({ d: new Date(0), m: new Map([["a", 1]]) }));
+  return <p>{() => (v.value === undefined ? "" : `${typeof v.value.d} ${v.value.m instanceof Map ? "map" : "object"}`)}</p>;
+};
+export const Typed = () => (
+  <Suspense fallback={<i>…</i>}>
+    <Kinds />
+  </Suspense>
+);
+const Big = () => {
+  const v = resource(async () => 1n);
+  return <p>{() => (v.error as Error | undefined)?.message ?? String(v.value)}</p>;
+};
+export const BigValue = () => <Big />;

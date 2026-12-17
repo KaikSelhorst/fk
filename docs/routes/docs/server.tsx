@@ -27,7 +27,8 @@ const Server = () => (
       </li>
       <li>
         <b>Data once.</b> A page's <code>load</code> and the resources load on the server; their values go with the page, and the browser starts
-        with them instead of asking again.
+        with them instead of asking again. They go as JSON, and the server renders them as the browser gets them: a <code>Date</code> is its
+        string, a <code>Map</code> an object, and a <code>BigInt</code> is the resource's error.
       </li>
       <li>
         <b>Search engines.</b> A crawler gets the whole page at once, with its complete head (see <a href="/docs/head">Head and status</a>).

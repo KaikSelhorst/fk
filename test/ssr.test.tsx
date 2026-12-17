@@ -235,6 +235,15 @@ describe("data", () => {
     expect(html(root)).toBe("<div><b>browser</b></div>");
     data.browserOnly.on = false;
   });
+
+  test("a value JSON changes (a Date, a Map) renders on the server as the browser hydrates it; a BigInt is an error that says so (#214)", async () => {
+    const markup = await serverRender("data", (app) => app.Typed());
+    expect(strip(markup)).toContain("<p>string object</p>");
+    const root = takeOver(markup, () => data.Typed());
+    expect(html(root)).toBe("<p>string object</p>");
+    // (the resource's error, not the page's 500)
+    expect(await serverRender("data", (app) => app.BigValue())).toContain("fk: a resource's value goes to the browser as JSON, and this one cannot");
+  });
 });
 
 describe("lazy", () => {

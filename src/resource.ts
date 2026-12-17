@@ -283,7 +283,14 @@ function load(r: Node) {
   if (p === null || typeof p !== "object" || typeof (p as PromiseLike<unknown>).then !== "function") {
     // on the server, a value at once is sent to the browser too (undefined
     // is not: JSON drops it, and the page needs no script for it)
-    if (r.k !== null && r.w !== null && p !== undefined) shared.data![r.k] = p;
+    if (r.k !== null && r.w !== null && p !== undefined) {
+      try {
+        p = shared.data![r.k] = asSent(p);
+      } catch (err) {
+        batchCall(fail, r, err);
+        return;
+      }
+    }
     batchCall(ok, r, p);
     return;
   }
@@ -292,6 +299,8 @@ function load(r: Node) {
   // on the server: the page waits for it, and sends its value to the browser
   const k = r.k;
   if (k !== null && r.w !== null) {
+    // (rendered as the browser gets it)
+    p = Promise.resolve(p).then(asSent);
     const data = shared.data!;
     const failed = shared.failed!;
     r.w.push(Promise.resolve(p).then((v) => (data[k] = v), (e) => (failed[k] = e)));
@@ -304,6 +313,21 @@ function load(r: Node) {
       if (id === r.id) batchCall(fail, r, err);
     },
   );
+}
+
+/**
+ * On the server: a resource's value as the browser hydrates it, its JSON (a Date its string, a Map
+ * `{}`), so the server's HTML is the browser's; one JSON cannot carry (a BigInt) is an error that says so.
+ */
+function asSent(v: unknown): unknown {
+  if (v === undefined) return v;
+  try {
+    return JSON.parse(JSON.stringify(v));
+  } catch (e) {
+    throw new Error(
+      `fk: a resource's value goes to the browser as JSON, and this one cannot (${(e as Error).message}): give a value JSON keeps (a BigInt as a string, a Date as its ISO string, a Map as an object)`,
+    );
+  }
 }
 
 // The end of the latest load, each run in a batch (batchCall: no closure).
