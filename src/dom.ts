@@ -418,7 +418,7 @@ function adopt(value: unknown): First | null {
     // its clone function); in production the server's markup is trusted
     const c = value.clone as (() => Node) & { $t?: string };
     const el = takeElement(process.env.NODE_ENV === "production" ? undefined : (c.$t ??= (c() as Element).localName));
-    if (el === null) return (tail = hp.insertBefore(fresh(() => materialize(value)), hc));
+    if (el === null) return (tail = instead(fresh(() => materialize(value))));
     if (value.wire !== null) within(el, el.firstChild, () => value.wire!(el, value.values!));
     return (tail = el);
   }
@@ -428,7 +428,7 @@ function adopt(value: unknown): First | null {
     if (process.env.NODE_ENV !== "production" && hotWrap !== null && typeof t !== "string" && (t as HotComponent).$hot !== undefined) return adopt(hotWrap(t, value.props));
     if (typeof t !== "string") return adopt(untrack(() => t(value.props as never)));
     const el = takeElement(t);
-    if (el === null) return (tail = hp.insertBefore(fresh(() => buildElement(t, value.props)), hc));
+    if (el === null) return (tail = instead(fresh(() => buildElement(t, value.props))));
     within(el, el.firstChild, () => buildElement(t, value.props, el));
     return (tail = el);
   }
@@ -467,6 +467,19 @@ function adopt(value: unknown): First | null {
     return (tail = value as Node);
   }
   return (tail = hp.insertBefore(value as Node, hc));
+}
+
+/**
+ * Puts `node`, made because the server wrote something else at the cursor, in place of
+ * that: its element or text (not a marker of fk's, a region's), so the page does not keep both.
+ */
+function instead(node: Node): Node {
+  const n = hc;
+  if (n !== null && (n.nodeType === 1 || n.nodeType === 3)) {
+    hc = n.nextSibling;
+    hp.replaceChild(node, n);
+  } else hp.insertBefore(node, n);
+  return node;
 }
 
 /** A compiled template's nodes, created. */

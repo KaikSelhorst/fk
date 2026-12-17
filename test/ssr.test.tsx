@@ -551,6 +551,25 @@ describe("hydration mismatches", () => {
     mismatch.flag.value = false;
     expect(html(root)).toContain("<i>no</i>");
   });
+
+  test("an element where the server wrote another replaces it: the server's is not left in the page (#194)", async () => {
+    mismatch.where.client = false;
+    const markup = await serverRender("mismatch", (app) => app.Swap());
+    mismatch.where.client = true;
+    const warn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (m: string) => warnings.push(m);
+    const root = container();
+    root.innerHTML = markup;
+    try {
+      hydrated.push(hydrate(() => mismatch.Swap(), root));
+    } finally {
+      console.warn = warn;
+      mismatch.where.client = false;
+    }
+    expect(html(root)).toBe("<section><span>client</span><div><em>client</em></div></section>");
+    expect(warnings.some((w) => w.includes("<span> expected, <p> found"))).toBe(true);
+  });
 });
 
 describe("a route's load that fails", () => {
