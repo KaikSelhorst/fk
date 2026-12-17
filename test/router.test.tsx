@@ -737,6 +737,8 @@ describe("route keys: href and params", () => {
     expect(href("/posts/[slug]", { params: { slug: "a b" } })).toBe("/posts/a%20b");
     expect(href("/docs/[...rest]", { params: { rest: "guide/a b" } })).toBe("/docs/guide/a%20b");
     expect(href("/about")).toBe("/about");
+    // the path's only: a query's and a hash's brackets are their own (#226)
+    expect(href("/posts/[slug]?filter[tag]=js#a[b]" as "/posts/[slug]", { params: { slug: "a" } })).toBe("/posts/a?filter[tag]=js#a[b]");
   });
 
   test("a link to a key goes through href(); navigate takes a key and its params", () => {

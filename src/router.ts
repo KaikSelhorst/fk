@@ -93,8 +93,13 @@ export type To<T extends string> = string extends T
 export type ParamsFor<T extends string> = T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? { params?: ParamsOf<T> } : { params: ParamsOf<T> }) : { params?: undefined };
 
 /** `[slug]` and `[...rest]` in `to` filled from `params`, each value encoded (a rest's slashes kept). */
-const fill = (to: string, params?: Params) =>
-  params ? to.replace(/\[(\.{3})?([^\]]+)\]/g, (_, rest, k) => (rest ? params[k]!.split("/") : [params[k]!]).map(encodeURIComponent).join("/")) : to;
+const fill = (to: string, params?: Params) => {
+  if (!params) return to;
+  // the path only: a query's or a hash's brackets are theirs (`?filter[tag]=js`)
+  const end = to.search(/[?#]/);
+  const path = end === -1 ? to : to.slice(0, end);
+  return path.replace(/\[(\.{3})?([^\]]+)\]/g, (_, rest, k) => (rest ? params[k]!.split("/") : [params[k]!]).map(encodeURIComponent).join("/")) + (end === -1 ? "" : to.slice(end));
+};
 
 /** The options of `T`: its `params`, required when it is a page's key with any. */
 export type WithParams<T extends string, O = {}> = T extends RouteKey<"page">
