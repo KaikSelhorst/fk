@@ -562,6 +562,9 @@ describe("<html lang> written in a component", () => {
     app.lang.value = "pt-BR";
     const html = await server.renderToString(() => app.Page(), { prefix: '<!doctype html><html class="x"><head></head><body>', suffix: "</body></html>" });
     expect(html.startsWith('<!doctype html><html class="x" lang="pt-BR"><head><title>Page</title></head><body>')).toBe(true);
+    // its attributes as written there: escaped once, single quotes and bare values kept (#217)
+    const own = await server.renderToString(() => app.Page(), { prefix: `<!doctype html><html data-a="a&amp;b" class='y z' hidden lang=en><head></head><body>`, suffix: "</body></html>" });
+    expect(own.startsWith(`<!doctype html><html data-a="a&amp;b" class='y z' hidden lang="pt-BR"><head>`)).toBe(true);
   });
 
   test("with children: an error that says fk writes the document", async () => {

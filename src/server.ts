@@ -402,15 +402,17 @@ function withHtml(prefix: string, page: Page): string {
   if (page.html.size === 0) return prefix;
   const tag = /<html(\s[^>]*)?>/i.exec(prefix);
   if (tag === null) return prefix;
+  // each attribute as it is written: the prefix's as they are there (HTML already, either quotes), the page's escaped
   const all = new Map<string, string | null>();
-  for (const m of (tag[1] ?? "").matchAll(/([^\s=]+)(?:="([^"]*)")?/g)) all.set(m[1]!.toLowerCase(), m[2] ?? "");
-  for (const [k, v] of page.html) all.set(k, v);
+  for (const m of (tag[1] ?? "").matchAll(/([^\s=]+)(\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+))?/g)) all.set(m[1]!.toLowerCase(), ` ${m[1]}${m[2] === undefined ? "" : m[2].replace(/^\s*=\s*/, "=")}`);
+  const set = (k: string, v: string | null) => all.set(k, v === null ? null : v === "" ? ` ${k}` : ` ${k}="${escAttr(v)}"`);
+  for (const [k, v] of page.html) set(k, v);
   if (page.html.has("lang") && !page.html.has("dir")) {
-    const lang = all.get("lang");
-    all.set("dir", lang && rightToLeft(lang) ? "rtl" : null);
+    const lang = page.html.get("lang");
+    set("dir", lang && rightToLeft(lang) ? "rtl" : null);
   }
   let html = "<html";
-  for (const [k, v] of all) if (v !== null) html += v === "" ? ` ${k}` : ` ${k}="${escAttr(v)}"`;
+  for (const v of all.values()) if (v !== null) html += v;
   return prefix.slice(0, tag.index) + html + ">" + prefix.slice(tag.index + tag[0].length);
 }
 
