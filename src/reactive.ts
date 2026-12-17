@@ -909,11 +909,29 @@ export function bind<E, S extends BindingSource>(
 /** Groups writes: effects run only once at the end. */
 export function batch<T>(fn: () => T): T {
   batchDepth++;
+  let result: T;
   try {
-    return fn();
-  } finally {
-    if (--batchDepth === 0) flush();
+    result = fn();
+  } catch (e) {
+    flushAfter(e);
   }
+  if (--batchDepth === 0) flush();
+  return result!;
+}
+
+/**
+ * The end of a batch whose function threw `e`: its writes flushed, then `e`
+ * thrown. An effect that throws in that flush does not replace it: reported
+ * on its own (reportError: the console, the window's error event).
+ */
+function flushAfter(e: unknown): never {
+  if (--batchDepth === 0)
+    try {
+      flush();
+    } catch (late) {
+      globalThis.reportError?.(late);
+    }
+  throw e;
 }
 
 /** Runs without tracking dependencies. */
@@ -1054,9 +1072,10 @@ export function batchCall(fn: Function, self: unknown, arg: unknown): void {
   batchDepth++;
   try {
     fn.call(self, arg);
-  } finally {
-    if (--batchDepth === 0) flush();
+  } catch (e) {
+    flushAfter(e);
   }
+  if (--batchDepth === 0) flush();
 }
 
 /** Creates a root scope that is only destroyed manually via `dispose`. */

@@ -490,5 +490,28 @@ describe("errors and recovery", () => {
     );
     expect([t.peek(), runs2]).toEqual([2, 3]);
   });
+
+  test("batch(fn): fn's error is the one thrown, an effect's error in the flush after it reported on its own (#176)", () => {
+    const a = signal(0);
+    createRoot(() =>
+      effect(() => {
+        if (a.value === 1) throw new Error("effect");
+      }),
+    );
+    const reported: unknown[] = [];
+    const original = globalThis.reportError;
+    globalThis.reportError = (e: unknown) => void reported.push((e as Error).message);
+    try {
+      expect(() =>
+        batch(() => {
+          a.value = 1;
+          throw new Error("fn");
+        }),
+      ).toThrow("fn");
+      expect(reported).toEqual(["effect"]);
+    } finally {
+      globalThis.reportError = original;
+    }
+  });
 });
 
