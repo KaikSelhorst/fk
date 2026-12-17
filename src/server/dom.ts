@@ -129,6 +129,19 @@ export function markup(value: unknown): string {
 /** An element's content, as an element's only child is rendered (no region of its own). */
 const content = (v: unknown) => markup(reactive(v) ? readThrough(v) : v);
 
+/** Whether what is being rendered is in an SVG element (a component's `<title>` is then its own: see $Title). */
+let inSvg = false;
+/** `fn` rendered in an SVG element or not. */
+function within<T>(svg: boolean, fn: () => T): T {
+  const prev = inSvg;
+  inSvg = svg;
+  try {
+    return fn();
+  } finally {
+    inSvg = prev;
+  }
+}
+
 /**
  * Whether a link goes to the page being rendered: installed by fk/router (its
  * Router knows the request's URL), so `aria-current="page"` is in the HTML.
@@ -160,7 +173,7 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
   html += ">";
   if (VOID.has(tag)) return html;
   if (!compiledChildren) {
-    const inner = select ? $ssel(props.value, childrenOf(tag, props)) : childrenOf(tag, props);
+    const inner = within(tag === "svg" || (inSvg && tag !== "foreignObject"), () => (select ? $ssel(props.value, childrenOf(tag, props)) : childrenOf(tag, props)));
     // a first line feed the parser drops (`<pre>\nfoo` is "foo"): one more before it
     html += LF_TAGS.has(tag) ? $slf(inner) : inner;
   }
@@ -310,12 +323,12 @@ export function $scls(cls: unknown): string {
 }
 
 /** A hole among static siblings: its content between markers (a live value is the region itself). */
-export function $sh(value: unknown): string {
-  return "<!--[-->" + content(value) + "<!---->";
+export function $sh(value: unknown, svg?: 1): string {
+  return "<!--[-->" + (svg === undefined ? content(value) : within(true, () => content(value))) + "<!---->";
 }
 
-/** An element's only child. */
-export const $sc = content;
+/** An element's only child (`svg`: in an SVG element). */
+export const $sc = (value: unknown, svg?: 1): string => (svg === undefined ? content(value) : within(true, () => content(value)));
 
 /** A text-only tag's content (`<title>`, `<style>`, `<textarea>`). */
 export function $st(value: unknown): string {
@@ -734,7 +747,8 @@ export function $Html(props: Record<string, unknown>): null {
   return null;
 }
 
-export const $Title = (p: Record<string, unknown>) => headTag("title", p);
+/** `<title>`: the document's, or inside an `<svg>` (a component's, `<Icon><title>…`) an SVG element's own, its tooltip. */
+export const $Title = (p: Record<string, unknown>): Markup | null => (inSvg ? new Markup(`<title>${escText(text(p.children))}</title>`) : headTag("title", p));
 export const $Meta = (p: Record<string, unknown>) => headTag("meta", p);
 export const $Link = (p: Record<string, unknown>) => headTag("link", p);
 

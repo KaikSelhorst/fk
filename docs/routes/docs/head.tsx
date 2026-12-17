@@ -17,7 +17,9 @@ const Head = () => (
     <p>
       <code>&lt;title&gt;</code>, <code>&lt;meta&gt;</code> and <code>&lt;link&gt;</code> written in any component go to the document's head,
       on the server and in the browser, and <code>&lt;html lang&gt;</code> to the document's <code>&lt;html&gt;</code>. One per key; the
-      latest rendered wins and the one before is back when it goes. Nothing to import.
+      latest rendered wins and the one before is back when it goes. Nothing to import. A <code>&lt;title&gt;</code> inside an{" "}
+      <code>&lt;svg&gt;</code>, written there or by a component (<code>{"<Icon><title>Close</title></Icon>"}</code>), is the SVG's own: its
+      tooltip and its name for screen readers.
     </p>
     <Code>{`
       const Post = () => (

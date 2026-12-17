@@ -25,3 +25,17 @@ export const Page = (p: { missing?: boolean }) => (
     </Suspense>
   </article>
 );
+
+// a <title> a component puts in an <svg>: the SVG element's own, its tooltip (#192)
+const Inner = () => <title>Inner</title>;
+const Icon = (p: { children?: any }) => <svg>{p.children}</svg>;
+export const Svg = () => (
+  <div>
+    <svg>
+      <Inner />
+    </svg>
+    <Icon>
+      <title>Close</title>
+    </Icon>
+  </div>
+);

@@ -1,6 +1,6 @@
 import { container, document, window } from "./dom-shim";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
-import { hydrate } from "fk";
+import { hydrate, render } from "fk";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
 import { navigate } from "fk/router";
 import * as basic from "./ssr/basic";
@@ -462,6 +462,27 @@ describe("head and status", () => {
     heads.title.value = "Other";
     expect(document.title).toBe("Other & co");
     (document.head as any).innerHTML = "";
+  });
+
+  test("a <title> a component puts in an <svg> is the SVG element's own, rendered and hydrated there, not the document's (#192)", async () => {
+    document.title = "app";
+    const { app, server } = await serverBuild("heads");
+    const page = await (await server.renderToResponse(() => app.Svg(), { stream: false })).text();
+    const body = page.slice(page.indexOf('<div id="app">') + 14, page.lastIndexOf("</div>"));
+    expect(strip(body)).toContain("<div><svg><title>Inner</title></svg><svg><title>Close</title></svg></div>");
+    expect(page.slice(0, page.indexOf("</head>"))).not.toContain("Inner");
+    const root = takeOver(body, () => heads.Svg());
+    expect(document.title).toBe("app");
+    const t = root.querySelectorAll("title");
+    expect([...t].map((x: any) => [x.namespaceURI, x.textContent])).toEqual([
+      ["http://www.w3.org/2000/svg", "Inner"],
+      ["http://www.w3.org/2000/svg", "Close"],
+    ]);
+    // rendered on the client alone too
+    const fresh = container();
+    hydrated.push(render(() => heads.Svg(), fresh));
+    expect(html(fresh)).toBe("<div><svg><title>Inner</title></svg><svg><title>Close</title></svg></div>");
+    expect(document.title).toBe("app");
   });
 });
 

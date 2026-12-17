@@ -910,14 +910,15 @@ export class Codegen {
       // (a style's text is raw: the browser does not decode it, see $srt)
       if (lf && slots[0]?.kind === "text" && slots[0].text.startsWith("\n")) stat += "\n";
       if (slots.length === 1 && slots[0]!.kind === "dyn") {
-        const code = `${el.name === "style" ? "_$srt" : textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)})`;
+        // (in an SVG element: its components' <title> is its own, see $Title)
+        const code = `${el.name === "style" ? "_$srt" : textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)}${childSvg && !textTag ? ", 1" : ""})`;
         dyn(lf ? `_$slf(${code})` : code);
       }
       else
         for (const slot of slots) {
           if (slot.kind === "text") stat += escapeText(slot.text);
           else if (slot.kind === "el") walk(slot.node, childSvg, inner);
-          else dyn(`_$sh(${val(slot.x)})`);
+          else dyn(`_$sh(${val(slot.x)}${childSvg ? ", 1" : ""})`);
         }
       if (selected !== null) {
         flush();

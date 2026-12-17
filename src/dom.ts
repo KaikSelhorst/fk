@@ -45,9 +45,13 @@ import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, enumerated, ma
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
+import { $Title as headTitle } from "./head";
 
 // the head's tags (<title>, <meta>, <link> anywhere) and Status: the browser's side
-export { $Html, $Link, $Meta, $Title, Status } from "./head";
+export { $Html, $Link, $Meta, Status } from "./head";
+
+/** `<title>`: the document's, or inside an `<svg>` (a component's, `<Icon><title>…`) an SVG element's own, its tooltip. */
+export const $Title = (p: Record<string, unknown>): Node | null => (inSVG ? dynamicElement("title", p, true) : headTitle(p));
 
 /** A store's plain object or array, behind its proxy (see store.ts). */
 const RAW = Symbol.for("fk.raw");
