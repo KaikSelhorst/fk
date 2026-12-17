@@ -207,7 +207,8 @@ const MEMO = 0;
 export const RENDER = 1;
 const USER = 2;
 
-const defaultEquals = <T>(a: T, b: T) => a === b;
+/** The same value: `===`, and NaN is NaN (a NaN written over NaN is no change, as Object.is has it; 0 and -0 the same, as `===`). */
+const defaultEquals = <T>(a: T, b: T) => a === b || (a !== a && b !== b);
 
 // ---------------------------------------------------------------------------
 // Dependency tracking
@@ -305,7 +306,7 @@ function retry(node: Computation) {
 }
 
 function write<T>(node: Source<T>, value: T) {
-  if (node.equals === defaultEquals ? node.val === value : node.equals !== false && node.equals(node.val, value)) return;
+  if (node.equals === defaultEquals ? node.val === value || (value !== value && node.val !== node.val) : node.equals !== false && node.equals(node.val, value)) return;
   node.val = value;
   pass++;
   // written by the effect that read it, in this run: it runs again once done,
@@ -558,7 +559,7 @@ function run(node: Computation) {
     if (obs !== null)
       for (let i = 0; i < obs.length; i += 2) {
         const o = obs[i] as Computation;
-        if (o === listener) continue;
+        if (o === listener || o === untracked) continue;
         if (o.state === CHECK) o.state = DIRTY;
         else stale(o);
       }
@@ -568,16 +569,16 @@ function run(node: Computation) {
       stale(node);
       if (batchDepth === 0 && !flushing) flush();
     }
-  } else if (node.equals === defaultEquals ? node.val !== value : node.equals === false || node.val === undefined || node.val === ERRORED || !node.equals(node.val, value)) {
+  } else if (node.equals === defaultEquals ? node.val !== value && (value === value || node.val === node.val) : node.equals === false || node.val === undefined || node.val === ERRORED || !node.equals(node.val, value)) {
     node.val = value;
-    // whoever is reading this memo right now (listener) already gets the new
-    // value. An observer in CHECK was marked by the write, with everything
+    // whoever is reading this memo right now (listener, or the effect
+    // untrack() set aside) already gets the new value. An observer in CHECK was marked by the write, with everything
     // below it: it only needs to become DIRTY
     const obs = node.observers;
     if (obs !== null)
       for (let i = 0; i < obs.length; i += 2) {
         const o = obs[i] as Computation;
-        if (o === listener) continue;
+        if (o === listener || o === untracked) continue;
         if (o.state === CHECK) o.state = DIRTY;
         else stale(o);
       }

@@ -152,7 +152,7 @@ const objects: ProxyHandler<Bag> = {
     const v = raw(value);
     // its own key (`constructor` is the prototype's: a new key, as Object.keys sees it)
     const had = Object.hasOwn(target, key);
-    if (had && target[key] === v) return true;
+    if (had && (target[key] === v || (v !== v && target[key] !== target[key]))) return true;
     // a setter runs with the proxy as `this`: its writes notify too. Not
     // Reflect.set(target, key, v, receiver): it writes a plain property
     // through the proxy as well (2.75× slower in V8, measured)
@@ -223,7 +223,8 @@ const arrays: ProxyHandler<unknown[]> = {
   },
   set(this: Handler, target, key, value) {
     const v = raw(value);
-    if ((target as unknown as Bag)[key] === v && key in target) return true;
+    const was = (target as unknown as Bag)[key];
+    if ((was === v || (v !== v && was !== was)) && key in target) return true;
     (target as unknown as Bag)[key] = v;
     notify(this, ITEMS, 0);
     return true;

@@ -577,5 +577,30 @@ describe("errors and recovery", () => {
     expect(() => m1.value).toThrow("x");
     expect(runs).toBe(3);
   });
+
+  test("an untracked read of a memo the effect tracked before runs it once; NaN over NaN is no change (#182)", () => {
+    const s = signal(0);
+    const x = signal(0);
+    const m = memo(() => s.value);
+    let runs = 0;
+    createRoot(() =>
+      effect(() => {
+        runs++;
+        x.value;
+        if (runs === 1) m.value;
+        else untrack(() => m.value);
+      }),
+    );
+    batch(() => {
+      x.value = 1;
+      s.value = 1;
+    });
+    expect(runs).toBe(2);
+    const n = signal(NaN);
+    let nRuns = 0;
+    createRoot(() => effect(() => void (nRuns++, n.value)));
+    n.value = NaN;
+    expect(nRuns).toBe(1);
+  });
 });
 

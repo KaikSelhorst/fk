@@ -333,4 +333,12 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     expect(s.a.n).toBe(1);
     expect(Reflect.ownKeys(s.a)).toEqual(["n"]);
   });
+  test("NaN written over NaN is no change (#182)", () => {
+    const s = store({ n: NaN, list: [NaN] });
+    let runs = 0;
+    root(() => effect(() => void (runs++, s.n, s.list[0])));
+    s.n = NaN;
+    s.list[0] = NaN;
+    expect(runs).toBe(1);
+  });
 });
