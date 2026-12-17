@@ -60,3 +60,5 @@ export const Rows = (p: { rows: string[] }) => (
     <For each={p.rows}>{(r) => <tr><td>{r}</td></tr>}</For>
   </table>
 );
+// the keys style takes in lowercase for a vendor, and float's (#220)
+export const StyledVendors = () => <p style={{ cssFloat: "left", webkitLineClamp: 2, mozAppearance: "none" }}>a</p>;

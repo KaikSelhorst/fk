@@ -70,6 +70,10 @@ describe("server rendering and hydration", () => {
     expect(spread).toBe('<video src="/v.mp4"></video>');
   });
 
+  test("cssFloat is float, a vendor's key in lowercase is prefixed with - (#220)", async () => {
+    expect(await serverRender("basic", (app) => app.StyledVendors())).toBe('<p style="float:left;-webkit-line-clamp:2;-moz-appearance:none">a</p>');
+  });
+
   test("an object style's camelCase keys are written as CSS names, written or spread (#25)", async () => {
     expect(await serverRender("basic", (app) => app.Styled())).toBe(
       '<p style="font-size:20px;background-color:red;z-index:2;--x:1;-webkit-line-clamp:2;-ms-flex:1;color:blue">a</p>',

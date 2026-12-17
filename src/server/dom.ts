@@ -248,11 +248,16 @@ function css(v: Record<string, unknown>): string {
 
 /**
  * A property's CSS name: a camelCase key as the browser's `style[key]` reads
- * it (`fontSize` is font-size, `WebkitLineClamp` -webkit-line-clamp,
- * `msFlex` -ms-flex); one with a `-` (`--x`, `font-size`) as written.
+ * it (`fontSize` is font-size, `WebkitLineClamp` and `webkitLineClamp` -webkit-line-clamp,
+ * `msFlex` -ms-flex, `cssFloat` float); one with a `-` (`--x`, `font-size`) as written.
  */
 const cssName = (k: string) =>
-  k.includes("-") || !/[A-Z]/.test(k) ? k : (k.startsWith("ms") && /[A-Z]/.test(k[2] ?? "") ? "-" : "") + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+  k.includes("-") || !/[A-Z]/.test(k)
+    ? k
+    : k === "cssFloat"
+      ? "float"
+      : // (a vendor's in lowercase too, as style takes it: webkitLineClamp, mozAppearance)
+        (/^(webkit|moz|ms)[A-Z]/.test(k) ? "-" : "") + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
 
 // ---------------------------------------------------------------------------
 // Compiled templates (the compiler's SSR mode)
