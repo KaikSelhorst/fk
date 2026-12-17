@@ -486,7 +486,7 @@ export function fitFonts(
         const data = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(url);
         if (data !== null) {
           kind = KINDS[data[1]!.toLowerCase()];
-          if (kind !== undefined) bytes = data[2] ? new Uint8Array(Buffer.from(data[3]!, "base64")) : new TextEncoder().encode(decodeURIComponent(data[3]!));
+          if (kind !== undefined) bytes = data[2] ? new Uint8Array(Buffer.from(data[3]!, "base64")) : percentDecoded(data[3]!);
         } else if (!/^(?:[a-z]+:|\/\/|#)/i.test(url)) {
           kind = KINDS[/\.(\w+)(?:[?#].*)?$/.exec(url)?.[1]?.toLowerCase() ?? ""];
           if (kind !== undefined) bytes = file(url, i);
@@ -563,6 +563,15 @@ export function fitFonts(
 /** An image's file kind, by its data: URL's type. */
 const IMAGES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/avif": "avif", "image/gif": "gif", "image/svg+xml": "svg" };
 
+/** A data: URL's text, its %XX decoded; null for one with a bad % (the CSS left as it is, not the build's error). */
+function percentDecoded(data: string): Uint8Array | null {
+  try {
+    return new TextEncoder().encode(decodeURIComponent(data));
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A built stylesheet's images that Bun wrote into it as base64 (any file up
  * to 128 kB: a background, an icon) taken out into files of their own when
@@ -576,8 +585,9 @@ export function cssImages(css: string, base: string, write: (name: string, bytes
   return css.replace(/url\(\s*(["']?)data:(image\/[\w+.-]+)(;base64)?,([^"')]*)\1\s*\)/gi, (whole, _q, type: string, b64: string | undefined, data: string) => {
     const kind = IMAGES[type.toLowerCase()];
     if (kind === undefined) return whole;
-    const bytes = b64 ? new Uint8Array(Buffer.from(data, "base64")) : new TextEncoder().encode(decodeURIComponent(data));
-    if (bytes.length <= limit) return whole;
+    const bytes = b64 ? new Uint8Array(Buffer.from(data, "base64")) : percentDecoded(data);
+    // (one a browser would not read either, a % not followed by two hex digits: left as it is)
+    if (bytes === null || bytes.length <= limit) return whole;
     const name = `image-${Bun.hash(bytes).toString(36).slice(0, 8)}.${kind}`;
     write(name, bytes);
     return `url("${base}/_fk/asset/${name}")`;

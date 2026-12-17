@@ -151,4 +151,11 @@ describe("fonts: a fallback fitted from a font file's metrics", () => {
     expect(written).toEqual([expect.stringMatching(/^image-[a-z0-9]+\.png$/)]);
     expect(out).toBe(`.a{background:url("/repo/_fk/asset/${written[0]}")}.b{background:url("data:image/svg+xml;base64,${Buffer.from("<svg/>").toString("base64")}")}`);
   });
+
+  test("a data: URL with a % a browser would not read either: left as it is, not the build's error (#221)", () => {
+    const svg = `.a{background:url("data:image/svg+xml,<svg width=100%>${"x".repeat(5000)}</svg>")}`;
+    expect(cssImages(svg, "", () => {})).toBe(svg);
+    const font = `@font-face{font-family:A;src:url("data:font/woff2,%E0%A4%A")}`;
+    expect(fontCss(font, "", () => null, () => {})).toContain("data:font/woff2,%E0%A4%A");
+  });
 });
