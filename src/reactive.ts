@@ -820,15 +820,19 @@ class Selector<K> {
   // one reader per key is the common case (a list row), so a key maps to the
   // reader itself and only upgrades to a Set when a second reader shows up
   declare subs: Map<K, Computation | Set<Computation>>;
+  /** the reader whose read brings it up to date: running, it sees the new value already (not staled again) */
+  declare reader: Computation | null;
   constructor() {
     this.subs = new Map();
+    this.reader = null;
   }
 
   notify(key: K) {
     const s = this.subs.get(key);
     if (s === undefined) return;
-    if (s instanceof Set) for (const c of s) stale(c);
-    else stale(s);
+    if (s instanceof Set) {
+      for (const c of s) if (c !== this.reader) stale(c);
+    } else if (s !== this.reader) stale(s);
   }
 
   /** Hands `from`'s subscription to `key` over to `to` (see promote). */
@@ -891,7 +895,14 @@ export function selector<K>(source: ReadonlySignal<K> | (() => K)): (key: K) => 
       }
     }
     // written but not run yet (in a batch, a handler): run now, as a memo would
-    if (node.state !== CLEAN) updateIfNecessary(node);
+    if (node.state !== CLEAN) {
+      sel.reader = l;
+      try {
+        updateIfNecessary(node);
+      } finally {
+        sel.reader = null;
+      }
+    }
     return key === current;
   };
 }

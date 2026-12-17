@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { batch, createRoot, effect, isSignal, memo, onCleanup, selector, signal, untrack } from "../src/reactive";
+import { batch, createRoot, effect, isSignal, memo, onCleanup, renderEffect, selector, signal, untrack } from "../src/reactive";
 
 describe("reactive", () => {
   test("signal reads and writes", () => {
@@ -525,6 +525,27 @@ describe("errors and recovery", () => {
       }),
     );
     expect([(a as any).observers?.length ?? 0, (b as any).observers?.length ?? 0]).toEqual([0, 0]);
+  });
+
+  test("selector: the reader whose read brings it up to date runs once in the batch (#180)", () => {
+    const src = signal(0);
+    const other = signal(0);
+    let runs = 0;
+    createRoot(() => {
+      const isSel = selector(src);
+      // queued before the selector: it runs first, and its read updates the selector
+      renderEffect(() => {
+        other.value;
+        runs++;
+        isSel(1);
+      });
+    });
+    runs = 0;
+    batch(() => {
+      other.value = 1;
+      src.value = 1;
+    });
+    expect(runs).toBe(1);
   });
 });
 
