@@ -344,6 +344,9 @@ describe("fk/sound", () => {
     // the default: a tap
     sounds({ tap: {} }).tap();
     expect(notes.splice(0)[0]!.attack).toBe(0.006);
+    // as long as the note: 4/5 of it, time left to decay (#184)
+    sounds({ swell: { attack: 0.3, length: 0.1 } }).swell();
+    expect(notes.splice(0)[0]!.attack).toBe(0.08);
   });
 
   test("an echo only when asked", () => {

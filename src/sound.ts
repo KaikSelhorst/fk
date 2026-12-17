@@ -29,7 +29,7 @@ export interface Synth {
    * amplitude of each harmonic from the note's own (`[1, 0, 0.4]`: the note and its third harmonic, hollow)
    */
   wave?: Exclude<OscillatorType, "custom"> | readonly number[];
-  /** seconds to the note's peak; 0.006 by default (a tap: longer is softer) */
+  /** seconds to the note's peak; 0.006 by default (a tap: longer is softer), at most 4/5 of its length */
   attack?: number;
   /** each note's length, seconds; 0.1 by default */
   length?: number;
@@ -285,9 +285,10 @@ export function sounds<const C extends Record<string, Cue>>(cues: C, options: So
           // (the harmonics' amplitudes, their phases 0: the browser normalizes the wave's peak)
           else osc.setPeriodicWave((timbre ??= a.createPeriodicWave(new Float32Array([0, ...wave]), new Float32Array(wave.length + 1))));
           osc.frequency.value = 440 * 2 ** ((notes[i]! - 69) / 12);
-          // a fast attack, then a decay to silence: a note, not a click
+          // a fast attack, then a decay to silence: a note, not a click (an attack as long as the note
+          // would leave no time to decay, the note cut at its peak: at most 4/5 of it)
           gain.gain.setValueAtTime(0, at);
-          gain.gain.linearRampToValueAtTime(peak, at + (cue.attack ?? 0.006));
+          gain.gain.linearRampToValueAtTime(peak, at + Math.min(cue.attack ?? 0.006, length * 0.8));
           gain.gain.exponentialRampToValueAtTime(1e-4, at + length);
           osc.connect(gain).connect(to);
           osc.start(at);

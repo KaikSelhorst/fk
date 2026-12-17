@@ -59,7 +59,7 @@ const Sound = () => (
     </ul>
     <p>
       Each cue takes a <code>wave</code> (<code>"sine"</code>, <code>"triangle"</code>, <code>"square"</code>, <code>"sawtooth"</code>, or
-      a timbre of its own, below), an <code>attack</code> and a <code>length</code> in seconds, an <code>octave</code> for <code>"scale"</code> and <code>"chord"</code>, and a{" "}
+      a timbre of its own, below), an <code>attack</code> and a <code>length</code> in seconds (the attack at most 4/5 of the length), an <code>octave</code> for <code>"scale"</code> and <code>"chord"</code>, and a{" "}
       <code>volume</code>; the set, a <code>volume</code> of its own, an <code>echo</code>, and a <code>key</code> for its scale and
       chords (<code>"C"</code> by default: <code>{'{ key: "D" }'}</code>, <code>"F#"</code>, <code>"Bb"</code>); a call, a{" "}
       <code>volume</code> against them: <code>{"ui.like({ volume: 0.5 })"}</code>. The same cue twice within 60 ms (a burst of one
