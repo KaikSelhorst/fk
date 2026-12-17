@@ -40,12 +40,17 @@ export const text = (c: unknown): string => {
 /** What makes two head elements the same one (null: each is its own). Shared with the server's side. */
 export function keyOf(tag: string, p: Props): string | null {
   if (tag === "title") return "title";
+  // (a media query: one per screen, `theme-color` light and dark)
+  const media = p.media != null ? ` ${read(p.media)}` : "";
   if (tag === "meta") {
     const k = p.name ?? p.property ?? p["http-equiv"] ?? (p.charset != null ? "charset" : null);
-    return k == null ? null : "meta:" + read(k);
+    return k == null ? null : "meta:" + read(k) + media;
   }
   const rel = read(p.rel);
-  return "link:" + (rel === "canonical" || rel === "icon" ? rel : `${rel} ${read(p.href) ?? ""}`);
+  if (rel === "canonical") return "link:canonical";
+  // an icon per size and type (an SVG one and a 32×32 PNG): a page's of the same kind replaces the layout's
+  if (typeof rel === "string" && /(^|\s)icon(\s|$)/i.test(rel)) return `link:${rel} ${read(p.sizes) ?? ""} ${read(p.type) ?? ""}${media}`;
+  return `link:${rel} ${read(p.href) ?? ""}`;
 }
 
 /** The attributes of a head element (children aside). Shared with the server's side. */
@@ -95,7 +100,16 @@ function hydrating(): boolean {
  * its element is taken over; a page's own tag can have it as well).
  */
 function tag(name: string, props: Props): null {
-  const key = untrack(() => keyOf(name, props));
+  // its key follows the attributes that make it (a stylesheet's live href: the element of the new one)
+  renderEffect(() => {
+    const key = keyOf(name, props);
+    untrack(() => keyed(name, props, key));
+  });
+  return null;
+}
+
+/** tag()'s element for one key: taken out when the key changes, or when it goes. */
+function keyed(name: string, props: Props, key: string | null): void {
   const keys = attrs(props);
   // what it shows: its attributes as set (a value left out, false or a script URL: none)
   const entry = { v: {} as Record<string, string> };
@@ -113,7 +127,7 @@ function tag(name: string, props: Props): null {
     const e = document.head.appendChild(document.createElement(name));
     renderEffect(() => show(e, compute()));
     onCleanup(() => e.remove());
-    return null;
+    return;
   }
   let st = stacks.get(key);
   if (st === undefined) {
@@ -142,7 +156,6 @@ function tag(name: string, props: Props): null {
       else stack.el.remove();
     }
   });
-  return null;
 }
 
 // The components the compiler (and the JSX runtime) make of `<title>`,

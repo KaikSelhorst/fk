@@ -62,7 +62,8 @@ const Head = () => (
             <code>&lt;meta&gt;</code>
           </td>
           <td>
-            its <code>name</code>, <code>property</code> (Open Graph), <code>http-equiv</code>, or <code>charset</code>
+            its <code>name</code>, <code>property</code> (Open Graph), <code>http-equiv</code>, or <code>charset</code>, and its{" "}
+            <code>media</code> (a <code>theme-color</code> for light and one for dark)
           </td>
         </tr>
         <tr>
@@ -70,7 +71,9 @@ const Head = () => (
             <code>&lt;link&gt;</code>
           </td>
           <td>
-            its <code>rel</code> and <code>href</code>; <code>rel</code> alone for <code>canonical</code> and <code>icon</code>
+            its <code>rel</code> and <code>href</code> (a live <code>href</code>: the key of the new one); <code>rel</code> alone for{" "}
+            <code>canonical</code>; an icon's <code>rel</code>, <code>sizes</code>, <code>type</code> and <code>media</code> (an SVG icon and a
+            32×32 PNG: two)
           </td>
         </tr>
       </tbody>

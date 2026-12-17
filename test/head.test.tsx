@@ -101,6 +101,28 @@ describe("the document's head", () => {
     dispose();
   });
 
+  test("icons of other sizes or types, metas for other media, are each their own; a stylesheet's live href moves it to its new key (#195)", () => {
+    const css = signal("/a.css");
+    const dispose = render(
+      <>
+        <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+        <link rel="icon" sizes="32x32" type="image/png" href="/icon-32.png" />
+        <meta name="theme-color" media="(prefers-color-scheme: light)" content="white" />
+        <meta name="theme-color" media="(prefers-color-scheme: dark)" content="black" />
+        <link rel="stylesheet" href={() => css.value} />
+      </>,
+      container(),
+    );
+    expect(tags()).toEqual(["link:icon=/icon.svg", "link:icon=/icon-32.png", "meta:theme-color=white", "meta:theme-color=black", "link:stylesheet=/a.css"]);
+    css.value = "/b.css";
+    const other = render(<link rel="stylesheet" href="/b.css" />, container());
+    expect(tags().filter((t) => t.startsWith("link:stylesheet"))).toEqual(["link:stylesheet=/b.css"]);
+    other();
+    expect(tags().filter((t) => t.startsWith("link:stylesheet"))).toEqual(["link:stylesheet=/b.css"]);
+    dispose();
+    expect(tags()).toEqual([]);
+  });
+
   test("a layout's and its page's meta of one key: the page's shown, and none left once both are gone, whatever order they go in (#39)", () => {
     const Page = () => <meta name="description" content="post" />;
     const Layout = (p: { children: any }) => (
