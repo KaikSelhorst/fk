@@ -1046,8 +1046,10 @@ function assign(el: Element, key: string, value: unknown, svg: boolean) {
   if (key === "class") {
     // an object toggles its keys; any other value: the DOM makes it a string
     if (value !== null && typeof value === "object") toggleClasses(el, value as Bag);
-    else if (svg) el.setAttribute("class", (value ?? "") as string);
-    else setClassName(el as HTMLElement, value);
+    else if (!svg) setClassName(el as HTMLElement, value);
+    // (an SVG element's className is no string: its attribute)
+    else if (value == null || typeof value === "boolean") el.removeAttribute("class");
+    else el.setAttribute("class", value as string);
     return;
   }
   if (key === "style") {
@@ -1394,7 +1396,12 @@ function setClassName(el: HTMLElement, value: unknown) {
   // an object is written in place, `class={{ … }}` (the compiler sees it); computed, a class is a string
   if (process.env.NODE_ENV !== "production" && value !== null && typeof value === "object")
     console.warn("fk: class got an object from an expression: write the object in place, class={{ active: on.value }}, or give a string");
-  const v = (value ?? "") as string;
+  // false, true, null, undefined: no class, as the server writes none (`class={on.value && "x"}`)
+  if (value == null || typeof value === "boolean") {
+    if (el.hasAttribute("class")) el.removeAttribute("class");
+    return;
+  }
+  const v = value as string;
   if (el.className !== v) el.className = v;
 }
 

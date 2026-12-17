@@ -398,4 +398,21 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     s.value = { color: "blue" };
     expect(html(root)).toBe('<p style="color: blue;">y</p>');
   });
+  test("class={false}, true, null or undefined is no class, as on the server (#186)", () => {
+    const root = container();
+    const on = signal(false);
+    render(
+      <div>
+        <p class={on.value && "x"}>a</p>
+        <p class={() => on.value && "x"}>b</p>
+        <svg class={() => on.value && "x"} />
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><p>a</p><p>b</p><svg></svg></div>");
+    on.value = true;
+    expect(html(root)).toContain('<p class="x">b</p><svg class="x"></svg>');
+    on.value = false;
+    expect(html(root)).toContain("<p>b</p><svg></svg>");
+  });
 });
