@@ -1053,9 +1053,17 @@ function assign(el: Element, key: string, value: unknown, svg: boolean) {
     return;
   }
   if (key === "style") {
+    const style = (el as HTMLElement).style;
+    // what the last value set and this one does not: gone (an object after another, or after a string)
+    const prev = (el as unknown as Bag).$$style;
     if (value == null) el.removeAttribute("style");
-    else if (typeof value === "string") (el as HTMLElement).style.cssText = value;
-    else for (const k in value as Bag) setStyle((el as HTMLElement).style, k, (value as Bag)[k]);
+    else if (typeof value === "string") style.cssText = value;
+    else {
+      if (typeof prev === "string") style.cssText = "";
+      else if (prev != null) for (const k in prev as Bag) if (!(k in (value as Bag))) setStyle(style, k, null);
+      for (const k in value as Bag) setStyle(style, k, (value as Bag)[k]);
+    }
+    (el as unknown as Bag).$$style = value;
     return;
   }
   if (PROPERTIES.has(key)) {
@@ -1382,7 +1390,11 @@ const setClass = (el: HTMLElement, _: undefined, value: unknown) => setClassName
 
 /** `class={{ active: on.value }}`: each key on or off (a live object, evaluated again as a whole). */
 function toggleClasses(el: Element, value: Bag) {
+  // the last object's keys this one has not: removed (`{ [c.value]: true }` from a to b)
+  const prev = (el as unknown as Bag).$$classes as Bag | undefined;
+  if (prev !== undefined) for (const k in prev) if (!(k in value) && prev[k]) el.classList.remove(k);
   for (const k in value) el.classList.toggle(k, !!value[k]);
+  (el as unknown as Bag).$$classes = value;
 }
 
 function updateClasses(this: Binding<Element>) {

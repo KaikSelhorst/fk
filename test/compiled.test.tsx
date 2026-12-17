@@ -415,4 +415,23 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     on.value = false;
     expect(html(root)).toContain("<p>b</p><svg></svg>");
   });
+  test("a live class or style object: the keys the last one had and this one has not are removed (#187)", () => {
+    const root = container();
+    const c = signal("a");
+    const on = signal(true);
+    const css = signal<string | Record<string, string>>("margin: 1px");
+    render(
+      <div>
+        {/* (compiled, an object in place is live; without the compiler, a function of it) */}
+        {compiled ? <p class={{ [c.value]: true }}>a</p> : <p class={() => ({ [c.value]: true })}>a</p>}
+        <p style={() => (on.value ? { color: "red" } : { background: "blue" })}>b</p>
+        <p style={css}>c</p>
+      </div>,
+      root,
+    );
+    c.value = "b";
+    on.value = false;
+    css.value = { color: "red" };
+    expect(html(root)).toBe('<div><p class="b">a</p><p style="background: blue;">b</p><p style="color: red;">c</p></div>');
+  });
 });
