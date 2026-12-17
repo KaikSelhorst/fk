@@ -446,6 +446,9 @@ function failed(node: Computation) {
     }
 }
 
+/** A memo's value while it is failed: no value equals it (see run). */
+const ERRORED: unknown = Symbol("fk.errored");
+
 function run(node: Computation) {
   // most memos own nothing: skip the call
   if (node.owned !== null || node.cleanups !== null) cleanNode(node, false);
@@ -463,10 +466,14 @@ function run(node: Computation) {
   let value: unknown;
   let again = false;
   try {
-    value = node.fn(node.val);
+    value = node.fn(node.val === ERRORED ? undefined : node.val);
   } catch (e) {
-    // a memo is not left CLEAN with its old value: the next read tries again
-    if (!node.effect) failed(node);
+    // a memo is not left CLEAN with its old value: the next read tries again,
+    // and its next value is a change whatever it is (its readers saw the error)
+    if (!node.effect) {
+      failed(node);
+      node.val = ERRORED;
+    }
     throw e;
   } finally {
     // reconcile dependencies: keep the stable prefix, replace only the tail
@@ -501,7 +508,7 @@ function run(node: Computation) {
       stale(node);
       if (batchDepth === 0 && !flushing) flush();
     }
-  } else if (node.equals === defaultEquals ? node.val !== value : node.equals === false || node.val === undefined || !node.equals(node.val, value)) {
+  } else if (node.equals === defaultEquals ? node.val !== value : node.equals === false || node.val === undefined || node.val === ERRORED || !node.equals(node.val, value)) {
     node.val = value;
     // whoever is reading this memo right now (listener) already gets the new
     // value. An observer in CHECK was marked by the write, with everything

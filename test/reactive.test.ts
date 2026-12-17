@@ -374,3 +374,45 @@ describe("dev warning", () => {
     expect(msg).toContain("batch(");
   });
 });
+
+describe("errors and recovery", () => {
+  test("a memo that recovers to its value from before an error: its readers see it again (#169)", () => {
+    const a = signal(0);
+    const m = memo(() => {
+      if (a.value === 1) throw new Error("err");
+      return a.value;
+    });
+    const seen: unknown[] = [];
+    createRoot(() =>
+      effect(() => {
+        try {
+          seen.push(m.value);
+        } catch {
+          seen.push("err");
+        }
+      }),
+    );
+    a.value = 1;
+    a.value = 0;
+    expect(seen).toEqual([0, "err", 0]);
+    // with an equals of its own too
+    const b = signal(0);
+    const e = memo(() => {
+      if (b.value === 1) throw new Error("err");
+      return { n: b.value };
+    }, { equals: (x, y) => x.n === y.n });
+    const got: unknown[] = [];
+    createRoot(() =>
+      effect(() => {
+        try {
+          got.push(e.value.n);
+        } catch {
+          got.push("err");
+        }
+      }),
+    );
+    b.value = 1;
+    b.value = 0;
+    expect(got).toEqual([0, "err", 0]);
+  });
+});
