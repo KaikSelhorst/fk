@@ -501,7 +501,13 @@ function run(node: Computation) {
     // reconcile dependencies: keep the stable prefix, replace only the tail
     // (the cast is needed: TS cannot see that track() assigns newSources)
     const added = newSources as (Source | number)[] | null;
-    if (added !== null) {
+    // disposed while it ran (it disposed its own root): unsubscribed already, nothing new kept
+    if (node.disposed) {
+      if (node.sources !== null) {
+        unlinkFrom(node, 0);
+        node.sources = null;
+      }
+    } else if (added !== null) {
       if (node.sources === null) adoptSources(node, added);
       else {
         unlinkFrom(node, cursor);

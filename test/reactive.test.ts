@@ -513,5 +513,18 @@ describe("errors and recovery", () => {
       globalThis.reportError = original;
     }
   });
+
+  test("an effect that disposes its root, then reads a new source: subscribed to nothing (#179)", () => {
+    const a = signal(0);
+    const b = signal(0);
+    createRoot((dispose) =>
+      effect(() => {
+        a.value;
+        dispose();
+        b.value;
+      }),
+    );
+    expect([(a as any).observers?.length ?? 0, (b as any).observers?.length ?? 0]).toEqual([0, 0]);
+  });
 });
 
