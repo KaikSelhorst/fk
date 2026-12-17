@@ -17,6 +17,8 @@ describe("locales", () => {
       'import { href } from "fk/router";\nimport { alternate, format, locale, messages } from "fk/i18n";\n' +
       "export default () => {\n  const t = messages();\n  const other = locale() === \"en\" ? \"pt\" : \"en\";\n" +
       '  return (\n    <main>\n      <p id="hello">{t.hello("Ada")}</p>\n      <p id="items">{t.items(2)}</p>\n      <p id="date">{format.date(new Date(0), { dateStyle: "long" })}</p>\n      <a id="post" href={href("/posts/[slug]", { params: { slug: "x" } })}>post</a>\n      <a id="switch" href={alternate(other)} hreflang={other}>switch</a>\n    </main>\n  );\n};\n',
+    // a load that sends the reader on: to the page in their language (#207)
+    "app/routes/old.tsx": 'import { redirect } from "fk/routes";\nexport const load = () => { throw redirect("/about"); };\nexport default () => <p>old</p>;\n',
     "app/routes/posts/[slug].tsx":
       'import { type PageProps } from "fk/routes";\nimport { locale, messages } from "fk/i18n";\nexport const load = () => ({ l: locale(), m: messages().hello("load") });\nexport default (p: PageProps<typeof load>) => <p id="loaded">{p.data.l}: {p.data.m}</p>;\n',
   };
@@ -113,6 +115,11 @@ describe("locales", () => {
         expect(text(postPage, "loaded")).toBe("pt: Olá, load");
         const data = await (await get(`/pt/posts/x/__fk/${readFileSync(join(dir, ".fk/server.ts"), "utf8").match(/id: "(\d+)", kind: "page", dir: \["posts"\]/)![1]!}.json`)).text();
         expect(data).toContain("Olá, load");
+        // a load's redirect: under the page's locale, on a direct load and in a navigation (#207)
+        const oldId = readFileSync(join(dir, ".fk/server.ts"), "utf8").match(/id: "(\d+)", kind: "page", dir: \[\], seg: "old"/)![1]!;
+        expect((await get("/pt/old")).headers.get("location")).toBe("/pt/about");
+        expect((await get(`/pt/old/__fk/${oldId}.json`)).headers.get("x-fk-redirect")).toBe("/pt/about");
+        expect((await get("/old")).headers.get("location")).toBe("/about");
         // the header alone, at a page's URL, is no data request (#206)
         expect(await (await get("/pt/posts/x", { "x-fk-data": "1" })).text()).toContain("<!doctype html>");
         expect(data).toContain("Olá, load");

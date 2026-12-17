@@ -183,8 +183,11 @@ export const error = <const T, const S extends number>(body: T, status: S, init?
  */
 export function redirect<T extends string>(to: To<T>, ...options: WithParams<T>): Response {
   const location = href<string>(to, ...(options as unknown as []));
-  // (an app's absolute path under the deploy base: href() adds it only where a router renders)
-  return new Response(null, { status: 302, headers: { location: asHeader(BASE !== "" ? baseUrl(BASE, "href", location) : location) } });
+  // (an app's absolute path under the deploy base and the request's locale prefix, once: href() adds
+  // them only where a router renders; a navigation's router then finds it under its base already)
+  const s = i18n !== undefined ? scope?.getStore() : undefined;
+  const base = s !== undefined ? localeBase(s.request) : BASE;
+  return new Response(null, { status: 302, headers: { location: asHeader(base !== "" ? baseUrl(base, "href", location) : location) } });
 }
 
 /**

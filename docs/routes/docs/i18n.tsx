@@ -17,7 +17,7 @@ const I18n = () => (
     <p>
       <code>routes/i18n.ts</code> names the app's languages, with <code>fk/i18n</code>'s <code>locales()</code>. Each has its messages, <code>messages/&lt;locale&gt;.ts</code> (<code>.tsx</code> with JSX in a message), and its pages
       under its prefix: <code>/pt/posts/x</code> is <code>routes/posts/[slug].tsx</code> in Portuguese, the default with none. Links,{" "}
-      <code>href()</code> and <code>navigate()</code> keep a page's locale.
+      <code>href()</code>, <code>navigate()</code> and a load's <code>redirect()</code> keep a page's locale.
     </p>
     <Code title="routes/i18n.ts">{`
       import { locales } from "fk/i18n";
