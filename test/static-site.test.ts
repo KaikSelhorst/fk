@@ -26,6 +26,10 @@ describe("a URL under the deploy base", () => {
     expect(baseUrl("/repo", "srcset", "/a.png 1x, /b.png 2x")).toBe("/repo/a.png 1x, /repo/b.png 2x");
     expect(baseUrl("/repo", "srcset", "/a.png 480w,\n  /b.png 800w")).toBe("/repo/a.png 480w, /repo/b.png 800w");
     expect(baseUrl("/repo", "srcset", "data:image/png;base64,iVBOR,w0K 1x, /b.png 2x")).toBe("data:image/png;base64,iVBOR,w0K 1x, /repo/b.png 2x");
+    // candidates with no space after the comma; a query or a fragment right after the base (#197)
+    expect(baseUrl("/repo", "srcset", "/a.png 1x,/b.png 2x")).toBe("/repo/a.png 1x, /repo/b.png 2x");
+    expect(baseUrl("/repo", "srcset", "/a.png,, /b.png 2x")).toBe("/repo/a.png, /repo/b.png 2x");
+    expect([baseUrl("/repo", "href", "/repo?x=1"), baseUrl("/repo", "href", "/repo#h"), baseUrl("/repo", "href", "/repository")]).toEqual(["/repo?x=1", "/repo#h", "/repo/repository"]);
   });
 });
 

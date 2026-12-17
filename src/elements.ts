@@ -100,16 +100,30 @@ export const scriptUrlWarning = (name: string, value: string) => `fk: ${name}=${
  * a relative one and one already under it stay; each of a srcset's.
  */
 export function baseUrl(base: string, name: string, value: string): string {
-  if (name === "srcset")
-    return value
-      .split(/,\s+/)
-      .map((c) => {
-        const t = c.trim();
-        const sp = t.search(/\s/);
-        return sp === -1 ? baseUrl(base, "src", t) : baseUrl(base, "src", t.slice(0, sp)) + t.slice(sp);
-      })
-      .join(", ");
-  if (value.charCodeAt(0) !== 47 || value.charCodeAt(1) === 47 || value === base || value.startsWith(base + "/")) return value;
+  if (name === "srcset") {
+    // its candidates as HTML reads them: a URL up to a space (commas at its end end the candidate),
+    // then its descriptors up to a comma (`/a.png 1x,/b.png 2x`: two)
+    let out = "";
+    for (let i = 0; i < value.length; ) {
+      const lead = /^[\s,]*/.exec(value.slice(i))![0];
+      i += lead.length;
+      if (i >= value.length) break;
+      if (out !== "") out += ", ";
+      const url = /^\S*/.exec(value.slice(i))![0];
+      i += url.length;
+      const bare = url.replace(/,+$/, "");
+      out += baseUrl(base, "src", bare);
+      if (bare.length < url.length) continue;
+      const rest = /^[^,]*/.exec(value.slice(i))![0];
+      out += rest.trimEnd();
+      i += rest.length;
+    }
+    return out;
+  }
+  if (value.charCodeAt(0) !== 47 || value.charCodeAt(1) === 47 || value === base) return value;
+  // already under the base: its path, a query or a fragment after it
+  const after = value.charCodeAt(base.length);
+  if (value.startsWith(base) && (after === 47 || after === 63 || after === 35)) return value;
   return value === "/" ? base + "/" : base + value;
 }
 
