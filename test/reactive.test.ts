@@ -445,5 +445,25 @@ describe("errors and recovery", () => {
     expect(log.filter((l) => l.startsWith("child")).sort()).toEqual(["child 1 0", "child 2 1", "child 3 2", "child 4 3"]);
     expect(errors).toEqual(["cleanup", "cleanup", "cleanup"]);
   });
+
+  test("a memo's cleanup that reads a signal: no dependency of the effect that made the memo re-run (#174)", () => {
+    const a = signal(0);
+    const other = signal(0);
+    const m = memo(() => {
+      onCleanup(() => void other.value);
+      return a.value;
+    });
+    const x = signal(0);
+    let runs = 0;
+    createRoot(() => effect(() => void (runs++, x.value, m.value)));
+    // the effect dirty by x: it runs first, and its read re-runs the memo (and its cleanup)
+    batch(() => {
+      a.value = 1;
+      x.value = 1;
+    });
+    expect(runs).toBe(2);
+    other.value = 1;
+    expect(runs).toBe(2);
+  });
 });
 

@@ -456,6 +456,7 @@ function run(node: Computation) {
   // most memos own nothing: skip the call. A cleanup that throws: the run goes on (the node
   // stays live, its children are gone), the error thrown after it
   let cleanupError: unknown = NO_ERROR;
+  const prevListener = listener;
   if (node.owned !== null || node.cleanups !== null)
     try {
       cleanNode(node, false);
@@ -463,7 +464,6 @@ function run(node: Computation) {
       cleanupError = e;
     }
   const prevOwner = currentOwner;
-  const prevListener = listener;
   const prevCursor = cursor;
   const prevNew = newSources;
   const prevRerun = rerun;
@@ -676,6 +676,9 @@ function cleanNode(o: Owner, unsubscribe: boolean) {
   const cleanups = o.cleanups;
   if (cleanups !== null) {
     o.cleanups = null;
+    // (untracked: what a cleanup reads is no dependency of whoever is running, a reader of a memo that re-runs)
+    const prevListener = listener;
+    listener = null;
     for (let i = 0; ; ) {
       try {
         for (; i < cleanups.length; i++) {
@@ -689,6 +692,7 @@ function cleanNode(o: Owner, unsubscribe: boolean) {
         i++;
       }
     }
+    listener = prevListener;
   }
   if (unsubscribe && o instanceof Computation && o.sources !== null) {
     unlinkFrom(o, 0);
