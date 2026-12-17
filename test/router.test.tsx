@@ -828,6 +828,21 @@ describe("on the server: <Router url>", () => {
     expect(history.length).toBe(n);
   });
 
+  test("a link whose href no URL can be (from data): rendered, not current, never the render's error; a click on it is the browser's (#224)", () => {
+    const root = mount(
+      <Router url="https://example.com/">
+        <Route path="/" component={() => <a href="http://exa mple.com/">bad</a>} />
+      </Router>,
+    );
+    expect(html(root)).toBe('<a href="http://exa mple.com/">bad</a>');
+    const page = mount(
+      <Router>
+        <Route path="/" component={() => <a href="http://exa mple.com/">bad</a>} />
+      </Router>,
+    );
+    expect(fire(page.firstChild, "click", { button: 0 }).defaultPrevented).toBe(false);
+  });
+
   test("two requests at once: each Router follows its own URL", () => {
     const Page = () => {
       const p = params();

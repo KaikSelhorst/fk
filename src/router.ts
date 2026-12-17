@@ -236,8 +236,9 @@ const links = new Set<Element>();
  * The same path however it is written: `/tags/c++` and href()'s `/tags/c%2B%2B` are one page.
  */
 const isCurrent = (href: string | URL | HTMLAnchorElement, url: URL) => {
-  const u = typeof href === "string" ? new URL(href, url) : href;
-  if (u.origin !== url.origin) return false;
+  // (an href no URL can be, from data: another page, never the render's error)
+  const u = typeof href === "string" ? URL.parse(href, url) : href;
+  if (u === null || u.origin !== url.origin) return false;
   const a = u.pathname;
   const b = url.pathname;
   if (a === b) return true;
@@ -459,7 +460,9 @@ function linkTo(s: RouterState, t: EventTarget | null): URL | null {
   const href = a.getAttribute("href");
   if (href === null || a.hasAttribute("download") || (a.getAttribute("target") ?? "_self") !== "_self") return null;
   if (/(^|\s)external(\s|$)/.test(a.getAttribute("rel") ?? "")) return null;
-  const url = new URL(href, s.url);
+  // (an href no URL can be: left to the browser, as another site's)
+  const url = URL.parse(href, s.url);
+  if (url === null) return null;
   // another site's, or another document of this one (another locale's page: its own messages)
   if (url.origin !== s.url.origin || foreign?.(url.pathname)) return null;
   // outside the base: another app on this origin

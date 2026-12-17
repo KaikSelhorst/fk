@@ -626,7 +626,8 @@ class MElement extends MNode {
   private anchorURL() {
     if (this.localName !== "a" || this.namespaceURI !== null) return undefined;
     if (this.inert) return { pathname: "", origin: "null" };
-    return new URL(this.attributes.get("href") ?? "", (globalThis as any).location?.href ?? "http://localhost/");
+    // an href no URL can be: "" parts, as the browser's anchor gives
+    return URL.parse(this.attributes.get("href") ?? "", (globalThis as any).location?.href ?? "http://localhost/") ?? { pathname: "", origin: "" };
   }
   get className() {
     return this.attributes.get("class") ?? "";
