@@ -133,6 +133,9 @@ class Info<T> implements FetchInfo<T> {
   }
 }
 
+/** A load stopped before its fetcher read `signal`: a read after (past an await) gets an aborted one. */
+const STOPPED = { abort() {}, signal: AbortSignal.abort() } as unknown as AbortController;
+
 // The internals are module functions rather than methods: the minifier
 // shortens their names, not those of methods.
 
@@ -210,6 +213,8 @@ class ResourceNode extends Computation<unknown> implements Resource<unknown> {
     this.id++;
     stop(this);
     release(this);
+    // its load abandoned: no longer loading
+    if (this.phase === LOADING) setPhase(this, IDLE);
   }
 }
 
@@ -251,7 +256,9 @@ function release(r: Node) {
 function stop(r: Node) {
   const info = r.info;
   r.info = null;
-  if (info !== null && info.ctrl !== null) info.ctrl.abort();
+  if (info === null) return;
+  if (info.ctrl !== null) info.ctrl.abort();
+  else info.ctrl = STOPPED;
 }
 
 /** Loads with the current source (`r.src`). */

@@ -137,6 +137,27 @@ describe("resource", () => {
     });
     expect(signal.aborted).toBe(true);
   });
+
+  test("a load replaced or disposed before its fetcher reads signal (after an await) gets an aborted one; disposed, no longer loading (#171)", async () => {
+    const id = signal(1);
+    const signals: AbortSignal[] = [];
+    let dispose!: () => void;
+    const r = root((d) => {
+      dispose = d;
+      return resource(id, async (_i, info) => {
+        await tick();
+        signals.push(info.signal);
+        return new Promise<string>(() => {});
+      });
+    });
+    id.value = 2;
+    await tick();
+    await tick();
+    expect(signals.map((s) => s.aborted)).toEqual([true, false]);
+    dispose();
+    expect(signals[1]!.aborted).toBe(true);
+    expect(r.loading).toBe(false);
+  });
 });
 
 describe("Suspense", () => {
