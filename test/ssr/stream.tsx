@@ -2,7 +2,7 @@
 // shell waits for it), a slow Suspense, and a slower one inside it. On the
 // server, each load waits for its gate (the test opens them); in the
 // browser, the values come from the server.
-import { ErrorBoundary, resource, Suspense } from "fk";
+import { ErrorBoundary, onCleanup, resource, Suspense } from "fk";
 
 export const gates: Record<string, () => void> = {};
 /** set on the server's build by the test: its loads wait for their gate */
@@ -58,5 +58,20 @@ export const Broken = () => (
         <Breaks />
       </Suspense>
     </ErrorBoundary>
+  </main>
+);
+
+// a boundary whose client goes before its data comes (#222): what ran of it, and whether its owner went
+export const gone = { rendered: 0, cleaned: 0 };
+const Counted = () => {
+  const v = resource(later("gone", "x"));
+  onCleanup(() => gone.cleaned++);
+  return <p>{() => (v.value === undefined ? "" : (gone.rendered++, v.value))}</p>;
+};
+export const Left = () => (
+  <main>
+    <Suspense fallback={<p>loading</p>}>
+      <Counted />
+    </Suspense>
   </main>
 );

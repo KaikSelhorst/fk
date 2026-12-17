@@ -446,6 +446,26 @@ describe("streaming", () => {
     expect(html(kept)).toBe("<main><h1>head data</h1><div><b>outer data</b><div><b>inner data</b></div></div></main>");
   });
 
+  test("the client gone before a boundary's data comes: it is not rendered, nothing more written, the page's owner disposed (#222)", async () => {
+    const { app, server } = await serverBuild("stream");
+    app.control.gated = true;
+    const reader = server.renderToStream(() => app.Left(), { prefix: "<!--start-->", suffix: "<!--end-->" }).getReader();
+    await reader.read(); // the prefix
+    expect(new TextDecoder().decode((await reader.read()).value)).toContain("<p>loading</p>");
+    const cleaned = app.gone.cleaned;
+    await reader.cancel();
+    expect(app.gone.cleaned).toBeGreaterThan(cleaned);
+    const rendered = app.gone.rendered;
+    app.gates.gone();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(app.gone.rendered).toBe(rendered);
+    // a Response's body, as a server sends it: the same when its client goes
+    const res = await server.renderToResponse(() => app.Left(), { client: [] });
+    const before = app.gone.cleaned;
+    await res.body!.cancel();
+    expect(app.gone.cleaned).toBeGreaterThan(before);
+  });
+
   test("a boundary that throws once its data is there: its ErrorBoundary's fallback streamed in place of its content; a redirect, the browser sent there (#212)", async () => {
     stream.breaking.mode = "error";
     const s = await serverStream("stream", (app) => app.Broken(), (app) => ((app.control.gated = true), (app.breaking.mode = "error")));

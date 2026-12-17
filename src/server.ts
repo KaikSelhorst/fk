@@ -137,16 +137,27 @@ async function renderPage(code: () => unknown, options: RenderOptions): Promise<
 export function renderToStream(code: () => unknown, options: RenderOptions = {}, onShell?: (page: Page, later: number) => void): ReadableStream<Uint8Array> {
   const passes = options.passes ?? 10;
   const encoder = new TextEncoder();
+  // the reader gone (the client disconnected): nothing more rendered nor written, the page's owner disposed
+  let cancelled = false;
+  let stop = () => {};
   return new ReadableStream<Uint8Array>({
+    cancel() {
+      cancelled = true;
+      stop();
+    },
     async start(controller) {
       const write = (s: string) => {
-        if (s !== "") controller.enqueue(encoder.encode(s));
+        if (s !== "" && !cancelled) controller.enqueue(encoder.encode(s));
       };
       const late = (options.prefix ?? "").includes("</head>");
       if (!late) write(options.prefix ?? "");
       const data: Record<string, unknown> = {};
       // the page's owner lives until the last boundary is written: they render in it
       let dispose = () => {};
+      stop = () => {
+        dispose();
+        dispose = () => {};
+      };
       try {
         let later: Later[] = [];
         let page = newPage();
@@ -169,6 +180,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           }
           if (wait.length === 0 || n >= passes) break;
           await Promise.all(wait);
+          if (cancelled) return;
         }
         onShell?.(page, later.length);
         write((late ? defaults(prefixOf(options, page), page) : "") + html + (later.length > 0 ? SWAP : ""));
@@ -180,6 +192,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           let wait = b.wait;
           for (let n = 1; ; n++) {
             await Promise.all(wait);
+            if (cancelled) return;
             // the shell's ids go on: a boundary's never one the page already has
             let r: ReturnType<Later["render"]>;
             try {
@@ -210,12 +223,13 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           }
         };
         await Promise.all(later.map(send));
+        if (cancelled) return;
         // the ErrorBoundaries' markers left (none failed inside them): gone, as the page written at once has none
         if (marked) write(CLEAR);
         write(dataScript(data) + (options.suffix ?? ""));
         controller.close();
       } catch (e) {
-        controller.error(e);
+        if (!cancelled) controller.error(e);
       } finally {
         dispose();
       }
@@ -352,6 +366,8 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
     return whole(parts.length === 1 ? parts[0]! : Buffer.concat(parts), status, headers, start(shellPage!));
   }
   const rest = new ReadableStream<Uint8Array>({
+    // the client gone: the render stops (see renderToStream)
+    cancel: (reason) => reader.cancel(reason),
     async start(controller) {
       try {
         for (let r = await head; !r.done; r = await reader.read()) controller.enqueue(r.value);
