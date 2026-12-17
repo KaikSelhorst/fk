@@ -823,6 +823,13 @@ describe("server functions", () => {
     expect(foreign!.status).toBe(403);
     // the site's own pages call it
     expect((await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { origin: "http://site.test" })))!.status).toBe(200);
+    // another site's call is refused before its id is looked up (it learns none); one that says it is
+    // cross-site with no Origin too; the scheme counts where the server knows the one asked (#219)
+    expect((await fnResponse(routes, call("lib/secret.ts#key", [], { origin: "https://evil.test" })))!.status).toBe(403);
+    expect((await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { "sec-fetch-site": "cross-site" })))!.status).toBe(403);
+    expect((await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { "sec-fetch-site": "same-origin" })))!.status).toBe(200);
+    expect((await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { origin: "http://site.test", "x-forwarded-proto": "https" })))!.status).toBe(403);
+    expect((await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { origin: "https://site.test", "x-forwarded-proto": "https" })))!.status).toBe(200);
     const form = at("/__fk/fn/" + encodeURIComponent("lib/posts.ts#like"), { method: "POST", headers: { "content-type": "text/plain" }, body: "[]" });
     expect((await fnResponse(routes, form))!.status).toBe(415);
     // a media type in any case is that type (#218)

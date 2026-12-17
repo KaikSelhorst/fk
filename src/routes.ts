@@ -1521,16 +1521,22 @@ type Method = "GET" | "HEAD" | "POST" | "PUT" | "PATCH" | "DELETE" | "OPTIONS";
  * are not a browser's, and pass.
  */
 function foreign(request: Request, allowed: RouteModule["origins"]): boolean {
+  if (allowed === "*") return false;
   const origin = request.headers.get("origin");
-  if (origin === null || allowed === "*") return false;
+  // none: a browser sends one with a cross-site write; a client that says it is cross-site without one is refused too
+  if (origin === null) return request.headers.get("sec-fetch-site") === "cross-site";
   if (allowed?.includes(origin)) return false;
-  let host: string;
+  let u: URL;
   try {
-    host = new URL(origin).host;
+    u = new URL(origin);
   } catch {
     return true;
   }
-  return host !== askedHost(request);
+  if (u.host !== askedHost(request)) return true;
+  // its scheme too, where the server knows the one asked: a proxy's X-Forwarded-Proto, or TLS ended here
+  // (behind a proxy that says nothing, the request's own is not the browser's)
+  const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim().toLowerCase() ?? (request.url.startsWith("https:") ? "https" : null);
+  return proto !== null && u.protocol !== proto + ":";
 }
 
 /** The host the browser asked for: behind a proxy (which ends TLS, and asks another host and scheme), the one it passes on. */
@@ -2990,6 +2996,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   } catch {
     return new Response("no such server function", { status: 404 });
   }
+  // another site's call refused first: before its id is looked up (nor its module loaded), so it learns none
+  if (foreign(request, undefined)) return new Response("a call from another site", { status: 403 });
   const file = id.slice(0, id.lastIndexOf("#"));
   // in development: its module as it is now (the browser's build saw it; a
   // save evicted it), which registers its functions
@@ -2997,7 +3005,6 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   if (path !== undefined) await import(path);
   const fn = serverFns().get(id);
   if (fn === undefined) return new Response(`no server function ${id}`, { status: 404 });
-  if (foreign(request, undefined)) return new Response("a call from another site", { status: 403 });
   const h = request.headers;
   // (a media type in any case: Application/JSON is JSON)
   const type = (h.get("content-type") ?? "").toLowerCase();

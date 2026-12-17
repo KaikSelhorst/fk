@@ -102,7 +102,9 @@ const Security = () => (
     <ul class="points">
       <li>
         <b>Endpoints refuse writes from another site.</b> A <code>POST</code>, <code>PUT</code>, <code>PATCH</code> or{" "}
-        <code>DELETE</code> whose <code>Origin</code> is another host gets 403, unless the file lists it (<code>export const origins</code>).
+        <code>DELETE</code> whose <code>Origin</code> is another host (or another scheme, where fk knows the one asked) gets 403, unless the
+        file lists it (<code>export const origins</code>). So does one with no <code>Origin</code> that says it is cross-site
+        (<code>Sec-Fetch-Site</code>).
         Each endpoint still checks who is calling: see <a href="/docs/api-routes">API routes</a>.
       </li>
       <li>
