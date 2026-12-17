@@ -76,7 +76,8 @@ export async function jsonBody(request: Request, limit: number): Promise<unknown
 /** A form's body (urlencoded or multipart) as a FormData, within `limit`. */
 export async function formBody(request: Request, limit: number, disk?: () => Disk): Promise<BodyRead> {
   const type = request.headers.get("content-type") ?? "";
-  if (!type.startsWith("multipart/form-data")) {
+  // (its media type in any case; its boundary as written)
+  if (!type.toLowerCase().startsWith("multipart/form-data")) {
     const form = new FormData();
     for (const [k, v] of new URLSearchParams(new TextDecoder().decode(await bytesOf(request, limit)))) form.append(k, v);
     return { value: form, done: () => {} };

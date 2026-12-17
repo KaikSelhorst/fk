@@ -825,6 +825,10 @@ describe("server functions", () => {
     expect((await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { origin: "http://site.test" })))!.status).toBe(200);
     const form = at("/__fk/fn/" + encodeURIComponent("lib/posts.ts#like"), { method: "POST", headers: { "content-type": "text/plain" }, body: "[]" });
     expect((await fnResponse(routes, form))!.status).toBe(415);
+    // a media type in any case is that type (#218)
+    expect((await fnResponse(routes, call("lib/posts.ts#like", ["a", 1], { "content-type": "Application/JSON; charset=UTF-8" })))!.status).toBe(200);
+    const upper = at("/__fk/fn/" + encodeURIComponent("lib/forms.ts#subscribe"), { method: "POST", headers: { "content-type": "Application/X-WWW-Form-Urlencoded", origin: "http://site.test" }, body: "email=a" });
+    expect((await fnResponse(routes, upper))!.status).not.toBe(415);
     expect((await fnResponse(routes, call("lib/posts.ts#like", { slug: "a" })))!.status).toBe(400);
     const bad = at("/__fk/fn/" + encodeURIComponent("lib/posts.ts#like"), { method: "POST", headers: { "content-type": "application/json" }, body: "[" });
     expect((await fnResponse(routes, bad))!.status).toBe(400);

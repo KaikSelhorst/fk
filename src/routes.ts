@@ -2999,7 +2999,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   if (fn === undefined) return new Response(`no server function ${id}`, { status: 404 });
   if (foreign(request, undefined)) return new Response("a call from another site", { status: 403 });
   const h = request.headers;
-  const type = h.get("content-type") ?? "";
+  // (a media type in any case: Application/JSON is JSON)
+  const type = (h.get("content-type") ?? "").toLowerCase();
   const byCode = h.has("x-fk-call");
   // its body as it comes, within its limit (a form's large files on disk, deleted once it has answered)
   const limit = limits().get(id) ?? MAX_SIZE;
@@ -3100,7 +3101,7 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
           // an error() (its body kept: not read again); any other Response is the answer as it is
           const body = errors.get(out);
           if (body !== undefined) cookie = flash(request, id, back, { e: body, s: out.status });
-          else if ((out.headers.get("content-type") ?? "").includes("json")) cookie = flash(request, id, back, { e: await out.json(), s: out.status });
+          else if ((out.headers.get("content-type") ?? "").toLowerCase().includes("json")) cookie = flash(request, id, back, { e: await out.json(), s: out.status });
           else return answer(out);
         } else if (out !== undefined) cookie = flash(request, id, back, { d: out });
       } else if (out instanceof Response && !redirected) return answer(out);
