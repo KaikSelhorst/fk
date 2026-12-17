@@ -126,6 +126,18 @@ function raw(value: unknown, seen?: Set<object>): unknown {
   return v;
 }
 
+/** The object's keys, its hidden proxy left out: a copy (getOwnPropertyDescriptors) is not the store's. */
+function ownKeys(target: object): (string | symbol)[] {
+  const keys = Reflect.ownKeys(target);
+  const i = keys.indexOf(PROXY);
+  if (i !== -1) keys.splice(i, 1);
+  return keys;
+}
+
+function ownDescriptor(target: object, key: PropertyKey): PropertyDescriptor | undefined {
+  return key === PROXY ? undefined : Reflect.getOwnPropertyDescriptor(target, key);
+}
+
 const objects: ProxyHandler<Bag> = {
   get(this: Handler, target, key, receiver) {
     if (key === RAW) return target;
@@ -172,8 +184,9 @@ const objects: ProxyHandler<Bag> = {
   },
   ownKeys(this: Handler, target) {
     if (tracking()) track(this, ITEMS, 0);
-    return Reflect.ownKeys(target);
+    return ownKeys(target);
   },
+  getOwnPropertyDescriptor: ownDescriptor,
 };
 
 /** Runs an array method on the raw array, then notifies once. */
@@ -226,8 +239,9 @@ const arrays: ProxyHandler<unknown[]> = {
   },
   ownKeys(this: Handler, target) {
     if (tracking()) track(this, ITEMS, 0);
-    return Reflect.ownKeys(target);
+    return ownKeys(target);
   },
+  getOwnPropertyDescriptor: ownDescriptor,
 };
 
 /** Makes a plain object or array (and everything reachable from it) reactive. */

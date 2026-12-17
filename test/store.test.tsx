@@ -325,4 +325,12 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     (s as Record<string, unknown> & { toString: unknown }).toString = 2;
     expect(keys).toEqual(["constructor", "toString"]);
   });
+  test("a copy of a store object's descriptors is a new object, not the store's (#178)", () => {
+    const s = store<{ a: { n: number }; b?: { n: number } }>({ a: { n: 1 } });
+    s.b = Object.defineProperties({}, Object.getOwnPropertyDescriptors(s.a)) as { n: number };
+    expect(s.b).not.toBe(s.a);
+    s.b!.n = 2;
+    expect(s.a.n).toBe(1);
+    expect(Reflect.ownKeys(s.a)).toEqual(["n"]);
+  });
 });
