@@ -1891,6 +1891,12 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   renderEffect(() => {
     const waiting = b.count.value > 0;
     if (shown === !waiting) return;
+    // hydrating, waiting already (a resource the server did not have): the server's content stays
+    // until it is ready, no fallback beside it (the cursor is past the boundary)
+    if (shown === null && h !== null && waiting) {
+      shown = true;
+      return;
+    }
     const p = end.parentNode!;
     if (waiting) {
       // keep the content (and its bindings) aside until the boundary is ready

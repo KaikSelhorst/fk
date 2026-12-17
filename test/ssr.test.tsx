@@ -215,6 +215,26 @@ describe("data", () => {
     expect(data.loads.n).toBe(1);
     expect(html(root)).toContain("<h2>user 2</h2>");
   });
+
+  test("a boundary waiting on its first run while hydrating (a resource only the browser has) keeps the server's content, no fallback beside it (#193)", async () => {
+    data.browserOnly.on = false;
+    const markup = await serverRender("data", (app) => app.Waits());
+    data.browserOnly.on = true;
+    const root = container();
+    root.innerHTML = markup;
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      hydrated.push(hydrate(() => data.Waits(), root));
+    } finally {
+      console.warn = warn;
+    }
+    expect(html(root)).toBe("<div><b>server</b></div>");
+    data.browserOnly.resolve("browser");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(html(root)).toBe("<div><b>browser</b></div>");
+    data.browserOnly.on = false;
+  });
 });
 
 describe("lazy", () => {

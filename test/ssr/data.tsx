@@ -25,3 +25,18 @@ export const Data = () => (
     </Suspense>
   </div>
 );
+
+// a resource the browser makes and the server did not (#193): the boundary waits on its first run while hydrating
+export const browserOnly = { on: false, resolve: (_: string) => {} };
+const Extra = () => {
+  if (!browserOnly.on) return <b>server</b>;
+  const r = resource(() => new Promise<string>((res) => (browserOnly.resolve = res)));
+  return <b>{() => r.value ?? "server"}</b>;
+};
+export const Waits = () => (
+  <div>
+    <Suspense fallback={<i>loading…</i>}>
+      <Extra />
+    </Suspense>
+  </div>
+);
