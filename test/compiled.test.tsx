@@ -390,4 +390,12 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     render(<p>{/* items */ ...["http://x", a, "/*z*/"]}</p>, root);
     expect(html(root)).toBe("<p>http://xy/*z*/</p>");
   });
+  test("a signal given to style is bound: its value set, and set again when it changes (#185)", () => {
+    const root = container();
+    const s = signal<string | Record<string, string>>("color: red");
+    render(<p style={s}>y</p>, root);
+    expect(html(root)).toBe('<p style="color: red;">y</p>');
+    s.value = { color: "blue" };
+    expect(html(root)).toBe('<p style="color: blue;">y</p>');
+  });
 });

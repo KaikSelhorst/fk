@@ -1011,7 +1011,8 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
     }
     return;
   }
-  if (key === "style" && value !== null && typeof value === "object") {
+  // (a signal: bound below, its value set as it changes)
+  if (key === "style" && value !== null && typeof value === "object" && !isSignal(value)) {
     const style = (el as HTMLElement).style;
     for (const k in value) {
       const v = (value as Bag)[k];
