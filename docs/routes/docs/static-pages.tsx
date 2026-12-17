@@ -71,7 +71,7 @@ const StaticPages = () => (
     </p>
     <Code title="routes/[lang]/about.tsx">{`
       // these three and no other: /fr/about is a 404, not a render
-      export const paths = prerender<"/[lang]/about">([{ lang: "en" }, { lang: "pt" }, { lang: "es" }], { only: true });
+      export const paths = prerender<"/[lang]/about">(() => [{ lang: "en" }, { lang: "pt" }, { lang: "es" }], { only: true });
     `}</Code>
     <h2>What runs when</h2>
     <p>
