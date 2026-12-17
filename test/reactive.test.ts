@@ -465,5 +465,30 @@ describe("errors and recovery", () => {
     other.value = 1;
     expect(runs).toBe(2);
   });
+
+  test("an effect's write after its own read runs it again on its first run, even when a memo read the same signal, or inside untrack (#175)", () => {
+    const s = signal(0);
+    const m = memo(() => s.value);
+    let runs = 0;
+    let last = -1;
+    createRoot(() =>
+      effect(() => {
+        runs++;
+        last = s.value;
+        m.value;
+        if (s.peek() < 3) s.value = s.peek() + 1;
+      }),
+    );
+    expect([last, runs]).toEqual([3, 4]);
+    const t = signal(0);
+    let runs2 = 0;
+    createRoot(() =>
+      effect(() => {
+        runs2++;
+        if (t.value < 2) untrack(() => (t.value = t.peek() + 1));
+      }),
+    );
+    expect([t.peek(), runs2]).toEqual([2, 3]);
+  });
 });
 

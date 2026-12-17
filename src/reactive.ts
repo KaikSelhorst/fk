@@ -192,6 +192,8 @@ let cursor = 0;
 /** sources read in this run past the stable prefix, already interleaved as [source, 0, …] */
 let newSources: (Source | number)[] | null = null;
 let runCounter = 0;
+/** the computation untrack() set aside (its reads still its own: a write to one re-runs it, see write) */
+let untracked: Computation | null = null;
 /** the running effect or binding, once it wrote a signal it read in this run: it runs again (see write) */
 let rerun: Computation | null = null;
 let batchDepth = 0;
@@ -224,6 +226,14 @@ function track(src: Source) {
   } else {
     newSources.push(src, 0);
   }
+}
+
+/** Whether `l` (the computation whose run is tracking) read `src` in this run: its sources so far. */
+function readBy(l: Computation, src: Source): boolean {
+  const s = l.sources;
+  if (s !== null) for (let i = 0; i < cursor; i++) if (s[2 * i] === src) return true;
+  if (newSources !== null) for (let i = 0; i < newSources.length; i += 2) if (newSources[i] === src) return true;
+  return false;
 }
 
 /** Subscribes `node` to `src` as its dependency number `i`, recording slots for O(1) removal. */
@@ -280,7 +290,9 @@ function write<T>(node: Source<T>, value: T) {
   node.val = value;
   // written by the effect that read it, in this run: it runs again once done,
   // on its first run too (not yet an observer: subscribed when its run ends)
-  if (listener !== null && listener.effect !== MEMO && node.seenBy === listener.runId) rerun = listener;
+  // (inside untrack(): the effect it set aside; a memo run inside it since: seenBy is the memo's, a later run's id)
+  const l = listener ?? untracked;
+  if (l !== null && l.effect !== MEMO && (node.seenBy === l.runId || (node.seenBy > l.runId && readBy(l, node)))) rerun = l;
   const obs = node.observers;
   // (before the sinks: a region a sink hands over to already shows this value)
   const n = obs === null ? 0 : obs.length;
@@ -908,11 +920,14 @@ export function batch<T>(fn: () => T): T {
 export function untrack<T>(fn: () => T): T {
   if (listener === null) return fn();
   const prev = listener;
+  const prevUntracked = untracked;
   listener = null;
+  untracked = prev;
   try {
     return fn();
   } finally {
     listener = prev;
+    untracked = prevUntracked;
   }
 }
 
