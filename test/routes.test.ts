@@ -47,6 +47,30 @@ describe("scanning routes/", () => {
     }
   });
 
+  test("a route file that answers nothing (no default export, no handler), and two files for one path, are reported (#209)", () => {
+    const root = folder({
+      "p/helpers.ts": "export const slugify = (s: string) => s;",
+      "p/[slug].tsx": page,
+      "about.tsx": page,
+      "about/index.tsx": page,
+      "u/[id].tsx": page,
+      "u/[name].tsx": page,
+      "feed.json.ts": "export const GET = () => 1;",
+      "re.tsx": 'export { default } from "./about";',
+    });
+    const warnings: string[] = [];
+    try {
+      scanRoutes(root, (m) => warnings.push(m));
+      expect(warnings).toEqual([
+        "p/helpers.ts: has no default export (a page's component) and no GET, POST… or fetch (an endpoint's): as it is, /p/helpers answers an error. A module of helpers goes outside routes/, or in a file whose name starts with _ (p/_helpers.ts)",
+        "about/index.tsx and about.tsx answer the same path (/about): only one of them is ever answered; keep one",
+        "u/[id].tsx and u/[name].tsx answer the same path (/u/[name]): only one of them is ever answered; keep one",
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("an export list: a load by the name it is exported as, not by its local name (#210)", () => {
     const root = folder({
       "a.tsx": "const getData = () => 1; export { getData as load };\n" + page,

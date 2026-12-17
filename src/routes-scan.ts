@@ -61,7 +61,7 @@ const noindexed = (source: string) => {
   // mark (listed, and a static build that renders it says so), never left out on a guess
   return matches.some((m) => code.startsWith("<meta", m.index) && !/(?:&&|\|\||\?\?|\?|:)[\s(]*$/.test(code.slice(Math.max(0, m.index! - 200), m.index)));
 };
-const DEFAULT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b[^}]*\}/;
+const DEFAULT = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b[^}]*\}|export\s*\{(?:[^}]*,)?\s*default\s*[,}]/;
 
 /** A parameter in a route's name: `[slug]` or `[...rest]`, a file's with an extension after it (`[slug].json`). */
 const PARAM_NAME = /^\[(?:\.{3})?[A-Za-z_$][\w$]*\](?:\.[\w-]+)*$/;
@@ -124,6 +124,10 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         );
       else if (handlers && page && base !== "middleware" && base !== "error")
         warn(`${relative(root, path)}: a page's GET, POST… or fetch are not answered: an endpoint is a file of its own, with no default export`);
+      else if (!handlers && !page && base !== "middleware" && base !== "error")
+        warn(
+          `${relative(root, path)}: has no default export (a page's component) and no GET, POST… or fetch (an endpoint's): as it is, /${[...segs, base === "index" || base === "layout" ? "" : base].filter(Boolean).join("/")} answers an error. A module of helpers goes outside routes/, or in a file whose name starts with _ (${join(relative(root, dir), "_" + name)})`,
+        );
       const kind = base === "layout" ? "layout" : base === "middleware" ? "middleware" : base === "error" ? "error" : handlers && !page ? "endpoint" : "page";
       out.push({
         id: String(out.length),
@@ -139,15 +143,28 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
     }
   };
   walk(root, []);
+  const beside = new Set<ScannedRoute>();
   // a file beside a guarded folder, named as it (routes/admin.tsx beside
   // routes/admin/middleware.ts), answers its path without the folder's middleware
   for (const m of out)
     if (m.kind === "middleware" && m.dir.length > 0)
       for (const r of out)
-        if ((r.kind === "page" || r.kind === "endpoint") && r.seg === m.dir[m.dir.length - 1] && r.dir.length === m.dir.length - 1 && r.dir.every((d, i) => d === m.dir[i]))
+        if ((r.kind === "page" || r.kind === "endpoint") && r.seg === m.dir[m.dir.length - 1] && r.dir.length === m.dir.length - 1 && r.dir.every((d, i) => d === m.dir[i])) {
+          beside.add(r);
           warn(
             `${relative(root, r.file)}: answers /${[...m.dir].join("/")} without ${relative(root, m.file)}, which runs only for its folder's files: move it to ${join(...m.dir, "index" + r.file.match(EXT)![0])}`,
           );
+        }
+  // two files for one path (about.tsx and about/index.tsx, [id].tsx and [slug].tsx): one of them is never answered
+  const byPath = new Map<string, ScannedRoute>();
+  for (const r of out) {
+    if (r.kind !== "page" && r.kind !== "endpoint") continue;
+    const key = [...r.dir, r.seg].filter(Boolean).map((s) => s.replace(/^\[(\.\.\.)?[^\]]*\]/, "[$1]")).join("/");
+    const other = byPath.get(key);
+    if (other === undefined) byPath.set(key, r);
+    // (a file beside a guarded folder: said above, with the fix)
+    else if (!beside.has(r) && !beside.has(other)) warn(`${relative(root, other.file)} and ${relative(root, r.file)} answer the same path (/${[...r.dir, r.seg].filter(Boolean).join("/")}): only one of them is ever answered; keep one`);
+  }
   return out;
 }
 
