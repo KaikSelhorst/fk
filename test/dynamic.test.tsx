@@ -193,6 +193,22 @@ describe("Portal", () => {
     expect(html(target)).toBe("<span></span>");
   });
 
+  test("whose only child is a live region: what it shows when disposed leaves the mount, a new mount gets it (#188)", () => {
+    const root = container();
+    const t = container();
+    const t2 = container();
+    const on = signal(true);
+    const mount = signal<Node>(t);
+    const dispose = render(<Portal mount={mount}>{() => (on.value ? <i>i</i> : <b>b</b>)}</Portal>, root);
+    expect(html(t)).toBe("<i>i</i>");
+    on.value = false;
+    expect(html(t)).toBe("<b>b</b>");
+    mount.value = t2;
+    expect([html(t), html(t2)]).toEqual(["", "<b>b</b>"]);
+    dispose();
+    expect(html(t2)).toBe("");
+  });
+
   test("events of the portal's content are delegated", () => {
     const target = container();
     let clicks = 0;

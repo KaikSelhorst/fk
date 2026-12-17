@@ -1939,11 +1939,14 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
   const m0 = props.mount;
   const first = (isSignal(m0) ? m0.peek() : m0) ?? document.body;
   const content = document.createDocumentFragment();
-  insertAs((first as Element).namespaceURI === SVG_NS && first.nodeName !== "foreignObject", content, props.children, null);
+  const kids = props.children;
+  insertAs((first as Element).namespaceURI === SVG_NS && first.nodeName !== "foreignObject", content, kids, null);
   let only = content.firstChild;
   let start: Node | null = null;
   let end: Node | null = null;
-  if (only === null || only !== content.lastChild || only.nodeType !== 1) {
+  // (an element written in it stays that element; a function's, a signal's, a component's may be replaced by another)
+  const fixed = kids instanceof FkTemplate || (kids as Node | null)?.nodeType === 1 || (kids instanceof FkElement && typeof kids.type === "string");
+  if (only === null || only !== content.lastChild || only.nodeType !== 1 || !fixed) {
     // anything but a single element may change its nodes (a region, a list): keep them between markers
     only = null;
     start = content.insertBefore(text(""), content.firstChild);
