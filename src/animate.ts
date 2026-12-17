@@ -32,10 +32,12 @@ function preset<O extends AnimateOptions>(frames: Frames<O>, perElement?: boolea
     // keyframes and timing again. Not for keyframes made from the element (slide's height).
     const parsed: Record<string, KeyframeEffect> = {};
     return (el: Element, leaving?: boolean): Animation => {
-      const duration = (reduce ??= matchMedia("(prefers-reduced-motion: reduce)")).matches ? 0 : (o.duration ?? 200);
+      const still = (reduce ??= matchMedia("(prefers-reduced-motion: reduce)")).matches;
+      const duration = still ? 0 : (o.duration ?? 200);
       const timing: KeyframeEffectOptions = {
         duration,
-        delay: o.delay,
+        // no motion: no wait either (a staggered row held at its first frame for its delay)
+        delay: still ? 0 : o.delay,
         easing: o.easing ?? "ease",
         // entering: its start held while it waits (a delay), nothing once done (a
         // finished animation the browser can drop); leaving: its end held until removed
