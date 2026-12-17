@@ -131,7 +131,8 @@ const objects: ProxyHandler<Bag> = {
     if (key === RAW) return target;
     // with the proxy as `this`: a getter's reads are tracked too
     const value = Reflect.get(target, key, receiver);
-    if (typeof key === "symbol" || typeof value === "function") return value;
+    // (a method, inherited: as it is; a function the object holds is a value as any, tracked)
+    if (typeof key === "symbol" || (typeof value === "function" && !Object.hasOwn(target, key))) return value;
     if (tracking()) track(this, key, value);
     return read(value);
   },
@@ -189,7 +190,8 @@ const arrays: ProxyHandler<unknown[]> = {
     if (key === READ) return (i: number) => read(target[i]);
     const value = (target as unknown as Bag)[key];
     if (typeof key === "symbol") return value;
-    if (typeof value === "function") {
+    // (an array's methods: a function at an index is an item, tracked as any)
+    if (typeof value === "function" && !Object.hasOwn(target, key)) {
       const h = this;
       if (MUTATORS.has(key)) return (...args: unknown[]) => mutate(h, target, key, args);
       if (SEARCHES.has(key))

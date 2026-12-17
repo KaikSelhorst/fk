@@ -298,4 +298,22 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     expect(seen).toBe(true);
     expect(unwrap(list)[1]).toBe(unwrap(x));
   });
+  test("a function the store holds is a value as any: replacing it notifies (#173)", () => {
+    const f = () => 1;
+    const g = () => 2;
+    const s = store<{ cb: unknown; list: (() => number)[] }>({ cb: f, list: [f] });
+    let cb: unknown;
+    let first: unknown;
+    root(() => {
+      effect(() => void (cb = s.cb));
+      effect(() => void (first = s.list[0]));
+    });
+    s.cb = "str";
+    expect(cb).toBe("str");
+    s.list[0] = g;
+    expect(first).toBe(g);
+    // an array's methods: still the store's
+    s.list.push(f);
+    expect(unwrap(s.list).length).toBe(2);
+  });
 });
