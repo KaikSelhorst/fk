@@ -459,10 +459,14 @@ export function viewTransitions(on = true, types?: TransitionTypes): void {
 }
 
 /** Where the link around `t` goes, if the router handles it: a link to this app, in this tab. */
-function linkTo(s: RouterState, t: EventTarget | null): URL | null {
-  let a = t as Element | null;
-  while (a !== null && a.nodeName !== "A") a = a.parentNode as Element | null;
-  if (a === null) return null;
+function linkTo(s: RouterState, e: Event): URL | null {
+  // the link the event went through: in an open shadow root too (its target, at the window, is the host)
+  let a: Element | undefined;
+  for (const n of e.composedPath()) if (isLink(n)) {
+    a = n;
+    break;
+  }
+  if (a === undefined) return null;
   const href = a.getAttribute("href");
   if (href === null || a.hasAttribute("download") || (a.getAttribute("target") ?? "_self") !== "_self") return null;
   if (/(^|\s)external(\s|$)/.test(a.getAttribute("rel") ?? "")) return null;
@@ -476,11 +480,14 @@ function linkTo(s: RouterState, t: EventTarget | null): URL | null {
   return base === "" || url.pathname === base || url.pathname.startsWith(base + "/") ? url : null;
 }
 
+/** An `<a>`. */
+const isLink = (n: EventTarget): n is Element => (n as Element).nodeName === "A";
+
 /** A click on a link to this app: navigate instead of loading the page. */
 function onClick(e: MouseEvent) {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   const s = page!;
-  const url = linkTo(s, e.target);
+  const url = linkTo(s, e);
   if (url === null) return;
   // only the hash changes: the browser scrolls (and the router hears popstate)
   if (url.pathname === s.url.pathname && url.search === s.url.search && url.hash !== "") return;
@@ -495,7 +502,7 @@ function onClick(e: MouseEvent) {
 function routeOf(e: Event): [Match, string] | null {
   const s = page!;
   if (!s.lazy) return null;
-  const url = linkTo(s, e.target);
+  const url = linkTo(s, e);
   const m = url === null ? null : find(s.list, segments(at(url, s.base, null, "").pathname));
   return m === null ? null : [m, url!.pathname + url!.search];
 }

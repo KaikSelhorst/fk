@@ -582,6 +582,18 @@ describe("links", () => {
     expect(html(root)).toContain("<p>about</p>");
   });
 
+  test("a link in an open shadow root is taken too: the event's path, not its target at the window (the host) (#229)", () => {
+    const root = app();
+    const host = document.createElement("div");
+    root.firstChild!.appendChild(host as any);
+    const a = document.createElement("a");
+    a.setAttribute("href", "/about");
+    host.attachShadow({ mode: "open" }).appendChild(a);
+    // (a click is composed: it leaves the shadow root, as the browser sends it)
+    expect(fire(a, "click", { button: 0, composed: true }).defaultPrevented).toBe(true);
+    expect(html(root)).toContain("<p>about</p>");
+  });
+
   test("not with a modifier key, another button, a target, download, rel=external, another origin, a hash only", () => {
     const root = app();
     const clicks: [string, Record<string, unknown>][] = [
