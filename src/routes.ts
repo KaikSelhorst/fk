@@ -2232,7 +2232,7 @@ export function localize(request: Request): Request | Response {
   const call = pathname.startsWith("/__fk/fn/");
   const by = call ? (h.get("x-fk-page") ?? h.get("referer")) : null;
   // (a value that is no path nor URL: no page, as without one; never the request's error)
-  const byPath = by === null ? null : by.startsWith("/") ? by : (URL.parse(by)?.pathname ?? null);
+  const byPath = by === null ? null : unbase(by.startsWith("/") ? by : (URL.parse(by)?.pathname ?? ""));
   const [l, path] = underLocale(byPath ?? pathname);
   if (page && pathname === "/") {
     const want = preferred(request);
@@ -2240,24 +2240,26 @@ export function localize(request: Request): Request | Response {
   }
   let r = request;
   if (l !== i18n.def) {
-    if (byPath === null) r = new Request(href.slice(0, from) + path + (q === -1 ? "" : href.slice(q)), request);
-    else {
-      // the call keeps its own path; the page it names loses the prefix
-      const headers = new Headers(h);
-      if (h.has("x-fk-page")) headers.set("x-fk-page", underLocale(byPath)[1]);
-      else headers.set("referer", new URL(underLocale(byPath)[1], href).href);
-      r = new Request(href, { method: request.method, headers, body: request.body, signal: request.signal, ...(request.body ? { duplex: "half" } : {}) } as RequestInit);
+    // a call keeps its path and the page it names (its form's answer goes back there, prefix and query
+    // kept: the page's path for the routes is read without them, see routesPath)
+    if (byPath === null) {
+      r = new Request(href.slice(0, from) + path + (q === -1 ? "" : href.slice(q)), request);
+      // the URL as it was asked, for the router (its links' aria-current): with the prefix
+      runs(r).set("url", (loads.get(request)?.get("url") as string | undefined) ?? request.url);
+      if (loads.get(request)?.get("build") === true) runs(r).set("build", true);
     }
     runs(r).set("locale", l);
-    // the URL as it was asked, for the router (its links' aria-current): with the prefix
-    if (byPath === null) runs(r).set("url", (loads.get(request)?.get("url") as string | undefined) ?? request.url);
-    else carry(request, r);
-    if (loads.get(request)?.get("build") === true) runs(r).set("build", true);
   }
   // a page in a locale: the reader's choice for the root's next visit (set once: a browser keeps it)
   if (page && localeCookie(request) !== l) jarFor(r).api.set("locale", l, { maxAge: 60 * 60 * 24 * 365 });
   return r;
 }
+
+/** A page's path as the browser has it (a call's x-fk-page, a form's Referer) as the routes see it: without the deploy base and the locale's prefix. */
+const routesPath = (path: string): string => {
+  const p = unbase(path);
+  return i18n === undefined ? p : underLocale(p)[1];
+};
 
 /** In the browser: the page's path without its locale's prefix, and that prefix (the router's base), for the CLI's client. */
 export const localPath = (): string => underLocale(unbase(location.pathname))[1];
@@ -3038,7 +3040,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
     // a folder with parameters (routes/posts/[slug]/): its middleware gets them from the page
     let params: Params = {};
     if (folder.pattern !== null) {
-      const page = byCode ? h.get("x-fk-page") : back === null ? null : back.split(/[?#]/)[0]!;
+      const by = byCode ? h.get("x-fk-page") : back === null ? null : back.split(/[?#]/)[0]!;
+      const page = by === null ? null : routesPath(by);
       const got = page === null ? null : matchPattern(folder.pattern, segments(page), true);
       if (got === null)
         return new Response(`server function ${id} is called from ${page ?? "no page"}, outside its folder: its middleware needs the folder's parameters`, { status: 400 });
@@ -3136,7 +3139,9 @@ const cookiePath = (p: string) => (/^\/[^;,\s]*$/.test(p) ? p : "/");
 
 /** The cookie (its Set-Cookie) that takes `f` back to the page at `back`; one too large for a browser is an error, not a result lost. */
 function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | "p">): string {
-  const p = back.split(/[?#]/)[0]!;
+  // the page's path in the browser (its cookie's Path), and as the routes see it, which flashOf compares
+  const at = back.split(/[?#]/)[0]!;
+  const p = routesPath(at);
   const data = Buffer.from(JSON.stringify({ i: id, p, ...f })).toString("base64url");
   const secrets = flashSecrets();
   const value = secrets.length > 0 ? data + "." + flashSign(secrets[0]!, data) : data;
@@ -3146,7 +3151,7 @@ function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | 
       `server function ${id}: what it gave a form posted without JavaScript goes back to the page in a cookie, and this is ${size} bytes: a browser keeps ${COOKIE_MAX} (and drops more without a word). Give back less (not a long text), or call it from JavaScript, where nothing limits it`,
     );
   // as cookies().set writes it (base64url needs no escape), without a jar
-  return `${FLASH}=${value}; Path=${cookiePath(p)}; Max-Age=60; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`;
+  return `${FLASH}=${value}; Path=${cookiePath(at)}; Max-Age=60; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`;
 }
 
 /**
@@ -3189,9 +3194,13 @@ function flashOf(request: Request): Flash | null {
     const v = JSON.parse(Buffer.from(raw, "base64url").toString()) as Flash;
     if (typeof v === "object" && v !== null && typeof v.i === "string" && v.p === path) f = v;
   } catch {}
-  // deleted on the page's answer, as cookies().delete writes it
-  if (f !== null)
-    jarFor(request).out.set(`${FLASH};${cookiePath(path)};`, `${FLASH}=; Path=${cookiePath(path)}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`);
+  // deleted on the page's answer, as cookies().delete writes it, at the path it was set (the page's in the browser: base and prefix)
+  if (f !== null) {
+    const asked = (loads.get(request)?.get("url") as string | undefined) ?? url;
+    const at = asked.indexOf("/", asked.indexOf("//") + 2);
+    const p = cookiePath(at === -1 ? "/" : asked.slice(at).split(/[?#]/)[0]!);
+    jarFor(request).out.set(`${FLASH};${p};`, `${FLASH}=; Path=${p}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`);
+  }
   done.set(FLASH, f);
   return f;
 }

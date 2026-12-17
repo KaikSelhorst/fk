@@ -1372,15 +1372,48 @@ describe("pages() and sitemap()", () => {
   test("with locales, a call whose page header is no path nor URL: as one with none, never a 500", () => {
     // a process of its own: routes/i18n.ts is the server's, once
     const script = `
-      const { configureLocales, locales, localize } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      const { configureLocales, locales, localize, localeBase } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
       configureLocales(locales({ default: "en", others: ["pt"] }));
       const call = (h) => localize(new Request("http://site.test/__fk/fn/x", { method: "POST", headers: h }));
       for (const h of [{ "x-fk-page": "abc" }, { referer: "::" }, { "x-fk-page": "http://[" }]) console.log(call(h) instanceof Request);
-      console.log(JSON.stringify(call({ "x-fk-page": "http://site.test/pt/posts" }).headers.get("x-fk-page")));
+      // the page's locale; its header as sent (the routes read its path without the prefix)
+      const r = call({ "x-fk-page": "http://site.test/pt/posts" });
+      console.log(localeBase(r), r.headers.get("x-fk-page"));
     `;
     const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
     expect(r.stderr.toString()).toBe("");
-    expect(r.stdout.toString()).toBe('true\ntrue\ntrue\n"/posts"\n');
+    expect(r.stdout.toString()).toBe("true\ntrue\ntrue\n/pt http://site.test/pt/posts\n");
+  });
+
+  test("under --base and a locale: a form posted without JavaScript goes back to its page (prefix and query), its result read there; a call from a folder with parameters is in it (#199, #200, #201)", () => {
+    // a process of its own: the deploy base is read once, as is routes/i18n.ts
+    const script = `
+      process.env.FK_BASE = "/repo";
+      const R = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      const { FkElement } = await import(${JSON.stringify(join(import.meta.dir, "../src/internal.ts"))});
+      R.configureLocales(R.locales({ default: "en", others: ["pt"] }));
+      // (formFlash renders the page's app: a document, after the locales are the server's)
+      await import(${JSON.stringify(join(import.meta.dir, "dom-shim.ts"))});
+      R.server("lib/forms.ts#name", async (form) => ({ name: form.get("name") }));
+      R.server("routes/q/[slug]/_fns.ts#slug", async () => R.locals().slug);
+      const routes = [{ id: "q", kind: "middleware", dir: ["q", "[slug]"], seg: "", load: false, mod: { default: ({ params }) => ({ slug: params.slug }) } }];
+      // as fk's server: the base, then the locale
+      const pipe = (req) => { const b = R.baseRequest(req); return b instanceof Response ? b : R.localize(b); };
+      const fn = (id, headers, body) => R.fnResponse(routes, pipe(new Request("http://site.test/repo/__fk/fn/" + encodeURIComponent(id), { method: "POST", headers: { origin: "http://site.test", ...headers }, body })));
+      for (const from of ["/repo/form", "/repo/pt/form?x=1"]) {
+        const back = await fn("lib/forms.ts#name", { "content-type": "application/x-www-form-urlencoded", referer: "http://site.test" + from }, "name=bob");
+        const cookie = back.headers.getSetCookie()[0];
+        console.log(back.status, back.headers.get("location"), cookie.split("; ")[1]);
+        const page = pipe(new Request("http://site.test" + from, { headers: { cookie: cookie.split(";")[0], accept: "text/html" } }));
+        const app = new FkElement(() => "page", {});
+        console.log(R.formFlash(page, app) !== app);
+      }
+      const call = await fn("routes/q/[slug]/_fns.ts#slug", { "content-type": "application/json", "x-fk-call": "1", "x-fk-page": "/repo/pt/q/abc" }, "[]");
+      console.log(call.status, await call.text());
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(r.stderr.toString()).toBe("");
+    expect(r.stdout.toString()).toBe(["303 /repo/form Path=/repo/form", "true", "303 /repo/pt/form?x=1 Path=/repo/pt/form", "true", '200 "abc"', ""].join("\n"));
   });
 
   test("sitemap() with locales: each page once per locale, under its prefix, each with every locale's version and x-default", () => {
