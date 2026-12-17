@@ -72,10 +72,15 @@ type Call<M extends Method> = <K extends KeyFor<M>>(
 const call =
   (method: Method) =>
   (to: string, o: RequestInit & { json?: unknown; params?: Params } = {}): Promise<Response> => {
-    const init: RequestInit = { ...o, method };
-    if (o.json !== undefined) {
-      init.body = JSON.stringify(o.json);
-      init.headers = { "content-type": "application/json", ...(o.headers as Record<string, string>) };
+    // fetch's options, without fk's own (json, params)
+    const { json, params: _, ...rest } = o;
+    const init: RequestInit = { ...rest, method };
+    if (json !== undefined) {
+      init.body = JSON.stringify(json);
+      // the caller's headers in any form fetch takes (Headers, pairs, an object); their content type, in any case, wins
+      const headers = new Headers(o.headers);
+      if (!headers.has("content-type")) headers.set("content-type", "application/json");
+      init.headers = headers;
     }
     return fetch(href<string>(to, ...([o] as unknown as [])), init);
   };
