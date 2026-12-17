@@ -60,6 +60,37 @@ describe("a navigation's data", () => {
     expect(html(root)).toBe("<p>login</p>");
   });
 
+  test("a slow answer for a page left since: its redirect is not followed, its failure reloads nothing (#202)", async () => {
+    let release: (r: Response) => void = () => {};
+    answer({ "/dashboard": () => new Promise<Response>((r) => (release = r)) as unknown as Response });
+    const reloads: number[] = [];
+    const reload = window.location.reload;
+    window.location.reload = () => reloads.push(1);
+    try {
+      const root = container();
+      unmount = render(() => FileRouter({ routes }), root);
+      navigate("/dashboard");
+      await tick();
+      // the reader goes on to another page before the answer comes
+      navigate("/login");
+      await tick();
+      expect(html(root)).toBe("<p>login</p>");
+      release(new Response(null, { status: 204, headers: { "x-fk-redirect": "/" } }));
+      await tick();
+      expect([location.pathname, html(root)]).toEqual(["/login", "<p>login</p>"]);
+      // a failure with no error page above it: the page is not loaded again where the reader is
+      navigate("/dashboard");
+      await tick();
+      navigate("/login");
+      await tick();
+      release(new Response("down", { status: 500 }));
+      await tick();
+      expect([location.pathname, reloads]).toEqual(["/login", []]);
+    } finally {
+      window.location.reload = reload;
+    }
+  });
+
   test("data: the page shows with it", async () => {
     answer({ "/dashboard": () => Response.json({ n: 3 }) });
     const root = container();

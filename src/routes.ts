@@ -932,6 +932,10 @@ const carry = (from: Request, to: Request) => {
   if (runs0?.get("build") === true) runs(to).set("build", true);
 };
 
+/** Whether the browser is still at `path` (a page's, with the base or without): its navigation is the latest. */
+const here = (path: string): boolean => dataKey(A_PAGE, location.pathname + location.search) === dataKey(A_PAGE, path);
+const A_PAGE = { kind: "page" } as RouteEntry;
+
 /** The data of route `e` at `path` (the page's, with the base), from the server: a navigation in the browser. */
 function fetchData(e: RouteEntry, path: string): Promise<unknown> {
   const key = dataKey(e, path);
@@ -942,10 +946,11 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
     ahead.delete(k);
     p = (fresh(sent) ? sent!.res : ask(e, path))
       .then((r) => {
-        // the load redirected: go there instead (the route it leaves never shows)
+        // the load redirected: go there instead (the route it leaves never shows), if the reader is still
+        // going there (a slow answer for a page left since: nothing, it would take them away from where they went)
         const to = r.headers.get("x-fk-redirect");
         if (to !== null) {
-          navigate(to, { replace: true });
+          if (here(path)) navigate(to, { replace: true });
           return undefined;
         }
         // a status the load answered (a Response it threw or returned), or its
@@ -956,7 +961,8 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
           // on a static host (fk build --static), no file there: the host's answer for the page (a redirect's file)
           if (process.env.FK_STATIC !== undefined || !covered(e)) {
             fetching.delete(k);
-            return new Promise<never>(() => reload());
+            // (a page left since: not loaded again where the reader is now)
+            return here(path) ? new Promise<never>(() => reload()) : undefined;
           }
           return r.json().then(
             (b) => b,
