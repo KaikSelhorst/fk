@@ -91,19 +91,19 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
       // its data for a navigation, as the build wrote it
       const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
       const id = (file: string) => [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith(file))![1]!;
-      expect(await (await fetch(`${base}/posts/hello`, { headers: { "x-fk-data": id("posts/[slug].tsx") } })).json()).toEqual({ title: "Hello", at: "build" });
-      expect(await (await fetch(`${base}/posts/hello`, { headers: { "x-fk-data": id("routes/layout.tsx") } })).json()).toEqual({ site: "blog" });
+      expect(await (await fetch(`${base}/posts/hello/__fk/${id("posts/[slug].tsx")}.json`)).json()).toEqual({ title: "Hello", at: "build" });
+      expect(await (await fetch(`${base}/posts/hello/__fk/${id("routes/layout.tsx")}.json`)).json()).toEqual({ site: "blog" });
       // outside the list: rendered on the request, its load's 404 its own
       expect(strip(await (await fetch(`${base}/posts/later`)).text())).toContain("<h1>Later (server)</h1>");
-      expect(await (await fetch(`${base}/posts/later`, { headers: { "x-fk-data": id("posts/[slug].tsx") } })).json()).toEqual({ title: "Later", at: "server" });
+      expect(await (await fetch(`${base}/posts/later/__fk/${id("posts/[slug].tsx")}.json`)).json()).toEqual({ title: "Later", at: "server" });
       expect((await fetch(`${base}/posts/nope`)).status).toBe(404);
       // only: the list is all
       expect(strip(await (await fetch(`${base}/pt`)).text())).toContain("<h1>lang pt</h1>");
       const de = await fetch(`${base}/de`);
       expect([de.status, de.headers.get("x-site")]).toEqual([404, "blog"]);
       // its data too: a layout's load not run for a path outside the list (#203)
-      expect((await fetch(`${base}/de`, { headers: { "x-fk-data": id("routes/layout.tsx") } })).status).toBe(404);
-      expect(await (await fetch(`${base}/pt`, { headers: { "x-fk-data": id("routes/layout.tsx") } })).json()).toEqual({ site: "blog" });
+      expect((await fetch(`${base}/de/__fk/${id("routes/layout.tsx")}.json`)).status).toBe(404);
+      expect(await (await fetch(`${base}/pt/__fk/${id("routes/layout.tsx")}.json`)).json()).toEqual({ site: "blog" });
       // a page with no prerender(): rendered as before
       expect(strip(await (await fetch(`${base}/`)).text())).toContain("<h1>Home</h1>");
     } finally {

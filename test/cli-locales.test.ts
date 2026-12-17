@@ -111,7 +111,10 @@ describe("locales", () => {
         // (fk's markers between a text's parts left out)
         const postPage = (await (await get("/pt/posts/x")).text()).replace(/<!--[^>]*-->/g, "");
         expect(text(postPage, "loaded")).toBe("pt: Olá, load");
-        const data = await (await get("/pt/posts/x", { "x-fk-data": readFileSync(join(dir, ".fk/server.ts"), "utf8").match(/id: "(\d+)", kind: "page", dir: \["posts"\]/)![1]! })).text();
+        const data = await (await get(`/pt/posts/x/__fk/${readFileSync(join(dir, ".fk/server.ts"), "utf8").match(/id: "(\d+)", kind: "page", dir: \["posts"\]/)![1]!}.json`)).text();
+        expect(data).toContain("Olá, load");
+        // the header alone, at a page's URL, is no data request (#206)
+        expect(await (await get("/pt/posts/x", { "x-fk-data": "1" })).text()).toContain("<!doctype html>");
         expect(data).toContain("Olá, load");
       } finally {
         proc.kill();

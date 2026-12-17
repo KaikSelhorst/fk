@@ -84,7 +84,7 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(missing.status).toBe(404);
       expect((await missing.text()).replace(/<!--[^>]*-->/g, "")).toContain("<h1>Not found: /x/y</h1>");
       // a navigation's data: the route file's load, as JSON
-      const data = await fetch(`${base}/posts/one`, { headers: { "x-fk-data": "6" } });
+      const data = await fetch(`${base}/posts/one/__fk/6.json`);
       expect(await data.json()).toEqual({ slug: "one", title: "First post", body: "The first." });
       // endpoints: a file's methods, and a router mounted under /api
       expect(await (await fetch(`${base}/api/posts/two`)).json()).toEqual({ slug: "two", title: "Second post", body: "The second." });
@@ -102,9 +102,9 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(shut.headers.get("location")).toBe("/about");
       const member = { cookie: "member=ada" };
       expect((await (await fetch(`${base}/vault`, { headers: member })).text()).replace(/<!--[^>]*-->/g, "")).toContain("<h1>Vault of ada</h1>");
-      const nav = await fetch(`${base}/vault`, { headers: { "x-fk-data": "9" } });
+      const nav = await fetch(`${base}/vault/__fk/9.json`);
       expect(nav.headers.get("x-fk-redirect")).toBe("/about");
-      expect(await (await fetch(`${base}/vault`, { headers: { "x-fk-data": "9", ...member } })).json()).toEqual({ member: "ada" });
+      expect(await (await fetch(`${base}/vault/__fk/9.json`, { headers: { ...member } })).json()).toEqual({ member: "ada" });
       expect((await fetch(`${base}/vault/data`, { redirect: "manual" })).status).toBe(302);
       expect(await (await fetch(`${base}/vault/data`, { headers: member })).json()).toEqual({ member: "ada" });
       expect((await fetch(`${base}/vault`, { headers: member })).headers.get("x-vault")).toBe("200");
@@ -210,7 +210,7 @@ describe("file-based routing (a routes/ folder)", () => {
         const base = `http://localhost:${port}`;
         await ready(base);
         expect(await (await fetch(`${base}/posts/one`)).text()).toContain("<h1>First post</h1>");
-        expect(await (await fetch(`${base}/`, { headers: { "x-fk-data": "4" } })).json()).toHaveLength(2);
+        expect(await (await fetch(`${base}/__fk/4.json`)).json()).toHaveLength(2);
         expect(await (await fetch(`${base}/api/posts/one`)).json()).toEqual({ slug: "one", title: "First post", body: "The first." });
         expect(await (await fetch(`${base}/api/x`, { method: "POST" })).json()).toEqual({ router: "POST /api/x" });
         const shut = await fetch(`${base}/vault`, { redirect: "manual" });

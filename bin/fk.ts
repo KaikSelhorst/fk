@@ -971,7 +971,12 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   // request is answered: with the request, the app's file and line, its frames
   const answering = new AsyncLocalStorage<{ request: Request; errors: unknown[]; done?: boolean }>();
   let broken: DevError | null = null;
-  const where = (r: Request) => `${r.method} ${new URL(r.url).pathname}`;
+  // (a navigation's data request as the terminal names it: its page's path, "(data)")
+  const where = (r: Request) => {
+    const p = new URL(r.url).pathname;
+    const data = /^(.*?)\/__fk\/[\w-]+\.json$/.exec(p);
+    return data !== null ? `${r.method} ${data[1] || "/"} (data)` : `${r.method} ${p}`;
+  };
   // for the assistant tools (src/dev-state.ts): the errors seen, and the terminal's last lines
   const errorsSeen = new Ring<DevError & { time: string; otherFrames?: number }>(50);
   const lines = new Ring<string>(500);

@@ -309,7 +309,7 @@ export default () => <p>dashboard</p>;
       // a navigation's data for a layout around a path no page takes
       const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
       const id = (file: string) => [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith(file))![1]!;
-      expect(await (await fetch(`${base}/admin/zzz`, { headers: { "x-fk-data": id("admin/layout.tsx"), ...member } })).json()).toEqual({ secret: "admin data" });
+      expect(await (await fetch(`${base}/admin/zzz/__fk/${id("admin/layout.tsx")}.json`, { headers: { ...member } })).json()).toEqual({ secret: "admin data" });
       // a <Status> or a <Navigate> rendered in routes/: a 500 that says it is the load's
       expect((await get("/status")).status).toBe(500);
       const moved = await fetch(`${base}/old`, { redirect: "manual" });

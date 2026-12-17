@@ -886,13 +886,23 @@ export function dataRequest(request: Request): Request {
   const href = request.url;
   const q = href.indexOf("?", href.indexOf("//") + 2);
   const end = q === -1 ? href.length : q;
-  if (!href.endsWith(".json", end) || href.lastIndexOf("/__fk/", end) === -1 || (request.method !== "GET" && request.method !== "HEAD")) return request;
+  if (!href.endsWith(".json", end) || href.lastIndexOf("/__fk/", end) === -1 || (request.method !== "GET" && request.method !== "HEAD")) return notData(request);
   const from = href.indexOf("/", href.indexOf("//") + 2);
   const m = DATA.exec(href.slice(from, end));
-  if (m === null) return request;
+  if (m === null) return notData(request);
   const headers = new Headers(request.headers);
   headers.set("x-fk-data", m[2]!);
   const r = new Request(href.slice(0, from) + (m[1] || "/") + href.slice(end), { method: request.method, headers, signal: request.signal });
+  carry(request, r);
+  return r;
+}
+
+/** A request that is no data request (see dataRequest) without an `x-fk-data` header it came with: a page or an endpoint, as without one. */
+function notData(request: Request): Request {
+  if (!request.headers.has("x-fk-data")) return request;
+  const headers = new Headers(request.headers);
+  headers.delete("x-fk-data");
+  const r = new Request(request.url, { method: request.method, headers, body: request.body, signal: request.signal, ...(request.body ? { duplex: "half" } : {}) } as RequestInit);
   carry(request, r);
   return r;
 }

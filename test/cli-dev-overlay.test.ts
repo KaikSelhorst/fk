@@ -80,10 +80,10 @@ describe("fk dev: the error overlay", () => {
     await devApp(APP, async (base, top, live) => {
       const ids = readFileSync(join(top, ".fk/server.ts"), "utf8");
       const id = [...ids.matchAll(/import \* as m(\d+) from "([^"]+)"/g)].find((x) => x[2]!.endsWith("boom.tsx"))![1]!;
-      await fetch(`${base}/boom`, { headers: { "x-fk-data": id } });
+      await fetch(`${base}/boom/__fk/${id}.json`);
       await until(async () => (await live()).some((m) => m.startsWith("error ")), "no error reached the live channel");
       const e = JSON.parse((await live()).find((m) => m.startsWith("error "))!.slice(6));
-      expect(e).toMatchObject({ kind: "request", where: "GET /boom", message: "the database is down", file: "routes/boom.tsx" });
+      expect(e).toMatchObject({ kind: "request", where: "GET /boom (data)", message: "the database is down", file: "routes/boom.tsx" });
     });
   }, 60000);
 
