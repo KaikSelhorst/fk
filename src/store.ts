@@ -138,7 +138,8 @@ const objects: ProxyHandler<Bag> = {
   },
   set(this: Handler, target, key, value, receiver) {
     const v = raw(value);
-    const had = key in target;
+    // its own key (`constructor` is the prototype's: a new key, as Object.keys sees it)
+    const had = Object.hasOwn(target, key);
     if (had && target[key] === v) return true;
     // a setter runs with the proxy as `this`: its writes notify too. Not
     // Reflect.set(target, key, v, receiver): it writes a plain property
@@ -155,7 +156,7 @@ const objects: ProxyHandler<Bag> = {
     return true;
   },
   deleteProperty(this: Handler, target, key) {
-    if (!(key in target)) return true;
+    if (!Object.hasOwn(target, key)) return true;
     delete target[key];
     batch(() => {
       notify(this, key, undefined);

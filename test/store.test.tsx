@@ -316,4 +316,13 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     s.list.push(f);
     expect(unwrap(s.list).length).toBe(2);
   });
+  test("a new key that is also the prototype's (constructor, toString) notifies Object.keys readers (#177)", () => {
+    const s = store<Record<string, unknown>>({});
+    let keys: string[] = [];
+    root(() => effect(() => void (keys = Object.keys(s))));
+    (s as Record<string, unknown> & { constructor: unknown }).constructor = 1;
+    expect(keys).toEqual(["constructor"]);
+    (s as Record<string, unknown> & { toString: unknown }).toString = 2;
+    expect(keys).toEqual(["constructor", "toString"]);
+  });
 });
