@@ -3466,6 +3466,13 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
   // this path's params (a page under a guarding layout, asked from elsewhere)
   if (e === undefined || !e.load || found === null || !chainOf(routes, found.page).includes(e))
     return new Response("no such data", { status: 404 });
+  // a page outside its prerender() list with `only`: a 404, as the page is (its load not run; see staticResponse)
+  const p = page !== null ? prerenderOf(page.page) : null;
+  if (p !== null && p.only) {
+    const s = staticFiles();
+    const listed = s !== undefined ? s.pages.has(pathKey(i18n === undefined ? url.pathname : prefixOf(requestLocale(request)!) + url.pathname)) : (await pathsOf(page!.page, p)).some((x) => pathKey(x) === pathKey(url.pathname));
+    if (!listed) return new Response("Not Found", { status: 404 });
+  }
   let data: unknown;
   try {
     // the middleware above the page first, as when the page is opened: its

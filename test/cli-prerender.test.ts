@@ -101,6 +101,9 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
       expect(strip(await (await fetch(`${base}/pt`)).text())).toContain("<h1>lang pt</h1>");
       const de = await fetch(`${base}/de`);
       expect([de.status, de.headers.get("x-site")]).toEqual([404, "blog"]);
+      // its data too: a layout's load not run for a path outside the list (#203)
+      expect((await fetch(`${base}/de`, { headers: { "x-fk-data": id("routes/layout.tsx") } })).status).toBe(404);
+      expect(await (await fetch(`${base}/pt`, { headers: { "x-fk-data": id("routes/layout.tsx") } })).json()).toEqual({ site: "blog" });
       // a page with no prerender(): rendered as before
       expect(strip(await (await fetch(`${base}/`)).text())).toContain("<h1>Home</h1>");
     } finally {
