@@ -2,7 +2,7 @@
 // shell waits for it), a slow Suspense, and a slower one inside it. On the
 // server, each load waits for its gate (the test opens them); in the
 // browser, the values come from the server.
-import { resource, Suspense } from "fk";
+import { ErrorBoundary, resource, Suspense } from "fk";
 
 export const gates: Record<string, () => void> = {};
 /** set on the server's build by the test: its loads wait for their gate */
@@ -38,3 +38,25 @@ export const Page = () => {
     </main>
   );
 };
+
+// a boundary that throws once its data is there (#212): an error, or a redirect
+export const breaking = { mode: "error" as "error" | "redirect" | "none" };
+const Breaks = () => {
+  const v = resource(later("breaks", "x"));
+  const shown = () => {
+    if (v.value === undefined || breaking.mode === "none") return v.value ?? "";
+    if (breaking.mode === "redirect") throw new Response(null, { status: 302, headers: { location: "/login" } });
+    throw new Error("broke");
+  };
+  return <p>{shown}</p>;
+};
+export const Broken = () => (
+  <main>
+    <ErrorBoundary fallback={(e: Error) => <p>failed: {e.message}</p>}>
+      <h2>kept until it fails</h2>
+      <Suspense fallback={<p>loading</p>}>
+        <Breaks />
+      </Suspense>
+    </ErrorBoundary>
+  </main>
+);

@@ -57,6 +57,7 @@ function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, pa
   shared.i = shared.k = 0;
   shared.wait = wait;
   streaming.later = later;
+  streaming.marked = false;
   collected.head = page.head;
   collected.html = page.html;
   collected.status = page.status;
@@ -172,16 +173,36 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
         onShell?.(page, later.length);
         write((late ? defaults(prefixOf(options, page), page) : "") + html + (later.length > 0 ? SWAP : ""));
         // each boundary when its loads end, then the boundaries inside it
+        // an ErrorBoundary's fallback streamed (see Catcher): its script once, its markers cleared at the end
+        let caught = false;
+        let marked = streaming.marked;
         const send = async (b: Later): Promise<void> => {
           let wait = b.wait;
           for (let n = 1; ; n++) {
             await Promise.all(wait);
             // the shell's ids go on: a boundary's never one the page already has
-            const r = pass(data, [], [], { ...newPage(), ids: page.ids }, b.render);
+            let r: ReturnType<Later["render"]>;
+            try {
+              r = pass(data, [], [], { ...newPage(), ids: page.ids }, b.render);
+            } catch (e) {
+              // a redirect thrown once its data came (the page is sent already): the browser goes there
+              const to = e instanceof Response && e.status >= 300 && e.status < 400 ? e.headers.get("location") : null;
+              if (to !== null) return write(`<script>location.replace(${JSON.stringify(to).replace(/</g, "\\u003c")})</script>`);
+              // the ErrorBoundary around it: its fallback in place of its content, as written at once
+              const c = b.catcher;
+              if (c === null || e instanceof Response) throw e;
+              if (c.used) return;
+              c.used = true;
+              const html = pass(data, [], [], { ...newPage(), ids: page.ids }, () => c.fallback(e));
+              write(`${caught ? "" : CATCH}<template id="fk-e${c.id}">${html}</template><script>$fke("${c.id}")</script>`);
+              caught = true;
+              return;
+            }
             if (r.wait.length > 0 && n < passes) {
               wait = r.wait;
               continue;
             }
+            marked ||= streaming.marked;
             const head = r.head.size > 0 ? `<template id="fk-h${b.id}">${[...r.head.values()].join("")}</template>` : "";
             write(`<template id="fk-b${b.id}">${r.html}</template>${head}<script>$fks("${b.id}")</script>`);
             await Promise.all(r.inside.map(send));
@@ -189,6 +210,8 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           }
         };
         await Promise.all(later.map(send));
+        // the ErrorBoundaries' markers left (none failed inside them): gone, as the page written at once has none
+        if (marked) write(CLEAR);
         write(dataScript(data) + (options.suffix ?? ""));
         controller.close();
       } catch (e) {
@@ -408,10 +431,23 @@ function defaults(prefix: string, page: Page): string {
  */
 const SWAP =
   "<script>$fks=function(i){var d=document,t=d.getElementById('fk-b'+i),h=d.getElementById('fk-h'+i),w=d.createTreeWalker(d,128),s,n,x,e,k,q;" +
-  "while((s=w.nextNode())&&s.data!=='fk-b'+i);for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-b'+i;n=x){x=n.nextSibling;n.remove()}" +
+  "while((s=w.nextNode())&&s.data!=='fk-b'+i);if(!s){t.remove();h&&h.remove();d.currentScript.remove();return}for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-b'+i;n=x){x=n.nextSibling;n.remove()}" +
   "s.replaceWith(t.content);n.remove();t.remove();" +
   "if(h){for(e of[...h.content.children]){if(e.localName==='title')d.title=e.textContent;else{k=e.getAttribute('data-fk');q=k&&d.head.querySelector('[data-fk=\"'+CSS.escape(k)+'\"]');q?q.replaceWith(e):d.head.append(e)}}h.remove()}" +
   "d.currentScript.remove()};document.currentScript.remove()</script>";
+
+/**
+ * The script that shows an ErrorBoundary's fallback (written once, before the first): the nodes between
+ * `<!--fk-e<id>-->` and `<!--/fk-e<id>-->` give way to the template's content, a boundary still waiting
+ * inside them going with them.
+ */
+const CATCH =
+  "<script>$fke=function(i){var d=document,t=d.getElementById('fk-e'+i),w=d.createTreeWalker(d,128),s,n,x;" +
+  "while((s=w.nextNode())&&s.data!=='fk-e'+i);for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-e'+i;n=x){x=n.nextSibling;n.remove()}" +
+  "s.replaceWith(t.content);n.remove();t.remove();d.currentScript.remove()};document.currentScript.remove()</script>";
+/** The ErrorBoundaries' markers left at the end of a streamed page: removed. */
+const CLEAR =
+  "<script>(function(){var w=document.createTreeWalker(document,128),r=[],n;while(n=w.nextNode())if(/^\\/?fk-e\\d+$/.test(n.data))r.push(n);r.forEach(function(n){n.remove()});document.currentScript.remove()})()</script>";
 
 /** The resources' values, as JSON safe inside a script element (nothing if there are none). */
 function dataScript(data: Record<string, unknown>): string {

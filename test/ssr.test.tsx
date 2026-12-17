@@ -434,6 +434,29 @@ describe("streaming", () => {
     const kept = takeOver(markup, () => stream.Page());
     expect(html(kept)).toBe("<main><h1>head data</h1><div><b>outer data</b><div><b>inner data</b></div></div></main>");
   });
+
+  test("a boundary that throws once its data is there: its ErrorBoundary's fallback streamed in place of its content; a redirect, the browser sent there (#212)", async () => {
+    stream.breaking.mode = "error";
+    const s = await serverStream("stream", (app) => app.Broken(), (app) => ((app.control.gated = true), (app.breaking.mode = "error")));
+    const shell = (await s.next()) + (await s.next());
+    expect(shell).toMatch(/<!--fk-e\d+-->/);
+    s.app.gates.breaks();
+    const rest = await s.next();
+    expect(s.done).toBe(true);
+    expect(rest.endsWith("<!--end-->")).toBe(true);
+    expect(strip(rest)).toMatch(/<template id="fk-e\d+"><p>failed: broke<\/p><\/template><script>\$fke\("\d+"\)<\/script>/);
+    // as a page written at once shows it
+    const { app, server } = await serverBuild("stream");
+    app.control.gated = false;
+    app.breaking.mode = "error";
+    expect(strip(await server.renderToString(() => app.Broken()))).toContain("<main><p>failed: broke</p></main>");
+    // a redirect thrown then
+    const r = await serverStream("stream", (app) => app.Broken(), (app) => ((app.control.gated = true), (app.breaking.mode = "redirect")));
+    await r.next();
+    r.app.gates.breaks();
+    expect(await r.next()).toContain('<script>location.replace("/login")</script>');
+    expect(r.done).toBe(true);
+  });
 });
 
 describe("head and status", () => {

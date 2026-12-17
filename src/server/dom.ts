@@ -22,6 +22,7 @@ import {
   untrack,
   readContext,
   type Context,
+  type ContextKey,
   type Owner,
   type ReadonlySignal,
   type Reactive,
@@ -546,34 +547,61 @@ export function Portal(_props: { mount?: unknown; children?: any }): null {
 }
 
 export function ErrorBoundary(props: { fallback: any; children?: any }) {
+  const show = (e: unknown) => {
+    const f = props.fallback;
+    return typeof f === "function" && f.length > 0 ? untrack(() => f(e, () => {})) : f;
+  };
   return () => {
     let owner: Owner | null = null;
+    // streamed: the boundaries inside it sent later fail into it (see Catcher)
+    const later = streaming.later;
+    const outer = getOwner();
+    const c: Catcher | null = later !== null ? { id: String(++catchers), used: false, fallback: (e) => markup(runWithOwner(outer, () => show(e))) } : null;
+    const before = later?.length ?? 0;
     try {
-      return createRoot(() => {
+      const html = createRoot(() => {
         owner = getOwner();
-        return resolve(props.children);
-      }, getOwner());
+        return runWithContext(CatchContext, c, () => resolve(props.children));
+      }, outer);
+      // between comments that name it when a boundary inside it comes later: what fails then takes its place
+      if (c === null || later!.length === before) return html;
+      streaming.marked = true;
+      return new Markup(`<!--fk-e${c.id}-->${html.html}<!--/fk-e${c.id}-->`);
     } catch (e) {
       void owner;
       // a Response thrown (a load's redirect) is the page's answer, not an error to show
       if (e instanceof Response) throw e;
-      const f = props.fallback;
-      return typeof f === "function" && f.length > 0 ? untrack(() => f(e, () => {})) : f;
+      return show(e);
     }
   };
 }
 
 /**
+ * Streamed, an ErrorBoundary around Suspense boundaries sent later: what one
+ * of them throws once its data is there shows the ErrorBoundary's fallback in
+ * its place (as a page written at once has it), once.
+ */
+export interface Catcher {
+  id: string;
+  used: boolean;
+  fallback: (e: unknown) => string;
+}
+const CatchContext: ContextKey<Catcher | null> = { id: /* @__PURE__ */ Symbol("fk.catch"), defaultValue: null };
+let catchers = 0;
+
+/**
  * The boundaries a streamed page sends later (see renderToStream), or null
  * when the page is written at once (renderToString waits for everything).
  */
-export const streaming: { later: Later[] | null } = { later: null };
+export const streaming: { later: Later[] | null; marked: boolean } = { later: null, marked: false };
 
 /** A Suspense whose content a streamed page sends when its loads end. */
 export interface Later {
   id: string;
   /** what it waits for */
   wait: Promise<unknown>[];
+  /** the ErrorBoundary around it, which shows what it throws then */
+  catcher: Catcher | null;
   /** renders its content again (where it is in the page: its owner, its context), with the boundaries inside it still waiting */
   render: () => { html: string; wait: Promise<unknown>[]; inside: Later[]; head: Map<string, string> };
 }
@@ -627,7 +655,7 @@ export function Suspense(props: { fallback?: any; children?: any }) {
     return new Markup(EMPTY + EMPTY + first.html + EMPTY + EMPTY);
   }
   const owner = getOwner();
-  later.push({ id: at.id, wait: first.wait, render: () => runWithOwner(owner, render) });
+  later.push({ id: at.id, wait: first.wait, catcher: readContext(CatchContext), render: () => runWithOwner(owner, render) });
   return new Markup(EMPTY + EMPTY + "<!--fk-b" + at.id + "-->" + markup(props.fallback) + "<!--/fk-b" + at.id + "-->" + EMPTY + EMPTY);
 }
 
