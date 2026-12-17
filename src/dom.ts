@@ -1625,7 +1625,8 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
     if (k === "ref") $ref(el, props.ref);
     else if (k === "children") {
       // the element's own children, as createElement's (the server writes them with no region markers)
-      if (!hasChildren) children(el, getter ? () => props.children : props.children, inSVG);
+      // (in the element's namespace: while wiring a template, inSVG is not its)
+      if (!hasChildren) children(el, getter ? () => props.children : props.children, svg && el.localName !== "foreignObject");
     } else if ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110 /* on, any case */) setProp(el, k, props[k], svg);
     else setProp(el, k, getter ? () => props[k] : props[k], svg);
   }

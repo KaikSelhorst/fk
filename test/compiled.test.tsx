@@ -434,4 +434,12 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     css.value = { color: "red" };
     expect(html(root)).toBe('<div><p class="b">a</p><p style="background: blue;">b</p><p style="color: red;">c</p></div>');
   });
+  test("children spread on an <svg> are SVG elements (#191)", () => {
+    const root = container();
+    const Icon = (p: any) => <svg {...p} />;
+    render(<Icon><a href="#x"><text>t</text></a></Icon>, root);
+    const a = root.querySelector("a")!;
+    const svg = "http://www.w3.org/2000/svg";
+    expect([a.namespaceURI, a.firstElementChild!.namespaceURI]).toEqual([svg, svg]);
+  });
 });
