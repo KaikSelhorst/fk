@@ -136,7 +136,9 @@ describe("fk build --target cloudflare", () => {
     const env = {
       // the assets as Cloudflare's binding gives them in production: no ETag (the build makes the static pages')
       ASSETS: {
+        failing: false,
         fetch: async (r: Request) => {
+          if (env.ASSETS.failing) return new Response("asset error", { status: 500 });
           const path = join(assets, new URL(r.url).pathname);
           if (!existsSync(path)) return new Response("not found", { status: 404 });
           return new Response(Bun.file(path), { headers: { "cache-control": "public, max-age=0, must-revalidate" } });
@@ -188,6 +190,11 @@ describe("fk build --target cloudflare", () => {
     const tag = res.headers.get("etag")!;
     expect(tag).toMatch(/^W\/"[0-9a-z]+"$/);
     expect((await ask("/about", { headers: { "if-none-match": tag } })).status).toBe(304);
+    // the assets failing: their answer, not a 200 with the page's tag a browser would keep (#213)
+    env.ASSETS.failing = true;
+    res = await ask("/about");
+    env.ASSETS.failing = false;
+    expect([res.status, res.headers.get("etag"), await res.text()]).toEqual([500, null, "asset error"]);
     // its middleware first: a guard keeps it
     expect((await ask("/about", { headers: { "x-block": "1" } })).status).toBe(401);
     // a session in its own Durable Object: set, read, cleared

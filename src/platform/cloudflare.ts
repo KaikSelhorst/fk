@@ -104,6 +104,8 @@ function staticPages({ manifest: m, tags, at }: NonNullable<Worker["statics"]>) 
         if (request.headers.get("if-none-match") === tag) return new Response(null, { status: 304, headers });
       }
       const res = await bound.ASSETS.fetch(new Request(new URL(at + f, request.url)));
+      // its fetch failed: that answer as it is, never with the page's tag (a browser would keep the error as the page)
+      if (!res.ok) return new Response(res.body, { status: res.status, headers: { "cache-control": "no-store", "content-type": res.headers.get("content-type") ?? "text/plain" } });
       return new Response(res.body, { status: 200, headers });
     },
   };
