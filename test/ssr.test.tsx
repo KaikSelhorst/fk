@@ -2,7 +2,7 @@ import { container, document, window } from "./dom-shim";
 import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { hydrate, render } from "fk";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
-import { navigate } from "fk/router";
+import { navigate, url } from "fk/router";
 import * as basic from "./ssr/basic";
 import * as control from "./ssr/control";
 import * as data from "./ssr/data";
@@ -324,6 +324,20 @@ describe("router", () => {
       warn.mockRestore();
       await Promise.resolve();
       expect([at, page(root)]).toEqual([at, shown]);
+      navigate("/");
+    }
+  });
+
+  test("a page that navigates while it hydrates at a URL with a hash: its location stays the one history has (#227)", async () => {
+    const markup = await serverRender("routes", (app) => app.Docs({ url: "/docs" }));
+    navigate("/docs#intro");
+    routes.paging.on = true;
+    try {
+      const root = takeOver(markup, () => routes.Docs({}));
+      await Promise.resolve();
+      expect([window.location.search, url().value.search, html(root)]).toEqual(["?page=1", "?page=1", "<p>docs 1</p>"]);
+    } finally {
+      routes.paging.on = false;
       navigate("/");
     }
   });

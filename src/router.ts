@@ -791,8 +791,9 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
     // url() shows it instead of keeping the server's text
     const sent = shared.data === null ? undefined : ((shared.data["?"] as string | undefined) ?? "");
     if (sent !== undefined && (sent !== real.search || real.hash !== "")) {
-      s.loc.value = { ...real, search: sent, hash: "" };
-      queueMicrotask(() => (s.loc.value = real));
+      const shown = (s.loc.value = { ...real, search: sent, hash: "" });
+      // (unless the page navigated while it rendered: its location then is the one, as history's)
+      queueMicrotask(() => s.loc.peek() === shown && (s.loc.value = real));
     }
   }
   const list = (s.list = branches(collect(props.children, []), [], [], []).sort((a, b) => specific(a.pattern, b.pattern)));
