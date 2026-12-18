@@ -233,7 +233,7 @@ export interface RouteModule {
   fetch?: (request: Request) => Response | Promise<Response>;
   /** a WebSocket's events, for a connection to the file's path (see Socket) */
   socket?: Socket<any>;
-  /** sites (origins) whose writes this endpoint accepts besides its own; `"*"`: any */
+  /** sites (origins) whose writes this endpoint (or router) accepts besides its own; `"*"`: any */
   origins?: readonly string[] | "*";
 }
 
@@ -1749,17 +1749,18 @@ export async function endpointResponse(routes: RouteEntry[], request: Request, p
   if (found === null || found.e.kind !== "endpoint") return null;
   const m = found.e.mod as RouteModule;
   const mws = middlewareOf(routes, found.e);
-  // a router mounted: the request as it came, every method and path under it
-  // (after the middleware above it)
-  if (m.fetch !== undefined) return (await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request);
   const method = request.method.toUpperCase();
+  const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
+  // a router mounted: the request as it came, every method and path under it
+  // (after the middleware above it; a write from another site refused first, as an endpoint's: its file's `origins` let some in)
+  if (m.fetch !== undefined)
+    return write && foreign(request, m.origins) ? new Response("a write from another site", { status: 403 }) : ((await stopped(mws, found.params, new URL(href), request)) ?? m.fetch(request));
   // a WebSocket's handshake to a socket (the server's handshakes given: an app with one)
   // (a page of another site opening one, with the reader's cookies: refused, as a write is; its file's `origins` let some in)
   if (ws !== undefined && m.socket !== undefined && method === "GET" && request.headers.get("upgrade")?.toLowerCase() === "websocket")
     return foreign(request, m.origins)
       ? new Response("a WebSocket from another site", { status: 403 })
       : ws.socket(found.e, found.params, mws, href, from === -1 ? "/" : q === -1 ? href.slice(from) : href.slice(from, q), request, m, platform);
-  const write = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
   if (write && foreign(request, m.origins)) return new Response("a write from another site", { status: 403 });
   let url: URL | undefined;
   let locals = NONE;

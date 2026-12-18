@@ -59,7 +59,8 @@ const ApiRoutes = () => (
       <li>
         <b>A write from another site</b> (<code>POST</code>, <code>PUT</code>, <code>PATCH</code>, <code>DELETE</code> whose{" "}
         <code>Origin</code> is not the site's) gets 403; <code>export const origins = ["https://app.example.com"]</code> (or{" "}
-        <code>"*"</code>) allows others. Requests with no <code>Origin</code> (a server, curl) pass. A router does its own checks.
+        <code>"*"</code>) allows others. Requests with no <code>Origin</code> (a server, curl) pass. A mounted router (
+        <code>export const fetch</code>) gets the same check, and the same <code>origins</code>.
       </li>
       <li>
         <b>A page that also exports</b> <code>GET</code> or <code>POST</code> stays a page, and <code>fk dev</code> says so: an endpoint is a

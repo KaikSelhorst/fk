@@ -647,6 +647,22 @@ describe("middleware", () => {
     expect(runs.filter((r) => r === "api POST")).toEqual([]);
   });
 
+  test("a mounted router: a write from another site refused as an endpoint's, before its middleware; its file's origins let some in (#262)", async () => {
+    const got: string[] = [];
+    const router = (origins?: readonly string[] | "*"): RouteEntry[] => [
+      { id: "api", kind: "endpoint", dir: ["api"], seg: "[...rest]", load: false, mod: { fetch: (r: Request) => (got.push(r.method), new Response("ok")), ...(origins !== undefined ? { origins } : {}) } },
+    ];
+    const evil = { headers: { origin: "https://evil.example" } };
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) expect((await endpointResponse(router(), at("/api/transfer", { method, ...evil })))!.status).toBe(403);
+    expect(got).toEqual([]);
+    // a read, its own site's write, one with no Origin: the router's
+    expect((await endpointResponse(router(), at("/api/transfer", evil)))!.status).toBe(200);
+    expect((await endpointResponse(router(), at("/api/transfer", { method: "POST", headers: { origin: "http://site.test" } })))!.status).toBe(200);
+    expect((await endpointResponse(router(), at("/api/transfer", { method: "POST" })))!.status).toBe(200);
+    expect((await endpointResponse(router(["https://evil.example"]), at("/api/transfer", { method: "POST", ...evil })))!.status).toBe(200);
+    expect((await endpointResponse(router("*"), at("/api/transfer", { method: "POST", ...evil })))!.status).toBe(200);
+  });
+
   describe("onResponse", () => {
     /** /admin's middleware stamps the answer; the root's times it (outside) and turns an error into a 503. */
     const tree = (log: string[]): RouteEntry[] => [
