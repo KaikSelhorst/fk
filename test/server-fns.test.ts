@@ -3,7 +3,7 @@
 // misuses it refuses. Their runtime is in routes.test.ts, an app end to end in
 // cli-routes.test.ts.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk } from "../src/plugin";
@@ -97,6 +97,29 @@ describe("what each build gets", () => {
     // a folder whose name only starts as the app's is outside it: its path from the app, not the machine's
     expect(fileId("/srv/app", "/srv/app2/lib/posts.ts")).toBe("../app2/lib/posts.ts");
     expect(fileId("/srv/app", "/srv/shared/fns.ts")).toBe("../shared/fns.ts");
+  });
+
+  test("a file of a folder linked into routes/: its id through the link, as the routes are scanned (its middleware runs) (#258)", () => {
+    const top = mkdtempSync(join(tmpdir(), "fk-link-"));
+    try {
+      mkdirSync(join(top, "app/routes/shop"), { recursive: true });
+      mkdirSync(join(top, "real/admin/users"), { recursive: true });
+      writeFileSync(join(top, "real/admin/_actions.ts"), "");
+      writeFileSync(join(top, "real/admin/users/_fns.ts"), "");
+      writeFileSync(join(top, "real/one.ts"), "");
+      symlinkSync("../../real/admin", join(top, "app/routes/admin"));
+      symlinkSync("../../../real/one.ts", join(top, "app/routes/shop/_one.ts"));
+      const app = join(top, "app");
+      // (Bun gives the real path of a linked file)
+      expect(fileId(app, join(top, "real/admin/_actions.ts"))).toBe("routes/admin/_actions.ts");
+      expect(fileId(app, join(top, "real/admin/users/_fns.ts"))).toBe("routes/admin/users/_fns.ts");
+      expect(fileId(app, join(top, "real/one.ts"))).toBe("routes/shop/_one.ts");
+      // not linked: its path from the app, the root's middleware only
+      writeFileSync(join(top, "real/other.ts"), "");
+      expect(fileId(app, join(top, "real/other.ts"))).toBe("../real/other.ts");
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
   });
 
   test("locals<key>(): the file's folder or one above it; outside routes/, the root's only", () => {

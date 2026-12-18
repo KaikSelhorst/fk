@@ -17,8 +17,8 @@
 //
 // Not a parser: it tracks what it must to find a call's end (strings,
 // comments, template literals, regexes, JSX, brackets).
-import { realpathSync } from "node:fs";
-import { relative } from "node:path";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { join, relative } from "node:path";
 import { FN } from "./fn";
 
 const EXPR_KEYWORDS = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "default", "extends"]);
@@ -325,12 +325,53 @@ export const fileId = (root: string, path: string) => {
     try {
       real = [norm(realpathSync(root)), norm(realpathSync(path))];
     } catch {}
+    // a file of a folder linked into routes/ (routes/admin → ../shared/admin): its path through
+    // the link, as the routes are scanned, so that folder's middleware runs for it too
     // outside the app (a package beside it): its path from the app, never
     // the machine's (an id is in the browser's code); the root's middleware only
-    id = under(real[0]!, real[1]!) ?? norm(relative(real[0]!, real[1]!));
+    id = under(real[0]!, real[1]!) ?? linked(root, real[1]!, norm, under) ?? norm(relative(real[0]!, real[1]!));
   }
   return id;
 };
+
+/** `path` (a real one) through a link in the app's routes/ to it or a folder holding it: its path from the app, or null. */
+function linked(root: string, path: string, norm: (p: string) => string, under: (r: string, p: string) => string | null): string | null {
+  const walk = (dir: string, rel: string, depth: number): string | null => {
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return null;
+    }
+    for (const n of names) {
+      if (n === "node_modules" || n.startsWith(".")) continue;
+      const at = join(dir, n);
+      let link = false;
+      try {
+        link = lstatSync(at).isSymbolicLink();
+        if (!link && !lstatSync(at).isDirectory()) continue;
+      } catch {
+        continue;
+      }
+      if (link) {
+        let real: string;
+        try {
+          real = norm(realpathSync(at));
+        } catch {
+          continue;
+        }
+        if (real === path) return `${rel}/${n}`;
+        const inside = under(real, path);
+        if (inside !== null) return `${rel}/${n}/${inside}`;
+      } else if (depth < 32) {
+        const found = walk(at, `${rel}/${n}`, depth + 1);
+        if (found !== null) return found;
+      }
+    }
+    return null;
+  };
+  return walk(join(root, "routes"), "routes", 0);
+}
 
 /**
  * The module for the server: each server function given its id
