@@ -10,6 +10,12 @@ const DIRTY = 2;
  * next change marks and queues it as if CLEAN, and the next read runs it.
  */
 const FAILED = -1;
+/**
+ * A memo whose value is an error (see run): not CLEAN, so read() takes its
+ * error on the way it already takes for a memo to bring up to date, and the
+ * up-to-date read stays one test; marked by a change as if CLEAN.
+ */
+const ERRED = -2;
 
 export interface Owner {
   owner: Owner | null;
@@ -69,9 +75,10 @@ export class Source<T = unknown> {
   }
   /** Reads the value without subscribing (a memo is brought up to date first, as by `.value`). */
   peek(): T {
-    if (this.state !== CLEAN) updateIfNecessary(this as unknown as Computation);
-    else if (this.val === ERRORED) retry(this as unknown as Computation);
-    if (this.val === ERRORED) throw errors.get(this)!.e;
+    if (this.state !== CLEAN) {
+      updateIfNecessary(this as unknown as Computation);
+      if (this.val === ERRORED) rethrow(this);
+    }
     return this.val;
   }
   /** Called from its sink's owner's cleanups (as a Selector's): stops writing text node `t`. */
@@ -284,10 +291,17 @@ function read<T>(node: Source<T>): T {
   // tracked first: a memo that throws while being updated is still a
   // dependency of the reader, so a later change reaches it
   if (listener !== null && listener !== node) track(node);
-  if (node.state !== CLEAN) updateIfNecessary(node as Computation<T>);
-  else if (node.val === ERRORED) retry(node as Computation<T>);
-  if (node.val === ERRORED) throw errors.get(node)!.e;
+  // (up to date, the common case: one test, as an error is a state of its own, see ERRED)
+  if (node.state !== CLEAN) {
+    updateIfNecessary(node as Computation<T>);
+    if (node.val === ERRORED) rethrow(node);
+  }
   return node.val;
+}
+
+/** A memo's error, its value (see run), thrown to its reader: out of read, which stays small enough for the engine to inline. */
+function rethrow(node: Source): never {
+  throw errors.get(node)!.e;
 }
 
 /** A memo's error while it is its value (see run), and the pass it threw in. */
@@ -304,6 +318,7 @@ let pass = 0;
 function retry(node: Computation) {
   if (errors.get(node)!.pass !== pass || (listener === null && !flushing)) run(node);
 }
+
 
 function write<T>(node: Source<T>, value: T) {
   if (node.equals === defaultEquals ? node.val === value || (value !== value && node.val !== node.val) : node.equals !== false && node.equals(node.val, value)) return;
@@ -438,16 +453,19 @@ function stale(node: Computation) {
 
 function updateIfNecessary(node: Computation) {
   if (node.disposed) {
-    node.state = CLEAN;
+    // (an error stays one: read() still throws it, never its marker as a value)
+    if (node.state !== ERRED) node.state = CLEAN;
     return;
   }
+  if (node.state === ERRED) return retry(node);
   if (node.state === CHECK) {
     const s = node.sources;
     if (s !== null) {
       try {
         for (let i = 0; i < s.length; i += 2) {
           const src = s[i] as Source;
-          if (src.state !== CLEAN) {
+          // (a memo whose value is an error: as up to date, its readers already staled when it threw)
+          if (src.state !== CLEAN && src.state !== ERRED) {
             updateIfNecessary(src as Computation);
             if ((node.state as number) === DIRTY) break; // the source run may have dirtied us
           }
@@ -460,7 +478,8 @@ function updateIfNecessary(node: Computation) {
       }
     }
   }
-  if (node.state === CHECK) node.state = CLEAN;
+  // (nothing it read changed: up to date, its error still its value if it has one)
+  if (node.state === CHECK) node.state = node.val === ERRORED ? ERRED : CLEAN;
   else if (node.state !== CLEAN) run(node); // DIRTY or FAILED
 }
 
@@ -554,6 +573,7 @@ function run(node: Computation) {
   // to compare it with (nor about any value after undefined)
   if (threw) {
     node.val = ERRORED;
+    node.state = ERRED;
     // every reader runs again, and its read throws there
     const obs = node.observers;
     if (obs !== null)
@@ -602,7 +622,7 @@ function runTop(node: Computation) {
   let stack: Computation[] | null = null;
   for (let o = node.owner; o !== null; o = o.owner) {
     if (o.disposed) return;
-    if (o instanceof Computation && o.state !== CLEAN) (stack ??= []).push(o);
+    if (o instanceof Computation && o.state !== CLEAN && o.state !== ERRED) (stack ??= []).push(o);
   }
   if (stack !== null) {
     for (let i = stack.length - 1; i >= 0; i--) {
