@@ -237,15 +237,19 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
     for (const t of ends) document.addEventListener(t, up, true);
   });
   area.addEventListener("contextmenu", (e) => {
-    const el = slot(s, value).el;
-    if (el === undefined) return;
+    const t = slot(s, value);
+    if (t.el === undefined) return;
     e.preventDefault();
     // from the keyboard, no pointer: under the focused element's corner
     let { clientX: x, clientY: y } = e;
     if (!x && !y) ({ left: x, bottom: y } = (e.target as Element).getBoundingClientRect());
+    // the menu in the page; one made only while open (behind a condition), gone since: the signal makes
+    // it again, placed once it is in the page (in this task's microtasks, before the page is drawn)
+    const open = (n = 4) =>
+      t.el!.isConnected ? place(t.el!, x, y) : n === 4 ? (put(s, value), queueMicrotask(() => open(n - 1))) : n > 0 && queueMicrotask(() => open(n - 1));
     // fired as the button is pressed (Firefox, every browser on macOS and Linux, a long press): opened
     // once it is released (#129)
-    held ? (then = () => place(el, x, y)) : place(el, x, y);
+    held ? (then = open) : open();
   });
   const place = (el: HTMLElement, x: number, y: number) => {
     const st = el.style;

@@ -1005,6 +1005,31 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([shown("cm"), $("cm").style.inset]).toEqual([true, "120px auto auto 8px"]);
   });
 
+  test("context menu: a menu made only while open opens again where the pointer is, not its first, gone, element (#239)", async () => {
+    const ctx = signal(false);
+    await page(() => (
+      <main>
+        <section id="area" contextmenu={ctx}>
+          area
+        </section>
+        {ctx.value && (
+          <div id="cm" menu={ctx}>
+            <button id="rename">Rename</button>
+          </div>
+        )}
+      </main>
+    ));
+    ctx.value = true;
+    await settle();
+    ctx.value = false;
+    await settle();
+    expect($("cm")).toBe(null);
+    const e = fire($("area"), "contextmenu", { clientX: 40, clientY: 30, cancelable: true });
+    await settle();
+    expect(e.defaultPrevented).toBe(true);
+    expect([ctx.value, shown("cm"), active(), $("cm").style.inset]).toEqual([true, true, "rename", "30px auto auto 40px"]);
+  });
+
   test("context menu: a right click opens it whether contextmenu fires as the button is pressed (Firefox, macOS, Linux) or released (Windows): the release's light dismiss does not close it (#129)", async () => {
     const ctx = signal(false);
     await page(() => (
