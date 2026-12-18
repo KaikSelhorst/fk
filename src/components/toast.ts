@@ -37,6 +37,7 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
   let paused = true;
   let over = false;
   let inside = false;
+  let gone = false;
   const sync = () => {
     const p = g.held > 0 || document.hidden;
     if (p === paused || !(left > 0 && left < 1e9)) return;
@@ -59,12 +60,15 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
   g.all.add(sync);
   document.addEventListener("visibilitychange", sync);
   onCleanup(() => {
+    gone = true;
     clearTimeout(t);
     g.all.delete(sync);
     if (over || inside) (g.held--, g.all.forEach((f) => f()));
     document.removeEventListener("visibilitychange", sync);
   });
   later(() => {
+    // (gone before it was made: no time of its own left running, to take a later toast's value out)
+    if (gone) return;
     const d = el.getAttribute("data-duration");
     left = d === null ? 5000 : +d;
     // not a number of ms: it would stay for ever, unsaid

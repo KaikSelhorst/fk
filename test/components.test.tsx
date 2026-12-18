@@ -383,6 +383,16 @@ describe.skipIf(!compiled)("components", () => {
     expect(toasts.value).toEqual(["Offline"]);
   });
 
+  test("toast: one gone before it was made leaves no time running, to take a later toast's value out (#232)", async () => {
+    const { render } = await import("fk");
+    const toasts = signal(["saved"]);
+    const a = document.createElement("div") as unknown as Element;
+    render(() => <li toast={toasts} value="saved" data-duration={50}>saved</li>, a)();
+    await mount(() => <li toast={toasts} value="saved" data-duration={0}>saved</li>);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(toasts.value).toEqual(["saved"]);
+  });
+
   test("toast: a data-duration that is no number warns, naming what it got", async () => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     const toasts = signal(["Saved"]);
