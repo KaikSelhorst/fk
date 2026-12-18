@@ -100,6 +100,8 @@ describe("fk check: the build's messages", () => {
     const fk = relative(process.cwd(), join(import.meta.dir, "../src"));
     expect(fromBuild({ message: `No matching export in "${fk}/index.ts" for import "nope"` }, root).message).toBe('No matching export in "fk" for import "nope"');
     expect(fromBuild({ message: `No matching export in "${fk}/router.ts" for import "Link"` }, root).message).toBe('No matching export in "fk/router" for import "Link"');
+    // a file named with Windows' \\ (a warning of routes/): with /, the same on every platform (#253)
+    expect(fromBuild({ message: "routes\\blog\\a.tsx: has no default export", level: "warning" }, root).file).toBe("routes/blog/a.tsx");
     // another src/ of the app's: as it is
     expect(fromBuild({ message: 'No matching export in "app/src/index.ts" for import "x"' }, root).message).toBe('No matching export in "app/src/index.ts" for import "x"');
   });

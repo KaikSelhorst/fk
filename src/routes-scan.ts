@@ -14,8 +14,11 @@
 //   api/likes.ts     an endpoint: no default export, and `GET`, `POST`… or
 //                    `fetch` (a router's, mounted: every request under its path)
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, posix, relative, sep } from "node:path";
 import { mask } from "./server-fns";
+
+/** A path as a message shows it: from `from`, with / on every platform (Windows' \\ too: fk check's --json and links the same everywhere). */
+const shown = (from: string, to: string) => relative(from, to).split(sep).join("/");
 
 export interface ScannedRoute {
   id: string;
@@ -73,7 +76,7 @@ function checkName(root: string, path: string, segment: string, folder: boolean)
   if (PARAM_NAME.test(segment) && !(folder && ext !== undefined) && !(folder && segment.startsWith("[...")))
     return;
   throw new Error(
-    `routes/${relative(root, path)}: fk reads a parameter in a route's name as the whole ${folder ? "folder" : "file"} name, and found "${segment}". ` +
+    `routes/${shown(root, path)}: fk reads a parameter in a route's name as the whole ${folder ? "folder" : "file"} name, and found "${segment}". ` +
       (folder
         ? segment.startsWith("[...")
           ? `A rest ([...name]) is the path's end: make it a file, ${segment}.tsx or .ts`
@@ -101,7 +104,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       if (segs.length === 0 && (base === "session" || base === "i18n")) continue;
       for (const reserved of ["layout", "middleware", "error"])
         if (base !== reserved && new RegExp(`^${reserved}s?$`, "i").test(base))
-          warn(`${relative(root, path)}: ${reserved === "error" ? "an error page" : "a " + reserved} is \`${reserved}\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
+          warn(`${shown(root, path)}: ${reserved === "error" ? "an error page" : "a " + reserved} is \`${reserved}\` + its extension, in lowercase (this one is a page at /${[...segs, base].join("/")})`);
       // its exports read from its code, not from its strings and comments: a page that shows
       // `export const load` in an example (a docs page) has no load
       const source = readFileSync(path, "utf8");
@@ -111,22 +114,22 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
       // prerender() under another name: the build would write nothing, and say nothing
       const named = PRERENDERED.exec(code);
       if (named !== null && named[1] !== "paths")
-        warn(`${relative(root, path)}: prerender() is exported as \`${named[1]}\`: a static page's is \`paths\` (export const paths = prerender(…)); as it is, fk build does not write this page`);
+        warn(`${shown(root, path)}: prerender() is exported as \`${named[1]}\`: a static page's is \`paths\` (export const paths = prerender(…)); as it is, fk build does not write this page`);
       if (base === "middleware" && !page)
-        warn(`${relative(root, path)}: a middleware's default export is the function that runs before the routes of its folder; this file has none`);
+        warn(`${shown(root, path)}: a middleware's default export is the function that runs before the routes of its folder; this file has none`);
       else if (base === "error" && !page)
-        warn(`${relative(root, path)}: an error page's default export is the component its folder shows when a route below fails; this file has none`);
+        warn(`${shown(root, path)}: an error page's default export is the component its folder shows when a route below fails; this file has none`);
       else if (base === "error" && LOAD.test(code))
-        warn(`${relative(root, path)}: an error page has no load (it shows because a load or a middleware failed): its \`load\` never runs; read what failed from its props (status, body)`);
+        warn(`${shown(root, path)}: an error page has no load (it shows because a load or a middleware failed): its \`load\` never runs; read what failed from its props (status, body)`);
       else if (ROUTER_SOCKETS.test(code))
         warn(
-          `${relative(root, path)}: exports \`websocket\`, a router's own WebSocket handler, which fk no longer passes connections to (it works on Bun only). fk opens WebSockets through a socket file, the same on every platform: ${join("routes", dirname(relative(root, path)), "socket.ts")} exporting \`socket\` (see /docs/websockets)`,
+          `${shown(root, path)}: exports \`websocket\`, a router's own WebSocket handler, which fk no longer passes connections to (it works on Bun only). fk opens WebSockets through a socket file, the same on every platform: ${posix.join("routes", posix.dirname(shown(root, path)), "socket.ts")} exporting \`socket\` (see /docs/websockets)`,
         );
       else if (handlers && page && base !== "middleware" && base !== "error")
-        warn(`${relative(root, path)}: a page's GET, POST… or fetch are not answered: an endpoint is a file of its own, with no default export`);
+        warn(`${shown(root, path)}: a page's GET, POST… or fetch are not answered: an endpoint is a file of its own, with no default export`);
       else if (!handlers && !page && base !== "middleware" && base !== "error")
         warn(
-          `${relative(root, path)}: has no default export (a page's component) and no GET, POST… or fetch (an endpoint's): as it is, /${[...segs, base === "index" || base === "layout" ? "" : base].filter(Boolean).join("/")} answers an error. A module of helpers goes outside routes/, or in a file whose name starts with _ (${join(relative(root, dir), "_" + name)})`,
+          `${shown(root, path)}: has no default export (a page's component) and no GET, POST… or fetch (an endpoint's): as it is, /${[...segs, base === "index" || base === "layout" ? "" : base].filter(Boolean).join("/")} answers an error. A module of helpers goes outside routes/, or in a file whose name starts with _ (${posix.join(shown(root, dir), "_" + name)})`,
         );
       const kind = base === "layout" ? "layout" : base === "middleware" ? "middleware" : base === "error" ? "error" : handlers && !page ? "endpoint" : "page";
       out.push({
@@ -152,7 +155,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
         if ((r.kind === "page" || r.kind === "endpoint") && r.seg === m.dir[m.dir.length - 1] && r.dir.length === m.dir.length - 1 && r.dir.every((d, i) => d === m.dir[i])) {
           beside.add(r);
           warn(
-            `${relative(root, r.file)}: answers /${[...m.dir].join("/")} without ${relative(root, m.file)}, which runs only for its folder's files: move it to ${join(...m.dir, "index" + r.file.match(EXT)![0])}`,
+            `${shown(root, r.file)}: answers /${[...m.dir].join("/")} without ${shown(root, m.file)}, which runs only for its folder's files: move it to ${posix.join(...m.dir, "index" + r.file.match(EXT)![0])}`,
           );
         }
   // two files for one path (about.tsx and about/index.tsx, [id].tsx and [slug].tsx): one of them is never answered
@@ -163,7 +166,7 @@ export function scanRoutes(root: string, warn: (message: string) => void = conso
     const other = byPath.get(key);
     if (other === undefined) byPath.set(key, r);
     // (a file beside a guarded folder: said above, with the fix)
-    else if (!beside.has(r) && !beside.has(other)) warn(`${relative(root, other.file)} and ${relative(root, r.file)} answer the same path (/${[...r.dir, r.seg].filter(Boolean).join("/")}): only one of them is ever answered; keep one`);
+    else if (!beside.has(r) && !beside.has(other)) warn(`${shown(root, other.file)} and ${shown(root, r.file)} answer the same path (/${[...r.dir, r.seg].filter(Boolean).join("/")}): only one of them is ever answered; keep one`);
   }
   return out;
 }

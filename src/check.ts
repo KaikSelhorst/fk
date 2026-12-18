@@ -237,7 +237,8 @@ export function fromBuild(log: { message: string; level?: string; position?: { f
   const out: Problem = { level: log.level === "warning" ? "warning" : "error", message };
   if (file !== undefined) {
     const abs = file.startsWith("/") || /^[A-Za-z]:[\\/]/.test(file);
-    out.file = abs ? relative(root, file).replaceAll("\\", "/") : file;
+    // (with / on every platform: Windows' \ too)
+    out.file = (abs ? relative(root, file) : file).replaceAll("\\", "/");
     if (line !== undefined) {
       out.line = line;
       try {
