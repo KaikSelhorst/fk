@@ -489,6 +489,27 @@ describe("Router", () => {
   });
 });
 
+describe("read before the Router", () => {
+  test("params() in a header above the Router: the route's once it is there, then on each navigation (#228)", () => {
+    const Header = () => {
+      const p = params();
+      return <header>{() => p.value.id ?? "none"}</header>;
+    };
+    const root = mount(
+      <div>
+        <Header />
+        <Router>
+          <Route path="/" component={() => <p>home</p>} />
+          <Route path="/u/[id]" component={() => <p>user</p>} />
+        </Router>
+      </div>,
+    );
+    expect(html(root)).toBe("<div><header>none</header><p>home</p></div>");
+    navigate("/u/42");
+    expect(html(root)).toBe("<div><header>42</header><p>user</p></div>");
+  });
+});
+
 describe("search", () => {
   test("search() follows the query string; setSearch() changes some keys and keeps the others", () => {
     let q!: { value: Partial<Record<"tab" | "q", string>> };

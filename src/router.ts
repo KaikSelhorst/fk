@@ -172,6 +172,8 @@ interface RouterState {
   segs: ReadonlySignal<string[]> | null;
   /** on the server: what a `<Navigate>` asks for */
   redirect: ((href: string) => void) | null;
+  /** bumped each time a Router makes `match` and `want`: what read them before (a header above the Router) reads them again (#228) */
+  made: Signal<number>;
 }
 
 const RouterContext: ContextKey<RouterState | null> = { id: /* @__PURE__ */ Symbol("fk.router"), defaultValue: null };
@@ -303,6 +305,7 @@ const fresh = (loc: Signal<RouterLocation>, url: URL, base: string, redirect: Ro
   redirect,
   list: [],
   lazy: false,
+  made: signal(0),
 });
 
 /** The state of the Router around, else the page's (a link outside the Router, in the browser). */
@@ -818,6 +821,8 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
     },
     { equals: sameMatch },
   ));
+  // what read the match before it was there (a header above the Router) reads this one now
+  s.made.value++;
   // the routes render inside the state's context: their hooks find it
   return runWithContext(RouterContext, s, () => resolve(level(match, 0)));
 }
@@ -878,7 +883,7 @@ export function Navigate(props: { href: string; params?: Params; replace?: boole
  */
 export function params<P extends string = string>(): ReadonlySignal<ParamsAt<P>> {
   const s = state();
-  return memo(() => s.match?.value?.params ?? noParams, { equals: sameParams }) as ReadonlySignal<ParamsAt<P>>;
+  return memo(() => (s.made.value, s.match?.value?.params ?? noParams), { equals: sameParams }) as ReadonlySignal<ParamsAt<P>>;
 }
 
 /** The parameters of a pattern ("/posts/[slug]"); with fk's types, one that is no route file's key: never. */
@@ -887,7 +892,7 @@ type ParamsAt<P extends string> = P extends `${string}[${string}]${string}` ? (P
 /** Whether a navigation waits for a lazy route to load (the page it leaves is still on screen), as a signal. */
 export function navigating(): ReadonlySignal<boolean> {
   const s = state();
-  return memo(() => s.want !== null && !sameMatch(s.want.value, s.match!.value));
+  return memo(() => (s.made.value, s.want !== null && !sameMatch(s.want.value, s.match!.value)));
 }
 
 /**
