@@ -349,6 +349,24 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(act.value).toBe("c");
   });
 
+  test("a combobox: Enter while an IME composes is the IME's, no option clicked (#237)", async () => {
+    const act = signal<string | null>("a");
+    const clicked: string[] = [];
+    await page(() => (
+      <main>
+        <input id="in" combobox={act} />
+        <ul>
+          <li option={act} value="a" onClick={() => clicked.push("a")}>A</li>
+        </ul>
+      </main>
+    ));
+    $("in").focus();
+    await key("Enter", { isComposing: true } as never);
+    expect(clicked).toEqual([]);
+    await key("Enter");
+    expect(clicked).toEqual(["a"]);
+  });
+
   test("tooltip: made with its signal on, shown once it is in the page (#233)", async () => {
     const tip = signal(true);
     await page(() => (

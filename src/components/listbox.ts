@@ -29,6 +29,8 @@ export function $combobox(input: HTMLInputElement, s: State) {
   input.setAttribute("aria-autocomplete", "list");
   tie(l);
   input.addEventListener("keydown", (e) => {
+    // an IME composing (Enter commits its text): its keys, not the list's
+    if (e.isComposing || e.keyCode === 229) return;
     const active = l.options.get(s.peek());
     if (e.key === "Enter") {
       // (a disabled one is not chosen)
