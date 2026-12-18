@@ -367,6 +367,22 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(clicked).toEqual(["a"]);
   });
 
+  test("a combobox: no active option, no aria-activedescendant (#238)", async () => {
+    const act = signal<string | null>("a");
+    await page(() => (
+      <main>
+        <input id="in" combobox={act} />
+        <ul>
+          <li id="oa" option={act} value="a">A</li>
+        </ul>
+      </main>
+    ));
+    expect($("in").getAttribute("aria-activedescendant")).toBe("oa");
+    act.value = null;
+    await tick();
+    expect($("in").hasAttribute("aria-activedescendant")).toBe(false);
+  });
+
   test("tooltip: made with its signal on, shown once it is in the page (#233)", async () => {
     const tip = signal(true);
     await page(() => (

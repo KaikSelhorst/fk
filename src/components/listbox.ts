@@ -151,11 +151,14 @@ export function $option(o: Option, s: State, value: unknown) {
   effect(() => {
     const active = s.value === value;
     o.setAttribute("aria-selected", String(active));
+    const owner = l.input ?? l.box;
     if (active) {
-      (l.input ?? l.box)?.setAttribute("aria-activedescendant", idOf(o));
+      owner?.setAttribute("aria-activedescendant", idOf(o));
       // into view when it becomes active, not as the list is made
       if (!first) o.scrollIntoView({ block: "nearest" });
     }
+    // no longer: pointed at no more (unless another took it already)
+    else if (owner?.getAttribute("aria-activedescendant") === idOf(o)) owner.removeAttribute("aria-activedescendant");
     first = false;
   });
   onCleanup(() => {
