@@ -68,7 +68,8 @@ describe("sessions", () => {
       try {
         const login = await fetch(`${s.base}/login`, { method: "POST", body: form({ user: "ada" }) });
         const c = setCookie(login);
-        expect(c).toMatch(/^session=1\.[\w-]+; Path=\/; Max-Age=604800; HttpOnly; SameSite=Lax$/);
+        // (a build's server: Secure on localhost too, #264)
+        expect(c).toMatch(/^session=1\.[\w-]+; Path=\/; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$/);
         // sealed: the data not in it
         expect(c).not.toContain("ada");
         const cookie = { cookie: pair(c) };

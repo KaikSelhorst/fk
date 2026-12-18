@@ -158,8 +158,8 @@ const Security = () => (
       <li>
         <b>Behind a proxy,</b> have it pass on the site's host (<code>Host</code> or <code>X-Forwarded-Host</code>) and{" "}
         <code>X-Forwarded-Proto</code>. fk reads them to tell the site's own forms from another site's, and to set cookies{" "}
-        <code>Secure</code>. A request that looks local (<code>localhost</code>, and no such header) gets cookies without it, as in
-        development; <code>{"{ secure: true }"}</code> forces it.
+        <code>Secure</code>. A build's server sets them <code>Secure</code> on <code>localhost</code> too (nginx's{" "}
+        <code>proxy_pass http://localhost:3000</code> sends that host); only <code>fk dev</code> over plain HTTP leaves it off.
       </li>
     </ul>
     <h2>Errors</h2>

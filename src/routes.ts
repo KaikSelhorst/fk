@@ -1917,7 +1917,7 @@ const fnScope = (): Scope =>
  */
 const inScope = <T>(locals: Locals, request: Request, f: () => T): T => fnScope().run({ locals, request }, f);
 
-/** A cookie's options: `path` "/", `httpOnly`, `sameSite` "lax" and `secure` (but on localhost) unless given. */
+/** A cookie's options: `path` "/", `httpOnly`, `sameSite` "lax" and `secure` (but under fk dev over plain HTTP, or on localhost outside a build) unless given. */
 export interface CookieOptions {
   path?: string;
   domain?: string;
@@ -1948,8 +1948,9 @@ interface Jar {
 }
 
 /**
- * Whether a request's cookies go without Secure (no HTTPS there): one for
- * this machine itself, by the host the browser asked for; under fk dev, any
+ * Whether a request's cookies go without Secure (no HTTPS there): outside a
+ * build, one for this machine itself, by the host the browser asked for (a
+ * build's server: always Secure, a proxy's localhost Host or not); under fk dev, any
  * plain HTTP request (the app opened by the machine's IP, from a phone: the
  * browser would drop a Secure cookie, a sign-in lost without a word). Never
  * when the browser came by HTTPS (a proxy on this machine asks for
@@ -1958,7 +1959,9 @@ interface Jar {
 const isLocal = (request: Request) =>
   request.headers.get("x-forwarded-proto")?.split(",")[0]!.trim() !== "https" &&
   !request.url.startsWith("https:") &&
-  (process.env.FK_DEV === "1" || /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(askedHost(request)));
+  // (a build's server: never; behind a proxy on this machine its Host is localhost too, and Chrome
+  // and Firefox take a Secure cookie on http://localhost)
+  (process.env.FK_DEV === "1" || (process.env.NODE_ENV !== "production" && /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(askedHost(request))));
 
 /** What a cookie's path or domain cannot have. */
 const ATTR = /[;\x00-\x1f\x7f]/;

@@ -1134,6 +1134,20 @@ describe("cookies()", () => {
     expect(await secure("http://192.168.0.10:3000", { host: "192.168.0.10:3000" })).toBe(true);
   });
 
+  test("a build's server: Secure on localhost too (nginx's proxy_pass http://localhost:3000 sends that Host and no X-Forwarded-Proto) (#264)", async () => {
+    const login = (url: string) =>
+      fnResponse(routes, at(url + "/__fk/fn/" + encodeURIComponent("lib/auth.ts#login"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-fk-call": "1" }, body: "password=ok" }));
+    const env = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      expect((await login("http://localhost:3000"))!.headers.getSetCookie()[0]).toContain("; Secure");
+      expect((await login("http://127.0.0.1:3000"))!.headers.getSetCookie()[0]).toContain("; Secure");
+    } finally {
+      if (env === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = env;
+    }
+  });
+
   test("under fk dev: plain HTTP by any host not Secure (the app opened from a phone keeps its sign-in); HTTPS still Secure", async () => {
     const login = (url: string, headers: Record<string, string>) =>
       fnResponse(routes, at(url + "/__fk/fn/" + encodeURIComponent("lib/auth.ts#login"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-fk-call": "1", ...headers }, body: "password=ok" }));

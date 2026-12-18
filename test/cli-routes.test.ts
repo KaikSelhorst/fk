@@ -273,7 +273,9 @@ describe("server functions: an app built and in fk dev", () => {
     fetch(`${base}/__fk/fn/${encodeURIComponent(id)}`, { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1", "x-fk-page": "/", ...headers }, body: JSON.stringify(args) });
 
   /** Checks the calls a built or a dev server answers. */
-  const answers = async (base: string) => {
+  /** (a build's server sets its cookies Secure on localhost too; fk dev over plain HTTP, not: #264) */
+  const answers = async (base: string, built = false) => {
+    const secure = built ? " Secure;" : "";
     expect(await (await call(base, "lib/posts.ts#like", ["signals", 2], { "x-user": "ada" })).json()).toEqual({ slug: "signals", likes: 2, user: "ada", key: 16 });
     const empty = await call(base, "lib/posts.ts#like", ["", 1]);
     expect([empty.status, await empty.json()]).toEqual([400, { code: "EMPTY" }]);
@@ -303,7 +305,7 @@ describe("server functions: an app built and in fk dev", () => {
     expect([refused.status, refused.headers.get("location")]).toEqual([303, "/news?tab=2"]);
     const set = refused.headers.getSetCookie();
     expect(set).toHaveLength(1);
-    expect(set[0]).toMatch(/^fk-form=[\w-]+; Path=\/news; Max-Age=60; HttpOnly; SameSite=Lax$/);
+    expect(set[0]).toMatch(new RegExp(`^fk-form=[\\w-]+; Path=/news; Max-Age=60; HttpOnly;${secure} SameSite=Lax$`));
     const flash = set[0]!.split(";")[0]!;
     const shown = await fetch(base + "/news?tab=2", { headers: { cookie: flash } });
     const html = await shown.text();
@@ -311,7 +313,7 @@ describe("server functions: an app built and in fk dev", () => {
     expect(html).toContain('value="nope"');
     // sent with the page for its hydration, and deleted on its answer
     expect(html).toContain('"error":{"email":"nope","message":"Invalid e-mail"},"status":422');
-    expect(shown.headers.getSetCookie()).toEqual(["fk-form=; Path=/news; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax"]);
+    expect(shown.headers.getSetCookie()).toEqual([`fk-form=; Path=/news; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly;${secure} SameSite=Lax`]);
     // one user's page (what they typed): no cache keeps it for another
     expect(shown.headers.get("cache-control")).toBe("no-store");
     // whatever the site's own caching says, and among other cookies (one whose name ends as its own)
@@ -337,7 +339,7 @@ describe("server functions: an app built and in fk dev", () => {
       headers: { "content-type": "application/x-www-form-urlencoded", referer: base + "/login" },
       body: "name=grace",
     });
-    expect([signed.status, signed.headers.get("location"), signed.headers.getSetCookie()]).toEqual([303, "/login", ["user=grace; Path=/; HttpOnly; SameSite=Lax"]]);
+    expect([signed.status, signed.headers.get("location"), signed.headers.getSetCookie()]).toEqual([303, "/login", [`user=grace; Path=/; HttpOnly;${secure} SameSite=Lax`]]);
     expect((await (await call(base, "lib/posts.ts#like", ["signals", 0], { cookie: "user=grace" })).json()).user).toBe("grace");
     // a folder with parameters: from the page the call comes from
     expect(await (await call(base, "routes/posts/[slug]/index.tsx#which", [], { "x-fk-page": "/posts/hello" })).json()).toEqual({ user: "anon", slug: "hello" });
@@ -376,7 +378,7 @@ describe("server functions: an app built and in fk dev", () => {
       server = Bun.spawn([process.execPath, "dist/server.js"], { cwd: app, env: { ...process.env, PORT: String(port) }, stdout: "pipe", stderr: "pipe" });
       const base = `http://localhost:${port}`;
       for (let i = 0; i < 100 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
-      await answers(base);
+      await answers(base, true);
       // a failure is a bare 500 whatever NODE_ENV is (here not "production"): no stack, no file's path nor code
       const failed = await fetch(`${base}/__fk/fn/${encodeURIComponent("lib/forms.ts#subscribe")}`, {
         method: "POST",

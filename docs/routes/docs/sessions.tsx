@@ -49,7 +49,7 @@ const Sessions = () => (
     <h2>Where it is kept</h2>
     <p>
       By default, in the cookie, encrypted with AES-GCM: unreadable, and a cookie changed by hand no longer opens. The cookie is HttpOnly
-      and SameSite=Lax, and Secure except on localhost.
+      and SameSite=Lax, and Secure except under <code>fk dev</code> over plain HTTP.
     </p>
     <ul class="points">
       <li>
