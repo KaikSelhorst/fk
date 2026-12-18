@@ -389,7 +389,7 @@ export default (p: PageProps<typeof load>) => <p>{p.data.n}</p>;
 
 describe("the app's own Bun plugins (bunfig.toml): Tailwind", () => {
   /** An app in routes/ with `files`, built: its folder and the build's result. */
-  async function built(files: Record<string, string>, run: (dir: string, b: { exitCode: number; stderr: string }) => void | Promise<void>) {
+  async function built(files: Record<string, string>, run: (dir: string, b: { exitCode: number | null; stderr: string }) => void | Promise<void>) {
     const dir = mkdtempSync(join(import.meta.dir, ".fk-plugins-"));
     try {
       for (const [f, text] of Object.entries(files)) {

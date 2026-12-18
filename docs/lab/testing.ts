@@ -26,8 +26,8 @@ export const study: Feature = {
     "Bun's way (its docs, DOM testing): happy-dom registered in a preload (`@happy-dom/global-registrator`), " +
       "Testing Library's queries (`@testing-library/dom`: by role, by text, by label), its cleanup after each test. " +
       "One trap the docs name: a preload that imports Testing Library statically runs it before the DOM exists " +
-      "(await import after register()). Bun 1.4.5 has no option of its own for the DOM (`bun test --help`); a newer " +
-      "page mentions one, to check.",
+      "(await import after register()). Bun 1.5.0 has an option of its own for it: `bun test --environment=happy-dom` " +
+      "(or jsdom), the package still installed but no preload to write.",
     "fk needs no `act()`: a signal's write updates the DOM before it returns, so a test reads the page right after " +
       "a click. Only what is async waits (a resource, a lazy component, a server function): awaiting it, or Testing " +
       "Library's `findBy…`.",

@@ -22,7 +22,7 @@ describe("locales", () => {
     "app/routes/posts/[slug].tsx":
       'import { type PageProps } from "fk/routes";\nimport { locale, messages } from "fk/i18n";\nexport const load = () => ({ l: locale(), m: messages().hello("load") });\nexport default (p: PageProps<typeof load>) => <p id="loaded">{p.data.l}: {p.data.m}</p>;\n',
   };
-  async function app(files: Record<string, string>, run: (dir: string, build: { exitCode: number; stderr: Buffer }) => Promise<void>) {
+  async function app(files: Record<string, string>, run: (dir: string, build: { exitCode: number | null; stderr: Buffer }) => Promise<void>) {
     const top = mkdtempSync(join(import.meta.dir, ".fk-i18n-"));
     try {
       for (const [f, text] of Object.entries(files)) {

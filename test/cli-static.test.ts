@@ -7,7 +7,7 @@ import { CLI, freePort, reachable, dev } from "./cli-helpers";
 
 describe("a site with no server (--static) and a deploy base (--base)", () => {
   /** An app with `files`, built with `args`: its folder, the build's output folder and result. */
-  async function site(files: Record<string, string>, args: string[], run: (dir: string, out: string, b: { exitCode: number; stderr: string }) => void | Promise<void>) {
+  async function site(files: Record<string, string>, args: string[], run: (dir: string, out: string, b: { exitCode: number | null; stderr: string }) => void | Promise<void>) {
     const dir = mkdtempSync(join(import.meta.dir, ".fk-site-"));
     try {
       for (const [f, text] of Object.entries(files)) {

@@ -15,7 +15,7 @@ const Install = () => (
   <>
     <h1>Installation</h1>
     <p>
-      fk runs on <a href="https://bun.sh">Bun</a> (tested with 1.4.5), and on Bun only: its dev server, its builds and its production
+      fk runs on <a href="https://bun.sh">Bun</a> (tested with 1.5.0), and on Bun only: its dev server, its builds and its production
       server are Bun's. That is where its numbers come from (a build in ~50 ms, a save in 56 ms) and why it has no other dependency: Bun
       transpiles, serves and bundles the app. Node, Deno and other bundlers are not supported. It is not on npm (the name <code>fk</code> there is another package): add it from its Git repository, at a release tag.
     </p>

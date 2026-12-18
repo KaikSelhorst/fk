@@ -90,8 +90,8 @@ export default () => <h1 class={s.post}>posts</h1>;
   }, 60000);
 
   test("fk build: a route's CSS past 4 kB gzip is linked to its file (kept by the browser for every page), in the chain's order; the router counts it on the page", async () => {
-    // (a large stylesheet: a font's hundreds of @font-face, a large Tailwind; here 400 distinct rules)
-    const big = Array.from({ length: 400 }, (_, i) => `.r${i} { margin: ${i}px ${(i * 7) % 13}px; color: #${((i * 2654435761) >>> 8).toString(16).padStart(6, "0").slice(0, 6)}; }`).join("\n");
+    // (a large stylesheet: a font's hundreds of @font-face, a large Tailwind; here 600 distinct rules, past 4 kB in any gzip)
+    const big = Array.from({ length: 600 }, (_, i) => `.r${i} { margin: ${i}px ${(i * 7) % 13}px; color: #${((i * 2654435761) >>> 8).toString(16).padStart(6, "0").slice(0, 6)}; }`).join("\n");
     await built({ "app/routes/global.css": "body { font-family: sans-serif }\n" + big }, async ({ dir, base, page }) => {
       const home = await page("/");
       const link = /<link rel="stylesheet" href="([^"]+\.css)">/.exec(home)?.[1];

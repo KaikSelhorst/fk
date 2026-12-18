@@ -25,7 +25,7 @@ render(<Counter />, document.getElementById("app")!);
 
 ## Installation
 
-fk runs on Bun (tested with 1.4.5). It is not on npm: add it from its Git
+fk runs on Bun (tested with 1.5.0). It is not on npm: add it from its Git
 repository, at a release tag.
 
 ```bash

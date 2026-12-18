@@ -20,6 +20,8 @@ export function serverBuild(name: string) {
         target: "bun",
         splitting: true,
         naming: "[name].[ext]",
+        // development's warnings (Bun.build writes "production" by default since Bun 1.5)
+        define: { "process.env.NODE_ENV": '"development"' },
         plugins: [fk({ ssr: true })],
       });
       if (!r.success) throw new AggregateError(r.logs, `server build of ${name} failed`);
