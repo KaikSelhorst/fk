@@ -227,13 +227,14 @@ export function fromBuild(log: { message: string; level?: string; position?: { f
 
 /** The problems sorted by file and line, one for each place: an error there before a warning, the first said kept (a habit before the build's error it causes). */
 export function sorted(problems: Problem[]): Problem[] {
-  const seen = new Set<string>();
-  const out = problems.filter((p) => {
+  // per place, the first said; an error said after a warning there takes its place (it fails the check)
+  const kept = new Map<string, Problem>();
+  for (const p of problems) {
     const key = p.file !== undefined && p.line !== undefined ? `${p.file}:${p.line}` : `${p.file}|${p.message}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const was = kept.get(key);
+    if (was === undefined || (was.level !== "error" && p.level === "error")) kept.set(key, p);
+  }
+  const out = [...kept.values()];
   // (each's fields in one order: where, then what)
   return out
     .sort((a, b) => (a.file ?? "").localeCompare(b.file ?? "") || (a.line ?? 0) - (b.line ?? 0))

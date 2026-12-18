@@ -83,7 +83,10 @@ describe("fk check: the build's messages", () => {
       { level: "error", message: "the app", file: undefined },
     ]);
     expect(list.map((p) => p.message)).toEqual(["the app", "late", "No matching export in fk for useState"]);
-    expect(Object.keys(sorted([{ level: "error", message: "m", file: "a", line: 1, fix: "f" }])[0]!)).toEqual(["file", "line", "level", "message", "fix"]);
+    expect(Object.keys(sorted([{ level: "error", message: "m", file: "a", line: 1, fix: "f" }])[0]!)).toEqual(["file", "line", "level", "message", "fix"]);    // a warning and an error on one line: the error kept, so the check fails (#241)
+    const one = habits('"use client"; export default function Home() { const [a] = useState(0); return a; }\n', "routes/index.tsx");
+    expect(one.map((p) => p.level).sort()).toEqual(["error", "warning"]);
+    expect(sorted(one).map((p) => p.level)).toEqual(["error"]);
   });
 
   test("written for the terminal: where, level, message, fix, guide; the count; none: said so", () => {
