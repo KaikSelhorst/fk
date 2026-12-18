@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { browserError, decodeMappings, formatError, parseStack, requestLine } from "../src/dev-log";
+import { browserError, browserLine, decodeMappings, formatError, parseStack, requestLine } from "../src/dev-log";
 
 const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 
@@ -31,6 +31,21 @@ describe("fk dev's terminal lines", () => {
     ]);
     // a value of several digits (32 and over): 33 is "iC"
     expect(decodeMappings("iCAAA")[0]![0]![0]).toBe(33);
+  });
+
+  test("text from a request or a page reaches the terminal with its control characters escaped: no title, clipboard or clear sequence (#259)", () => {
+    const evil = "%1b%5d52;c;ZWNobyBwd25lZA==%07%1b%5d0;HACKED%07%1b%5b2J";
+    const line = requestLine(new Request(`http://localhost/__fk/fn/${evil}`, { method: "POST" }), 404, 1);
+    expect(plain(line)).toBe("· fn \\x1b]52;c;ZWNobyBwd25lZA==\\x07\\x1b]0;HACKED\\x07\\x1b[2J 404 1.0 ms");
+    // (fk's own colors stay)
+    expect(line).toContain("\x1b[33m404");
+    const raw = "\x1b]0;HACKED\x07\x9b2J";
+    const shown = browserLine({ level: "log", args: ["a", raw], page: "/" }, { fn: "", file: `/app/${raw}.ts`, line: 1, column: 1, app: true });
+    expect(shown).not.toMatch(/[\x07\x9b]|\x1b\]/);
+    expect(shown).toContain("a \\x1b]0;HACKED\\x07\\x9b2J\n  at /app/");
+    const error = formatError(browserError("Browser error", `/p${raw}`, `no post ${raw}\nline two`, [{ fn: raw, file: "/x.ts", line: 1, column: 1, app: true }], "/app"));
+    expect(plain(error)).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+    expect(plain(error)).toContain("no post \\x1b]0;HACKED\\x07\\x9b2J\n  line two");
   });
 
   test("a request: what it was, its status, its time", () => {

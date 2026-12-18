@@ -97,6 +97,14 @@ export function browserError(title: string, where: string, message: string, stac
   return out;
 }
 
+/**
+ * Text from a request or a page, for the terminal: its control characters (an ESC that
+ * would set the window's title, write the clipboard, clear the screen) shown escaped
+ * (`\x1b`), never sent to the terminal; line breaks and tabs kept.
+ */
+export const safe = (s: string) =>
+  s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, (c) => "\\x" + c.charCodeAt(0).toString(16).padStart(2, "0"));
+
 const RED = (s: string) => `\x1b[31m${s}\x1b[0m`;
 const DIM = (s: string) => `\x1b[2m${s}\x1b[0m`;
 
@@ -106,16 +114,17 @@ const DIM = (s: string) => `\x1b[2m${s}\x1b[0m`;
  * and the app's frames only (the others counted: fk's, a package's).
  */
 export function formatError(e: DevError): string {
-  const out = [`${RED("✖ " + e.title)} · ${e.where}`, `  ${e.message.split("\n").join("\n  ")}`];
-  if (e.cause !== undefined) out.push(`  cause: ${e.cause}`);
-  if (e.file !== undefined) out.push(`  ${e.file}${e.line !== undefined ? `:${e.line}${e.column !== undefined ? `:${e.column}` : ""}` : ""}`);
+  // (each part safe: a message is often made from a URL's, a stack is a page's to write)
+  const out = [`${RED("✖ " + safe(e.title))} · ${safe(e.where)}`, `  ${safe(e.message).split("\n").join("\n  ")}`];
+  if (e.cause !== undefined) out.push(`  cause: ${safe(String(e.cause))}`);
+  if (e.file !== undefined) out.push(`  ${safe(e.file)}${e.line !== undefined ? `:${e.line}${e.column !== undefined ? `:${e.column}` : ""}` : ""}`);
   if (e.frame !== undefined) {
     const w = String(e.frame[e.frame.length - 1]!.n).length;
-    for (const l of e.frame) out.push(`  ${l.at ? RED(">") : " "} ${String(l.n).padStart(w)} │ ${l.text}`);
+    for (const l of e.frame) out.push(`  ${l.at ? RED(">") : " "} ${String(l.n).padStart(w)} │ ${safe(l.text)}`);
   }
   const stack = e.stack ?? [];
   const app = stack.filter((f) => f.app);
-  for (const f of app.slice(0, 8)) out.push(`  at ${f.fn ? f.fn + " " : ""}(${f.file}:${f.line}:${f.column})`);
+  for (const f of app.slice(0, 8)) out.push(`  at ${f.fn ? safe(f.fn) + " " : ""}(${safe(f.file)}:${f.line}:${f.column})`);
   const others = stack.length - Math.min(app.length, 8);
   if (others > 0) out.push(DIM(`  … ${others} more frame${others === 1 ? "" : "s"} (fk's, packages', the runtime's)`));
   return out.join("\n");
@@ -249,8 +258,8 @@ export interface BrowserLog {
  */
 export function browserLine(log: BrowserLog, at: Frame | undefined): string {
   const tag = log.level === "warn" ? "\x1b[33m[browser] warn\x1b[0m" : log.level === "error" ? RED("[browser] error") : `[browser]${log.level === "log" ? "" : " " + log.level}`;
-  const text = log.args.join(" ");
-  return `${tag} ${text}${at !== undefined ? `\n  at ${at.file}:${at.line}:${at.column}` : ""}`;
+  const text = safe(log.args.join(" "));
+  return `${tag} ${text}${at !== undefined ? `\n  at ${safe(at.file)}:${at.line}:${at.column}` : ""}`;
 }
 
 /** A URL's part as it reads, its %XX decoded; one with a bad % as it is (a line, never the request's error). */
@@ -275,13 +284,13 @@ export function requestLine(request: Request, status: number, ms: number): strin
   // a socket's handshake: Bun answers it (101), not the Response fk gives back
   const socket = request.headers.get("upgrade")?.toLowerCase() === "websocket" && status < 300;
   if (socket) status = 101;
-  const what = socket
+  const what = safe(socket
     ? `WS ${url.pathname}`
     : fn !== undefined
       ? `fn ${readable(fn)}`
       : data !== undefined
         ? `${request.method} ${data || "/"} (data)`
-        : `${request.method} ${url.pathname}${url.search}`;
+        : `${request.method} ${url.pathname}${url.search}`);
   const code = String(status);
   const colored = status >= 500 ? RED(code) : status >= 400 ? `\x1b[33m${code}\x1b[0m` : code;
   return `${DIM("·")} ${what} ${colored} ${DIM(`${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms`)}`;
