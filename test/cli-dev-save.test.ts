@@ -104,11 +104,20 @@ describe("fk dev: a save, with a server", () => {
       from = app.messages.length;
       app.write("app/public/note.txt", "b\n");
       expect(await app.told("reload", from)).toBe(true);
+      // a build fk wrote in the app (fk build --outdir build), there before: its server.js and client/, as fk tells one by
+      app.write("app/build/server.js", "export {};\n");
+      app.write("app/build/client/x.js", "export {};\n");
       // not code: nothing loads again
       await Bun.sleep(300);
       from = app.messages.length;
       app.write("app/notes.md", "# notes\n");
       app.write("app/logo.svg", "<svg></svg>\n");
+      // the build written again: its code is not the app's (#252)
+      app.write("app/build/server.js", "export { a };\n");
+      app.write("app/build/client/x.js", "export { b };\n");
+      await Bun.sleep(100);
+      app.write("app/build/client/y.js", "export {};\n");
+      app.write("app/.cache/z.js", "export {};\n");
       await Bun.sleep(400);
       expect(app.messages.slice(from)).toEqual([]);
       expect(await app.h1()).toBe(page("one", 1));

@@ -2,7 +2,7 @@
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, relative, sep } from "node:path";
 import { format as formatArgs, promisify } from "node:util";
 import { brotliCompress, brotliCompressSync, constants, gzip as gzipCb } from "node:zlib";
 
@@ -1156,7 +1156,10 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   let again = false;
   /** A file saved: `file` relative to the app's folder, or absolute out of it. */
   const changed = (file: string) => {
-    if (/(^|[\\/])(node_modules|\.fk|dist)[\\/]/.test(file)) return;
+    // (not the app's code: packages, and in the app's folder a dot folder's (.git, .cache) and a build's
+    // output, dist/ or another fk build wrote; a module out of it, which it imports, is its code)
+    const inside = !isAbsolute(file) && !file.startsWith("..");
+    if (/(^|[\\/])(node_modules|\.fk|dist)[\\/]/.test(file) || (inside && (/(^|[\\/])\.[^\\/]+[\\/]/.test(file) || builtHere(root, file)))) return;
     // public/: a stylesheet loaded again in place, anything else reloads the page
     if (/^public[\\/]/.test(file)) return tell(file.endsWith(".css") ? "css" : "reload");
     // a CSS module: its names again (a class added); its CSS reaches the
@@ -1496,6 +1499,24 @@ const BUILT = new Set(["server.js", "server.js.map", "client", "static", "worker
 const BUILT_LIST = "# written by fk build: GitHub Pages runs no Jekyll here; what it built:";
 
 /** A static build's list of what fk wrote: `.nojekyll` lists the names (a folder emptied only when they are all fk's). */
+/**
+ * Whether `file` (from the app's folder) is in a folder fk build writes to (`--outdir build`): one
+ * with its server (server.js and client/, worker.js and wrangler.json) or its list (.nojekyll), or
+ * with its last build set aside beside it while it builds again.
+ */
+function builtHere(root: string, file: string): boolean {
+  const top = file.split(/[\\/]/)[0]!;
+  if (top === file) return false;
+  const dir = join(root, top);
+  // (its server with what comes with it: an app's lib/server.js alone is the app's)
+  if (existsSync(join(root, `.${top}.fk-previous`)) || (existsSync(join(dir, "server.js")) && existsSync(join(dir, "client"))) || (existsSync(join(dir, "worker.js")) && existsSync(join(dir, "wrangler.json")))) return true;
+  try {
+    return readFileSync(join(dir, ".nojekyll"), "utf8").startsWith(BUILT_LIST);
+  } catch {
+    return false;
+  }
+}
+
 function markBuilt(outdir: string) {
   const names = readdirSync(outdir).filter((n) => n !== ".nojekyll");
   writeFileSync(join(outdir, ".nojekyll"), [BUILT_LIST, ...names].join("\n") + "\n");

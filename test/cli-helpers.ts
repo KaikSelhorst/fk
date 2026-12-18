@@ -1,7 +1,7 @@
 // What the CLI's tests share (test/cli-*.test.ts): the CLI's path, a free port, fk dev started in an app.
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fk } from "../src/plugin";
 
 export const CLI = resolve(import.meta.dir, "../bin/fk.ts");
@@ -113,7 +113,8 @@ export async function devApp(files: Record<string, string>, app: string, args: s
     statuses,
     messages,
     told,
-    write: (f: string, text: string) => writeFileSync(join(top, f), text),
+    // (its folders made too)
+    write: (f: string, text: string) => (mkdirSync(dirname(join(top, f)), { recursive: true }), writeFileSync(join(top, f), text)),
     async stop() {
       await reader.cancel().catch(() => {});
       proc.kill();
