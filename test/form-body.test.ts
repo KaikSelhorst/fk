@@ -1,7 +1,8 @@
 // A server function's body read as it comes: src/form-body.ts, and fnResponse's limit.
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BadBody, formBody, jsonBody, TooLarge } from "../src/form-body";
 import { fnResponse, server, serving } from "../src/routes";
 import { disk } from "../src/platform/bun";
@@ -60,8 +61,12 @@ describe("a form's body, read as it comes", () => {
     expect(uploads().length).toBe(before);
     expect(((kept.value as FormData).get("big") as File).size).toBe(2 << 20);
     kept.done();
+    const mine = new Set(uploads());
     const read = await formBody(chunked(bytes, type, 65_536), 10 << 20, disk);
     expect(uploads().length).toBe(before + 1);
+    // its folder: this user's only (0700), no other user of the machine reads the files in it (#267)
+    const made = uploads().find((d) => !mine.has(d))!;
+    expect(statSync(join(tmpdir(), made)).mode & 0o777).toBe(0o700);
     const f = (read.value as FormData).get("big") as File;
     expect(f.size).toBe(2 << 20);
     expect(await ((read.value as FormData).get("small") as File).text()).toBe("tiny");

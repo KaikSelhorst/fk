@@ -2625,6 +2625,7 @@ function unseal(c: Resolved, sealed: string): string | undefined {
  * written; an expired session is deleted as new ones come.
  */
 export function sqliteStore(file: string): SessionStore {
+  let swept = 0;
   type Queries = { get(id: string): string | undefined; put(id: string, value: string, expires: number): void; del(id: string): void };
   let q: Queries | undefined;
   let opening: Promise<Queries> | undefined;
@@ -2634,6 +2635,7 @@ export function sqliteStore(file: string): SessionStore {
     const { Database } = (await import(sqlite)) as typeof import("bun:sqlite");
     const db = new Database(file, { create: true });
     db.run("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)");
+    db.run(EXPIRES_INDEX);
     const get = db.query<{ value: string }, [string, number]>("SELECT value FROM fk_sessions WHERE id = ? AND expires > ?");
     const put = db.query("INSERT OR REPLACE INTO fk_sessions (id, value, expires) VALUES (?, ?, ?)");
     const del = db.query("DELETE FROM fk_sessions WHERE id = ?");
@@ -2641,8 +2643,9 @@ export function sqliteStore(file: string): SessionStore {
     return (q = {
       get: (id) => get.get(id, Date.now())?.value,
       put: (id, value, expires) => {
-        // the expired ones go as new ones come
-        expired.run(Date.now());
+        // the expired ones go as new ones come (by the index, a minute apart at most: not a scan per new session)
+        const now = Date.now();
+        if (now - swept >= SWEEP) (swept = now), expired.run(now);
         put.run(id, value, expires);
       },
       del: (id) => void del.run(id),
@@ -2720,6 +2723,10 @@ interface D1Like {
   exec(sql: string): Promise<unknown>;
 }
 
+/** The stores' index on when a session ends, and how far apart (ms) their expired are deleted at most. */
+const EXPIRES_INDEX = "CREATE INDEX IF NOT EXISTS fk_sessions_expires ON fk_sessions (expires)";
+const SWEEP = 60_000;
+
 /**
  * Sessions in a Cloudflare D1 database, the binding named `binding` in the
  * app's wrangler.jsonc (`d1_databases`): a table fk makes (fk_sessions),
@@ -2727,16 +2734,18 @@ interface D1Like {
  */
 export function d1Store(binding: string): SessionStore {
   let made: Promise<unknown> | undefined;
+  let swept = 0;
   const own = (): SessionStore | undefined => {
     const db = bindingOf<D1Like>(binding);
     if (db === undefined) return undefined;
-    const ready = () => (made ??= db.exec("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)"));
+    const ready = () => (made ??= db.exec("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)").then(() => db.exec(EXPIRES_INDEX)));
     return {
       get: async (id) => (await ready(), (await db.prepare("SELECT value FROM fk_sessions WHERE id = ? AND expires > ?").bind(id, Date.now()).first<string>("value")) ?? undefined),
       set: async (id, value, expires) => {
         await ready();
-        // the expired ones go as new ones come
-        await db.prepare("DELETE FROM fk_sessions WHERE expires <= ?").bind(Date.now()).run();
+        // the expired ones go as new ones come (by the index, a minute apart at most)
+        const now = Date.now();
+        if (now - swept >= SWEEP) (swept = now), await db.prepare("DELETE FROM fk_sessions WHERE expires <= ?").bind(now).run();
         await db.prepare("INSERT OR REPLACE INTO fk_sessions (id, value, expires) VALUES (?, ?, ?)").bind(id, value, expires.getTime()).run();
       },
       delete: async (id) => (await ready(), await db.prepare("DELETE FROM fk_sessions WHERE id = ?").bind(id).run()),

@@ -8,7 +8,7 @@
  * written in as constants (process.env.FK_BASE, FK_ENDPOINT_FILES), so the
  * minifier drops what an app does not use.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, createGzip, deflateRawSync, constants as Z } from "node:zlib";
@@ -40,13 +40,14 @@ export interface BunServe {
 
 /**
  * A request's uploads past 1 MB, each in a temporary file as its bytes
- * arrive (in a folder of the request's, deleted once its call answered).
+ * arrive (in a folder of the request's, its user's only, deleted once its call answered).
  */
 export function disk(): Disk {
   let dir: string | null = null;
   return {
     file(type) {
-      if (dir === null) mkdirSync((dir = join(tmpdir(), "fk-upload-" + crypto.randomUUID())), { recursive: true });
+      // (a folder only this user can open, 0700: on a shared machine another user reads none of its files)
+      if (dir === null) dir = mkdtempSync(join(tmpdir(), "fk-upload-"));
       const path = join(dir, crypto.randomUUID());
       const sink = Bun.file(path).writer({ highWaterMark: 1 << 20 });
       return {

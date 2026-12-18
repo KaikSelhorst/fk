@@ -1702,6 +1702,11 @@ describe("sqliteStore", () => {
       expect(store.get("old")).toBeUndefined();
       store.delete("a");
       expect(store.get("a")).toBeUndefined();
+      // the expired deleted by an index on when they end, not a scan per new session (#267)
+      const { Database } = await import("bun:sqlite");
+      const db = new Database(join(dir, "sessions.sqlite"));
+      expect(db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'fk_sessions'").all()).toContainEqual({ name: "fk_sessions_expires" });
+      db.close();
       expect(() => configureSessions(sessions({ store: "sessions.sqlite" as never }))).toThrow(
         'routes/session.ts: store: "sessions.sqlite", a string. fk expected a store object: sqliteStore("sessions.sqlite") from fk/routes',
       );
