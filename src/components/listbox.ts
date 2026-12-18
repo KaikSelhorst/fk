@@ -31,7 +31,8 @@ export function $combobox(input: HTMLInputElement, s: State) {
   input.addEventListener("keydown", (e) => {
     const active = l.options.get(s.peek());
     if (e.key === "Enter") {
-      if (active === undefined) return;
+      // (a disabled one is not chosen)
+      if (active === undefined || active.getAttribute("aria-disabled") === "true") return;
       e.preventDefault();
       ((active.querySelector("a[href], button") as HTMLElement | null) ?? active).click();
       return;
@@ -39,10 +40,12 @@ export function $combobox(input: HTMLInputElement, s: State) {
     const down = e.key === "ArrowDown";
     if (!down && e.key !== "ArrowUp") return;
     e.preventDefault();
-    // in the page's order, whatever order they were made in
-    const all = l.list === undefined ? [] : [...l.list.querySelectorAll<Option>("[role=option]")].filter((o) => "$v" in o);
+    // in the page's order, whatever order they were made in; those not disabled
+    const all = l.list === undefined ? [] : enabled(l.list);
     if (all.length === 0) return;
-    const i = active === undefined ? (down ? -1 : 0) : all.indexOf(active);
+    let i = active === undefined ? -1 : all.indexOf(active);
+    // none active, or a disabled one (the pointer's): from the start, or from where it is among the others
+    if (i < 0) i = active === undefined || l.list === undefined ? (down ? -1 : 0) : around(l.list, all, active, down);
     s.value = all[(i + (down ? 1 : -1) + all.length) % all.length]!.$v;
   });
 }
@@ -50,6 +53,14 @@ export function $combobox(input: HTMLInputElement, s: State) {
 /** The options of a list a key can move to: in the page's order, those not disabled. */
 const enabled = (list: HTMLElement) =>
   [...list.querySelectorAll<Option>("[role=option]")].filter((o) => "$v" in o && o.getAttribute("aria-disabled") !== "true");
+
+/** Where a disabled option is among those a key moves to: the index a step down (or up) goes on from. */
+function around(list: HTMLElement, all: Option[], o: Option, down: boolean) {
+  const every = [...list.querySelectorAll<Option>("[role=option]")];
+  const p = every.indexOf(o);
+  const before = all.filter((x) => every.indexOf(x) < p).length;
+  return down ? before - 1 : before;
+}
 
 /**
  * `listbox={signal}` (compiled): a list to choose from, the signal its chosen option's `value`. Focused

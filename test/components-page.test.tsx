@@ -323,6 +323,32 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([fruit.value, shown("list")]).toEqual(["kiwi", false]);
   });
 
+  test("a combobox: ↑ ↓ skip a disabled option, Enter does not click one (#236)", async () => {
+    const act = signal<string | null>("a");
+    const clicked: string[] = [];
+    await page(() => (
+      <main>
+        <input id="in" combobox={act} />
+        <ul>
+          <li option={act} value="a" onClick={() => clicked.push("a")}>A</li>
+          <li id="b" option={act} value="b" aria-disabled="true" onClick={() => clicked.push("b")}>B</li>
+          <li option={act} value="c" onClick={() => clicked.push("c")}>C</li>
+        </ul>
+      </main>
+    ));
+    $("in").focus();
+    await key("ArrowDown");
+    expect(act.value).toBe("c");
+    await key("ArrowUp");
+    expect(act.value).toBe("a");
+    // the pointer made the disabled one active: Enter clicks nothing, the keys go on from it
+    act.value = "b";
+    await key("Enter");
+    expect(clicked).toEqual([]);
+    await key("ArrowDown");
+    expect(act.value).toBe("c");
+  });
+
   test("tooltip: made with its signal on, shown once it is in the page (#233)", async () => {
     const tip = signal(true);
     await page(() => (
