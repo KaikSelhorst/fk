@@ -54,6 +54,25 @@ describe("cli", () => {
     }
   });
 
+  test("an option the command does not take, a value that is an option, a short option: errors naming them; --help and -h on a command, the usage (#247)", () => {
+    const err = (...args: string[]) => {
+      const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });
+      expect(r.exitCode).toBe(1);
+      return r.stderr.toString();
+    };
+    expect(err("build", "--host")).toContain("--host is not an option of fk build: fk build takes --outdir, --client, --base, --static, --target");
+    expect(err("build", "--port", "9")).toContain("--port is not an option of fk build");
+    expect(err("check", "--outdir", "x")).toContain("--outdir is not an option of fk check: fk check takes --json, --client");
+    expect(err("check", "--port", "1")).toContain("--port is not an option of fk check");
+    expect(err("build", "--client", "nope.tsx")).toContain("--client names a server entry's client (fk build server.tsx --client app.tsx): fk expected a server's .tsx entry, and found index.html");
+    expect(err("build", "--outdir", "-x")).toContain("--outdir needs a value, and found -x");
+    expect(err("build", "-o", "x")).toContain("unknown option -o");
+    for (const args of [["build", "--help"], ["build", "-h"], ["dev", "index.html", "-h"]]) {
+      const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });
+      expect([r.exitCode, r.stdout.toString().includes("usage:")]).toEqual([0, true]);
+    }
+  });
+
   test("a command fk does not have is an error naming it; none, or help, is the usage (#30)", () => {
     for (const args of [["biuld"], ["serve", "--port", "3000"]]) {
       const r = Bun.spawnSync([process.execPath, CLI, ...args], { cwd: EXAMPLE });

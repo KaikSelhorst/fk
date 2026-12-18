@@ -82,15 +82,26 @@ const flags = new Map<string, string | true>();
 const positional: string[] = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i]!;
+  // help on a command: the usage
+  if (a === "--help" || a === "-h") {
+    console.log(USAGE);
+    process.exit(0);
+  }
   if (VALUE_FLAGS.has(a)) {
     const v = args[++i];
-    if (v === undefined || v.startsWith("--")) fail(`${a} needs a value`);
+    // (a value is no option: --outdir -x is a mistake, not a folder)
+    if (v === undefined || v.startsWith("-")) fail(`${a} needs a value${v === undefined ? "" : `, and found ${v}`}`);
     flags.set(a, v);
   } else if (BOOLEAN_FLAGS.has(a)) flags.set(a, true);
-  else if (a.startsWith("--")) fail(`unknown option ${a}`);
+  else if (a.startsWith("-") && a !== "-") fail(`unknown option ${a}`);
   else positional.push(a);
 }
 if (positional.length > 1) fail(`one entry file, got ${positional.join(", ")}`);
+// the options each command takes (--json, --static, --base and --target: said below, with what to write)
+const TAKES: Record<string, string[]> = { dev: ["--port", "--host", "--client"], build: ["--outdir", "--client", "--base", "--static", "--target"], check: ["--json", "--client"] };
+for (const f of flags.keys())
+  if (!TAKES[command]!.includes(f) && f !== "--json" && f !== "--static" && f !== "--base" && f !== "--target")
+    fail(`${f} is not an option of fk ${command}: fk ${command} takes ${TAKES[command]!.join(", ")}`);
 const givenPort = flags.get("--port");
 if (typeof givenPort === "string" && (!/^\d+$/.test(givenPort) || Number(givenPort) > 65535)) fail(`--port ${givenPort}: fk expected a port number, 0 to 65535 (--port 3000)`);
 // a folder with routes/ (or none given, in one): file-based routing (fk/routes)
@@ -104,6 +115,9 @@ const routesRoot =
       ? resolve(".")
       : null;
 const entry = given ?? "index.html";
+// --client: a server entry's client (fk dev server.tsx --client app.tsx); routes/ and an index.html find their own
+if (flags.has("--client") && (routesRoot !== null || !/\.[jt]sx?$/.test(entry)))
+  fail(`--client names a server entry's client (fk ${command} server.tsx --client app.tsx): fk expected a server's .tsx entry, and found ${routesRoot !== null ? "an app of routes/, which finds its own" : entry}`);
 // nothing to run: say what fk looks for, not a module resolution error
 if (flags.has("--json") && command !== "check") fail(`--json is for fk check: fk expected fk check [folder] --json, and found fk ${command}`);
 if ((command === "dev" || command === "build" || command === "check") && routesRoot === null && given !== undefined && existsSync(given) && statSync(given).isDirectory()) {
