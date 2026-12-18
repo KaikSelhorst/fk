@@ -424,6 +424,29 @@ describe("the app's own Bun plugins (bunfig.toml): Tailwind", () => {
     );
   }, 60000);
 
+  test("fk dev sub/index.html from the folder above: sub's bunfig.toml plugins run, as fk build reads them (#251)", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-dev-sub-"));
+    const sub = join(top, "sub");
+    mkdirSync(sub);
+    writeFileSync(join(sub, "bunfig.toml"), '[serve.static]\nplugins = ["fk/plugin", "./word-plugin.ts"]\n');
+    writeFileSync(join(sub, "word-plugin.ts"), 'export default { name: "word", setup(build: any) { build.onLoad({ filter: /\\.word$/ }, async ({ path }: any) => ({ contents: "export default " + JSON.stringify("from-plugin:" + (await Bun.file(path).text()).trim()), loader: "js" })); } };\n');
+    writeFileSync(join(sub, "a.word"), "hello\n");
+    writeFileSync(join(sub, "main.ts"), 'import w from "./a.word";\ndocument.title = w;\n');
+    writeFileSync(join(sub, "index.html"), '<!doctype html><html><head></head><body><script type="module" src="./main.ts"></script></body></html>\n');
+    const port = freePort();
+    const proc = Bun.spawn([process.execPath, CLI, "dev", "sub/index.html", "--port", String(port)], { cwd: top, env: { ...process.env, FK_COMPILE: undefined }, stdout: "pipe", stderr: "pipe" });
+    try {
+      const base = `http://localhost:${port}`;
+      for (let i = 0; i < 150 && !(await reachable(`${base}/`)); i++) await Bun.sleep(100);
+      const js = await (await fetch(base + clientSrc(await (await fetch(`${base}/`)).text()))).text();
+      expect(js).toContain("from-plugin:hello");
+    } finally {
+      proc.kill("SIGINT");
+      await proc.exited;
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("Tailwind imported with no plugin to make its classes: the build stops, saying what to add", async () => {
     await built({ "routes/app.css": '@import "tailwindcss";\n', "routes/index.tsx": PAGE }, (_dir, b) => {
       expect(b.exitCode).not.toBe(0);

@@ -2327,14 +2327,19 @@ switch (command) {
     // The dev server only loads bundler plugins from bunfig.toml, so the CLI
     // re-runs itself with a config that enables the fk compiler.
     if (!process.env.FK_DEV_SERVER) {
-      const own = resolve("bunfig.toml");
+      // the entry's folder's bunfig.toml, as fk build reads it (fk dev sub/index.html: sub's)
+      const dir = dirname(resolve(entry));
+      const own = join(dir, "bunfig.toml");
       let config = own;
       // a config of our own lives in a temporary folder, removed on exit
       let temp: string | null = null;
-      if (!existsSync(own)) {
+      if (!existsSync(own) || dir !== process.cwd()) {
+        // (the app's own plugins in it by their paths, from its folder: Bun reads this one from elsewhere)
+        const plugins = existsSync(own) ? appPluginPaths(dir) : [];
+        if (existsSync(own)) checkTailwind(dir, plugins, false);
         temp = mkdtempSync(join(tmpdir(), "fk-dev-"));
         config = join(temp, "bunfig.toml");
-        writeFileSync(config, `[serve.static]\nplugins = [${JSON.stringify(PLUGIN)}]\nenv = "PUBLIC_*"\n`);
+        writeFileSync(config, `[serve.static]\nplugins = [${[PLUGIN, ...plugins].map((p) => JSON.stringify(p)).join(", ")}]\nenv = "PUBLIC_*"\n`);
       } else {
         // the app's bunfig.toml: fk's plugin among its own (Tailwind's alone would leave JSX uncompiled)
         const listed = (Bun.TOML.parse(await Bun.file(own).text()) as { serve?: { static?: { plugins?: unknown } } }).serve?.static?.plugins;
