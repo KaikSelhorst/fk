@@ -119,14 +119,49 @@ const Install = () => (
        0 fail
     `}</Code>
     <p>
-      Tests that click and type need a DOM, which Bun has not: with a DOM library of the app's choice loaded first, load the browser's
-      plugin instead (one or the other: both at once compile a module twice).
+      Tests that click and type need a DOM. Bun sets one up for each test file: add <code>jsdom</code> to the app (or{" "}
+      <code>happy-dom</code>, twice as fast, further from a browser), name it in <code>bunfig.toml</code>, and load the browser's
+      plugin in place of <code>fk/ssr-plugin</code> (one or the other: both at once compile a module twice). A signal's write
+      updates the DOM before it returns: the test reads the page right after the click, nothing to await.
     </p>
+    <Code title="bunfig.toml">{`
+      [test]
+      environment = "jsdom" # bun add -d jsdom
+      preload = ["./fk-preload.ts"]
+    `}</Code>
     <Code title="fk-preload.ts">{`
       import { plugin } from "bun";
       import { fk } from "fk/plugin";
 
-      plugin(fk()); // bunfig.toml: [test] preload = ["<the DOM library's setup>", "./fk-preload.ts"]
+      plugin(fk());
+    `}</Code>
+    <Code title="Counter.tsx">{`
+      import { signal } from "fk";
+
+      export function Counter() {
+        const count = signal(0);
+        return (
+          <div>
+            <p>Clicks: {count.value}</p>
+            <button onClick={() => count.value++}>+1</button>
+          </div>
+        );
+      }
+    `}</Code>
+    <Code title="counter.test.tsx">{`
+      import { expect, test } from "bun:test";
+      import { render } from "fk";
+      import { Counter } from "./Counter";
+
+      test("counts", () => {
+        // in the document: fk listens for events there
+        const root = document.body.appendChild(document.createElement("div"));
+        const dispose = render(() => <Counter />, root);
+        root.querySelector("button")!.click();
+        expect(root.querySelector("p")!.textContent).toBe("Clicks: 1");
+        dispose();
+        root.remove();
+      });
     `}</Code>
   </>
 );

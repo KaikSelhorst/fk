@@ -27,7 +27,9 @@ export const study: Feature = {
       "Testing Library's queries (`@testing-library/dom`: by role, by text, by label), its cleanup after each test. " +
       "One trap the docs name: a preload that imports Testing Library statically runs it before the DOM exists " +
       "(await import after register()). Bun 1.5.0 has an option of its own for it: `bun test --environment=happy-dom` " +
-      "(or jsdom), the package still installed but no preload to write.",
+      "(or jsdom), the package still installed but no preload to write. With it an app tests a component with no " +
+      "dependency of fk's (the installation guide's Tests section: jsdom, a click, the text read right after); " +
+      "jsdom parses HTML as a browser does, which fk's templates depend on.",
     "fk needs no `act()`: a signal's write updates the DOM before it returns, so a test reads the page right after " +
       "a click. Only what is async waits (a resource, a lazy component, a server function): awaiting it, or Testing " +
       "Library's `findBy…`.",

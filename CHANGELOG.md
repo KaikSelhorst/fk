@@ -13,6 +13,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build` compresses static pages in brotli 11 (was 5), several at
   once: 1,000 pages of 8 kB are 13.5% smaller, the build 1.0 → 1.1 s.
   Scripts and styles in brotli 11 (was 10), 0.8% smaller.
+- Docs: the installation guide tests a component that is clicked, with
+  Bun's own DOM setup (`environment = "jsdom"` in `bunfig.toml`, the app's
+  package, none of fk's).
 
 ## [0.56.0] - 2026-12-16
 
