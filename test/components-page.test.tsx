@@ -120,6 +120,27 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(active()).toBe("gamma");
   });
 
+  test("menu: a letter with Ctrl, Meta or Alt is the page's shortcut, not the menu's typeahead (#235)", async () => {
+    const open = signal(false);
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open}>
+          <button id="copy">Copy</button>
+          <button id="find">Find</button>
+        </div>
+      </main>
+    ));
+    await tap($("m"));
+    await tick();
+    for (const mod of ["ctrlKey", "metaKey", "altKey"]) {
+      await key("f", { [mod]: true });
+      expect(active()).toBe("copy");
+    }
+    await key("f");
+    expect(active()).toBe("find");
+  });
+
   test("menu: an item chosen closes it; an aria-disabled one leaves it open (#104); Tab closes it", async () => {
     const open = signal(false);
     await page(() => (

@@ -82,8 +82,8 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     if (k === "ArrowLeft" && el.parentElement?.closest("[role=menu]")) return e.preventDefault(), on(s, value, false) && off(s, value), el.$b?.focus();
     let to =
       k === "ArrowDown" ? (i + 1) % n : k === "ArrowUp" ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
-    // a letter: the next item it starts
-    if (k.length === 1 && k !== " ")
+    // a letter: the next item it starts (with Ctrl, Meta or Alt: the page's shortcut, as a listbox leaves it)
+    if (k.length === 1 && k !== " " && !e.ctrlKey && !e.metaKey && !e.altKey)
       for (let j = 1; j <= n && to < 0; j++)
         if (all[(i + j) % n]!.textContent!.trim().toLowerCase().startsWith(k.toLowerCase())) to = (i + j) % n;
     if (to < 0 || n === 0) return;
