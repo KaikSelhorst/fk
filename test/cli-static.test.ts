@@ -351,6 +351,8 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
       const run = (...a: string[]) => Bun.spawnSync([process.execPath, CLI, ...a], { cwd: dir, stdout: "pipe", stderr: "pipe" }).stderr.toString();
       expect(run("dev", "--static")).toContain("--static is for fk build: fk expected fk build [folder] --static, and found fk dev");
       expect(run("build", "--base", "repo")).toContain("--base repo: fk expected a path from the site's root");
+      // another host's, protocol-relative: no path of this site (#248)
+      expect(run("build", "--base", "//cdn.example")).toContain("--base //cdn.example: fk expected a path from the site's root");
       // a folder in the way, not the command written wrong: the problem and its fix, no usage
       mkdirSync(join(dir, "out"));
       writeFileSync(join(dir, "out/mine.txt"), "x");

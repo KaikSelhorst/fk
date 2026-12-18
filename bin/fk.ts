@@ -152,7 +152,8 @@ if ((staticBuild || givenBase !== undefined) && command !== "build")
   fail(`${staticBuild ? "--static" : "--base"} is for fk build: fk expected fk build [folder] ${staticBuild ? "--static" : "--base /repo"}, and found fk ${command}`);
 if ((staticBuild || givenBase !== undefined) && routesRoot === null)
   stop(`${staticBuild ? "--static" : "--base"} builds an app of routes/: fk expected a routes/ folder${given !== undefined ? ` in ${given}` : " here"}, and found ${given ?? "index.html"}`);
-if (typeof givenBase === "string" && (!givenBase.startsWith("/") || /[?#\\]|\/\.\.?(\/|$)/.test(givenBase)))
+// (not //host: another site's, a protocol-relative URL)
+if (typeof givenBase === "string" && (!givenBase.startsWith("/") || givenBase.startsWith("//") || /[?#\\]|\/\.\.?(\/|$)/.test(givenBase)))
   stop(`--base ${givenBase}: fk expected a path from the site's root, as the app's URL starts (--base /repo, for https://user.github.io/repo/)`);
 /** The deploy base: "/repo" (its trailing slash off); "" without one. */
 const deployBase = typeof givenBase === "string" ? givenBase.replace(/\/+$/, "") : "";
