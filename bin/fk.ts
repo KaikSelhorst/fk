@@ -428,6 +428,10 @@ interface Declared {
 
 /** Every message a locale's file exports, read from its source: those that are text, and those with logic. */
 function declaredMessages(file: string): Map<string, Declared> {
+  // a JavaScript string's escape (after its backslash), and one or a template's `${`
+  // (here: the messages command runs before the module's constants are set)
+  const ESCAPE = /\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])/g;
+  const ESCAPE_OR_HOLE = /\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])|\$\{/g;
   const out = new Map<string, Declared>();
   const code = readFileSync(file, "utf8");
   for (const m of code.matchAll(/^export const ([A-Za-z_$][\w$]*)\s*=\s*(.*)$/gm)) out.set(m[1]!, { params: "", names: [], text: undefined });
@@ -443,12 +447,19 @@ function declaredMessages(file: string): Map<string, Declared> {
       const rest = lit.replace(/\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g, (all, n: string) => (names.includes(n) ? `{${n}}` : all));
       let logic = false;
       // escapes read back in one pass: an escaped `\${` is text, one not escaped is logic
-      const read = rest.replace(/\\(u2028|u2029|[nr`$\\])|\$\{/g, (all, c: string | undefined) => (c === undefined ? ((logic = true), all) : (c === "n" ? "\n" : c === "r" ? "\r" : c === "u2028" ? "\u2028" : c === "u2029" ? "\u2029" : c)));
+      const read = rest.replace(ESCAPE_OR_HOLE, (all, e: string | undefined) => (e === undefined ? ((logic = true), all) : unescaped(e)));
       text = logic ? undefined : read;
-    } else text = lit.startsWith('"') ? JSON.parse(lit) : lit.slice(1, -1).replace(/\\'/g, "'");
+    } else text = lit.slice(1, -1).replace(ESCAPE, (_, e: string) => unescaped(e));
     out.set(m[1]!, { params, names, text, written: m[0] });
   }
   return out;
+}
+
+/** An escape's character, as JavaScript reads it: \n, \t, \x41, \u0041, \u{1F600}, a line continued (nothing), any other the character itself. */
+function unescaped(e: string): string {
+  if (e[0] === "u" || e[0] === "x") return e.length > 1 ? String.fromCodePoint(parseInt(e[1] === "{" ? e.slice(2, -1) : e.slice(1), 16)) : e;
+  const simple: Record<string, string> = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", v: "\v", "0": "\0", "\n": "", "\r\n": "", "\r": "", "\u2028": "", "\u2029": "" };
+  return simple[e] ?? e;
 }
 
 /**

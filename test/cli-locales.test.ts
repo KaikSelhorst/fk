@@ -232,7 +232,14 @@ describe("locales", () => {
       // and read back as the translator wrote it
       expect(run("export").exitCode).toBe(0);
       expect(JSON.parse(readFileSync(join(dir, "translations/pt.json"), "utf8")).hello).toBe(evil);
-         // a locale routes/i18n.ts does not name, or the default one (the source): refused, nothing written (#245)
+         // a quoted text's escapes read as JavaScript reads them, not kept as text (#246)
+      writeFileSync(join(dir, "messages/pt.ts"), readFileSync(join(import.meta.dir, "fixtures/escaped-messages.ts"), "utf8"));
+      const exported = run("export");
+      expect(exported.stderr.toString()).toBe("");
+      expect(exported.exitCode).toBe(0);
+      const read = JSON.parse(readFileSync(join(dir, "translations/pt.json"), "utf8"));
+      expect([read.greet, read.hello]).toEqual(["It's a line\nbreak\tA\u{1F600}", "Oi, ` {name}"]);
+      // a locale routes/i18n.ts does not name, or the default one (the source): refused, nothing written (#245)
       writeFileSync(join(dir, "translations/es.json"), JSON.stringify({ hello: "Hola, {name}" }));
       const es = run("import", "translations/es.json");
       expect([es.exitCode, es.stderr.toString().includes('"es" (its file\'s name) is not a locale of routes/i18n.ts: fk expected one of pt')]).toEqual([1, true]);
