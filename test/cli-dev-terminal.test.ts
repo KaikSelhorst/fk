@@ -56,6 +56,8 @@ async function devTerminal(run: (base: string, terminal: () => string, top: stri
 const until = async (f: () => boolean, what: string) => {
   for (let i = 0; i < 200 && !f(); i++) await Bun.sleep(50);
   if (!f()) throw new Error(`fk dev's terminal: ${what} within 10 s`);
+  // the rest of what it writes with it (an error's lines come one by one, through fk dev's own process)
+  await Bun.sleep(150);
 };
 
 describe("fk dev's terminal", () => {
