@@ -64,7 +64,16 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     const all = items();
     const n = all.length;
     const at = document.activeElement as HTMLElement;
-    const i = all.indexOf(at);
+    let i = all.indexOf(at);
+    // the focus on a disabled item (a tap's): the keys go on from where it is, among the others
+    if (i < 0 && el.contains(at)) {
+      const mine = own();
+      const p = mine.indexOf(at);
+      if (p >= 0) {
+        const before = all.filter((x) => mine.indexOf(x) < p).length;
+        i = k === "ArrowUp" ? before : before - 1;
+      }
+    }
     const sub = subOf(at);
     // → on a submenu's item: it opens (its first item focused), or the focus goes in
     // (one whose exit plays is opened again)

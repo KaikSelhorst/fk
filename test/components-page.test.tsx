@@ -95,6 +95,31 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([open.value, shown("menu")]).toEqual([false, false]);
   });
 
+  test("menu: from a disabled item focused by a tap, ↑ and ↓ go to its neighbours (#234)", async () => {
+    const open = signal(false);
+    await page(() => (
+      <main>
+        <button id="m" opens={open}>Actions</button>
+        <div id="menu" menu={open}>
+          <button id="alpha">Alpha</button>
+          <button id="beta">Beta</button>
+          <button id="soon" aria-disabled="true">Soon</button>
+          <button id="gamma">Gamma</button>
+          <button id="delta">Delta</button>
+        </div>
+      </main>
+    ));
+    await tap($("m"));
+    await tick();
+    await tap($("soon"));
+    expect(active()).toBe("soon");
+    await key("ArrowUp");
+    expect(active()).toBe("beta");
+    await tap($("soon"));
+    await key("ArrowDown");
+    expect(active()).toBe("gamma");
+  });
+
   test("menu: an item chosen closes it; an aria-disabled one leaves it open (#104); Tab closes it", async () => {
     const open = signal(false);
     await page(() => (
