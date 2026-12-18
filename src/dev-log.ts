@@ -253,6 +253,15 @@ export function browserLine(log: BrowserLog, at: Frame | undefined): string {
   return `${tag} ${text}${at !== undefined ? `\n  at ${at.file}:${at.line}:${at.column}` : ""}`;
 }
 
+/** A URL's part as it reads, its %XX decoded; one with a bad % as it is (a line, never the request's error). */
+const readable = (s: string) => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+
 /**
  * A request, for the terminal: its method and path, what it was (a page, a
  * navigation's data, a server function's call, a socket's handshake), its
@@ -269,7 +278,7 @@ export function requestLine(request: Request, status: number, ms: number): strin
   const what = socket
     ? `WS ${url.pathname}`
     : fn !== undefined
-      ? `fn ${decodeURIComponent(fn)}`
+      ? `fn ${readable(fn)}`
       : data !== undefined
         ? `${request.method} ${data || "/"} (data)`
         : `${request.method} ${url.pathname}${url.search}`;

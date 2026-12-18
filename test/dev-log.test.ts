@@ -42,6 +42,8 @@ describe("fk dev's terminal lines", () => {
     // a handshake refused: as it is
     expect(plain(requestLine(new Request("http://localhost/chat/socket", { headers: { upgrade: "websocket" } }), 403, 1))).toBe("· GET /chat/socket 403 1.0 ms");
     expect(plain(requestLine(new Request("http://localhost/x"), 404, 150.4))).toBe("· GET /x 404 150 ms");
+    // a bad % in a call's id: as it is, never the request's error (#240)
+    expect(plain(requestLine(new Request("http://localhost/__fk/fn/%E0%A4", { method: "POST" }), 404, 1))).toBe("· fn %E0%A4 404 1.0 ms");
   });
 
   test("an error: the app's frames, the others counted", () => {
