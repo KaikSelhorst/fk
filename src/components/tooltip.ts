@@ -40,14 +40,17 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   });
   // Esc anywhere hides the tip seen (a hint's own Esc, where hint is unknown)
   if (!listening) (listening = true), addEventListener("keydown", (e) => (e as KeyboardEvent).key === "Escape" && esc?.());
+  const show = () => {
+    if (el.matches(":popover-open") || !on(s, value, false)) return;
+    // made with its signal on: shown once it is in the page (the change that made it puts it in), as a popover is
+    if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
+    esc = () => set(false, 0);
+    seen = Infinity;
+    (el.showPopover as (o?: { source?: HTMLElement }) => void)({ source });
+  };
   effect(() => {
-    const showing = el.matches(":popover-open");
-    if (on(s, value)) {
-      if (showing || !el.isConnected) return;
-      esc = () => set(false, 0);
-      seen = Infinity;
-      (el.showPopover as (o?: { source?: HTMLElement }) => void)({ source });
-    } else if (showing && !platform) el.hidePopover();
+    if (on(s, value)) show();
+    else if (el.matches(":popover-open") && !platform) el.hidePopover();
   });
   onCleanup(() => {
     clearTimeout(t);

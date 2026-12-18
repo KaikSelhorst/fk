@@ -277,6 +277,17 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([fruit.value, shown("list")]).toEqual(["kiwi", false]);
   });
 
+  test("tooltip: made with its signal on, shown once it is in the page (#233)", async () => {
+    const tip = signal(true);
+    await page(() => (
+      <main>
+        <button id="t" shows={tip}>Save</button>
+        <span id="tip" tooltip={tip}>Saves</span>
+      </main>
+    ));
+    expect([tip.value, shown("tip")]).toEqual([true, true]);
+  });
+
   test("tooltip: focused from the keyboard, its tip shown; not from a tap; its trigger gone while shown, closed (#103)", async () => {
     const tip = signal(false);
     const row = signal(true);
