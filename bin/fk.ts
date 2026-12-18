@@ -4,7 +4,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, relative, sep } from "node:path";
 import { format as formatArgs, promisify } from "node:util";
-import { brotliCompress, brotliCompressSync, constants, gzip as gzipCb } from "node:zlib";
+import { brotliCompress, constants, gzip as gzipCb } from "node:zlib";
 
 const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
@@ -892,9 +892,9 @@ async function compress(dir: string): Promise<Map<string, number>> {
     files.map(async (e) => {
       const file = join(e.parentPath, e.name);
       const data = readFileSync(file);
-      // brotli at 10: 11 took 2.6× as long for 1.8% less
+      // brotli at 11: with Bun 1.5's brotli, the docs' 100 files in 35 ms (10: 31 ms, 0.8% larger)
       const [br, gz] = await Promise.all([
-        brotli(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 10, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }),
+        brotli(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } }),
         gzip(data, { level: 9 }),
       ]);
       // only a copy at least 10% smaller is worth it
@@ -908,22 +908,27 @@ async function compress(dir: string): Promise<Map<string, number>> {
 }
 
 /**
- * The static pages' copies, as compress() writes the client's: brotli 5 and
- * gzip 6 (on a page, 30× faster than 10 and 9, and as small), one file after
- * the other (thousands of jobs in the thread pool took twice as long), and
- * none for a file under 1 kB (a load's data, mostly: a packet either way).
+ * The static pages' copies, as compress() writes the client's: brotli 11 and
+ * gzip 6, as many pages at once as the machine has cores (1,000 pages of
+ * 8 kB: 13.5% smaller than at brotli 5, the build 1.0 → 1.1 s), and none for
+ * a file under 1 kB (a load's data, mostly: a packet either way).
  */
-function compressPages(dir: string) {
-  for (const name of readdirSync(dir)) {
-    if (!/\.(html|json|res)$/.test(name)) continue;
-    const file = join(dir, name);
-    const data = readFileSync(file);
-    if (data.length < 1024) continue;
-    const br = brotliCompressSync(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } });
-    const gz = Bun.gzipSync(data, { level: 6 });
-    if (br.length < data.length * 0.9) writeFileSync(file + ".br", br);
-    if (gz.length < data.length * 0.9) writeFileSync(file + ".gz", gz);
-  }
+async function compressPages(dir: string) {
+  const names = readdirSync(dir).filter((n) => /\.(html|json|res)$/.test(n));
+  let next = 0;
+  // as many at once as the machine has cores (each lane waits for its own)
+  const lane = async () => {
+    while (next < names.length) {
+      const file = join(dir, names[next++]!);
+      const data = readFileSync(file);
+      if (data.length < 1024) continue;
+      const br = await brotli(data, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: data.length } });
+      const gz = Bun.gzipSync(data, { level: 6 });
+      if (br.length < data.length * 0.9) writeFileSync(file + ".br", br);
+      if (gz.length < data.length * 0.9) writeFileSync(file + ".gz", gz);
+    }
+  };
+  await Promise.all(Array.from({ length: navigator.hardwareConcurrency }, lane));
 }
 
 /**
@@ -1846,7 +1851,7 @@ try {
       process.exit(1);
     }
     // compressed (a page of 19 kB: 0.8 kB in brotli), unless the platform does it
-    if (compressed) compressPages(out);
+    if (compressed) await compressPages(out);
     return JSON.parse(run.stdout.toString().trim().split("\n").pop()!);
   } finally {
     rmSync(temp, { recursive: true, force: true });

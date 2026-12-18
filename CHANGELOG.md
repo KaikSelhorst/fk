@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- fk runs on Bun 1.5.0. Its gzip makes a page rendered per request ~21%
+  smaller at the same level, faster.
+- `fk build` compresses static pages in brotli 11 (was 5), several at
+  once: 1,000 pages of 8 kB are 13.5% smaller, the build 1.0 → 1.1 s.
+  Scripts and styles in brotli 11 (was 10), 0.8% smaller.
+
 ## [0.56.0] - 2026-12-16
 
 fk for AI assistants: `fk check` says what is wrong in an app without
