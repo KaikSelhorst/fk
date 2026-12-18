@@ -1370,20 +1370,22 @@ async function devSSR(server: string, _client: string) {
   checkTailwind(appRoot(server), own, false);
   writeFileSync(config, `[serve.static]\nplugins = [${[PLUGIN, ...own].map((p) => JSON.stringify(p)).join(", ")}]\nenv = "PUBLIC_*"\n`);
   let child: ReturnType<typeof Bun.spawn> | null = null;
+  // the server fk stops itself (a route added, a signal): its exit is not the app's
+  let stopping: ReturnType<typeof Bun.spawn> | null = null;
   const start = () => {
     child = Bun.spawn([process.execPath, `--config=${config}`, import.meta.path, ...Bun.argv.slice(2)], {
       // the app's folder: server functions' ids, the same in the browser's bundle and on the server
       env: { ...process.env, FK_SSR_CHILD: "1", FK_ROUTES: routesRoot !== null ? join(routesRoot, "routes") : "", FK_ROOT: appRoot(server) },
       stdio: ["inherit", "inherit", "inherit"],
     });
-    // its server could not start (the port: it said which): fk dev stops, not left serving nothing
+    // its server could not start (the port: it said which), or stopped with an error (it said which):
+    // fk dev stops with its code, not left serving nothing, its temporary config removed
     const c = child;
     c.exited.then((code) => {
-      if (child !== c) return;
+      if (child !== c || stopping === c) return;
       if (code === RESTART) return start();
-      if (code !== NO_SERVER) return;
       rmSync(temp, { recursive: true, force: true });
-      process.exit(1);
+      process.exit(code === NO_SERVER ? 1 : (code ?? 1));
     });
   };
   if (routesRoot !== null) {
@@ -1398,6 +1400,7 @@ async function devSSR(server: string, _client: string) {
         names = now;
         const c = child;
         if (c !== null) {
+          stopping = c;
           c.kill("SIGTERM");
           await c.exited;
         }
@@ -1407,6 +1410,7 @@ async function devSSR(server: string, _client: string) {
   }
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.on(signal, async () => {
+      stopping = child;
       child?.kill(signal);
       await child?.exited;
       rmSync(temp, { recursive: true, force: true });

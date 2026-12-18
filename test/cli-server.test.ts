@@ -54,6 +54,23 @@ describe("server rendering (a server entry)", () => {
     }
   }, 30000);
 
+  test("fk dev server.tsx whose server stops with an error: fk dev exits with its code, its temporary config removed (#242)", async () => {
+    const app = mkdtempSync(join(import.meta.dir, ".fk-bad-server-"));
+    const tmp = mkdtempSync(join(tmpdir(), "fk-test-tmp-"));
+    try {
+      writeFileSync(join(app, "server.tsx"), "export default 42;\n");
+      writeFileSync(join(app, "client.tsx"), "export {};\n");
+      const proc = Bun.spawn([process.execPath, CLI, "dev", "server.tsx", "--port", String(freePort())], { cwd: app, env: { ...appEnv, TMPDIR: tmp }, stdout: "pipe", stderr: "pipe" });
+      const code = await Promise.race([proc.exited, Bun.sleep(15000).then(() => (proc.kill(), "hung"))]);
+      expect(code).not.toBe(0);
+      expect(code).not.toBe("hung");
+      expect(readdirSync(tmp).filter((d) => d.startsWith("fk-dev-"))).toEqual([]);
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 30000);
+
   test("fk build server.tsx: dist/server.js serves the page and dist/client/ the client; built files immutable, public/ revalidated", async () => {
     const out = mkdtempSync(join(tmpdir(), "fk-ssr-build-"));
     try {
