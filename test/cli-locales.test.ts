@@ -232,6 +232,16 @@ describe("locales", () => {
       // and read back as the translator wrote it
       expect(run("export").exitCode).toBe(0);
       expect(JSON.parse(readFileSync(join(dir, "translations/pt.json"), "utf8")).hello).toBe(evil);
+         // a locale routes/i18n.ts does not name, or the default one (the source): refused, nothing written (#245)
+      writeFileSync(join(dir, "translations/es.json"), JSON.stringify({ hello: "Hola, {name}" }));
+      const es = run("import", "translations/es.json");
+      expect([es.exitCode, es.stderr.toString().includes('"es" (its file\'s name) is not a locale of routes/i18n.ts: fk expected one of pt')]).toEqual([1, true]);
+      expect(existsSync(join(dir, "messages/es.ts"))).toBe(false);
+      const en = readFileSync(join(dir, "messages/en.ts"), "utf8");
+      writeFileSync(join(dir, "translations/en.json"), JSON.stringify({ hello: "Hi, {name}" }));
+      const def = run("import", "translations/en.json");
+      expect([def.exitCode, def.stderr.toString().includes('"en" is the default locale')]).toEqual([1, true]);
+      expect(readFileSync(join(dir, "messages/en.ts"), "utf8")).toBe(en);
     });
   }, 60000);
 

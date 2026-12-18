@@ -308,7 +308,7 @@ const LAYOUT_TYPE = /:active-view-transition-type\([^)]*\blayout\b/;
  * parameters, missing or added. In a build an error; in development a
  * warning (a translation under way).
  */
-function readLocales(root: string, config: string, strict: boolean): { def: string; files: Record<string, string>; names: string[]; source: (l: string, name: string) => string } {
+function readLocales(root: string, config: string, strict: boolean): { def: string; locales: string[]; files: Record<string, string>; names: string[]; source: (l: string, name: string) => string } {
   const read = localesOf(root, config);
   const c = read.config as { default?: string; others?: string[]; fallback?: Record<string, string> } | undefined;
   if (c === undefined || typeof c.default !== "string" || !Array.isArray(c.others))
@@ -364,7 +364,7 @@ function readLocales(root: string, config: string, strict: boolean): { def: stri
   }
   // the file a locale's message comes from: its own, or the chain's first that has it
   const source = (l: string, n: string) => files[chain(l).find((x) => n in exp(x)) ?? l]!;
-  return { def: c.default, files, names: def === undefined ? [] : Object.keys(def), source };
+  return { def: c.default, locales: all, files, names: def === undefined ? [] : Object.keys(def), source };
 }
 
 /** What a child process read of routes/i18n.ts and messages/: the locales, and each locale's messages (a message's parameter count; -1, not a function). */
@@ -492,7 +492,9 @@ function messagesCommand(a: string[]) {
   }
   if (what === "import" && file !== undefined) {
     const l = basename(file).replace(/\.json$/, "");
-    if (!(l in loc.files) && !existsSync(join(root, "messages"))) stop(`fk messages import: "${l}" (its file's name) is not a locale of routes/i18n.ts`);
+    // a locale of routes/i18n.ts (its file made if it has none), not the default one: its messages are the source the texts come from
+    if (!loc.locales.includes(l)) stop(`fk messages import: "${l}" (its file's name) is not a locale of routes/i18n.ts: fk expected one of ${loc.locales.filter((x) => x !== loc.def).join(", ")}`);
+    if (l === loc.def) stop(`fk messages import: "${l}" is the default locale, whose messages (${relative(root, loc.files[l]!)}) are the source every translation is made from: fk expected another locale (${loc.locales.filter((x) => x !== loc.def).join(", ")}); edit ${relative(root, loc.files[l]!)} itself`);
     const target = loc.files[l] ?? join(root, "messages", `${l}.ts`);
     const texts = JSON.parse(readFileSync(file, "utf8")) as Record<string, string>;
     let code = existsSync(target) ? readFileSync(target, "utf8") : "";

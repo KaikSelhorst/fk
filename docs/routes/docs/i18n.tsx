@@ -101,8 +101,9 @@ const I18n = () => (
         <b>Translators.</b> <code>fk messages export</code> writes <code>translations/&lt;locale&gt;.json</code>: each locale's messages
         as text (<code>"Olá, {"{name}"}"</code>, and "" for one not yet translated), the flat JSON that translation tools read.{" "}
         <code>fk messages import translations/pt.json</code> writes a translator's texts back into <code>messages/pt.ts</code>, with the
-        default locale's parameters, and checks the locales as the build does. A message with logic (a <code>plural()</code>, JSX) is
-        listed, to edit in its file.
+        default locale's parameters, and checks the locales as the build does. The file's name is a locale <code>routes/i18n.ts</code>{" "}
+        names, not the default one (its messages are the source). A message with logic (a <code>plural()</code>, JSX) is listed, to edit
+        in its file.
       </li>
       <li>
         <b>What it costs</b>, against the same page writing its texts and <code>Intl</code> by hand: <code>messages()</code> +174 B
