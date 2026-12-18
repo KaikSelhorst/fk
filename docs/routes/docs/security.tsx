@@ -116,6 +116,10 @@ const Security = () => (
         <b>A server function's body is 10 MB at most,</b> or its <code>maxSize</code>: see{" "}
         <a href="/docs/uploads">File uploads</a>.
       </li>
+      <li>
+        <b>A form sent to <code>server(schema, fn)</code> has 1000 fields at most,</b> or its <code>maxFields</code>: more gets 413
+        before any is read, and a field's name has 32 parts at most (<code>address.street</code>: 2).
+      </li>
     </ul>
     <h2>Redirects</h2>
     <p>

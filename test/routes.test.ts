@@ -1155,7 +1155,7 @@ describe("cookies()", () => {
 });
 
 describe("a server function with a schema; a form's fields; files in a call", () => {
-  const reg = server as unknown as (id: string, a: unknown, b?: unknown) => (...args: any[]) => Promise<any>;
+  const reg = server as unknown as (id: string, a: unknown, b?: unknown, c?: unknown) => (...args: any[]) => Promise<any>;
   /** A Standard Schema written by hand (what Zod, Valibot and ArkType implement): `check` gives the issues, `to` the output. */
   const schema = <O>(check: (v: any) => { message: string; path?: (string | number | { key: string })[] }[], to: (v: any) => O = (v) => v) => ({
     "~standard": { version: 1 as const, vendor: "test", validate: async (v: unknown) => { const issues = check(v); return issues.length > 0 ? { issues } : { value: to(v) }; } },
@@ -1263,6 +1263,29 @@ describe("a server function with a schema; a form's fields; files in a call", ()
       expect(await r.text()).toContain(`a form's field ${JSON.stringify(second)}: fk expected an index after "tags"`);
     }
     expect(called).toBe(false);
+  });
+
+  test("a form of many fields is read in one pass; past maxFields (1000) a 413, a name past 32 parts a 400, the function not run (#256)", async () => {
+    let called = 0;
+    reg("lib/forms.ts#many", schema(() => []), async () => (called++, null));
+    const form = (n: number) => {
+      const f = new FormData();
+      for (let i = 0; i < n; i++) f.append(`k${i}`, "v");
+      return f;
+    };
+    expect((await call("lib/forms.ts#many", { body: form(1000) }))!.status).toBe(200);
+    const big = (await call("lib/forms.ts#many", { body: form(1001) }))!;
+    expect([big.status, await big.text()]).toEqual([413, "a form of more than 1000 fields: fk refused it. To take more: server(schema, fn, { maxFields: 5000 })"]);
+    // its own limit
+    reg("lib/forms.ts#more", schema(() => []), async () => (called++, null), { maxFields: 50000 });
+    const t = performance.now();
+    expect((await call("lib/forms.ts#more", { body: form(40000) }))!.status).toBe(200);
+    // one pass: 40k distinct names in well under a second (one getAll per name took 4.5 s)
+    expect(performance.now() - t).toBeLessThan(1500);
+    const deep = new FormData();
+    deep.append(Array(10000).fill("a").join("."), "1");
+    expect((await call("lib/forms.ts#many", { body: deep }))!.status).toBe(400);
+    expect(called).toBe(2);
   });
 
   test("files in a call's arguments: each put back in its place ({ \"fk:file\": n }); a number with no file, one used twice, a text: refused", async () => {

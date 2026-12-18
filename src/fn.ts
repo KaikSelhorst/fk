@@ -61,6 +61,9 @@ export function server(id: unknown, a?: unknown, b?: unknown, c?: unknown): unkn
   const max = options?.maxSize;
   if (max !== undefined && !(Number.isInteger(max) && max > 0))
     throw new Error(`server function ${id}: maxSize is the largest body its call takes, in bytes (a whole number above 0: 50 * 1024 * 1024 for 50 MB), and found ${max}`);
+  const fields = options?.maxFields ?? MAX_FIELDS;
+  if (!(Number.isInteger(fields) && fields > 0))
+    throw new Error(`server function ${id}: maxFields is the most fields a form sent to it has (a whole number above 0: 5000), and found ${fields}`);
   limits().set(id, max ?? MAX_SIZE);
   // on the server: the function, found by its id when the browser calls it
   // (with a schema: its input checked first, a form's fields made its object)
@@ -68,7 +71,7 @@ export function server(id: unknown, a?: unknown, b?: unknown, c?: unknown): unkn
     schema === null
       ? fn
       : async (...args: unknown[]) => {
-          const input = args[0] instanceof FormData ? formObject(args[0]) : args[0];
+          const input = args[0] instanceof FormData ? formObject(args[0], fields) : args[0];
           const r = await schema["~standard"].validate(input);
           if (r.issues !== undefined) return invalid(r.issues);
           return fn(r.value);
@@ -106,10 +109,19 @@ export interface ServerOptions {
    * (its maxRequestBodySize).
    */
   maxSize?: number;
+  /**
+   * The most fields a form sent to it has (1000 by default), with a schema
+   * (`server(schema, fn)`, which makes them its object). More is refused
+   * (413) before any is read, its message naming the function.
+   */
+  maxFields?: number;
 }
 
 /** A call's body at most (ServerOptions.maxSize's default): 10 MB. */
 export const MAX_SIZE = 10 * 1024 * 1024;
+/** A form's fields at most (ServerOptions.maxFields's default), and the parts of a field's name (address.street: 2). */
+export const MAX_FIELDS = 1000;
+const MAX_DEPTH = 32;
 /** Each server function's maxSize, by its id. */
 export const limits = (): Map<string, number> => ((globalThis as any)[Symbol.for("fk.serverFnLimits")] ??= new Map());
 
@@ -140,7 +152,7 @@ const UNSAFE = new Set(["__proto__", "constructor", "prototype"]);
  * schema's. A name reaching a prototype, or a part of a list that is no
  * index (`items.length`), is the request's error (400).
  */
-export function formObject(form: FormData): Record<string, unknown> {
+export function formObject(form: FormData, maxFields = MAX_FIELDS): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   // the lists being built: their items by index (as text: "3"), packed in order at the end
   const lists = new Set<Record<string, unknown>>();
@@ -150,16 +162,26 @@ export function formObject(form: FormData): Record<string, unknown> {
     lists.add(l);
     return l;
   };
-  const seen = new Map<string, number>();
-  for (const k of form.keys()) seen.set(k, (seen.get(k) ?? 0) + 1);
-  for (const [raw, count] of seen) {
+  // each name's values, in one pass (not one pass over the form per name: a form of many names
+  // would take the server's time for good); past the fields it takes, refused before any is read
+  const seen = new Map<string, { count: number; values: FormDataEntryValue[] }>();
+  let n = 0;
+  for (const [k, v] of form) {
+    if (++n > maxFields)
+      throw new Response(`a form of more than ${maxFields} fields: fk refused it. To take more: server(schema, fn, { maxFields: ${maxFields * 5} })`, { status: 413 });
+    const e = seen.get(k) ?? (seen.set(k, { count: 0, values: [] }), seen.get(k)!);
+    e.count++;
+    // (an empty file input: no bytes, no name; Bun reads its filename="" as none)
+    if (!(v === "" || (typeof v !== "string" && !v.name && v.size === 0))) e.values.push(v);
+  }
+  for (const [raw, { count, values }] of seen) {
     const many = raw.endsWith("[]");
     const name = many ? raw.slice(0, -2) : raw;
-    // (an empty file input: no bytes, no name; Bun reads its filename="" as none)
-    const values = form.getAll(raw).filter((x) => !(x === "" || (typeof x !== "string" && !x.name && x.size === 0)));
     const value = many || count > 1 ? values : values[0];
     if (value === undefined) continue;
     const path = name.split(".");
+    if (path.length > MAX_DEPTH)
+      throw new Response(`a form's field ${JSON.stringify(raw.slice(0, 80))}: fk expected a name of at most ${MAX_DEPTH} parts (address.street: 2), and found ${path.length}`, { status: 400 });
     if (path.some((p) => UNSAFE.has(p)))
       throw new Response(`a form's field ${JSON.stringify(raw)}: fk expected names of fields (address.street, items.0.name), and found one reaching an object's prototype`, { status: 400 });
     let at: Record<string, unknown> = out;
