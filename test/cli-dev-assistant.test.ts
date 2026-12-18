@@ -129,7 +129,9 @@ describe("fk dev's assistant tools", () => {
 
   test("a page's answer: only to a question asked, from a page of the app", async () => {
     await devApp(async (base) => {
-      expect((await fetch(`${base}/__fk/dev/state?id=nothing-asked`, { method: "POST", body: "{}" })).status).toBe(404);
+      expect((await fetch(`${base}/__fk/dev/state?id=nothing-asked`, { method: "POST", headers: { origin: base }, body: "{}" })).status).toBe(404);
+      // no Origin: no page's, refused (#257)
+      expect((await fetch(`${base}/__fk/dev/state?id=x`, { method: "POST", body: "{}" })).status).toBe(403);
       expect((await fetch(`${base}/__fk/dev/state?id=x`, { method: "POST", headers: { origin: "https://evil.example" }, body: "{}" })).status).toBe(403);
     });
   }, 60000);

@@ -100,7 +100,7 @@ describe("fk dev's terminal", () => {
       expect(line).toBeGreaterThan(0);
       const column = bundle[line]!.indexOf("console.warn") + 1;
       const stack = `Error\n    at console.warn (${base}/:1:100)\n    at ${base}${src}:${line + 1}:${column}`;
-      const sent = await fetch(`${base}/__fk/dev/log`, { method: "POST", body: JSON.stringify({ level: "warn", args: ["TERMINAL_MARKER"], stack, page: "/" }) });
+      const sent = await fetch(`${base}/__fk/dev/log`, { method: "POST", headers: { origin: base }, body: JSON.stringify({ level: "warn", args: ["TERMINAL_MARKER"], stack, page: "/" }) });
       expect(sent.status).toBe(204);
       await until(() => terminal().includes("[browser] warn TERMINAL_MARKER"), "the warning");
       // the file's own line (7), not the line the transpiler printed it on (#138)
@@ -115,7 +115,7 @@ describe("fk dev's terminal", () => {
       const bundle = (await (await fetch(base + src)).text()).split("\n");
       const line = bundle.findIndex((l) => l.includes("TERMINAL_MARKER"));
       const stack = `Error: it broke\n    at ${base}${src}:${line + 1}:${bundle[line]!.indexOf("console") + 1}`;
-      await fetch(`${base}/__fk/dev/log`, { method: "POST", body: JSON.stringify({ level: "uncaught", args: ["it broke"], stack, page: "/" }) });
+      await fetch(`${base}/__fk/dev/log`, { method: "POST", headers: { origin: base }, body: JSON.stringify({ level: "uncaught", args: ["it broke"], stack, page: "/" }) });
       await until(() => terminal().includes("✖ Browser error · /"), "the error");
       expect(terminal()).toContain("routes/index.tsx:7:5");
       expect(terminal()).toMatch(/> 7 │ {5}console\.warn\("TERMINAL_MARKER"\);/);
@@ -208,10 +208,21 @@ describe("fk dev's terminal", () => {
     );
   }, 60000);
 
-  test("a log that is not one: too large (413) or not JSON (400), nothing written", async () => {
-    await devTerminal(async (base, terminal) => {
-      expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", body: "x".repeat(70 * 1024) })).status).toBe(413);
-      expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", body: "{not json" })).status).toBe(400);
+  test("a log that is not one: too large (413) or not JSON (400), nothing written; none without the page's Origin, no file but the app's read (#257)", async () => {
+    await devTerminal(async (base, terminal, top) => {
+      expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", headers: { origin: base }, body: "x".repeat(70 * 1024) })).status).toBe(413);
+      expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", headers: { origin: base }, body: "{not json" })).status).toBe(400);
+      // no Origin: no page's (a process of this machine, or of the network with --host), refused (#257)
+      expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", body: "{}" })).status).toBe(403);
+      // a stack naming a file that is not the app's: none of it read into the error (#257)
+      const passwd = JSON.stringify({ level: "uncaught", args: ["y"], page: "/", stack: `Error: y\n    at f (${`${top}-secret.txt`}:1:1)` });
+      writeFileSync(`${top}-secret.txt`, "SECRET_LINE\n");
+      try {
+        expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", headers: { origin: base }, body: passwd })).status).toBe(204);
+        expect(await (await fetch(`${base}/__fk/dev/errors`)).text()).not.toContain("SECRET_LINE");
+      } finally {
+        rmSync(`${top}-secret.txt`, { force: true });
+      }
       expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", body: JSON.stringify({ level: "log", args: ["SAME_ORIGIN"], page: "/" }), headers: { origin: base } })).status).toBe(204);
       await until(() => terminal().includes("[browser] SAME_ORIGIN"), "the log from the app's own page");
       expect(terminal()).not.toContain("[browser] x");

@@ -1194,7 +1194,9 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const logged = async (log: BrowserLog) => {
     const frames = (await maps.map(parseStack(log.stack ?? ""))).map((f) => ({
       ...f,
-      app: ours(f.file),
+      // (its code read and shown only for a file of the app's: in its folder, or a module it loaded; a
+      // stack is the page's to write, and any other file it names is not the app's to show)
+      app: ours(f.file) && (f.file.startsWith(root + sep) || known.has(f.file)),
       file: f.file.startsWith(root + sep) ? relative(root, f.file) : f.file,
     }));
     if (log.level === "uncaught" || log.level === "rejection" || log.level === "caught") {
@@ -1282,9 +1284,11 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         const out = await callTool(tools, tool[1]!, last > 0 ? { last } : {});
         return typeof out === "string" ? new Response(out, { headers: { "content-type": "text/plain; charset=utf-8" } }) : Response.json(out);
       }
+      // (a page of this app's: its POST has its Origin, as every browser sends one; none, a process that is no page)
+      const ownPage = () => request.headers.get("origin") === new URL(request.url).origin;
       // a page's answer to what it shows
       if (path === "/__fk/dev/state" && request.method === "POST") {
-        if (foreignPage()) return new Response(null, { status: 403 });
+        if (!ownPage()) return new Response(null, { status: 403 });
         const got = asked.get(new URL(request.url).searchParams.get("id") ?? "");
         const body = await request.text();
         if (got === undefined || body.length > 512 * 1024) return new Response(null, { status: got === undefined ? 404 : 413 });
@@ -1297,7 +1301,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       }
       // the page's relay: from a page of this app only (another site's page could write in the terminal)
       if (path === "/__fk/dev/log" && request.method === "POST") {
-        if (foreignPage()) return new Response("fk dev: fk expected a log from a page of this app", { status: 403 });
+        if (!ownPage()) return new Response("fk dev: fk expected a log from a page of this app (its Origin)", { status: 403 });
         const body = await request.text();
         if (body.length > 64 * 1024) return new Response(null, { status: 413 });
         try {
