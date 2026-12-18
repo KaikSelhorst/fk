@@ -156,6 +156,11 @@ const Security = () => (
         what it says (a "paid", a role): read that from your own data.
       </li>
       <li>
+        <b>A page made from the visitor's cookies is theirs.</b> One whose middleware, load or endpoint read or set a cookie (a{" "}
+        <code>session()</code> too) is sent with <code>Cache-Control: private</code> and <code>Vary: Cookie</code>, so a CDN caching pages
+        never gives it to another visitor. A <code>Cache-Control</code> the app sets stays as it is.
+      </li>
+      <li>
         <b>Behind a proxy,</b> have it pass on the site's host (<code>Host</code> or <code>X-Forwarded-Host</code>) and{" "}
         <code>X-Forwarded-Proto</code>. fk reads them to tell the site's own forms from another site's, and to set cookies{" "}
         <code>Secure</code>. A build's server sets them <code>Secure</code> on <code>localhost</code> too (nginx's{" "}

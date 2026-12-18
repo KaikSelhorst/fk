@@ -1944,6 +1944,8 @@ export interface Cookies {
 interface Jar {
   out: Map<string, string>;
   sent: boolean;
+  /** whether the request's cookies were read (its answer is that visitor's: see withCookies) */
+  seen: boolean;
   api: Cookies;
 }
 
@@ -1995,10 +1997,11 @@ function jarOf(request: Request): Jar {
   // the Cookie header parsed when first read (a set reads it too: get() sees what was set)
   let sent: Map<string, string> | null = null;
   // its own copy: its writes are what its reads see (the request's parsed cookies shared, never changed)
-  const read = () => (sent ??= new Map(sentCookies(request)));
+  const read = () => ((jar.seen = true), (sent ??= new Map(sentCookies(request))));
   const jar: Jar = {
     out: new Map(),
     sent: false,
+    seen: false,
     api: {
       get: (name) => read().get(name),
       getAll: () => Object.fromEntries(read()),
@@ -2075,11 +2078,15 @@ function withCookies(request: Request, res: Response): Response {
   }
   if (jar.sent) return res;
   jar.sent = true;
-  if (jar.out.size === 0) return res;
+  if (jar.out.size === 0 && !jar.seen) return res;
   // a copy: a redirect's or a fetch's headers are immutable, and a Response
   // the app shares between requests (a constant 204) must not keep one user's cookies
   res = copy(res);
   for (const c of jar.out.values()) res.headers.append("set-cookie", c);
+  // an answer made from the visitor's cookies (a session read, a cookie set): that visitor's, never a
+  // shared cache's (a CDN caching pages) for another, unless the app said how it is cached
+  if (!res.headers.has("cache-control")) res.headers.set("cache-control", "private");
+  if (!/(^|,)\s*(cookie|\*)\s*(,|$)/i.test(res.headers.get("vary") ?? "")) res.headers.append("vary", "Cookie");
   return res;
 }
 

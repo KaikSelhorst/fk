@@ -1115,6 +1115,24 @@ describe("cookies()", () => {
     expect(nav.headers.getSetCookie()).toEqual(["seen=1; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax"]);
   });
 
+  test("an answer made from the visitor's cookies (read or set): Cache-Control private and Vary: Cookie, unless the app said how it is cached (#265)", async () => {
+    const tree: RouteEntry[] = [
+      { id: "reads", kind: "endpoint", dir: [], seg: "reads", load: false, mod: { GET: () => cookies().get("session") ?? "anon" } },
+      { id: "sets", kind: "endpoint", dir: [], seg: "sets", load: false, mod: { GET: () => (cookies().set("seen", "1"), "ok") } },
+      { id: "own", kind: "endpoint", dir: [], seg: "own", load: false, mod: { GET: () => new Response(cookies().get("session") ?? "anon", { headers: { "cache-control": "public, max-age=60", vary: "Accept-Language, cookie" } }) } },
+      { id: "plain", kind: "endpoint", dir: [], seg: "plain", load: false, mod: { GET: () => "same for all" } },
+    ];
+    const get = async (path: string) => {
+      const request = at("https://site.test" + path, { headers: { cookie: "session=s-1" } });
+      const r = await respond(request, (async () => (await endpointResponse(tree, request)) ?? new Response("none"))());
+      return [r.headers.get("cache-control"), r.headers.get("vary")];
+    };
+    expect(await get("/reads")).toEqual(["private", "Cookie"]);
+    expect(await get("/sets")).toEqual(["private", "Cookie"]);
+    expect(await get("/own")).toEqual(["public, max-age=60", "Accept-Language, cookie"]);
+    expect(await get("/plain")).toEqual([null, null]);
+  });
+
   test("Secure by the host the browser asked for: a proxy on this machine asks for http://localhost, the site's cookies still Secure", async () => {
     const login = (url: string, headers: Record<string, string>) =>
       fnResponse(routes, at(url + "/__fk/fn/" + encodeURIComponent("lib/auth.ts#login"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-fk-call": "1", ...headers }, body: "password=ok" }));

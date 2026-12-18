@@ -324,7 +324,8 @@ describe("server functions: an app built and in fk dev", () => {
     const plain = await (await fetch(base + "/news")).text();
     expect(plain).toContain('<p id="said"><!--$--></p>');
     expect(plain).not.toContain("fk/data");
-    expect((await fetch(base + "/news")).headers.get("cache-control")).toBeNull();
+    // (its middleware read the user's cookie: that visitor's page, no shared cache's, #265)
+    expect((await fetch(base + "/news")).headers.get("cache-control")).toBe("private");
     // a result, the same way
     const ok = (await post("email=ada%40site.test")).headers.getSetCookie()[0]!.split(";")[0]!;
     expect(await (await fetch(base + "/news", { headers: { cookie: ok } })).text()).toContain('<p id="said">Subscribed ada@site.test</p>');
