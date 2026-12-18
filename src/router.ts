@@ -203,6 +203,8 @@ function browser(): RouterState {
         sessionStorage["fk:scroll"] = JSON.stringify(scrolled);
       } catch {}
     });
+    // back from the back/forward cache (the page kept, not loaded): its entries' scroll fk's again
+    window.addEventListener("pageshow", (e) => (e as PageTransitionEvent).persisted && (history.scrollRestoration = "manual"));
   }
   window.addEventListener("popstate", () => {
     // back or forward: the browser puts the page where it was at once, as a page load does, not

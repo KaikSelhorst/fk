@@ -293,6 +293,11 @@ describe("Router", () => {
     // leaving the page: the browser's own again (a reload restores it)
     fire(window, "pagehide", { bubbles: false });
     expect(history.scrollRestoration).toBe("auto");
+    // back from the back/forward cache (kept, not loaded): fk's again, not the browser's too (#231)
+    fire(window, "pageshow", { bubbles: false, persisted: false });
+    expect(history.scrollRestoration).toBe("auto");
+    fire(window, "pageshow", { bubbles: false, persisted: true });
+    expect(history.scrollRestoration).toBe("manual");
   });
 
   test("back puts the page where it was at once: an app's smooth scrolling is held while the browser restores it", async () => {
