@@ -306,6 +306,13 @@ describe("redirect() and error(): Responses, returned or thrown", () => {
     expect(redirect("/docs/[...rest]", { params: { rest: "a b/c" } }).headers.get("location")).toBe("/docs/a%20b/c");
   });
 
+  test("redirect() to a javascript: URL (from data) is an error: a static build would write it as a link, a page would go there (#266)", () => {
+    for (const to of ["javascript:alert(1)", " JavaScript:alert(1)", "java\tscript:alert(1)"])
+      expect(() => redirect(to as "/")).toThrow("fk expected a path or a URL to send the reader to, and found a javascript: URL");
+    expect(redirect("https://pay.example/checkout").headers.get("location")).toBe("https://pay.example/checkout");
+    expect(redirect("/javascript:x" as "/").headers.get("location")).toBe("/javascript:x");
+  });
+
   test("error: its body as JSON, with its status", async () => {
     const r = error({ code: "AUTH" }, 401);
     expect(r.status).toBe(401);

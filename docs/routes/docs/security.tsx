@@ -125,7 +125,8 @@ const Security = () => (
     <p>
       A redirect leaves the app only for a page. <code>navigate()</code>, and a load's or a server function's <code>redirect()</code>{" "}
       followed in the browser, go to <code>http(s)</code> URLs only. A <code>javascript:</code> or <code>data:</code> URL, such as a{" "}
-      <code>?next=</code> from a user, goes nowhere.
+      <code>?next=</code> from a user, goes nowhere, and <code>redirect()</code> to a <code>javascript:</code> URL is an error on the
+      server (a static build would write it as a link).
     </p>
     <p>
       Another site's URL is still followed. Check a <code>next</code> you did not write, and keep it a path: one that starts with one{" "}

@@ -18,7 +18,7 @@
 // it with the page (a resource: hydration does not load it again); in the
 // browser, a navigation fetches the next route's data and code, and keeps
 // the page it leaves until both are there.
-import { baseUrl } from "./elements";
+import { baseUrl, scriptUrl } from "./elements";
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent } from "./dom";
 import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Called, type Resource } from "./resource";
@@ -183,6 +183,9 @@ export const error = <const T, const S extends number>(body: T, status: S, init?
  */
 export function redirect<T extends string>(to: To<T>, ...options: WithParams<T>): Response {
   const location = href<string>(to, ...(options as unknown as []));
+  // (a navigation goes there in the page, a static build writes it as a link: never code)
+  if (scriptUrl("href", location))
+    throw new Error(`redirect(${JSON.stringify(location.length > 60 ? location.slice(0, 60) + "…" : location)}): fk expected a path or a URL to send the reader to, and found a javascript: URL (one from data would run as code)`);
   // (an app's absolute path under the deploy base and the request's locale prefix, once: href() adds
   // them only where a router renders; a navigation's router then finds it under its base already)
   const s = i18n !== undefined ? scope?.getStore() : undefined;
@@ -3766,6 +3769,8 @@ export async function prerenderPages(
     // the whole site: a load's redirect is a page that sends the reader on (a static host sends no 302)
     const to = res.headers.get("location");
     if (all && to !== null && res.status >= 300 && res.status < 400) {
+      // (a Location made by hand: never a link that runs code)
+      if (scriptUrl("href", to)) throw new Error(`routes${key}: ${path}: it redirects to a javascript: URL, which the page sending the reader on would write as a link that runs code: redirect to a path or a URL`);
       const at = esc(to);
       const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=${at}"><link rel="canonical" href="${at}"><meta name="robots" content="noindex"></head><body><a href="${at}">${at}</a></body></html>`;
       built.set(written, `routes${key}: ${written} redirects (to ${to})`);
