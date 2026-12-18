@@ -81,6 +81,14 @@ describe("on the server", () => {
     expect(await serverRender("security", (app) => app.Urls({ url: "/javascript:x" }))).toContain('<iframe src="/javascript:x">');
   });
 
+  test("a javascript: URL that is not a string (an array from JSON, a URL object) is left out all the same, in the head too (#254)", async () => {
+    const { app, server } = await serverBuild("security");
+    for (const url of [["javascript:alert(1)"], new URL("javascript:alert(1)"), { toString: () => "javascript:alert(1)" }]) {
+      const page = await (await server.renderToResponse(() => app.NotStrings({ url }), { stream: false })).text();
+      expect(page).not.toContain("javascript:");
+    }
+  });
+
   test("an attribute's name in any case (HREF, Src, SRCDOC), as HTML reads it: a javascript: URL and a spread's markup left out all the same (#76)", async () => {
     for (const url of SCRIPT_URLS) {
       const html = await serverRender("security", (app) => app.Cased({ url, html: "<script>alert(1)</script>" }));
@@ -203,6 +211,22 @@ describe("in the browser", () => {
       expect(live!.getAttribute("href")).toBeNull();
     }
     expect(warn.mock.calls[0]![0]).toBe('fk: href="javascript:alert(1)" is a javascript: URL: left out (one from data would run as code on a click; write a handler, onClick)');
+  });
+
+  test("a javascript: URL that is not a string (an array from JSON, a URL object) is never set, in the head too (#254)", () => {
+    for (const url of [["javascript:alert(1)"], new URL("javascript:alert(1)")]) {
+      const root = container();
+      render(() => (
+        <div>
+          <a href={url as unknown as string}>a</a>
+          <iframe src={url as unknown as string} />
+          <a {...({ href: url } as {})}>s</a>
+          <link rel="canonical" href={url as unknown as string} />
+        </div>
+      ), root);
+      expect(root.innerHTML).not.toContain("javascript:");
+      expect(document.head.innerHTML).not.toContain("javascript:");
+    }
   });
 
   test("an attribute's name in any case (HREF, Src, SRCDOC), as HTML reads it: a javascript: URL and a spread's markup never set (#76)", () => {

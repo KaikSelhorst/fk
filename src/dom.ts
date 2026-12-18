@@ -1492,15 +1492,17 @@ function selectPending(el: Node) {
 
 function setAttribute(el: Element, key: string, value: unknown) {
   if (typeof value === "boolean") value = enumerated(key, value) ?? value;
-  if (value == null || value === false) el.removeAttribute(key);
+  if (value == null || value === false) return el.removeAttribute(key);
+  // the text written, whatever the value (an array, a URL object: what it says is what is checked)
+  const v = value === true ? "" : String(value);
   // a javascript: URL from data: left out, never code a click runs (see scriptUrl)
-  else if (typeof value === "string" && scriptUrl(key, value)) {
-    if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(key, value));
+  if (scriptUrl(key, v)) {
+    if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(key, v));
     el.removeAttribute(key);
   }
   // under a deploy base (fk build --base), an app's absolute URL gets it (a build without one: this check is gone)
   // (read where it is used: a build's define writes "" there, and the whole check is dropped)
-  else el.setAttribute(key, value === true ? "" : (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(key) ? baseUrl(process.env.FK_BASE!, key, String(value)) : String(value));
+  else el.setAttribute(key, (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(key) && value !== true ? baseUrl(process.env.FK_BASE!, key, v) : v);
 }
 
 export function $ref(el: Element, fn: unknown) {

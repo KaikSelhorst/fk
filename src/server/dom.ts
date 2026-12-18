@@ -286,11 +286,14 @@ export function $sa(name: string, value: unknown): string {
   if (name === "style" && v !== null && typeof v === "object") v = css(v as Record<string, unknown>);
   if (typeof v === "boolean") v = enumerated(name, v) ?? v;
   if (v == null || v === false) return "";
-  if (typeof v === "string" && scriptUrl(name, v)) {
-    if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(name, v));
+  if (v === true) return " " + name + '=""';
+  // the text written checked, whatever the value (an array, a URL object: what it says)
+  const t = String(v);
+  if (scriptUrl(name, t)) {
+    if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(name, t));
     return "";
   }
-  return v === true ? " " + name + '=""' : " " + name + '="' + escAttr(BASE !== "" && URL_ATTRS.has(name) ? baseUrl(BASE, name, String(v)) : String(v)) + '"';
+  return " " + name + '="' + escAttr(BASE !== "" && URL_ATTRS.has(name) ? baseUrl(BASE, name, t) : t) + '"';
 }
 
 /**
@@ -758,7 +761,7 @@ function headTag(tag: string, props: Record<string, unknown>): null {
       if (!named(k)) continue;
       let v = read(props[k]);
       if (typeof v === "boolean") v = enumerated(k, v) ?? v;
-      if (v == null || v === false || (typeof v === "string" && scriptUrl(k, v))) continue;
+      if (v == null || v === false || (v !== true && scriptUrl(k, String(v)))) continue;
       s += v === true ? ` ${k}` : ` ${k}="${escAttr(BASE !== "" && URL_ATTRS.has(k) ? baseUrl(BASE, k, String(v)) : String(v))}"`;
     }
     s += ">";

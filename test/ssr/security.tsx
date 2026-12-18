@@ -109,3 +109,13 @@ export const Script = (p: { data: unknown }) => (
     <p id="after">after</p>
   </div>
 );
+
+/** A URL that is not a string (an array from JSON, a URL object), in an attribute and in the head (#254). */
+export const NotStrings = (p: { url: unknown }) => (
+  <nav>
+    <link rel="canonical" href={p.url as string} />
+    <a href={p.url as string}>a</a>
+    <iframe src={p.url as string} />
+    <a {...({ href: p.url } as {})}>s</a>
+  </nav>
+);

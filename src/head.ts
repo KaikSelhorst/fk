@@ -117,8 +117,11 @@ function keyed(name: string, props: Props, key: string | null): void {
     const v: Record<string, string> = {};
     for (const k of keys) {
       const x = read(props[k]);
-      if (x == null || x === false || (typeof x === "string" && scriptUrl(k, x))) continue;
-      v[k] = x === true ? "" : (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(k) ? baseUrl(process.env.FK_BASE!, k, String(x)) : String(x);
+      if (x == null || x === false) continue;
+      // (the text written checked, whatever the value: an array, a URL object)
+      const t = x === true ? "" : String(x);
+      if (scriptUrl(k, t)) continue;
+      v[k] = x !== true && (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(k) ? baseUrl(process.env.FK_BASE!, k, t) : t;
     }
     return v;
   };
