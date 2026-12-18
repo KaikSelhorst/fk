@@ -81,6 +81,13 @@ describe("on the server", () => {
     expect(await serverRender("security", (app) => app.Urls({ url: "/javascript:x" }))).toContain('<iframe src="/javascript:x">');
   });
 
+  test("a spread's __proto__ (JSON.parse keeps it) brings back no markup (#255)", async () => {
+    const data = JSON.parse('{"srcdoc":"x","__proto__":{"innerHTML":"<img src=x onerror=alert(1)>","textContent":"<b>t</b>"}}');
+    const html = await serverRender("security", (app) => app.ProtoSpread({ data }));
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<b>");
+  });
+
   test("a javascript: URL that is not a string (an array from JSON, a URL object) is left out all the same, in the head too (#254)", async () => {
     const { app, server } = await serverBuild("security");
     for (const url of [["javascript:alert(1)"], new URL("javascript:alert(1)"), { toString: () => "javascript:alert(1)" }]) {

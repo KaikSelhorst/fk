@@ -184,8 +184,11 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
 
 /** What fills an element from its props: `innerHTML`, `textContent`, `value` of a textarea, or `children`. */
 function childrenOf(tag: string, props: Record<string, unknown>): string {
-  if (props.innerHTML != null) return String(readThrough(props.innerHTML));
-  const t = props.textContent ?? props.innerText;
+  // (the props' own: never one a prototype from data holds)
+  const own = (k: string) => (Object.hasOwn(props, k) ? props[k] : undefined);
+  const html = own("innerHTML");
+  if (html != null) return String(readThrough(html));
+  const t = own("textContent") ?? own("innerText");
   // a style's or a script's text: raw (see $srt)
   if (tag === "style" || tag === "script") return rawText(t != null ? String(readThrough(t)) : text(props.children), tag === "script");
   if (t != null) return escText(String(readThrough(t)));
@@ -393,9 +396,10 @@ export const $slf = (html: string): string => (html.charCodeAt(0) === 10 ? "\n" 
  */
 function withoutMarkup(props: Record<string, unknown> | null | undefined, quiet?: true): Record<string, unknown> | null | undefined {
   if (props == null || !Object.keys(props).some((k) => isMarkup(k) && props[k] != null)) return props;
+  // (a key of data's own, defined: a "__proto__" one from JSON.parse is a property, never out's prototype)
   const out: Record<string, unknown> = {};
   for (const k of Object.keys(props))
-    if (!isMarkup(k)) out[k] = props[k];
+    if (!isMarkup(k)) Object.defineProperty(out, k, { value: props[k], enumerable: true, writable: true, configurable: true });
     else if (process.env.NODE_ENV !== "production" && quiet === undefined) console.warn(markupWarning(k));
   return out;
 }

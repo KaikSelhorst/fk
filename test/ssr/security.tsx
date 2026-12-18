@@ -119,3 +119,6 @@ export const NotStrings = (p: { url: unknown }) => (
     <a {...({ href: p.url } as {})}>s</a>
   </nav>
 );
+
+/** Spread data whose __proto__ (kept as an own key by JSON.parse) holds markup (#255). */
+export const ProtoSpread = (p: { data: Record<string, unknown> }) => <div {...p.data} />;
