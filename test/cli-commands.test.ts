@@ -260,6 +260,21 @@ describe("environment variables", () => {
   // (the app's .env only: none of this process's own)
   const env = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("PUBLIC_") && k !== "DATABASE_URL"));
 
+  test("fk build <app> from another folder: the app's .env read, as Bun reads the current folder's; .env.local over it, a variable set kept (#244)", async () => {
+    const local = { "app/.env.local": 'PUBLIC_LOCAL="from local"\nPUBLIC_KEPT=file\n', "app/routes/local.tsx": "export default () => <p>{process.env.PUBLIC_LOCAL} {process.env.PUBLIC_KEPT}</p>;\n" };
+    await envApp({ ...ENV_APP, ...local }, async (app) => {
+      const top = join(app, "..");
+      const b = Bun.spawnSync([process.execPath, CLI, "build", "app", "--outdir", "app/dist"], { cwd: top, env: { ...env(), PUBLIC_KEPT: "set" }, stdout: "pipe", stderr: "pipe" });
+      expect(b.exitCode).toBe(0);
+      const server = readFileSync(join(app, "dist/server.js"), "utf8");
+      expect(server).toContain("My site");
+      expect(server).toContain("from local");
+      expect(server).toContain('"set"');
+      expect(server).not.toContain('"file"');
+      expect(server).not.toContain("ENV-SECRET");
+    });
+  }, 60000);
+
   test("fk build: PUBLIC_ variables written into the browser's bundle and the server's, the others read by the server when it runs", async () => {
     await envApp(ENV_APP, async (app) => {
       const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, env: env(), stdout: "pipe", stderr: "pipe" });

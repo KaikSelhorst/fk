@@ -124,6 +124,26 @@ const flag = (name: string, fallback: string) => {
   return typeof v === "string" ? v : fallback;
 };
 
+// the app's .env files, as Bun loads the current folder's: an app in another folder (fk build app) reads its own too
+// (.env, .env.<NODE_ENV>, .env.local, each over the one before; a variable already set is kept). Bun's
+// bundler reads the variables it started with (PUBLIC_ ones written in): fk runs again with them
+{
+  const dir = routesRoot ?? dirname(resolve(entry));
+  if (dir !== process.cwd()) {
+    const found: Record<string, string> = {};
+    for (const name of [".env", `.env.${process.env.NODE_ENV || "development"}`, ".env.local"]) {
+      const file = join(dir, name);
+      if (existsSync(file)) Object.assign(found, envFile(readFileSync(file, "utf8")));
+    }
+    const added = Object.entries(found).filter(([k]) => process.env[k] === undefined);
+    if (added.length > 0) {
+      const again = Bun.spawn([process.execPath, ...process.execArgv, import.meta.path, ...Bun.argv.slice(2)], { env: { ...process.env, ...Object.fromEntries(added) }, stdio: ["inherit", "inherit", "inherit"] });
+      for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => again.kill(signal));
+      process.exit(await again.exited);
+    }
+  }
+}
+
 // --static: a folder of files any static host serves, no server; --base /repo: the path the
 // app is served under (a project's GitHub Pages site), every absolute URL it writes under it
 const staticBuild = flags.has("--static");
@@ -2344,4 +2364,15 @@ switch (command) {
     console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms`);
     break;
   }
+}
+
+/** A .env file's variables, as Bun reads one: KEY=value, `export ` before it, # comments, quoted values (\n in double quotes), ${VAR} of those before or the environment. */
+function envFile(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const expand = (v: string) => v.replace(/\$\{([\w.]+)\}|\$([A-Za-z_]\w*)/g, (_, a: string | undefined, b: string | undefined) => out[(a ?? b)!] ?? process.env[(a ?? b)!] ?? "");
+  for (const m of text.matchAll(/^[ \t]*(?:export[ \t]+)?([\w.-]+)[ \t]*=[ \t]*(?:"((?:\\.|[^"\\])*)"|'([^']*)'|`([^`]*)`|([^\r\n#]*))/gm)) {
+    const [, k, dq, sq, bq, bare] = m;
+    out[k!] = dq !== undefined ? expand(dq.replace(/\\n/g, "\n").replace(/\\(.)/g, "$1")) : sq ?? bq ?? expand(bare!.trim());
+  }
+  return out;
 }

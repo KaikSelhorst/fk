@@ -544,7 +544,8 @@ render(
   `api.get` gives the Response: what `GET` returns is the 200's body, each
   `error(body, status)` returned its status's
 - environment variables: `process.env`, as in any Bun program (Bun loads
-  the folder's `.env`). On the server every one is read when it runs; in the
+  the folder's `.env`; run from another folder, fk also reads the app's).
+  On the server every one is read when it runs; in the
   browser only `process.env.PUBLIC_NAME`, written into the bundle by `fk
   build` and `fk dev` (and into the built server, so a page and its
   hydration agree; one not set is `undefined`). Any other read by code that

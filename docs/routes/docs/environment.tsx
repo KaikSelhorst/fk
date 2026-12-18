@@ -16,8 +16,9 @@ const Env = () => (
     <h1>Environment variables</h1>
     <p>
       Read them with <code>process.env</code>, as in any Bun program. Bun loads the <code>.env</code> file of the folder a command runs in:{" "}
-      <code>fk dev</code>, <code>fk build</code> or the built server. The name decides what reaches the browser: only variables named{" "}
-      <code>PUBLIC_…</code>.
+      <code>fk dev</code>, <code>fk build</code> or the built server. Run from another folder (<code>fk build app</code>), fk also reads the
+      app's own <code>.env</code>, <code>.env.local</code> over it, a variable already set kept. The name decides what reaches the browser:
+      only variables named <code>PUBLIC_…</code>.
     </p>
     <Code title=".env">{`
       PUBLIC_SITE_NAME=My blog
