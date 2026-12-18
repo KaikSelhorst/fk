@@ -4,8 +4,11 @@
 // habits of other frameworks fk has no place for (useState, "use client",
 // <Show>, an import from React), each at its file and line, with the fix.
 import { readFileSync } from "node:fs";
-import { relative } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { mask } from "./server-fns";
+
+/** fk's own source folder (its modules, as a build's message names them). */
+const FK_SRC = dirname(import.meta.path);
 
 /** One thing `fk check` found. */
 export interface Problem {
@@ -210,7 +213,9 @@ export function fromBuild(log: { message: string; level?: string; position?: { f
     column = pos.column + 1;
   }
   // fk's own errors name the file and line in their text: "<path>: fk: … (line 4)", "routes/c.tsx:2: …"
-  const named = /^(\S+?\.[cm]?[jt]sx?)(?::(\d+))?: /.exec(message);
+  // (a path in the app's folder read whole, a space in it too: "/home/me/my app/routes/a.tsx: …")
+  const inRoot = message.startsWith(root + "/") || message.startsWith(root + "\\") ? /^(.+?\.[cm]?[jt]sx?)(?::(\d+))?: /.exec(message) : null;
+  const named = inRoot ?? /^(\S+?\.[cm]?[jt]sx?)(?::(\d+))?: /.exec(message);
   // (the file it names is the one at fault: Bun's position may be the module that imported it)
   if (named !== null) {
     file = named[1]!;
@@ -224,6 +229,11 @@ export function fromBuild(log: { message: string; level?: string; position?: { f
     message = message.slice(0, lined.index) + message.slice(lined.index + lined[0].length);
   }
   message = message.replace(/^fk: /, "");
+  // fk's own modules as the app imports them ("../../src/index.ts" is fk, ".../src/router.ts" fk/router)
+  // (Bun writes them from the folder fk runs in)
+  message = message.replace(/"((?:[^"]*?[\\/])?src[\\/]([\w-]+)\.ts)"/g, (all, path: string, name: string) =>
+    resolve(path) === resolve(FK_SRC, `${name}.ts`) ? `"${name === "index" ? "fk" : `fk/${name}`}"` : all,
+  );
   const out: Problem = { level: log.level === "warning" ? "warning" : "error", message };
   if (file !== undefined) {
     const abs = file.startsWith("/") || /^[A-Za-z]:[\\/]/.test(file);

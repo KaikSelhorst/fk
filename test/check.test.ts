@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { formatProblems, fromBuild, habits, sorted } from "../src/check";
 
 const at = (code: string, file = "routes/a.tsx") => habits(code, file).map((p) => `${p.line}:${p.column} ${p.level} ${p.message}`);
@@ -87,6 +87,21 @@ describe("fk check: the build's messages", () => {
     expect(fromBuild({ message: "No matching export", position: { file: `${dir}/a.tsx`, line: 1, column: 120 } }, dir)).toEqual({ level: "error", message: "No matching export", file: "a.tsx", line: 1 });
     expect(fromBuild({ message: "a warning", level: "warning", position: { file: `${dir}/a.tsx`, line: 2, column: 3 } }, dir).level).toBe("warning");
     rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("an app's folder with a space: fk's message placed at its file all the same; fk's own modules named as the app imports them (#249)", () => {
+    const root = "/home/me/my app";
+    expect(fromBuild({ message: `${root}/routes/index.tsx: fk: <p className>: use class instead of className (line 2)` }, root)).toEqual({
+      level: "error",
+      message: "<p className>: use class instead of className",
+      file: "routes/index.tsx",
+      line: 2,
+    });
+    const fk = relative(process.cwd(), join(import.meta.dir, "../src"));
+    expect(fromBuild({ message: `No matching export in "${fk}/index.ts" for import "nope"` }, root).message).toBe('No matching export in "fk" for import "nope"');
+    expect(fromBuild({ message: `No matching export in "${fk}/router.ts" for import "Link"` }, root).message).toBe('No matching export in "fk/router" for import "Link"');
+    // another src/ of the app's: as it is
+    expect(fromBuild({ message: 'No matching export in "app/src/index.ts" for import "x"' }, root).message).toBe('No matching export in "app/src/index.ts" for import "x"');
   });
 
   test("sorted by file and line, one for each line (the first said: a habit before the build error it causes), fields in one order", () => {
