@@ -98,6 +98,14 @@ function position(code: string, at: number): { line: number; column: number } {
   return { line, column: at - start + 1 };
 }
 
+/** Whether the call whose `(` ends at `from` is a method's definition: `name(…) {` (or `name(…): T {`). */
+function method(code: string, from: number): boolean {
+  let depth = 1;
+  let i = from;
+  for (; i < code.length && depth > 0; i++) depth += code[i] === "(" ? 1 : code[i] === ")" ? -1 : 0;
+  return /^\s*(?::[^;{}=]*)?\{/.test(code.slice(i, i + 200));
+}
+
 /** The habits of other frameworks in one module (`file`: its path from the app's folder), each at its line. */
 export function habits(code: string, file: string): Problem[] {
   const jsx = /\.[jt]sx$/.test(file);
@@ -116,17 +124,22 @@ export function habits(code: string, file: string): Problem[] {
   const seen = new Set<string>();
   for (const m of masked.matchAll(/\b(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/g)) own.add(m[1]!);
   for (const m of masked.matchAll(/\b(?:const|let|var)\s*[[{]([^\]}=]*)[\]}]\s*=/g)) for (const n of m[1]!.matchAll(/[A-Za-z_$][\w$]*/g)) own.add(n[0]);
-  // imports: `import … from "x"` (the module's name is a string: kept in the code as its quotes, read from the source)
-  const IMPORT = /\bimport\s+(type\s+)?([\w$*\s{},]*?)\s*\bfrom\s*(["'])/g;
+  // a function's parameters (`function wrap(useState)`, `(useState) =>`, `useState =>`): its own names too
+  for (const m of masked.matchAll(/\bfunction\b[^(]*\(([^)]*)\)|\(([^()]*)\)\s*(?::[^=]*?)?=>|([A-Za-z_$][\w$]*)\s*=>/g))
+    for (const n of (m[1] ?? m[2] ?? m[3]!).matchAll(/(?<![\w$.:])[A-Za-z_$][\w$]*/g)) own.add(n[0]);
+  // imports and re-exports: `import … from "x"`, `export … from "x"`, `import "x"`, `import("x")`, `require("x")`
+  // (the module's name is a string: kept in the code as its quotes, read from the source)
+  const IMPORT = /\b(?:(?:import|export)\s+(type\s+)?([\w$*\s{},]*?)\s*\bfrom\s*|import\s*|(?:import|require)\s*\(\s*)(["'])/g;
   for (const m of masked.matchAll(IMPORT)) {
     const q = m.index! + m[0].length - 1;
     const end = code.indexOf(m[3]!, q + 1);
     if (end === -1) continue;
     const from = code.slice(q + 1, end);
-    // (`* as R`: the namespace, R)
-    const names = [...m[2]!.replace(/\*\s*as\s+/, "").matchAll(/(?:([\w$]+)\s+as\s+)?([\w$]+)/g)].filter((n) => n[0] !== "type").map((n) => ({ imported: n[1] ?? n[2]!, local: n[2]! }));
+    // (`* as R`: the namespace, R; `type X` in the braces: erased, nothing of it runs)
+    const all = [...(m[2] ?? "").replace(/\*\s*as\s+/, "").matchAll(/(type\s+)?(?:([\w$]+)\s+as\s+)?([\w$]+)/g)].filter((n) => n[0] !== "type");
+    const names = all.filter((n) => n[1] === undefined).map((n) => ({ imported: n[2] ?? n[3]!, local: n[3]! }));
     const framework = FRAMEWORKS.find(([re]) => re.test(from))?.[1];
-    if (framework !== undefined && m[1] === undefined) {
+    if (framework !== undefined && m[1] === undefined && (names.length > 0 || all.length === 0)) {
       const known = names.find((n) => NAMES[n.imported] !== undefined);
       for (const n of names) seen.add(n.local);
       at(q, {
@@ -167,10 +180,11 @@ export function habits(code: string, file: string): Problem[] {
     if (before !== "" && before !== "{" && before !== ";" && before !== "}") continue;
     at(k, DIRECTIVES[m[2]!]!);
   }
-  // a hook called that nothing declares
-  for (const m of masked.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*\(/g)) {
+  // a hook called that nothing declares (its type arguments too: `useState<number>(0)`); not a method
+  // written with that name (`useState() {`, an object's or a class's)
+  for (const m of masked.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?:<[^()<>]*>\s*)?\(/g)) {
     const n = m[1]!;
-    if (!HABITS.has(n) || own.has(n) || seen.has(n)) continue;
+    if (!HABITS.has(n) || own.has(n) || seen.has(n) || method(masked, m.index! + m[0].length)) continue;
     seen.add(n);
     at(m.index!, { level: "error", message: `${n}() is not fk's, and nothing in this file declares it`, fix: NAMES[n]!.fix, docs: NAMES[n]!.docs });
   }

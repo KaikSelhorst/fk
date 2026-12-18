@@ -25,6 +25,20 @@ describe("fk check: other frameworks' habits", () => {
     expect(habits('import * as R from "react";\n', "a.ts")[0]!.message).toContain("(R)");
   });
 
+  test("a hook's name: a method or a parameter of the app's is its own; a call with type arguments, a re-export, a bare import, import() and require() are seen (#243)", () => {
+    expect(at("export const store = { useState() { return 1; } };\n")).toEqual([]);
+    expect(at("class A { useEffect(fn: () => void): void { fn(); } }\n")).toEqual([]);
+    expect(at("function wrap(useState) { return useState(); }\nconst f = (useEffect) => useEffect();\n")).toEqual([]);
+    expect(at('import { type FC } from "react";\n')).toEqual([]);
+    expect(at("const [n] = useState<number>(0);\n", "routes/b.tsx")).toEqual(["1:13 error useState() is not fk's, and nothing in this file declares it"]);
+    expect(at('export { useState } from "react";\n')).toEqual(['1:26 error an import from "react": React is not part of an fk app (useState)']);
+    expect(at('import "react";\nconst R = require("react");\nconst L = import("react");\n').map((p) => p.slice(0, 32))).toEqual([
+      '1:8 error an import from "react"',
+      '2:19 error an import from "react',
+      '3:18 error an import from "react',
+    ]);
+  });
+
   test("fk/internal: an error; a name fk does not have, imported from fk: said as that", () => {
     expect(at('import { $c } from "fk/internal";\n')).toEqual(['1:20 error an import from "fk/internal": what compiled code imports, changed without notice']);
     expect(at('import { signal, useState } from "fk";\nconst [a] = useState(0);\n')).toEqual(['1:34 error fk has no useState (imported from "fk")']);
