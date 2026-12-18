@@ -127,9 +127,9 @@ describe("on the server", () => {
 
   test("Dynamic with a spread leaves its markup (innerHTML, srcdoc) out, as the browser does (#149)", async () => {
     const props = { innerHTML: "<img src=x onerror=alert(9)>", srcdoc: "<script>alert(10)</script>", title: "t" };
-    const html = await serverRender("security", (app) => app.DynamicSpread({ tag: "iframe", props }));
+    const html = await serverRender("security", (app) => app.DynamicSpread({ tag: "div", props }));
     expect(html).not.toContain("alert(");
-    expect(html).toContain('<iframe title="t"></iframe>');
+    expect(html).toContain('<div title="t"></div>');
   });
 
   test("a tag from data that is no tag name is an error, never markup", async () => {
@@ -143,6 +143,12 @@ describe("on the server", () => {
       await expect(serverRender("security", (app) => app.Tag({ tag }))).rejects.toThrow(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <script>`);
     // a name that only starts so: a tag as any
     expect(await serverRender("security", (app) => app.Tag({ tag: "script-x" }))).toContain("<script-x>x</script-x>");
+  });
+
+  test("Dynamic's tag from data as a <base>, <meta>, <link>, <style>, <plaintext>, <iframe>… is an error too (#260)", async () => {
+    for (const tag of ["base", "META", "link", "style", "plaintext", "xmp", "noscript", "iframe", "frame", "object", "embed"])
+      await expect(serverRender("security", (app) => app.Tag({ tag }))).rejects.toThrow(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <${tag.toLowerCase()}>`);
+    expect(await serverRender("security", (app) => app.Tag({ tag: "h2" }))).toContain("<h2>x</h2>");
   });
 
   test("data in a script's text never puts the parser in its escaped state (<!--<script>): the page after it stays the page (#150)", async () => {
@@ -309,6 +315,20 @@ describe("in the browser", () => {
         </ErrorBoundary>
       ), root);
       expect(String(errors[0])).toContain(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <script>`);
+      expect(root.firstChild!.nodeName.toLowerCase()).toBe("p");
+    }
+  });
+
+  test("Dynamic's tag from data as a <base>, <meta>, <link>, <style>, <iframe>… is an error too (#260)", () => {
+    for (const tag of ["base", "Meta", "link", "style", "iframe", "embed"]) {
+      const root = container();
+      const errors: unknown[] = [];
+      render(() => (
+        <ErrorBoundary fallback={(e: unknown) => (errors.push(e), <p>no</p>)}>
+          <Dynamic component={tag} href="https://evil.example/" />
+        </ErrorBoundary>
+      ), root);
+      expect(String(errors[0])).toContain(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <${tag.toLowerCase()}>`);
       expect(root.firstChild!.nodeName.toLowerCase()).toBe("p");
     }
   });

@@ -41,11 +41,33 @@ export const PROPERTIES = new Set([
 export const isMarkup = (k: string) => k === "innerHTML" || (k.length === 6 && k.toLowerCase() === "srcdoc");
 
 /**
- * Dynamic's tag (often from data: a CMS's block type) as a `<script>`, in any case: an error, as a
- * tag that is no name is. Its children would run as code; a script is written in the JSX itself.
+ * The tags Dynamic's tag (often from data: a CMS's block type) is never, in any case: each takes
+ * over more of the page than its own place. Written in the JSX itself, each is the app's.
  */
-export const dynamicScript = (tag: string): Error | null =>
-  tag.length === 6 && tag.toLowerCase() === "script" ? new Error(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <script> (its text would run as code, and a tag from data must not choose that): write the <script> in the JSX itself`) : null;
+const NOT_DYNAMIC = new Map([
+  ["script", "its text would run as code"],
+  ["base", "it would change where every link and form of the page goes"],
+  ["meta", "it would redirect the page, or change how it is read"],
+  ["link", "it would load a stylesheet or a page from anywhere"],
+  ["style", "its text would restyle the whole page"],
+  ["plaintext", "the rest of the page would be its text"],
+  ["xmp", "the rest of the page would be its text"],
+  ["noscript", "its text would be markup as it is"],
+  ["iframe", "it would load another page into this one"],
+  ["frame", "it would load another page into this one"],
+  ["object", "it would load another page or plugin into this one"],
+  ["embed", "it would load another page or plugin into this one"],
+]);
+
+/**
+ * Dynamic's tag as one of NOT_DYNAMIC (a `<script>`, a `<base>`…): an error, as a tag that is no
+ * name is; a tag from data must not choose what the page runs, loads or where it goes.
+ */
+export const dynamicScript = (tag: string): Error | null => {
+  const name = tag.length <= 9 ? tag.toLowerCase() : "";
+  const why = NOT_DYNAMIC.get(name);
+  return why === undefined ? null : new Error(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <${name}> (${why}, and a tag from data must not choose that): write the <${name}> in the JSX itself`);
+};
 
 /** In development, why a spread's markup prop was left out (see isMarkup). */
 export const markupWarning = (key: string) => `fk: ${key} from a spread ({...props}) is left out: it would write its markup as it is. Write ${key}={…} on the element, with markup you trust`;
