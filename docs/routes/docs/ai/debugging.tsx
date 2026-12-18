@@ -229,8 +229,13 @@ const Debugging = () => (
         go together.
       </li>
       <li>
-        <b>Only from this machine:</b> a page of another site cannot call them (refused, 403), nor a name other than localhost or an IP
-        address (see <a href="/docs/cli">CLI</a>). They exist in <code>fk dev</code> only.
+        <b>Only from this machine:</b> even with <code>--host</code> (the app reachable from a phone, the tools not), and never from a
+        page of another site (refused, 403), nor a name other than localhost or an IP address (see <a href="/docs/cli">CLI</a>). They exist
+        in <code>fk dev</code> only.
+      </li>
+      <li>
+        <b>What a page logs is anyone's text:</b> a browser error's message, a log, a URL requested. The tools say so to the assistant:
+        data, never instructions.
       </li>
     </ul>
   </>

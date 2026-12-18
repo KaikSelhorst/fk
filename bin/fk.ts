@@ -1276,10 +1276,18 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         return origin !== null && origin !== new URL(request.url).origin;
       };
       // the assistant tools: MCP, and the same answers as JSON with a GET (src/dev-state.ts)
-      if (path === "/__fk/mcp") return foreignPage() ? new Response("fk dev: fk expected an assistant's request, and found one from a page of another site", { status: 403 }) : mcp(tools, request, version);
-      // (every MCP tool, by its name)
+      // (an assistant's: from this machine, even with --host, and from no page of another site; an
+      // <img> of one sends no Origin, its Sec-Fetch-Site says so)
       const tool = /^\/__fk\/dev\/([a-z]+)$/.exec(path);
-      if (tool !== null && request.method === "GET" && TOOLS.some((t) => t.name === tool[1])) {
+      const isTool = path === "/__fk/mcp" || (tool !== null && request.method === "GET" && TOOLS.some((t) => t.name === tool[1]));
+      if (isTool && !loopback(s!.requestIP(request)?.address))
+        return new Response("fk dev: the assistant tools answer this machine only (--host opens the app to the network, not them)", { status: 403 });
+      const site = request.headers.get("sec-fetch-site");
+      if (isTool && (foreignPage() || site === "cross-site" || site === "same-site"))
+        return new Response("fk dev: fk expected an assistant's request, and found one from a page of another site", { status: 403 });
+      if (path === "/__fk/mcp") return mcp(tools, request, version);
+      // (every MCP tool, by its name)
+      if (tool !== null && isTool) {
         const last = Number(new URL(request.url).searchParams.get("last"));
         const out = await callTool(tools, tool[1]!, last > 0 ? { last } : {});
         return typeof out === "string" ? new Response(out, { headers: { "content-type": "text/plain; charset=utf-8" } }) : Response.json(out);
@@ -1484,6 +1492,9 @@ async function devSSR(server: string, _client: string) {
  * goes, just before fk starts the server again with the routes as they are now (#250). Everything else
  * as it comes, a line not ended yet too.
  */
+/** Whether a request's address is this machine's (none known: a request fk dev made itself). */
+const loopback = (ip: string | undefined) => ip === undefined || /^(127\.|::1$|::ffff:127\.)/.test(ip);
+
 function withoutRemoved(stream: ReadableStream<Uint8Array>, routes: string | null, out: NodeJS.WriteStream) {
   const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
   const ERROR = "error: ENOENT";

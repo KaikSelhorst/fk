@@ -12,7 +12,8 @@ bun run bench   # reactive core against Solid, Preact, alien-signals and Vue
 ```
 
 `fk dev [index.html] [--port 3000] [--host]` serves this machine only;
-`--host` makes it reachable from the network. `fk build [index.html]
+`--host` makes the app reachable from the network (its assistant tools stay
+on this machine). `fk build [index.html]
 [--outdir dist]` builds for production. Options may come before or after the
 entry file. The entry can also be a folder with `routes/` (file-based
 routing; none given in such a folder means it) or a server entry

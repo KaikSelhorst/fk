@@ -4,6 +4,7 @@
 // and in Chrome and Firefox: bench/browser/dev-terminal.ts).
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { CLI, freePort, reachable } from "./cli-helpers";
 
@@ -21,14 +22,14 @@ const APP: Record<string, string> = {
   "routes/habit.tsx": '"use client";\nexport default () => <p>habit</p>;\n',
 };
 
-async function devApp(run: (base: string) => Promise<void>) {
+async function devApp(run: (base: string) => Promise<void>, args: string[] = []) {
   const top = mkdtempSync(join(import.meta.dir, ".fk-assistant-"));
   for (const [f, text] of Object.entries(APP)) {
     mkdirSync(join(top, f, ".."), { recursive: true });
     writeFileSync(join(top, f), text);
   }
   const port = freePort();
-  const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port)], { cwd: top, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn([process.execPath, CLI, "dev", "--port", String(port), ...args], { cwd: top, stdout: "pipe", stderr: "pipe" });
   const base = `http://localhost:${port}`;
   try {
     for (let i = 0; i < 200 && !(await reachable(`${base}/`)); i++) await Bun.sleep(100);
@@ -134,5 +135,24 @@ describe("fk dev's assistant tools", () => {
       expect((await fetch(`${base}/__fk/dev/state?id=x`, { method: "POST", body: "{}" })).status).toBe(403);
       expect((await fetch(`${base}/__fk/dev/state?id=x`, { method: "POST", headers: { origin: "https://evil.example" }, body: "{}" })).status).toBe(403);
     });
+  }, 60000);
+
+  test("the tools answer no page of another site (its Origin, or an <img>'s Sec-Fetch-Site), and this machine only, even with --host (#263)", async () => {
+    // (an address of this machine on the network, if it has one)
+    const lan = Object.values(networkInterfaces())
+      .flat()
+      .find((a) => a !== undefined && a.family === "IPv4" && !a.internal)?.address;
+    await devApp(async (base) => {
+      expect((await fetch(`${base}/__fk/dev/routes`)).status).toBe(200);
+      expect((await fetch(`${base}/__fk/dev/check`, { headers: { origin: "https://evil.example" } })).status).toBe(403);
+      expect((await fetch(`${base}/__fk/dev/check`, { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
+      expect((await fetch(`${base}/__fk/mcp`, { method: "POST", headers: { "sec-fetch-site": "same-site" }, body: "{}" })).status).toBe(403);
+      if (lan === undefined) return;
+      const there = base.replace("localhost", lan);
+      // the app: reachable; its tools: not
+      expect((await fetch(`${there}/`)).status).toBe(200);
+      for (const t of ["routes", "logs", "errors", "check"]) expect((await fetch(`${there}/__fk/dev/${t}`)).status).toBe(403);
+      expect((await fetch(`${there}/__fk/mcp`, { method: "POST", body: "{}" })).status).toBe(403);
+    }, ["--host"]);
   }, 60000);
 });
