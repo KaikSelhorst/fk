@@ -2,7 +2,7 @@
 // updates its instances in place; signals made outside it keep their values.
 // In both modes (compiled by test/preload.ts, or FK_COMPILE=0).
 import { container, fire } from "./dom-shim";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { For, hydrate, onCleanup, render, signal } from "fk";
@@ -100,6 +100,30 @@ describe("hot components", () => {
     expect(html(root)).toBe("<p>two</p>");
   });
 
+  test("a component whose output is one live expression keeps its state: only the expression updates (#271)", async () => {
+    for (const shape of ["and", "ternary"]) {
+      let mounts = 0;
+      let toggle = () => {};
+      const Alone = () => {
+        mounts++;
+        const open = signal(false);
+        toggle = () => (open.value = !open.value);
+        return shape === "and" ? <>{() => open.value && <p>hello</p>}</> : <>{() => (open.value ? <p>odd</p> : <p>even</p>)}</>;
+      };
+      $register(`/app/Alone-${shape}.tsx`, { Alone });
+      const root = container();
+      render(() => <div><Alone /></div>, root);
+      toggle();
+      expect([mounts, html(root)]).toEqual([1, shape === "and" ? "<div><p>hello</p></div>" : "<div><p>odd</p></div>"]);
+      toggle();
+      expect([mounts, html(root)]).toEqual([1, shape === "and" ? "<div></div>" : "<div><p>even</p></div>"]);
+      // new code still renders it again, from the start
+      $register(`/app/Alone-${shape}.tsx`, { Alone: () => <b>two</b> });
+      await tick();
+      expect(html(root)).toBe("<div><b>two</b></div>");
+    }
+  });
+
   test("the same function registered again changes nothing", async () => {
     let runs = 0;
     const S = () => (runs++, <span>s</span>);
@@ -128,6 +152,28 @@ describe("hot components, server rendered", () => {
     await tick();
     expect(html(root)).toBe("<main><h1>hot</h1><em>14</em><button>2</button></main>");
     expect(root.firstElementChild!.firstElementChild).toBe(h1);
+  });
+});
+
+describe("hot components, server rendered: one live expression (#271)", () => {
+  test("hydrated in place with no mismatch, mounted once, its expression updated", async () => {
+    const markup = await serverRender("hot", (app) => app.LonePage());
+    const root = container();
+    root.innerHTML = markup;
+    const i = root.querySelector("i");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      hot.lone.mounts = 0;
+      hydrate(() => hot.LonePage(), root);
+      expect(warn.mock.calls).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+    // the server's nodes, taken over
+    expect(root.querySelector("i")).toBe(i);
+    expect(html(root)).toBe("<main><i>closed</i><b>after</b></main>");
+    hot.lone.toggle();
+    expect([hot.lone.mounts, html(root)]).toEqual([1, "<main><p>open</p><b>after</b></main>"]);
   });
 });
 

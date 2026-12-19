@@ -13,4 +13,18 @@ export const Page = () => (
     <button onClick={() => count.value++}>{() => count.value}</button>
   </main>
 );
-$register("/app/hot.tsx", { Badge, Page });
+// a component whose output is one live expression, its state its own (#271)
+export const lone = { mounts: 0, toggle: () => {} };
+export const Lone = () => {
+  lone.mounts++;
+  const open = signal(false);
+  lone.toggle = () => (open.value = !open.value);
+  return <>{() => (open.value ? <p>open</p> : <i>closed</i>)}</>;
+};
+export const LonePage = () => (
+  <main>
+    <Lone />
+    <b>after</b>
+  </main>
+);
+$register("/app/hot.tsx", { Badge, Page, Lone, LonePage });

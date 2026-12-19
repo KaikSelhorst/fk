@@ -22,13 +22,16 @@ interface Hot {
 /** The registered components, by file and name. */
 const registry = new Map<string, Hot>();
 
-// a registered component is mounted as a region that reads its version
+// a registered component is mounted as a region that reads its version. Its
+// output in an array: a region reads a lone getter through, in its own effect
+// (the compiled `<>{x}</>`), and would run the component again as `x` changes
+// (#271); in an array it gets a region of its own, as without hot components
 useHot((type, props) => {
   const hot = registry.get((type as HotComponent).$hot!)!;
   return () => {
     hot.version.value;
     const impl = hot.impl;
-    return untrack(() => impl(props as never));
+    return [untrack(() => impl(props as never))];
   };
 });
 

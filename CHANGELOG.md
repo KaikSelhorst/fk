@@ -25,6 +25,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   Bun's own DOM setup (`environment = "jsdom"` in `bunfig.toml`, the app's
   package, none of fk's).
 
+### Fixed
+
+- `fk dev`: a component whose output is one live expression
+  (`<>{open.value && <p>…</p>}</>`) is no longer mounted again each time
+  that expression changes, losing its state (#271).
+
 ## [0.56.0] - 2026-12-16
 
 fk for AI assistants: `fk check` says what is wrong in an app without
