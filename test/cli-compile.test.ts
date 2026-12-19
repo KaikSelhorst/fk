@@ -1,6 +1,6 @@
 // The fk CLI (bin/fk.ts), run as a real process: fk build --compile, the server as one executable.
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI, EXAMPLE, freePort, reachable } from "./cli-helpers";
@@ -33,6 +33,13 @@ describe("fk build --compile", () => {
       expect(b.stderr.toString()).toBe("");
       expect(b.exitCode).toBe(0);
       expect(b.stdout.toString()).toContain("run it with ./dist/server (the one file to deploy)");
+      // built again over it, and without --compile: dist/server is fk's, the folder emptied
+      for (const args of [["--compile"], []]) {
+        const again = Bun.spawnSync([process.execPath, CLI, "build", ...args], { cwd: top, stdout: "pipe", stderr: "pipe" });
+        expect([again.exitCode, again.stderr.toString()]).toEqual([0, ""]);
+      }
+      expect(existsSync(join(top, "dist/server"))).toBe(false);
+      Bun.spawnSync([process.execPath, CLI, "build", "--compile"], { cwd: top });
       // the executable alone, beside an .env, with no dist/ around it
       copyFileSync(join(top, "dist/server"), join(alone, "server"));
       expect(statSync(join(alone, "server")).mode & 0o111).not.toBe(0);

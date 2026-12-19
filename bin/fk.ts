@@ -1577,8 +1577,8 @@ function routesOrStop<T>(read: () => T): T {
 }
 
 /** What `fk build` writes into its folder (with a server): it empties a folder holding only these. */
-// (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker)
-const BUILT = new Set(["server.js", "server.js.map", "client", "static", "worker.js", "worker.js.map", "assets", "wrangler.json", ".wrangler"]);
+// (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker; server: --compile's executable)
+const BUILT = new Set(["server.js", "server.js.map", "server", "client", "static", "worker.js", "worker.js.map", "assets", "wrangler.json", ".wrangler"]);
 
 /** The first line of the .nojekyll fk writes into a static build, the names it wrote under it. */
 const BUILT_LIST = "# written by fk build: GitHub Pages runs no Jekyll here; what it built:";
