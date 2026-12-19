@@ -6,9 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `fk build --compile`: the server as one executable, `dist/server`,
+  compiled ahead of time with Bun's runtime, the client's files and the
+  static pages in it. It starts in 11 ms instead of 30 (the benchmarks'
+  blog) and answers as fast; an image needs no Bun. ~90 MB, a second more
+  to build. Docker's guide shows it.
+
 ### Changed
 
-- fk runs on Bun 1.5.0. Its gzip makes a page rendered per request ~21%
+- fk runs on Bun 1.5.0 (the Docker and GitLab guides' images too). Its gzip makes a page rendered per request ~21%
   smaller at the same level, faster.
 - `fk build` compresses static pages in brotli 11 (was 5), several at
   once: 1,000 pages of 8 kB are 13.5% smaller, the build 1.0 → 1.1 s.

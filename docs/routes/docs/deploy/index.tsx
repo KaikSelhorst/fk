@@ -36,7 +36,8 @@ const Deploy = () => (
             <code>fk build</code>
           </td>
           <td>
-            the server, <code>bun dist/server.js</code>: every feature
+            the server, <code>bun dist/server.js</code> (or <a href="/docs/deploy/docker#executable">one executable</a>,{" "}
+            <code>--compile</code>): every feature
           </td>
         </tr>
         <tr>

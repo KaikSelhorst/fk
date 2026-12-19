@@ -21,7 +21,7 @@ const GitLabPages = () => (
     </p>
     <Code title=".gitlab-ci.yml">{`
       pages:
-        image: oven/bun:1.4
+        image: oven/bun:1.5
         script:
           - bun install --frozen-lockfile
           - bunx fk build --static --base /$CI_PROJECT_NAME/

@@ -7,7 +7,7 @@ import { GuidePage } from "../../../pages/guide";
 export const paths = prerender();
 
 /** What a search result shows under the title (<meta name="description">), and /llms.txt beside its link. */
-export const description = "Deploy an fk app with Docker: the built server runs on Bun, with a Dockerfile, its variables and a graceful shutdown.";
+export const description = "Deploy an fk app with Docker: the built server runs on Bun, or as one executable, with a Dockerfile, its variables and a graceful shutdown.";
 
 export default () => <GuidePage slug="deploy/docker" description={description} Page={Docker} />;
 
@@ -20,12 +20,12 @@ const Docker = () => (
       <code>node_modules</code> beside it. Any host that runs a container runs this one.
     </p>
     <Code title="Dockerfile">{`
-      FROM oven/bun:1.4 AS build
+      FROM oven/bun:1.5 AS build
       WORKDIR /app
       COPY . .
       RUN bun install --frozen-lockfile && bunx fk build
 
-      FROM oven/bun:1.4
+      FROM oven/bun:1.5
       WORKDIR /app
       COPY --from=build /app/dist ./dist
       ENV NODE_ENV=production PORT=3000
@@ -41,6 +41,32 @@ const Docker = () => (
       finishes the requests it is answering and the work they left with <a href="/docs/server-functions#after">after()</a>, and exits.
       The host's grace period is the deadline (10 s for Docker, 5 s on Fly unless <code>kill_timeout</code> says otherwise). The{" "}
       <code>CMD</code> above runs Bun itself, not a shell, so the signal reaches it.
+    </p>
+    <h2 id="executable">One executable</h2>
+    <p>
+      <code>fk build --compile</code> writes <code>dist/server</code>: the server compiled ahead of time, with Bun's runtime, the client's
+      files and the static pages in it. The image then needs no Bun, only that one file. It starts in 11 ms instead of 30 (the blog of the
+      benchmarks, from the command to its home answered) and answers as fast. That matters on a host that stops an idle machine and starts
+      it again on the next request (Fly's <code>auto_stop_machines</code>, Railway's sleep). It weighs about 90 MB, and the build takes
+      a second more.
+    </p>
+    <Code title="Dockerfile">{`
+      FROM oven/bun:1.5 AS build
+      WORKDIR /app
+      COPY . .
+      RUN bun install --frozen-lockfile && bunx fk build --compile
+
+      FROM debian:bookworm-slim
+      WORKDIR /app
+      COPY --from=build /app/dist/server ./server
+      ENV NODE_ENV=production PORT=3000
+      EXPOSE 3000
+      CMD ["./server"]
+    `}</Code>
+    <p>
+      It reads the <code>.env</code> of the folder it runs in, as <code>bun dist/server.js</code> does, and stops the same way on{" "}
+      <code>SIGTERM</code>. It runs on the system it was built on (Linux here: build it in the image, as above, not on a Mac). What the
+      app writes (uploads, a SQLite file) still goes to the disk.
     </p>
   </>
 );

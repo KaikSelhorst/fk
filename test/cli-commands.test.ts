@@ -60,7 +60,7 @@ describe("cli", () => {
       expect(r.exitCode).toBe(1);
       return r.stderr.toString();
     };
-    expect(err("build", "--host")).toContain("--host is not an option of fk build: fk build takes --outdir, --client, --base, --static, --target");
+    expect(err("build", "--host")).toContain("--host is not an option of fk build: fk build takes --outdir, --client, --base, --static, --target, --compile");
     expect(err("build", "--port", "9")).toContain("--port is not an option of fk build");
     expect(err("check", "--outdir", "x")).toContain("--outdir is not an option of fk check: fk check takes --json, --client");
     expect(err("check", "--port", "1")).toContain("--port is not an option of fk check");

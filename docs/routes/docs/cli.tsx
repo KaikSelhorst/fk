@@ -165,7 +165,8 @@ const Cli = () => (
     </ul>
     <h2>Deploying</h2>
     <p>
-      <code>fk build</code> makes a server to run with Bun, and <code>fk build --static</code> a folder of files for any static host. How
+      <code>fk build</code> makes a server to run with Bun, <code>fk build --compile</code> the same server as one executable (Bun's
+      runtime and the client's files in it), and <code>fk build --static</code> a folder of files for any static host. How
       to ship each, to a container, GitHub Pages, Vercel or Cloudflare: see <a href="/docs/deploy">Deploy</a>.
     </p>
     <h2>What the build does for speed</h2>

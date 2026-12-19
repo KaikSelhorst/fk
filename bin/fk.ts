@@ -40,6 +40,8 @@ const USAGE = `usage:
   fk build [folder] [--outdir dist]              dist/server.js (run it: bun dist/server.js) and dist/client/
   fk build [folder] --static [--base /repo/]     dist/: a folder of files for any static host (GitHub Pages),
                                                  no server; --base: the path the site is served under
+  fk build [folder] --compile                    dist/server: the server as one executable, its client in it
+                                                 (starts ~3× faster; run it: ./dist/server)
   fk build [folder] --target cloudflare          dist/: a Cloudflare Worker (worker.js, assets/, wrangler.json);
                                                  deploy it: wrangler deploy -c dist/wrangler.json
 
@@ -63,7 +65,7 @@ const USAGE = `usage:
 
 // Flags may come before or after the entry: `fk dev --port 4000` has none.
 const VALUE_FLAGS = new Set(["--port", "--outdir", "--client", "--base", "--target"]);
-const BOOLEAN_FLAGS = new Set(["--host", "--static", "--json"]);
+const BOOLEAN_FLAGS = new Set(["--host", "--static", "--json", "--compile"]);
 const [command, ...args] = Bun.argv.slice(2);
 // no command, or help: how fk is used; a command it does not have is an error (a typo in a CI step must not pass)
 if (command === undefined || command === "help" || command === "--help" || command === "-h") {
@@ -98,9 +100,9 @@ for (let i = 0; i < args.length; i++) {
 }
 if (positional.length > 1) fail(`one entry file, got ${positional.join(", ")}`);
 // the options each command takes (--json, --static, --base and --target: said below, with what to write)
-const TAKES: Record<string, string[]> = { dev: ["--port", "--host", "--client"], build: ["--outdir", "--client", "--base", "--static", "--target"], check: ["--json", "--client"] };
+const TAKES: Record<string, string[]> = { dev: ["--port", "--host", "--client"], build: ["--outdir", "--client", "--base", "--static", "--target", "--compile"], check: ["--json", "--client"] };
 for (const f of flags.keys())
-  if (!TAKES[command]!.includes(f) && f !== "--json" && f !== "--static" && f !== "--base" && f !== "--target")
+  if (!TAKES[command]!.includes(f) && f !== "--json" && f !== "--static" && f !== "--base" && f !== "--target" && f !== "--compile")
     fail(`${f} is not an option of fk ${command}: fk ${command} takes ${TAKES[command]!.join(", ")}`);
 const givenPort = flags.get("--port");
 if (typeof givenPort === "string" && (!/^\d+$/.test(givenPort) || Number(givenPort) > 65535)) fail(`--port ${givenPort}: fk expected a port number, 0 to 65535 (--port 3000)`);
@@ -183,6 +185,16 @@ if (givenTarget !== undefined) {
 }
 /** The platform the server is built for: Cloudflare's Workers, or Bun (undefined). */
 const target = givenTarget === "cloudflare" ? "cloudflare" : undefined;
+
+// --compile: Bun's server as one executable, the client's files in it (it starts ~3× faster)
+const compileBuild = flags.has("--compile");
+if (compileBuild) {
+  if (command !== "build") fail(`--compile is for fk build: fk expected fk build [folder] --compile, and found fk ${command}`);
+  if (staticBuild || target !== undefined)
+    fail(`--compile and ${staticBuild ? "--static" : "--target cloudflare"}: --compile builds Bun's server into one executable; ${staticBuild ? "--static writes a site with no server" : "--target cloudflare builds a Worker"}. fk expected one of them`);
+  if (routesRoot === null && !/\.[jt]sx?$/.test(entry))
+    stop(`--compile builds a server into one executable: fk expected a routes/ folder or a server's .tsx entry, and found ${entry}, a page with no server (fk build writes its files for any static host)`);
+}
 
 /** fk dev's server process could not listen: its parent (fk dev itself) stops too, instead of waiting for a save. */
 const NO_SERVER = 3;
@@ -2288,6 +2300,21 @@ serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)}${
     const br = files.reduce((sum, f) => sum + statSync(existsSync(at(f) + ".br") ? at(f) + ".br" : at(f)).size, 0) / files.length;
     const label = `${relative(process.cwd(), join(outdir, "static"))} routes${key === "/" ? "/index" : key}`;
     console.log(`  ${label.padEnd(40)} ${(raw / 1024).toFixed(2)} kB  (br ${(br / 1024).toFixed(2)} kB)  ${files.length} ${files[0]!.endsWith(".res") ? "file" : "page"}${files.length === 1 ? "" : "s"}${files.length > 1 ? ", each" : ""}`);
+  }
+  if (compileBuild) {
+    // the server compiled ahead of time with Bun's runtime, the client's files and the static pages
+    // in it (read beside the server as before: its folder is inside the executable); its .env read
+    // where it runs, as bun dist/server.js reads it
+    const exe = join(outdir, "server");
+    const assets = ["client", "static"].map((d) => join(outdir, d)).filter((d) => existsSync(d));
+    const made = await Bun.build({ entrypoints: [join(outdir, "server.js")], compile: { aot: true, outfile: exe, assets, autoloadDotenv: true }, throw: false });
+    if (!made.success) {
+      for (const log of made.logs) console.error(log);
+      process.exit(1);
+    }
+    console.log(`  ${relative(process.cwd(), exe).padEnd(40)} ${(statSync(exe).size / 1024 / 1024).toFixed(1)} MB  (the server, its client and Bun's runtime)`);
+    console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with ./${relative(process.cwd(), exe)} (the one file to deploy)`);
+    return;
   }
   console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${relative(process.cwd(), join(outdir, "server.js"))}`);
 }
