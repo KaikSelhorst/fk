@@ -6,6 +6,61 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-12-18
+
+fk on Bun 1.5.0, and what it brings: `fk build --compile` makes the
+server one executable that starts in 11 ms instead of 30, with no Bun in
+its image; static pages in brotli 11, 13.5% smaller; a page rendered per
+request ~21% smaller from Bun's gzip alone; a component tested with a
+click in Bun's own DOM setup, with no dependency of fk's. 120 fixes
+(#145–#268, #271): 17 for security (markup and `javascript:` URLs from
+data, a session's renewal, writes from another site, a form's fields,
+`fk dev`'s tools and terminal, cookies on a shared cache, uploads), the
+rest across the reactivity (memos, stores, cleanups, `batch()`), the
+compiler, hydration, the router, routes under a base or a locale, the
+components' keys, the CLI's builds, `fk check` and `fk dev`. No benchmark
+measured for this release: the latest are v0.56.0's (on Bun 1.4.5).
+
+### Security
+
+- Server rendering: `Dynamic` with a spread leaves `innerHTML` and
+  `srcdoc` out on the server, as in the browser. (#149)
+- Server rendering: a script's text escapes `<!--` and `<script`, so data
+  cannot swallow the rest of the page. (#150)
+- Server rendering: a session's renewal no longer outlives a `clear()` or
+  a sign-in in the same request. (#151)
+- Routes: another site's write is refused by its scheme too where it is
+  known, without an `Origin` when it says it is cross-site, and before a
+  server function's id is looked up. (#219)
+- A `javascript:` URL that is not a string (an array, a URL object) is
+  left out as one that is, on the server, in the browser and in the head.
+  (#254)
+- A spread's `__proto__` key on the server is a property, never a
+  prototype bringing back innerHTML. (#255)
+- A form sent to a server function is read in one pass, with at most
+  `maxFields` fields (1000) and names of 32 parts, not quadratic. (#256)
+- `fk dev` takes a browser log or state only with its page's `Origin`, and
+  shows code only from the app's files. (#257)
+- A server function in a folder linked into `routes/` gets its id through
+  the link, and that folder's middleware. (#258)
+- `fk dev` escapes control characters from requests, browser logs and
+  errors before they reach the terminal. (#259)
+- `Dynamic`'s tag from data is never a `base`, `meta`, `link`, `style`,
+  `plaintext`, `iframe`, `object` or the like, as it is never a `script`.
+  (#260)
+- A mounted router refuses a write from another site as an endpoint does,
+  its file's origins letting some in. (#262)
+- `fk dev`'s assistant tools answer this machine only, even with `--host`,
+  and no page of another site, its `<img>` included. (#263)
+- A build's server sets cookies `Secure` on localhost too, as behind a
+  proxy on this machine. (#264)
+- An answer made from the visitor's cookies is `Cache-Control: private`
+  with `Vary: Cookie`, unless the app set its own. (#265)
+- `redirect()` to a `javascript:` URL is an error, and a static build
+  never writes one as a link. (#266)
+- Uploads go in a folder only their user opens, and the session stores
+  delete the expired by an index, a minute apart at most. (#267)
+
 ### Added
 
 - `fk build --compile`: the server as one executable, `dist/server`,
@@ -16,20 +71,233 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- fk runs on Bun 1.5.0 (the Docker and GitLab guides' images too). Its gzip makes a page rendered per request ~21%
-  smaller at the same level, faster.
+- fk runs on Bun 1.5.0 (the Docker and GitLab guides' images too). Its
+  gzip makes a page rendered per request ~21% smaller at the same level,
+  faster.
 - `fk build` compresses static pages in brotli 11 (was 5), several at
   once: 1,000 pages of 8 kB are 13.5% smaller, the build 1.0 → 1.1 s.
   Scripts and styles in brotli 11 (was 10), 0.8% smaller.
+- The README is short: the rest is in the documentation. The
+  `prerender({ only: true })` example passes its list as a function
+  (#211).
 - Docs: the installation guide tests a component that is clicked, with
   Bun's own DOM setup (`environment = "jsdom"` in `bunfig.toml`, the app's
   package, none of fk's).
 
 ### Fixed
 
+- Reactivity: an array's length as text updates from 0, the contents' node
+  no text's. (#168)
+- Reactivity: a memo that recovers from an error to its old value notifies
+  its readers. (#169)
+- Reactivity: a cleanup that throws no longer leaves its owner half
+  disposed: the rest run, the error after. (#170)
+- Reactivity: `resource()`: a load stopped before its fetcher reads signal
+  gets an aborted one; disposed, it stops loading. (#171)
+- Reactivity: `store()`: the items `splice()` removes are the store's,
+  writes to them seen. (#172)
+- Reactivity: `store()`: a function it holds is tracked as any value; only
+  inherited methods are not. (#173)
+- Reactivity: cleanups run untracked, so a memo's cleanup is no dependency
+  of the reader that re-ran it. (#174)
+- Reactivity: an effect's write to what it read re-runs it on its first
+  run even after a memo read it too, or inside `untrack()`. (#175)
+- Reactivity: `batch(fn)` throws `fn`'s error, an effect's error in the
+  flush after it reported on its own. (#176)
+- Reactivity: `store()`: a new key the prototype also has (`constructor`)
+  notifies its keys' readers. (#177)
+- Reactivity: `store()`: its hidden proxy key is left out of its keys and
+  descriptors, so a copy is not the original. (#178)
+- Reactivity: a computation disposed during its run keeps no sources it
+  read after. (#179)
+- Reactivity: `selector()`: the reader whose read updates it is not staled
+  again, so it runs once. (#180)
+- Reactivity: a memo that throws keeps its error for the rest of the
+  write's pass, so a chain of readers runs it once. (#181)
+- Reactivity: an untracked read of a memo does not re-run the effect
+  reading it; `NaN` over `NaN` is no change. (#182)
+- Compiler: `{items?.map(…)}` becomes a `For` over the list or none, not a
+  syntax error. (#154)
+- Compiler: position marks a string cannot hold, so `/*@` in JSX neither
+  breaks the code nor hangs the compiler. (#155)
+- Compiler: a destructured prop used as a tag (`<Icon />`, `<Tag.Item />`)
+  is read as the prop. (#153)
+- Compiler: a ternary or `&&` with JSX in a handler (`onClick`, `ref`)
+  stays as written, not a branch that never runs. (#152)
+- Compiler: a component's type arguments (`<List<Item>>`) are skipped, its
+  children compiled, not shown as code. (#156)
+- Compiler: a `.map` whose row reads a signal or a prop outside its JSX
+  stays a `.map`, not a `For` that never updates it. (#157)
+- Compiler: invalid nesting past the direct parent (`<p><span><div>`,
+  `<li><div><li>`, `<h1><h2>`) is a build error. (#158)
+- Compiler: a type's optional key (`name?:`, `name!:`) in a component is a
+  key, not a prop read. (#160)
+- Compiler: a `<textarea>`'s or a `<style>`'s several children drop
+  `false`, `true`, `null` and `undefined` as children do. (#161)
+- Compiler: a spread child keeps its code as written, a `//` or `/*`
+  inside a string no longer cut. (#162)
+- Compiler: a capitalized const in parentheses with no arrow is no
+  component header, so nothing after it is taken for one. (#163)
+- Compiler: the early-return warning is for a row's function in a child,
+  not a handler or a function given to a prop. (#165)
+- Compiler: a member name after a dot with spaces or a comment (`obj.
+  title`) is not rewritten as a prop. (#164)
+- Compiler: JSX text trims and splits on the whitespace and line breaks
+  Bun's JSX does (no-break space, `\v`, U+2028). (#166)
+- DOM: a signal given to `style` is bound and set as it changes, not
+  written as the signal's fields. (#185)
+- DOM: `class={false}` (or `true`, `null`, `undefined`) is no `class`
+  attribute, as the server writes. (#186)
+- DOM: a live `class` or `style` object removes the keys the last one set
+  and it has not. (#187)
+- DOM: a `Portal` whose child is a live region keeps it between markers,
+  so what it shows leaves on dispose and moves with the mount. (#188)
+- DOM: a delegated event's `currentTarget` is the event's own again after
+  the walk, for `window`'s listeners. (#189)
+- DOM: a `<select>`'s value is set again when its options are made again,
+  and follows the reader's pick. (#190)
+- DOM: children spread on an SVG element are made in its namespace, not
+  the one being rendered. (#191)
+- DOM: a `class` object's key with spaces toggles each of its classes, as
+  the server writes them, instead of throwing. (#198)
+- DOM: hydrating, an element made because the server wrote another
+  replaces the server's, not left beside it. (#194)
+- DOM: a `Suspense` waiting on its first run while hydrating keeps the
+  server's content until ready, no fallback beside it. (#193)
+- Head: a `<title>` a component renders inside an `<svg>` is the SVG's
+  own, on the server and in the browser, not the document's. (#192)
+- Head: icons are keyed by size, type and media, metas by media too, and a
+  link's key follows its live href. (#195)
+- Server rendering: streamed, a boundary that throws once its data is
+  there shows its `ErrorBoundary`'s fallback, and a redirect then sends
+  the browser there, not a broken stream. (#212)
+- Server rendering: `style`'s `cssFloat` is written as `float`, and a
+  vendor's key in lowercase gets its leading dash, as the browser sets
+  them. (#220)
+- Server rendering: an attribute's `>` is escaped, so a `<select value>`
+  marks the option whose value has one, its markup whole. (#215)
+- Server rendering: a prefix's `<html>` attributes are kept as written
+  (escaped once, either quotes) when the page sets its own. (#217)
+- Server rendering: `If-None-Match` with a list of tags, compared weakly,
+  or `*` gets its 304. (#223)
+- Server rendering: a streamed page whose client goes stops rendering: its
+  boundaries not rendered, its owner disposed. (#222)
+- Routes: under `--base` or a locale, a form posted without JavaScript
+  goes back to its page and finds its result, and a call from a folder
+  with parameters is in it. (#199, #200, #201)
+- Routes: a slow data answer for a page the reader has left neither
+  redirects nor reloads where they are now. (#202)
+- Routes: `HEAD` on the default locale's prefix is redirected as `GET` is,
+  not a 404. (#208)
+- Routes: a data request for a page outside its `prerender({ only: true
+  })` list is a 404, its loads not run. (#203)
+- Routes: an `x-fk-data` header is a data request only at a data path;
+  elsewhere it is dropped, the page or endpoint answers as without. (#206)
+- Routes: a `redirect()` on a page in a locale goes to the page in that
+  locale, with the deploy base once, loaded or navigated. (#207)
+- Routes: an export list's load or handler is read by the name it is
+  exported as, not its local name. (#210)
+- Routes: a route file that answers nothing, and two files for one path,
+  are reported by `fk dev`, `fk build` and `fk check`. (#209)
+- Routes: a server function's content type is read in any case, as media
+  types are. (#218)
+- Routes: the routes' warnings and `fk check` name files with `/` on every
+  platform, Windows' too. (#253)
+- `fk/router`: a parameter followed by more segments ranks before a rest
+  with an extension. (#205)
+- `fk/router`: a link whose `href` no URL can be is the browser's: not
+  current, not taken, never the server render's error. (#224)
+- `fk/router`: with a base, a protocol-relative URL (`//host`) is another
+  site's, left as it is. (#225)
+- `fk/router`: `href()` fills `[name]` in the path only, a query's and a
+  hash's brackets kept. (#226)
+- `fk/router`: a click on a link in an open shadow root is taken, found on
+  the event's path. (#229)
+- `fk/router`: an SVG `<a>` is taken as a link, by its `localName`. (#230)
+- `fk/router`: `params()` and `navigating()` read above the `Router`
+  follow it once it is there. (#228)
+- `fk/router`: a page that navigates while it hydrates keeps that
+  location, not the one read before. (#227)
+- `fk/router`: back from the back/forward cache, the scroll of each entry
+  is fk's again, not the browser's too. (#231)
+- Components: a toast gone before it was made starts no time, which took a
+  later toast's value out. (#232)
+- Components: a tooltip made with its signal on is shown once it is in the
+  page. (#233)
+- Components: from a menu's disabled item focused by a tap, the arrow keys
+  go to its neighbours. (#234)
+- Components: a menu's typeahead leaves a letter with Ctrl, Meta or Alt to
+  the page. (#235)
+- Components: a combobox's arrow keys skip its disabled options, and Enter
+  does not click one. (#236)
+- Components: a combobox leaves Enter to an IME composing, no option
+  clicked. (#237)
+- Components: with no active option, a list's input or listbox points at
+  none. (#238)
+- Components: a context menu made only while open opens again where the
+  pointer is, not on its gone element. (#239)
+- `fk build`: the split by export keeps a written-to function or class
+  with what writes it, and a module with a namespace whole. (#167)
+- `fk build`: `--base` reads `srcset` candidates as HTML does, and keeps a
+  URL with the base followed by `?` or `#`. (#197)
+- `fk build`: a locale's static layout data under a folder with parameters
+  is keyed by its page, not shared. (#204)
+- `fk build`: a `data:` URL in CSS with a bad `%` is left as it is, not
+  the build's crash. (#221)
+- CLI: a `.nojekyll` no longer lets `fk build` empty a folder: the static
+  build lists what it wrote in it. (#145)
+- CLI: `fk build` refuses an outdir that is the app's folder or holds it.
+  (#146)
+- CLI: a failed `fk build` puts the previous build back in its folder.
+  (#147)
+- CLI: `fk build index.html` checks and empties its outdir as the routes
+  build does. (#148)
+- CLI: an app run from another folder reads its own `.env` files, as Bun
+  reads the current folder's. (#244)
+- CLI: `--base //host` is refused: another site's, not a path from the
+  site's root. (#248)
+- CLI: an option a command does not take, a value that is an option and a
+  short option are errors naming them; `--help` and `-h` on a command give
+  the usage. (#247)
+- `fk dev`: a bad `%` in a server function's URL is logged as it is, not
+  thrown out of `fk dev`'s handler. (#240)
+- `fk dev`: `fk dev server.tsx` whose server stops with an error exits
+  with its code, its temporary config removed. (#242)
+- `fk dev`: files in a folder `fk build` wrote inside the app (`--outdir
+  build`) and in dot folders reload nothing. (#252)
+- `fk dev`: `fk dev sub/index.html` reads `sub/bunfig.toml`'s plugins, as
+  `fk build` does. (#251)
+- `fk dev`: renaming or removing a route no longer prints Bun's `ENOENT`
+  for it before the server starts again. (#250)
 - `fk dev`: a component whose output is one live expression
   (`<>{open.value && <p>…</p>}</>`) is no longer mounted again each time
-  that expression changes, losing its state (#271).
+  that expression changes, losing its state. (#271)
+- `fk check`: an error on the line of a warning is kept, so `fk check`
+  fails. (#241)
+- `fk check`: a hook's name as a method or a parameter is the app's own,
+  and a call with type arguments, a re-export, a bare import, `import()`
+  and `require()` are seen. (#243)
+- `fk check`: a message is placed at its file when the app's folder has a
+  space, and fk's own modules are named as the app imports them. (#249)
+- `fk messages`: `fk messages import` refuses a locale `routes/i18n.ts`
+  does not name, and the default one. (#245)
+- `fk messages`: `fk messages export` reads a quoted text's escapes as
+  JavaScript does. (#246)
+- Cloudflare: a static page whose asset fetch fails answers that failure,
+  not a 200 with the build's `ETag`. (#213)
+- `resource()`: on the server a resource's value is rendered as its JSON,
+  as the browser hydrates it; a `BigInt` is the resource's error, not a
+  500. (#214)
+- `fk/api`: `json` keeps the caller's headers in any form, their content
+  type wins, and `json` and `params` stay out of `fetch`'s options. (#216)
+- `fk/virtual`: an `on:name` prop listens for the event of that name,
+  without the colon. (#196)
+- `fk/animate`: with reduced motion a preset's delay is 0 too, so a
+  staggered row is not held hidden. (#183)
+- `fk/sound`: a note's attack is at most 4/5 of its length, so it decays
+  instead of being cut at its peak. (#184)
+- Types: `sizes`, `sandbox` and `part` are typed attributes, though their
+  DOM properties are token lists. (#268)
 
 ## [0.56.0] - 2026-12-16
 
@@ -3214,7 +3482,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.56.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.0...HEAD
+[0.57.0]: https://github.com/KaikSelhorst/fk/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/KaikSelhorst/fk/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/KaikSelhorst/fk/compare/v0.55.1...v0.55.2
 [0.55.1]: https://github.com/KaikSelhorst/fk/compare/v0.55.0...v0.55.1
