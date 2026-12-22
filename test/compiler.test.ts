@@ -680,6 +680,14 @@ export const after = 1;
     expect(templates(compile('const A = () => <p title="a\r\nb">x</p>;'))).toEqual(['<p title="a\r\nb">x']);
   });
 
+  test("a string of the app's that looks like fk's position marks stays as written (#297)", () => {
+    for (const text of ["\uE0001:9\uE001 hi", "\uE000", "\uE000\uE0001:9\uE001"]) {
+      const out = compile(`const A = () => <p>{"${text}" + a}{b}</p>;`);
+      expect(out).toContain(`("${text}" + a)`);
+      expect(out).toContain("(b)");
+    }
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

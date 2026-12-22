@@ -209,6 +209,8 @@ export class Codegen {
     private base = "",
   ) {
     this.thunked = thunkComponents(src, module);
+    // (a source with the mark's character in it: a longer run of them, which it does not have)
+    while (src.includes(this.mark_)) this.mark_ += MARK;
   }
 
   /**
@@ -274,8 +276,11 @@ export class Codegen {
     if (p === undefined) return "";
     p.used = true;
     const [line, col] = this.lineCol(p.at);
-    return `${MARK}${line}:${col}${MARK_END}`;
+    return `${this.mark_}${line}:${col}${MARK_END}`;
   };
+
+  /** What starts a position mark in this module's code. */
+  private mark_ = MARK;
 
   private lineCol(offset: number): [number, number] {
     let c = this.cursor;
@@ -298,13 +303,14 @@ export class Codegen {
     const lines = countNewlines(this.src.slice(node.start, node.end));
     let out = code;
     // (no expression in it: nothing to place)
-    if (code.includes(MARK)) {
+    const mark = this.mark_;
+    if (code.includes(mark)) {
       let [line, col] = this.lineCol(node.start);
       out = "";
       let last = 0;
-      for (let k = code.indexOf(MARK); k !== -1; k = code.indexOf(MARK, k + 1)) {
+      for (let k = code.indexOf(mark); k !== -1; k = code.indexOf(mark, k + 1)) {
         // (the code's own text, a string with this character: kept as it is)
-        const at = /^(\d+):(\d+)\uE001/.exec(code.slice(k + 1, k + 24));
+        const at = /^(\d+):(\d+)\uE001/.exec(code.slice(k + mark.length, k + mark.length + 23));
         if (at === null) continue;
         const text = code.slice(last, k);
         out += text;
@@ -324,7 +330,7 @@ export class Codegen {
           out += " ".repeat(C - col);
           col = C;
         }
-        last = k + 1 + at[0].length;
+        last = k + mark.length + at[0].length;
       }
       out += code.slice(last);
     }
