@@ -205,10 +205,12 @@ export function decodeEntities(s: string): string {
   });
 }
 
+/** A carriage return (`&#13;`), which HTML reads as a line break unless written so (a file's own CRLF is one: left). */
+const CR = /\r(?!\n)/g;
 /** Text for template HTML: what the parser reads back is exactly `s`. */
-export const escapeText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+export const escapeText = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(CR, "&#13;");
 
 /** An attribute value for template HTML (in double quotes). */
-export const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+export const escapeAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(CR, "&#13;");
 /** An attribute's value in a template: unquoted when the parser reads it whole (`class=row`), quoted otherwise. */
 export const attrValue = (s: string) => (/^[^\s"'=<>`&]+$/.test(s) ? s : `"${escapeAttr(s)}"`);

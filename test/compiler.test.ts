@@ -671,6 +671,15 @@ export const after = 1;
     expect(compile("const A = () => <div><search>{x}</search>{y}</div>;")).toContain("<search></search>");
   });
 
+  test("a carriage return written `&#13;` stays one: HTML reads a raw one as a line break (#296)", () => {
+    const src = 'const A = () => <p title="a&#13;b" class="&#xD;">x&#13;y</p>;';
+    const html = '<p title="a&#13;b" class="&#13;">x&#13;y';
+    expect(templates(compile(src))).toEqual([html]);
+    expect(compile(src, { ssr: true })).toContain("x&#13;y");
+    // a file's own CRLF is a line break, as before
+    expect(templates(compile('const A = () => <p title="a\r\nb">x</p>;'))).toEqual(['<p title="a\r\nb">x']);
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

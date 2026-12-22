@@ -22,6 +22,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   object (`({ title } = {})`), as in any other. (#294)
 - Compiler: `<search>`, `<center>`, `<dir>`, `<summary>` and `<listing>` in
   a `<p>` are a build error, as a `<div>`: HTML ends the `<p>` there. (#295)
+- Compiler: `&#13;` in static text or an attribute stays a carriage return,
+  where HTML read a line break. (#296)
 
 ## [0.57.1] - 2026-12-22
 
