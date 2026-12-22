@@ -1,6 +1,6 @@
 // The fk CLI (bin/fk.ts) and plugin, run as real processes: its commands and flags, fk dev's host and SIGTERM, the plugin, the routes' types, environment variables.
 import { describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fk } from "../src/plugin";
@@ -21,6 +21,47 @@ describe("cli", () => {
       rmSync(out, { recursive: true, force: true });
     }
   }, 30000);
+
+  test("an outdir that is a link: its folder gets the build, the link stays; the last build back when one fails or was killed (#301)", () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));
+    try {
+      mkdirSync(join(dir, "routes"));
+      mkdirSync(join(dir, "real"));
+      symlinkSync("real", join(dir, "out"));
+      const page = (code: string) => writeFileSync(join(dir, "routes/index.tsx"), code);
+      const build = (...a: string[]) => Bun.spawnSync([process.execPath, CLI, "build", "--outdir", "out", ...a], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+      const kept = () => [lstatSync(join(dir, "out")).isSymbolicLink(), readdirSync(join(dir, "real")).sort()];
+      const whole = ["client", "server.js", "server.js.map"];
+      page("export default () => <p>one</p>;\n");
+      for (let i = 0; i < 2; i++) {
+        expect(build().exitCode).toBe(0);
+        expect(kept()).toEqual([true, whole]);
+      }
+      const last = readFileSync(join(dir, "real/server.js"), "utf8");
+      page("export default () => <p>two</b>;\n");
+      expect(build().exitCode).toBe(1);
+      expect(kept()).toEqual([true, whole]);
+      expect(readFileSync(join(dir, "real/server.js"), "utf8")).toBe(last);
+      // killed as it built: what it had written, beside the last build
+      mkdirSync(join(dir, "real/.fk-previous"));
+      for (const n of whole) renameSync(join(dir, "real", n), join(dir, "real/.fk-previous", n));
+      mkdirSync(join(dir, "real/client"));
+      expect(build().exitCode).toBe(1);
+      expect(kept()).toEqual([true, whole]);
+      expect(readFileSync(join(dir, "real/server.js"), "utf8")).toBe(last);
+      page("export default () => <p>three</p>;\n");
+      expect(build().exitCode).toBe(0);
+      expect(kept()).toEqual([true, whole]);
+      // a static site too, over it
+      expect(build("--static").exitCode).toBe(0);
+      expect(kept()[0]).toBe(true);
+      expect(readdirSync(join(dir, "real"))).toContain("index.html");
+      expect(readdirSync(join(dir, "real"))).not.toContain(".fk-previous");
+      expect(build("--static").exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60000);
 
   test("a folder of yours whose entries have a build's names (server/, client/, assets/): refused, kept (#273)", () => {
     const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));

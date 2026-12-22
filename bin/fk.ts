@@ -1600,14 +1600,14 @@ const BUILT_LIST = "# written by fk build: GitHub Pages runs no Jekyll here; wha
 /**
  * Whether `file` (from the app's folder) is in a folder fk build writes to (`--outdir build`): one
  * with its server (server.js and client/, worker.js and wrangler.json) or its list (.nojekyll), or
- * with its last build set aside beside it while it builds again.
+ * with its last build set aside in it while it builds again.
  */
 function builtHere(root: string, file: string): boolean {
   const top = file.split(/[\\/]/)[0]!;
   if (top === file) return false;
   const dir = join(root, top);
   // (its server with what comes with it: an app's lib/server.js alone is the app's)
-  if (existsSync(join(root, `.${top}.fk-previous`)) || (existsSync(join(dir, "server.js")) && existsSync(join(dir, "client"))) || (existsSync(join(dir, "worker.js")) && existsSync(join(dir, "wrangler.json")))) return true;
+  if (existsSync(join(dir, PREVIOUS)) || (existsSync(join(dir, "server.js")) && existsSync(join(dir, "client"))) || (existsSync(join(dir, "worker.js")) && existsSync(join(dir, "wrangler.json")))) return true;
   try {
     return readFileSync(join(dir, ".nojekyll"), "utf8").startsWith(BUILT_LIST);
   } catch {
@@ -1616,7 +1616,7 @@ function builtHere(root: string, file: string): boolean {
 }
 
 function markBuilt(outdir: string) {
-  const names = readdirSync(outdir).filter((n) => n !== ".nojekyll");
+  const names = readdirSync(outdir).filter((n) => n !== ".nojekyll" && n !== PREVIOUS);
   writeFileSync(join(outdir, ".nojekyll"), [BUILT_LIST, ...names].join("\n") + "\n");
 }
 
@@ -1645,6 +1645,8 @@ function checkOutdir(outdir: string, root: string) {
   const listed = existsSync(jekyll) ? readFileSync(jekyll, "utf8").split("\n") : [];
   const built = listed[0] === BUILT_LIST ? new Set([".nojekyll", ...listed.slice(1)]) : new Set<string>();
   const entries = readdirSync(outdir, { withFileTypes: true });
+  // a build killed as it ran: what it wrote, and the last whole one (see setAside)
+  if (entries.some((e) => e.name === PREVIOUS && e.isDirectory())) return;
   const server = builtByFk(entries);
   const other = entries.map((e) => e.name).filter((n) => !server.has(n) && !built.has(n));
   if (other.length > 0)
@@ -1654,21 +1656,35 @@ function checkOutdir(outdir: string, root: string) {
     );
 }
 
+/** The last build's folder inside the outdir while a build runs (see setAside). */
+const PREVIOUS = ".fk-previous";
+
 /**
  * The outdir's previous build, moved aside while this one runs: back in its
  * place when the build fails (a failing deploy step still has the last one to
- * serve), deleted when it succeeds.
+ * serve), deleted when it succeeds. Inside the outdir, whose own folder is
+ * never moved: it may be a link, or a volume mounted there (Docker, a CI).
  */
 function setAside(outdir: string) {
   if (!existsSync(outdir)) return;
   const out = resolve(outdir);
-  const previous = join(dirname(out), `.${basename(out)}.fk-previous`);
-  rmSync(previous, { recursive: true, force: true });
-  renameSync(out, previous);
+  const previous = join(out, PREVIOUS);
+  const clear = () => {
+    for (const n of readdirSync(out)) if (n !== PREVIOUS) rmSync(join(out, n), { recursive: true, force: true });
+  };
+  // one there already: a build killed as it ran; what it wrote goes, the last whole one stays aside
+  if (existsSync(previous)) clear();
+  else {
+    const names = readdirSync(out);
+    mkdirSync(previous);
+    for (const n of names) renameSync(join(out, n), join(previous, n));
+  }
   process.on("exit", (code) => {
-    if (code === 0) return rmSync(previous, { recursive: true, force: true });
-    rmSync(out, { recursive: true, force: true });
-    renameSync(previous, out);
+    if (code !== 0) {
+      clear();
+      for (const n of readdirSync(previous)) renameSync(join(previous, n), join(out, n));
+    }
+    rmSync(previous, { recursive: true, force: true });
   });
   // stopped (Ctrl+C): put back too
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(130));
@@ -1782,7 +1798,7 @@ try {
   );
   const temp = mkdtempSync(join(tmpdir(), "fk-site-"));
   try {
-    rmSync(out, { recursive: true, force: true });
+    // (emptied by setAside: its own folder stays, a link or a mounted volume)
     mkdirSync(out, { recursive: true });
     await buildToRun(entry, temp, "static", names, server);
     const run = Bun.spawnSync([process.execPath, join(temp, "static.js")], {

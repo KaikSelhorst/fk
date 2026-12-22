@@ -32,6 +32,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   and the sitemap list. (#299)
 - Forms: a multipart body's boundary is read by that name only, and a part's
   name and file name without quotes are read, as `formData()` does. (#300)
+- `fk build`: an outdir that is a link keeps it, its folder gets the build,
+  and one mounted there (a Docker volume) builds instead of failing. (#301)
 
 ## [0.57.1] - 2026-12-22
 
