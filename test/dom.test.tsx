@@ -1,8 +1,28 @@
 import { container, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { batch, context, effect, For, render, signal, onCleanup } from "fk";
+import { batch, context, effect, For, render, signal, onCleanup, untrack } from "fk";
 
 describe("dom", () => {
+  test("a child's effect that writes what the region around it read, as it is made: shown (#275)", () => {
+    const title = signal("loading");
+    const Child = () => (effect(() => void (title.value = "ready")), (<i>c</i>));
+    const root = container();
+    const stop = render(<div>{() => <p>{String(title.value)}<Child /></p>}</div>, root);
+    expect(root.textContent).toBe("readyc");
+    // written in the component's body
+    const name = signal("a");
+    const Names = () => ((name.value = "b"), (<i>c</i>));
+    const other = container();
+    render(<div><b />{() => <p>{String(name.value)}<Names /></p>}</div>, other);
+    expect(other.textContent).toBe("bc");
+    stop();
+    // a list's row that adds one
+    const items = signal(["a"]);
+    const Row = (p: { item: string }) => (effect(() => void (untrack(() => items.value.length) < 2 && (items.value = [...untrack(() => items.value), "b"]))), (<i>{p.item}</i>));
+    const stopList = render(<div><For each={items}>{(item: string) => <Row item={item} />}</For></div>, root);
+    expect(root.textContent).toBe("ab");
+    stopList();
+  });
   test("static elements and attributes", () => {
     const root = container();
     render(

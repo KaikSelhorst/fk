@@ -205,6 +205,9 @@ let runCounter = 0;
 let untracked: Computation | null = null;
 /** the running effect or binding, once it wrote a signal it read in this run: it runs again (see write) */
 let rerun: Computation | null = null;
+/** first runs going on, one inside another (see first), and what was written since the outermost started */
+let firsts = 0;
+const wrote: Source[] = [];
 let batchDepth = 0;
 let flushing = false;
 /** Effects to run: RENDER ones in `queue`, USER ones in `late`, after the DOM. */
@@ -243,6 +246,54 @@ function readBy(l: Computation, src: Source): boolean {
   const s = l.sources;
   if (s !== null) for (let i = 0; i < cursor; i++) if (s[2 * i] === src) return true;
   if (newSources !== null) for (let i = 0; i < newSources.length; i += 2) if (newSources[i] === src) return true;
+  return false;
+}
+
+/** The computation whose reads `newSources` are, when nothing is tracked: the nearest one around the current owner. */
+function reader(): Computation | null {
+  for (let o = currentOwner; o !== null; o = o.owner) if (o instanceof Computation) return o;
+  return null;
+}
+
+/**
+ * Runs a new computation. What it (or what it made) wrote and its parent, still
+ * running, read before: the write did not reach the parent, not subscribed
+ * until its run ends, so it runs again once done (see write). Here and not
+ * in run(): updates pay nothing for it.
+ */
+function first(node: Computation) {
+  const from = wrote.length;
+  firsts++;
+  try {
+    run(node);
+  } finally {
+    firsts--;
+    if (wrote.length > from) {
+      wroteUnder(from);
+      if (firsts === 0) wrote.length = 0;
+    }
+  }
+}
+
+/** The computation running, to run again if it read any of `wrote` past `from`, or a memo that did, up its chain. */
+function wroteUnder(from: number) {
+  const l = listener ?? untracked ?? reader();
+  if (newSources === null || l === null || l.effect === MEMO) return;
+  const written = new Set(wrote.slice(from));
+  const seen = new Set<Source>();
+  for (let i = 0; i < newSources.length; i += 2)
+    if (reaches(newSources[i] as Source, written, seen)) {
+      rerun = l;
+      return;
+    }
+}
+
+/** Whether `src` is one of `written`, or a memo that read one, up its chain. */
+function reaches(src: Source, written: Set<Source>, seen: Set<Source>): boolean {
+  if (written.has(src)) return true;
+  if (!(src instanceof Computation) || src.sources === null || seen.has(src)) return false;
+  seen.add(src);
+  for (let i = 0; i < src.sources.length; i += 2) if (reaches(src.sources[i] as Source, written, seen)) return true;
   return false;
 }
 
@@ -327,7 +378,9 @@ function write<T>(node: Source<T>, value: T) {
   // written by the effect that read it, in this run: it runs again once done,
   // on its first run too (not yet an observer: subscribed when its run ends)
   // (inside untrack(): the effect it set aside; a memo run inside it since: seenBy is the memo's, a later run's id)
-  const l = listener ?? untracked;
+  // (a component's body: its region set it aside with no untrack())
+  const l = listener ?? untracked ?? (newSources === null ? null : reader());
+  if (firsts > 0) wrote.push(node);
   if (l !== null && l.effect !== MEMO && (node.seenBy === l.runId || (node.seenBy > l.runId && readBy(l, node)))) rerun = l;
   const obs = node.observers;
   // (before the sinks: a region a sink hands over to already shows this value)
@@ -864,7 +917,7 @@ export function renderEffect<T>(fn: (prev: T | undefined) => T): void {
 function start2<T>(fn: (prev: T | undefined) => T, initial: T | undefined, kind: number): () => void {
   const node = new Computation<T>(initial as T, fn, kind, false);
   adopt(node);
-  run(node);
+  first(node);
   return () => disposeOwner(node);
 }
 
@@ -973,7 +1026,7 @@ export function bind<E, S extends BindingSource>(
   const node = new Binding<E, S>(fn, el, src, key, svg);
   node.val = shown;
   adopt(node);
-  run(node);
+  first(node);
 }
 
 /** Groups writes: effects run only once at the end. */
@@ -1175,7 +1228,7 @@ export interface Unsubscriber {
 export function start(node: Computation, lazy: boolean): void {
   adopt(node);
   if (lazy) node.state = CLEAN;
-  else run(node);
+  else first(node);
 }
 
 export function onCleanup(fn: () => void): void {

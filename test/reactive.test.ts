@@ -1,6 +1,57 @@
 import { describe, expect, test } from "bun:test";
 import { batch, createRoot, effect, isSignal, memo, onCleanup, renderEffect, selector, signal, untrack } from "../src/reactive";
 
+describe("a write by a child while its parent runs", () => {
+  test("a signal the parent read before, on its first run: it runs again, as on its later ones (#275)", () => {
+    const s = signal(0);
+    const log: number[] = [];
+    createRoot(() => effect(() => (log.push(s.value), effect(() => void (s.value = 5)))));
+    expect(log).toEqual([0, 5]);
+    s.value = 7;
+    expect(log).toEqual([0, 5, 7, 5]);
+  });
+
+  test("two levels down, under untrack() and a root; through a memo, brought up to date by the child or not (#275)", () => {
+    const deep = signal(0);
+    const log: unknown[] = [];
+    createRoot(() => effect(() => (log.push(deep.value), untrack(() => createRoot(() => effect(() => effect(() => void (deep.value = 1))))))));
+    expect(log).toEqual([0, 1]);
+    for (const reads of [false, true]) {
+      const s = signal(1);
+      const seen: number[] = [];
+      createRoot(() => {
+        const twice = memo(() => s.value * 2);
+        effect(() => {
+          seen.push(twice.value);
+          effect(() => {
+            s.value = 5;
+            if (reads) untrack(() => twice.value);
+          });
+        });
+      });
+      expect(seen).toEqual([2, 10]);
+    }
+  });
+
+  test("one the parent reads after, or does not read, or written the same: it runs once (#275)", () => {
+    const [after, other, same] = [signal(0), signal(0), signal(0)];
+    let runs = 0;
+    const log: number[] = [];
+    createRoot(() =>
+      effect(() => {
+        runs++;
+        same.value;
+        effect(() => ((after.value = 1), (other.value = 1), void (same.value = 0)));
+        log.push(after.value);
+      }),
+    );
+    expect([runs, log]).toEqual([1, [1]]);
+    // nor a later effect that read what an earlier run wrote
+    createRoot(() => effect(() => (runs++, other.value, void effect(() => {}))));
+    expect(runs).toBe(2);
+  });
+});
+
 describe("reactive", () => {
   test("signal reads and writes", () => {
     const s = signal(1);

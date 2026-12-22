@@ -20,6 +20,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   names with a build's (a monorepo's `packages/` with `server/` and
   `client/`): it takes a folder for its own by what every build has, files
   as files and folders as folders. (#273)
+- A signal written by a child's effect as it is made, which its parent read
+  before in its first run, runs the parent again: the page no longer keeps
+  the old value. (#275)
 
 ## [0.57.0] - 2026-12-18
 
