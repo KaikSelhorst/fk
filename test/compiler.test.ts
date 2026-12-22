@@ -703,6 +703,38 @@ export const after = 1;
     expect(warned("function Gate({ on }) { if (a) { return on ? <a /> : <b />; } const x = on; return <b>{x}</b>; }")).toBeGreaterThan(0);
   });
 
+  test("destructured props with comments, or a bracket or a quote in one, in their type or in a string of it: live (#320)", () => {
+    const warnings: string[] = [];
+    const out = (src: string) => {
+      const c = compile(src, { warn: (w) => warnings.push(w) });
+      expect(() => new Bun.Transpiler({ loader: "tsx" }).transformSync(c)).not.toThrow();
+      return body(c);
+    };
+    const both = out("function User({\n  name, // the user's name\n  /* its size, (in px */ size = 2, // }\n}: P) {\n  return <p>{name}{size}</p>;\n}");
+    expect(both).toContain("(_$p.name)");
+    expect(both).toContain("_$p.size === undefined ? (2) : _$p.size");
+    for (const header of [
+      "{ name /* shown */ }",
+      "{ name // shown\n }",
+      "/* the props */ { name }",
+      "// the user's\n { name }",
+      "{ name } /* ) */ : P",
+      "{ name }: { /** 1) the name */ name: string }",
+      "{ name }: { name: string // it's\n }",
+      "{ name }: { name: 'a)' | \"(\" }",
+      "{ name, url = 'http://x' }: P",
+      "{ name, re = /[/]\\/\\/'/ }: P",
+    ]) {
+      expect(out(`function User(${header}) { return <p>{name}</p>; }`)).toContain("(_$p.name)");
+      expect(out(`const User = (${header}) => <p>{name}</p>;`)).toContain("(_$p.name)");
+      // its ternary live too
+      expect(out(`const User = (${header}) => name ? <a /> : <b />;`)).toContain("_$if(() => ( _$p.name )");
+    }
+    expect(out("function User({ name, url = 'http://x' }) { return <p>{url}</p>; }")).toContain("('http://x')");
+    expect(out("function User({ /* a */ name, ...rest /* b */ }) { return <p {...rest}>{name}</p>; }")).toContain('_$rest(_$p, ["name"])');
+    expect(warnings).toEqual([]);
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

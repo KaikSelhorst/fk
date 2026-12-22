@@ -6,7 +6,7 @@
 import { Codegen } from "./codegen";
 import { type Attr, type Child, type JSXNode, ParseError } from "./jsx";
 import { decodeEntities } from "./html";
-import { Bail, matching, PropsRewriter } from "./props";
+import { Bail, matching, PropsRewriter, uncomment } from "./props";
 import { CAMEL } from "../events";
 
 /** A DOM event's camel-case name by its name (`keydown` → `KeyDown`): `on:keydown` is a build error naming `onKeyDown`. */
@@ -519,17 +519,11 @@ export class Scanner {
     if (m === null) return null;
     const open = COMPONENT.lastIndex - 1;
     // the parameter list, to its `)`: a single name (`p`, `p: P`), or a pattern (destructured: `_$p`)
-    let depth = 0;
-    let close = open;
-    for (; close < this.src.length; close++) {
-      const c = this.src[close];
-      if (c === "(" || c === "{" || c === "[") depth++;
-      else if ((c === ")" || c === "}" || c === "]") && --depth === 0) break;
-    }
+    const close = (matching(this.src, open) ?? this.src.length + 1) - 1;
     const arrow = !/\bfunction\b/.test(m[0]);
     // an arrow's `=>` after its parameters (a return type before it): `const MAX = (1 + 2)` is no component
     if (arrow && !/^\s*(?::[^=]*)?=>/.test(this.src.slice(close + 1, close + 200))) return null;
-    const params = this.src.slice(open + 1, close).trim();
+    const params = uncomment(this.src.slice(open + 1, close)).trim();
     const props = /^[{[]/.test(params) ? "_$p" : (/^([A-Za-z_$][\w$]*)\s*(?:[:=]|$)/.exec(params)?.[1] ?? null);
     return { arrow, props, who: /([A-Z][\w$]*)\s*(?::[^=;]*)?(?:=|\()/.exec(m[0])?.[1] ?? "The default export" };
   }

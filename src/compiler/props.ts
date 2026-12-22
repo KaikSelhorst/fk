@@ -248,7 +248,7 @@ export class PropsRewriter {
     const s = this.src;
     // (the same headers as the scanner's COMPONENT: a capitalized name, or a default export; an arrow or a function)
     const re =
-      /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*(?<dfn>[\w$]*)\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\(|(?:export\s+)?(?:(?:async\s+)?function\s+(?<fn>[A-Z][\w$]*)\s*(?:<[^()]*>\s*)?\(|(?:const|let|var)\s+(?<v>[A-Z][\w$]*)\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\())\s*\{/y;
+      /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*(?<dfn>[\w$]*)\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\(|(?:export\s+)?(?:(?:async\s+)?function\s+(?<fn>[A-Z][\w$]*)\s*(?:<[^()]*>\s*)?\(|(?:const|let|var)\s+(?<v>[A-Z][\w$]*)\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\())(?:\s|\/\*[^]*?\*\/|\/\/[^\n]*)*\{/y;
     re.lastIndex = start;
     const m = re.exec(s);
     if (m === null) return null;
@@ -257,8 +257,7 @@ export class PropsRewriter {
     const close = matching(s, open);
     if (close === null) return null;
     // the rest of the parameter list: an optional type and default, then `)`
-    let j = close;
-    while (/\s/.test(s[j] ?? "")) j++;
+    let j = pastSpace(s, close);
     let type = "";
     // (or a default for a call with no props, `= {}`: kept, `_$p = {}`)
     if (s[j] === ":" || s[j] === "=") {
@@ -272,7 +271,7 @@ export class PropsRewriter {
     if (arrow && !/^\s*(?::[^=]*)?=>/.test(s.slice(j + 1, j + 200))) return null;
     const g = m.groups!;
     const component = g.fn ?? g.v ?? (g.dfn || "The default export");
-    const pattern = parsePattern(s.slice(open + 1, close - 1));
+    const pattern = parsePattern(uncomment(s.slice(open + 1, close - 1)));
     if (pattern === null) {
       this.warnings.push(
         `fk: ${component} destructures props with a pattern fk cannot rewrite (nested or computed); they are read once, not kept live (line ${lineOf(s, start)})`,
@@ -415,15 +414,60 @@ export class PropsRewriter {
 
 const lineOf = (s: string, at: number) => s.slice(0, at).split("\n").length;
 
-/** Index after the bracket matching the one at `at` (skipping strings), or null. */
+/**
+ * The last character of the string, the comment or the regex starting at `k`,
+ * or `k` itself for anything else: what is in one is no bracket, comma nor
+ * quote of the code around it.
+ */
+function skip(s: string, k: number): number {
+  const c = s[k]!;
+  if (c === '"' || c === "'" || c === "`") {
+    k++;
+    while (k < s.length && s[k] !== c) k += s[k] === "\\" ? 2 : 1;
+    return k;
+  }
+  if (c !== "/") return k;
+  // (first: the `//` in `/a\\//` is a regex's)
+  if (s[k + 1] !== "/" && s[k + 1] !== "*") {
+    const re = /[=(,:[!&|?{;]\s*$/.test(s.slice(Math.max(0, k - 40), k)) ? /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\//y : null;
+    if (re === null) return k;
+    re.lastIndex = k;
+    return re.test(s) ? re.lastIndex - 1 : k;
+  }
+  const line = s[k + 1] === "/";
+  const end = s.indexOf(line ? "\n" : "*/", k + 2);
+  return end === -1 ? s.length : line ? end : end + 1;
+}
+
+/** Index of the first character from `k` that is no space nor in a comment. */
+function pastSpace(s: string, k: number): number {
+  for (; k < s.length; k++) {
+    if (/\s/.test(s[k]!)) continue;
+    if (s[k] !== "/" || (s[k + 1] !== "/" && s[k + 1] !== "*")) break;
+    k = skip(s, k);
+  }
+  return k;
+}
+
+/** `s` with each comment as a space. */
+export function uncomment(s: string): string {
+  let out = "";
+  for (let k = 0; k < s.length; k++) {
+    const end = skip(s, k);
+    out += s[k] === "/" && (s[k + 1] === "/" || s[k + 1] === "*") ? " " : s.slice(k, end + 1);
+    k = end;
+  }
+  return out;
+}
+
+/** Index after the bracket matching the one at `at` (skipping strings, comments and regexes), or null. */
 export function matching(s: string, at: number): number | null {
   let depth = 0;
   for (let k = at; k < s.length; k++) {
     const c = s[k]!;
-    if (c === '"' || c === "'" || c === "`") {
-      k++;
-      while (k < s.length && s[k] !== c) k += s[k] === "\\" ? 2 : 1;
-    } else if (c === "{" || c === "(" || c === "[") depth++;
+    const end = skip(s, k);
+    if (end !== k) k = end;
+    else if (c === "{" || c === "(" || c === "[") depth++;
     else if (c === "}" || c === ")" || c === "]") {
       if (--depth === 0) return k + 1;
     }
@@ -436,7 +480,9 @@ function typeEnd(s: string, at: number): number | null {
   let depth = 0;
   for (let k = at; k < s.length; k++) {
     const c = s[k]!;
-    if (c === "{" || c === "(" || c === "[" || c === "<") depth++;
+    const end = skip(s, k);
+    if (end !== k) k = end;
+    else if (c === "{" || c === "(" || c === "[" || c === "<") depth++;
     else if (c === "}" || c === "]" || c === ">") depth--;
     else if (c === ")") {
       if (depth === 0) return k;
@@ -459,10 +505,9 @@ function parsePattern(body: string): { names: Map<string, string>; rest: string 
   let from = 0;
   for (let k = 0; k < body.length; k++) {
     const c = body[k]!;
-    if (c === '"' || c === "'" || c === "`") {
-      k++;
-      while (k < body.length && body[k] !== c) k += body[k] === "\\" ? 2 : 1;
-    } else if (c === "{" || c === "(" || c === "[") depth++;
+    const end = skip(body, k);
+    if (end !== k) k = end;
+    else if (c === "{" || c === "(" || c === "[") depth++;
     else if (c === "}" || c === ")" || c === "]") depth--;
     else if (c === "," && depth === 0) {
       parts.push(body.slice(from, k));
