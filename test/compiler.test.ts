@@ -665,6 +665,12 @@ export const after = 1;
     expect(out("const A = <b>({'x'})</b>;\nconst B = () => <i />;")).toContain("const A = _$tpl(");
   });
 
+  test("every element HTML ends a <p> at is a build error in one (<search>, <center>, <summary>…) (#295)", () => {
+    for (const tag of ["search", "center", "dir", "summary", "listing"])
+      expect(() => compile(`const A = () => <p><${tag}>{x}</${tag}>{y}</p>;`)).toThrow(`HTML ends the <p> where a <${tag}> starts`);
+    expect(compile("const A = () => <div><search>{x}</search>{y}</div>;")).toContain("<search></search>");
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

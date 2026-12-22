@@ -34,9 +34,9 @@ export const AMBIGUOUS_TAGS = new Set(["a"]);
 
 /** Elements that close an open <p> when they start. */
 const CLOSES_P = new Set([
-  "address", "article", "aside", "blockquote", "details", "dialog", "div", "dl", "fieldset",
+  "address", "article", "aside", "blockquote", "center", "details", "dialog", "dir", "div", "dl", "fieldset",
   "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup",
-  "hr", "main", "menu", "nav", "ol", "p", "pre", "section", "table", "ul", "li", "dd", "dt",
+  "hr", "listing", "main", "menu", "nav", "ol", "p", "pre", "search", "section", "summary", "table", "ul", "li", "dd", "dt",
 ]);
 
 const TABLE_PARTS = new Set(["caption", "colgroup", "col", "thead", "tbody", "tfoot", "tr", "td", "th"]);

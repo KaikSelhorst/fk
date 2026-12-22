@@ -20,6 +20,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Compiler: destructured props are live in a generic component
   (`function Card<T>({ title })`, `<T,>({ items }) =>`) and with a default
   object (`({ title } = {})`), as in any other. (#294)
+- Compiler: `<search>`, `<center>`, `<dir>`, `<summary>` and `<listing>` in
+  a `<p>` are a build error, as a `<div>`: HTML ends the `<p>` there. (#295)
 
 ## [0.57.1] - 2026-12-22
 
