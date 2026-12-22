@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.57.1] - 2026-12-22
+
+Eight fixes from a code review (#273–#280). `fk build` no longer empties a
+folder of yours that only looks like a build's. Two are for security: a
+redirect to a `javascript:` URL inside a streamed Suspense, and pages made
+from a session on a shared cache. A child's write as it is made is no longer
+lost to its parent, components written without semicolons compile as
+written, and so do a generic's `<T>`, a `<noscript>` at a component's root
+and, in `fk dev`, a page that shows code. No new benchmark: an A/B of the
+reactivity shows no difference past the noise.
+
 ### Security
 
 - A redirect to a `javascript:` URL thrown inside a streamed Suspense is
@@ -3511,7 +3522,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.0...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.1...HEAD
+[0.57.1]: https://github.com/KaikSelhorst/fk/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/KaikSelhorst/fk/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/KaikSelhorst/fk/compare/v0.55.2...v0.56.0
 [0.55.2]: https://github.com/KaikSelhorst/fk/compare/v0.55.1...v0.55.2

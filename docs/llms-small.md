@@ -18,7 +18,7 @@ This file is the whole API in short, for an assistant to keep in context. Each g
 ## Setup
 
 ```sh
-bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.57.0
+bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.57.1
 ```
 
 tsconfig.json: `"jsx": "react-jsx"`, `"jsxImportSource": "fk"`, `"module": "Preserve"`, `"moduleResolution": "bundler"`, `"types": ["bun"]`, `"lib": ["ESNext", "DOM", "DOM.Iterable"]`.
