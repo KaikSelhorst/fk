@@ -30,6 +30,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   before the page's first part gives its status, an error or a redirect. (#298)
 - Server: a POST through `renderToResponse` no longer empties what `pages()`
   and the sitemap list. (#299)
+- Forms: a multipart body's boundary is read by that name only, and a part's
+  name and file name without quotes are read, as `formData()` does. (#300)
 
 ## [0.57.1] - 2026-12-22
 

@@ -84,7 +84,7 @@ export async function formBody(request: Request, limit: number, disk?: () => Dis
   }
   const declared = Number(request.headers.get("content-length") ?? NaN);
   if (declared > limit) throw new TooLarge();
-  const b = /boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(type);
+  const b = /;\s*boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(type);
   if (b === null) throw new BadBody("a multipart body with no boundary");
   const delim = Buffer.from("\r\n--" + (b[1] ?? b[2]));
   const form = new FormData();
@@ -145,9 +145,11 @@ export async function formBody(request: Request, limit: number, disk?: () => Dis
           buf = buf.subarray(h + 4);
           // (names and filenames as the browser escaped them: `"` as %22, as Bun's formData() gives them)
           const disposition = /^content-disposition:(.*)$/im.exec(head)?.[1] ?? "";
-          const filename = /;\s*filename="([^"]*)"/i.exec(disposition)?.[1];
+          // (or bare, `name=a`: a client's own, not a browser's)
+          const param = (re: RegExp) => ((m) => m?.[1] ?? m?.[2])(re.exec(disposition));
+          const filename = param(/;\s*filename=(?:"([^"]*)"|([^;\s"]+))/i);
           part = {
-            name: /;\s*name="([^"]*)"/i.exec(disposition)?.[1] ?? "",
+            name: param(/;\s*name=(?:"([^"]*)"|([^;\s"]+))/i) ?? "",
             filename: filename ?? null,
             type: /^content-type:\s*([^\r\n;]+(?:;[^\r\n]*)?)$/im.exec(head)?.[1]?.trim() ?? (filename === undefined ? "" : "application/octet-stream"),
             kept: [],

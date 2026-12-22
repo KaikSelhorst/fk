@@ -28,6 +28,17 @@ async function multipart(form: FormData): Promise<{ bytes: Uint8Array; type: str
 const uploads = () => readdirSync(tmpdir()).filter((d) => d.startsWith("fk-upload-"));
 
 describe("a form's body, read as it comes", () => {
+  test("its boundary by that name only; a part's name and file name without quotes: as formData() reads them (#300)", async () => {
+    const body = (d: string) => new TextEncoder().encode(`--XyZ\r\ncontent-disposition: form-data; ${d}\r\n\r\nv\r\n--XyZ--\r\n`);
+    for (const type of ["multipart/form-data; xboundary=no; boundary=XyZ", 'multipart/form-data;boundary="XyZ"', "multipart/form-data; Boundary=XyZ; charset=utf-8"])
+      expect([...((await formBody(chunked(body('name="a"'), type, 7), 1e6)).value as FormData)].map(String)).toEqual(["a,v"]);
+    const bare = ((await formBody(chunked(body("name=a"), "multipart/form-data; boundary=XyZ", 7), 1e6)).value as FormData);
+    expect(bare.get("a")).toBe("v");
+    const file = ((await formBody(chunked(body("name=f; filename=x.txt"), "multipart/form-data; boundary=XyZ", 7), 1e6)).value as FormData).get("f") as File;
+    expect([file.name, await file.text()]).toEqual(["x.txt", "v"]);
+    expect(((await formBody(chunked(body('name="a;b"; filename=""'), "multipart/form-data; boundary=XyZ", 7), 1e6)).value as FormData).has("a;b")).toBe(true);
+  });
+
   test("every byte as sent: files of 0 to 3 MB, chunks of 1 byte to 64 kB, data holding the boundary's start", async () => {
     for (const size of [0, 1, 100, 70_000, 1_100_000, 3_000_000]) {
       const data = new Uint8Array(size);
