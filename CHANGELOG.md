@@ -26,6 +26,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   where HTML read a line break. (#296)
 - Compiler: a string with the private-use characters fk marks positions with
   stays as written. (#297)
+- `renderToResponse`: a `prefix` with no `</head>` no longer sends a 200
+  before the page's first part gives its status, an error or a redirect. (#298)
 
 ## [0.57.1] - 2026-12-22
 

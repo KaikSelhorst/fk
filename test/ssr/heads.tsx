@@ -26,6 +26,22 @@ export const Page = (p: { missing?: boolean }) => (
   </article>
 );
 
+// a page whose first part waits for its data, then has its status, throws, or redirects (#298)
+export const Slow = (p: { then: "missing" | "throws" | "redirects" }) => {
+  const v = resource(() => new Promise<string>((r) => setTimeout(() => r("here"), 5)));
+  return (
+    <p>
+      {() => {
+        if (v.value === undefined) return "";
+        if (p.then === "throws") throw new Error("broke");
+        if (p.then === "redirects") throw new Response(null, { status: 303, headers: { location: "/login" } });
+        return <Status code={404} />;
+      }}
+      {v}
+    </p>
+  );
+};
+
 // a <title> a component puts in an <svg>: the SVG element's own, its tooltip (#192)
 const Inner = () => <title>Inner</title>;
 const Icon = (p: { children?: any }) => <svg>{p.children}</svg>;

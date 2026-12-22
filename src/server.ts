@@ -361,11 +361,18 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   });
   // the status is known once the page's first part has rendered (or the render failed)
   const reader = body.getReader();
-  const head = reader.read();
-  await Promise.race([first, head]);
+  // (a prefix with no </head> is written before it: kept, and the next piece waited for)
+  const before: Uint8Array[] = [];
+  let head = reader.read();
+  for (;;) {
+    const r = await Promise.race([first, head]);
+    if (shellPage !== undefined || r === undefined || r.done) break;
+    before.push(r.value);
+    head = reader.read();
+  }
   // nothing left to wait for: the page whole, at once
   if (pending === 0) {
-    const parts: Uint8Array[] = [];
+    const parts = before;
     for (let r = await head; !r.done; r = await reader.read()) parts.push(r.value);
     return whole(parts.length === 1 ? parts[0]! : Buffer.concat(parts), status, headers, start(shellPage!));
   }
@@ -374,6 +381,7 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
     cancel: (reason) => reader.cancel(reason),
     async start(controller) {
       try {
+        for (const b of before) controller.enqueue(b);
         for (let r = await head; !r.done; r = await reader.read()) controller.enqueue(r.value);
         controller.close();
       } catch (e) {

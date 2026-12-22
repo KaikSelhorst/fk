@@ -538,6 +538,22 @@ describe("head and status", () => {
     expect(text).not.toContain("fk-b");
   });
 
+  test("a prefix of one's own with no </head>: the status is still the page's, an error and a redirect too (#298)", async () => {
+    const { app, server } = await serverBuild("heads");
+    for (const prefix of ["<!--start-->", "", "<head></head><!--start-->"]) {
+      const get = (then: string) => server.renderToResponse(() => app.Slow({ then }), { prefix, suffix: "<!--end-->" });
+      const res = await get("missing");
+      expect(res.status).toBe(404);
+      const text = (await res.text()).replace(/<!--\$?-->/g, "");
+      expect(text.startsWith(prefix + "<p>")).toBe(true);
+      expect(text).toContain("here</p>");
+      expect(text.endsWith("<!--end-->")).toBe(true);
+      const to = await get("redirects");
+      expect([to.status, to.headers.get("location")]).toEqual([303, "/login"]);
+      expect(get("throws")).rejects.toThrow("broke");
+    }
+  });
+
   test("streamed: the head of the first part at once, a boundary's head tags with its content", async () => {
     const { app, server } = await serverBuild("heads");
     app.control.gated = true;
