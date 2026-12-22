@@ -10,6 +10,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - Reactivity: a memo that changes what it reads and keeps its value no longer
   leaves its readers stale from then on. (#318)
+- Pages: a `load` or a `server()` after `n! / 2`, `if (…) /re/`, a generic
+  function type (`<T>(x: T) => T`), a comment in a tag or `<List<Item> …>` is
+  found; the page was served without its data, and no error. (#319)
 
 ## [0.57.2] - 2026-12-22
 

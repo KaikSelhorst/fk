@@ -45,6 +45,46 @@ describe("finding server functions", () => {
     expect(mask("const t = 1 + ++x; const r = /re/;")).toBe("const t = 1 + ++x; const r =     ;");
   });
 
+  test("a `/` after a non-null `x!` divides, one after `if (…)` starts a regex: what follows is still code (#319)", () => {
+    const after = " export const load = () => 1;";
+    for (const code of ["const half = n! / 2;", "const q = a.b! / 2 / 1;", "const ne = a != b / 2;"]) expect(mask(code + after)).toBe(code + after);
+    for (const [code, masked] of [
+      ["if (!s) /\\(/.test(s);", "if (!s)     .test(s);"],
+      ["while (a(b)) /['\"]/.exec(s);", "while (a(b))       .exec(s);"],
+      ["const x = o.if(1) / 2 / 1;", "const x = o.if(1) / 2 / 1;"],
+      ["const x = !/\\(/.test(s);", "const x = !    .test(s);"],
+      ["a\n!/\\(/.test(s);", "a\n!    .test(s);"],
+    ])
+      expect(mask(code + after)).toBe(masked + after);
+  });
+
+  test("a type's `<T>(…)` is no markup; a tag's comments and type arguments are the tag's (#319)", () => {
+    const after = "\nexport const load = () => 1;";
+    for (const code of [
+      "type F = <T>(x: T) => T;",
+      "type F = <T = any>(x: (y: T) => 1) => T;",
+      "type N = new <T>(x: T) => T;",
+      "interface I { map: <T>(x: T) => T; <U>(x: U): U }",
+      "const f = <const T,>(x: T) => x;",
+    ])
+      expect(mask(code + after)).toBe(code + after);
+    // (an element of the same name, elsewhere)
+    expect(mask("type F = <b>(x: b) => b;" + after + " const E = <b>x</b>;")).toStartWith("type F = <b>(x: b) => b;" + after);
+    for (const tag of [
+      `<div /* don't */ id="a">x</div>`,
+      `<div // it's > {\n id="a" />`,
+      `<List<Item> each={x} />`,
+      `<List<{ a: "}>" }, () => void> each={x}>y</List>`,
+      `<b>(x) =&gt; y</b>`,
+      `<b>(x): y</b>`,
+      `<b>({x})</b>`,
+    ]) {
+      const m = mask(`const E = ${tag};${after}`);
+      expect(m).toEndWith(";" + after);
+      expect(m.slice(10, -after.length - 1).replace(/\{x\}/, "").trim()).toBe("");
+    }
+  });
+
   test("the name server is imported under: fk/routes' only, not a type import, not one in a string", () => {
     const name = (code: string) => serverName(code, mask(code));
     expect(name(MODULE)).toBe("server");

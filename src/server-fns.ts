@@ -19,6 +19,7 @@
 // comments, template literals, regexes, JSX, brackets).
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
+import { matching } from "./compiler/props";
 import { FN } from "./fn";
 
 const EXPR_KEYWORDS = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "default", "extends"]);
@@ -27,7 +28,11 @@ const isIdentPart = (c: string) => /[\w$\u0080-\uffff]/.test(c);
 
 const lineOf = (code: string, at: number) => code.slice(0, at).split("\n").length;
 /** A generic arrow function's type parameters in a .tsx module (`<T,>(x: T) =>`, `<T extends X>(…`), not markup. */
-const GENERIC = /^<\s*[A-Za-z_$][\w$]*\s*(?:,|extends\b)/;
+const GENERIC = /^<\s*(?:const\s+)?[A-Za-z_$][\w$]*\s*(?:,|extends\b)/;
+/** One type parameter then a `(`: a function type's (`<T>(x: T) => T`, `<T = any>(…)`), or an element with text (see isType). */
+const TYPE_PARAMETER = /<\s*(?:const\s+)?([A-Za-z_$][\w$]*)\s*(=[^;()]*?)?>\s*(?=\()/y;
+/** Words whose `( … )` is followed by a statement, which may start with a regex. */
+const CONDITION_WORDS = new Set(["if", "while", "for", "with"]);
 
 /**
  * The modules with server functions the browser's build has seen, by their
@@ -92,11 +97,46 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
     while (i < s.length && isIdentPart(s[i]!)) i++;
     blank(from, i);
   };
+  /**
+   * Whether the `<` at `i` starts a function type's parameter, not an element:
+   * `<T>(x: T) => T`, as JSX's text has no `=>`, or nothing closes a `<T>`.
+   */
+  const isType = (): boolean => {
+    if (GENERIC.test(s.slice(i, i + 80))) return true;
+    TYPE_PARAMETER.lastIndex = i;
+    const m = TYPE_PARAMETER.exec(s);
+    if (m === null) return false;
+    if (m[2] !== undefined) return true;
+    const end = matching(s, i + m[0].length);
+    if (end !== null && /^\s*=>/.test(s.slice(end, end + 80))) return true;
+    return !new RegExp(`</\\s*${m[1]!.replace(/\$/g, "\\$")}\\s*>`).test(s.slice(i));
+  };
+  /** Past the comment at `i`, a tag's. */
+  const comment = () => {
+    const line = s[i + 1] === "/";
+    const end = s.indexOf(line ? "\n" : "*/", i + 2);
+    i = end < 0 ? s.length : line ? end : end + 2;
+  };
   /** A JSX element or fragment at `<`: blanked but for its `{…}` expressions. */
   const markup = () => {
     let from = i++;
     while (i < s.length && /[\w$.:-]/.test(s[i]!)) i++;
     if (tags !== undefined && i > from + 1) tags.push({ name: s.slice(from + 1, i), at: from });
+    // its type arguments: `<List<Item> each={…}>`
+    if (s[i] === "<")
+      for (let depth = 0; i < s.length; ) {
+        const c = s[i]!;
+        if (c === '"' || c === "'" || c === "`") {
+          i++;
+          while (i < s.length && s[i] !== c) i += s[i] === "\\" ? 2 : 1;
+        } else if (c === "/" && (s[i + 1] === "/" || s[i + 1] === "*")) {
+          comment();
+          continue;
+        } else if (c === "<") depth++;
+        else if (c === ">" && s[i - 1] !== "=") depth--;
+        i++;
+        if (depth === 0) break;
+      }
     for (;;) {
       while (i < s.length && /\s/.test(s[i]!)) i++;
       if (i >= s.length) return blank(from, i);
@@ -104,6 +144,10 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
       if (c === "/" && s[i + 1] === ">") {
         i += 2;
         return blank(from, i);
+      }
+      if (c === "/" && (s[i + 1] === "/" || s[i + 1] === "*")) {
+        comment();
+        continue;
       }
       if (c === ">") {
         i++;
@@ -143,6 +187,8 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
   /** Up to the bracket `close` (consumed), or the end. */
   function scan(close: string | null): void {
     let exprStart = true;
+    // the word just read is an `if`, a `while`…: after its `( … )`, a statement
+    let condition = false;
     while (i < s.length) {
       const c = s[i]!;
       const next = s[i + 1];
@@ -166,26 +212,32 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
       } else if (c === "/" && exprStart) {
         regex();
         exprStart = false;
-      } else if (jsx && c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next)) && !GENERIC.test(s.slice(i, i + 80))) {
+      } else if (jsx && c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next)) && !isType()) {
         markup();
         exprStart = false;
       } else if (c === "(" || c === "[" || c === "{") {
         i++;
         scan(c === "(" ? ")" : c === "[" ? "]" : "}");
-        exprStart = c === "{";
+        exprStart = c === "{" || (c === "(" && condition);
+        condition = false;
       } else if (c === ")" || c === "]" || c === "}") {
         i++;
         if (c === close) return;
       } else if (isIdentStart(c)) {
         const start = i;
         while (i < s.length && isIdentPart(s[i]!)) i++;
-        exprStart = s[start - 1] !== "." && EXPR_KEYWORDS.has(s.slice(start, i));
+        const word = s[start - 1] === "." ? "" : s.slice(start, i);
+        exprStart = EXPR_KEYWORDS.has(word);
+        condition = CONDITION_WORDS.has(word);
       } else if (c >= "0" && c <= "9") {
         while (i < s.length && /[\w.]/.test(s[i]!)) i++;
         exprStart = false;
       } else if ((c === "+" || c === "-") && next === c && !exprStart) {
         // a postfix `++`/`--` (after an operand): what follows is an operator, `i++ / 2` a division
         i += 2;
+      } else if (c === "!" && !exprStart && next !== "=" && !/\n\s*$/.test(s.slice(Math.max(0, i - 80), i))) {
+        // a non-null `x!`, on its operand's line: `x! / 2` divides
+        i++;
       } else {
         i++;
         exprStart = true;
