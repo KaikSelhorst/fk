@@ -105,7 +105,9 @@ const DEFAULT_EXPR = /(?:^|;)[ \t]*export\s+default\s+(?!(?:async\s+)?function\s
 /** A module's code with its components registered for hot updates (see the hot option). */
 function hotModule(source: string, code: string, path: string, module: string, ssr: boolean): string {
   const names = new Set<string>();
-  for (const m of source.matchAll(COMPONENT)) names.add(m[1]!);
+  // (the source with its strings, comments and JSX text blanked: a component in a code sample is none)
+  const written = mask(source, /x$/.test(path));
+  for (const m of written.matchAll(COMPONENT)) names.add(m[1]!);
   let entries = [...names];
   // an anonymous default export: named, so it can be registered
   // (found in the code with its strings and comments blanked: a `;export default` in a string is none)
@@ -118,7 +120,7 @@ function hotModule(source: string, code: string, path: string, module: string, s
   if (entries.length === 0) return code;
   // in Bun's dev bundler, called directly (it reads the call; behind a test
   // it does not take it); on the server, registered only (the same regions)
-  const accept = !ssr && !OTHER_EXPORT.test(source);
+  const accept = !ssr && !OTHER_EXPORT.test(written);
   return (
     code +
     // from fk/internal/hot, which only this code imports: Bun's dev server sends a

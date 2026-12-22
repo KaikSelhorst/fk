@@ -215,6 +215,13 @@ describe("the plugin's hot option", () => {
     expect(store).not.toContain("import.meta.hot");
   });
 
+  test("a component's name in a comment, a template or JSX's text is none (#278)", async () => {
+    const source = 'export const code = `\nconst Counter = () => <button>+</button>;\n`;\n/*\nfunction Example() {}\n*/\nexport default function Page() { return <pre>{code}\nconst Shown = 1\n</pre>; }\n';
+    for (const ssr of [false, true]) expect(await transform(source, { ssr })).toMatch(/_\$register\("[^"]+", \{ Page \}\)/);
+    // nor an export there: the module takes its update
+    expect(await transform("/*\nexport const count = 1;\n*/\nexport const Page = () => <b>it's</b>;\nexport const Next = () => <i />;\n")).toMatch(/\{ Page, Next \}\);\nimport\.meta\.hot\.accept/);
+  });
+
   test("on the server: registered, no accept", async () => {
     const out = await transform("export const Page = () => <b />;\n", { ssr: true });
     expect(out).toContain("_$register(");

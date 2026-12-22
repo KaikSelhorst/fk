@@ -28,6 +28,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   became `_$p.label`, a call after a ternary went into its branch). (#276)
 - Compiler: a root left as JSX (`<noscript>`, `<template>`) with an
   expression inside it compiles, no position mark left in it. (#277)
+- `fk dev`: a component's name inside a comment or a template (a page that
+  shows code) is no longer registered as one, a ReferenceError as the page
+  loaded. (#278)
 
 ## [0.57.0] - 2026-12-18
 
