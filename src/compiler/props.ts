@@ -238,7 +238,7 @@ export class PropsRewriter {
     const s = this.src;
     // (the same headers as the scanner's COMPONENT: a capitalized name, or a default export; an arrow or a function)
     const re =
-      /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*(?<dfn>[\w$]*)\s*)?\(|(?:export\s+)?(?:(?:async\s+)?function\s+(?<fn>[A-Z][\w$]*)\s*\(|(?:const|let|var)\s+(?<v>[A-Z][\w$]*)\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\())\s*\{/y;
+      /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*(?<dfn>[\w$]*)\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\(|(?:export\s+)?(?:(?:async\s+)?function\s+(?<fn>[A-Z][\w$]*)\s*(?:<[^()]*>\s*)?\(|(?:const|let|var)\s+(?<v>[A-Z][\w$]*)\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\())\s*\{/y;
     re.lastIndex = start;
     const m = re.exec(s);
     if (m === null) return null;
@@ -246,11 +246,12 @@ export class PropsRewriter {
     const open = re.lastIndex - 1;
     const close = matching(s, open);
     if (close === null) return null;
-    // the rest of the parameter list: an optional type, then `)`
+    // the rest of the parameter list: an optional type and default, then `)`
     let j = close;
     while (/\s/.test(s[j] ?? "")) j++;
     let type = "";
-    if (s[j] === ":") {
+    // (or a default for a call with no props, `= {}`: kept, `_$p = {}`)
+    if (s[j] === ":" || s[j] === "=") {
       const t = typeEnd(s, j);
       if (t === null) return null;
       type = s.slice(j, t);

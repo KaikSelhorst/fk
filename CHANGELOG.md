@@ -17,6 +17,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   goes once it is let go, instead of staying for good. (#292)
 - Compiler: a type's key on a line of its own (no `;` before it) or
   `readonly`, inside a component, is no read of the prop it is named as. (#293)
+- Compiler: destructured props are live in a generic component
+  (`function Card<T>({ title })`, `<T,>({ items }) =>`) and with a default
+  object (`({ title } = {})`), as in any other. (#294)
 
 ## [0.57.1] - 2026-12-22
 

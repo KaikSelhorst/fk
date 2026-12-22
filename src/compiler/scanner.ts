@@ -73,7 +73,7 @@ interface Frame {
  * default (p) =>`): a capitalized name, or a default export.
  */
 const COMPONENT =
-  /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\(|(?:export\s+)?(?:function\s+[A-Z][\w$]*\s*\(|(?:const|let|var)\s+[A-Z][\w$]*\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\())/y;
+  /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*[\w$]*\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\(|(?:export\s+)?(?:function\s+[A-Z][\w$]*\s*(?:<[^()]*>\s*)?\(|(?:const|let|var)\s+[A-Z][\w$]*\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\())/y;
 
 /** What starts a statement on a new line, after an expression (see startsStatement). */
 const STATEMENT = /(?!in(?:stanceof)?(?![\w$\u0080-\uffff]))[\w$\u0080-\uffff]|["'~@#]|!(?!=)|\+\+|--/y;

@@ -640,6 +640,31 @@ export const after = 1;
     expect(read("a ? typeof\n title : 1")).toContain("_$p.title : 1");
   });
 
+  test("destructured props of a generic component, or with a default object: live as any other's (#294)", () => {
+    const warnings: string[] = [];
+    const out = (src: string) => {
+      const c = compile(src, { warn: (w) => warnings.push(w) });
+      expect(() => new Bun.Transpiler({ loader: "tsx" }).transformSync(c)).not.toThrow();
+      return body(c);
+    };
+    expect(out("function Card<T>({ title }: { title: T }) { return <p>{title}</p>; }")).toContain("function Card<T>(_$p: { title: T })");
+    expect(out("export default function Card<T extends { a: 1 }>({ title }: P<T>) { return <p>{title}</p>; }")).toContain("(_$p.title)");
+    expect(out("export default function <T>({ title }: P<T>) { return <p>{title}</p>; }")).toContain("(_$p.title)");
+    expect(out("const List = <T,>({ items }: P<T>) => <p>{items}</p>;")).toContain("const List = <T,>(_$p: P<T>) =>");
+    expect(out("export const List = <T extends Map<string, 1>>({ items }: P<T>) => <p>{items}</p>;")).toContain("(_$p.items)");
+    expect(out("function Card({ title } = {}) { return <p>{title}</p>; }")).toMatch(/function Card\(_\$p\s*= \{\}\)/);
+    expect(out("const Card = ({ title, ...rest } = {}) => <p {...rest}>{title}</p>;")).toContain("(_$p.title)");
+    // its ternary live too, its props by their name as well
+    expect(body(compile("function Gate<T>({ on }: P<T>) { return on ? <a /> : <b />; }"))).toContain("_$if(() => ( _$p.on )");
+    expect(out("const Gate = <T,>(p: P<T>) => p.on ? <a /> : <b />;")).toContain("_$if(() => ( p.on )");
+    expect(warnings).toEqual([]);
+    // a pattern fk cannot rewrite: said, as for any other
+    out("function Card<T>({ a: { b } }: P<T>) { return <p>{b}</p>; }");
+    expect(warnings.length).toBe(1);
+    // no component: a comparison, JSX with parentheses in it
+    expect(out("const A = <b>({'x'})</b>;\nconst B = () => <i />;")).toContain("const A = _$tpl(");
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);
