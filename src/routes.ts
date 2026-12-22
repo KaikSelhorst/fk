@@ -3010,7 +3010,8 @@ const noDone = () => {};
  * 303 to where it came from, or to the redirect the function gave.
  */
 export async function fnResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
-  known = routes;
+  // (none: renderToResponse's, which has no routes; those known stay)
+  if (routes.length > 0) known = routes;
   if (request.method !== "POST") return null;
   const href = request.url;
   const from = href.indexOf("/", href.indexOf("//") + 2);

@@ -1594,6 +1594,16 @@ describe("pages() and sitemap()", () => {
     expect(locs).toEqual(["https://acme.com/posts/ol%C3%A1%20mundo", "https://acme.com/a%20b", "https://acme.com/100%25", "https://acme.com/q%22%3Cx%3E", "https://acme.com/about", "https://acme.com/about"]);
   });
 
+  test("pages(): a POST through renderToResponse (a server of one's own beside the routes) keeps the routes it lists (#299)", async () => {
+    const { renderToResponse } = await import("../src/server");
+    const tree: RouteEntry[] = [{ id: "about", kind: "page", dir: [], seg: "about", load: false, mod: { default: () => null } as never }];
+    await fnResponse(tree, new Request("https://site.test/"));
+    expect(await pages()).toEqual(["/about"]);
+    const r = await renderToResponse(() => "x", { request: new Request("https://site.test/form", { method: "POST" }) });
+    expect(r.status).toBe(200);
+    expect(await pages()).toEqual(["/about"]);
+  });
+
   test("pages(): a page behind a middleware that answers a visitor with no cookie (a guard) is left out; one that only gives locals stays", async () => {
     const asked: string[] = [];
     const tree: RouteEntry[] = [
