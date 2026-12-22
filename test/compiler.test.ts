@@ -619,6 +619,27 @@ export const after = 1;
     expect(() => c("const A = () => <div>{a ? <p><div>x</div></p> : null}</div>;")).toThrow("<div> in a <p>");
   });
 
+  test("destructured props: a type's keys on lines of their own (no `;`), a readonly one, are keys, not reads (#293)", () => {
+    const warnings: string[] = [];
+    const out = (src: string) => {
+      const c = compile(src, { warn: (w) => warnings.push(w) });
+      expect(() => new Bun.Transpiler({ loader: "tsx" }).transformSync(c)).not.toThrow();
+      return body(c);
+    };
+    const card = (inside: string) => out(`function Card({ title }) {\n  ${inside}\n  return <p>{title}</p>;\n}`);
+    expect(card("let x: { a: number\n    title: string } = null!;")).toContain("\n    title: string }");
+    expect(card("interface X {\n    a: Array<string>\n    title: string\n  }")).toContain("\n    title: string\n");
+    expect(card("type X = {\n    a: { b: 1 } // why\n    title?: string\n  };")).toContain("\n    title?: string\n");
+    expect(card("type X = { readonly title: string };")).toContain("{ readonly title: string }");
+    expect(card("type X = {\n    a: 1\n    readonly title: string\n  };")).toContain("\n    readonly title: string\n");
+    expect(warnings).toEqual([]);
+    // a ternary's branch on its line is a read
+    const read = (e: string) => out(`function Card({ title, a }) { return <p>{() => ${e}}</p>; }`);
+    expect(read("a ?\n title : 1")).toContain("_$p.title : 1");
+    expect(read("a ? 1 >\n title : 1")).toContain("_$p.title : 1");
+    expect(read("a ? typeof\n title : 1")).toContain("_$p.title : 1");
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

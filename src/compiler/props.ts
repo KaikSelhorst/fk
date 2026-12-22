@@ -77,6 +77,8 @@ export interface State {
 
 const DECLARATIONS = ["const", "let", "var", "function", "class", "catch"];
 const STATEMENTS = ["const", "let", "var", "function", "class", "export", "import"];
+/** Words an expression goes on after, on the next line too. */
+const OPERATORS = ["typeof", "instanceof", "in", "of", "new", "delete", "void", "await", "yield", "return", "throw", "case", "as", "satisfies", "keyof", "extends"];
 const CONTROL = ["if", "while", "for", "switch", "with"];
 /** What may come right before an object's or a class's method name (`)` is what any closing bracket leaves: a member's `}`). */
 const MEMBER_START = ["{", ",", ")", ";", "get", "set", "async", "static", "*"];
@@ -307,6 +309,8 @@ export class PropsRewriter {
     if (inObject && next === ":") return word;
     // a type's member (`{ name?: string; id!: number }`): a key too
     if (top !== undefined && top.ch === "{" && (this.prev === "{" || this.prev === "," || this.prev === ";") && /^\s*[?!]\s*:/.test(after)) return word;
+    // one on a line of its own, no `;` or `,` before it (`a: number⏎ title: string`), or `readonly`: a key too
+    if (top !== undefined && top.ch === "{" && /^\s*(?:[?!]\s*)?:/.test(after) && (this.prev === "readonly" || this.startsLine(end - word.length))) return word;
     // a declaration or a write: the name would no longer be the prop
     if (DECLARATIONS.includes(this.prev) || this.pattern >= 0) this.bail(scope, "redeclares");
     if (/^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/.test(after) || /(?:\+\+|--)\s*$/.test(this.src.slice(Math.max(0, end - word.length - 4), end - word.length)))
@@ -326,6 +330,18 @@ export class PropsRewriter {
     }
     const read = scope.names.get(word)!;
     return inObject && (next === "," || next === "}") ? `${word}: ${read}` : read;
+  }
+
+  /**
+   * Whether the word at `at` is the first of its line, after what ends a type or an expression: no
+   * operator still waits for it (`a ?⏎ name : b`). A `>` is a type's (`a: Array<string>`) in a member's line.
+   */
+  private startsLine(at: number): boolean {
+    let j = at - 1;
+    while (j >= 0 && /[^\S\n]/.test(this.src[j]!)) j--;
+    if (this.src[j] !== "\n") return false;
+    if (this.prev === ">") return /(?:^|[{;,])\s*(?:readonly\s+)?[\w$]+\s*[?!]?\s*:[^?]*$/.test(this.src.slice(this.src.lastIndexOf("\n", j - 1) + 1, j));
+    return this.prev === ")" || this.prev === "lit" || (/^[\w$]/.test(this.prev) && !OPERATORS.includes(this.prev));
   }
 
   /** Whether the `(` after a word ending at `end` opens a method's parameters: `) {` (or `): T {`) after them. */

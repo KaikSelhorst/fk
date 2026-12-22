@@ -15,6 +15,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   they run with its new value, the error thrown after. (#291)
 - `toast`: one held just as its time was up (its timer late, the page busy)
   goes once it is let go, instead of staying for good. (#292)
+- Compiler: a type's key on a line of its own (no `;` before it) or
+  `readonly`, inside a component, is no read of the prop it is named as. (#293)
 
 ## [0.57.1] - 2026-12-22
 
