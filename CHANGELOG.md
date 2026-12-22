@@ -6,6 +6,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.57.2] - 2026-12-22
+
+Fourteen fixes (#281, #291–#303), the rest of the code review v0.57.1 began.
+Destructured props are live in generic components and with a default object,
+where they were read once without a word. `fk build` writes into an outdir
+that is a link or a mounted volume, and `--compile` finds its executable on
+Windows (not yet run there). A page's status, error or redirect is no longer
+lost with a prefix of one's own, and a POST no longer empties the sitemap. No
+new benchmark: an A/B of the reactivity shows no difference past the noise.
+
 ### Fixed
 
 - `fk build --compile` on Windows finds the executable Bun writes
@@ -3555,7 +3565,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.1...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.2...HEAD
+[0.57.2]: https://github.com/KaikSelhorst/fk/compare/v0.57.1...v0.57.2
 [0.57.1]: https://github.com/KaikSelhorst/fk/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/KaikSelhorst/fk/compare/v0.56.0...v0.57.0
 [0.56.0]: https://github.com/KaikSelhorst/fk/compare/v0.55.2...v0.56.0
