@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
+import { type Dirent, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, relative, sep } from "node:path";
 import { format as formatArgs, promisify } from "node:util";
@@ -1576,9 +1576,22 @@ function routesOrStop<T>(read: () => T): T {
   }
 }
 
-/** What `fk build` writes into its folder (with a server): it empties a folder holding only these. */
+/** What `fk build` writes into its folder (with a server), files and folders: see builtByFk. */
 // (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker; server: --compile's executable)
-const BUILT = new Set(["server.js", "server.js.map", "server", "client", "static", "worker.js", "worker.js.map", "assets", "wrangler.json", ".wrangler"]);
+const BUILT_FILES = new Set(["server.js", "server.js.map", "server", "worker.js", "worker.js.map", "wrangler.json"]);
+const BUILT_FOLDERS = new Set(["client", "static", "assets", ".wrangler"]);
+
+/**
+ * The entries of a folder that are a server build's of fk's: none unless it has
+ * what every one has (server.js, its map and client/; a Worker's worker.js and
+ * wrangler.json), then those of its names and kinds. A folder of yours with a
+ * server/ and a client/ (a monorepo's packages/) is not one (#273).
+ */
+function builtByFk(entries: Dirent[]): Set<string> {
+  const names = new Set(entries.filter((e) => (e.isFile() && BUILT_FILES.has(e.name)) || (e.isDirectory() && BUILT_FOLDERS.has(e.name))).map((e) => e.name));
+  const all = (...of: string[]) => of.every((n) => names.has(n));
+  return all("server.js", "server.js.map", "client") || all("worker.js", "wrangler.json") ? names : new Set();
+}
 
 /** The first line of the .nojekyll fk writes into a static build, the names it wrote under it. */
 const BUILT_LIST = "# written by fk build: GitHub Pages runs no Jekyll here; what it built:";
@@ -1631,11 +1644,13 @@ function checkOutdir(outdir: string, root: string) {
   const jekyll = join(outdir, ".nojekyll");
   const listed = existsSync(jekyll) ? readFileSync(jekyll, "utf8").split("\n") : [];
   const built = listed[0] === BUILT_LIST ? new Set([".nojekyll", ...listed.slice(1)]) : new Set<string>();
-  const other = readdirSync(outdir).filter((n) => !BUILT.has(n) && !built.has(n));
+  const entries = readdirSync(outdir, { withFileTypes: true });
+  const server = builtByFk(entries);
+  const other = entries.map((e) => e.name).filter((n) => !server.has(n) && !built.has(n));
   if (other.length > 0)
     stop(
       `--outdir ${outdir} has files fk build did not write (${other.slice(0, 5).join(", ")}${other.length > 5 ? ", …" : ""}); ` +
-        `fk build empties its folder first: give it a new or empty folder, or one it built (server.js and client/, or a static build listed in its .nojekyll)`,
+        `fk build empties its folder first: give it a new or empty folder, or one it built (server.js, server.js.map and client/; worker.js and wrangler.json; or a static build listed in its .nojekyll)`,
     );
 }
 

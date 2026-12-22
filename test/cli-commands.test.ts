@@ -22,6 +22,28 @@ describe("cli", () => {
     }
   }, 30000);
 
+  test("a folder of yours whose entries have a build's names (server/, client/, assets/): refused, kept (#273)", () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));
+    try {
+      cpSync(EXAMPLE, dir, { recursive: true });
+      rmSync(join(dir, "dist"), { recursive: true, force: true });
+      const files = ["packages/server/index.ts", "packages/client/main.ts", "lib/assets/logo.svg", "api/server.js", "api/client/main.js", "bundles/server.js/a.js", "bundles/server.js.map/a.js", "bundles/client/a.js"];
+      for (const f of files) {
+        mkdirSync(join(dir, f, ".."), { recursive: true });
+        writeFileSync(join(dir, f), "mine");
+      }
+      for (const [out, names] of [["packages", "client, server"], ["lib", "assets"], ["api", "client, server.js"], ["bundles", "client, server.js, server.js.map"]] as const) {
+        const r = Bun.spawnSync([process.execPath, CLI, "build", "--outdir", out], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+        expect(r.exitCode).toBe(1);
+        const found = /has files fk build did not write \(([^)]*)\)/.exec(r.stderr.toString())?.[1];
+        expect(found?.split(", ").sort().join(", ")).toBe(names);
+      }
+      for (const f of files) expect(readFileSync(join(dir, f), "utf8")).toBe("mine");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30000);
+
   test("fk build index.html: the outdir checked and emptied as with routes/ (#148)", () => {
     const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));
     try {

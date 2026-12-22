@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `fk build` no longer empties a folder of yours whose entries only share
+  names with a build's (a monorepo's `packages/` with `server/` and
+  `client/`): it takes a folder for its own by what every build has, files
+  as files and folders as folders. (#273)
+
 ## [0.57.0] - 2026-12-18
 
 fk on Bun 1.5.0, and what it brings: `fk build --compile` makes the
