@@ -64,6 +64,8 @@ interface Frame {
   level: number;
   start: number;
   waits: number;
+  /** the props' warnings before it: those said inside it dropped once it is live (see close) */
+  said: { warnings: number; once: number };
   /** a component's concise body: its props' name, in scope until the frame ends (see propsNames) */
   props?: string | null;
 }
@@ -191,7 +193,7 @@ export class Scanner {
     // expression starts
     const parens: boolean[] = [];
     // what may be a ternary or `&&` to keep, innermost last (browser builds only)
-    const frames: Frame[] = split !== null ? [{ split, kind: "child", level: 0, start: 0, waits: this.waits }] : [];
+    const frames: Frame[] = split !== null ? [{ split, kind: "child", level: 0, start: 0, waits: this.waits, said: props.said() }] : [];
     // (on the server too: the same values, so hydration finds the same regions)
     const tracking = split !== null || inJSX;
     // the next `(` starts a body's parentheses: `(u) => (…)`, `{(…)}`
@@ -219,6 +221,8 @@ export class Scanner {
         // after a word (`return`), a space keeps them apart
         out = out.slice(0, f.start) + (/[\w$]$/.test(out.slice(0, f.start)) ? " " : "") + code;
         this.codegen.uses();
+        // (its test and its branches run again as they change: no prop in it is read once)
+        props.unsay(f.said);
       }
       // for the frames around, its JSX now starts where it does
       if (sp.jsx.length > 0)
@@ -292,7 +296,7 @@ export class Scanner {
           if (b === pending) pending = null;
           bodyNext = null;
         }
-        if (wraps && c === "(") frames.push({ split: newSplit(), kind: "paren", level: level(), start: out.length, waits: this.waits });
+        if (wraps && c === "(") frames.push({ split: newSplit(), kind: "paren", level: level(), start: out.length, waits: this.waits, said: props.said() });
         wraps = false;
       } else if (c === "}" || c === ")" || c === "]") {
         wraps = false;
@@ -367,7 +371,7 @@ export class Scanner {
         const b = bodies[bodies.length - 1];
         if (word === "return" && b !== undefined && b.who !== null && !b.warned) this.earlyReturn(b, start, level());
         if (word === "return" && b !== undefined && b.level === level()) {
-          frames.push({ split: newSplit(), kind: "arrow", level: level(), start: out.length, waits: this.waits });
+          frames.push({ split: newSplit(), kind: "arrow", level: level(), start: out.length, waits: this.waits, said: props.said() });
           wraps = this.nextIs("(");
         }
       } else if (c >= "0" && c <= "9") {
@@ -406,7 +410,7 @@ export class Scanner {
             // is the component's to call, maybe each time, as an event handler is)
             if (this.nextIs("{")) bodyNext = { props: p, who: comp !== null ? comp.who : split !== null && this.hasParams(this.i - 2) ? "a row's function" : null };
             else {
-              frames.push({ split: newSplit(), kind: "arrow", level: l, start: out.length, waits: this.waits, props: p });
+              frames.push({ split: newSplit(), kind: "arrow", level: l, start: out.length, waits: this.waits, said: props.said(), props: p });
               if (p) this.propsNames.push(p);
               wraps = this.nextIs("(");
             }

@@ -688,6 +688,21 @@ export const after = 1;
     }
   });
 
+  test("a prop read in a returned ternary or `&&` of JSX is live: no warning that it is read once (#303)", () => {
+    const warned = (src: string) => {
+      const w: string[] = [];
+      compile(src, { warn: (m) => w.push(m) });
+      return w.length;
+    };
+    expect(warned("function Gate({ on }) { return on ? <a /> : <b />; }")).toBe(0);
+    expect(warned("const Gate = ({ on, off }) => { return on && !off && <b />; };")).toBe(0);
+    expect(warned("function Gate({ on }) { return (on ? <a /> : <b />); }")).toBe(0);
+    // read once: before the return (the same prop, live in it), or returned with no JSX to keep
+    expect(warned("function Gate({ on }) { const x = on ? 1 : 2; return on ? <a>{x}</a> : <b />; }")).toBe(1);
+    expect(warned("function Gate({ on }) { return on ? 1 : 2; }; const A = () => <i />;")).toBe(1);
+    expect(warned("function Gate({ on }) { if (a) { return on ? <a /> : <b />; } const x = on; return <b>{x}</b>; }")).toBeGreaterThan(0);
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

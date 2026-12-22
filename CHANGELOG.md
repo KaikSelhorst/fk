@@ -36,6 +36,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   and one mounted there (a Docker volume) builds instead of failing. (#301)
 - `fk build`: one that fails (a static page that throws) leaves none of its
   own files in `.fk/` or the temporary folder. (#302)
+- Compiler: a prop read in a returned ternary or `&&` of JSX is no longer
+  said to be read once: it is live. (#303)
 
 ## [0.57.1] - 2026-12-22
 

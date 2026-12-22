@@ -214,13 +214,23 @@ export class PropsRewriter {
 
   /** The scanner's position, to roll back when a JSX parse fails. */
   save(): State {
-    return { brackets: this.brackets.length, scopes: this.scopes.slice(), prev: this.prev, warnings: this.warnings.length, once: this.once.size };
+    return { brackets: this.brackets.length, scopes: this.scopes.slice(), prev: this.prev, ...this.said() };
   }
 
   restore(s: State) {
     this.brackets.length = s.brackets;
     this.scopes = s.scopes;
     this.prev = s.prev;
+    this.unsay(s);
+  }
+
+  /** How many warnings there are so far (see unsay). */
+  said(): { warnings: number; once: number } {
+    return { warnings: this.warnings.length, once: this.once.size };
+  }
+
+  /** Takes back the warnings said since `s`: the code they were about is not JSX, or is live. */
+  unsay(s: { warnings: number; once: number }) {
     this.warnings.length = s.warnings;
     if (this.once.size > s.once) this.once = new Set([...this.once].slice(0, s.once));
   }
