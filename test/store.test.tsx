@@ -7,6 +7,33 @@ import { batch, root, effect, For, memo, render, store, unwrap } from "fk";
 const html = (root: HTMLElement) => root.innerHTML.replace(/<!---->/g, "");
 
 describe("store", () => {
+  test("an object with a getter that gives a store's item: kept a getter, live (#321)", () => {
+    const items = store([{ a: 1 }]);
+    const s = store({
+      get first() {
+        return items[0];
+      },
+      // (before the field it reads)
+      get u(): { a: number }[] {
+        return this.user;
+      },
+      user: items,
+    });
+    expect(s.first).toBe(items[0]);
+    expect(s.u).toBe(items);
+    expect(unwrap(s).user).toBe(unwrap(items));
+    const seen: unknown[] = [];
+    root(() => effect(() => void seen.push(s.first?.a)));
+    items[0]!.a = 2;
+    items.shift();
+    expect(seen).toEqual([1, 2, undefined]);
+    const list = store<object[]>([]);
+    list.push({ get first() { return items; } });
+    expect((list[0] as { first: unknown }).first).toBe(items);
+    // a store in a plain field is still its object in the raw data
+    expect(unwrap(store({ in: { items } })).in.items).toBe(unwrap(items));
+  });
+
   test("reads are tracked per property", () => {
     const s = store({ a: 1, b: 2 });
     let runsA = 0;

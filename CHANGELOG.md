@@ -15,6 +15,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   found; the page was served without its data, and no error. (#319)
 - Compiler: destructured props with a comment in them, or in their type, are
   live. (#320)
+- `store()`: an object with a getter that gives a store's item no longer
+  throws. (#321)
 
 ## [0.57.2] - 2026-12-22
 

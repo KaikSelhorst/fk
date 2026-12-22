@@ -121,7 +121,8 @@ function raw(value: unknown, seen?: Set<object>): unknown {
       if (x === null || typeof x !== "object") continue;
       if (!kept) (seen ??= new Set()).add(v), (kept = true);
       const r = raw(x, seen);
-      if (r !== x) (v as Bag)[k] = r;
+      // (a getter's: no value of the object's to replace)
+      if (r !== x && Object.getOwnPropertyDescriptor(v, k)!.get === undefined) (v as Bag)[k] = r;
     }
   return v;
 }
