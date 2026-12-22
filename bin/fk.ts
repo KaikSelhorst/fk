@@ -1690,6 +1690,24 @@ function setAside(outdir: string) {
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(130));
 }
 
+/** The build's own files and folders, for it alone (see scratch). */
+const scratched = new Set<string>();
+/**
+ * `path`, a file or a folder the build makes for itself, removed when the
+ * process ends however it ends (a failed build's process.exit() runs no
+ * `finally`).
+ */
+function scratch(path: string): string {
+  if (scratched.size === 0) {
+    process.on("exit", () => {
+      for (const p of scratched) rmSync(p, { recursive: true, force: true });
+    });
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(130));
+  }
+  scratched.add(path);
+  return path;
+}
+
 /**
  * fk build --static: the app as a folder of files any static host serves
  * (GitHub Pages, Netlify, S3), no server running. Every page is a file
@@ -1737,7 +1755,7 @@ async function staticSite(server: string, out: string, names: Record<string, str
   if (appFile(root, "i18n") !== null)
     console.warn(`\x1b[33mfk\x1b[0m fk build --static: each locale's pages are files under its prefix; the root shows the default locale (a static host cannot send a reader to theirs: a link to alternate() can)`);
   // beside the generated server: fk/routes found from the app, one module for both
-  const entry = join(dirname(server), "static.ts");
+  const entry = scratch(join(dirname(server), "static.ts"));
   writeFileSync(
     entry,
     `// written by fk build --static (do not edit): every page and its data, as files
@@ -1796,7 +1814,7 @@ try {
 }
 `,
   );
-  const temp = mkdtempSync(join(tmpdir(), "fk-site-"));
+  const temp = scratch(mkdtempSync(join(tmpdir(), "fk-site-")));
   try {
     // (emptied by setAside: its own folder stays, a link or a mounted volume)
     mkdirSync(out, { recursive: true });
@@ -1837,7 +1855,7 @@ try {
 async function prerenderBuild(server: string, out: string, names: Record<string, string>, compressed = true): Promise<Record<string, string[]>> {
   if (!scanRoutes(join(routesRoot!, "routes"), () => {}).some((r) => r.paths)) return {};
   // beside the generated server: fk/routes found from the app, one module for both
-  const entry = join(dirname(server), "prerender.ts");
+  const entry = scratch(join(dirname(server), "prerender.ts"));
   writeFileSync(
     entry,
     `// written by fk build (do not edit): the static pages, rendered once
@@ -1880,7 +1898,7 @@ try {
 }
 `,
   );
-  const temp = mkdtempSync(join(tmpdir(), "fk-prerender-"));
+  const temp = scratch(mkdtempSync(join(tmpdir(), "fk-prerender-")));
   try {
     await buildToRun(entry, temp, "prerender", names, server);
     // its own process: the app's modules (a database, timers) end with it
@@ -1994,7 +2012,7 @@ async function workerBuild(server: string, outdir: string, clientDir: string, na
   const statics = await prerenderBuild(server, staticDir, names, false);
   const manifest = resolve(staticDir, "manifest.json");
   const hasStatics = existsSync(manifest);
-  const temp = mkdtempSync(join(tmpdir(), "fk-worker-"));
+  const temp = scratch(mkdtempSync(join(tmpdir(), "fk-worker-")));
   // each static file's ETag, made here from its bytes (Cloudflare's binding gives none): a 304 with no fetch.
   // Weak, as Bun's server sends them. (On workers.dev, Cloudflare drops a Worker's ETag from an HTML answer: a
   // static page is then sent again, ~4 kB in brotli; an endpoint's file keeps its tag)
@@ -2133,7 +2151,7 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   if (site !== undefined) {
     checkOutdir(site, appRoot(server));
     setAside(site);
-    outdir = mkdtempSync(join(tmpdir(), "fk-static-"));
+    outdir = scratch(mkdtempSync(join(tmpdir(), "fk-static-")));
   } else {
     checkOutdir(outdir, appRoot(server));
     setAside(outdir);
@@ -2287,7 +2305,7 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   if (target === "cloudflare") return workerBuild(server, outdir, clientDir, names, t0);
   // compressed while the server builds (it finds the copies when it starts)
   const compressing = compress(clientDir);
-  const temp = mkdtempSync(join(tmpdir(), "fk-build-"));
+  const temp = scratch(mkdtempSync(join(tmpdir(), "fk-build-")));
   const main = join(temp, "server.ts");
   writeFileSync(
     main,

@@ -34,6 +34,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   name and file name without quotes are read, as `formData()` does. (#300)
 - `fk build`: an outdir that is a link keeps it, its folder gets the build,
   and one mounted there (a Docker volume) builds instead of failing. (#301)
+- `fk build`: one that fails (a static page that throws) leaves none of its
+  own files in `.fk/` or the temporary folder. (#302)
 
 ## [0.57.1] - 2026-12-22
 

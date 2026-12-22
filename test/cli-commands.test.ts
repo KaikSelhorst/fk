@@ -63,6 +63,28 @@ describe("cli", () => {
     }
   }, 60000);
 
+  test("a build that fails leaves nothing of its own behind: in .fk/, in the temporary folder (#302)", () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));
+    const temp = mkdtempSync(join(tmpdir(), "fk-cli-"));
+    try {
+      mkdirSync(join(dir, "routes"));
+      writeFileSync(join(dir, "package.json"), '{ "name": "left" }');
+      const build = (code: string, ...a: string[]) => {
+        writeFileSync(join(dir, "routes/index.tsx"), 'import { prerender } from "fk/routes";\nexport const paths = prerender();\n' + code);
+        const r = Bun.spawnSync([process.execPath, CLI, "build", ...a], { cwd: dir, env: { ...process.env, TMPDIR: temp }, stdout: "pipe", stderr: "pipe" });
+        return [r.exitCode, readdirSync(temp).filter((f) => f.startsWith("fk-")), readdirSync(join(dir, ".fk")).filter((f) => f === "prerender.ts" || f === "static.ts")];
+      };
+      for (const args of [[], ["--static"], ["--target", "cloudflare"]]) {
+        expect(build('export default () => { throw new Error("no page"); };\n', ...args)).toEqual([1, [], []]);
+        expect(build('import "./none";\nexport default () => <p>x</p>;\n', ...args)).toEqual([1, [], []]);
+      }
+      expect(build("export default () => <p>x</p>;\n")).toEqual([0, [], []]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(temp, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("a folder of yours whose entries have a build's names (server/, client/, assets/): refused, kept (#273)", () => {
     const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));
     try {
