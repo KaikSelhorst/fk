@@ -501,6 +501,15 @@ describe("streaming", () => {
     r.app.gates.breaks();
     expect(await r.next()).toContain('<script>location.replace("/login")</script>');
     expect(r.done).toBe(true);
+    // one to a javascript: URL (from data): never written as a script that runs it, an error as any other (#274)
+    const x = await serverStream("stream", (app) => app.Broken(), (app) => ((app.control.gated = true), (app.breaking.mode = "script")));
+    await x.next();
+    x.app.gates.breaks();
+    const refused = await x.next();
+    expect(refused).not.toContain("location.replace");
+    expect(refused).not.toContain("alert(1)");
+    expect(strip(refused)).toContain("<p>failed: a redirect to a javascript: URL");
+    expect(x.done).toBe(true);
   });
 });
 

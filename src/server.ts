@@ -16,6 +16,7 @@ import { createRoot } from "./reactive";
 import { fnResponse, routeTail } from "./routes";
 import { shared } from "./resource";
 import { rtl } from "./head";
+import { scriptUrl } from "./elements";
 import { collected, escAttr, markup, streaming, type Later, type UiIds } from "./server/dom";
 
 export interface RenderOptions {
@@ -197,10 +198,13 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
             let r: ReturnType<Later["render"]>;
             try {
               r = pass(data, [], [], { ...newPage(), ids: page.ids }, b.render);
-            } catch (e) {
+            } catch (thrown) {
+              let e = thrown;
               // a redirect thrown once its data came (the page is sent already): the browser goes there
               const to = e instanceof Response && e.status >= 300 && e.status < 400 ? e.headers.get("location") : null;
-              if (to !== null) return write(`<script>location.replace(${JSON.stringify(to).replace(/</g, "\\u003c")})</script>`);
+              // (a javascript: URL would run in the page, as no Location header does: an error, as redirect()'s)
+              if (to !== null && scriptUrl("href", to)) e = new Error("a redirect to a javascript: URL, which would run as code in the page: redirect to a path or a URL");
+              else if (to !== null) return write(`<script>location.replace(${JSON.stringify(to).replace(/</g, "\\u003c")})</script>`);
               // the ErrorBoundary around it: its fallback in place of its content, as written at once
               const c = b.catcher;
               if (c === null || e instanceof Response) throw e;

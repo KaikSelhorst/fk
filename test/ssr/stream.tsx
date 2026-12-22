@@ -40,12 +40,13 @@ export const Page = () => {
 };
 
 // a boundary that throws once its data is there (#212): an error, or a redirect
-export const breaking = { mode: "error" as "error" | "redirect" | "none" };
+export const breaking = { mode: "error" as "error" | "redirect" | "script" | "none" };
 const Breaks = () => {
   const v = resource(later("breaks", "x"));
   const shown = () => {
     if (v.value === undefined || breaking.mode === "none") return v.value ?? "";
     if (breaking.mode === "redirect") throw new Response(null, { status: 302, headers: { location: "/login" } });
+    if (breaking.mode === "script") throw new Response(null, { status: 302, headers: { location: " java\tscript:alert(1)" } });
     throw new Error("broke");
   };
   return <p>{shown}</p>;

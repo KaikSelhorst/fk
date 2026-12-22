@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- A redirect to a `javascript:` URL thrown inside a streamed Suspense is
+  an error (its ErrorBoundary's fallback), never a script the page runs.
+  (#274)
+
 ### Fixed
 
 - `fk build` no longer empties a folder of yours whose entries only share
