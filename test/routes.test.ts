@@ -1140,6 +1140,30 @@ describe("cookies()", () => {
     expect(await get("/plain")).toEqual([null, null]);
   });
 
+  test("an answer made from session().value is the visitor's as one made from cookies() is, signed in or not; one that does not read it is not (#280)", async () => {
+    const tree: RouteEntry[] = [
+      { id: "reads", kind: "endpoint", dir: [], seg: "reads", load: false, mod: { GET: () => (session().value as { user: string } | undefined)?.user ?? "anon" } },
+      { id: "plain", kind: "endpoint", dir: [], seg: "plain", load: false, mod: { GET: () => "same for all" } },
+    ];
+    const id = "b".repeat(22);
+    const store = { get: () => JSON.stringify({ d: { user: "ada" }, e: Date.now() + 60_000, m: 60 }), set: () => {}, delete: () => {} };
+    configureSessions(sessions({ store, maxAge: 60 }));
+    try {
+      const get = async (path: string, cookie?: string) => {
+        const request = at("https://site.test" + path, { headers: cookie === undefined ? {} : { cookie } });
+        // (opened before the request's code runs, as the CLI's server does)
+        await openSession(request);
+        const r = await respond(request, (async () => (await endpointResponse(tree, request)) ?? new Response("none"))());
+        return [await r.json(), r.headers.get("cache-control"), r.headers.get("vary")];
+      };
+      expect(await get("/reads", `session=${id}`)).toEqual(["ada", "private", "Cookie"]);
+      expect(await get("/reads")).toEqual(["anon", "private", "Cookie"]);
+      expect(await get("/plain", `session=${id}`)).toEqual(["same for all", null, null]);
+    } finally {
+      configureSessions();
+    }
+  });
+
   test("Secure by the host the browser asked for: a proxy on this machine asks for http://localhost, the site's cookies still Secure", async () => {
     const login = (url: string, headers: Record<string, string>) =>
       fnResponse(routes, at(url + "/__fk/fn/" + encodeURIComponent("lib/auth.ts#login"), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-fk-call": "1", ...headers }, body: "password=ok" }));

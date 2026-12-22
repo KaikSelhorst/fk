@@ -11,6 +11,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A redirect to a `javascript:` URL thrown inside a streamed Suspense is
   an error (its ErrorBoundary's fallback), never a script the page runs.
   (#274)
+- An answer made from `session().value` is `Cache-Control: private` with
+  `Vary: Cookie`, as one made from `cookies()` is. (#280)
 
 ### Fixed
 

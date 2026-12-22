@@ -2929,6 +2929,8 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
   };
   return {
     get value() {
+      // read: the answer is this visitor's, as one that reads cookies() is (see withCookies)
+      jarFor(request).seen = true;
       return st.value;
     },
     set(data, o) {
