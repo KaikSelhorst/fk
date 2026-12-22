@@ -364,6 +364,11 @@ export class PropsRewriter {
     return !/=>|\bfunction\b/.test(this.src.slice(from, at));
   }
 
+  /** A statement starts on a new line: an arrow component's expression body before it ended (no semicolon). */
+  endExpression() {
+    this.endExpressionBody(";");
+  }
+
   /** An arrow component with an expression body ends at `;`, `,` or the next statement. */
   private endExpressionBody(token: string) {
     const scope = this.top();

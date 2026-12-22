@@ -552,6 +552,39 @@ export const after = 1;
     expect(out.split("\n").findIndex((l) => l.includes("const after"))).toBe(5);
   });
 
+  test("without semicolons, an arrow component's expression ends at its line: the code after it is not its body (#276)", () => {
+    const parses = (code: string) => new Bun.Transpiler({ loader: "tsx" }).transformSync(code);
+    const warnings: string[] = [];
+    const out = (src: string) => {
+      const c = compile(src, { warn: (w) => warnings.push(w) });
+      expect(() => parses(c)).not.toThrow();
+      return body(c);
+    };
+    const badge = "const Badge = ({ label }) => <span>{label}</span>\n";
+    expect(out(`let label = "x"\n${badge}console.log(label)\n`)).toContain("\nconsole.log(label)\n");
+    expect(out(`let label = "x"\n${badge}if (label) go(label)\n`)).toContain("\nif (label) go(label)\n");
+    expect(out(`${badge}type X = { a: 1\n label: 2 }\n`)).toContain("\n label: 2 }");
+    expect(out(`${badge}interface Props { size: number\n label: string }\n`)).toContain("\n label: string }");
+    expect(out(`${badge}list.forEach((label) => go(label))\n`)).toContain("list.forEach((label) => go(label))");
+    expect(out(`${badge}!label && go()\n`)).toContain("\n!label && go()");
+    // past a comment too
+    expect(out(`${badge}/* next */ go(label) // it\ngo(label)\n`)).toContain("/* next */ go(label) // it\ngo(label)");
+    // a ternary's last branch ends there, the call after it is the module's
+    const ternary = out("const A = ({ x }) => x ? <a>1</a> : <b>2</b>\ngo(1)\n");
+    expect(ternary).toContain("_$if(() => ( _$p.x )");
+    expect(ternary).toMatch(/\)\)\n?go\(1\)\n$/);
+    // a comment after it (or at the module's end) leaves it live; one inside it, as written
+    for (const end of ["// next\ngo(1)\n", " // it\ngo(1)", "// last", "/* last\n*/\ngo(1)"]) expect(out(`const A = ({ x }) => x ? <a>1</a> : <b>2</b>${end.startsWith(" ") ? "" : "\n"}${end}`)).toContain("_$if(() => ( _$p.x )");
+    expect(out("const A = ({ x }) => x // why\n ? <a>1</a> : <b>2</b>\n")).not.toContain("_$if(");
+    // one going on past the line: still its body
+    expect(out("const A = ({ a, b }) =>\n  a\n    ? <i>{b}</i>\n    : typeof\n b\n")).not.toMatch(/[^.$\w]b\n/);
+    expect(out("const A = ({ a, b }) => a\n  && b\n;const K = () => <i />;\n")).toContain("&& _$p.b");
+    expect(out("const A = ({ a, b }) => a\n  in b\n;const K = () => <i />;\n")).toContain("in _$p.b");
+    expect(out("const A = ({ a, b }) => a\n  .map(b)\n;const K = () => <i />;\n")).toContain(".map(_$p.b)");
+    expect(out("const A = ({ a, b }) => a\n  != b\n;const K = () => <i />;\n")).toContain("!= _$p.b");
+    expect(warnings).toEqual([]);
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

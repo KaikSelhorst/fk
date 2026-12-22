@@ -75,6 +75,9 @@ interface Frame {
 const COMPONENT =
   /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\(|(?:export\s+)?(?:function\s+[A-Z][\w$]*\s*\(|(?:const|let|var)\s+[A-Z][\w$]*\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*)?\())/y;
 
+/** What starts a statement on a new line, after an expression (see startsStatement). */
+const STATEMENT = /(?!in(?:stanceof)?(?![\w$\u0080-\uffff]))[\w$\u0080-\uffff]|["'~@#]|!(?!=)|\+\+|--/y;
+
 const newSplit = (): Split => ({ ops: [], jsx: [], unsafe: false });
 
 /** Whether a parameter list has a comma outside brackets (`t, i`: two parameters). */
@@ -179,6 +182,11 @@ export class Scanner {
     let depth = 0;
     let squares = 0;
     let exprStart = true; // can an expression start here? (decides `<` and `/`)
+    // since the last token: where its spaces and comments start, whether they hold a line break (see
+    // startsStatement) and a `//` comment (unsafe to split around, inside an expression)
+    let gap = -1;
+    let newLine = false;
+    let lineComment = false;
     // per open `(`: whether it is a condition (`if (x) /re/`), after which an
     // expression starts
     const parens: boolean[] = [];
@@ -228,11 +236,27 @@ export class Scanner {
       const next = s[this.i + 1];
       // anything at the top level after `.map(…)`: it is not the whole child
       if (m !== null && m.close >= 0 && level() === 0 && c !== " " && c !== "\t" && c !== "\n" && c !== "\r" && !(c === "}" && stopAtBrace)) m.other = true;
-      if (c === " " || c === "\t" || c === "\n" || c === "\r") {
+      const space = c === " " || c === "\t" || c === "\n" || c === "\r";
+      if (space || (c === "/" && (next === "/" || next === "*"))) {
+        if (gap === -1) gap = out.length;
+      } else if (gap !== -1) {
+        // without semicolons, a statement on a new line ends the arrow's expression before it, as a `;` would
+        if (newLine && !exprStart && this.startsStatement()) {
+          const between = out.slice(gap);
+          out = out.slice(0, gap);
+          closeTo(level(), true);
+          out += between;
+          props.endExpression();
+        } else if (lineComment) for (const f of frames) f.split.unsafe = true;
+        gap = -1;
+        newLine = lineComment = false;
+      }
+      if (space) {
+        if (c === "\n") newLine = true;
         out += c;
         this.i++;
       } else if (c === "/" && next === "/") {
-        for (const f of frames) f.split.unsafe = true;
+        lineComment = true;
         const end = s.indexOf("\n", this.i);
         const stop = end < 0 ? s.length : end;
         out += s.slice(this.i, stop);
@@ -240,6 +264,7 @@ export class Scanner {
       } else if (c === "/" && next === "*") {
         const end = s.indexOf("*/", this.i + 2);
         const stop = end < 0 ? s.length : end + 2;
+        if (!newLine) newLine = s.slice(this.i, stop).includes("\n");
         out += s.slice(this.i, stop);
         this.i = stop;
       } else if (c === '"' || c === "'" || c === "`" || (c === "/" && exprStart)) {
@@ -391,8 +416,10 @@ export class Scanner {
     }
     if (stopAtBrace) throw new ParseError("unterminated expression");
     // the end of the module ends what is still open (`export default () => a ? <X /> : <Y />`)
+    const between = gap === -1 ? "" : out.slice(gap);
+    if (gap !== -1) out = out.slice(0, gap);
     closeTo(-1, false);
-    return out;
+    return out + between;
   }
 
   /**
@@ -515,6 +542,16 @@ export class Scanner {
         j = open - 1;
       } else return j;
     }
+  }
+
+  /**
+   * Whether the token at `i`, the first of its line after an expression, starts a statement
+   * (JavaScript's automatic semicolon): a word but `in` and `instanceof`, a number, a string, a prefix
+   * operator. An operator, a bracket, a template goes on with the expression.
+   */
+  private startsStatement(): boolean {
+    STATEMENT.lastIndex = this.i;
+    return STATEMENT.test(this.src);
   }
 
   /** Whether the next character past whitespace is `c`. */

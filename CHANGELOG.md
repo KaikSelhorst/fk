@@ -23,6 +23,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A signal written by a child's effect as it is made, which its parent read
   before in its first run, runs the parent again: the page no longer keeps
   the old value. (#275)
+- Compiler: without semicolons, an arrow component's expression ends at its
+  line: the code after it is no longer read as its body (`console.log(label)`
+  became `_$p.label`, a call after a ternary went into its branch). (#276)
 
 ## [0.57.0] - 2026-12-18
 
