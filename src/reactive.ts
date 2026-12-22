@@ -567,6 +567,7 @@ function run(node: Computation) {
   rerun = null;
   node.runId = ++runCounter;
   node.state = CLEAN;
+  const written = pass;
   let value: unknown;
   let again = false;
   let threw = false;
@@ -610,6 +611,9 @@ function run(node: Computation) {
     newSources = prevNew;
     again = rerun === node;
     rerun = prevRerun;
+    // staled while it ran, with nothing written: by a memo it read last time, brought up to date by one it
+    // reads now. What it read is up to date, so it is too (left DIRTY, no later change would reach its readers)
+    if (node.state > CLEAN && pass === written) node.state = CLEAN;
   }
   // a custom equals is not asked about a memo's first value: there is nothing
   // to compare it with (nor about any value after undefined)

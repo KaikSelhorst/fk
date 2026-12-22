@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Reactivity: a memo that changes what it reads and keeps its value no longer
+  leaves its readers stale from then on. (#318)
+
 ## [0.57.2] - 2026-12-22
 
 Fourteen fixes (#281, #291–#303), the rest of the code review v0.57.1 began.

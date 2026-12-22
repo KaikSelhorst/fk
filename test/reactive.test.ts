@@ -1,6 +1,50 @@
 import { describe, expect, test } from "bun:test";
 import { batch, createRoot, effect, isSignal, memo, onCleanup, renderEffect, selector, signal, untrack } from "../src/reactive";
 
+describe("a memo that changes what it reads", () => {
+  test("and keeps its value: its readers still see the next change (#318)", () => {
+    const [x, y] = [signal(0), signal(1)];
+    const a = memo(() => x.value + y.value);
+    const b = memo(() => a.value + y.value);
+    let runs = 0;
+    const c = memo(() => (runs++, y.value % 2 ? a.value : b.value));
+    const seen: number[] = [];
+    createRoot(() => effect(() => void seen.push(c.value)));
+    batch(() => {
+      x.value = -7;
+      y.value = 4;
+    }); // c reads b, which runs a, instead of a: still 1
+    expect([seen, runs]).toEqual([[1], 2]);
+    x.value = 7;
+    expect([seen, runs]).toEqual([[1, 15], 3]);
+    x.value = 8;
+    expect(seen).toEqual([1, 15, 16]);
+  });
+
+  test("an effect that does runs once for the change, and one that writes what it read still runs again (#318)", () => {
+    const [x, y] = [signal(0), signal(1)];
+    const a = memo(() => x.value + y.value);
+    const b = memo(() => a.value + y.value);
+    const seen: number[] = [];
+    createRoot(() => effect(() => void seen.push(y.value % 2 ? a.value : b.value)));
+    batch(() => {
+      x.value = 1;
+      y.value = 4;
+    });
+    expect(seen).toEqual([1, 9]);
+    const z = signal(0);
+    const log: number[] = [];
+    createRoot(() =>
+      effect(() => {
+        log.push(z.value);
+        if (z.value % 3) z.value++;
+      }),
+    );
+    z.value = 1;
+    expect(log).toEqual([0, 1, 2, 3]);
+  });
+});
+
 describe("a cleanup that throws", () => {
   test("a memo's: its readers run with its new value, the error thrown after; they stay live (#291)", () => {
     const a = signal(0);
