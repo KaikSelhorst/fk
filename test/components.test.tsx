@@ -371,6 +371,20 @@ describe.skipIf(!compiled)("components", () => {
     expect(toasts.value).toEqual([b]);
   });
 
+  test("toast: held just as its time is up (the page busy, its timer late), it still goes once let go (#292)", async () => {
+    const toasts = signal(["saved"]);
+    const root = await mount(() => <li id="t" toast={toasts} value="saved" data-duration={20}>saved</li>);
+    const busy = Date.now();
+    while (Date.now() - busy < 40);
+    const el = byId(root, "t");
+    el.dispatchEvent(new Event("pointerenter"));
+    await new Promise((r) => setTimeout(r, 40));
+    expect(toasts.value).toEqual(["saved"]);
+    el.dispatchEvent(new Event("pointerleave"));
+    await new Promise((r) => setTimeout(r, 40));
+    expect(toasts.value).toEqual([]);
+  });
+
   test("toast: its time written on it (data-duration), its value any (#89)", async () => {
     const toasts = signal(["Saved", "Offline"]);
     await mount(() => (

@@ -13,6 +13,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   its path has a space. (#281)
 - Reactivity: a memo's cleanup that throws no longer leaves its readers dead:
   they run with its new value, the error thrown after. (#291)
+- `toast`: one held just as its time was up (its timer late, the page busy)
+  goes once it is let go, instead of staying for good. (#292)
 
 ## [0.57.1] - 2026-12-22
 

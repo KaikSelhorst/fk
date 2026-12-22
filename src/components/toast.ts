@@ -32,6 +32,7 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
   const g = groups.get(s) ?? (groups.set(s, { held: 0, all: new Set() }), groups.get(s)!);
   // its time, read once it is made (its attributes written): none yet, so nothing runs out before
   let left = 0;
+  let timed = false;
   let start = 0;
   let t: ReturnType<typeof setTimeout>;
   let paused = true;
@@ -40,9 +41,10 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
   let gone = false;
   const sync = () => {
     const p = g.held > 0 || document.hidden;
-    if (p === paused || !(left > 0 && left < 1e9)) return;
+    if (p === paused || !timed) return;
     paused = p;
-    if (p) clearTimeout(t), (left -= Date.now() - start);
+    // (held past its time, its timer late: none left, so it goes as soon as it is let go)
+    if (p) clearTimeout(t), (left = Math.max(0, left - (Date.now() - start)));
     else (start = Date.now()), (t = setTimeout(() => on(s, value, false) && off(s, value), left));
   };
   // this toast holds the stack while the pointer or the focus is on it
@@ -71,6 +73,7 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
     if (gone) return;
     const d = el.getAttribute("data-duration");
     left = d === null ? 5000 : +d;
+    timed = left > 0 && left < 1e9;
     // not a number of ms: it would stay for ever, unsaid
     if (process.env.NODE_ENV !== "production" && !(left >= 0))
       console.warn(`fk: toast's data-duration is its time in ms (a number, 0 or Infinity to stay), and got ${JSON.stringify(d)}: it stays until its signal leaves it out`);
