@@ -6,6 +6,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.57.3] - 2026-12-22
+
+Four fixes (#318–#321), most of them of what failed without a word. A memo
+that changes what it reads no longer leaves the page behind its signals, a
+page's `load` is found after any valid TSX before it, and destructured props
+with a comment in them are live. No new benchmark: an A/B of the reactivity
+and of `store()` shows no difference past the noise.
+
 ### Fixed
 
 - Reactivity: a memo that changes what it reads and keeps its value no longer
@@ -3577,7 +3585,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.2...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.3...HEAD
+[0.57.3]: https://github.com/KaikSelhorst/fk/compare/v0.57.2...v0.57.3
 [0.57.2]: https://github.com/KaikSelhorst/fk/compare/v0.57.1...v0.57.2
 [0.57.1]: https://github.com/KaikSelhorst/fk/compare/v0.57.0...v0.57.1
 [0.57.0]: https://github.com/KaikSelhorst/fk/compare/v0.56.0...v0.57.0
