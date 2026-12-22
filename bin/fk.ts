@@ -1577,8 +1577,8 @@ function routesOrStop<T>(read: () => T): T {
 }
 
 /** What `fk build` writes into its folder (with a server), files and folders: see builtByFk. */
-// (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker; server: --compile's executable)
-const BUILT_FILES = new Set(["server.js", "server.js.map", "server", "worker.js", "worker.js.map", "wrangler.json"]);
+// (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker; server, server.exe on Windows: --compile's executable)
+const BUILT_FILES = new Set(["server.js", "server.js.map", "server", "server.exe", "worker.js", "worker.js.map", "wrangler.json"]);
 const BUILT_FOLDERS = new Set(["client", "static", "assets", ".wrangler"]);
 
 /**
@@ -2099,6 +2099,13 @@ export { FkSession };
   console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: deploy it with wrangler deploy -c ${config_} (run it here: wrangler dev -c ${config_}, on Node)`);
 }
 
+/** A file's path from here, to write in a command: `before` it (`./`), quoted if it has a space; as it is on another drive. */
+function runnable(file: string, before = ""): string {
+  const path = relative(process.cwd(), file);
+  const at = isAbsolute(path) || path.startsWith("..") ? path : before + path;
+  return /\s/.test(at) ? `"${at}"` : at;
+}
+
 /**
  * `fk build server.tsx`: dist/client/ (the client, minified, and public/)
  * and dist/server.js, a server of its own (the handler behind Bun.serve,
@@ -2320,18 +2327,19 @@ serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)}${
     // the server compiled ahead of time with Bun's runtime, the client's files and the static pages
     // in it (read beside the server as before: its folder is inside the executable); its .env read
     // where it runs, as bun dist/server.js reads it
-    const exe = join(outdir, "server");
     const assets = ["client", "static"].map((d) => join(outdir, d)).filter((d) => existsSync(d));
-    const made = await Bun.build({ entrypoints: [join(outdir, "server.js")], compile: { aot: true, outfile: exe, assets, autoloadDotenv: true }, throw: false });
+    const made = await Bun.build({ entrypoints: [join(outdir, "server.js")], compile: { aot: true, outfile: join(outdir, "server"), assets, autoloadDotenv: true }, throw: false });
     if (!made.success) {
       for (const log of made.logs) console.error(log);
       process.exit(1);
     }
+    // (as Bun named it: server.exe on Windows)
+    const exe = made.outputs[0]!.path;
     console.log(`  ${relative(process.cwd(), exe).padEnd(40)} ${(statSync(exe).size / 1024 / 1024).toFixed(1)} MB  (the server, its client and Bun's runtime)`);
-    console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with ./${relative(process.cwd(), exe)} (the one file to deploy)`);
+    console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with ${runnable(exe, "./")} (the one file to deploy)`);
     return;
   }
-  console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${relative(process.cwd(), join(outdir, "server.js"))}`);
+  console.log(`\x1b[36mfk\x1b[0m build in ${(performance.now() - t0).toFixed(0)}ms: run it with bun ${runnable(join(outdir, "server.js"))}`);
 }
 
 const ssr = routesRoot !== null || /\.[jt]sx?$/.test(entry);

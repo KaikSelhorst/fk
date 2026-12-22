@@ -1,6 +1,6 @@
 // The fk CLI (bin/fk.ts), run as a real process: fk build --compile, the server as one executable.
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLI, EXAMPLE, freePort, reachable } from "./cli-helpers";
@@ -64,6 +64,25 @@ describe("fk build --compile", () => {
       await server?.exited;
       rmSync(top, { recursive: true, force: true });
       rmSync(alone, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  test("its file named as Bun names it (server.exe on Windows): fk's own, built over; run with its path quoted (#281)", () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-compile-"));
+    try {
+      mkdirSync(join(top, "routes"));
+      writeFileSync(join(top, "routes/index.tsx"), "export default () => <p>x</p>;\n");
+      const build = (...a: string[]) => Bun.spawnSync([process.execPath, CLI, "build", "--outdir", "my out", ...a], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      const b = build("--compile");
+      expect([b.exitCode, b.stderr.toString()]).toEqual([0, ""]);
+      expect(b.stdout.toString()).toContain('run it with "./my out/server" (the one file to deploy)');
+      renameSync(join(top, "my out/server"), join(top, "my out/server.exe"));
+      const again = build();
+      expect([again.exitCode, again.stderr.toString()]).toEqual([0, ""]);
+      expect(again.stdout.toString()).toContain('run it with bun "my out/server.js"');
+      expect(existsSync(join(top, "my out/server.exe"))).toBe(false);
+    } finally {
+      rmSync(top, { recursive: true, force: true });
     }
   }, 60000);
 

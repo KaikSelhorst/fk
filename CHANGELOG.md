@@ -6,6 +6,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `fk build --compile` on Windows finds the executable Bun writes
+  (`server.exe`) and builds over it; the command to run it is quoted when
+  its path has a space. (#281)
+
 ## [0.57.1] - 2026-12-22
 
 Eight fixes from a code review (#273–#280). `fk build` no longer empties a
