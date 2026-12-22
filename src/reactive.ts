@@ -511,44 +511,33 @@ function updateIfNecessary(node: Computation) {
     return;
   }
   if (node.state === ERRED) return retry(node);
+  let error: unknown = NO_ERROR;
   if (node.state === CHECK) {
     const s = node.sources;
-    if (s !== null) {
-      try {
-        for (let i = 0; i < s.length; i += 2) {
-          const src = s[i] as Source;
-          // (a memo whose value is an error: as up to date, its readers already staled when it threw)
-          if (src.state !== CLEAN && src.state !== ERRED) {
-            updateIfNecessary(src as Computation);
-            if ((node.state as number) === DIRTY) break; // the source run may have dirtied us
+    if (s !== null)
+      for (let i = 0; ; i += 2) {
+        try {
+          for (; i < s.length; i += 2) {
+            const src = s[i] as Source;
+            // (a memo whose value is an error: as up to date, its readers already staled when it threw)
+            if (src.state !== CLEAN && src.state !== ERRED) {
+              updateIfNecessary(src as Computation);
+              if ((node.state as number) === DIRTY) break; // the source run may have dirtied us
+            }
           }
+          break;
+        } catch (e) {
+          // a cleanup of a memo it reads threw (the memo's own error is its value, see run): the memo has
+          // its new value, so this one goes on, the error thrown after it
+          if (error === NO_ERROR) error = e;
+          if ((node.state as number) === DIRTY) break;
         }
-      } catch (e) {
-        // a memo it reads threw (failed() made it FAILED too): it runs, and
-        // its own read of the memo throws there, where its try/catch (or its
-        // ErrorBoundary) is, as on its first run
-        if ((node.state as number) !== FAILED) throw e;
       }
-    }
   }
   // (nothing it read changed: up to date, its error still its value if it has one)
   if (node.state === CHECK) node.state = node.val === ERRORED ? ERRED : CLEAN;
   else if (node.state !== CLEAN) run(node); // DIRTY or FAILED
-}
-
-/**
- * A memo threw: it and what was waiting on it (CHECK, being brought up to
- * date through it) become FAILED. Only on errors: the update path itself
- * stays free of try/catch.
- */
-function failed(node: Computation) {
-  node.state = FAILED;
-  const obs = node.observers;
-  if (obs !== null)
-    for (let i = 0; i < obs.length; i += 2) {
-      const o = obs[i] as Computation;
-      if (o.state === CHECK) failed(o);
-    }
+  if (error !== NO_ERROR) throw error;
 }
 
 /** No error caught (see cleanNode). */

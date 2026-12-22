@@ -11,6 +11,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build --compile` on Windows finds the executable Bun writes
   (`server.exe`) and builds over it; the command to run it is quoted when
   its path has a space. (#281)
+- Reactivity: a memo's cleanup that throws no longer leaves its readers dead:
+  they run with its new value, the error thrown after. (#291)
 
 ## [0.57.1] - 2026-12-22
 

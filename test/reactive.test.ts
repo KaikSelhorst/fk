@@ -1,6 +1,61 @@
 import { describe, expect, test } from "bun:test";
 import { batch, createRoot, effect, isSignal, memo, onCleanup, renderEffect, selector, signal, untrack } from "../src/reactive";
 
+describe("a cleanup that throws", () => {
+  test("a memo's: its readers run with its new value, the error thrown after; they stay live (#291)", () => {
+    const a = signal(0);
+    const other = signal(0);
+    const log: number[] = [];
+    let inner = 0;
+    createRoot(() => {
+      const m = memo(() => {
+        const v = a.value;
+        onCleanup(() => {
+          if (v === 0) throw new Error("cleanup");
+        });
+        return v;
+      });
+      const twice = memo(() => m.value * 2);
+      // (a child of its own, of an effect that only checks the memo)
+      effect(() => {
+        void (twice.value > 100);
+        effect(() => void (other.value, inner++));
+      });
+      effect(() => void log.push(twice.value));
+    });
+    expect(() => (a.value = 1)).toThrow("cleanup");
+    expect(log).toEqual([0, 2]);
+    a.value = 2;
+    a.value = 3;
+    expect(log).toEqual([0, 2, 4, 6]);
+    const before = inner;
+    other.value = 1;
+    expect(inner).toBe(before + 1);
+  });
+
+  test("a memo's whose value stays: its reader's other sources still looked at (#291)", () => {
+    const [a, b] = [signal(0), signal(0)];
+    const log: number[] = [];
+    let armed = true;
+    createRoot(() => {
+      const same = memo(() => {
+        a.value;
+        onCleanup(() => {
+          if (armed) throw new Error("cleanup");
+        });
+        return 1;
+      });
+      const next = memo(() => b.value + 1);
+      effect(() => void log.push(same.value + next.value));
+    });
+    expect(() => batch(() => ((a.value = 1), (b.value = 1)))).toThrow("cleanup");
+    armed = false;
+    expect(log).toEqual([2, 3]);
+    b.value = 2;
+    expect(log).toEqual([2, 3, 4]);
+  });
+});
+
 describe("a write by a child while its parent runs", () => {
   test("a signal the parent read before, on its first run: it runs again, as on its later ones (#275)", () => {
     const s = signal(0);
