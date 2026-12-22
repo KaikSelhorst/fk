@@ -6,7 +6,7 @@
 import { Codegen } from "./codegen";
 import { type Attr, type Child, type JSXNode, ParseError } from "./jsx";
 import { decodeEntities } from "./html";
-import { matching, PropsRewriter } from "./props";
+import { Bail, matching, PropsRewriter } from "./props";
 import { CAMEL } from "../events";
 
 /** A DOM event's camel-case name by its name (`keydown` → `KeyDown`): `on:keydown` is a build error naming `onKeyDown`. */
@@ -693,16 +693,45 @@ export class Scanner {
     const start = this.i;
     const mark = this.codegen.mark();
     const state = this.props.save();
+    const { fault, waits } = this;
+    const warnings = this.warnings.length;
+    const names = this.propsNames.length;
+    this.reading++;
     try {
-      return this.codegen.emit(this.element());
+      const node = this.element();
+      if (this.fault === null)
+        try {
+          return this.codegen.emit(node);
+        } catch (e) {
+          if (e instanceof ParseError || e instanceof Bail) throw e;
+          this.fault = e;
+        }
+      // the outermost JSX is JSX: what is wrong in it is a build error
+      if (this.reading === 1) throw this.fault;
+      return "null";
     } catch (e) {
       if (!(e instanceof ParseError)) throw e;
       this.i = start;
       this.codegen.reset(mark);
       this.props.restore(state);
+      this.fault = fault;
+      this.waits = waits;
+      this.warnings.length = warnings;
+      this.propsNames.length = names;
       return null;
+    } finally {
+      this.reading--;
     }
   }
+
+  /** How many JSX reads (see tryJSX) are going on, one inside another. */
+  private reading = 0;
+  /**
+   * The first build error in the JSX being read, thrown once the outermost
+   * is read to its end: until then it may be a generic's `<T>`, and what
+   * follows it comments and strings read as its children.
+   */
+  private fault: unknown = null;
 
   private expect(text: string) {
     if (!this.src.startsWith(text, this.i)) throw new ParseError(`expected ${text}`);
@@ -774,7 +803,7 @@ export class Scanner {
       const ws = this.tagSpace();
       if (this.src.startsWith("/>", this.i) || this.src[this.i] === ">") {
         const fix = /^[a-z]/.test(name) && !name.includes(".") ? setting(attrs) : null;
-        if (fix !== null) throw new Error(`fk: <${name}> (line ${this.src.slice(0, start).split("\n").length}): ${fix}`);
+        if (fix !== null) this.fault ??= new Error(`fk: <${name}> (line ${this.src.slice(0, start).split("\n").length}): ${fix}`);
       }
       if (this.src.startsWith("/>", this.i)) {
         this.i += 2;
@@ -804,7 +833,7 @@ export class Scanner {
         const use = Object.hasOwn(RENAMED, attr) ? RENAMED[attr] : event !== undefined ? `on${event}` : null;
         if (use !== null) {
           const line = this.src.slice(0, at).split("\n").length;
-          throw new Error(`fk: <${name} ${attr}>: use ${use} instead of ${attr} (line ${line})`);
+          this.fault ??= new Error(`fk: <${name} ${attr}>: use ${use} instead of ${attr} (line ${line})`);
         }
       }
       const before = this.i;

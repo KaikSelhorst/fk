@@ -602,6 +602,23 @@ export const after = 1;
       }
   });
 
+  test("a generic's <T> read as an element first: what comes after it is no error, its warnings said once (#279)", () => {
+    const warnings: string[] = [];
+    const c = (src: string) => compile(src, { warn: (w) => warnings.push(w) });
+    expect(c('type F = <T>(x: T) => T;\n// React writes <label htmlFor="x"> here\nexport const A = () => <p />;\n')).toContain("_$tpl(");
+    expect(c("const id = <T extends object>(x: T) => x; // <div className='a'>\nexport const A = () => <p />;\n")).toContain("_$tpl(");
+    expect(c("type F = <T>(x: T) => T;\n// <button on:click={x}> <p data-popover='x'>\nexport const A = () => <p />;\n")).toContain("_$tpl(");
+    // a build error in JSX inside the guess
+    expect(c("type F = <T>(x: T) => T;\nconst s = '{<p><div>x</div></p>}';\nexport const A = () => <p />;\n")).toContain("_$tpl(");
+    expect(warnings).toEqual([]);
+    c("type F = <T>(x: T) => T;\nexport function A() { if (on.value) return <a />; return <b />; }\n");
+    expect(warnings.length).toBe(1);
+    // in JSX, still errors, at any depth
+    expect(() => c('const A = () => <label htmlFor="x" />;')).toThrow("use for instead of htmlFor (line 1)");
+    expect(() => c('const A = () => <div>{a ? <p className="x">1</p> : null}</div>;')).toThrow("use class instead of className");
+    expect(() => c("const A = () => <div>{a ? <p><div>x</div></p> : null}</div>;")).toThrow("<div> in a <p>");
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

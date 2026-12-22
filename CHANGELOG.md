@@ -31,6 +31,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk dev`: a component's name inside a comment or a template (a page that
   shows code) is no longer registered as one, a ReferenceError as the page
   loaded. (#278)
+- Compiler: a generic's `<T>` tried as an element no longer fails the build
+  for a `className` or a `<label htmlFor>` further on, in a comment or a
+  string, nor says a warning twice. (#279)
 
 ## [0.57.0] - 2026-12-18
 
