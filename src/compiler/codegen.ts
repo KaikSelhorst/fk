@@ -374,7 +374,8 @@ export class Codegen {
       this.depth--;
     }
     // the outermost JSX: its expressions at their lines and columns, its line count kept
-    return this.depth === 0 && !r.jsx ? { code: this.place(r.code, node), jsx: false } : r;
+    // (left as JSX too: what is compiled inside it has its marks)
+    return this.depth === 0 ? { code: this.place(r.code, node), jsx: r.jsx } : r;
   }
 
   private nodeCodeIn(node: JSXNode): { code: string; jsx: boolean } {

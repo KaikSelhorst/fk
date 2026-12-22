@@ -585,6 +585,23 @@ export const after = 1;
     expect(warnings).toEqual([]);
   });
 
+  test("a root left as JSX (<noscript>, <template>, an <iframe> or a void element with children): no position mark left in it (#277)", () => {
+    for (const src of [
+      "const A = () => <noscript><Comp x={a} /></noscript>;",
+      "const A = () => <template><p>{x}</p></template>;",
+      "const A = () => <iframe><b>{x}</b></iframe>;",
+      "const A = () => <div children={y}><Comp x={a}>{b}</Comp></div>;",
+      "const A = () => (\n  <noscript>\n    <Comp\n      x={a}\n    />\n  </noscript>\n);\nconst after = 1;",
+    ])
+      for (const ssr of [false, true]) {
+        const out = compile(src, { ssr });
+        expect(out).not.toMatch(/[\uE000\uE001]/);
+        expect(() => new Bun.Transpiler({ loader: "tsx" }).transformSync(out)).not.toThrow();
+        // the code after it at its line
+        if (src.includes("after")) expect(out.split("\n")[7]).toContain("const after = 1;");
+      }
+  });
+
   test("invalid or ambiguous JSX is left for Bun to handle", () => {
     const generic = "const f = <T,>(x: T) => x;";
     expect(compile(generic)).toBe(generic);

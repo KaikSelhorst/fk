@@ -26,6 +26,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Compiler: without semicolons, an arrow component's expression ends at its
   line: the code after it is no longer read as its body (`console.log(label)`
   became `_$p.label`, a call after a ternary went into its branch). (#276)
+- Compiler: a root left as JSX (`<noscript>`, `<template>`) with an
+  expression inside it compiles, no position mark left in it. (#277)
 
 ## [0.57.0] - 2026-12-18
 
