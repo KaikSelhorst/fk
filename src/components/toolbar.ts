@@ -2,7 +2,7 @@
 // attribute. Its controls are one stop in the Tab order (the last one focused, the first at first); the
 // arrow keys (↑ ↓ with aria-orientation="vertical"), Home and End move the focus between them. No
 // signal: a toolbar has no state of its own, its buttons have theirs (`toggle`, `opens`).
-import { tied } from "./shared";
+import { across, tied } from "./shared";
 
 const CONTROLS = "button,input,select,textarea,a[href],[tabindex]";
 
@@ -34,10 +34,9 @@ export function $toolbar(bar: HTMLElement) {
     const i = all.indexOf(t);
     if (i < 0) return;
     const n = all.length;
-    const vertical = bar.getAttribute("aria-orientation") === "vertical";
+    const [next, before] = bar.getAttribute("aria-orientation") === "vertical" ? ["ArrowDown", "ArrowUp"] : across(bar);
     const k = e.key;
-    const to =
-      k === (vertical ? "ArrowDown" : "ArrowRight") ? (i + 1) % n : k === (vertical ? "ArrowUp" : "ArrowLeft") ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
+    const to = k === next ? (i + 1) % n : k === before ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
     if (to < 0) return;
     e.preventDefault();
     all[to]!.focus();

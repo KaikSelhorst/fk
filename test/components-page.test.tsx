@@ -799,6 +799,54 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([share.value, active()]).toEqual([false, "delete"]);
   });
 
+  test("a right-to-left page: ← goes to the next tab, control or menu and into a submenu, → back (#408)", async () => {
+    const view = signal("a");
+    const file = signal(false);
+    const edit = signal(false);
+    const share = signal(false);
+    await page(() => (
+      <main dir="rtl">
+        <div>
+          <button id="a" tab={view} value="a">A</button>
+          <button id="b" tab={view} value="b">B</button>
+        </div>
+        <div role="toolbar">
+          <button id="t1">1</button>
+          <button id="t2">2</button>
+          <button id="t3">3</button>
+        </div>
+        <div role="menubar">
+          <button id="file" opens={file}>File</button>
+          <button id="edit" opens={edit}>Edit</button>
+          <button id="help">Help</button>
+        </div>
+        <div menu={file}>
+          <button id="more" opens={share}>Share</button>
+          <div menu={share}>
+            <button id="email">Email</button>
+          </div>
+        </div>
+        <div menu={edit}>
+          <button id="undo">Undo</button>
+        </div>
+      </main>
+    ));
+    const keys = async (from: string, ...ks: string[]) => {
+      $(from).focus();
+      const out: string[] = [];
+      for (const k of ks) {
+        await key(k);
+        await tick();
+        out.push(active());
+      }
+      return out.join(" ");
+    };
+    expect(await keys("a", "ArrowLeft", "ArrowRight")).toBe("b a");
+    expect(await keys("t1", "ArrowLeft", "ArrowLeft", "ArrowRight")).toBe("t2 t3 t2");
+    expect(await keys("file", "ArrowLeft", "ArrowRight")).toBe("edit file");
+    expect(await keys("file", "ArrowDown", "ArrowLeft", "ArrowRight")).toBe("more email more");
+  });
+
   test("submenu: its item clicked opens it, the menu stays; an item chosen in it closes every menu, the focus back on the first button", async () => {
     const { open, share, chosen } = await withSub();
     await tap($("m"));

@@ -4,7 +4,7 @@
 // written in a menu, opened by one of its items, is a submenu: → opens it, ← and Esc close it, the
 // pointer resting on its item opens it, and an item chosen in it closes every menu it is in.
 import { $popover } from "./popup";
-import { click, off, on, tied, type State } from "./shared";
+import { across, click, off, on, tied, type State } from "./shared";
 
 type Menu = HTMLElement & { $b?: HTMLButtonElement; $i?: () => HTMLElement[]; $q?: boolean; $f?: () => void; $p?: () => void };
 
@@ -75,11 +75,13 @@ export function $menu(el: Menu, s: State, value?: unknown) {
       }
     }
     const sub = subOf(at);
+    // (in a right-to-left page a submenu is at the left: ← opens it, → closes it)
+    const [into, back] = across(el);
     // → on a submenu's item: it opens (its first item focused), or the focus goes in
     // (one whose exit plays is opened again)
-    if (k === "ArrowRight" && sub) return e.preventDefault(), sub.matches(open) ? sub.$i?.()[0]?.focus() : at.click();
+    if (k === into && sub) return e.preventDefault(), sub.matches(open) ? sub.$i?.()[0]?.focus() : at.click();
     // ← in a submenu: it closes, the focus back on its item
-    if (k === "ArrowLeft" && el.parentElement?.closest("[role=menu]")) return e.preventDefault(), on(s, value, false) && off(s, value), el.$b?.focus();
+    if (k === back && el.parentElement?.closest("[role=menu]")) return e.preventDefault(), on(s, value, false) && off(s, value), el.$b?.focus();
     let to =
       k === "ArrowDown" ? (i + 1) % n : k === "ArrowUp" ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
     // a letter: the next item it starts (with Ctrl, Meta or Alt: the page's shortcut, as a listbox leaves it)

@@ -2,7 +2,7 @@
 // each naming the signal and its `value`. The signal says which tab is selected; fk gives the roles,
 // aria-selected, aria-controls, the panels' `hidden`, one tab in the Tab order and the arrow keys.
 import { effect, onCleanup } from "../reactive";
-import { click, idOf, listsOf, plain, tied, type State } from "./shared";
+import { across, click, idOf, listsOf, plain, tied, type State } from "./shared";
 
 /** Per signal, per value: its tab and its panel, to tie together (aria-controls, aria-labelledby). */
 const pairs = new WeakMap<object, Map<unknown, [Element?, Element?]>>();
@@ -30,10 +30,10 @@ function keys(e: KeyboardEvent) {
   if (list === null) return;
   const tabs = [...list.querySelectorAll<HTMLElement>("[role=tab]")].filter((t) => t.closest("[role=tablist]") === list && !t.matches(":disabled"));
   const n = tabs.length;
-  const vertical = list.getAttribute("aria-orientation") === "vertical";
+  const [next, before] = list.getAttribute("aria-orientation") === "vertical" ? ["ArrowDown", "ArrowUp"] : across(list);
   let i = tabs.indexOf(tab);
-  if (e.key === (vertical ? "ArrowDown" : "ArrowRight")) i = (i + 1) % n;
-  else if (e.key === (vertical ? "ArrowUp" : "ArrowLeft")) i = (i - 1 + n) % n;
+  if (e.key === next) i = (i + 1) % n;
+  else if (e.key === before) i = (i - 1 + n) % n;
   else if (e.key === "Home") i = 0;
   else if (e.key === "End") i = n - 1;
   else return;

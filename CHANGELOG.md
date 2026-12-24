@@ -95,6 +95,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   typed in them, the focus) when the list changes, as over a signal. (#403)
 - Components: with the selected tab disabled, the first tab not disabled is in
   the Tab order: Tab skipped the whole list. (#407)
+- Components: in a right-to-left page ← and → follow the screen in tabs, a
+  toolbar, a menubar and submenus. (#408)
 
 ## [0.57.3] - 2026-12-22
 
