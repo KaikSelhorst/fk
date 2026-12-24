@@ -75,6 +75,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   its reads live. (#384)
 - Compiler: an element as an attribute's value without braces (`icon=<b>new</b>`)
   no longer breaks the build. (#385)
+- Compiler: a component declared inside another reads the outer one's destructured
+  props; it looked for them in its own, and found `undefined`. (#386)
 
 ## [0.57.3] - 2026-12-22
 

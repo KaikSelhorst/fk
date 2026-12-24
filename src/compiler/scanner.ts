@@ -73,6 +73,9 @@ interface Frame {
 /** What starts a statement on a new line, after an expression (see startsStatement). */
 const STATEMENT = /(?!in(?:stanceof)?(?![\w$\u0080-\uffff]))[\w$\u0080-\uffff]|["'~@#]|!(?!=)|\+\+|--/y;
 
+/** A destructured component's props, as the code written names them (see PropsRewriter.param). */
+const PARAM = /^_\$p\d*$/;
+
 const newSplit = (): Split => ({ ops: [], jsx: [], unsafe: false });
 
 /** Whether a parameter list has a comma outside brackets (`t, i`: two parameters). */
@@ -381,6 +384,7 @@ export class Scanner {
         }
         const header = HEADER_WORDS.has(word) ? props.header(start) : null;
         if (header !== null) {
+          if (pending !== null && pending.props === "_$p") pending.props = props.param;
           out += header.code;
           this.i = header.end;
           exprStart = false;
@@ -463,7 +467,7 @@ export class Scanner {
     const list = code.slice(0, m.dot);
     // something live: a signal read, or the props (`props`, `_$p`, or the component's own name for them, `p`)
     const root = /^\s*([A-Za-z_$][\w$]*)\s*[.?]/.exec(list)?.[1];
-    if (!/\.value\b/.test(list) && !(root !== undefined && (root === "_$p" || root === "props" || this.propsNames.includes(root)))) return null;
+    if (!/\.value\b/.test(list) && !(root !== undefined && (PARAM.test(root) || root === "props" || this.propsNames.includes(root)))) return null;
     const fn = code.slice(m.open, m.close);
     // one parameter: `t =>`, `(t) =>`, `({ id, text }) =>`, `(t: Todo) =>`
     const head = /^\s*(?:async\s+)?(?:[A-Za-z_$][\w$]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(fn);
@@ -476,7 +480,7 @@ export class Scanner {
       if (end === null) return null;
       row = row.slice(0, k) + row.slice(end);
     }
-    const reads = [...this.propsNames, "_$p", "props"].map((n) => n.replace(/\$/g, "\\$")).join("|");
+    const reads = [...[...this.propsNames, "props"].map((n) => n.replace(/\$/g, "\\$")), "_\\$p\\d*"].join("|");
     if (/\.value\b/.test(row) || new RegExp(`(?<![\\w$.])(?:${reads})\\s*[.?[]`).test(row)) return null;
     this.codegen.uses();
     // `items?.map(…)`: the `?` of its `?.` left out, no list rendering nothing
@@ -515,7 +519,7 @@ export class Scanner {
     while (k >= 0 && /\s/.test(s[k]!)) k--;
     if (s.slice(k - 1, k + 1) !== "if" || /[\w$]/.test(s[k - 2] ?? "")) return;
     const test = s.slice(open + 1, j);
-    const props = b.props !== null && b.props !== "_$p" && b.who !== "a row's function" ? new RegExp(`(?<![\\w$.])${b.props.replace(/\$/g, "\\$")}\\s*(?:\\.|\\?\\.|\\[)`) : null;
+    const props = b.props !== null && !PARAM.test(b.props) && b.who !== "a row's function" ? new RegExp(`(?<![\\w$.])${b.props.replace(/\$/g, "\\$")}\\s*(?:\\.|\\?\\.|\\[)`) : null;
     if (!/\.value\b/.test(test) && !props?.test(test)) return;
     b.warned = true;
     const line = s.slice(0, at).split("\n").length;
