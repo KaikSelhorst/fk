@@ -23,6 +23,7 @@ import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNod
 const MARK = "\uE000";
 const MARK_END = "\uE001";
 import { classify, type Expr } from "./live";
+import { uncomment } from "./props";
 
 /** A string literal, alone (`"/"`). */
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
@@ -149,6 +150,17 @@ function propSources(attrs: Attr[], extra: string | null, thunks: string[] | nul
  * V8 creates about 14× slower (an accessor in an object literal).
  */
 const THUNK_PROPS = new Set(["Match", "Switch", "For"]);
+
+/** A component's child as a value (see childValues). */
+interface ChildValue {
+  code: string;
+  live: boolean;
+  made?: boolean;
+  spread?: boolean;
+}
+
+/** An expression's code that makes elements: JSX compiled in it, or a list or a condition of them. */
+const MAKES = /(?<![\w$])_\$(?:tpl|c|if)\(/;
 
 /** Local names of the THUNK_PROPS components imported from `module` (`import { For as Each } from "fk"`), each with its own name. */
 function thunkComponents(src: string, module: string): Map<string, string> {
@@ -459,16 +471,16 @@ export class Codegen {
     return jsx ? code : `{${code}}`;
   }
 
-  /** Children as values: text as strings, expressions as written (`live` tells which may read a signal). */
-  private childValues(children: Child[]): { code: string; live: boolean }[] {
-    const out: { code: string; live: boolean }[] = [];
+  /** Children as values: text as strings, expressions as written (`live` tells which may read a signal, `made` which makes elements, `spread` a `{...list}`). */
+  private childValues(children: Child[]): ChildValue[] {
+    const out: ChildValue[] = [];
     for (const c of children) {
       if (c.kind === "empty") continue;
       if (c.kind === "text") {
         const t = jsxText(c.raw);
         if (t !== null) out.push({ code: JSON.stringify(t), live: false });
-      } else if (c.kind === "expr") out.push({ code: this.pos(c.code) + c.code, live: classify(c.code).live });
-      else out.push({ code: this.emit(c), live: false });
+      } else if (c.kind === "expr") out.push({ code: this.pos(c.code) + c.code, live: classify(c.code).live, made: MAKES.test(c.code), spread: uncomment(c.code).trimStart().startsWith("...") });
+      else out.push({ code: this.emit(c), live: false, made: true });
     }
     return out;
   }
@@ -511,7 +523,12 @@ export class Codegen {
       node = { ...node, attrs: r.attrs };
       hidden = r.hidden;
     }
-    const kids = this.childValues(node.children);
+    let kids = this.childValues(node.children);
+    // an element beside a live expression: the expression a function of its own, so its change
+    // makes no element again (one array read again would, #397); text alone stays one array of
+    // values, for a component that reads it (`<Title>{n.value} items</Title>`); a spread is no expression
+    if (kids.length > 1 && kids.some((k) => k.live) && kids.some((k) => k.made) && !kids.some((k) => k.spread))
+      kids = kids.map((k) => (k.live ? { code: `() => (${k.code})`, live: false } : k));
     let children: string | null = null;
     if (kids.length > 0) {
       const value = kids.length === 1 ? kids[0]!.code : `[${kids.map((k) => k.code).join(", ")}]`;
