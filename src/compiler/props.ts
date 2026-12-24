@@ -159,7 +159,14 @@ export class PropsRewriter {
         // `catch (name) {`) is a new binding, not a read
         const after = /^\s*(=>|\{)/.exec(this.src.slice(next, next + 40));
         if (after !== null && (after[1] === "=>" || !CONTROL.includes(b.before))) this.bail(scope, "redeclares as a parameter");
+        // with a return type (`(name): string =>`, `function f(name): string {`): not a ternary's `a ? (name) : …`
+        const before = this.src.slice(Math.max(0, b.src - 80), b.src - 1);
+        if (/\bfunction\b\s*\*?\s*[\w$]*\s*$/.test(before) || (/(?:[^=!<>]=|[(,]|\breturn|\basync)\s*$/.test(before) && /^\s*:[^?;]*?=>/.test(this.src.slice(next, next + 200))))
+          this.bail(scope, "redeclares as a parameter");
       }
+      // a pattern with a type, first in a parenthesis or after a comma (`({ name }: Q)`): a parameter's
+      if (b !== undefined && b.used && (b.ch === "{" || b.ch === "[") && (b.before === "(" || b.before === ",") && this.brackets.at(-1)?.ch === "(" && /^\s*\??\s*:/.test(this.src.slice(next, next + 40)))
+        this.bail(scope, "redeclares as a parameter");
       if (this.brackets.length < scope.level || (scope.block && this.brackets.length === scope.level)) this.scopes.pop();
     }
     this.prev = ")";
@@ -321,6 +328,8 @@ export class PropsRewriter {
     if (top !== undefined && top.ch === "{" && (this.prev === "{" || this.prev === "," || this.prev === ";") && /^\s*[?!]\s*:/.test(after)) return word;
     // one on a line of its own, no `;` or `,` before it (`a: number⏎ title: string`), or `readonly`: a key too
     if (top !== undefined && top.ch === "{" && /^\s*(?:[?!]\s*)?:/.test(after) && (this.prev === "readonly" || this.startsLine(end - word.length))) return word;
+    // a parameter with a type (`(name: string)`, `(a, name?: string)`, `(...name: string[])`): no expression has a `:` there
+    if (top !== undefined && top.ch === "(" && ["(", ",", "."].includes(this.prev) && /^\s*\??\s*:/.test(after)) this.bail(scope, "redeclares as a parameter");
     // a declaration or a write: the name would no longer be the prop
     if (DECLARATIONS.includes(this.prev) || this.pattern >= 0) this.bail(scope, "redeclares");
     if (/^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/.test(after) || /(?:\+\+|--)\s*$/.test(this.src.slice(Math.max(0, end - word.length - 4), end - word.length)))
