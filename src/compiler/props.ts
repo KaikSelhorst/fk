@@ -21,6 +21,7 @@
 // A prop read in the body itself, outside JSX and functions
 // (`const upper = name.toUpperCase()`), runs once: the rewriter warns about it
 // too, since the code looks live but is not.
+import type { Codegen } from "./codegen";
 
 /** Thrown when a component's props cannot be rewritten after all: compile() retries without it. */
 export class Bail extends Error {
@@ -47,6 +48,8 @@ interface Scope {
   arrow: boolean;
   at: number;
   component: string;
+  /** the pattern itself, a default of it being scanned: whether one read another of its names (see header) */
+  own?: { read: boolean };
 }
 
 interface Bracket {
@@ -108,6 +111,8 @@ export class PropsRewriter {
     private skip: Set<number>,
     /** the code of a prop's default, written from `from` to `to` in the source, compiled (its JSX, an outer component's props) */
     private compile: (from: number, to: number) => string,
+    /** a point of the code compiled so far, and back to it */
+    private made: Pick<Codegen, "mark" | "reset">,
   ) {}
 
   /** the props' name of the last header rewritten (`_$p`; in a component inside another, `_$p1`) */
@@ -218,7 +223,9 @@ export class PropsRewriter {
     const dot = name.indexOf(".");
     const first = dot === -1 ? name : name.slice(0, dot);
     for (let k = this.scopes.length - 1; k >= 0; k--) {
-      const read = this.scopes[k]!.names.get(first);
+      const { names, own } = this.scopes[k]!;
+      const read = names.get(first);
+      if (read !== undefined && own !== undefined) own.read = true;
       if (read !== undefined) return read + (dot === -1 ? "" : name.slice(dot));
     }
     return name;
@@ -283,10 +290,21 @@ export class PropsRewriter {
     const depth = this.scopes.length || "";
     const param = `_$p${depth}`;
     const slot = `_$d${depth && depth + "_"}`;
-    const pattern = parsePattern(uncomment(s.slice(open + 1, close - 1)), param, slot, (from, to) => this.compile(open + 1 + from, open + 1 + to));
+    const made = this.made.mark();
+    const said = this.said();
+    const pattern = parsePattern(uncomment(s.slice(open + 1, close - 1)), param, slot, (from, to, names) => {
+      const scopes = this.scopes.slice();
+      const own = { read: false };
+      this.scopes.push({ names, level: this.brackets.length, block: false, arrow: false, at: start, component, own });
+      const code = this.compile(open + 1 + from, open + 1 + to);
+      this.scopes = scopes;
+      return own.read ? null : code;
+    });
     if (pattern === null) {
+      this.made.reset(made);
+      this.unsay(said);
       this.warnings.push(
-        `fk: ${component} destructures props with a pattern fk cannot rewrite (nested or computed); they are read once, not kept live (line ${lineOf(s, start)})`,
+        `fk: ${component} destructures props with a pattern fk cannot rewrite (nested, computed, or a default that reads another prop); they are read once, not kept live (line ${lineOf(s, start)})`,
       );
       return null;
     }
@@ -336,6 +354,8 @@ export class PropsRewriter {
     if (top !== undefined && top.ch === "{" && /^\s*(?:[?!]\s*)?:/.test(after) && (this.prev === "readonly" || this.startsLine(end - word.length))) return word;
     // a parameter with a type (`(name: string)`, `(a, name?: string)`, `(...name: string[])`): no expression has a `:` there
     if (top !== undefined && top.ch === "(" && ["(", ",", "."].includes(this.prev) && /^\s*\??\s*:/.test(after)) this.bail(scope, "redeclares as a parameter");
+    // a default that reads another of the pattern's names: the pattern stays as written
+    if (scope.own !== undefined) return (scope.own.read = true), word;
     // a declaration or a write: the name would no longer be the prop
     if (DECLARATIONS.includes(this.prev) || this.pattern >= 0) this.bail(scope, "redeclares");
     if (/^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/.test(after) || /(?:\+\+|--)\s*$/.test(this.src.slice(Math.max(0, end - word.length - 4), end - word.length)))
@@ -568,7 +588,7 @@ const CONSTANT = /^(?:[-+]?(?:\d[\d_]*\.?[\d_]*(?:[eE][-+]?\d+)?|\.\d[\d_]*(?:[e
  * The names a destructuring pattern declares, each with the read of `_$p` that
  * replaces it, and its `...rest` name if any (with the keys it leaves out).
  */
-function parsePattern(body: string, param: string, slots: string, compile: (from: number, to: number) => string): { names: Map<string, string>; rest: string | null; keys: string[]; defaults: number } | null {
+function parsePattern(body: string, param: string, slots: string, compile: (from: number, to: number, names: Map<string, string>) => string | null): { names: Map<string, string>; rest: string | null; keys: string[]; defaults: number } | null {
   const parts: { raw: string; from: number }[] = [];
   let depth = 0;
   let from = 0;
@@ -589,7 +609,7 @@ function parsePattern(body: string, param: string, slots: string, compile: (from
   let rest: string | null = null;
   let defaults = 0;
   // the names whose default is no constant, set once the whole pattern is known to be one fk rewrites
-  const computed: (() => void)[] = [];
+  const computed: (() => boolean)[] = [];
   for (const { raw, from } of parts) {
     const part = raw.trim();
     if (part === "") continue;
@@ -608,7 +628,6 @@ function parsePattern(body: string, param: string, slots: string, compile: (from
     const local = m[2] ?? key;
     const read = `${param}.${key}`;
     const fallback = m[3]?.trim();
-    if (fallback !== undefined && [...names.keys(), local].some((n) => new RegExp(`\\b${n}\\b`).test(fallback))) return null;
     // a constant inline; anything else once per instance, in its slot (an
     // array, so that a default of undefined or null is kept too)
     const set = (value: string | undefined) => names.set(local, value === undefined ? read : `(${read} === undefined ? (${value}) : ${read})`);
@@ -616,9 +635,13 @@ function parsePattern(body: string, param: string, slots: string, compile: (from
     if (fallback === undefined || CONSTANT.test(fallback)) continue;
     const slot = `${slots}${defaults++}`;
     const to = from + raw.trimEnd().length;
-    computed.push(() => set(`(${slot} ??= [${compile(to - fallback.length, to)}])[0]`));
+    computed.push(() => {
+      const code = compile(to - fallback.length, to, names);
+      if (code !== null) set(`(${slot} ??= [${code}])[0]`);
+      return code !== null;
+    });
   }
   if (rest !== null && names.has(rest)) return null;
-  for (const set of computed) set();
+  for (const done of computed) if (!done()) return null;
   return { names, rest, keys, defaults };
 }
