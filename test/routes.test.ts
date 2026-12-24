@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, handshakes, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, d1Store, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, handshakes, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import "./dom-shim";
 import { FkElement } from "../src/internal";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
@@ -1611,6 +1611,19 @@ describe("pages() and sitemap()", () => {
     expect(locs).toEqual(["https://acme.com/posts/ol%C3%A1%20mundo", "https://acme.com/a%20b", "https://acme.com/100%25", "https://acme.com/q%22%3Cx%3E", "https://acme.com/about", "https://acme.com/about"]);
   });
 
+  test("pages(): a prerender() list that fails is asked again, not failed for good (#372)", async () => {
+    let down = true;
+    const list = () => (down ? Promise.reject(new Error("db down")) : Promise.resolve([{ slug: "a" }]));
+    const now: RouteEntry[] = [
+      page("0", ["posts"], "[slug]", { default: () => null, paths: prerender(list) } as RouteModule),
+      { id: "1", kind: "endpoint", dir: [], seg: "sitemap.xml", load: false, mod: { GET: () => sitemap("https://acme.com/") } as RouteModule },
+    ];
+    const ask = () => endpointResponse(now, new Request("http://localhost/sitemap.xml"));
+    await expect(ask()).rejects.toThrow("db down");
+    down = false;
+    expect(await (await ask())!.text()).toContain("https://acme.com/posts/a");
+  });
+
   test("pages(): a POST through renderToResponse (a server of one's own beside the routes) keeps the routes it lists (#299)", async () => {
     const { renderToResponse } = await import("../src/server");
     const tree: RouteEntry[] = [{ id: "about", kind: "page", dir: [], seg: "about", load: false, mod: { default: () => null } as never }];
@@ -1769,6 +1782,29 @@ describe("a server function's arguments", () => {
 });
 
 describe("sqliteStore", () => {
+  test("a store that fails to open the first time is opened by the next request; d1Store's too (#372)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fk-sqlite-"));
+    try {
+      const store = sqliteStore(join(dir, "volume", "sessions.sqlite"));
+      await expect((async () => store.get("a"))()).rejects.toThrow("unable to open database file");
+      mkdirSync(join(dir, "volume"));
+      await store.set("a", "v", new Date(Date.now() + 60_000));
+      expect(store.get("a")).toBe("v");
+      let calls = 0;
+      const query = { bind: () => ({ first: async () => "v", run: async () => {} }) };
+      const DB = { exec: async () => void (++calls === 1 && (await Promise.reject(new Error("D1_ERROR")))), prepare: () => query };
+      serving({ env: { DB } });
+      const d1 = d1Store("DB");
+      await expect((async () => d1.get("a"))()).rejects.toThrow("D1_ERROR");
+      expect(await d1.get("a")).toBe("v");
+      expect(await d1.get("a")).toBe("v");
+      expect(calls).toBe(3);
+    } finally {
+      serving({});
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a session kept in a SQLite file, gone once deleted or expired; a store given as a string says what to write", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fk-sqlite-"));
     try {
