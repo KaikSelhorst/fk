@@ -75,6 +75,7 @@ export const scale: Preset<AnimateOptions & { start?: number }> = /* @__PURE__ *
 /** Its height from 0 (an accordion's panel, a row that opens). */
 export const slide: Preset<AnimateOptions> = /* @__PURE__ */ preset((_, el) => [
   { height: "0px", overflow: "hidden", paddingBlock: "0px", marginBlock: "0px" },
-  // (to its height as laid out: a height of `auto` does not animate)
-  { height: `${(el as HTMLElement).offsetHeight}px`, overflow: "hidden" },
+  // (to its height as laid out: a height of `auto` does not animate; the CSS height, which counts the
+  // padding and the border only with box-sizing: border-box, as offsetHeight always does)
+  { height: getComputedStyle(el).height, overflow: "hidden" },
 ], true);
