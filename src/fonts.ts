@@ -473,7 +473,8 @@ export function fitFonts(
 ): { sheets: string[]; fonts: FittedFont[] } {
   // each family: its names after it, its fallback faces, the file its fallback came from
   const families = new Map<string, { names: string[]; faces: string; file: string; metrics: FontMetrics }>();
-  const pending = new Map<string, { sheet: number; candidates: { bytes: Uint8Array; name: string }[] }>();
+  // (`latin`: how many of its candidates, the first ones, have Latin letters)
+  const pending = new Map<string, { sheet: number; latin: number; candidates: { bytes: Uint8Array; name: string }[] }>();
   const out = sheets.map((css, i) => {
     if (!css.includes("@font-face")) return css;
     return css.replace(/@font-face\s*\{[^}]*\}/g, (face) => {
@@ -499,9 +500,9 @@ export function fitFonts(
       });
       if (family !== undefined && first !== null && !/font-style\s*:\s*(italic|oblique)/i.test(face)) {
         const key = bare(family);
-        const p = pending.get(key) ?? { sheet: i, candidates: [] };
-        // (a face for Latin text first: a family split by unicode-range has one per script)
-        if (covers(rangeOf(face), 0x61)) p.candidates.unshift(first);
+        const p = pending.get(key) ?? { sheet: i, latin: 0, candidates: [] };
+        // (the faces for Latin text first, in their order: a family split by unicode-range has one per script)
+        if (covers(rangeOf(face), 0x61)) p.candidates.splice(p.latin++, 0, first);
         else p.candidates.push(first);
         pending.set(key, p);
       }

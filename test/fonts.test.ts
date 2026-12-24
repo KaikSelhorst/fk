@@ -141,6 +141,15 @@ describe("fonts: a fallback fitted from a font file's metrics", () => {
     expect(fonts).toEqual([{ family: "My Sans", file: expect.stringMatching(/^my-sans-/), fallbacks: [{ local: "Arial", size: "102.84%" }, { local: "Roboto", size: "103.02%" }] }]);
   });
 
+  test("a family of several weights: its fallback fitted to the first face, not the last (#358)", () => {
+    const face = (b: Uint8Array, weight: number) => `@font-face{font-family:"My Sans";font-weight:${weight};src:url(data:font/ttf;base64,${Buffer.from(rewrap(b, "ttf")).toString("base64")})}`;
+    const fitted = (css: string) => fitFonts([css + `.a{font-family:"My Sans",sans-serif}`], "", () => null, () => {}).fonts[0]!.fallbacks;
+    const [sans, wide] = [fitted(face(geist, 400)), fitted(face(mono, 400))];
+    expect(sans).not.toEqual(wide);
+    expect(fitted(face(geist, 400) + face(mono, 700))).toEqual(sans);
+    expect(fitted(face(mono, 400) + face(geist, 700))).toEqual(wide);
+  });
+
   test("a built stylesheet's images past 4 kB taken out of it (Bun writes up to 128 kB in, as base64); a small one stays", () => {
     const big = Buffer.alloc(10_000, 3);
     const written: string[] = [];
