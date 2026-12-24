@@ -23,6 +23,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   as another path, is an error; from a user, it picked another endpoint. (#331)
 - `server()`: a type annotation with a `;` in it (`ServerFn<[{ a: string; b: number
   }], void>`) no longer fails the build. (#332)
+- `store()`: `Object.freeze()` and `Object.seal()` on an object of a store no
+  longer throw. (#333)
 
 ## [0.57.3] - 2026-12-22
 
