@@ -207,7 +207,7 @@ describe("compiler", () => {
     expect(body(out)).not.toContain("<section>"); // no raw JSX left in the code
     // in a component's props: only the expression moves out
     const g = compile(`async function* g() { return <p><C x={yield 1} y={z.value} /></p>; }`);
-    expect(g).toContain("get x() { return (_$a1_0); }, get y() { return (z.value); }");
+    expect(g).toContain("x: (_$a1_0), get y() { return (z.value); }");
     expect(g).toContain("((_$a1_0) => _$tpl(");
     expect(g).toContain(")(yield 1)");
     // `await`/`yield` in strings or as property names are not the keywords

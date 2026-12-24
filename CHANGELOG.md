@@ -35,6 +35,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Compiler: a handler with an `await` in it (`onClick={async () => { await save();
   }}`) no longer stops the JSX around it from updating, nor loses the variable of
   the row it is in. (#350)
+- Compiler: two `await` in one JSX, one's text the start of the other's (`{await a}
+  <Card x={await ab} />`), are no longer mixed up; one in the props of a component
+  with no element around it builds. (#351)
 
 ## [0.57.3] - 2026-12-22
 
