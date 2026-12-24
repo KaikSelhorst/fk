@@ -62,6 +62,21 @@ export const Broken = () => (
   </main>
 );
 
+// its ErrorBoundary shows its fallback before the data comes (#354)
+const AtOnce = (): any => {
+  throw new Error("at once");
+};
+export const BrokenTwice = () => (
+  <main>
+    <ErrorBoundary fallback={(e: Error) => <p>failed: {e.message}</p>}>
+      <Suspense fallback={<p>loading</p>}>
+        <Breaks />
+      </Suspense>
+      <AtOnce />
+    </ErrorBoundary>
+  </main>
+);
+
 // a boundary whose client goes before its data comes (#222): what ran of it, and whether its owner went
 export const gone = { rendered: 0, cleaned: 0 };
 const Counted = () => {

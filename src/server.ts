@@ -469,11 +469,12 @@ const SWAP =
 /**
  * The script that shows an ErrorBoundary's fallback (written once, before the first): the nodes between
  * `<!--fk-e<id>-->` and `<!--/fk-e<id>-->` give way to the template's content, a boundary still waiting
- * inside them going with them.
+ * inside them going with them. With no such comments (what is around it failed already, its own fallback
+ * there), nothing is shown.
  */
 const CATCH =
   "<script>$fke=function(i){var d=document,t=d.getElementById('fk-e'+i),w=d.createTreeWalker(d,128),s,n,x;" +
-  "while((s=w.nextNode())&&s.data!=='fk-e'+i);for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-e'+i;n=x){x=n.nextSibling;n.remove()}" +
+  "while((s=w.nextNode())&&s.data!=='fk-e'+i);if(!s){t.remove();d.currentScript.remove();return}for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-e'+i;n=x){x=n.nextSibling;n.remove()}" +
   "s.replaceWith(t.content);n.remove();t.remove();d.currentScript.remove()};document.currentScript.remove()</script>";
 /** The ErrorBoundaries' markers left at the end of a streamed page: removed. */
 const CLEAR =

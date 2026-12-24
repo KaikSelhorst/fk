@@ -43,6 +43,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   left it out. (#352)
 - `modal` and `popover`: a dialog or a popover that takes the place of an open one
   of the same signal stays open; it closed at once. (#353)
+- Streaming: a boundary that fails after its ErrorBoundary already shows its
+  fallback no longer throws in the page. (#354)
 
 ## [0.57.3] - 2026-12-22
 
