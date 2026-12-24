@@ -1947,9 +1947,13 @@ function jsonc(text: string): unknown {
       i = text.indexOf("*/", i + 2);
       if (i === -1) break;
       i++;
-    } else out += c;
+    } else {
+      // (a trailing comma: the last thing before this bracket, never a string's text)
+      if (c === "}" || c === "]") out = out.replace(/,\s*$/, "");
+      out += c;
+    }
   }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
+  return JSON.parse(out);
 }
 
 /**
