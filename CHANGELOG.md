@@ -6,6 +6,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Compiler: a function in a component, with a return type and a parameter named
+  as a destructured prop, no longer breaks the build. (#326)
+
 ## [0.57.3] - 2026-12-22
 
 Four fixes (#318–#321), most of them of what failed without a word. A memo
