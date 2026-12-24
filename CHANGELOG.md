@@ -69,6 +69,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   another app's nodes and the page's with it. (#374)
 - `fk build --target cloudflare`: a text in wrangler.jsonc with `,]` or `,}` in it is
   kept as written. (#375)
+- `fk build`'s server: an encoding the client refuses (`accept-encoding: gzip;q=0`)
+  is not sent. (#376)
 
 ## [0.57.3] - 2026-12-22
 
