@@ -14,18 +14,35 @@
 import { href, type Params, type ParamsOf, type RouteKey, type RouteMap } from "./router";
 import type { TypedResponse } from "./routes";
 
-/** A value as `JSON.stringify` writes it and `JSON.parse` gives it back: a Date is a string, functions are left out. */
-export type Json<T> = T extends { toJSON(): infer J }
+/** What JSON has no form for: a key with it is left out, in an array it is null. */
+type Unwritten = undefined | symbol | ((...args: never[]) => unknown);
+/** Whether `T` may be one of them (false for unknown and any: the app said nothing of it). */
+type MayMiss<T> = unknown extends T ? false : [Extract<T, Unwritten>] extends [never] ? false : true;
+
+/**
+ * A value as `JSON.stringify` writes it and `JSON.parse` gives it back: a Date
+ * is a string, functions are left out, a key that may be undefined may be
+ * missing (`string | undefined`: `?: string`), or null in an array.
+ */
+export type Json<T> = unknown extends T
+  ? T
+  : T extends { toJSON(): infer J }
   ? Json<J>
   : T extends string | number | boolean | null
     ? T
-    : T extends undefined | symbol | ((...args: never[]) => unknown)
+    : T extends Unwritten
       ? never
       : T extends readonly (infer U)[]
-        ? Json<U>[]
+        ? (Json<U> | (MayMiss<U> extends true ? null : never))[]
         : T extends object
-          ? { -readonly [K in keyof T as Json<T[K]> extends never ? never : K]: Json<T[K]> }
+          ? Flat<
+              { -readonly [K in keyof T as [Json<T[K]>] extends [never] ? never : MayMiss<T[K]> extends true ? never : K]: Json<T[K]> } & {
+                -readonly [K in keyof T as [Json<T[K]>] extends [never] ? never : MayMiss<T[K]> extends true ? K : never]?: Json<T[K]>;
+              }
+            >
           : never;
+/** An intersection as one object type (what an editor shows). */
+type Flat<T> = { [K in keyof T]: T[K] };
 
 /** A response with a known status and body (see Reply). */
 export interface Typed<T, S extends number> extends Omit<Response, "status" | "ok" | "json"> {
