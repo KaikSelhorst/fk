@@ -1676,17 +1676,18 @@ const fileName = (e: RouteEntry) => ["routes", ...e.dir, e.seg === "" ? "index" 
 
 /**
  * Whether `value` is plain data (what a connection keeps across platforms:
- * objects, arrays, strings, numbers, booleans, null), and its size as JSON.
+ * objects, arrays, strings, numbers, booleans, null, undefined), and its size as JSON.
  */
 function plainSize(value: unknown): number {
   const seen = new Set<object>();
   const check = (v: unknown): boolean => {
-    if (v === null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") return true;
+    if (v == null || typeof v === "string" || typeof v === "number" || typeof v === "boolean") return true;
     if (typeof v !== "object" || seen.has(v)) return false;
     seen.add(v);
     const proto = Object.getPrototypeOf(v);
     if (proto !== Object.prototype && proto !== null && !Array.isArray(v)) return false;
-    return Object.values(v).every(check);
+    // (one inside itself is refused, one met twice is not)
+    return Object.values(v).every(check) && seen.delete(v);
   };
   return check(value) ? JSON.stringify(value).length : -1;
 }
