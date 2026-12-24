@@ -226,8 +226,20 @@ export class Scanner {
     };
     // ends the frames deeper than `l` (a bracket closed), or at `l` too (a `,` or `;` ends an arrow's body)
     const closeTo = (l: number, same: boolean) => {
-      for (let f = frames[frames.length - 1]; f !== undefined && f.kind !== "child" && (f.level > l || (same && f.level === l && f.kind === "arrow")); f = frames[frames.length - 1]) close();
+      for (;;) {
+        const f = frames[frames.length - 1];
+        const a = arrows[arrows.length - 1];
+        // (an arrow's own frame, and those inside it, before the arrow itself)
+        if (f !== undefined && f.kind !== "child" && frames.length > (a?.frames ?? 0) && (f.level > l || (same && f.level === l && f.kind === "arrow"))) close();
+        else if (a !== undefined && (a.level > l || (same && a.level === l))) this.waits = arrows.pop()!.waits;
+        else break;
+      }
     };
+    // an `await` in a function is that function's: what is around it waits for nothing (a handler's, #350).
+    // `waits` as it was before each arrow's expression body, and each `{` of a block (in an expression, only a
+    // function has one; null: an object's), given back as it ends
+    const arrows: { level: number; frames: number; waits: number }[] = [];
+    const braces: (number | null)[] = [];
     while (this.i < s.length) {
       const c = s[this.i]!;
       const next = s[this.i + 1];
@@ -270,8 +282,11 @@ export class Scanner {
         exprStart = false;
         props.token("lit");
       } else if (c === "{" || c === "(" || c === "[") {
-        if (c === "{") depth++;
-        else if (c === "(") parens.push(this.afterConditionWord());
+        if (c === "{") {
+          depth++;
+          // a block: after a value (`foo()`, a type's name), a `)` or a `>` (`=>`, `Promise<void>`)
+          braces.push(!exprStart || /[)>]/.test(s[this.tokenBefore(this.i)] ?? "") ? this.waits : null);
+        } else if (c === "(") parens.push(this.afterConditionWord());
         else squares++;
         out += c;
         this.i++;
@@ -302,6 +317,7 @@ export class Scanner {
             if (b.props) this.propsNames.pop();
           }
           depth--;
+          this.waits = braces.pop() ?? this.waits;
         } else if (c === "]") squares--;
         if (m !== null && m.open >= 0 && m.close < 0 && c === ")" && level() === 1) m.close = out.length;
         out += c;
@@ -397,6 +413,7 @@ export class Scanner {
         if (c === ">" && s[this.i - 2] === "=") {
           const comp = pending !== null && pending.arrow && pending.level === l ? pending : null;
           if (comp !== null) pending = null;
+          if (!this.nextIs("{")) arrows.push({ level: l, frames: frames.length, waits: this.waits });
           if (comp !== null || tracking) {
             const p = comp?.props ?? null;
             // (a row's function: an arrow with parameters in a child, `{(t) => …}`, `{list.map((t) => …)}`; one given to a prop

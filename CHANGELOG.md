@@ -32,6 +32,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   no longer ends it. (#336)
 - `session()`: the error for data too big for a cookie names a store fk takes,
   `sqliteStore(…)`. (#337)
+- Compiler: a handler with an `await` in it (`onClick={async () => { await save();
+  }}`) no longer stops the JSX around it from updating, nor loses the variable of
+  the row it is in. (#350)
 
 ## [0.57.3] - 2026-12-22
 
