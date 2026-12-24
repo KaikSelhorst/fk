@@ -6,6 +6,17 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.57.4] - 2026-12-24
+
+Forty-four fixes (#326–#413) from a sweep of the whole framework: props that
+stopped updating (a default with JSX in it, a component inside another, text
+right inside a provider or a `<Suspense>`), a store's list that made every row
+again, tabs with no tab to reach by keyboard, and what the server and the
+browser wrote differently. #411 can show new type errors in an app: where it
+read, as always there, data that may be undefined. An A/B of the table against
+0.57.3 (Chrome, CPU 4×, 6 rounds) has nothing slower past the noise; the bundle
+of its app is 9.2 kB gzip, from 9.0.
+
 ### Fixed
 
 - Compiler: a function in a component, with a return type and a parameter named
@@ -3682,7 +3693,8 @@ First version.
 - Memory with 1,000 rows: **2.6 MB** (lowest among the frameworks).
 - Bundle: **4.8 kB** gzip (smallest among the frameworks).
 
-[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.3...HEAD
+[Unreleased]: https://github.com/KaikSelhorst/fk/compare/v0.57.4...HEAD
+[0.57.4]: https://github.com/KaikSelhorst/fk/compare/v0.57.3...v0.57.4
 [0.57.3]: https://github.com/KaikSelhorst/fk/compare/v0.57.2...v0.57.3
 [0.57.2]: https://github.com/KaikSelhorst/fk/compare/v0.57.1...v0.57.2
 [0.57.1]: https://github.com/KaikSelhorst/fk/compare/v0.57.0...v0.57.1

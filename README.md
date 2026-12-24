@@ -29,7 +29,7 @@ fk runs on Bun (tested with 1.5.0). It is not on npm: add it from its Git
 repository, at a release tag.
 
 ```bash
-bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.57.3
+bun add git+ssh://git@github.com/KaikSelhorst/fk.git#v0.57.4
 bunx fk dev      # a routes/ folder or an index.html in the current folder
 bunx fk build    # production build (--target cloudflare, --static)
 bunx fk check    # what is wrong, at its file and line, without running the app
