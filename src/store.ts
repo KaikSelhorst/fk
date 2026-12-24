@@ -175,6 +175,8 @@ const objects: ProxyHandler<Bag> = {
     const d = Object.getOwnPropertyDescriptor(target, key);
     if (d === undefined || "value" in d) target[key] = v;
     else if (d.set !== undefined) d.set.call(receiver, v);
+    // (as on a plain object in a module)
+    else throw new TypeError(`fk: ${String(key)} has only a getter in this store, and a value was assigned to it: write what the getter reads, or give it a setter`);
     if (had) notify(this, key, v);
     else
       batch(() => {
