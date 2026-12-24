@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, handshakes, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import "./dom-shim";
 import { FkElement } from "../src/internal";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
@@ -1808,4 +1808,16 @@ describe("after()", () => {
       serving({});
     }
   });
+});
+
+test("a socket's locals in fk dev: undefined, and one object under two keys, are plain data; a cycle and a class instance are not (#329)", async () => {
+  const entry = { dir: [], seg: "socket", mod: {} } as unknown as RouteEntry;
+  const open = (params: Record<string, unknown>) => handshakes.socket(entry, params as never, [], "http://a/socket", "/socket", new Request("http://a/socket"), { socket: {} } as never);
+  const user = { id: 1 };
+  // (no platform to upgrade it: past the check, a 400)
+  expect((await open({ user: undefined })).status).toBe(400);
+  expect((await open({ user, author: user })).status).toBe(400);
+  const loop: Record<string, unknown> = {};
+  loop.self = loop;
+  for (const bad of [{ loop }, { at: new Date() }, { f() {} }]) expect(open(bad)).rejects.toThrow("fk expected plain data");
 });
