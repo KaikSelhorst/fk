@@ -143,6 +143,27 @@ describe("server rendering and hydration", () => {
     }
   });
 
+  test.skipIf(process.env.FK_COMPILE === "0")("live children right inside a context provider, an ErrorBoundary, a Suspense: updated, rendered in the browser or hydrated (#396)", async () => {
+    const markup = await serverRender("basic", (app) => app.Inside({}));
+    const { shown, Inside } = basic;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const made = container();
+    const stop = render(<Inside />, made);
+    const roots = [takeOver(markup, () => <Inside />), made];
+    try {
+      const input = roots.map((r) => r.querySelector("input"));
+      expect(roots.map((r) => r.textContent)).toEqual(["1 items102", "1 items102"]);
+      shown.value = 5;
+      expect(roots.map((r) => r.textContent)).toEqual(["5 itemsmany26", "5 itemsmany26"]);
+      expect(roots.map((r) => r.querySelector("input"))).toEqual(input);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      shown.value = 1;
+      stop();
+      warn.mockRestore();
+    }
+  });
+
   test("a pre's or a textarea's content starting with a line feed: one more written before it, which the HTML parser drops (#35)", async () => {
     const page = (name: string, props: Record<string, unknown>) => serverRender("basic", (app) => app[name](props)).then(strip);
     expect(await page("Code", { code: "\nfoo" })).toBe("<pre>\n\nfoo</pre>");

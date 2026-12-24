@@ -1,7 +1,7 @@
 // Fixtures for test/ssr.test.tsx: rendered on the server (a server build) and
 // hydrated in the browser shim. Live reads are written as functions: the
 // suite also runs without the compiler (FK_COMPILE=0).
-import { Dynamic, For, memo, signal } from "fk";
+import { context, Dynamic, ErrorBoundary, For, memo, signal, Suspense } from "fk";
 
 export const count = signal(1);
 export const items = signal(["a", "b"]);
@@ -90,3 +90,20 @@ export const Rows = (p: { rows: string[] }) => (
 );
 // the keys style takes in lowercase for a vendor, and float's (#220)
 export const StyledVendors = () => <p style={{ cssFloat: "left", webkitLineClamp: 2, mozAppearance: "none" }}>a</p>;
+/** Live children written right inside a provider, a boundary, a Suspense (#396). */
+export const shown = signal(1);
+const Tone = context("plain");
+export const Inside = () => (
+  <div>
+    <Tone value="dark">
+      <input />
+      {shown.value} items
+    </Tone>
+    <Tone value="light">{shown.value > 1 && "many"}</Tone>
+    <ErrorBoundary fallback="failed">{10 / shown.value}</ErrorBoundary>
+    <Suspense fallback="wait">
+      <b />
+      {shown.value + 1}
+    </Suspense>
+  </div>
+);
