@@ -754,3 +754,57 @@ describe("errors and recovery", () => {
   });
 });
 
+describe("a memo whose value is an error, run again by a later read (#327)", () => {
+  const setup = () => {
+    const [x, c] = [signal(1), signal(0)];
+    let fails = true;
+    const bad = memo(() => {
+      if (fails) throw new Error("no");
+      return 0;
+    });
+    const read = () => {
+      try {
+        return bad.value;
+      } catch {
+        return -1;
+      }
+    };
+    return { x, c, read, safe: memo(() => (read(), x.value)), mend: () => (fails = false) };
+  };
+
+  test("an effect that read a memo catching it still follows that memo", () => {
+    const { x, c, read, safe } = setup();
+    const seen: number[] = [];
+    createRoot(() =>
+      effect(() => {
+        c.value;
+        const s = safe.value;
+        read();
+        seen.push(s);
+      }),
+    );
+    c.value = 1;
+    x.value = 2;
+    expect(seen.at(-1)).toBe(2);
+    x.value = 3;
+    expect(seen.at(-1)).toBe(3);
+  });
+
+  test("so does one through a memo, and one made after the error", () => {
+    const { x, c, read, safe } = setup();
+    safe.value;
+    c.value = 1;
+    const through = memo(() => {
+      const s = safe.value + c.value;
+      read();
+      return s;
+    });
+    const seen: number[] = [];
+    createRoot(() => effect(() => void seen.push(through.value)));
+    x.value = 2;
+    expect(seen.at(-1)).toBe(3);
+    c.value = 2;
+    x.value = 3;
+    expect(seen.at(-1)).toBe(5);
+  });
+});
