@@ -20,7 +20,7 @@
 //   placed from there (row by row as tall as written, the scrollbar faster).
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
-import { $attr, $child, $el, FkElement, Index, onMount } from "./dom";
+import { $attr, $child, $el, $ref, FkElement, Index, onMount } from "./dom";
 import { access, memo, onCleanup, signal, untrack, type Reactive, type ReadonlySignal } from "./reactive";
 
 export interface VirtualListProps<T> {
@@ -34,6 +34,8 @@ export interface VirtualListProps<T> {
   overscan?: number;
   class?: string;
   style?: string;
+  /** the scroller, once made (its scrollTop, to go to a row) */
+  ref?: (el: HTMLElement) => void;
   /** a row: its item and its index in the list, as signals (a row shows another item as the list scrolls) */
   children: (item: ReadonlySignal<T>, index: ReadonlySignal<number>) => any;
   [key: string]: any;
@@ -101,6 +103,10 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   // the other props: attributes (live when they are getters) and `on…` handlers
   for (const k of Object.keys(props)) {
     if (OWN.has(k)) continue;
+    if (k === "ref") {
+      $ref(outer, props.ref);
+      continue;
+    }
     const d = Object.getOwnPropertyDescriptor(props, k)!;
     // on…, any case: a handler, or nothing (a string would be an inline handler)
     if (/^on/i.test(k)) {

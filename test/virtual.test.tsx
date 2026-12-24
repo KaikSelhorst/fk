@@ -46,6 +46,17 @@ describe("VirtualList", () => {
     expect(shown(root)).toEqual(range(15).map((t, i) => [t, i * 10] as const));
   });
 
+  test("its ref gets the scroller, and is no attribute (#373)", () => {
+    const refs: unknown[] = [];
+    const root = mount(() => (
+      <VirtualList each={range(5)} rowHeight={10} height={100} ref={(el) => refs.push(el)} id="v">
+        {(item: any) => <p>{item}</p>}
+      </VirtualList>
+    ));
+    expect(refs).toEqual([parts(root).scroller]);
+    expect(parts(root).scroller.getAttributeNames().sort()).toEqual(["id", "style"]);
+  });
+
   test("scrolling moves rows of the pool, it creates none", () => {
     const root = mount(() => (
       <VirtualList each={range(1000)} rowHeight={10} height={100} overscan={2}>

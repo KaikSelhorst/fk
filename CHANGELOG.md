@@ -63,6 +63,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sessions and sitemaps: `sqliteStore()`, `d1Store()` and a `prerender()` list that
   fail the first time are tried again by the next request, not failed until the
   server restarts. (#372)
+- `VirtualList`: its `ref` gets the scroller; it was called with `undefined`.
+  (#373)
 
 ## [0.57.3] - 2026-12-22
 
