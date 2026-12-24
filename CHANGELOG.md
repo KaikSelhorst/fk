@@ -21,6 +21,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   language and its `x-default`) are both in the page. (#330)
 - `href()`, `navigate()` and `api`: a parameter of `.` or `..`, which a URL reads
   as another path, is an error; from a user, it picked another endpoint. (#331)
+- `server()`: a type annotation with a `;` in it (`ServerFn<[{ a: string; b: number
+  }], void>`) no longer fails the build. (#332)
 
 ## [0.57.3] - 2026-12-22
 

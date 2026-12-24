@@ -345,7 +345,10 @@ export function findServerCalls(masked: string, local: string, file: string): Se
       );
     }
     // `const name = server(` (or with `export`, a type annotation) at the top level
-    const decl = depthAt[start] === 0 ? /(?:^|[\n;}])\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=\s*$/.exec(s.slice(Math.max(0, start - 600), start)) : null;
+    // (what is in brackets left out: an annotation's `{ a: string; b: number }`)
+    let before = "";
+    if (depthAt[start] === 0) for (let k = Math.max(0, start - 4000); k < start; k++) before += depthAt[k] === 0 || (depthAt[k] === 1 && /[)\]}]/.test(s[k]!)) ? s[k] : s[k] === "\n" ? "\n" : " ";
+    const decl = depthAt[start] === 0 ? /(?:^|[\n;}])\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=\s*$/.exec(before) : null;
     if (decl === null)
       throw new ServerFnError(
         `${file}:${lineOf(s, start)}: server() is called here, not as \`const name = server(…)\` at the module's top level. ` +
