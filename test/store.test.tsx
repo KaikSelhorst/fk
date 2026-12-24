@@ -388,3 +388,15 @@ test("an object or an array of a store can be frozen or sealed, and still read (
   open.in = { n: 3 };
   expect(seen).toEqual([1, 2, 3]);
 });
+
+test("a write to a property with only a getter is a TypeError, as on a plain object (#334)", () => {
+  const state = store({
+    a: 1,
+    get double() {
+      return this.a * 2;
+    },
+  }) as { a: number; double: number };
+  expect(() => (state.double = 5)).toThrow("double has only a getter in this store");
+  state.a = 2;
+  expect(state.double).toBe(4);
+});

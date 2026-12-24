@@ -25,6 +25,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   }], void>`) no longer fails the build. (#332)
 - `store()`: `Object.freeze()` and `Object.seal()` on an object of a store no
   longer throw. (#333)
+- `store()`: a write to a property with only a getter is a TypeError, as on a
+  plain object; it did nothing, without a word. (#334)
 
 ## [0.57.3] - 2026-12-22
 
