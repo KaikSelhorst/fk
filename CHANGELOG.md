@@ -19,6 +19,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   under two keys, no longer has the handshake refused. (#329)
 - Head: `<link rel="alternate">` of two `hreflang` to one URL (a site's default
   language and its `x-default`) are both in the page. (#330)
+- `href()`, `navigate()` and `api`: a parameter of `.` or `..`, which a URL reads
+  as another path, is an error; from a user, it picked another endpoint. (#331)
 
 ## [0.57.3] - 2026-12-22
 
