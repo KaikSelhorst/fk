@@ -792,3 +792,24 @@ describe("a form posted with a file and no enctype: a warning", () => {
     expect(w).toEqual([]);
   });
 });
+
+test("a parameter named as a destructured prop, with a type or a return type: redeclared, the build goes on (#326)", () => {
+  const inner = [
+    "const f = (title: string): string => title;",
+    "function f(a: number, title?: string): string { return title! }",
+    "const f = ({ title }: Q): string => title;",
+    "const f = (...title: string[]): string => title[0]!;",
+    "const o = { f(title: string): string { return title } };",
+    "const f = xs.map((title): string => title);",
+  ];
+  for (const code of inner) {
+    const warnings: string[] = [];
+    const out = compile(`export function Card({ title }: P) { ${code} return <p>{title}</p>; }`, { warn: (w) => warnings.push(w) });
+    expect(() => new Bun.Transpiler({ loader: "tsx" }).transformSync(out)).not.toThrow();
+    expect(out).toContain("{ title }: P");
+    expect(warnings.join()).toContain("redeclares as a parameter");
+  }
+  // no parameter: a ternary's middle, live
+  for (const code of ["a ? (title) : { x: 1 }", "a ? (title) : () => 1", "a ? g({ title }) : (x) => 1", "g(b, a ? title : 1)"])
+    expect(compile(`export function Card({ title }: P) { const f = () => ${code}; return <p>{title}</p>; }`)).toContain("(_$p.title)");
+});
