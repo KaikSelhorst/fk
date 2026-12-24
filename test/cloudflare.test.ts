@@ -10,7 +10,7 @@ const APP: Record<string, string> = {
   "package.json": `{ "name": "@me/shop-front", "private": true }`,
   "wrangler.jsonc": `{
     // the app's own: merged in
-    "vars": { "GREETING": "hi, \\"you\\"" },
+    "vars": { "GREETING": "hi, \\"you\\"", "PATTERN": "[a, b,] {c,} // d", /* the last */ },
     "routes": [{ "pattern": "shop.example.com", "custom_domain": true }],
     "d1_databases": [{ "binding": "DB", "database_name": "shop", "database_id": "x" }],
   }`,
@@ -101,7 +101,8 @@ describe("fk build --target cloudflare", () => {
       name: "shop-front",
       main: "worker.js",
       compatibility_flags: ["nodejs_compat"],
-      vars: { GREETING: 'hi, "you"' },
+      // (a string as written, what looks like a trailing comma or a comment in it too: #375)
+      vars: { GREETING: 'hi, "you"', PATTERN: "[a, b,] {c,} // d" },
       routes: [{ pattern: "shop.example.com", custom_domain: true }],
       // a D1's migrations where the app keeps them (this file is in dist/)
       d1_databases: [{ binding: "DB", migrations_dir: "../migrations" }],

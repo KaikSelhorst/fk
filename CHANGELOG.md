@@ -67,6 +67,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (#373)
 - `render()`: unmounting takes out the app's own nodes; it emptied the container,
   another app's nodes and the page's with it. (#374)
+- `fk build --target cloudflare`: a text in wrangler.jsonc with `,]` or `,}` in it is
+  kept as written. (#375)
 
 ## [0.57.3] - 2026-12-22
 
