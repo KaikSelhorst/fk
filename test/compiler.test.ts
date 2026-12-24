@@ -222,6 +222,9 @@ describe("compiler", () => {
     // a member path is flagged (2): a store property's text can be its sink
     expect(compile(`const el = <p>{row.label}</p>;`)).toContain(", 2, 0)");
     expect(compile(`const el = <p>{row.label || "x"}</p>;`)).toContain(", 0, 0)");
+    // (not a prop: the parent's expression, maybe computed; a property of one is, #392)
+    for (const c of ["({ label }: P) => <p>{label}</p>", "(p: P) => <p>{p.label}</p>"]) expect(compile(`const Row = ${c};`)).toContain(", 0, 0)");
+    for (const c of ["({ row }: P) => <p>{row.label}</p>", "(p: P) => <p>{p.row.label}</p>"]) expect(compile(`const Row = ${c};`)).toContain(", 2, 0)");
     for (const code of ["a", "1", '"s"', "() => x", "(e) => go(e)", "function () {}"]) expect(live(code)).toBe(false);
     // `x.value` is passed as `x` (deref flag): a signal is then bound directly
     expect(compile(`const el = <p>{row.label.value}</p>;`)).toContain("_$i) => (row.label)");

@@ -182,6 +182,18 @@ export class Codegen {
   /** delegated event types used in this module */
   private delegated = new Set<string>();
 
+  /** the props' names of the components around the JSX being compiled (the scanner's) */
+  propsNames: readonly string[] = [];
+
+  /**
+   * Whether a member path is a prop (`p.label`, `_$p.label`): an expression of the parent's, maybe
+   * computed (`Math.min(state.n, 100)`), so never taken for the store property it reads (#392).
+   */
+  private isProp(path: string): boolean {
+    const [root, ...keys] = path.trim().split(".");
+    return keys.length === 1 && (/^_\$p\d*$/.test(root!) || root === "props" || this.propsNames.includes(root!));
+  }
+
   /** see thunkComponents */
   private thunked: Map<string, string>;
   /** the elements around the JSX being compiled, within a template (a head tag inside <head> or <svg> stays) */
@@ -614,7 +626,7 @@ export class Codegen {
     const arg = (x: Expr) => {
       if (!x.live) return { v: value(x.code), extra: "" };
       const i = values.push(x.code) - 1;
-      return { v: "v", extra: `, ${x.deref ? 1 : x.path ? 2 : 0}, ${i}` };
+      return { v: "v", extra: `, ${x.deref ? 1 : x.path && !this.isProp(x.code) ? 2 : 0}, ${i}` };
     };
 
     const walk = (el: ElementNode, path: number[], parentSvg: boolean, ancestors: string[]): string => {
