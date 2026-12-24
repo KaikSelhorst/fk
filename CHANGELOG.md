@@ -38,6 +38,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Compiler: two `await` in one JSX, one's text the start of the other's (`{await a}
   <Card x={await ab} />`), are no longer mixed up; one in the props of a component
   with no element around it builds. (#351)
+- `fk build`: a call right after a function (`(async () => …)()`, `[…].forEach(…)`)
+  runs on every page that imports its module; one that did not use the function
+  left it out. (#352)
 
 ## [0.57.3] - 2026-12-22
 

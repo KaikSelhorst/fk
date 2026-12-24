@@ -523,6 +523,9 @@ export function statements(m: string): [number, number][] {
   // code seen since the statement's start; a function's or a class's declaration ends with its body's brace
   let seen = false;
   let declares = false;
+  // the open brace is the declaration's body's, not one of a type before it (`function f(): { a: string } {`,
+  // `class A<T extends { a: 1 }> {`): what follows the body is another statement, a call's `(` or `[` too (#352)
+  let body = false;
   let last = -1;
   const close = (end: number) => {
     if (seen) out.push([start, end]);
@@ -537,11 +540,12 @@ export function statements(m: string): [number, number][] {
       seen = true;
       declares = /^(?:export\s+(?:default\s+)?)?(?:async\s+function\b|function\b|(?:abstract\s+)?class\b|(?:const\s+)?enum\b|interface\b|declare\b)/.test(m.slice(i, i + 40));
     }
+    if (depth === 0 && c === "{" && declares) body = !/(?:[:|&<,=?]|=>|\b(?:extends|implements|is|keyof|typeof|readonly|infer))\s*$/.test(m.slice(Math.max(start, last - 12), last + 1));
     if (!space) last = i;
     if (c === "(" || c === "[" || c === "{") depth++;
     else if (c === ")" || c === "]" || c === "}") {
       depth--;
-      if (depth === 0 && c === "}" && declares && !/^\s*[.,(?[{]/.test(m.slice(i + 1, i + 20))) close(i + 1);
+      if (depth === 0 && c === "}" && declares && body) close(i + 1);
     } else if (depth === 0 && c === ";") close(i + 1);
     else if (depth === 0 && c === "\n" && seen) {
       // a new statement on the next line: it starts with a declaration's keyword, and this one cannot go on

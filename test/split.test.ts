@@ -23,6 +23,16 @@ const parse = (code: string, a: Analysis) => {
 };
 
 describe("a module's parts", () => {
+  test("a call right after a function, a class or an enum is a statement of its own: the base's (#352)", () => {
+    for (const call of ["(async () => { start(); })();", "[1, 2].forEach((x) => start(x));", "(() => start())();"])
+      for (const decl of ["function A() { return 1; }", "async function A(): Promise<{ a: number } | null> { return null; }", "function A(x: number): { a: number } { return { a: x }; }", "class A<T extends { a: 1 }> { x() { return 2; } }", "class A extends Object { y() {} }"]) {
+        const code = `import { start } from "./s";\nexport ${decl}\n${call}\nexport function B() { return "b"; }\n`;
+        const a = parts(code);
+        expect(a.items.map((it, k) => [it.names.join(), it.pure, a.partOf[k] === 0])).toEqual([["A", true, false], ["", false, true], ["B", true, false]]);
+        parse(code, a);
+      }
+  });
+
   test("each export its own part; what runs, and what it uses, the base (part 0)", () => {
     const code = `import { log } from "./log";
 const shape = (s: string) => "<" + s + ">";
