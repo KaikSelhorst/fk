@@ -81,6 +81,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   "open" }`) no longer turns off the component's live props. (#390)
 - Components: ↓ and ↑ in a `listbox` whose chosen option is disabled go on from it,
   no longer from the start. (#391)
+- Reactivity: a prop computed from a store's property (`percent={Math.min(state.n,
+  100)}`) no longer shows the property itself once it changes. (#392)
 
 ## [0.57.3] - 2026-12-22
 

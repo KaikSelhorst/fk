@@ -261,6 +261,27 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     expect(root.firstChild!.firstChild).toBe(t);
   });
 
+  test("a prop computed from a property is not the property, though their values are the same at first (#392)", () => {
+    const s = store({ n: 50, on: false, row: { label: "a" } });
+    const Bar = ({ percent }: { percent: number }) => <b>{percent}</b>;
+    const Card = (p: { children?: any }) => <p>{p.children}</p>;
+    const Row = ({ row }: { row: { label: string } }) => <i>{row.label}</i>;
+    const root = container();
+    render(
+      <div>
+        <Bar percent={Math.min(s.n, 100)} />
+        <Card>{s.on && "ready"}</Card>
+        <Row row={s.row} />
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe("<div><b>50</b><p></p><i>a</i></div>");
+    s.n = 150;
+    s.on = true;
+    s.row.label = "b";
+    expect(html(root)).toBe("<div><b>100</b><p>ready</p><i>b</i></div>");
+  });
+
   test("a path that is not the property's value as is stays a binding", () => {
     const s = store({ label: "a" });
     const root = container();
