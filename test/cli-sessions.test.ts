@@ -90,7 +90,10 @@ describe("sessions", () => {
         // too big for a cookie: an error that says what to do
         expect((await fetch(`${s.base}/big`, { method: "POST" })).status).toBe(500);
         await s.stop();
-        expect(await new Response(s.proc.stderr).text()).toContain("too big for a cookie");
+        const said = await new Response(s.proc.stderr).text();
+        expect(said).toContain("too big for a cookie");
+        // (a store it takes, not a string: #337)
+        expect(said).toContain('store: sqliteStore("sessions.sqlite")');
         // a new secret first, the old one still opening what it sealed
         const r = await serve(dir, { KEY_NEW: NEW, KEY_OLD: OLD });
         try {

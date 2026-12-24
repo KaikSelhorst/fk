@@ -2904,7 +2904,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
     // its sealed size known now: base64url of the nonce, the text and the tag
     if (store === undefined && Math.ceil(((28 + new TextEncoder().encode(text).length) * 4) / 3) + 2 > SESSION_MAX)
       throw new Error(
-        `session(): its data is too big for a cookie (${new TextEncoder().encode(text).length} bytes; a browser keeps 4 kB with the seal). fk expected less: keep an id and read the rest from the database, or give routes/session.ts a store (\`store: "sessions.sqlite"\`).`,
+        `session(): its data is too big for a cookie (${new TextEncoder().encode(text).length} bytes; a browser keeps 4 kB with the seal). fk expected less: keep an id and read the rest from the database, or give routes/session.ts a store (\`store: sqliteStore("sessions.sqlite")\`).`,
       );
     const jar = jarFor(request).api;
     if (store === undefined) jar.set(c.name, seal(c, text), options(maxAge));
