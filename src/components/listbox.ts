@@ -105,7 +105,6 @@ export function $listbox(box: HTMLElement, s: State) {
     const k = e.key;
     const all = enabled(box);
     const n = all.length;
-    const i = all.indexOf(l.options.get(s.peek())!);
     // letters typed half a second apart at most are one search; a space then is one of them
     const going = e.timeStamp - at < 500;
     if (k === "Enter" || (k === " " && !going)) {
@@ -116,7 +115,16 @@ export function $listbox(box: HTMLElement, s: State) {
     }
     // a horizontal list (aria-orientation): ← → in place of ↑ ↓
     const across = box.getAttribute("aria-orientation") === "horizontal";
-    let to = k === (across ? "ArrowRight" : "ArrowDown") ? Math.min(i + 1, n - 1) : k === (across ? "ArrowLeft" : "ArrowUp") ? Math.max(i - 1, 0) : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
+    const next = k === (across ? "ArrowRight" : "ArrowDown");
+    const prev = k === (across ? "ArrowLeft" : "ArrowUp");
+    const chosen = l.options.get(s.peek());
+    let i = chosen === undefined ? -1 : all.indexOf(chosen);
+    // the chosen one disabled: from where it is among the others (none past it that way: it stays)
+    if (i < 0 && chosen !== undefined) {
+      i = around(box, all, chosen, !prev);
+      if ((next && i === n - 1) || (prev && i === 0)) return e.preventDefault();
+    }
+    let to = next ? Math.min(i + 1, n - 1) : prev ? Math.max(i - 1, 0) : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
     // letters typed: the next option they start; one letter again and again goes through those it starts
     if (k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
       typed = (going ? typed : "") + k.toLowerCase();
