@@ -72,6 +72,36 @@ describe("the document's head", () => {
     html.removeAttribute("lang");
   });
 
+  test("several <html>: the latest with each attribute has it, whichever goes first; then what the page had (#355)", () => {
+    const html = document.documentElement as any;
+    html.setAttribute("lang", "fr");
+    const on = [signal(true), signal(true), signal(false)];
+    const dispose = render(
+      <div>
+        {() => (on[0]!.value ? <html lang="ar" class="a" /> : null)}
+        {() => (on[1]!.value ? <html lang="pt" /> : null)}
+        {() => (on[2]!.value ? <html data-x="1" lang={null} /> : null)}
+      </div>,
+      container(),
+    );
+    const now = () => ["lang", "dir", "class", "data-x"].map((k) => html.getAttribute(k));
+    expect(now()).toEqual(["pt", null, "a", null]);
+    on[0]!.value = false;
+    expect(now()).toEqual(["pt", null, null, null]);
+    on[0]!.value = true;
+    expect(now()).toEqual(["ar", "rtl", "a", null]);
+    on[2]!.value = true;
+    expect(now()).toEqual([null, null, "a", "1"]);
+    on[2]!.value = false;
+    on[0]!.value = false;
+    on[1]!.value = false;
+    expect(now()).toEqual(["fr", null, null, null]);
+    on[1]!.value = true;
+    dispose();
+    expect(now()).toEqual(["fr", null, null, null]);
+    html.removeAttribute("lang");
+  });
+
   test("<html> with children: an error that says fk writes the document", () => {
     expect(() =>
       render(
