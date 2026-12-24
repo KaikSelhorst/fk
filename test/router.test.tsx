@@ -1170,3 +1170,11 @@ describe("view transitions", () => {
     expect(html(root)).toBe("<p>about</p>");
   });
 });
+
+test("a parameter of . or .. is an error, in a rest's parts too: a URL would read another path (#331)", () => {
+  const to = href as (key: string, o: object) => string;
+  for (const id of [".", ".."]) expect(() => to("/users/[id]", { params: { id } })).toThrow("a route's parameter has the segment");
+  expect(() => to("/docs/[...path]", { params: { path: "a/../b" } })).toThrow("a route's parameter has the segment");
+  expect(to("/users/[id]", { params: { id: "..." } })).toBe("/users/...");
+  expect(to("/docs/[...path]", { params: { path: "a/.b/c..d" } })).toBe("/docs/a/.b/c..d");
+});
