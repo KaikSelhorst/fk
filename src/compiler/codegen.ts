@@ -173,6 +173,8 @@ export class Codegen {
    * strings nor as `.yield`): they cannot move into a template's getter.
    */
   readonly suspending = new Set<string>();
+  /** the functions made for them so far (names their parameters, see nodeCode) */
+  private waitId = 0;
   /** templates emitted so far (names them) */
   private id = 0;
   /** whether a component call or a fragment was compiled (the file changed) */
@@ -372,6 +374,14 @@ export class Codegen {
 
   /** Compiled code for a node, and whether it is still JSX (left to Bun's JSX runtime). */
   private nodeCode(node: JSXNode): { code: string; jsx: boolean } {
+    // what waits (`await`, `yield`) cannot move into a getter: evaluated first, as the arguments of a function
+    // that makes the outermost JSX (once, as any expression that waits is), each a parameter in its place
+    const args: string[] = [];
+    let id = 0;
+    if (this.depth === 0 && this.suspending.size > 0) {
+      const waits = this.lifted(node, args, `_$a${this.waitId + 1}_`);
+      if (args.length > 0) (node = waits), (id = ++this.waitId);
+    }
     this.depth++;
     let r: { code: string; jsx: boolean };
     try {
@@ -379,9 +389,20 @@ export class Codegen {
     } finally {
       this.depth--;
     }
+    if (args.length > 0) r = { code: `((${args.map((_, k) => `_$a${id}_${k}`).join(", ")}) => ${r.code})(${args.join(", ")})`, jsx: false };
     // the outermost JSX: its expressions at their lines and columns, its line count kept
     // (left as JSX too: what is compiled inside it has its marks)
     return this.depth === 0 ? { code: this.place(r.code, node), jsx: r.jsx } : r;
+  }
+
+  /** `node` with each expression that waits taken into `args`, a parameter named `name` + its index in its place (see nodeCode). */
+  private lifted<T extends JSXNode>(node: T, args: string[], name: string): T {
+    // (one that ends in a `//` comment: its own line, so the comma after it stays)
+    const lift = (code: string) => (this.suspending.has(code) ? name + (args.push(this.pos(code) + (code.includes("//") ? code + "\n" : code)) - 1) : code);
+    const out = { ...node };
+    if (out.kind === "element") out.attrs = out.attrs.map((a) => ("code" in a ? { ...a, code: lift(a.code) } : a));
+    out.children = out.children.map((c) => (c.kind === "expr" ? { ...c, code: lift(c.code) } : c.kind === "element" || c.kind === "fragment" ? this.lifted(c, args, name) : c));
+    return out;
   }
 
   private nodeCodeIn(node: JSXNode): { code: string; jsx: boolean } {
@@ -554,14 +575,6 @@ export class Codegen {
     if (PROPERTIES.has(name)) return `_$property(${el}, ${key}, ${v}${d});`;
     if (isClass && !svg) return `_$class(${el}, ${v}${d});`;
     return `_$attr(${el}, ${key}, ${v}${d});`;
-  }
-
-  /** Replaces the waiting expressions in a value by parameters (`_$a<template>_<k>`), adding them to `args`. */
-  private hoist(code: string, n: number, args: string[]): string {
-    if (this.suspending.has(code)) return `_$a${n}_${args.push(code) - 1}`;
-    // inside a component's props or children: the expression only
-    for (const s of this.suspending) if (code.includes(s)) code = code.split(s).join(`_$a${n}_${args.push(s) - 1}`);
-    return code;
   }
 
   private template(root: ElementNode): string {
@@ -783,18 +796,11 @@ export class Codegen {
 
   /** The code that makes an instance of template `n`: `_$tpl(…)` with its values getter. */
   private instance(n: number, wire: string, values: string[]): string {
-    // `await`/`yield` cannot move into the getter: such expressions are
-    // evaluated first, as the arguments of a function that builds the
-    // template (once, as any expression that waits is)
-    const args: string[] = [];
-    if (this.suspending.size > 0) for (let k = 0; k < values.length; k++) values[k] = this.hoist(values[k]!, n, args);
     // the parameter must not shadow anything the expressions use
     const last = values.length - 1;
     const getter = `(_$i) => ${values.map((c, k) => (k < last ? `_$i === ${k} ? (${this.pos(c)}${c}) : ` : `(${this.pos(c)}${c})`)).join("")}`;
-    let code = `_$tpl(_tmpl$${n}, ${wire}, ${values.length ? getter : "null"})`;
-    if (args.length > 0) code = `((${args.map((_, k) => `_$a${n}_${k}`).join(", ")}) => ${code})(${args.join(", ")})`;
     // (its line count kept by nodeCode, at the outermost JSX)
-    return code;
+    return `_$tpl(_tmpl$${n}, ${wire}, ${values.length ? getter : "null"})`;
   }
 
   /**

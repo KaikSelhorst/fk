@@ -89,6 +89,20 @@ describe("server rendering and hydration", () => {
     expect(await serverRender("basic", (app) => app.SpreadTextarea({ props: { defaultValue: "a < b" } }))).toContain(">a &lt; b</textarea>");
   });
 
+  test("what waits in an async function's JSX: found where it is written, not by its text; in a component's props too (#351)", async () => {
+    const { app, server } = await serverBuild("awaits");
+    const show = async (name: string) => {
+      const made = await app[name]();
+      return strip(await server.renderToString(() => made));
+    };
+    expect(await show("prefix")).toBe("<div>12</div>");
+    // no element around it: a getter cannot wait
+    expect(await show("component")).toBe("132");
+    expect(await show("inside")).toBe("3<p>1</p>");
+    expect(await show("own")).toBe("<div>1<li>4</li><li>5</li></div>");
+    expect(await show("comment")).toBe('<p title="1">2</p>');
+  });
+
   test("a pre's or a textarea's content starting with a line feed: one more written before it, which the HTML parser drops (#35)", async () => {
     const page = (name: string, props: Record<string, unknown>) => serverRender("basic", (app) => app[name](props)).then(strip);
     expect(await page("Code", { code: "\nfoo" })).toBe("<pre>\n\nfoo</pre>");
