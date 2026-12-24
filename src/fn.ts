@@ -273,6 +273,9 @@ async function callServer(url: string, args: unknown[]): Promise<unknown> {
   let body: FormData | string = args[0] as FormData;
   if (!(body instanceof FormData)) {
     const files: Blob[] = [];
+    // (JSON has no undefined, and writes null: which arguments are, beside it)
+    const none = args.flatMap((a, i) => (a === undefined ? i : [])).join();
+    if (none) headers["x-fk-undefined"] = none;
     body = JSON.stringify(args, (_, v) => (v instanceof Blob ? { [FILE]: files.push(v) - 1 } : v));
     if (files[0] === undefined) headers["content-type"] = "application/json";
     else {

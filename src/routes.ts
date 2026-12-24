@@ -3078,6 +3078,9 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   // (its temporary files, if any, deleted once it has answered; none: a no-op)
   try {
     if (!Array.isArray(args)) return new Response("a server function's arguments are a JSON array", { status: 400 });
+    // the arguments given as undefined, which JSON has as null (see callServer): a default parameter applies
+    const none = byCode ? h.get("x-fk-undefined") : null;
+    if (none !== null) for (const i of none.split(",")) if (args[i as unknown as number] === null) args[i as unknown as number] = undefined;
     // the page it was called from: fk's call says, a form's browser gives its
     // Referer (the site's own; the page it is shown again)
     let back: string | null = null;
