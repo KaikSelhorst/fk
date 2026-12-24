@@ -343,6 +343,8 @@ function takeText(s: string): Text {
   if (s === "") {
     // an empty text is written as <!--$-->
     if (isComment(n, "$")) return placeMark(text("")) as Text;
+    // null, true and false, as nothing: its hole, or the element it fills, is empty
+    if (n === null || isComment(n, "")) return hp.insertBefore(text(""), n);
   } else if (n !== null && n.nodeType === 3) {
     const d = (n as Text).data;
     if (d !== s) {

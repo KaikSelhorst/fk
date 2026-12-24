@@ -65,6 +65,19 @@ export const TextTags = (p: { v: any }) => (
     <textarea>- {p.v}</textarea>
   </div>
 );
+export const blank = signal<any>(null);
+export const Nothing = () => (
+  <div>
+    <p>{blank.value}</p>
+    <p>
+      {blank.value}|{blank.value ?? true}
+    </p>
+    <p>
+      {1} {blank.value}
+    </p>
+    <p>a{blank.value && "kk"}</p>
+  </div>
+);
 export const NoteChild = (p: { text: string }) => <textarea>{p.text}</textarea>;
 export const Fixed = () => <pre>&#10;x</pre>;
 export const Made = (p: { code: string }) => <Dynamic component="pre">{p.code}</Dynamic>;
