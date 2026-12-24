@@ -1,4 +1,4 @@
-import { container, fire } from "./dom-shim";
+import { container, document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { batch, context, effect, For, render, signal, onCleanup, untrack } from "fk";
 
@@ -22,6 +22,28 @@ describe("dom", () => {
     const stopList = render(<div><For each={items}>{(item: string) => <Row item={item} />}</For></div>, root);
     expect(root.textContent).toBe("ab");
     stopList();
+  });
+  test("unmounting takes out the app's own nodes, not the container's others (#374)", () => {
+    const root = container();
+    root.innerHTML = "<header></header>text";
+    const on = signal(false);
+    const items = signal([1]);
+    const a = render(() => [() => (on.value ? <b>first</b> : null), <p>a</p>, <For each={items}>{(n: number) => <i>{n}</i>}</For>], root);
+    const b = render(<u>b</u>, root);
+    const none = render(null, root);
+    // its ends changed since it was made
+    on.value = true;
+    items.value = [1, 2, 3];
+    expect(root.textContent).toBe("textfirsta123b");
+    a();
+    none();
+    expect(root.innerHTML).toBe("<header></header>text<u>b</u>");
+    b();
+    expect(root.innerHTML).toBe("<header></header>text");
+    // a node its own cleanup took out, or moved elsewhere
+    const c = render(() => { const el = document.createElement("em"); onCleanup(() => el.remove()); return [el, <s>s</s>]; }, root);
+    c();
+    expect(root.innerHTML).toBe("<header></header>text");
   });
   test("static elements and attributes", () => {
     const root = container();
