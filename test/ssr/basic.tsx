@@ -50,6 +50,14 @@ export const SpreadTextarea = (p: { props: Record<string, unknown> }) => <textar
 /** A pre's and a textarea's content that may start with a line feed (#35). */
 export const Code = (p: { code: string }) => <pre>{p.code}</pre>;
 export const Note = (p: { text: string }) => <textarea value={p.text} />;
+export const DefaultNote = (p: { text: string }) => <textarea defaultValue={p.text} />;
+export const DefaultAndValue = (p: { value: string }) => (
+  <form>
+    <input defaultValue="d" value={p.value} />
+    <input type="checkbox" checked={false} defaultChecked />
+    <textarea defaultValue="d" value={p.value} />
+  </form>
+);
 export const NoteChild = (p: { text: string }) => <textarea>{p.text}</textarea>;
 export const Fixed = () => <pre>&#10;x</pre>;
 export const Made = (p: { code: string }) => <Dynamic component="pre">{p.code}</Dynamic>;
