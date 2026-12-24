@@ -2,7 +2,7 @@
 // JSX must produce the same DOM through templates and through the runtime.
 import { container, document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { memo, render, signal } from "fk";
+import { For, memo, render, signal } from "fk";
 import { FkElement, FkTemplate } from "fk/internal";
 
 const compiled = process.env.FK_COMPILE !== "0";
@@ -361,6 +361,36 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     suffix.value = "!";
     expect(html(root2)).toBe("<p>a!b!</p>");
   });
+  test.skipIf(!compiled)("an await in a function inside JSX is the function's: what is around it stays live, a row's variable its own (#350)", async () => {
+    const open = signal(false);
+    const list = signal([{ id: 1 }]);
+    const done: number[] = [];
+    const save = async (n: number) => void done.push(n);
+    const Row = (p: { children?: any }) => <b>{p.children}</b>;
+    const root = container();
+    render(
+      () => (
+        <main>
+          <p>{open.value && <button onClick={async () => { await save(0); }}>save</button>}</p>
+          <ul>{list.value.map((t) => <li><button onClick={async () => { if (t.id > 0) { await save(t.id); } }}>x</button></li>)}</ul>
+          <ol><For each={list}>{(t) => <li><button onClick={async () => await save(t.id * 10)}>x</button></li>}</For></ol>
+          <Row>{open.value ? "on" : "off"}<button onClick={{ handleEvent: null, async go(): Promise<void> { await save(9); } }.go}>y</button></Row>
+        </main>
+      ),
+      root,
+    );
+    expect(root.querySelector("p")!.textContent).toBe("");
+    expect(root.querySelector("b")!.textContent).toBe("offy");
+    open.value = true;
+    list.value = [...list.value, { id: 2 }];
+    expect(root.querySelector("p")!.textContent).toBe("save");
+    expect(root.querySelector("b")!.textContent).toBe("ony");
+    expect([root.querySelectorAll("ul li").length, root.querySelectorAll("ol li").length]).toEqual([2, 2]);
+    for (const b of root.querySelectorAll("button")) (b as any).click();
+    await Promise.resolve();
+    expect(done).toEqual([0, 1, 2, 10, 20, 9]);
+  });
+
   test("a textarea's or a style's several children: false, true, null and undefined are nothing, an array its items (#161)", () => {
     const root = container();
     const a = "x";
