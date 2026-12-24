@@ -430,6 +430,30 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     n.value = "2";
     expect(shown()).toEqual(["a 2", "b 2", "c 2x"]);
   });
+  test.skipIf(!compiled)("JSX in a destructured prop's default: compiled, live (#384)", () => {
+    const n = signal(1);
+    const Card = ({
+      icon = <b>{n.value}</b>, // a comment, with <i>
+      /* another */ show = () => (n.value > 1 ? <i>big</i> : <i>small</i>),
+      ...rest
+    }: any) => (
+      <p {...rest}>
+        {icon}
+        {show}
+      </p>
+    );
+    const root = container();
+    render(
+      <div>
+        <Card id="c" />
+        <Card icon="own" />
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe('<div><p id="c"><b>1</b><i>small</i></p><p>own<i>small</i></p></div>');
+    n.value = 2;
+    expect(html(root)).toBe('<div><p id="c"><b>2</b><i>big</i></p><p>own<i>big</i></p></div>');
+  });
   test("a spread child with // or /* in a string is its items as written (#162)", () => {
     const root = container();
     const a = "y";

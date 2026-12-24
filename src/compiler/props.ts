@@ -106,6 +106,8 @@ export class PropsRewriter {
     private src: string,
     /** headers (source indices) not to rewrite: they bailed in an earlier attempt */
     private skip: Set<number>,
+    /** the code of a prop's default, written from `from` to `to` in the source, compiled (its JSX, an outer component's props) */
+    private compile: (from: number, to: number) => string,
   ) {}
 
   // ---------------------------------------------------------------- scanner events
@@ -274,7 +276,7 @@ export class PropsRewriter {
     // an arrow's `=>` (a return type before it): `export default ({ x: 1 })` is an object
     if (arrow && !/^\s*(?::[^=]*)?=>/.test(s.slice(j + 1, j + 200))) return null;
     const component = h.name ?? "The default export";
-    const pattern = parsePattern(uncomment(s.slice(open + 1, close - 1)));
+    const pattern = parsePattern(uncomment(s.slice(open + 1, close - 1)), (from, to) => this.compile(open + 1 + from, open + 1 + to));
     if (pattern === null) {
       this.warnings.push(
         `fk: ${component} destructures props with a pattern fk cannot rewrite (nested or computed); they are read once, not kept live (line ${lineOf(s, start)})`,
@@ -454,12 +456,12 @@ function pastSpace(s: string, k: number): number {
   return k;
 }
 
-/** `s` with each comment as a space. */
+/** `s` with each comment as spaces, as long as it was. */
 export function uncomment(s: string): string {
   let out = "";
   for (let k = 0; k < s.length; k++) {
     const end = skip(s, k);
-    out += s[k] === "/" && (s[k + 1] === "/" || s[k + 1] === "*") ? " " : s.slice(k, end + 1);
+    out += s[k] === "/" && (s[k + 1] === "/" || s[k + 1] === "*") ? " ".repeat(end + 1 - k) : s.slice(k, end + 1);
     k = end;
   }
   return out;
@@ -558,8 +560,8 @@ const CONSTANT = /^(?:[-+]?(?:\d[\d_]*\.?[\d_]*(?:[eE][-+]?\d+)?|\.\d[\d_]*(?:[e
  * The names a destructuring pattern declares, each with the read of `_$p` that
  * replaces it, and its `...rest` name if any (with the keys it leaves out).
  */
-function parsePattern(body: string): { names: Map<string, string>; rest: string | null; keys: string[]; defaults: number } | null {
-  const parts: string[] = [];
+function parsePattern(body: string, compile: (from: number, to: number) => string): { names: Map<string, string>; rest: string | null; keys: string[]; defaults: number } | null {
+  const parts: { raw: string; from: number }[] = [];
   let depth = 0;
   let from = 0;
   for (let k = 0; k < body.length; k++) {
@@ -569,16 +571,18 @@ function parsePattern(body: string): { names: Map<string, string>; rest: string 
     else if (c === "{" || c === "(" || c === "[") depth++;
     else if (c === "}" || c === ")" || c === "]") depth--;
     else if (c === "," && depth === 0) {
-      parts.push(body.slice(from, k));
+      parts.push({ raw: body.slice(from, k), from });
       from = k + 1;
     }
   }
-  parts.push(body.slice(from));
+  parts.push({ raw: body.slice(from), from });
   const names = new Map<string, string>();
   const keys: string[] = [];
   let rest: string | null = null;
   let defaults = 0;
-  for (const raw of parts) {
+  // the names whose default is no constant, set once the whole pattern is known to be one fk rewrites
+  const computed: (() => void)[] = [];
+  for (const { raw, from } of parts) {
     const part = raw.trim();
     if (part === "") continue;
     // `...rest`, last: the other props, as an object that keeps their getters
@@ -599,9 +603,14 @@ function parsePattern(body: string): { names: Map<string, string>; rest: string 
     if (fallback !== undefined && [...names.keys(), local].some((n) => new RegExp(`\\b${n}\\b`).test(fallback))) return null;
     // a constant inline; anything else once per instance, in its slot (an
     // array, so that a default of undefined or null is kept too)
-    const value = fallback === undefined || CONSTANT.test(fallback) ? fallback : `(_$d${defaults++} ??= [${fallback}])[0]`;
-    names.set(local, value === undefined ? read : `(${read} === undefined ? (${value}) : ${read})`);
+    const set = (value: string | undefined) => names.set(local, value === undefined ? read : `(${read} === undefined ? (${value}) : ${read})`);
+    set(fallback);
+    if (fallback === undefined || CONSTANT.test(fallback)) continue;
+    const slot = `_$d${defaults++}`;
+    const to = from + raw.trimEnd().length;
+    computed.push(() => set(`(${slot} ??= [${compile(to - fallback.length, to)}])[0]`));
   }
   if (rest !== null && names.has(rest)) return null;
+  for (const set of computed) set();
   return { names, rest, keys, defaults };
 }
