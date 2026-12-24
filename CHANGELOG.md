@@ -47,6 +47,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   fallback no longer throws in the page. (#354)
 - Head: of several `<html lang>` on a page, the latest one there has each
   attribute, whichever goes first; taking one out dropped the other's. (#355)
+- Server: `<textarea defaultValue="…">` has its text in the HTML, and an input's
+  `value` wins over its `defaultValue` there. (#356)
 
 ## [0.57.3] - 2026-12-22
 
