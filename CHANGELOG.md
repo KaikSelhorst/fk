@@ -54,6 +54,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   among several children is read, not shown as its code. (#357)
 - Fonts: a family of several weights has its fallback fitted to its first face, not
   its last: the text no longer moves as the font arrives. (#358)
+- Routes: a file with `export const { GET, POST } = handlers` is an endpoint, as an
+  auth library's documentation writes it; it answered 500. (#359)
 
 ## [0.57.3] - 2026-12-22
 

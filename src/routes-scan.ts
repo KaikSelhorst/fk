@@ -37,9 +37,9 @@ export interface ScannedRoute {
 }
 
 const EXT = /\.(tsx|ts|jsx|js)$/;
-/** whether a module exports `name` (a declaration, or in an export list under that name: `{ load }`, `{ getData as load }`, not `{ load as getData }`) */
+/** whether a module exports `name` (a declaration, or in an export list under that name: `{ load }`, `{ getData as load }`, not `{ load as getData }`; or taken out of an object: `const { GET, POST } = handlers`) */
 const exports = (name: string) =>
-  new RegExp(`export\\s+(?:const|let|var|async\\s+function|function)\\s+(?:${name})\\b|export\\s*\\{(?:[^}]*,)?\\s*(?:[\\w$]+\\s+as\\s+)?(?:${name})\\s*[,}]`);
+  new RegExp(`export\\s+(?:const|let|var|async\\s+function|function)\\s+(?:${name})\\b|export\\s*\\{(?:[^}]*,)?\\s*(?:[\\w$]+\\s+as\\s+)?(?:${name})\\s*[,}]|export\\s+(?:const|let|var)\\s*\\{(?:[^}]*,)?\\s*(?:[\\w$]+\\s*:\\s*)?(?:${name})\\s*[,}=]`);
 const LOAD = exports("load");
 const PATHS = exports("paths");
 /** `export const <name> = prerender(` or `prerender<…>(`: the name it is exported as */
