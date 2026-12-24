@@ -118,6 +118,31 @@ describe("server rendering and hydration", () => {
     expect(await show("comment")).toBe('<p title="1">2</p>');
   });
 
+  test.skipIf(process.env.FK_COMPILE === "0")("a value that shows nothing at first (null, true, false, \"\"): hydrated without a warning, live after; one the server did show, warned (#370)", async () => {
+    const markup = await serverRender("basic", (app) => app.Nothing({}));
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const root = container();
+    root.innerHTML = markup;
+    const { blank, Nothing } = basic;
+    try {
+      const dispose = hydrate(() => <Nothing />, root);
+      const shown = () => [...root.querySelectorAll("p")].map((p: any) => p.textContent);
+      expect(shown()).toEqual(["", "|", "1 ", "a"]);
+      expect(warn).not.toHaveBeenCalled();
+      blank.value = "x";
+      expect(shown()).toEqual(["x", "x|x", "1 x", "akk"]);
+      dispose();
+      // the browser shows nothing where the server wrote a text
+      root.innerHTML = markup.replace("<p></p>", "<p>old</p>");
+      blank.value = null;
+      hydrate(() => <Nothing />, root)();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      blank.value = null;
+      warn.mockRestore();
+    }
+  });
+
   test("a pre's or a textarea's content starting with a line feed: one more written before it, which the HTML parser drops (#35)", async () => {
     const page = (name: string, props: Record<string, unknown>) => serverRender("basic", (app) => app[name](props)).then(strip);
     expect(await page("Code", { code: "\nfoo" })).toBe("<pre>\n\nfoo</pre>");
