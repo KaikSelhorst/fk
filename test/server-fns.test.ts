@@ -257,3 +257,14 @@ describe("the plugin", () => {
     }
   });
 });
+
+test("a server function's type annotation may hold a ; and a function type (#332)", () => {
+  const names = (code: string) => {
+    const masked = mask(`import { server } from "fk/routes";\n${code}`);
+    return findServerCalls(masked, serverName(`import { server } from "fk/routes";\n${code}`, masked)!, "a.ts").map((c) => c.name);
+  };
+  expect(names("export const save: ServerFn<[{ a: string; b: number }], void> = server(async () => {});")).toEqual(["save"]);
+  expect(names("const save: {\n  (a: string): Promise<void>;\n  url: string;\n} = server(async () => {});")).toEqual(["save"]);
+  expect(names("function a() {} const save = server(async () => {});")).toEqual(["save"]);
+  expect(() => names("let x: { a: 1; b: 2 }; x = server(async () => {});")).toThrow("server() is called here");
+});
