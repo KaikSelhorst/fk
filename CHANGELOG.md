@@ -89,6 +89,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `<ErrorBoundary>` or `<Suspense>` update; they kept their first value. (#396)
 - DX: a tag's name used as a component (`<T>` with `T = "h2"`) throws an error that
   says to write `<Dynamic component={T}>`. (#401)
+- i18n: the root finds a reader's language when the app names it with a region or
+  a script: `pt` and `pt-PT` go to `pt-BR`, `zh-TW` to `zh-Hant`. (#404)
 
 ## [0.57.3] - 2026-12-22
 

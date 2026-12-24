@@ -2253,10 +2253,27 @@ function preferred(request: Request): string | undefined {
     .filter((a) => a.q > 0 && a.q <= 1)
     .sort((a, b) => b.q - a.q);
   for (const { tag } of asked) {
-    const hit = i18n!.all.find((l) => l.toLowerCase() === tag) ?? i18n!.all.find((l) => l.toLowerCase() === tag.split("-")[0]);
-    if (hit !== undefined) return hit;
+    // as asked, then with its last part off, one by one (RFC 4647: zh-Hant-TW, zh-Hant, zh)
+    for (let t = tag; t !== ""; t = t.slice(0, Math.max(t.lastIndexOf("-"), 0))) {
+      const hit = i18n!.all.find((l) => l.toLowerCase() === t);
+      if (hit !== undefined) return hit;
+    }
+    // another region's of the same language and script (pt or pt-PT: pt-BR; zh-TW: zh-Hant, never zh-Hans)
+    const want = written(tag);
+    const near = want === undefined ? undefined : i18n!.all.find((l) => written(l) === want);
+    if (near !== undefined) return near;
   }
   return undefined;
+}
+
+/** A tag's language and script ("pt-Latn"), the script its region implies when it names none; undefined for no tag (`*`, a malformed one). */
+function written(tag: string): string | undefined {
+  try {
+    const l = new Intl.Locale(tag).maximize();
+    return l.language + "-" + l.script;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

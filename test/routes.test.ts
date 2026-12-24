@@ -1539,6 +1539,22 @@ describe("pages() and sitemap()", () => {
     expect(r.stdout.toString()).toBe("stays|/pt|/pt|/pt|/pt|/pt\n");
   });
 
+  test("the root sends a reader to their language when the app names it with a region or a script (#404)", () => {
+    // a process of its own: routes/i18n.ts is the server's, once
+    const script = `
+      const { configureLocales, locales, localize } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      configureLocales(locales({ default: "en", others: ["pt-BR", "zh-Hans", "zh-Hant"] }));
+      const go = (al) => {
+        const r = localize(new Request("http://site.test/", { headers: { accept: "text/html", "accept-language": al } }));
+        return r instanceof Response ? r.headers.get("location") : "stays";
+      };
+      console.log(["pt", "pt-PT,pt;q=0.9", "zh-Hant-TW", "zh-TW", "zh", "en-GB,pt;q=0.9", "*", "x_y, fr", ""].map(go).join("|"));
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(r.stderr.toString()).toBe("");
+    expect(r.stdout.toString()).toBe("/pt-BR|/pt-BR|/zh-Hant|/zh-Hant|/zh-Hans|stays|stays|stays|stays\n");
+  });
+
   test("with locales, a call whose page header is no path nor URL: as one with none, never a 500", () => {
     // a process of its own: routes/i18n.ts is the server's, once
     const script = `
