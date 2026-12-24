@@ -454,6 +454,15 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     n.value = 2;
     expect(html(root)).toBe('<div><p id="c"><b>2</b><i>big</i></p><p>own<i>big</i></p></div>');
   });
+  test("an element as an attribute's value, without braces (#385)", () => {
+    const n = signal(1);
+    const Card = (p: { icon: any; title: any; id: string }) => <p id={p.id}>{p.icon}{p.title}</p>;
+    const root = container();
+    render(<div><Card icon=<b>{() => n.value}</b> title=<>a<i /></> id="c" /></div>, root);
+    expect(html(root)).toBe('<div><p id="c"><b>1</b>a<i></i></p></div>');
+    n.value = 2;
+    expect(html(root)).toBe('<div><p id="c"><b>2</b>a<i></i></p></div>');
+  });
   test("a spread child with // or /* in a string is its items as written (#162)", () => {
     const root = container();
     const a = "y";

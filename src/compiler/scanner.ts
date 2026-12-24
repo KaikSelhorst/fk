@@ -883,6 +883,13 @@ export class Scanner {
         if (code.trim() === "") throw new ParseError("empty attribute expression");
         attrs.push({ kind: "expr", name: attr, code, ws, at });
         this.codegen.at(code, at);
+      } else if (q === "<") {
+        // an element with no braces around it (`icon=<b>new</b>`): the same as in them
+        const at = this.i;
+        const code = this.tryJSX();
+        if (code === null) throw new ParseError("unsupported attribute value");
+        attrs.push({ kind: "expr", name: attr, code, ws, at });
+        this.codegen.at(code, at);
       } else throw new ParseError("unsupported attribute value");
     }
   }
