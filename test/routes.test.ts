@@ -71,6 +71,23 @@ describe("scanning routes/", () => {
     }
   });
 
+  test("handlers and a load taken out of an object: seen by the names they are exported as (#359)", () => {
+    const root = folder({
+      "auth.ts": 'import { handlers } from "../auth";\nexport const { GET, POST } = handlers;',
+      "named.ts": "export const {\n  list: GET,\n  add: POST = GET,\n} = api;",
+      "page.tsx": `export const { load } = data;\n${page}`,
+      "other.ts": "export const { GET: read } = handlers;",
+    });
+    const warnings: string[] = [];
+    try {
+      const routes = scanRoutes(root, (m) => warnings.push(m));
+      expect(routes.map((r) => [r.seg, r.kind, r.load])).toEqual([["auth", "endpoint", false], ["named", "endpoint", false], ["other", "page", false], ["page", "page", true]]);
+      expect(warnings.map((w) => w.split(":")[0])).toEqual(["other.ts"]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("an export list: a load by the name it is exported as, not by its local name (#210)", () => {
     const root = folder({
       "a.tsx": "const getData = () => 1; export { getData as load };\n" + page,
