@@ -489,6 +489,10 @@ export function resolve(value: unknown): Markup {
   return new Markup(markup(value));
 }
 
+/** A component's children for resolve(), as the browser's (src/dom.ts) reads them: live ones a region, its marks written. */
+const kidsOf = (props: { children?: unknown }): unknown =>
+  Object.getOwnPropertyDescriptor(props, "children")?.get === undefined ? props.children : () => props.children;
+
 /** On the server, nothing is mounted: `onMount` never runs. */
 export function onMount(_fn: () => void): void {}
 
@@ -502,7 +506,7 @@ export function insert(): never {
  * `Theme.value` reads the nearest one around (else the default).
  */
 export function context<T>(defaultValue: T): Context<T> {
-  const c = ((props: { value: T; children?: any }) => runWithContext(c, props.value, () => resolve(props.children))) as Context<T>;
+  const c = ((props: { value: T; children?: any }) => runWithContext(c, props.value, () => resolve(kidsOf(props)))) as Context<T>;
   (c as { id: symbol }).id = Symbol("fk.context");
   (c as { defaultValue: T }).defaultValue = defaultValue;
   Object.defineProperty(c, "value", { get: () => readContext(c) });
@@ -576,7 +580,7 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
     try {
       const html = createRoot(() => {
         owner = getOwner();
-        return runWithContext(CatchContext, c, () => resolve(props.children));
+        return runWithContext(CatchContext, c, () => resolve(kidsOf(props)));
       }, outer);
       // between comments that name it when a boundary inside it comes later: what fails then takes its place
       if (c === null || later!.length === before) return html;
@@ -643,7 +647,7 @@ export function Suspense(props: { fallback?: any; children?: any }) {
     const outer = collected.head;
     const head = (collected.head = new Map<string, string>());
     try {
-      const html = runWithContext(SuspenseContext, b, () => markup(props.children));
+      const html = runWithContext(SuspenseContext, b, () => markup(kidsOf(props)));
       return { html, wait: later !== null ? b.wait! : [], inside, head };
     } catch (e) {
       // streamed, waiting for its data: content that failed for the lack of it
