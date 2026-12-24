@@ -4,7 +4,7 @@
 // open, ← → (in it, where no submenu takes them) and the pointer go to the next item's menu. No
 // signal: a menubar has no state of its own, its menus have theirs.
 import { open } from "./menu";
-import { tied } from "./shared";
+import { across, tied } from "./shared";
 
 type Item = HTMLButtonElement & { popoverTargetElement: (HTMLElement & { $b?: HTMLElement }) | null };
 
@@ -42,7 +42,8 @@ export function $menubar(bar: HTMLElement) {
     const item = menu ? opened() : (t as Item);
     const i = all.indexOf(item!);
     if (i < 0) return;
-    const step = k === "ArrowRight" ? 1 : k === "ArrowLeft" ? -1 : 0;
+    const [next, before] = across(bar);
+    const step = k === next ? 1 : k === before ? -1 : 0;
     if (menu) {
       // (a submenu's ← closes it, before: here, its → where no submenu of its own opens)
       if (step === 0) return;

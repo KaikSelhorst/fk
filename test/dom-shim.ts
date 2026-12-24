@@ -854,6 +854,9 @@ class MDocument extends MNode {
   }
 }
 
+/** Only the direction of the text (`dir`, the nearest one's): what fk's components read. */
+(globalThis as any).getComputedStyle = (el: any) => ({ direction: el.closest("[dir]")?.getAttribute("dir") === "rtl" ? "rtl" : "ltr" });
+
 /**
  * MutationObserver: attributes (with their filter and old value) and children added or removed, on
  * the node or under it (subtree); records delivered in a microtask, as browsers do.

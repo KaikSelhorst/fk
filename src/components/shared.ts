@@ -76,6 +76,10 @@ export const later = (fn: () => void) =>
     for (const f of queue.splice(0)) f();
   });
 
+/** The arrow to the next item of a row and to the one before: → and ←, in a right-to-left page ← and → (the next one is at the left). */
+export const across = (el: Element): [next: string, before: string] =>
+  getComputedStyle(el).direction === "rtl" ? ["ArrowLeft", "ArrowRight"] : ["ArrowRight", "ArrowLeft"];
+
 /** A button that submits no form, unless its type is written. */
 export const plain = (b: Element) => b.hasAttribute("type") || b.setAttribute("type", "button");
 
