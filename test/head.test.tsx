@@ -101,6 +101,19 @@ describe("the document's head", () => {
     dispose();
   });
 
+  test("two hreflang links to one URL are both there (#330)", () => {
+    const dispose = render(
+      <>
+        <link rel="alternate" hreflang="en" href="https://a.com/" />
+        <link rel="alternate" hreflang="x-default" href="https://a.com/" />
+      </>,
+      container(),
+    );
+    expect(tags()).toEqual(["link:alternate=https://a.com/", "link:alternate=https://a.com/"]);
+    dispose();
+    expect(tags()).toEqual([]);
+  });
+
   test("icons of other sizes or types, metas for other media, are each their own; a stylesheet's live href moves it to its new key (#195)", () => {
     const css = signal("/a.css");
     const dispose = render(

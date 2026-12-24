@@ -14,7 +14,7 @@
 // its language, and `dir="rtl"` with it for one written right to left.
 //
 // One per key (a meta's name, property, http-equiv or charset; a link's rel
-// and href, or rel alone for canonical and icon): the latest rendered wins,
+// and href, with its hreflang, or rel alone for canonical and icon): the latest rendered wins,
 // and the one before is back when it is disposed. A title follows its text,
 // attributes their signals, and the head's elements already there (the
 // server's, the page's own) are taken over. This is the browser's side; the
@@ -50,7 +50,8 @@ export function keyOf(tag: string, p: Props): string | null {
   if (rel === "canonical") return "link:canonical";
   // an icon per size and type (an SVG one and a 32×32 PNG): a page's of the same kind replaces the layout's
   if (typeof rel === "string" && /(^|\s)icon(\s|$)/i.test(rel)) return `link:${rel} ${read(p.sizes) ?? ""} ${read(p.type) ?? ""}${media}`;
-  return `link:${rel} ${read(p.href) ?? ""}`;
+  // (one per language: a site's default one and its x-default are often one URL)
+  return `link:${rel} ${read(p.href) ?? ""}${p.hreflang != null ? ` ${read(p.hreflang)}` : ""}`;
 }
 
 /** The attributes of a head element (children aside). Shared with the server's side. */
