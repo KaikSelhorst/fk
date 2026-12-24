@@ -52,6 +52,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `<textarea>` and `<style>`: a list or `true` as the only child is written on the
   server as in the browser (`a,b` and `true` before), and a function or a signal
   among several children is read, not shown as its code. (#357)
+- Fonts: a family of several weights has its fallback fitted to its first face, not
+  its last: the text no longer moves as the font arrives. (#358)
 
 ## [0.57.3] - 2026-12-22
 
