@@ -97,6 +97,13 @@ describe("server rendering and hydration", () => {
     expect(await page("DefaultAndValue", { value: "v" })).toMatch(/^<form><input value="v"><input type="checkbox"><textarea[^>]*>v<\/textarea><\/form>$/);
   });
 
+  test("a textarea's or a style's only child: a list its items, true and false nothing, as in the browser (#357)", async () => {
+    const show = async (v: unknown) => strip(await serverRender("basic", (app) => app.TextTags({ v })));
+    expect(await show(["a", ["b<"], null])).toBe("<div><textarea>ab&lt;</textarea><style>ab<</style><textarea>- ab&lt;</textarea></div>");
+    for (const v of [true, false, null, undefined]) expect(await show(v)).toBe("<div><textarea></textarea><style></style><textarea>- </textarea></div>");
+    expect(await show(() => ["x", 0])).toBe("<div><textarea>x0</textarea><style>x0</style><textarea>- x0</textarea></div>");
+  });
+
   test("what waits in an async function's JSX: found where it is written, not by its text; in a component's props too (#351)", async () => {
     const { app, server } = await serverBuild("awaits");
     const show = async (name: string) => {

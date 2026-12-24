@@ -31,7 +31,7 @@ export function read(v: unknown): unknown {
   return v;
 }
 
-/** A title's text: its children, read. */
+/** A title's text, or that of an element with only text in it (`<textarea>`, `<style>`): its children, read. */
 export const text = (c: unknown): string => {
   const v = read(c);
   return Array.isArray(v) ? v.map(text).join("") : v == null || typeof v === "boolean" ? "" : String(v);
