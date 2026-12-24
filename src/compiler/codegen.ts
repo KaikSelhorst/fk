@@ -862,6 +862,9 @@ export class Codegen {
         const name = a.name;
         if (name === "key" || name === "ref" || name === "enter" || name === "leave") continue;
         if (name === "value" && valued(el)) continue;
+        // (the first of two attributes of one name is the one HTML reads: the value itself, not its default)
+        const own = name === "defaultValue" ? "value" : name === "defaultChecked" ? "checked" : null;
+        if (own !== null && el.attrs.some((x) => x.kind !== "spread" && x.name === own)) continue;
         // a component's: the HTML of its state (roles, aria-selected, a panel hidden), as the browser will set it
         if (uiOn(el)(a)) {
           const v = el.attrs.find((x): x is Exclude<Attr, { kind: "spread" }> => x.kind !== "spread" && x.name === "value");
@@ -885,7 +888,7 @@ export class Codegen {
           const v = val(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
           if (name === "class") cls = v;
           else if (name === "innerHTML") fill = `_$sraw(${v})`;
-          else if (name === "textContent" || name === "innerText" || (name === "value" && el.name === "textarea")) fill = `_$st(${v})`;
+          else if (name === "textContent" || name === "innerText" || ((name === "value" || name === "defaultValue") && el.name === "textarea")) fill = `_$st(${v})`;
           else if (name === "value" && el.name === "select") selected = v;
           else if (name === "value" || name === "defaultValue") dyn(`_$sa("value", ${v})`);
           else if (name === "checked" || name === "defaultChecked") dyn(`_$sa("checked", ${v})`);

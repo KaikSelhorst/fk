@@ -89,6 +89,14 @@ describe("server rendering and hydration", () => {
     expect(await serverRender("basic", (app) => app.SpreadTextarea({ props: { defaultValue: "a < b" } }))).toContain(">a &lt; b</textarea>");
   });
 
+  test("defaultValue and defaultChecked written on the element, as from a spread (#356)", async () => {
+    const page = (name: string, props: Record<string, unknown>) => serverRender("basic", (app) => app[name](props)).then(strip);
+    // (without the compiler, also as an attribute, which a textarea ignores)
+    expect(await page("DefaultNote", { text: "a < b" })).toEndWith(">a &lt; b</textarea>");
+    expect(await page("DefaultNote", { text: "\nfoo" })).toEndWith(">\n\nfoo</textarea>");
+    expect(await page("DefaultAndValue", { value: "v" })).toMatch(/^<form><input value="v"><input type="checkbox"><textarea[^>]*>v<\/textarea><\/form>$/);
+  });
+
   test("what waits in an async function's JSX: found where it is written, not by its text; in a component's props too (#351)", async () => {
     const { app, server } = await serverBuild("awaits");
     const show = async (name: string) => {
