@@ -71,6 +71,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   kept as written. (#375)
 - `fk build`'s server: an encoding the client refuses (`accept-encoding: gzip;q=0`)
   is not sent. (#376)
+- Compiler: JSX in a destructured prop's default (`{ icon = <Icon /> }`) is compiled,
+  its reads live. (#384)
 
 ## [0.57.3] - 2026-12-22
 

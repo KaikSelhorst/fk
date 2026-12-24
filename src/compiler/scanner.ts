@@ -159,7 +159,20 @@ export class Scanner {
     base = "",
   ) {
     this.codegen = new Codegen(src, module, ssr, links, base);
-    this.props = new PropsRewriter(src, skip);
+    this.props = new PropsRewriter(src, skip, (from, to) => {
+      // (scanned where it is written, the source ending with it)
+      const { i } = this;
+      this.src = src.slice(0, to);
+      this.i = from;
+      this.props.enterExpression();
+      try {
+        return this.js(false, null, true);
+      } finally {
+        this.props.exitExpression();
+        this.src = src;
+        this.i = i;
+      }
+    });
   }
 
   /** The compiled module, or the source itself when it has nothing to compile. */
