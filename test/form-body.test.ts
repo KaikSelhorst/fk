@@ -166,3 +166,10 @@ describe("a server function's limit (maxSize)", () => {
     expect(existsSync(tmpdir())).toBe(true);
   });
 });
+
+test("a line that only starts as the boundary is the part's; spaces may follow a boundary; in chunks of any size (#336)", async () => {
+  const text = "hi\r\n--XXY\r\nbye\r\n--XX-\r\n--XX z";
+  const bytes = new TextEncoder().encode(`--XX \t\r\ncontent-disposition: form-data; name="a"\r\n\r\n${text}\r\n--XX\r\ncontent-disposition: form-data; name="b"\r\n\r\n2\r\n--XX--\r\n`);
+  for (let size = 1; size <= bytes.length; size++)
+    expect([...((await formBody(chunked(bytes, "multipart/form-data; boundary=XX", size), 1e6)).value as FormData)].map(String)).toEqual([`a,${text}`, "b,2"]);
+});
