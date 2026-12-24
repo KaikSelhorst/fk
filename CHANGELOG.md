@@ -87,6 +87,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`<Card><input />{n.value}</Card>`) is no longer made again at each change. (#397)
 - Components: text and expressions written right inside a context provider,
   `<ErrorBoundary>` or `<Suspense>` update; they kept their first value. (#396)
+- DX: a tag's name used as a component (`<T>` with `T = "h2"`) throws an error that
+  says to write `<Dynamic component={T}>`. (#401)
 
 ## [0.57.3] - 2026-12-22
 

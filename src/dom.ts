@@ -1192,6 +1192,9 @@ export function $template(html: string, svg: number, elements: number): () => No
 
 /** A compiled component call: live props are getters on `props`. */
 export function $c(type: AnyComponent, props: Record<string, unknown>): FkElement {
+  // (the server renders it: said here, where the code for a tag chosen at runtime is Dynamic's)
+  if (process.env.NODE_ENV !== "production" && typeof type === "string")
+    throw new Error(`fk: a component's name in JSX (<T>) holds the tag name "${type}" and no component: write <Dynamic component={T}>, from "fk", for a tag chosen at runtime`);
   return new FkElement(type, props);
 }
 
