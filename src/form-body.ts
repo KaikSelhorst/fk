@@ -24,6 +24,11 @@ const SPILL = 1 << 20;
 /** A part's headers: past this, not a form. */
 const HEAD_MAX = 16 << 10;
 
+/** A boundary's end, after its name: the last one's `--`, or a line's (spaces before its break). */
+const ENDS = /^(?:--|[ \t]*\r\n)/;
+/** What may still be one, once more bytes come (spaces past 100: no boundary's). */
+const MAY_END = /^(?:-|[ \t]{0,100}\r?)$/;
+
 /** Too large for the function's limit: fnResponse answers 413, naming it. */
 export class TooLarge extends Error {}
 /** Not the form it says it is (no boundary, a part's headers too long or unended): 400. */
@@ -159,7 +164,14 @@ export async function formBody(request: Request, limit: number, disk?: () => Dis
           inHeaders = false;
           continue;
         }
-        const at = buf.indexOf(delim);
+        // the next boundary: its name, and its line's end after it (`--XXY` is no boundary `XX`)
+        let at = buf.indexOf(delim);
+        let ends: string | undefined;
+        for (; at !== -1; at = buf.indexOf(delim, at + 1)) {
+          const next = buf.subarray(at + delim.length, at + delim.length + 128).toString("latin1");
+          ends = ENDS.exec(next)?.[0];
+          if (ends !== undefined || MAY_END.test(next)) break;
+        }
         if (at === -1) {
           // all but the bytes that could start a boundary
           const keep = Math.min(buf.length, delim.length - 1);
@@ -168,18 +180,18 @@ export async function formBody(request: Request, limit: number, disk?: () => Dis
           break;
         }
         write(buf.subarray(0, at));
-        await end();
-        const after = buf.subarray(at + delim.length);
-        if (after.length < 2) {
+        // not known yet: the rest of its line is on its way
+        if (ends === undefined) {
           buf = buf.subarray(at);
           break;
         }
+        await end();
         // "--" after the boundary: the last one
-        if (after[0] === 0x2d && after[1] === 0x2d) {
+        if (ends === "--") {
           last = true;
           break reading;
         }
-        buf = after.subarray(2);
+        buf = buf.subarray(at + delim.length + ends.length);
         inHeaders = true;
       }
     }
