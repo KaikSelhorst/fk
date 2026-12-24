@@ -253,14 +253,11 @@ export class PropsRewriter {
   header(start: number): { code: string; end: number } | null {
     if (this.skip.has(start)) return null;
     const s = this.src;
-    // (the same headers as the scanner's COMPONENT: a capitalized name, or a default export; an arrow or a function)
-    const re =
-      /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*(?<dfn>[\w$]*)\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\(|(?:export\s+)?(?:(?:async\s+)?function\s+(?<fn>[A-Z][\w$]*)\s*(?:<[^()]*>\s*)?\(|(?:const|let|var)\s+(?<v>[A-Z][\w$]*)\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\())(?:\s|\/\*[^]*?\*\/|\/\/[^\n]*)*\{/y;
-    re.lastIndex = start;
-    const m = re.exec(s);
-    if (m === null) return null;
-    const arrow = !/\bfunction\b/.test(m[0]);
-    const open = re.lastIndex - 1;
+    const h = componentHead(s, start);
+    if (h === null) return null;
+    const { arrow } = h;
+    const open = pastSpace(s, h.open + 1);
+    if (s[open] !== "{") return null;
     const close = matching(s, open);
     if (close === null) return null;
     // the rest of the parameter list: an optional type and default, then `)`
@@ -276,8 +273,7 @@ export class PropsRewriter {
     if (s[j] !== ")") return null; // more than one parameter
     // an arrow's `=>` (a return type before it): `export default ({ x: 1 })` is an object
     if (arrow && !/^\s*(?::[^=]*)?=>/.test(s.slice(j + 1, j + 200))) return null;
-    const g = m.groups!;
-    const component = g.fn ?? g.v ?? (g.dfn || "The default export");
+    const component = h.name ?? "The default export";
     const pattern = parsePattern(uncomment(s.slice(open + 1, close - 1)));
     if (pattern === null) {
       this.warnings.push(
@@ -480,6 +476,60 @@ export function matching(s: string, at: number): number | null {
     else if (c === "}" || c === ")" || c === "]") {
       if (--depth === 0) return k + 1;
     }
+  }
+  return null;
+}
+
+/** A header up to its name: `export default (function name)`, `function Name`, `const Name`. */
+const HEAD =
+  /export\s+default\s+(?:async\s+)?(?<dfn>function\b\s*(?<d>[\w$]*)\s*)?|(?:export\s+)?(?:async\s+)?function\s+(?<fn>[A-Z][\w$]*)\s*|(?:export\s+)?(?:const|let|var)\s+(?<v>[A-Z][\w$]*)\s*/y;
+const VALUE = /\s*(?:async\s+)?(function\b\s*[\w$]*\s*)?/y;
+
+/**
+ * A component's header at `start` (`const Gate = (p) =>`, `function Gate(p) {`, `export default (p) =>`: a
+ * capitalized name, or a default export): where its parameters' `(` is, or null if it is none. A type
+ * (`const Gate: Component<{ on: () => void }> =`) and type parameters are read by their brackets.
+ */
+export function componentHead(s: string, start: number): { open: number; arrow: boolean; name: string | null } | null {
+  HEAD.lastIndex = start;
+  const m = HEAD.exec(s);
+  if (m === null) return null;
+  const { dfn, d, fn, v } = m.groups!;
+  let k = HEAD.lastIndex;
+  let arrow = dfn === undefined && fn === undefined;
+  if (v !== undefined) {
+    if (s[k] === ":") {
+      const end = angles(s, k + 1, "=");
+      if (end === null) return null;
+      k = end;
+    }
+    if (s[k] !== "=") return null;
+    VALUE.lastIndex = k + 1;
+    arrow = VALUE.exec(s)![1] === undefined;
+    k = VALUE.lastIndex;
+  }
+  if (s[k] === "<") {
+    const end = angles(s, k + 1, ">");
+    // (an arrow's: `<T,>` or `<T extends X>`, else JSX)
+    if (end === null || (arrow && !/,|\bextends\b/.test(s.slice(k, end)))) return null;
+    k = pastSpace(s, end + 1);
+  }
+  return s[k] === "(" ? { open: k, arrow, name: fn ?? v ?? (d || null) } : null;
+}
+
+/** Index of the `end` (`=` or `>`) that ends a type from `at`, outside its brackets, or null. */
+function angles(s: string, at: number, end: "=" | ">"): number | null {
+  let depth = 0;
+  for (let k = at; k < s.length; k++) {
+    const c = s[k]!;
+    const to = skip(s, k);
+    if (to !== k) k = to;
+    else if (c === "=" && s[k + 1] === ">") k++; // `=>` in a function type
+    else if (c === end && depth === 0) return k;
+    else if (c === "{" || c === "(" || c === "[" || c === "<") depth++;
+    else if (c === "}" || c === ")" || c === "]" || c === ">") {
+      if (--depth < 0) return null;
+    } else if (c === ";" && depth === 0) return null;
   }
   return null;
 }

@@ -813,3 +813,17 @@ test("a parameter named as a destructured prop, with a type or a return type: re
   for (const code of ["a ? (title) : { x: 1 }", "a ? (title) : () => 1", "a ? g({ title }) : (x) => 1", "g(b, a ? title : 1)"])
     expect(compile(`export function Card({ title }: P) { const f = () => ${code}; return <p>{title}</p>; }`)).toContain("(_$p.title)");
 });
+
+test("a component typed with a function type or a ; in braces, or a generic's: its destructured props are live (#328)", () => {
+  const heads = [
+    "const Card: Component<{ onX: () => void; title: string }> = ({ title }) =>",
+    "export const Card: (p: { title: string }) => unknown = ({ title }) =>",
+    "const Card = <T extends (x: number) => void,>({ title }: P<T>) =>",
+    "export default <T extends { a: () => void }>({ title }: P<T>) =>",
+  ];
+  for (const head of heads) expect(compile(`${head} <p>{title}</p>;`)).toContain("(_$p.title)");
+  expect(compile("export function Card<T extends { a: () => void }>({ title }: P<T>) { return <p>{title}</p>; }")).toContain("(_$p.title)");
+  expect(compile("const Card: Component<{ onX: () => void }> = async function ({ title }) { return <p>{title}</p>; };")).toContain("(_$p.title)");
+  // no component: a value after another declaration
+  expect(compile("let Size: number;\nconst f = ({ title }) => <p>{title}</p>;")).toContain("({ title })");
+});
