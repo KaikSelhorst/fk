@@ -97,6 +97,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the Tab order: Tab skipped the whole list. (#407)
 - Components: in a right-to-left page ← and → follow the screen in tabs, a
   toolbar, a menubar and submenus. (#408)
+- Types: data that may be undefined is typed as possibly missing once sent
+  (`name?: string`), in a load's data, an endpoint's and a server function's
+  answer; a type that holds itself is no longer "excessively deep". (#411)
 
 ## [0.57.3] - 2026-12-22
 

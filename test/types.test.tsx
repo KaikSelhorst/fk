@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { href, navigate, Route, Router, setSearch, url, match, navigating, params, search, type ParamsOf } from "fk/router";
 import { Dynamic, For, hydrate, lazy, Match, memo, Portal, Switch, signal, type Children, type Component, type JSX, type Reactive, type ReadonlySignal } from "fk";
+import type { Json } from "../src/api";
 // the type only: loading fk/server would load the server layer into this process
 declare const renderToString: typeof import("fk/server").renderToString;
 
@@ -217,4 +218,23 @@ test("attributes per tag, under HTML's names; JSX.Element; children; custom even
     return [node];
   };
   expect(typesOnly).toBeDefined();
+});
+
+/** A type that holds itself (a comment and its replies). */
+interface Comment {
+  text: string;
+  at: Date;
+  parent?: Comment;
+  replies: Comment[];
+}
+
+test("Json: a value as JSON gives it back, what may be undefined possibly missing (#411)", () => {
+  is<Equal<Json<{ a: string | undefined; b?: number }>, { a?: string; b?: number }>>();
+  is<Equal<Json<{ a: { b: number | undefined }[] }>, { a: { b?: number }[] }>>();
+  is<Equal<Json<(string | undefined)[]>, (string | null)[]>>();
+  is<Equal<Json<{ d: Date; f: () => 1; n: null; u: unknown }>, { d: string; n: null; u: unknown }>>();
+  is<Equal<Json<any>, any>>();
+  is<Equal<Json<Record<string, number>>, Record<string, number>>>();
+  const read = (c: Json<Comment>): (string | undefined)[] => [c.replies[0]?.replies[0]?.at, c.parent?.parent?.text];
+  expect(read(JSON.parse(JSON.stringify({ text: "a", at: new Date(0), replies: [] })))).toEqual([undefined, undefined]);
 });
