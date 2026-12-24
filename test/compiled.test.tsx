@@ -2,7 +2,7 @@
 // JSX must produce the same DOM through templates and through the runtime.
 import { container, document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { For, memo, render, signal } from "fk";
+import { For, memo, render, signal, store } from "fk";
 import { FkElement, FkTemplate } from "fk/internal";
 
 const compiled = process.env.FK_COMPILE !== "0";
@@ -526,6 +526,48 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
   test.skipIf(!compiled)("a tag's name as a component: the error says to write Dynamic (#401)", () => {
     const Heading = ({ as: T = "h2", children }: { as?: "h1" | "h2"; children?: any }) => <T>{children}</T>;
     expect(() => render(<Heading>a</Heading>, container())).toThrow('holds the tag name "h2" and no component: write <Dynamic component={T}>');
+  });
+  test.skipIf(!compiled)("a .map() over a store of the module keeps its rows (#403)", () => {
+    const state = store({ rows: [{ t: "a" }, { t: "b" }, { t: "c" }], end: "." });
+    const root = container();
+    render(
+      <ul>
+        {state.rows.map((r) => (
+          <li>{r.t}</li>
+        ))}
+      </ul>,
+      root,
+    );
+    const lis = () => [...root.querySelectorAll("li")];
+    const [a, b, c] = lis();
+    state.rows.push({ t: "d" });
+    expect(lis().slice(0, 3)).toEqual([a!, b!, c!]);
+    state.rows.reverse();
+    expect(lis().slice(1)).toEqual([c!, b!, a!]);
+    state.rows[3]!.t = "A";
+    expect(a!.textContent).toBe("A");
+    expect(root.textContent).toBe("dcbA");
+  });
+
+  test.skipIf(!compiled)("a store's row that reads its item, or the store, outside its JSX is never stale (#403)", () => {
+    const state = store({ rows: [{ t: "a" }, { t: "b" }], end: "." });
+    const root = container();
+    render(
+      <ul>
+        {state.rows.map(({ t }) => (
+          <li>{t}</li>
+        ))}
+        {state.rows.map((r) => {
+          const t = r.t;
+          return <li>{t}</li>;
+        })}
+        {state.rows.map((r) => r.t + state.end)}
+      </ul>,
+      root,
+    );
+    state.rows[0]!.t = "x";
+    state.end = "!";
+    expect(root.textContent).toBe("xbxbx!b!");
   });
   test("a spread child with // or /* in a string is its items as written (#162)", () => {
     const root = container();

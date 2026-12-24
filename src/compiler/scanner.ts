@@ -78,6 +78,22 @@ const PARAM = /^_\$p\d*$/;
 
 const newSplit = (): Split => ({ ops: [], jsx: [], unsafe: false });
 
+/**
+ * The names of the stores a module makes (`const state = store(…)`, with
+ * fk's `store`). Read from the text: a name in a comment, or another
+ * function's, only makes a fixed list a `For`, which shows the same.
+ */
+function storesOf(src: string): string[] {
+  const names: string[] = [];
+  for (const [, list] of src.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*["']fk["']/g)) {
+    const as = /(?:^|,)\s*store(?:\s+as\s+([\w$]+))?\s*(?:,|$)/.exec(list!);
+    if (as === null) continue;
+    const made = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=;\\n]*)?=\\s*${(as[1] ?? "store").replace(/\$/g, "\\$")}\\s*[<(]`, "g");
+    for (const m of src.matchAll(made)) names.push(m[1]!);
+  }
+  return names;
+}
+
 /** Whether a parameter list has a comma outside brackets (`t, i`: two parameters). */
 function topLevelComma(params: string): boolean {
   let depth = 0;
@@ -152,6 +168,8 @@ export class Scanner {
   readonly props: PropsRewriter;
   /** the props' names of the components being scanned, innermost last (`p` in `(p: P) =>`; `_$p` once destructured) */
   private propsNames: string[] = [];
+  /** the module's own stores, by name (`const state = store(…)`): see listOf */
+  private stores: string[] = [];
 
   constructor(
     private src: string,
@@ -163,6 +181,7 @@ export class Scanner {
   ) {
     this.codegen = new Codegen(src, module, ssr, links, base);
     this.codegen.propsNames = this.propsNames;
+    this.stores = storesOf(src);
     this.props = new PropsRewriter(src, skip, (from, to) => {
       // (scanned where it is written, the source ending with it)
       const { i } = this;
@@ -457,8 +476,8 @@ export class Scanner {
   /**
    * A JSX child `{todos.value.map((t) => <Todo todo={t} />)}` as the `For` it
    * should be: its rows are kept and moved, not made again each time the
-   * list changes. Only a `.map` over something live (it reads `.value`, or
-   * the component's props) with one callback of one parameter; anything
+   * list changes. Only a `.map` over something live (it reads `.value`, the
+   * component's props, or a store made in this module) with one callback of one parameter; anything
    * else (a fixed array, an index parameter, more after it) stays as written.
    */
   private listOf(code: string, split: Split): string | null {
@@ -468,7 +487,9 @@ export class Scanner {
     const list = code.slice(0, m.dot);
     // something live: a signal read, or the props (`props`, `_$p`, or the component's own name for them, `p`)
     const root = /^\s*([A-Za-z_$][\w$]*)\s*[.?]/.exec(list)?.[1];
-    if (!/\.value\b/.test(list) && !(root !== undefined && (PARAM.test(root) || root === "props" || this.propsNames.includes(root)))) return null;
+    // (a store may be the list itself: `const rows = store([…])`)
+    const held = this.stores.includes(/^\s*([A-Za-z_$][\w$]*)\s*(?:[.?[]|$)/.exec(list)?.[1] ?? "");
+    if (!held && !/\.value\b/.test(list) && !(root !== undefined && (PARAM.test(root) || root === "props" || this.propsNames.includes(root)))) return null;
     const fn = code.slice(m.open, m.close);
     // one parameter: `t =>`, `(t) =>`, `({ id, text }) =>`, `(t: Todo) =>`
     const head = /^\s*(?:async\s+)?(?:[A-Za-z_$][\w$]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(fn);
@@ -481,8 +502,14 @@ export class Scanner {
       if (end === null) return null;
       row = row.slice(0, k) + row.slice(end);
     }
-    const reads = [...[...this.propsNames, "props"].map((n) => n.replace(/\$/g, "\\$")), "_\\$p\\d*"].join("|");
+    const named = (n: string) => n.replace(/\$/g, "\\$");
+    const reads = [...[...this.propsNames, ...this.stores, "props"].map(named), "_\\$p\\d*"].join("|");
     if (/\.value\b/.test(row) || new RegExp(`(?<![\\w$.])(?:${reads})\\s*[.?[]`).test(row)) return null;
+    // a store's item is live itself: read outside the row's JSX, or taken apart in its parameter, it would be read once
+    if (held) {
+      const item = /^\s*(?:async\s+)?\(?\s*([A-Za-z_$][\w$]*)/.exec(fn)?.[1];
+      if (item === undefined || new RegExp(`(?<![\\w$.])${named(item)}(?![\\w$])`).test(row)) return null;
+    }
     this.codegen.uses();
     // `items?.map(…)`: the `?` of its `?.` left out, no list rendering nothing
     const optional = /\?\s*$/.exec(list);
