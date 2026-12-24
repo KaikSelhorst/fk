@@ -12,6 +12,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   as a destructured prop, no longer breaks the build. (#326)
 - Reactivity: an effect that reads a memo whose value is an error, and another
   that catches it, no longer stops updating. (#327)
+- Compiler: a component typed with a function type (`Component<{ onX: () => void;
+  title: string }>`), or generic over one, has its destructured props live; they
+  were read once, and no warning. (#328)
 
 ## [0.57.3] - 2026-12-22
 
