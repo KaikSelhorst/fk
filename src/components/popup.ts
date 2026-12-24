@@ -111,7 +111,8 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   // button that opened it is a menu's item, in a popover closed since), to the button of that popover (#100)
   const t = slot(s, value);
   d.addEventListener("close", () => {
-    close();
+    // (gone, another dialog of its signal and value made in its place: the signal is that one's, #353)
+    if (t.el === d) close();
     const a = document.activeElement;
     if (!a || a === document.body || d.contains(a)) t.from?.closest<Moving>("[popover]")?.$b?.focus();
   });
@@ -152,12 +153,14 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   // follows at once, in the order the platform goes (toggle comes later, after the next one opened),
   // and the effect leaves it to the platform
   let platform = false;
+  // taken out of the page while open: hidden with no exit
+  let gone = false;
   // what it was shown from, its anchor (a browser without ToggleEvent's source: its button), for its exit
   let from: HTMLElement | undefined;
   (el as Moving).$p = () => put(st, value);
   el.addEventListener("beforetoggle", (e) => {
     // shown again by fk for its exit, or hidden during it: fk's own, not the platform's
-    if (el.hasAttribute("data-closing")) return;
+    if (gone || el.hasAttribute("data-closing")) return;
     platform = true;
     // its enter once it is shown (later in this task: showPopover() goes on after this event)
     if ((e as ToggleEvent).newState === "open")
@@ -201,7 +204,13 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
     if (on(st, value)) platform || show();
     else if (!platform && el.matches(":popover-open")) shut(el, st, value, () => el.hidePopover());
   });
-  onCleanup(() => el.matches(":popover-open") && el.hidePopover());
+  onCleanup(() => {
+    if (!el.matches(":popover-open")) return;
+    gone = true;
+    el.hidePopover();
+    // the signal off, unless another popover of it was made in its place by this change (#353)
+    queueMicrotask(() => slot(st, value).el === el && on(st, value, false) && off(st, value));
+  });
 }
 
 /** A context menu being placed where the pointer is (one at a time, whichever area of the page it is opened from). */
