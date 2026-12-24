@@ -64,7 +64,7 @@ Stores: nested data changed in place, reactive per property.
 import { store, unwrap } from "fk";
 
 const state = store({ todos: [{ text: "Write docs", done: false }], filter: "all" });
-state.todos.push({ text: "Ship", done: false }); // the list adds one row
+state.todos.push({ text: "Ship", done: false }); // the list adds one row (a .map() in the store's own file; elsewhere, <For each={state.todos}>)
 state.todos[0].done = true;                       // one checkbox updates
 worker.postMessage(unwrap(state.todos));          // the plain object, for structuredClone/postMessage
 ```
