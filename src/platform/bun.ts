@@ -143,6 +143,9 @@ export const sockets = {
 
 const EXT = { br: ".br", gzip: ".gz" } as const;
 type Encoding = keyof typeof EXT;
+const REFUSED = { br: /\bbr\s*;\s*q=0(?:\.0*)?\s*(?:,|$)/i, gzip: /\bgzip\s*;\s*q=0(?:\.0*)?\s*(?:,|$)/i };
+/** Whether an Accept-Encoding takes `enc`: named in it, and not refused (`gzip;q=0`; most headers have no q). */
+const takes = (accept: string, enc: Encoding) => accept.includes(enc) && !(accept.includes("=") && REFUSED[enc].test(accept));
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
 /**
@@ -186,7 +189,7 @@ function staticPages(statics: string) {
       if (h.encodings.length > 0) headers.vary = process.env.FK_ENDPOINT_FILES === "1" && own?.vary ? own.vary + ", accept-encoding" : "accept-encoding";
       if ((h.page || (process.env.FK_ENDPOINT_FILES === "1" && own !== undefined)) && fresh(request, h.tag)) return new Response(null, { status: 304, headers });
       const accept = request.headers.get("accept-encoding") ?? "";
-      const enc = h.encodings.includes("br") && accept.includes("br") ? "br" : h.encodings.includes("gzip") && accept.includes("gzip") ? "gzip" : null;
+      const enc = h.encodings.includes("br") && takes(accept, "br") ? "br" : h.encodings.includes("gzip") && takes(accept, "gzip") ? "gzip" : null;
       if (enc !== null) headers["content-encoding"] = enc;
       return new Response(Bun.file(join(statics, enc === null ? f : f + EXT[enc])), { headers });
     },
@@ -287,7 +290,7 @@ function compressed(request: Request, res: Response): Response | Promise<Respons
   // a page renderToResponse rendered whole, or a sitemap(): its body at hand, whatever its type
   const page = (res as any)[PAGE] as string | Bytes | undefined;
   if (body === null || res.headers.has("content-encoding") || (page === undefined && !(res.headers.get("content-type") ?? "").startsWith("text/html"))) return res;
-  if (!(request.headers.get("accept-encoding") ?? "").includes("gzip")) return res;
+  if (!takes(request.headers.get("accept-encoding") ?? "", "gzip")) return res;
   if (page !== undefined) {
     if (page.length < SMALL) return res;
     const h = new Headers(res.headers);
@@ -403,7 +406,7 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
         const v = f.variants;
         if (v.br !== undefined || v.gzip !== undefined) {
           const accept = request.headers.get("accept-encoding") ?? "";
-          const enc = v.br !== undefined && accept.includes("br") ? "br" : v.gzip !== undefined && accept.includes("gzip") ? "gzip" : null;
+          const enc = v.br !== undefined && takes(accept, "br") ? "br" : v.gzip !== undefined && takes(accept, "gzip") ? "gzip" : null;
           if (enc !== null) {
             headers = v[enc]!;
             file = path + EXT[enc];
