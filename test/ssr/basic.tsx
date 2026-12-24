@@ -58,6 +58,13 @@ export const DefaultAndValue = (p: { value: string }) => (
     <textarea defaultValue="d" value={p.value} />
   </form>
 );
+export const TextTags = (p: { v: any }) => (
+  <div>
+    <textarea>{p.v}</textarea>
+    <style>{p.v}</style>
+    <textarea>- {p.v}</textarea>
+  </div>
+);
 export const NoteChild = (p: { text: string }) => <textarea>{p.text}</textarea>;
 export const Fixed = () => <pre>&#10;x</pre>;
 export const Made = (p: { code: string }) => <Dynamic component="pre">{p.code}</Dynamic>;

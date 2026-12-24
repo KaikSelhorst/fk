@@ -414,6 +414,22 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(textarea!.textContent).toBe("x 12");
     expect(style!.textContent).toBe("x");
   });
+  test("a textarea's or a style's several children: a function or a signal among them is read, live (#357)", () => {
+    const root = container();
+    const n = signal("1");
+    render(
+      <div>
+        <textarea>a {() => n.value}</textarea>
+        <textarea>b {n as any}</textarea>
+        <style>c {() => [n.value, true, "x"]}</style>
+      </div>,
+      root,
+    );
+    const shown = () => [...(root.firstChild as Element).children].map((e) => e.textContent);
+    expect(shown()).toEqual(["a 1", "b 1", "c 1x"]);
+    n.value = "2";
+    expect(shown()).toEqual(["a 2", "b 2", "c 2x"]);
+  });
   test("a spread child with // or /* in a string is its items as written (#162)", () => {
     const root = container();
     const a = "y";

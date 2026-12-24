@@ -92,9 +92,9 @@ function listRoles(root: ElementNode): Map<ElementNode, string> {
 }
 const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
 const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$Title", "$Html", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
-const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$Title", "$Html", "$Meta", "$Link"];
+const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$text", "$Title", "$Html", "$Meta", "$Link"];
 
 /** Tags that go to the document's head from anywhere (see src/head.ts), unless inside `<head>` or an `<svg>`. */
 const HEAD_TAGS = new Set(["title", "meta", "link", "html"]);
@@ -768,13 +768,14 @@ export class Codegen {
           if (t !== null) (parts.push(JSON.stringify(t)), (text += t));
         } else if (c.kind === "expr") {
           parts.push(`(${c.code})`);
-          if (live) anyLive ||= classify(c.code).live;
+          // (a name may hold a signal, a function reads one: only a string cannot)
+          if (live) anyLive ||= !/^\s*(?:"[^"\\]*"|'[^'\\]*')\s*$/.test(c.code);
           dynamic = true;
         }
       }
-      // (several parts: each as a child is, false, true, null and undefined nothing, an array its items)
+      // (several parts: each as a child is, false, true, null and undefined nothing, an array its items, a function or a signal read)
       if (parts.length === 1 && dynamic) slots.push({ kind: "dyn", x: classify(parts[0]!.slice(1, -1)) });
-      else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `[${parts.join(", ")}].flat(Infinity).filter((v) => v != null && v !== false && v !== true).join("")`, live: anyLive, deref: false } });
+      else if (dynamic || /[<&]/.test(text)) slots.push({ kind: "dyn", x: { code: `_$text([${parts.join(", ")}])`, live: anyLive, deref: false } });
       else if (text !== "") slots.push({ kind: "text", text });
       return slots;
     }
@@ -928,7 +929,8 @@ export class Codegen {
       if (lf && slots[0]?.kind === "text" && slots[0].text.startsWith("\n")) stat += "\n";
       if (slots.length === 1 && slots[0]!.kind === "dyn") {
         // (in an SVG element: its components' <title> is its own, see $Title)
-        const code = `${el.name === "style" ? "_$srt" : textTag ? "_$st" : "_$sc"}(${val((slots[0] as { x: Expr }).x)}${childSvg && !textTag ? ", 1" : ""})`;
+        const v = val((slots[0] as { x: Expr }).x);
+        const code = textTag ? `_$s${el.name === "style" ? "r" : ""}t(_$text(${v}))` : `_$sc(${v}${childSvg ? ", 1" : ""})`;
         dyn(lf ? `_$slf(${code})` : code);
       }
       else

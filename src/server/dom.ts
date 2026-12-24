@@ -35,6 +35,8 @@ import { serverMode } from "../reactive";
 
 serverMode();
 
+export { text as $text } from "../head";
+
 const RAW = Symbol.for("fk.raw");
 
 export type Component<P = {}> = (props: P) => any;
