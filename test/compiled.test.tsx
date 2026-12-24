@@ -482,6 +482,18 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     rows.value = ["y"];
     expect(html(root)).toBe(`<div><table title="abc"><tbody>${row("abc", "y")}</tbody></table><p>z</p></div>`);
   });
+  test.skipIf(!compiled)("a default with another prop's name in it (a text, a key, a property, a tag), not read: every prop live (#390)", () => {
+    const config = { open: "c" };
+    const Badge = ({ open, q, state = "open", box = { open: 1 }, of = config.open, icon = <q>i</q> }: any) => (
+      <p title={open}>{open}{q}{state}{box.open}{of}{icon}</p>
+    );
+    const n = signal(1);
+    const root = container();
+    render(<div><Badge open={n.value} q={n.value + 1} /></div>, root);
+    expect(html(root)).toBe('<div><p title="1">12open1c<q>i</q></p></div>');
+    n.value = 5;
+    expect(html(root)).toBe('<div><p title="5">56open1c<q>i</q></p></div>');
+  });
   test("a spread child with // or /* in a string is its items as written (#162)", () => {
     const root = container();
     const a = "y";
