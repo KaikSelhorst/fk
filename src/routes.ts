@@ -2653,7 +2653,8 @@ export function sqliteStore(file: string): SessionStore {
     });
   };
   // (synchronous once open: a request with a session waits for no promise)
-  const ready = () => q ?? (opening ??= open());
+  // (one that fails is not kept: the next request opens it again)
+  const ready = () => q ?? (opening ??= open().catch((e) => ((opening = undefined), Promise.reject(e))));
   return {
     get(id) {
       const r = ready();
@@ -2739,7 +2740,7 @@ export function d1Store(binding: string): SessionStore {
   const own = (): SessionStore | undefined => {
     const db = bindingOf<D1Like>(binding);
     if (db === undefined) return undefined;
-    const ready = () => (made ??= db.exec("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)").then(() => db.exec(EXPIRES_INDEX)));
+    const ready = () => (made ??= db.exec("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)").then(() => db.exec(EXPIRES_INDEX)).catch((e) => ((made = undefined), Promise.reject(e))));
     return {
       get: async (id) => (await ready(), (await db.prepare("SELECT value FROM fk_sessions WHERE id = ? AND expires > ?").bind(id, Date.now()).first<string>("value")) ?? undefined),
       set: async (id, value, expires) => {
@@ -3646,7 +3647,11 @@ export function pathsOf(e: RouteEntry, p: Prerender): Promise<string[]> {
   let byRoute = listed.get(p);
   if (byRoute === undefined) listed.set(p, (byRoute = new Map()));
   let out = byRoute.get(e);
-  if (out === undefined) byRoute.set(e, (out = listPaths(e, p)));
+  if (out === undefined) {
+    byRoute.set(e, (out = listPaths(e, p)));
+    // (a list that fails is not kept: the next request asks again)
+    out.catch(() => byRoute.delete(e));
+  }
   return out;
 }
 

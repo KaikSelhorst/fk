@@ -60,6 +60,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   warns in development of a mismatch. (#370)
 - Server functions: an argument that is `undefined` arrives as `undefined`, not
   `null`: a parameter's default applies. (#371)
+- Sessions and sitemaps: `sqliteStore()`, `d1Store()` and a `prerender()` list that
+  fail the first time are tried again by the next request, not failed until the
+  server restarts. (#372)
 
 ## [0.57.3] - 2026-12-22
 
