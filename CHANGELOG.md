@@ -85,6 +85,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   100)}`) no longer shows the property itself once it changes. (#392)
 - Compiler: an element beside a live expression in a component's children
   (`<Card><input />{n.value}</Card>`) is no longer made again at each change. (#397)
+- Components: text and expressions written right inside a context provider,
+  `<ErrorBoundary>` or `<Suspense>` update; they kept their first value. (#396)
 
 ## [0.57.3] - 2026-12-22
 

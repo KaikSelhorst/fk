@@ -1700,6 +1700,10 @@ export function resolve(value: unknown): DocumentFragment {
   return frag;
 }
 
+/** A component's children for resolve(): read where they show if they are live (`{count.value} items`), so they go on updating (#396). */
+const kidsOf = (props: { children?: unknown }): unknown =>
+  Object.getOwnPropertyDescriptor(props, "children")?.get === undefined ? props.children : () => props.children;
+
 /** Runs after the current component has been inserted into the DOM. */
 export function onMount(fn: () => void): void {
   const owner = getOwner();
@@ -1721,7 +1725,7 @@ export function onMount(fn: () => void): void {
  */
 export function context<T>(defaultValue: T): Context<T> {
   // the provider's props kept, not its value read once: `value={theme.value}` stays live, as any JSX expression
-  const c = ((props: { value: T; children?: any }) => runWithContext(c as never, { [PROVIDED]: props }, () => resolve(props.children))) as Context<T>;
+  const c = ((props: { value: T; children?: any }) => runWithContext(c as never, { [PROVIDED]: props }, () => resolve(kidsOf(props)))) as Context<T>;
   (c as { id: symbol }).id = Symbol("fk.context");
   (c as { defaultValue: T }).defaultValue = defaultValue;
   Object.defineProperty(c, "value", {
@@ -1849,7 +1853,7 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
       return untrack(() =>
         runWithContext(ErrorContext, fail, () => {
           owner = getOwner();
-          return resolve(props.children);
+          return resolve(kidsOf(props));
         }),
       );
     } catch (e) {
@@ -1883,7 +1887,7 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   // between the four nodes, written as <!--$-->
   const h = hy;
   if (h !== null) (h.mark(first), h.mark(start));
-  const content = runWithContext(SuspenseContext, b, () => resolve(props.children));
+  const content = runWithContext(SuspenseContext, b, () => resolve(kidsOf(props)));
   if (h !== null) {
     h.mark(stop);
     h.mark(end);
