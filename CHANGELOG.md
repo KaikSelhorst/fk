@@ -15,6 +15,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Compiler: a component typed with a function type (`Component<{ onX: () => void;
   title: string }>`), or generic over one, has its destructured props live; they
   were read once, and no warning. (#328)
+- Sockets: in `fk dev`, a middleware that gives an undefined value, or one object
+  under two keys, no longer has the handshake refused. (#329)
 
 ## [0.57.3] - 2026-12-22
 
