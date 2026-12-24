@@ -66,6 +66,8 @@ type Bag = Record<PropertyKey, unknown>;
  */
 interface Handler extends ProxyHandler<Bag> {
   nodes: Nodes | null;
+  /** it takes no new keys: frozen, maybe (see fix) */
+  fixed: boolean;
 }
 
 function wrap<T extends object>(value: T): T {
@@ -73,6 +75,7 @@ function wrap<T extends object>(value: T): T {
   if (p !== undefined) return p;
   const handler: Handler = Object.create(Array.isArray(value) ? arrays : objects);
   handler.nodes = null;
+  handler.fixed = false;
   const proxy = new Proxy(value, handler as ProxyHandler<T>);
   Object.defineProperty(value, PROXY, { ...hidden, value: proxy });
   return proxy;
@@ -93,6 +96,14 @@ function notify(h: Handler, key: PropertyKey, value: unknown) {
 }
 
 const read = (value: unknown) => (wrappable(value) ? wrap(value) : value);
+
+/** `read` of what `target`, which takes no new keys, holds under `key`: a frozen object's as it is, as a proxy must give it. */
+const readFixed = (target: object, key: PropertyKey, value: unknown) => (Object.getOwnPropertyDescriptor(target, key)?.writable === false ? value : read(value));
+/** Object.freeze, seal or preventExtensions, noted on the handler: a read then costs one test (asking the object, 17% of a read). */
+function fix(this: Handler, target: object): boolean {
+  this.fixed = true;
+  return Reflect.preventExtensions(target);
+}
 
 /**
  * A value written into a store, raw all the way down: a store's proxies
@@ -127,16 +138,20 @@ function raw(value: unknown, seen?: Set<object>): unknown {
   return v;
 }
 
-/** The object's keys, its hidden proxy left out: a copy (getOwnPropertyDescriptors) is not the store's. */
+/**
+ * The object's keys, its hidden proxy left out: a copy (getOwnPropertyDescriptors) is not the store's.
+ * One that takes no new keys (Object.freeze, seal) has it: a proxy may not hide a key of such an object.
+ */
 function ownKeys(target: object): (string | symbol)[] {
   const keys = Reflect.ownKeys(target);
+  if (!Object.isExtensible(target)) return keys;
   const i = keys.indexOf(PROXY);
   if (i !== -1) keys.splice(i, 1);
   return keys;
 }
 
 function ownDescriptor(target: object, key: PropertyKey): PropertyDescriptor | undefined {
-  return key === PROXY ? undefined : Reflect.getOwnPropertyDescriptor(target, key);
+  return key === PROXY && Object.isExtensible(target) ? undefined : Reflect.getOwnPropertyDescriptor(target, key);
 }
 
 const objects: ProxyHandler<Bag> = {
@@ -147,7 +162,7 @@ const objects: ProxyHandler<Bag> = {
     // (a method, inherited: as it is; a function the object holds is a value as any, tracked)
     if (typeof key === "symbol" || (typeof value === "function" && !Object.hasOwn(target, key))) return value;
     if (tracking()) track(this, key, value);
-    return read(value);
+    return this.fixed ? readFixed(target, key, value) : read(value);
   },
   set(this: Handler, target, key, value, receiver) {
     const v = raw(value);
@@ -188,6 +203,7 @@ const objects: ProxyHandler<Bag> = {
     return ownKeys(target);
   },
   getOwnPropertyDescriptor: ownDescriptor,
+  preventExtensions: fix,
 };
 
 /** Runs an array method on the raw array, then notifies once. */
@@ -202,7 +218,7 @@ function mutate(h: Handler, target: unknown[], method: string, args: unknown[]) 
 const arrays: ProxyHandler<unknown[]> = {
   get(this: Handler, target, key) {
     if (key === RAW) return target;
-    if (key === READ) return (i: number) => read(target[i]);
+    if (key === READ) return (i: number) => (this.fixed ? readFixed(target, i, target[i]) : read(target[i]));
     const value = (target as unknown as Bag)[key];
     if (typeof key === "symbol") return value;
     // (an array's methods: a function at an index is an item, tracked as any)
@@ -220,7 +236,7 @@ const arrays: ProxyHandler<unknown[]> = {
     }
     // any index or the length: one node for the whole contents
     if (tracking()) track(this, ITEMS, 0);
-    return read(value);
+    return this.fixed ? readFixed(target, key, value) : read(value);
   },
   set(this: Handler, target, key, value) {
     const v = raw(value);
@@ -244,6 +260,7 @@ const arrays: ProxyHandler<unknown[]> = {
     return ownKeys(target);
   },
   getOwnPropertyDescriptor: ownDescriptor,
+  preventExtensions: fix,
 };
 
 /** Makes a plain object or array (and everything reachable from it) reactive. */
