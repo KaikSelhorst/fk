@@ -479,6 +479,24 @@ describe.skipIf(!compiled)("components", () => {
     expect(fruit.value).toBe("apple");
   });
 
+  test("listbox: the keys go on from a chosen option that is disabled; at an end, it stays (#391)", async () => {
+    const fruit = signal("b");
+    const root = await mount(() => (
+      <ul id="box" listbox={fruit}>
+        <li option={fruit} value="first" aria-disabled="true">First</li>
+        <li option={fruit} value="a">Apple</li>
+        <li option={fruit} value="b" aria-disabled="true">Pear</li>
+        <li option={fruit} value="c">Plum</li>
+        <li option={fruit} value="last" aria-disabled="true">Last</li>
+      </ul>
+    ));
+    const box = byId(root, "box");
+    const from = (value: string, key: string) => ((fruit.value = value), fire(box, "keydown", { key }), fruit.value);
+    expect([from("b", "ArrowDown"), from("b", "ArrowUp"), from("b", "p")]).toEqual(["c", "a", "c"]);
+    expect([from("last", "ArrowDown"), from("last", "ArrowUp"), from("first", "ArrowUp"), from("first", "ArrowDown")]).toEqual(["last", "c", "first", "a"]);
+    expect([from("none", "ArrowDown"), from("c", "ArrowDown"), from("a", "ArrowUp")]).toEqual(["a", "c", "a"]);
+  });
+
   test("role=\"toolbar\" compiles to its keys, written as is or given to a component; any other role does not", async () => {
     const { compile } = await import("../src/compiler");
     expect(compile(`export const T = () => <div role="toolbar"><button>B</button></div>;`)).toContain("_$toolbar(");
