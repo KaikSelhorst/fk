@@ -30,6 +30,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `search()`: a key named as one of Object's own (`?toString=1`) is there. (#335)
 - Forms: a line of a field or a file that only starts as the multipart boundary
   no longer ends it. (#336)
+- `session()`: the error for data too big for a cookie names a store fk takes,
+  `sqliteStore(…)`. (#337)
 
 ## [0.57.3] - 2026-12-22
 
