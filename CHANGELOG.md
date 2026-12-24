@@ -17,6 +17,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   were read once, and no warning. (#328)
 - Sockets: in `fk dev`, a middleware that gives an undefined value, or one object
   under two keys, no longer has the handshake refused. (#329)
+- Head: `<link rel="alternate">` of two `hreflang` to one URL (a site's default
+  language and its `x-default`) are both in the page. (#330)
 
 ## [0.57.3] - 2026-12-22
 
