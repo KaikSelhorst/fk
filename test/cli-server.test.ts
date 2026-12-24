@@ -127,6 +127,9 @@ describe("server rendering (a server entry)", () => {
         const gz = await fetch(`${base}/${entry}`, { headers: { "accept-encoding": "gzip" }, decompress: false });
         expect(gz.headers.get("content-encoding")).toBe("gzip");
         expect(Buffer.from(Bun.gunzipSync(new Uint8Array(await gz.arrayBuffer()))).equals(Buffer.from(plain))).toBe(true);
+        // one refused (q=0) is not sent (#376)
+        for (const [accept, sent] of [["gzip;q=0, identity", null], ["br;q=0, gzip;q=1.0", "gzip"], ["br; q=0.000,gzip; q=0", null], ["br;q=0.5, gzip;q=0.05", "br"]] as const)
+          expect([accept, (await fetch(`${base}/${entry}`, { headers: { "accept-encoding": accept }, decompress: false })).headers.get("content-encoding")]).toEqual([accept, sent]);
         // public/ too, each encoding its own ETag
         const cssBr = await fetch(`${base}/style.css`, { headers: { "accept-encoding": "br" }, decompress: false });
         expect(cssBr.headers.get("content-encoding")).toBe("br");
@@ -191,6 +194,7 @@ export default () => (
       expect(plain.length).toBeGreaterThan(1400);
       const home = await raw("/");
       expect(home.headers.get("content-encoding")).toBe("gzip");
+      expect((await raw("/", "gzip;q=0")).headers.get("content-encoding")).toBeNull();
       expect(home.headers.get("vary")).toContain("accept-encoding");
       const zipped = new Uint8Array(await home.arrayBuffer());
       expect(zipped.length).toBeLessThan(plain.length / 4);
