@@ -210,6 +210,39 @@ describe.skipIf(!compiled)("components", () => {
     expect([removing.value, which.value, view.value, bold.value]).toEqual([null, "x", "b", true]);
   });
 
+  test("a dialog or a popover that takes the place of an open one of the same signal stays open; one that goes alone turns it off (#353)", async () => {
+    for (const kind of ["modal", "popover"]) {
+      const open = signal(false);
+      const step = signal(1);
+      const root = document.createElement("div") as unknown as Element;
+      document.body.appendChild(root as any);
+      const { render } = await import("fk");
+      const dispose = render(
+        () =>
+          kind === "modal" ? (
+            <main>{step.value === 0 ? null : step.value === 1 ? <dialog id="one" modal={open}>one</dialog> : <dialog id="two" modal={open}>two</dialog>}</main>
+          ) : (
+            <main>{step.value === 0 ? null : step.value === 1 ? <div id="one" popover={open}>one</div> : <div id="two" popover={open}>two</div>}</main>
+          ),
+        root,
+      );
+      const shown = (id: string) => byId(root, id)?.matches(kind === "modal" ? "[open]" : ":popover-open");
+      open.value = true;
+      await tick();
+      expect([kind, shown("one")]).toEqual([kind, true]);
+      step.value = 2;
+      await tick();
+      await tick();
+      expect([kind, shown("two"), open.value]).toEqual([kind, true, true]);
+      step.value = 0;
+      await tick();
+      await tick();
+      expect([kind, open.value]).toEqual([kind, false]);
+      dispose();
+      root.remove();
+    }
+  });
+
   test("modal with enter and leave: enter plays as it opens, each time; leave as it closes, what it returns waited for before close() (#97)", async () => {
     const open = signal(false);
     const calls: string[] = [];

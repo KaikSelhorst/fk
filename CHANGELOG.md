@@ -41,6 +41,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build`: a call right after a function (`(async () => …)()`, `[…].forEach(…)`)
   runs on every page that imports its module; one that did not use the function
   left it out. (#352)
+- `modal` and `popover`: a dialog or a popover that takes the place of an open one
+  of the same signal stays open; it closed at once. (#353)
 
 ## [0.57.3] - 2026-12-22
 
