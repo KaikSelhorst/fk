@@ -6,7 +6,7 @@
 import { Codegen } from "./codegen";
 import { type Attr, type Child, type JSXNode, ParseError } from "./jsx";
 import { decodeEntities } from "./html";
-import { Bail, matching, PropsRewriter, uncomment } from "./props";
+import { Bail, componentHead, matching, PropsRewriter, uncomment } from "./props";
 import { CAMEL } from "../events";
 
 /** A DOM event's camel-case name by its name (`keydown` → `KeyDown`): `on:keydown` is a build error naming `onKeyDown`. */
@@ -69,13 +69,6 @@ interface Frame {
   /** a component's concise body: its props' name, in scope until the frame ends (see propsNames) */
   props?: string | null;
 }
-
-/**
- * A component's header (`const Gate = (p) =>`, `function Gate(p) {`, `export
- * default (p) =>`): a capitalized name, or a default export.
- */
-const COMPONENT =
-  /(?:export\s+default\s+(?:async\s+)?(?:function\b\s*[\w$]*\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\(|(?:export\s+)?(?:function\s+[A-Z][\w$]*\s*(?:<[^()]*>\s*)?\(|(?:const|let|var)\s+[A-Z][\w$]*\s*(?::[^=;]*)?=\s*(?:async\s+)?(?:function\b\s*[\w$]*\s*(?:<[^()]*>\s*)?|<[^()<>]*(?:,|\bextends\b)[^()]*>\s*)?\())/y;
 
 /** What starts a statement on a new line, after an expression (see startsStatement). */
 const STATEMENT = /(?!in(?:stanceof)?(?![\w$\u0080-\uffff]))[\w$\u0080-\uffff]|["'~@#]|!(?!=)|\+\+|--/y;
@@ -512,20 +505,18 @@ export class Scanner {
     return this.src[k] !== "(";
   }
 
-  /** A component's header at `start` (see COMPONENT): whether it is an arrow, and its props' name. */
+  /** A component's header at `start` (see componentHead): whether it is an arrow, and its props' name. */
   private componentHeader(start: number): { arrow: boolean; props: string | null; who: string } | null {
-    COMPONENT.lastIndex = start;
-    const m = COMPONENT.exec(this.src);
-    if (m === null) return null;
-    const open = COMPONENT.lastIndex - 1;
+    const h = componentHead(this.src, start);
+    if (h === null) return null;
+    const { open, arrow } = h;
     // the parameter list, to its `)`: a single name (`p`, `p: P`), or a pattern (destructured: `_$p`)
     const close = (matching(this.src, open) ?? this.src.length + 1) - 1;
-    const arrow = !/\bfunction\b/.test(m[0]);
     // an arrow's `=>` after its parameters (a return type before it): `const MAX = (1 + 2)` is no component
     if (arrow && !/^\s*(?::[^=]*)?=>/.test(this.src.slice(close + 1, close + 200))) return null;
     const params = uncomment(this.src.slice(open + 1, close)).trim();
     const props = /^[{[]/.test(params) ? "_$p" : (/^([A-Za-z_$][\w$]*)\s*(?:[:=]|$)/.exec(params)?.[1] ?? null);
-    return { arrow, props, who: /([A-Z][\w$]*)\s*(?::[^=;]*)?(?:=|\()/.exec(m[0])?.[1] ?? "The default export" };
+    return { arrow, props, who: h.name ?? "The default export" };
   }
 
   /** The index of the last character before `at` that is no space nor in a comment, or -1. */
