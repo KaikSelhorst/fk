@@ -10,6 +10,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - Compiler: a function in a component, with a return type and a parameter named
   as a destructured prop, no longer breaks the build. (#326)
+- Reactivity: an effect that reads a memo whose value is an error, and another
+  that catches it, no longer stops updating. (#327)
 
 ## [0.57.3] - 2026-12-22
 

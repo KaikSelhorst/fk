@@ -367,7 +367,20 @@ let pass = 0;
  * not throw now (what it read that is no signal).
  */
 function retry(node: Computation) {
-  if (errors.get(node)!.pass !== pass || (listener === null && !flushing)) run(node);
+  if (errors.get(node)!.pass !== pass || (listener === null && !flushing)) {
+    retries++;
+    run(node);
+  }
+}
+
+/** How many memos ran again for their error (see retry): one run inside another's may stale what that one read already. */
+let retries = 0;
+
+/** Whether something `node` read is to bring up to date. */
+function behind(node: Computation): boolean {
+  const s = node.sources;
+  if (s !== null) for (let i = 0; i < s.length; i += 2) if ((s[i] as Source).state > CLEAN) return true;
+  return false;
 }
 
 
@@ -568,6 +581,8 @@ function run(node: Computation) {
   node.runId = ++runCounter;
   node.state = CLEAN;
   const written = pass;
+  const retried = retries;
+  let late = false;
   let value: unknown;
   let again = false;
   let threw = false;
@@ -614,12 +629,18 @@ function run(node: Computation) {
     // staled while it ran, with nothing written: by a memo it read last time, brought up to date by one it
     // reads now. What it read is up to date, so it is too (left DIRTY, no later change would reach its readers)
     if (node.state > CLEAN && pass === written) node.state = CLEAN;
+    // but a memo read here, then staled by another that ran again for its error: this one follows it
+    // (left up to date, the memo's next change would stop there, already marked)
+    if (retries !== retried && !node.disposed && behind(node)) {
+      if (node.effect) again = true;
+      else late = true;
+    }
   }
   // a custom equals is not asked about a memo's first value: there is nothing
   // to compare it with (nor about any value after undefined)
   if (threw) {
     node.val = ERRORED;
-    node.state = ERRED;
+    node.state = late ? CHECK : ERRED;
     // every reader runs again, and its read throws there
     const obs = node.observers;
     if (obs !== null)
@@ -649,6 +670,7 @@ function run(node: Computation) {
         else stale(o);
       }
   }
+  if (late && !threw && node.state === CLEAN) node.state = CHECK;
   if (cleanupError !== NO_ERROR) throw cleanupError;
 }
 
