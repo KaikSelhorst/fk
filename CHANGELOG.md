@@ -45,6 +45,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   of the same signal stays open; it closed at once. (#353)
 - Streaming: a boundary that fails after its ErrorBoundary already shows its
   fallback no longer throws in the page. (#354)
+- Head: of several `<html lang>` on a page, the latest one there has each
+  attribute, whichever goes first; taking one out dropped the other's. (#355)
 
 ## [0.57.3] - 2026-12-22
 

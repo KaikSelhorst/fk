@@ -213,26 +213,38 @@ export function rtl(lang: string): boolean {
 export function $Html(props: Props): null {
   // (the server says so on every render; here, in development: not in a build's bundle)
   if (process.env.NODE_ENV !== "production") htmlOnly(props);
-  const e = document.documentElement;
   const keys = attrs(props);
-  const own = keys.includes("lang") && !keys.includes("dir") ? [...keys, "dir"] : keys;
-  const before = own.map((k) => [k, e.getAttribute(k)] as const);
+  const entry: HtmlAttrs = {};
+  htmls.entries.push(entry);
   renderEffect(() => {
     for (const k of keys) {
       const v = read(props[k]);
-      if (v == null || v === false) e.removeAttribute(k);
-      else e.setAttribute(k, v === true ? "" : String(v));
+      entry[k] = v == null || v === false ? null : v === true ? "" : String(v);
     }
-    if (own !== keys) {
-      const lang = e.getAttribute("lang");
-      if (lang !== null && rtl(lang)) e.setAttribute("dir", "rtl");
-      else e.removeAttribute("dir");
-    }
+    if ("lang" in entry && !keys.includes("dir")) entry.dir = entry.lang != null && rtl(entry.lang) ? "rtl" : null;
+    showHtml(entry);
   });
   onCleanup(() => {
-    for (const [k, v] of before) v === null ? e.removeAttribute(k) : e.setAttribute(k, v);
+    htmls.entries.splice(htmls.entries.indexOf(entry), 1);
+    showHtml(entry);
   });
   return null;
+}
+
+type HtmlAttrs = Record<string, string | null>;
+/** The `<html>` rendered, latest last, and what the page had of each attribute they set (see Stack; each attribute its own, #355). */
+const htmls: { entries: HtmlAttrs[]; base: HtmlAttrs } = { entries: [], base: {} };
+/** The document's attributes that `of` names, as the latest `<html>` with each has it; with none, the page's own back. */
+function showHtml(of: HtmlAttrs): void {
+  const e = document.documentElement;
+  for (const k in of) {
+    if (!(k in htmls.base)) htmls.base[k] = e.getAttribute(k);
+    const top = htmls.entries.findLast((x) => k in x);
+    const v = (top ?? htmls.base)[k]!;
+    if (top === undefined) delete htmls.base[k];
+    if (v === null) e.removeAttribute(k);
+    else e.setAttribute(k, v);
+  }
 }
 
 export const $Meta = (props: Props) => tag("meta", props);
