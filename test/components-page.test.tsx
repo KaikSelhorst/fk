@@ -56,6 +56,41 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(await tab(true)).toBe($("b"));
   });
 
+  test("tabs: the selected one disabled, the first one not disabled is in the Tab order; the selected one again once enabled (#407)", async () => {
+    const view = signal("b");
+    const off = signal(false);
+    const names = signal(["b", "c"]);
+    await page(() => (
+      <main>
+        <button id="before">before</button>
+        <div>
+          <For each={names.value}>
+            {(n) => (
+              <button id={n} tab={view} value={n} disabled={n === "b" && off.value}>
+                {n}
+              </button>
+            )}
+          </For>
+        </div>
+      </main>
+    ));
+    const stops = () => names.value.map((n) => n + $(n).tabIndex).join(" ");
+    expect(stops()).toBe("b0 c-1");
+    off.value = true;
+    await tick();
+    expect(stops()).toBe("b-1 c0");
+    $("before").focus();
+    expect(await tab()).toBe($("c"));
+    off.value = false;
+    await tick();
+    expect(stops()).toBe("b0 c-1");
+    // none selected: the first on the page, not the first made
+    names.value = ["a", "b", "c"];
+    view.value = "none";
+    await tick();
+    expect(stops()).toBe("a0 b-1 c-1");
+  });
+
   test("menu: its button opens it, the focus on its first item; ↑ ↓ Home End and a letter move; Esc closes it, the focus back", async () => {
     const open = signal(false);
     await page(() => (

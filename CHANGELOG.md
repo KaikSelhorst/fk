@@ -93,6 +93,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   a script: `pt` and `pt-PT` go to `pt-BR`, `zh-TW` to `zh-Hant`. (#404)
 - Lists: a `.map()` over a store made in the same file keeps its rows (what was
   typed in them, the focus) when the list changes, as over a signal. (#403)
+- Components: with the selected tab disabled, the first tab not disabled is in
+  the Tab order: Tab skipped the whole list. (#407)
 
 ## [0.57.3] - 2026-12-22
 
