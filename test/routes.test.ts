@@ -1741,6 +1741,33 @@ describe("a session renewed by its request (#151)", () => {
   });
 });
 
+describe("a server function's arguments", () => {
+  test("undefined is undefined, not null: a default parameter applies, as when called on the server (#371)", async () => {
+    const got: unknown[][] = [];
+    const id = "lib/args.ts#args";
+    const { remote, serverFns } = await import("../src/fn");
+    serverFns().set(id, (a: unknown = "first", b: unknown = 20, ...rest: unknown[]) => void got.push([a, b, ...rest]));
+    const was = [globalThis.fetch, globalThis.window, globalThis.dispatchEvent] as const;
+    globalThis.window = { location: new URL("http://s.test/") } as never;
+    globalThis.dispatchEvent = () => true;
+    globalThis.fetch = (async (url: string, init: RequestInit) => (await fnResponse([], new Request("http://s.test" + url, init)))!) as never;
+    try {
+      const fn = remote("/__fk/fn/" + encodeURIComponent(id));
+      await fn(undefined);
+      await fn(undefined, undefined, 3);
+      await fn("x", null, undefined, new Blob(["b"]));
+      await fn(null, 1);
+      expect(got.map((g) => g.map((v) => (v instanceof Blob ? "blob" : v)))).toEqual([["first", 20], ["first", 20, 3], ["x", null, undefined, "blob"], [null, 1]]);
+      // a header by hand names only what was null
+      await fnResponse([], new Request("http://s.test/__fk/fn/" + encodeURIComponent(id), { method: "POST", headers: { "content-type": "application/json", "x-fk-call": "1", "x-fk-undefined": "0,length,9,__proto__" }, body: '["y"]' }));
+      expect(got.at(-1)).toEqual(["y", 20]);
+    } finally {
+      Object.assign(globalThis, { fetch: was[0], window: was[1], dispatchEvent: was[2] });
+      serverFns().delete(id);
+    }
+  });
+});
+
 describe("sqliteStore", () => {
   test("a session kept in a SQLite file, gone once deleted or expired; a store given as a string says what to write", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fk-sqlite-"));

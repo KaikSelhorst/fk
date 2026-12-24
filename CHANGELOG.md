@@ -58,6 +58,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   auth library's documentation writes it; it answered 500. (#359)
 - Hydration: a value that shows nothing at first (`{user.value}`, null) no longer
   warns in development of a mismatch. (#370)
+- Server functions: an argument that is `undefined` arrives as `undefined`, not
+  `null`: a parameter's default applies. (#371)
 
 ## [0.57.3] - 2026-12-22
 
