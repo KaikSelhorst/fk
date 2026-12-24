@@ -73,6 +73,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   is not sent. (#376)
 - Compiler: JSX in a destructured prop's default (`{ icon = <Icon /> }`) is compiled,
   its reads live. (#384)
+- Compiler: an element as an attribute's value without braces (`icon=<b>new</b>`)
+  no longer breaks the build. (#385)
 
 ## [0.57.3] - 2026-12-22
 
