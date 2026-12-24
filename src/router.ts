@@ -557,7 +557,7 @@ export function search<K extends string = string>(): ReadonlySignal<Partial<Reco
   const s = state();
   return memo(() => {
     const out: Params = {};
-    for (const [k, v] of new URLSearchParams(s.loc.value.search)) if (!(k in out)) out[k] = v;
+    for (const [k, v] of new URLSearchParams(s.loc.value.search)) if (!Object.hasOwn(out, k)) out[k] = v;
     return out;
   }, { equals: sameParams }) as ReadonlySignal<Partial<Record<K, string>>>;
 }

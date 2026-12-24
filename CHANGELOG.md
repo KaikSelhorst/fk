@@ -27,6 +27,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
   longer throw. (#333)
 - `store()`: a write to a property with only a getter is a TypeError, as on a
   plain object; it did nothing, without a word. (#334)
+- `search()`: a key named as one of Object's own (`?toString=1`) is there. (#335)
 
 ## [0.57.3] - 2026-12-22
 
