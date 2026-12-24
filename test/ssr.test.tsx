@@ -494,6 +494,19 @@ describe("streaming", () => {
     expect(app.gone.cleaned).toBeGreaterThan(before);
   });
 
+  test("a boundary that fails once its ErrorBoundary shows its fallback already: the page's script does nothing (#354)", async () => {
+    const s = await serverStream("stream", (app) => app.BrokenTwice(), (app) => ((app.control.gated = true), (app.breaking.mode = "error")));
+    const shell = (await s.next()) + (await s.next());
+    expect(strip(shell)).toContain("<main><p>failed: at once</p></main>");
+    s.app.gates.breaks();
+    const rest = await s.next();
+    const code = /\$fke=(function.*?);document\.currentScript\.remove\(\)<\/script>/.exec(shell + rest)![1]!;
+    const removed: string[] = [];
+    const page = { getElementById: (id: string) => ({ remove: () => removed.push(id) }), createTreeWalker: () => ({ nextNode: () => null }), currentScript: { remove: () => removed.push("script") } };
+    new Function("document", `(${code})("9")`)(page);
+    expect(removed).toEqual(["fk-e9", "script"]);
+  });
+
   test("a boundary that throws once its data is there: its ErrorBoundary's fallback streamed in place of its content; a redirect, the browser sent there (#212)", async () => {
     stream.breaking.mode = "error";
     const s = await serverStream("stream", (app) => app.Broken(), (app) => ((app.control.gated = true), (app.breaking.mode = "error")));
