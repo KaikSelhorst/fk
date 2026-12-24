@@ -20,10 +20,10 @@ function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
   onCleanup(() => p[at] === el && ((p[at] = undefined), sync()));
 }
 
-/** The arrow keys (Up and Down in a vertical list), Home and End: the next tab focused and selected. */
 /** Lists already warned of a data-activation around them (development only: none in production): once each. */
 const warned = process.env.NODE_ENV !== "production" ? new WeakSet<Element>() : null;
 
+/** The arrow keys (Up and Down in a vertical list), Home and End: the next tab focused and selected. */
 function keys(e: KeyboardEvent) {
   const tab = e.currentTarget as HTMLElement;
   const list = tab.closest("[role=tablist]");
@@ -50,15 +50,17 @@ const tabsOf = (s: State) => [...(pairs.get(s)?.values() ?? [])].map((p) => p[0]
 
 /** Signals whose tabs are looked at in the next microtask (once each: a list of n tabs made, n calls). */
 const due = new Set<State>();
-/** With no tab selected (none yet, or its tab gone), the first of the signal's tabs not disabled stays in the Tab order. */
+/** The signal's one tab in the Tab order: the selected one; disabled, or with none selected (none yet, or its tab gone), the first on the page not disabled. */
 const reach = (s: State) =>
   due.has(s) ||
   (due.add(s),
   queueMicrotask(() => {
     due.delete(s);
     const tabs = tabsOf(s);
-    const first = tabs.find((t) => !t.disabled);
-    if (first !== undefined && !tabs.some((t) => t.tabIndex === 0)) first.tabIndex = 0;
+    const on = tabs.filter((t) => !t.disabled);
+    if (on.length === 0) return;
+    const at = on.find((t) => t.getAttribute("aria-selected") === "true") ?? [...(on[0]!.getRootNode() as ParentNode).querySelectorAll<HTMLButtonElement>("[role=tab]")].find((t) => on.includes(t)) ?? on[0];
+    for (const t of tabs) t.tabIndex = t === at ? 0 : -1;
   }));
 
 /** `tab={signal}` (compiled): a tab of the list that holds the signal's tabs, selected while the signal holds its `value`. */
@@ -77,6 +79,8 @@ export function $tab(b: HTMLElement, s: State, value: unknown) {
     b.tabIndex = selected ? 0 : -1;
     if (!selected) reach(s);
   });
+  // disabled or enabled again (as a toolbar's controls, #99)
+  new MutationObserver(() => reach(s)).observe(b, { attributes: true, attributeFilter: ["disabled"] });
   onCleanup(() => reach(s));
 }
 
