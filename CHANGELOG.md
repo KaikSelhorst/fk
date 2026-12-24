@@ -100,6 +100,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Types: data that may be undefined is typed as possibly missing once sent
   (`name?: string`), in a load's data, an endpoint's and a server function's
   answer; a type that holds itself is no longer "excessively deep". (#411)
+- Animations: `slide` ends at the panel's own height when it has padding or a
+  border: it grew past it, then snapped back. (#413)
 
 ## [0.57.3] - 2026-12-22
 
