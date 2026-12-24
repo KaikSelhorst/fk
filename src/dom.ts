@@ -1672,14 +1672,20 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
 // High-level API
 // ---------------------------------------------------------------------------
 
-/** Mounts the app into `container`. Returns a function that unmounts it. */
+/** Mounts the app into `container`, after what it has. Returns a function that unmounts it: its own nodes, not the container's others. */
 export function render(code: unknown, container: Element): () => void {
   listenIn(container);
+  // (hydrating, all the container has is the app's: the server's comments too)
+  const whole = hy !== null;
   return createRoot((dispose) => {
-    insert(container, typeof code === "function" && !(code instanceof FkElement) ? untrack(code as () => unknown) : code);
+    const f = insert(container, typeof code === "function" && !(code instanceof FkElement) ? untrack(code as () => unknown) : code);
+    const l = tail;
     return () => {
+      const own: Node[] = [];
+      if (!whole && f !== null) for (let n: Node | null = nodeOf(f), end = lastOf(l); n !== null; n = n === end ? null : n.nextSibling) own.push(n);
       dispose();
-      container.textContent = "";
+      if (whole) container.textContent = "";
+      else for (const n of own) if (n.parentNode === container) container.removeChild(n);
     };
   }, null);
 }

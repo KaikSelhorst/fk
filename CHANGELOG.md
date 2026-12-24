@@ -65,6 +65,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   server restarts. (#372)
 - `VirtualList`: its `ref` gets the scroller; it was called with `undefined`.
   (#373)
+- `render()`: unmounting takes out the app's own nodes; it emptied the container,
+  another app's nodes and the page's with it. (#374)
 
 ## [0.57.3] - 2026-12-22
 
