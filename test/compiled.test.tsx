@@ -494,6 +494,35 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     n.value = 5;
     expect(html(root)).toBe('<div><p title="5">56open1c<q>i</q></p></div>');
   });
+  test.skipIf(!compiled)("an element beside a live expression in a component's children is made once (#397)", () => {
+    const n = signal(1);
+    let made = 0;
+    const Field = () => (made++, <input />);
+    const Card = ({ children }: any) => <section>{children}</section>;
+    const root = container();
+    render(
+      <div>
+        <Card>
+          <Field />
+          {n.value} left{n.value > 1 ? <i>many</i> : null}
+        </Card>
+        <Card>{n.value > 0 && <Field />}{n.value}</Card>
+        <Card>{n.value} text</Card>
+      </div>,
+      root,
+    );
+    const input = root.querySelector("input");
+    n.value = 2;
+    n.value = 3;
+    expect(html(root).replaceAll("</input>", "")).toBe("<div><section><input>3 left<i>many</i></section><section><input>3</section><section>3 text</section></div>");
+    expect([made, root.querySelector("input") === input]).toEqual([2, true]);
+    // its text alone: still values, for a component that reads them
+    const Join = (p: { children?: any }) => <b>{(p.children as unknown[]).join("")}</b>;
+    const other = container();
+    render(<Join>{n.value} left</Join>, other);
+    n.value = 4;
+    expect(html(other)).toBe("<b>4 left</b>");
+  });
   test("a spread child with // or /* in a string is its items as written (#162)", () => {
     const root = container();
     const a = "y";
