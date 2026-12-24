@@ -175,7 +175,7 @@ export class Scanner {
         this.src = src;
         this.i = i;
       }
-    });
+    }, this.codegen);
   }
 
   /** The compiled module, or the source itself when it has nothing to compile. */

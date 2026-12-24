@@ -77,6 +77,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   no longer breaks the build. (#385)
 - Compiler: a component declared inside another reads the outer one's destructured
   props; it looked for them in its own, and found `undefined`. (#386)
+- Compiler: a prop's default with another prop's name in its text (`{ open, state =
+  "open" }`) no longer turns off the component's live props. (#390)
 
 ## [0.57.3] - 2026-12-22
 
