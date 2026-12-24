@@ -463,6 +463,25 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     n.value = 2;
     expect(html(root)).toBe('<div><p id="c"><b>2</b>a<i></i></p></div>');
   });
+  test.skipIf(!compiled)("a component inside another, both with their props destructured: each reads its own, live (#386)", () => {
+    const Outer = ({ title, rows, mark = "k" }: any) => {
+      const Row = ({ item, end = title.toUpperCase(), ...rest }: any) => {
+        const Cell = ({ n, tag = <i>{title}</i> }: any) => <td>{n}{item}{tag}{end}</td>;
+        return <tr {...rest}><Cell n={() => title.length} /></tr>;
+      };
+      return <table title={title}><tbody>{rows.map((r: string) => <Row item={r} class={mark} />)}</tbody></table>;
+    };
+    const After = ({ title }: any) => <p>{title}</p>;
+    const title = signal("ab");
+    const rows = signal(["x", "y"]);
+    const root = container();
+    render(<div><Outer title={title.value} rows={rows.value} mark="m" /><After title="z" /></div>, root);
+    const row = (t: string, r: string) => `<tr class="m"><td>${t.length}${r}<i>${t}</i>AB</td></tr>`;
+    expect(html(root)).toBe(`<div><table title="ab"><tbody>${row("ab", "x")}${row("ab", "y")}</tbody></table><p>z</p></div>`);
+    title.value = "abc";
+    rows.value = ["y"];
+    expect(html(root)).toBe(`<div><table title="abc"><tbody>${row("abc", "y")}</tbody></table><p>z</p></div>`);
+  });
   test("a spread child with // or /* in a string is its items as written (#162)", () => {
     const root = container();
     const a = "y";

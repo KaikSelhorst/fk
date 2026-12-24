@@ -110,6 +110,9 @@ export class PropsRewriter {
     private compile: (from: number, to: number) => string,
   ) {}
 
+  /** the props' name of the last header rewritten (`_$p`; in a component inside another, `_$p1`) */
+  param = "_$p";
+
   // ---------------------------------------------------------------- scanner events
 
   /** A token that needs no handling: a literal, an operator, a property name. */
@@ -276,7 +279,11 @@ export class PropsRewriter {
     // an arrow's `=>` (a return type before it): `export default ({ x: 1 })` is an object
     if (arrow && !/^\s*(?::[^=]*)?=>/.test(s.slice(j + 1, j + 200))) return null;
     const component = h.name ?? "The default export";
-    const pattern = parsePattern(uncomment(s.slice(open + 1, close - 1)), (from, to) => this.compile(open + 1 + from, open + 1 + to));
+    // (a component inside another: a name of its own, the outer one's props still read in it, #386)
+    const depth = this.scopes.length || "";
+    const param = `_$p${depth}`;
+    const slot = `_$d${depth && depth + "_"}`;
+    const pattern = parsePattern(uncomment(s.slice(open + 1, close - 1)), param, slot, (from, to) => this.compile(open + 1 + from, open + 1 + to));
     if (pattern === null) {
       this.warnings.push(
         `fk: ${component} destructures props with a pattern fk cannot rewrite (nested or computed); they are read once, not kept live (line ${lineOf(s, start)})`,
@@ -284,15 +291,16 @@ export class PropsRewriter {
       return null;
     }
     const { names, rest, keys, defaults } = pattern;
+    this.param = param;
     this.scopes.push({ names, level: this.brackets.length, block: false, arrow, at: start, component });
     this.prev = ")";
     // `...rest` becomes a second parameter with a default: computed once, when
     // the component is called (with one argument, the props)
-    const restParam = rest === null ? "" : `, ${rest} = _$rest(_$p, ${JSON.stringify(keys)})`;
+    const restParam = rest === null ? "" : `, ${rest} = _$rest(${param}, ${JSON.stringify(keys)})`;
     // the slots of non-constant defaults: undefined (one argument), set on first use
     let defaultParams = "";
-    for (let k = 0; k < defaults; k++) defaultParams += `, _$d${k}`;
-    return { code: `${s.slice(start, open)}_$p${type}${restParam}${defaultParams})`, end: j + 1 };
+    for (let k = 0; k < defaults; k++) defaultParams += `, ${slot}${k}`;
+    return { code: `${s.slice(start, open)}${param}${type}${restParam}${defaultParams})`, end: j + 1 };
   }
 
   // ---------------------------------------------------------------- reads
@@ -560,7 +568,7 @@ const CONSTANT = /^(?:[-+]?(?:\d[\d_]*\.?[\d_]*(?:[eE][-+]?\d+)?|\.\d[\d_]*(?:[e
  * The names a destructuring pattern declares, each with the read of `_$p` that
  * replaces it, and its `...rest` name if any (with the keys it leaves out).
  */
-function parsePattern(body: string, compile: (from: number, to: number) => string): { names: Map<string, string>; rest: string | null; keys: string[]; defaults: number } | null {
+function parsePattern(body: string, param: string, slots: string, compile: (from: number, to: number) => string): { names: Map<string, string>; rest: string | null; keys: string[]; defaults: number } | null {
   const parts: { raw: string; from: number }[] = [];
   let depth = 0;
   let from = 0;
@@ -598,7 +606,7 @@ function parsePattern(body: string, compile: (from: number, to: number) => strin
     const key = m[1]!;
     keys.push(key);
     const local = m[2] ?? key;
-    const read = `_$p.${key}`;
+    const read = `${param}.${key}`;
     const fallback = m[3]?.trim();
     if (fallback !== undefined && [...names.keys(), local].some((n) => new RegExp(`\\b${n}\\b`).test(fallback))) return null;
     // a constant inline; anything else once per instance, in its slot (an
@@ -606,7 +614,7 @@ function parsePattern(body: string, compile: (from: number, to: number) => strin
     const set = (value: string | undefined) => names.set(local, value === undefined ? read : `(${read} === undefined ? (${value}) : ${read})`);
     set(fallback);
     if (fallback === undefined || CONSTANT.test(fallback)) continue;
-    const slot = `_$d${defaults++}`;
+    const slot = `${slots}${defaults++}`;
     const to = from + raw.trimEnd().length;
     computed.push(() => set(`(${slot} ??= [${compile(to - fallback.length, to)}])[0]`));
   }
