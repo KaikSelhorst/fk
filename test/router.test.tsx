@@ -1178,3 +1178,8 @@ test("a parameter of . or .. is an error, in a rest's parts too: a URL would rea
   expect(to("/users/[id]", { params: { id: "..." } })).toBe("/users/...");
   expect(to("/docs/[...path]", { params: { path: "a/.b/c..d" } })).toBe("/docs/a/.b/c..d");
 });
+
+test("search() has the keys named as Object's own, the first value of each (#335)", () => {
+  navigate("/?toString=1&constructor=2&q=3&toString=4");
+  expect(Object.entries(search().value)).toEqual([["toString", "1"], ["constructor", "2"], ["q", "3"]]);
+});
