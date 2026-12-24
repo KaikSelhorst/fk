@@ -523,6 +523,10 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     n.value = 4;
     expect(html(other)).toBe("<b>4 left</b>");
   });
+  test.skipIf(!compiled)("a tag's name as a component: the error says to write Dynamic (#401)", () => {
+    const Heading = ({ as: T = "h2", children }: { as?: "h1" | "h2"; children?: any }) => <T>{children}</T>;
+    expect(() => render(<Heading>a</Heading>, container())).toThrow('holds the tag name "h2" and no component: write <Dynamic component={T}>');
+  });
   test("a spread child with // or /* in a string is its items as written (#162)", () => {
     const root = container();
     const a = "y";
