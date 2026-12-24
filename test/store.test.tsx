@@ -369,3 +369,22 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     expect(runs).toBe(1);
   });
 });
+
+test("an object or an array of a store can be frozen or sealed, and still read (#333)", () => {
+  const state = store({ user: { name: "Ada", address: { city: "X" } }, list: [{ a: 1 }], open: { in: { n: 1 } } });
+  const { user, list, open } = state;
+  Object.freeze(user);
+  Object.freeze(list);
+  Object.seal(open);
+  expect(Object.isFrozen(user)).toBe(true);
+  expect(Object.keys(user)).toEqual(["name", "address"]);
+  expect([user.address.city, list[0]!.a, open.in.n]).toEqual(["X", 1, 1]);
+  expect(JSON.stringify(state)).toBe('{"user":{"name":"Ada","address":{"city":"X"}},"list":[{"a":1}],"open":{"in":{"n":1}}}');
+  expect(() => (user.name = "B")).toThrow(TypeError);
+  // sealed: its values still change, seen
+  const seen: number[] = [];
+  root(() => effect(() => void seen.push(open.in.n)));
+  open.in.n = 2;
+  open.in = { n: 3 };
+  expect(seen).toEqual([1, 2, 3]);
+});
