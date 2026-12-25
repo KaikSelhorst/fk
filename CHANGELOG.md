@@ -64,6 +64,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Server: content that fails in an `<ErrorBoundary>` leaves none of its head tags,
   `<html>` attributes or `<Status>` on the page its fallback is shown in: those from
   before it are back. (#423)
+- Server: a head tag without a key (`<meta itemprop>`) in a `<Suspense>` no
+  longer replaces another of the page's. (#428)
 
 ## [0.57.4] - 2026-12-24
 

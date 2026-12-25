@@ -17,7 +17,7 @@ import { fnResponse, routeTail } from "./routes";
 import { shared } from "./resource";
 import { rtl } from "./head";
 import { scriptUrl } from "./elements";
-import { collected, escAttr, markup, streaming, type Later, type UiIds } from "./server/dom";
+import { collected, escAttr, markup, streaming, type HeadTags, type Later, type UiIds } from "./server/dom";
 
 export interface RenderOptions {
   /** how many times to render again for what loads (resources, lazy components) before giving up (default 10) */
@@ -30,7 +30,7 @@ export interface RenderOptions {
 
 /** What one render of the page collected besides its markup (see head.ts). */
 interface Page {
-  head: Map<string, string>;
+  head: HeadTags;
   /** the `<html>` element's attributes a `<html lang>` rendered (null: one left off) */
   html: Map<string, string | null>;
   status: number;

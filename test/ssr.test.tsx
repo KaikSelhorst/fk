@@ -753,6 +753,35 @@ describe("head and status", () => {
     }
   });
 
+  test("head tags without a key: each kept, in its order, in and out of a Suspense, whole and streamed (#428)", async () => {
+    const { app, server } = await serverBuild("heads");
+    app.control.gated = false;
+    const items = (s: string) => [...s.matchAll(/<meta itemprop="(\w+)" content="x">/g)].map((m) => m[1]).join(" ");
+    for (const stream of [false, true]) {
+      const get = async (code: () => unknown) => {
+        const page = await (await server.renderToResponse(code, { stream })).text();
+        return page.slice(0, page.indexOf("</head>"));
+      };
+      expect(items(await get(() => app.One()))).toBe("name price");
+      // siblings, one in another; those with a key are still one each, the latest's
+      const head = await get(() => app.Items());
+      expect(items(head)).toBe("a b c d e f g");
+      expect(head.match(/<title>.*?<\/title>/g)).toEqual(["<title>Inside</title>"]);
+      expect(head.match(/<meta data-fk="meta:description"[^>]*>/g)).toEqual(['<meta data-fk="meta:description" name="description" content="latest">']);
+    }
+    // boundaries ready inside one that waits
+    const whole = await (await server.renderToResponse(() => app.LateItems(), { stream: false })).text();
+    expect(items(whole.slice(0, whole.indexOf("</head>")))).toBe("a b c d e");
+    app.control.gated = true;
+    const reader = (await server.renderToResponse(() => app.LateItems())).body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    expect(items(first)).toBe("a");
+    app.control.open();
+    let rest = "";
+    for (let r = await reader.read(); !r.done; r = await reader.read()) rest += new TextDecoder().decode(r.value);
+    expect(items(rest.match(/<template id="fk-h\.0">(.*?)<\/template>/)![1]!)).toBe("b c d e");
+  });
+
   test("hydrated: the server's head tags taken over, the title live", async () => {
     const { app, server } = await serverBuild("heads");
     app.control.gated = false;

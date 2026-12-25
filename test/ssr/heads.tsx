@@ -171,3 +171,64 @@ export const Holds = () => (
     </ErrorBoundary>
   </Shop>
 );
+
+// head tags without a key (`<meta itemprop>`), in the page and its boundaries (#428)
+// (spread: the JSX types have no itemprop)
+const Item = (p: { name: string }) => <meta {...{ itemprop: p.name }} content="x" />;
+const Waits = (p: { children?: any }) => {
+  const v = resource(() => new Promise<string>((r) => (control.gated ? (control.open = () => r("late")) : r("late"))));
+  return (
+    <p>
+      {() => v.value}
+      {p.children}
+    </p>
+  );
+};
+export const One = () => (
+  <main>
+    <Item name="name" />
+    <Suspense fallback="…">
+      <Item name="price" />
+    </Suspense>
+  </main>
+);
+export const Items = () => (
+  <main>
+    <title>Outside</title>
+    <Item name="a" />
+    <Suspense fallback="…">
+      <title>Inside</title>
+      <Item name="b" />
+      <Suspense fallback="…">
+        <Item name="c" />
+        <Item name="d" />
+      </Suspense>
+    </Suspense>
+    <Suspense fallback="…">
+      <meta name="description" content="first" />
+      <Item name="e" />
+    </Suspense>
+    <Suspense fallback="…">
+      <meta name="description" content="latest" />
+      <Item name="f" />
+    </Suspense>
+    <Item name="g" />
+  </main>
+);
+export const LateItems = () => (
+  <main>
+    <Item name="a" />
+    <Suspense fallback="…">
+      <Waits>
+        <Item name="b" />
+        <Suspense fallback="…">
+          <Item name="c" />
+        </Suspense>
+        <Suspense fallback="…">
+          <Item name="d" />
+        </Suspense>
+        <Item name="e" />
+      </Waits>
+    </Suspense>
+  </main>
+);

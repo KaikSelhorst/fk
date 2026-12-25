@@ -691,7 +691,7 @@ export interface Later {
   /** the ErrorBoundary around it, which shows what it throws then */
   catcher: Catcher | null;
   /** renders its content again (where it is in the page: its owner, its context), with the boundaries inside it still waiting */
-  render: () => { html: string; wait: Promise<unknown>[]; inside: Later[]; head: Map<string, string> };
+  render: () => { html: string; wait: Promise<unknown>[]; inside: Later[]; head: HeadTags };
 }
 
 /**
@@ -714,7 +714,7 @@ export function Suspense(props: { fallback?: any; children?: any }) {
     streaming.later = later !== null ? inside : null;
     // its head tags too: the page's once its content is there
     const outer = collected.head;
-    const head = (collected.head = new Map<string, string>());
+    const head: HeadTags = (collected.head = new Map());
     try {
       const html = runWithContext(SuspenseContext, b, () => markup(kidsOf(props)));
       return { html, wait: later !== null ? b.wait! : [], inside, head };
@@ -730,7 +730,7 @@ export function Suspense(props: { fallback?: any; children?: any }) {
   };
   const first = render();
   const page = collected.head;
-  const keep = (h: Map<string, string>) => {
+  const keep = (h: HeadTags) => {
     if (page !== null) for (const [k, v] of h) page.set(k, v);
   };
   if (later === null) {
@@ -818,8 +818,11 @@ export function hydrate(_code: unknown, _container: unknown): never {
 // The head's tags and the status (src/head.ts is the browser's side)
 // ---------------------------------------------------------------------------
 
+/** The head's tags by key, in the order written: one without a key has a symbol, its own in every Map (a Suspense's is put in the page's). */
+export type HeadTags = Map<string | symbol, string>;
+
 /** What a render collects: the head's tags by key, the `<html>` element's attributes, the status, and the components' ids (fk/server sets and reads it around each render). */
-export const collected: { head: Map<string, string> | null; html: Map<string, string | null> | null; status: number; ids: UiIds | null } = {
+export const collected: { head: HeadTags | null; html: Map<string, string | null> | null; status: number; ids: UiIds | null } = {
   head: null,
   html: null,
   status: 200,
@@ -864,7 +867,7 @@ function headTag(tag: string, props: Record<string, unknown>): null {
     }
     s += ">";
   }
-  h.set(key ?? tag + h.size, s);
+  h.set(key ?? Symbol(), s);
   return null;
 }
 
