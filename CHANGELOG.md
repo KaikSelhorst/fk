@@ -80,6 +80,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   beside it, and in production the content's click could run from the fallback's
   button. A page that throws in the browser shows its `error.tsx` in its place, not
   below it. (#427)
+- Hydration: a component that writes a signal already shown (`effect(() => {
+  saved.value = localStorage.getItem("saved") === "1"; })`) updates it as `render()`
+  does: the branch, the list or the text took the next component's nodes, so it
+  showed twice or the page stopped. The update comes at the end of the hydration,
+  before `hydrate()` returns. (#455)
 
 ## [0.57.4] - 2026-12-24
 

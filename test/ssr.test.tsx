@@ -18,6 +18,7 @@ import * as layouts from "./ssr/layouts";
 import * as branches from "./ssr/branches";
 import * as boundary from "./ssr/boundary";
 import * as selects from "./ssr/select";
+import * as writes from "./ssr/writes";
 
 const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
 const html = (root: Element) => strip(root.innerHTML);
@@ -1251,4 +1252,91 @@ describe("pages inside layouts (fk/routes), hydrated", () => {
     expect(html(root)).toBe('<div class="page"><header><a href="/">blog</a></header><main><section class="posts"><p class="error">404 No such post</p></section></main></div>');
     navigate("/", { replace: true });
   });
+});
+
+// (production trusts the server's markup, with no tag checked: what a wrong place takes over differs)
+describe.each(["development", "production"])("a component that writes, while hydrating, what is already shown, in %s (#455)", (mode) => {
+  const env = process.env.NODE_ENV;
+  const { kept, loads, log, pages } = writes;
+  let warn: ReturnType<typeof spyOn>;
+  beforeEach(() => {
+    process.env.NODE_ENV = mode;
+    warn = spyOn(console, "warn").mockImplementation(() => {});
+    kept.now = true;
+  });
+  afterEach(() => {
+    kept.now = false;
+    warn.mockRestore();
+    if (env === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = env;
+  });
+  /** The server's page, in a container. */
+  const served = async (code: (app: any) => any) => {
+    const root = container();
+    root.innerHTML = await serverRender("writes", code);
+    return root;
+  };
+
+  for (const name of Object.keys(pages))
+    test(`${name}: as rendered in the browser, the writer's nodes the server's`, async () => {
+      const root = await served((app) => app.pages[name]()());
+      const last = root.firstChild!.lastChild;
+      hydrated.push(hydrate(pages[name]!(), root));
+      const made = container();
+      hydrated.push(render(pages[name]!(), made));
+      expect(html(root)).toBe(html(made));
+      expect(root.firstChild!.lastChild).toBe(last);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+  test("what a write shows loads its own resource, and takes no value the server sent another", async () => {
+    loads.n = 0;
+    const root = await served((app) => app.Resources());
+    hydrated.push(hydrate(writes.Resources, root));
+    await new Promise((r) => setTimeout(r));
+    expect(html(root)).toBe("<main><i>branch</i><i>text</i><b>Cart</b><i>own</i></main>");
+    expect(loads.n).toBe(2);
+  });
+
+  test("the effects of a write run before hydrate() returns, onMount after", async () => {
+    const root = await served((app) => app.Order());
+    log.length = 0;
+    hydrated.push(hydrate(writes.Order, root));
+    expect(log).toEqual(["effect false", "effect true"]);
+    expect(html(root)).toBe("<main><u>Saved</u><b>Cart</b></main>");
+    await Promise.resolve();
+    expect(log).toEqual(["effect false", "effect true", "mounted true"]);
+  });
+
+  test("an error in the middle: thrown by hydrate(), what was written before it shown", async () => {
+    const root = await served((app) => app.Throws());
+    writes.saved.value = false;
+    expect(() => hydrate(writes.Throws, root)).toThrow("no data");
+    expect(html(root)).toBe("<main><u>Saved</u><b>Cart</b><p>end</p></main>");
+    // and hydration is over: what is rendered next is created
+    const made = container();
+    render(() => <p>new</p>, made)();
+    expect(html(made)).toBe("");
+  });
+});
+
+test("a lazy component taken over after the page hydrated, that writes what it shows (#455)", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const { kept } = writes;
+  try {
+    const root = container();
+    root.innerHTML = await serverRender("writes", (app) => app.Late());
+    const figure = root.querySelector("figure");
+    kept.now = true;
+    hydrated.push(hydrate(writes.Late, root));
+    expect(html(root)).toBe("<main><figure><i>Not saved</i>a t<b>Cart</b><p>end</p></figure><p>after</p></main>");
+    writes.release();
+    await new Promise((r) => setTimeout(r));
+    expect(html(root)).toBe("<main><figure><u>Saved</u><u>el</u> t<b>Cart</b><p>end</p></figure><p>after</p></main>");
+    expect(root.querySelector("figure")).toBe(figure);
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    kept.now = false;
+    warn.mockRestore();
+  }
 });

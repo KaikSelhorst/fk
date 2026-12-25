@@ -4,6 +4,7 @@
 import {
   directRun,
   access,
+  batch,
   bind,
   isSignal,
   probe,
@@ -570,7 +571,13 @@ export function hydrate(code: unknown, container: Element = document.getElementB
     },
     within,
     fresh,
-    region: (r, fn) => within((r.last as Node).parentNode!, (r.first as Node).nextSibling, () => adoptRegion(r, fn)),
+    region: (r, fn) => {
+      if (r.text === undefined) return within((r.last as Node).parentNode!, (r.first as Node).nextSibling, () => adoptRegion(r, fn));
+      // in place of a text already taken over (its signal was written since, see sinkToRegion):
+      // it writes what it reads, so it runs again with the rest of the updates, once hydrated
+      const again = signal(0);
+      again.value = again.value + 1;
+    },
     row: adoptRow,
     attempt,
     // in development only (see its callers): reading every element's text back costs
@@ -582,14 +589,17 @@ export function hydrate(code: unknown, container: Element = document.getElementB
   };
   hp = container;
   hc = container.firstChild;
-  try {
-    return render(code, container);
-  } finally {
-    hy = null;
-    hp = null!;
-    hc = null;
-    shared.data = null;
-  }
+  // what a write in it changes waits until every node is taken over: created then, as in any update (#455)
+  return batch(() => {
+    try {
+      return render(code, container);
+    } finally {
+      hy = null;
+      hp = null!;
+      hc = null;
+      shared.data = null;
+    }
+  });
 }
 
 /**
@@ -733,7 +743,7 @@ function region(parent: Node, fn: BindingSource, before: Node | null, node?: Nod
   renderEffect(() => {
     // hydrating, its first value is computed where its content is (a
     // component may take nodes over as it runs: resolve(), Dynamic's element)
-    if (hy !== null && r.text === undefined) hy.region(r, fn);
+    if (hy !== null) hy.region(r, fn);
     // a lazy component that arrived after hydrating: its nodes, taken over (see later)
     else if (later === null || !later(r, fn)) {
       r.v = readThrough(get(fn));
