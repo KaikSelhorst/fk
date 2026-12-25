@@ -43,6 +43,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk/i18n`: from `/pt`, a link to `alternate("en")` shows the home page in the
   default language, and it is remembered; the reader was sent back to `/pt`. The
   link is now `/en/`, which sets the `locale` cookie and redirects to `/`. (#435)
+- Router: a link clicked as soon as the mouse is over it asks for its data once; a
+  load that redirected or failed was asked again after the click, and that answer,
+  kept 3 s, sent a reader who had just signed in back to the sign-in page. (#457)
 
 ## [0.57.4] - 2026-12-24
 

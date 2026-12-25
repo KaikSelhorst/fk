@@ -258,6 +258,34 @@ describe("data ahead of a click: never kept for later", () => {
     expect(asked).toEqual(["/dashboard", "/dashboard"]);
     expect(html(root)).toBe("<p>dashboard 2</p>");
   });
+
+  // the link goes with its page, and no pointerout comes (Firefox); neither
+  // answer leaves data in the cache, so the hover's wait would ask again
+  for (const [what, first, shown] of [
+    ["redirects", () => new Response(null, { status: 204, headers: { "x-fk-redirect": "/login" } }), "<p>login</p>"],
+    ["fails", () => new Response("down", { status: 500 }), "<p>error 500</p>"],
+  ] as const)
+    test(`clicked within the hover's wait, a load that ${what}: asked once, the next navigation asks again (#457)`, async () => {
+      let n = 0;
+      const asked = answer({ "/dashboard": () => (n++ === 0 ? first() : Response.json({ n })) });
+      const error: RouteEntry = { id: "error", kind: "error", dir: [], seg: "", load: false, mod: { default: (p: { status: number }) => <p>error {p.status}</p> } };
+      const root = container();
+      unmount = render(() => FileRouter({ routes: [...routes, error], errors: errorPages }), root);
+      const link = root.firstChild as unknown as Element;
+      fire(link, "pointerover", { pointerType: "mouse" });
+      fire(link, "pointerdown", { button: 0 });
+      await tick();
+      fire(link, "pointerup", { button: 0 });
+      fire(link, "click", { button: 0 });
+      await wait(100);
+      expect(html(root)).toBe(shown);
+      expect(asked).toEqual(["/dashboard"]);
+      navigate("/login");
+      navigate("/dashboard");
+      await tick();
+      expect(asked).toEqual(["/dashboard", "/dashboard"]);
+      expect(html(root)).toBe("<p>dashboard 2</p>");
+    });
 });
 
 describe("a click on a link", () => {

@@ -1385,10 +1385,11 @@ export interface RouteFailure extends ErrorProps {
  * over asks for nothing) or that is pressed asks for its route files' data
  * ahead of the click, whose navigation takes it (see ahead). On a slow 4G
  * network a round trip is ~150 ms: pressed alone (~100 ms ahead), the click
- * still waited for it. The pointer released, once the click's handler has
- * run, drops what was not taken. A touch presses at once; the focus asks for
- * the code alone (the router's): a key moving through links would ask for
- * each one's data.
+ * still waited for it. The pointer released ends the wait (a link gone with
+ * its page gets no pointerout in Firefox: it would ask again after the click)
+ * and, once the click's handler has run, drops what was not taken. A touch
+ * presses at once; the focus asks for the code alone (the router's): a key
+ * moving through links would ask for each one's data.
  */
 let pressing = false;
 function listenPress() {
@@ -1402,7 +1403,7 @@ function listenPress() {
   // the wait starts again on a child of the link (out of one, over the other)
   window.addEventListener("pointerover", (e) => e.pointerType !== "touch" && (timer = setTimeout(press, 65, linkRoute(e))));
   window.addEventListener("pointerout", () => clearTimeout(timer));
-  const drop = () => setTimeout(() => ahead.clear());
+  const drop = () => (clearTimeout(timer), setTimeout(() => ahead.clear()));
   window.addEventListener("pointerup", drop);
   window.addEventListener("pointercancel", drop);
 }
