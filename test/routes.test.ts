@@ -666,6 +666,51 @@ describe("middleware", () => {
     expect(await (await data("/admin/7", "panel", "user=ada"))!.json()).toEqual({ site: "admin", user: "ada" });
   });
 
+  test("a page without a load: its middleware's answer, `null` when it lets it through; under none, or from another path, a 404 as before (#436)", async () => {
+    const { runs, tree } = site();
+    tree.push(
+      { id: "tools", kind: "page", dir: ["admin"], seg: "tools", load: false, mod: { default: () => null } },
+      { id: "note", kind: "page", dir: ["admin", "notes"], seg: "[id]", load: false, mod: { default: () => null, paths: prerender(() => [{ id: "a" }], { only: true }) } as never },
+      { id: "bare", kind: "layout", dir: ["admin", "notes"], seg: "", load: false, mod: { default: () => null } },
+    );
+    const data = (path: string, id: string, cookie = "", from = tree) => dataResponse(from, at(path, { headers: { "x-fk-data": id, cookie } }));
+    const out = (await data("/admin/tools", "tools"))!;
+    expect([out.status, out.headers.get("x-fk-redirect")]).toEqual([204, "/login"]);
+    expect((await data("/admin/tools", "tools", "user=eve"))!.status).toBe(403);
+    const ok = (await data("/admin/tools", "tools", "user=ada"))!;
+    expect([ok.status, ok.headers.get("cache-control"), await ok.json()]).toEqual([200, "no-store", null]);
+    // a path its prerender({ only: true }) lists, and one it does not
+    expect((await data("/admin/notes/a", "note", "user=ada"))!.status).toBe(200);
+    expect((await data("/admin/notes/z", "note", "user=ada"))!.status).toBe(404);
+    // not the page there; a layout without a load; no middleware above it: nothing runs
+    runs.length = 0;
+    expect((await data("/", "tools", "user=ada"))!.status).toBe(404);
+    expect((await data("/admin/notes/a", "bare", "user=ada"))!.status).toBe(404);
+    expect((await data("/admin/tools", "tools", "", tree.filter((e) => e.kind !== "middleware").map((e) => ({ ...e }))))!.status).toBe(404);
+    expect(runs).toEqual([]);
+  });
+
+  test("the browser's manifest marks the pages without a load under a middleware, and nothing else; none for a site with no server (#436)", () => {
+    const root = folder({
+      "index.tsx": page,
+      "admin/middleware.ts": "export default () => {};",
+      "admin/layout.tsx": page,
+      "admin/error.tsx": page,
+      "admin/index.tsx": page,
+      "admin/data.tsx": "export const load = () => 1;\n" + page,
+      "admin/users/[id].tsx": page,
+    });
+    try {
+      const routes = scanRoutes(root, () => {});
+      const marked = (code: string) => code.split("\n").filter((l) => l.includes("guarded: true")).map((l) => /seg: "([^"]*)"/.exec(l)![1]);
+      expect(marked(manifest(routes, "client"))).toEqual(["", "[id]"]);
+      expect(marked(manifest(routes, "client", undefined, false))).toEqual([]);
+      expect(marked(manifest(routes, "server"))).toEqual([]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("an endpoint: a write from another site refused before any middleware; then its middleware, whose locals the handler gets; a router mounted too", async () => {
     const { runs, tree } = site();
     expect((await endpointResponse(tree, at("/admin/api", { method: "POST", headers: { origin: "https://evil.example" } })))!.status).toBe(403);

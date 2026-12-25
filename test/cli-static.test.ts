@@ -309,6 +309,17 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
     });
   }, 90000);
 
+  test("a page without a load under a middleware: its navigation asks the server; in a static build, which has none, it asks nothing (#436)", async () => {
+    const app = { ...APP, "routes/plain.tsx": 'export default () => <h1 id="h">plain</h1>;\n', "routes/middleware.ts": "export default () => ({ site: 1 });\n" };
+    const marked = (out: string) => files(out).filter((f) => f.endsWith(".js") && /guarded:(!0|true)/.test(read(join(out, f)))).length;
+    await site(app, ["--static"], (_dir, out, b) => {
+      expect([b.exitCode, marked(out)]).toEqual([0, 0]);
+    });
+    await site(app, [], (_dir, out, b) => {
+      expect([b.exitCode, marked(out)]).toEqual([0, 1]);
+    });
+  }, 60000);
+
   test("--static: a page left out of the sitemap only by what fk cannot read in its code is an error with the fix, so a sitemap is the same with a server", async () => {
     const SITEMAP = 'import { sitemap } from "fk/routes";\nexport const GET = () => sitemap("https://acme.com");\n';
     // noindex from a component: fk dev and a server would list it

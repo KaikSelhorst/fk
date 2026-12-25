@@ -2,7 +2,7 @@
 // follows what the server answers for it (test/routes.test.ts is the server).
 import { container, fire, history, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { ErrorBoundary, render, resource, signal } from "fk";
+import { ErrorBoundary, hydrate, render, resource, signal } from "fk";
 import { $register } from "fk/internal/hot";
 import { navigate } from "fk/router";
 import { viewTransitions } from "../src/router";
@@ -356,6 +356,186 @@ describe("a page that fails while a layout above it still loads (#426)", () => {
       viewTransitions(false);
       delete (document as any).startViewTransition;
     }
+  });
+});
+
+describe("a page without a load, under a middleware (#436)", () => {
+  const files: RouteEntry[] = [
+    { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <a href="/admin">admin</a> } },
+    { id: "login", kind: "page", dir: [], seg: "login", load: false, mod: { default: () => <p>login</p> } },
+    { id: "admin", kind: "page", dir: ["admin"], seg: "", load: false, guarded: true, mod: { default: (p: { data?: unknown }) => <p>admin {String(p.data)}</p> } },
+    { id: "user", kind: "page", dir: ["admin"], seg: "[id]", load: false, guarded: true, mod: { default: (p: { params: { id: string } }) => <p>user {() => p.params.id}</p> } },
+    { id: "oops", kind: "error", dir: [], seg: "", load: false, mod: { default: (p: { status: number; body?: { code: string } }) => <p>error {p.status} {p.body?.code}</p> } },
+  ];
+  const pass = () => Response.json(null);
+  const toLogin = () => new Response(null, { status: 204, headers: { "x-fk-redirect": "/login" } });
+  const forbidden = () => Response.json({ code: "FORBIDDEN" }, { status: 403 });
+  const show = (routes = files) => {
+    const root = container();
+    unmount = render(() => FileRouter({ routes, errors: errorPages }), root);
+    return root;
+  };
+  const go = async (path: string) => {
+    navigate(path as "/");
+    await tick();
+  };
+
+  test("its middleware's redirect: the router goes there, the page never shows; let through, it shows; each visit asks, a page under none does not", async () => {
+    let signedIn = false;
+    const asked = answer({ "/admin": () => (signedIn ? pass() : toLogin()) });
+    const root = show();
+    await go("/admin");
+    expect([location.pathname, html(root)]).toEqual(["/login", "<p>login</p>"]);
+    signedIn = true;
+    await go("/admin");
+    expect([location.pathname, html(root)]).toEqual(["/admin", "<p>admin undefined</p>"]);
+    await go("/");
+    // the session ended meanwhile
+    signedIn = false;
+    await go("/admin");
+    expect([location.pathname, html(root)]).toEqual(["/login", "<p>login</p>"]);
+    expect(asked).toEqual(["/admin", "/admin", "/admin"]);
+  });
+
+  test("its error(): the error page, with the status and the body; with no error page, the page loaded", async () => {
+    answer({ "/admin": forbidden });
+    const root = show();
+    await go("/admin");
+    expect(html(root)).toBe("<p>error 403 FORBIDDEN</p>");
+    await go("/");
+    expect(html(root)).toBe('<a href="/admin">admin</a>');
+    unmount!();
+    window.reloaded = 0;
+    unmount = render(() => FileRouter({ routes: files.filter((e) => e.kind !== "error") }), container());
+    await go("/admin");
+    expect(window.reloaded).toBe(1);
+  });
+
+  test("another parameter: asked for, the page shown kept until the answer; refused, the error page; back, asked again", async () => {
+    const asked = answer({ "/admin/1": pass, "/admin/2": forbidden, "/admin/3": toLogin });
+    const root = show();
+    await go("/admin/1");
+    expect(html(root)).toBe("<p>user 1</p>");
+    await go("/admin/2");
+    expect(html(root)).toBe("<p>error 403 FORBIDDEN</p>");
+    history.back();
+    await tick();
+    await tick();
+    expect(html(root)).toBe("<p>user 1</p>");
+    await go("/admin/3");
+    expect(html(root)).toBe("<p>login</p>");
+    expect(asked).toEqual(["/admin/1", "/admin/2", "/admin/1", "/admin/3"]);
+  });
+
+  test("another query: asked for, as a load's data is, the page staying meanwhile; the same location, not", async () => {
+    let signedIn = true;
+    const answers = () => (signedIn ? pass() : toLogin());
+    const asked = answer({ "/admin?tab=1": answers, "/admin?tab=2": answers, "/admin?tab=3": answers });
+    const root = show();
+    await go("/admin?tab=1");
+    navigate("/admin?tab=2");
+    expect(html(root)).toBe("<p>admin undefined</p>");
+    await tick();
+    await go("/admin?tab=2");
+    expect(asked).toEqual(["/admin?tab=1", "/admin?tab=2"]);
+    signedIn = false;
+    await go("/admin?tab=3");
+    expect(html(root)).toBe("<p>login</p>");
+  });
+
+  test("the page the server rendered is not asked for, also one a build wrote opened with a query; the next one is", async () => {
+    // (no error page: its region's markup is not this test's)
+    const routes = files.filter((e) => e.kind !== "error").map((e) => (e.id === "admin" ? { ...e, mod: { default: () => <p>admin</p> } } : e));
+    const warned = console.warn;
+    const warnings: unknown[] = [];
+    console.warn = (m: unknown) => warnings.push(m);
+    try {
+      for (const path of ["/admin", "/admin?utm=1"]) {
+        const asked = answer({ "/admin/2": pass });
+        history.replaceState(null, "", path);
+        const root = container();
+        root.innerHTML = "<!--[--><p>admin</p><!---->";
+        unmount = hydrate(() => FileRouter({ routes }), root);
+        await tick();
+        expect(asked).toEqual([]);
+        await go("/admin/2");
+        expect(asked).toEqual(["/admin/2"]);
+        expect(html(root)).toContain("<p>user 2</p>");
+        unmount();
+        unmount = null;
+      }
+      expect(warnings).toEqual([]);
+    } finally {
+      console.warn = warned;
+    }
+  });
+
+  test("a link pointed at: asked ahead of the click, which takes the answer", async () => {
+    const asked = answer({ "/admin": pass });
+    const root = show();
+    const link = root.firstChild as unknown as Element;
+    fire(link, "pointerdown", { button: 0 });
+    await tick();
+    expect(asked).toEqual(["/admin"]);
+    fire(link, "click", { button: 0 });
+    fire(link, "pointerup", { button: 0 });
+    await tick();
+    expect(html(root)).toBe("<p>admin undefined</p>");
+    expect(asked).toEqual(["/admin"]);
+  });
+
+  // a layout with a load above it: its request runs the page's middleware
+  const inLayout: RouteEntry[] = [...files, { id: "area", kind: "layout", dir: ["admin"], seg: "", load: true, mod: { default: (p: { children?: any }) => <section>{p.children}</section> } }];
+  const ids = (reply: () => Response) => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const { id, path } = dataOf(input);
+      asked.push(`${id} ${path}`);
+      return reply();
+    }) as typeof fetch;
+    return asked;
+  };
+
+  for (const how of ["a navigation", "a click, pressed before it"])
+    test(`a layout's request for the same page, in ${how}: no second one; the next page of the folder has its own`, async () => {
+      const asked = ids(pass);
+      const root = show(inLayout);
+      if (how === "a navigation") await go("/admin");
+      else {
+        const link = root.firstChild as unknown as Element;
+        fire(link, "pointerdown", { button: 0 });
+        await tick();
+        fire(link, "click", { button: 0 });
+        fire(link, "pointerup", { button: 0 });
+        await tick();
+      }
+      expect(html(root)).toBe("<section><p>admin undefined</p></section>");
+      expect(asked).toEqual(["area /admin"]);
+      await go("/admin/2");
+      expect(html(root)).toBe("<section><p>user 2</p></section>");
+      expect(asked).toEqual(["area /admin", "user /admin/2"]);
+    });
+
+  test("a layout's request that is a redirect is no check of the page: the next visit asks", async () => {
+    let reply = toLogin;
+    const asked = ids(() => reply());
+    const root = show(inLayout);
+    await go("/admin");
+    expect(html(root)).toBe("<p>login</p>");
+    reply = pass;
+    await go("/admin");
+    expect(html(root)).toBe("<section><p>admin undefined</p></section>");
+    expect(asked).toEqual(["area /admin", "area /admin"]);
+  });
+
+  test("a layout's request on its way for another page of the folder: the page asks for its own", async () => {
+    const asked = ids(pass);
+    const root = show(inLayout);
+    navigate("/admin/1");
+    navigate("/admin/2");
+    await tick();
+    expect(asked).toEqual(["area /admin/1", "user /admin/2"]);
+    expect(html(root)).toBe("<section><p>user 2</p></section>");
   });
 });
 

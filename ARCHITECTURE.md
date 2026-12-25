@@ -449,6 +449,17 @@ waits for them otherwise (a server of one's own that never called
 locals are one frozen object, shared. The routes' types list, for each
 file, the middleware above it; `LocalsOf` merges what they return.
 
+A page without a load has no data request to run its middleware in a
+navigation. The scan knows which of them are under a middleware, and the
+client's manifest marks those (`guarded`): the browser asks for their data all
+the same, by the same path as a load's (prefetched, one request, dropped on
+leaving, asked again for another key), and `dataResponse` runs the middleware
+and answers `null`. Every data request runs all of its page's middleware, so
+one a layout sends for the same path is the page's too: no second one. The page
+the server rendered counts as asked. An app with no such page has no mark, and
+its client no code for them (`FK_UNGUARDED`); a static site's neither: no server
+would answer.
+
 `onResponse(fn)` keeps `fn` on the request, with the loads. The generated
 server ends with `respond(request, answer)`: with no callback kept it gives
 the answer untouched (an error thrown as it was), so an app whose middleware

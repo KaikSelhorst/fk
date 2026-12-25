@@ -251,14 +251,23 @@ ${folderTypes.join("\n")}
 `;
 }
 
-/** The manifest's code: the server imports every module, the browser each when it is needed (an endpoint or a middleware, never). */
-export function manifest(routes: ScannedRoute[], side: "server" | "client", wrap?: (r: ScannedRoute, load: string) => string): string {
+/** A page without a load, under a middleware: a navigation to it asks the server for the middleware's answer (a guard's redirect), as no data request runs it. */
+export const guarded = (routes: ScannedRoute[], r: ScannedRoute) => r.kind === "page" && !r.load && middlewareAbove(routes, r).length > 0;
+
+/**
+ * The manifest's code: the server imports every module, the browser each when
+ * it is needed (an endpoint or a middleware, never). The browser's marks the
+ * pages that are `guarded`; `guards` false: none (a site with no server, where
+ * nothing would answer).
+ */
+export function manifest(routes: ScannedRoute[], side: "server" | "client", wrap?: (r: ScannedRoute, load: string) => string, guards = true): string {
+  const asking = side === "client" && guards ? routes.filter((r) => guarded(routes, r)) : [];
   if (side === "client") routes = routes.filter((r) => r.kind === "page" || r.kind === "layout" || r.kind === "error");
   const entries = routes.map((r) => {
     // (the browser's: its import, wrapped by `wrap` when given: a route's messages with it)
     const load = `() => import(${JSON.stringify(r.file)})`;
     const mod = side === "server" ? `m${r.id}` : wrap === undefined ? load : wrap(r, load);
-    return `  { id: ${JSON.stringify(r.id)}, kind: ${JSON.stringify(r.kind)}, dir: ${JSON.stringify(r.dir)}, seg: ${JSON.stringify(r.seg)}, load: ${r.load}${r.noindex ? ", noindex: true" : ""}, mod: ${mod} },`;
+    return `  { id: ${JSON.stringify(r.id)}, kind: ${JSON.stringify(r.kind)}, dir: ${JSON.stringify(r.dir)}, seg: ${JSON.stringify(r.seg)}, load: ${r.load}${r.noindex ? ", noindex: true" : ""}${asking.includes(r) ? ", guarded: true" : ""}, mod: ${mod} },`;
   });
   const imports = side === "server" ? routes.map((r) => `import * as m${r.id} from ${JSON.stringify(r.file)};`).join("\n") + "\n" : "";
   return `${imports}export const routes = [\n${entries.join("\n")}\n];\n`;

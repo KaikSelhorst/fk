@@ -10,7 +10,7 @@ const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
 import { fk, MEDIA } from "../src/plugin";
 import { findServerCalls, mask, serverFiles, serverName } from "../src/server-fns";
-import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
+import { appFile, guarded, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
 import { overlay, type DevError } from "../src/dev-overlay";
 import { browserError, browserLine, devErrorOf, formatError, parseStack, requestLine, SourceMaps, type BrowserLog } from "../src/dev-log";
@@ -607,12 +607,16 @@ function routeMessages(file: string, names: string[], root: string, skip: string
   return [...found];
 }
 
+/** Whether a page of the app is one a navigation asks the server for though it has no load (see guarded): the client's code for them only then. */
+let guards = false;
+
 /**
  * File-based routing: the server and the client of `routes/`, written into
  * `.fk/` (the routes scanned now: a dev restart picks up new files).
  */
 function generate(root: string, strict = false): { server: string; client: string } {
   const routes = scanRoutes(join(root, "routes"), (m) => console.warn(`\x1b[33mfk\x1b[0m routes/${m}`));
+  guards = !staticBuild && routes.some((r) => guarded(routes, r));
   const dir = join(root, ".fk");
   mkdirSync(dir, { recursive: true });
   // the routes' types, and the file that brings them into the app's TypeScript
@@ -690,7 +694,7 @@ function generate(root: string, strict = false): { server: string; client: strin
     `// written by fk from routes/ (do not edit)\nimport { hydrate } from "fk";\nimport { FileRouter, preloadRoutes${errors ? ", errorPages, sentFailure" : ""}${css ? ", routeStyles" : ""}${transitions ? ", viewTransitions" : ""}${layoutType ? ", layoutTypes" : ""}${locales === null ? "" : ", configureLocales, localBase, localPath, withMessages"} } from "fk/internal/routes";\n` +
       // with locales, each route's module and its messages, in the page's locale, together
       (locales === null ? "" : `import i18n from ${JSON.stringify(i18nConfig)};\nconfigureLocales(i18n);\n`) +
-      `${manifest(routes, "client", locales === null ? undefined : (r, load) => `withMessages(${load}, { ${Object.entries(routeMsgs.get(r.id)!).map(([l, f]) => `${JSON.stringify(l)}: () => import(${JSON.stringify(f)})`).join(", ")} })`)}\n` +
+      `${manifest(routes, "client", locales === null ? undefined : (r, load) => `withMessages(${load}, { ${Object.entries(routeMsgs.get(r.id)!).map(([l, f]) => `${JSON.stringify(l)}: () => import(${JSON.stringify(f)})`).join(", ")} })`, guards)}\n` +
 
       `${transitions ? `viewTransitions(${layoutType ? "true, layoutTypes" : ""});\n` : ""}await preloadRoutes(routes${errors ? ", sentFailure()" : locales !== null ? ", undefined" : ""}${locales === null ? "" : ", localPath()"});\nhydrate(() => FileRouter({ routes${errors ? ", errors: errorPages" : ""}${css ? ", styles: routeStyles" : ""}${locales === null ? (deployBase === "" ? "" : `, base: ${JSON.stringify(deployBase)}`) : ", base: localBase()"} }));\n`,
   );
@@ -738,7 +742,7 @@ const clientBuild = async (client: string, production: boolean, outdir?: string,
     // browser keeps them for good (see buildSSR)
     naming: { entry: production ? ASSET_NAME : "[name].[ext]", chunk: ASSET_NAME, asset: ASSET_NAME },
     // FK_BROWSER: fk's code for the server alone left out of the browser's (see routes.ts' locale())
-    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development"), "process.env.FK_BROWSER": '"1"', "process.env.FK_BASE": JSON.stringify(deployBase), ...(staticBuild ? { "process.env.FK_STATIC": '"1"' } : {}) },
+    define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development"), "process.env.FK_BROWSER": '"1"', "process.env.FK_BASE": JSON.stringify(deployBase), ...(staticBuild ? { "process.env.FK_STATIC": '"1"' } : {}), ...(guards ? {} : { "process.env.FK_UNGUARDED": '"1"' }) },
     // process.env.PUBLIC_NAME written in; any other variable is the plugin's build error
     env: "PUBLIC_*",
     // which CSS file is the entry's (see entryCSS)

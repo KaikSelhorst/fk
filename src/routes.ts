@@ -252,6 +252,8 @@ export interface RouteEntry {
   load: boolean;
   /** a page left out of pages() (a sitemap): its own JSX asks not to be indexed, or its load only redirects (read from its code, see routes-scan.ts) */
   noindex?: boolean;
+  /** in the browser's manifest: a page without a load, under a middleware. A navigation to it asks the server all the same, for the middleware's answer (see routes-scan.ts) */
+  guarded?: boolean;
   /** the module (the server imports them all), or its import (the browser loads it when needed) */
   mod: RouteModule | (() => Promise<RouteModule>);
 }
@@ -913,8 +915,27 @@ function forget(routes: RouteEntry[], loc: { pathname: string; search: string },
  * answer if it was asked for less than 3 s before (else asks again);
  * with no click, dropped when the pointer is released. Never kept for later.
  */
-const ahead = new Map<string, { res: Promise<Response>; at: number; data?: unknown }>();
+const ahead = new Map<string, { res: Promise<Response>; at: number; path: string; data?: unknown }>();
 const fresh = (a: { at: number } | undefined) => a !== undefined && performance.now() - a.at < 3e3;
+
+/**
+ * Whether a navigation to route `e` asks the server: for its data, or for its
+ * middleware's answer alone (see RouteEntry's guarded). FK_UNGUARDED: fk
+ * build's client for an app with no such page, which then carries no code for
+ * them (read where it is used: Bun writes no constant of ours in).
+ */
+const asks = (e: RouteEntry) => (process.env.FK_UNGUARDED ? e.load : e.load || e.guarded === true);
+/** The last data request on its way, and the page's path it was sent for. */
+let latest: { path: string; p: Promise<unknown> } | undefined;
+/**
+ * What was asked for ahead for route `e` at `path`. For a page without a
+ * load, a layout's request for the same path is as good: each data request
+ * runs all of its page's middleware.
+ */
+const sentAhead = (e: RouteEntry, path: string) => {
+  const own = ahead.get(e.id + " " + dataKey(e, path));
+  return process.env.FK_UNGUARDED || e.load ? own : (own ?? [...ahead.values()].find((a) => a.path === path));
+};
 
 /**
  * Route `e`'s data for `path` asked for ahead and already read: taken as
@@ -923,7 +944,7 @@ const fresh = (a: { at: number } | undefined) => a !== undefined && performance.
  */
 const took = (e: RouteEntry, path: string) => {
   const key = dataKey(e, path);
-  const a = ahead.get(e.id + " " + key);
+  const a = sentAhead(e, path);
   // (JSON is never undefined: undefined is not read yet)
   return a?.data !== undefined && fresh(a) && !!cache.set(e.id, { key, data: a.data });
 };
@@ -1016,6 +1037,18 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
   const k = e.id + " " + key;
   const on = fetching.get(e.id);
   let p = on?.key === key ? on.p : undefined;
+  // a page without a load: a layout's request for the same path runs its middleware (asked for just before, see
+  // chainOf). Gone elsewhere since, it was a redirect: nothing kept
+  if (!process.env.FK_UNGUARDED && p === undefined && !e.load && latest?.path === path) {
+    const own: Promise<unknown> = latest.p
+      .then(() => {
+        if (!here(path)) return undefined;
+        if (fetching.get(e.id)?.p === own) cache.set(e.id, { key, data: null });
+        return null;
+      })
+      .finally(() => fetching.get(e.id)?.p === own && fetching.delete(e.id));
+    fetching.set(e.id, { key, p: (p = own) });
+  }
   if (p === undefined) {
     // (dropped since, the reader gone elsewhere: its answer is kept for no one, see forget)
     const keep = (data: unknown, failed?: unknown) => fetching.get(e.id)?.p === p && cache.set(e.id, { key, data, failed });
@@ -1058,8 +1091,12 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
           return d;
         });
       })
-      .finally(done);
+      .finally(() => {
+        done();
+        if (!process.env.FK_UNGUARDED && latest?.p === p) latest = undefined;
+      });
     fetching.set(e.id, { key, p });
+    if (!process.env.FK_UNGUARDED) latest = { path, p };
   }
   return p;
 }
@@ -1145,7 +1182,14 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
     let data: Resource<unknown> | null = null;
     // (on the server, and hydrating what it sent, at once)
     let shown = request !== undefined || shared.data !== null;
-    if (e.load) {
+    if (asks(e)) {
+      // a page without a load asks as one with: only for its middleware's answer. The server's HTML has no place
+      // for it, and the page it rendered is one its middleware let through
+      const hydrating = process.env.FK_UNGUARDED ? null : shared.data;
+      if (!process.env.FK_UNGUARDED && !e.load) {
+        if (hydrating !== null) cache.set(e.id, { key: dataKey(e, location.pathname + location.search), data: null });
+        shared.data = null;
+      }
       // what its data depends on, while the location is one it renders (a
       // page being left does not load for the next page's path: made again
       // there, it shows what was kept, or nothing)
@@ -1171,8 +1215,9 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
             return out instanceof Promise ? out.then(sent) : sent(out);
           }
           // fetched ahead (the router waited for it), else now
+          // (a page a build wrote, opened with a query: `last` has none until it is hydrated)
           const c = cache.get(e.id);
-          if (c === undefined || c.key !== last) {
+          if (c === undefined || (c.key !== last && !cached(e, location.pathname + location.search))) {
             const get = (): Promise<unknown> => {
               const path = location.pathname + location.search;
               // (no data, a redirect: to a page this layout is around too, its data there)
@@ -1184,6 +1229,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
           return c.data;
         },
       );
+      if (!process.env.FK_UNGUARDED) shared.data = hydrating;
       // on the server, a load that failed fails the page even when it does
       // not read its data: its Response (a 404, a redirect) is the answer,
       // an error the nearest ErrorBoundary's (a load's 404 was a 200 page)
@@ -1229,7 +1275,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
       () =>
         new FkElement(m.default!, {
           get data() {
-            return read();
+            return !process.env.FK_UNGUARDED && !e.load ? undefined : read();
           },
           get params() {
             return ps.value;
@@ -1267,7 +1313,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
       // both settled: a failed load's route shows with its code (its error page then shows)
       Promise.allSettled([
         // the data first: the server's answer is the one that comes last
-        data && e.load && !cached(e, path) ? fetchData(e, path) : null,
+        data && asks(e) && !cached(e, path) ? fetchData(e, path) : null,
         styles?.load(e),
         mods.has(e.id) || typeof e.mod !== "function" ? null : (importing ??= e.mod().then(
               (m) => mods.set(e.id, m),
@@ -1291,16 +1337,16 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
     C.press = (path: string) => {
       const key = dataKey(e, path);
       const k = e.id + " " + key;
-      if (e.load && !cached(e, path) && fetching.get(e.id)?.key !== key && !fresh(ahead.get(k))) {
+      if (asks(e) && !cached(e, path) && fetching.get(e.id)?.key !== key && !fresh(sentAhead(e, path))) {
         const res = ask(e, path);
-        const a: { res: Promise<Response>; at: number; data?: unknown } = { res, at: performance.now() };
+        const a: { res: Promise<Response>; at: number; path: string; data?: unknown } = { res, at: performance.now(), path };
         // the page's data read as it arrives (not at the click, a task later); the Response itself kept for the rest
         res.then((r) => r.ok && !r.headers.has("x-fk-redirect") && r.clone().json().then((d) => (a.data = d)), () => {}).catch(() => {});
         ahead.set(k, a);
       }
     };
 
-    C.ready = (path: string, take?: boolean) => (typeof e.mod !== "function" || mods.has(e.id)) && (!e.load || cached(e, path) || (take !== false && took(e, path))) && (styles?.ready(e) ?? true);
+    C.ready = (path: string, take?: boolean) => (typeof e.mod !== "function" || mods.has(e.id)) && (!asks(e) || cached(e, path) || (take !== false && took(e, path))) && (styles?.ready(e) ?? true);
   }
   ctx.comps.set(e.id, C);
   return C;
@@ -3651,7 +3697,8 @@ export function routeHead(routes: RouteEntry[], request: Request, failure?: Rout
 
 /**
  * On the server: answers a navigation's data request (the header
- * `x-fk-data` names the route file), or null for any other request.
+ * `x-fk-data` names the route file), or null for any other request. For a
+ * page without a load, its middleware's answer: `null` when it lets it through.
  */
 export async function dataResponse(routes: RouteEntry[], request: Request): Promise<Response | null> {
   known = routes;
@@ -3665,7 +3712,8 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
   const found = page !== null ? page : nf !== null ? { page: nf.e, params: nf.params } : null;
   // only a file that renders this path: another route's load is not run with
   // this path's params (a page under a guarding layout, asked from elsewhere)
-  if (e === undefined || !e.load || found === null || !chainOf(routes, found.page).includes(e))
+  // (a page without a load is asked for its middleware's answer: without one, no browser asks)
+  if (e === undefined || !(e.load || (e.kind === "page" && middlewareOf(routes, e).length > 0)) || found === null || !chainOf(routes, found.page).includes(e))
     return new Response("no such data", { status: 404 });
   // a page outside its prerender() list with `only`: a 404, as the page is (its load not run; see staticResponse)
   const p = page !== null ? prerenderOf(page.page) : null;
@@ -3684,7 +3732,7 @@ export async function dataResponse(routes: RouteEntry[], request: Request): Prom
     const pub = pathKey(i18n === undefined ? url.pathname : prefixOf(requestLocale(request)!) + url.pathname);
     const file = s !== undefined && s.pages.has(pub) ? s.data.get(e.id + " " + pathKey(publicDataKey(e, pub))) : undefined;
     if (file !== undefined) return s!.send(file, request);
-    data = await serverLoad(routes, e, found.params, url, request);
+    data = e.load ? await serverLoad(routes, e, found.params, url, request) : null;
   } catch (err) {
     if (!(err instanceof Response)) throw err;
     data = err;

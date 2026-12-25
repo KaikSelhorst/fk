@@ -51,6 +51,12 @@ const Middleware = () => (
         <a href="/docs/error-pages">error page</a> above its folder shows it, since the folder's layout is behind the middleware.
       </li>
       <li>
+        <b>In a navigation, a page without a load</b> asks the server too, for the middleware's answer alone, as a page with one asks for its
+        data: ahead of the click, and again when the parameters or the query change. fk cannot tell a guard from a middleware that only
+        sets a header, so a <code>routes/middleware.ts</code> adds that round trip to every such page: what one folder needs goes in that
+        folder's. A site built with <code>--static</code> has no server, and asks nothing.
+      </li>
+      <li>
         <b>An object it returns</b> is in <code>locals</code>: every load, endpoint and middleware below gets it, typed by what the
         middleware above it return (the inner one wins a name both give).
       </li>

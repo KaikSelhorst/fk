@@ -104,6 +104,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   wraps them, or starts with them hidden shows the page with its data (kept, or
   loaded before it shows); it rendered with `data` undefined. The same for an
   `<ErrorBoundary>`'s `reset` around them, and a layout saved in `fk dev`. (#432)
+- Middleware: a navigation to a page without a load runs its folder's
+  middleware: a guard's redirect is followed, its `error()` shows, as when the
+  page is opened. The page showed as if it had been let through. Such a page now
+  makes one request per navigation, and an app without middleware none. (#436)
 
 ## [0.57.4] - 2026-12-24
 
