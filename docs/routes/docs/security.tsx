@@ -32,6 +32,12 @@ const Security = () => (
         development.
       </li>
       <li>
+        <b>A value in an object style</b> (<code>{"style={{ color: user.color }}"}</code>) sets its own property or none:{" "}
+        <code>red;position:fixed</code> is left out of the server's HTML, as the browser ignores it, and warns in development. So is{" "}
+        <code>!important</code>. A <code>;</code> in quotes or in a <code>url(…)</code> is part of the value. A style written as a string
+        is written as it is.
+      </li>
+      <li>
         <b>
           <code>innerHTML</code>
         </b>{" "}

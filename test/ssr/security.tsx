@@ -4,6 +4,9 @@ import { Dynamic, resource, Suspense } from "fk";
 /** An object from data (a CMS, JSON) spread on an element. */
 export const Spread = (p: { props: Record<string, unknown> }) => <div {...p.props}>x</div>;
 
+/** An object style with values, or keys, from data; a property of the app's after them. */
+export const ObjectStyle = (p: { style: Record<string, unknown> }) => <p style={{ ...p.style, zIndex: 7 }}>x</p>;
+
 /** A string from data as text, as an attribute's value, in a textarea. */
 export const Text = (p: { s: string }) => (
   <section>

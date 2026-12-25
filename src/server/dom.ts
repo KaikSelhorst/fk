@@ -247,23 +247,88 @@ function css(v: Record<string, unknown>): string {
   for (const k of Object.keys(v)) {
     const x = readThrough(v[k]);
     if (x == null || x === false || x === "") continue;
-    s += (s === "" ? "" : ";") + cssName(k) + ":" + String(x);
+    const name = cssName(k);
+    const t = String(x);
+    // one that says more than its own property (from data, perhaps): left out, as the browser's `style[k] = x` does
+    if (name === "" || !(typeof x === "number" || CSS_PLAIN.test(t) || ownValue(t, k.length > 2 && k.startsWith("--")))) {
+      if (process.env.NODE_ENV !== "production")
+        console.warn(`fk: style's ${JSON.stringify(k)}: ${JSON.stringify(t)} is not one CSS property and its value: left out of the HTML. Write each property as its own key, with no ; or !important, and close the value's quotes and brackets`);
+      continue;
+    }
+    s += (s === "" ? "" : ";") + name + ":" + t;
   }
   return s;
+}
+
+/** Most values: nothing in them that could end the property (`red`, `1px solid`, `var(--x)`), so no more to look at. */
+const CSS_PLAIN = /^[^;!"'()[\]{}\\*]*(?:\([^;!"'()[\]{}\\*]*\)[^;!"'()[\]{}\\*]*)*$/;
+/**
+ * The others' tokens, as CSS reads them: a string, a comment, a whole `url(…)`
+ * (its text is no CSS: `url(data:…;utf8,…)`), a name with the `(` it calls, or
+ * one character (so is the start of a string or a comment not closed).
+ */
+const CSS_TOKEN = (() => {
+  const string = String.raw`"(?:[^"\\\n\r\f]|\\(?:\r\n|[^]))*"|'(?:[^'\\\n\r\f]|\\(?:\r\n|[^]))*'`;
+  const space = String.raw`[ \t\n\r\f]`;
+  const url = String.raw`url\(${space}*(?:(?:${string}|(?:[^"'()\\\0-\x20\x7f]|\\[^\n\r\f])+)${space}*)?\)`;
+  const name = String.raw`[#@]?(?:[-\w\0\x80-\uffff]|\\(?:[\da-f]{1,6}(?:\r\n|${space})?|[^\n\r\f]))+\(?`;
+  return new RegExp(String.raw`${string}|/\*[^]*?\*/|${url}|${name}|[^]`, "gi");
+})();
+
+/**
+ * Whether a value stays its property's own, written in a style attribute: a
+ * `;` or a `!` only in a string, a url() or brackets, and each of those
+ * closed. `{…}` is for a custom property: after another's, CSS starts a new one.
+ */
+function ownValue(value: string, custom: boolean): boolean {
+  /** what closes each open bracket */
+  const open: string[] = [];
+  let last = "";
+  for (const [t] of value.matchAll(CSS_TOKEN)) {
+    // a comment not closed
+    if (t === "*" && last === "/") return false;
+    last = t;
+    if (t.length > 1) {
+      if (!t.endsWith("(")) continue;
+      // a url() that is none or not closed, or a name browsers may read as url (`\75rl(`)
+      if (/^url\($|[\\\0\x80-\uffff]/i.test(t)) return false;
+      open.push(")");
+    } else if (t === "(") open.push(")");
+    else if (t === "[") open.push("]");
+    else if (t === "{") {
+      if (!custom && open.length === 0) return false;
+      open.push("}");
+    } else if (t === ")" || t === "]" || t === "}") {
+      if (open.pop() !== t) return false;
+    } else if (t === '"' || t === "'" || t === "\\" || ((t === ";" || t === "!") && open.length === 0)) return false;
+  }
+  return open.length === 0;
 }
 
 /**
  * A property's CSS name: a camelCase key as the browser's `style[key]` reads
  * it (`fontSize` is font-size, `WebkitLineClamp` and `webkitLineClamp` -webkit-line-clamp,
  * `msFlex` -ms-flex, `cssFloat` float); one with a `-` (`--x`, `font-size`) as written.
+ * "" for a key that is no name (from data: `color:red;position`).
  */
-const cssName = (k: string) =>
-  k.includes("-") || !/[A-Z]/.test(k)
-    ? k
-    : k === "cssFloat"
-      ? "float"
-      : // (a vendor's in lowercase too, as style takes it: webkitLineClamp, mozAppearance)
-        (/^(webkit|moz|ms)[A-Z]/.test(k) ? "-" : "") + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+function cssName(k: string): string {
+  let name = cssNames.get(k);
+  if (name === undefined) {
+    name = !/^[-\w\x80-\uffff]+$/.test(k)
+      ? ""
+      : k.includes("-")
+        ? k
+        : k === "cssFloat"
+          ? "float"
+          : // (a vendor's in lowercase too, as style takes it: webkitLineClamp, mozAppearance)
+            (/^(webkit|moz|ms)[A-Z]/.test(k) ? "-" : "") + k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase());
+    // (an app's keys are few; keys from data do not fill the memory)
+    if (cssNames.size < 1000) cssNames.set(k, name);
+  }
+  return name;
+}
+/** The names already read, by key: the same few for every element. */
+const cssNames = new Map<string, string>();
 
 // ---------------------------------------------------------------------------
 // Compiled templates (the compiler's SSR mode)

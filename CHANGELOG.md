@@ -12,6 +12,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   starts with `/` no longer goes to another site (`//evil.com`, from a request's
   `/%2Fevil.com`): its leading slashes are dropped. An empty `[param]`, which made
   one too or another route's path, is an error. (#415)
+- Server: a value in an object style (`style={{ color: user.color }}`) sets its own
+  property or none, as in the browser: `red;position:fixed` set the others too, and
+  a quote or a bracket not closed took the properties after it. Left out of the HTML,
+  with a warning in development; `!important` too, which only the server applied. (#416)
 
 ## [0.57.4] - 2026-12-24
 

@@ -49,6 +49,53 @@ describe("on the server", () => {
     );
   });
 
+  test("a value in an object style sets its own property or none, as in the browser (#416)", async () => {
+    const style = async (style: Record<string, unknown>) =>
+      (await serverRender("security", (app) => app.ObjectStyle({ style }))).replace(/^<p style="(.*)">x<\/p>$/s, "$1").replaceAll("&quot;", '"');
+    const left: Record<string, string>[] = [
+      { color: "red;position:fixed;inset:0" },
+      { color: "red !important" },
+      { "--c": "red;position:fixed" },
+      { "color:red;position": "fixed" },
+      { "color:red;--c": "x" },
+      // not closed: they would take the properties after them
+      { color: "'" },
+      { color: '"a' },
+      { color: "red/*" },
+      { color: "rgb(1,2,3" },
+      { color: "red\\" },
+      { "--c": "{" },
+      // closed only as it looks: CSS ends a string at a line break, a url( at its first `)`
+      { content: '"\n;position:fixed;"' },
+      { backgroundImage: "url(x');position:fixed;x:')" },
+      { backgroundImage: "\\75rl(x');position:fixed;x:')" },
+      { color: "a);position:fixed;(" },
+      // CSS starts a new property after a block
+      { color: "{}position:fixed" },
+    ];
+    for (const s of left) expect([s, await style(s)]).toEqual([s, "z-index:7"]);
+    // each one named in development
+    expect(warn.mock.calls).toHaveLength(left.length);
+    expect(warn.mock.calls[0]![0]).toStartWith(`fk: style's "color": "red;position:fixed;inset:0" is not one CSS property and its value: left out of the HTML`);
+
+    warn.mockClear();
+    const kept: [string, string, string][] = [
+      ["backgroundImage", "background-image", 'url("data:image/svg+xml;utf8,<svg/>")'],
+      ["backgroundImage", "background-image", "url(data:image/png;base64,iVBO/*Rw0KGgo=)"],
+      ["backgroundImage", "background-image", "URL( '/a.png' ), linear-gradient(rgb(0 0 0 / 50%), var(--x, red))"],
+      ["content", "content", '"a;b"'],
+      ["content", "content", `"it's \\"!important\\" /* ("`],
+      ["fontFamily", "font-family", `"Inter", 'Open Sans', sans-serif`],
+      ["width", "width", "calc((100% - 2 * 3px) / 2)"],
+      ["gridTemplateColumns", "grid-template-columns", "[a] 1fr [b]"],
+      ["color", "color", "red /* ; */"],
+      ["animationName", "animation-name", "a\\;b"],
+      ["--c", "--c", "{ a: b; c: [d] }"],
+    ];
+    for (const [key, name, value] of kept) expect(await style({ [key]: value })).toBe(`${name}:${value.replace(/</g, "&lt;").replace(/>/g, "&gt;")};z-index:7`);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   test("text, attribute values and a textarea's value are escaped", async () => {
     const html = await serverRender("security", (app) => app.Text({ s: PAYLOAD }));
     expect(html).not.toContain("<script>");
