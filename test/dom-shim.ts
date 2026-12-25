@@ -746,6 +746,8 @@ const decode = (s: string) => s.replace(/&(#\d+|[a-z]+);/gi, (m, e) => (e[0] ===
 
 /** Small HTML parser: enough for the templates the fk compiler emits. */
 function parseHTML(html: string, root: MNode, svg: boolean) {
+  // a raw carriage return is a line feed, with the one after it (#420)
+  html = html.replace(/\r\n?/g, "\n");
   const stack: { node: MNode; svg: boolean }[] = [{ node: root, svg }];
   const re = /<!--([\s\S]*?)-->|<!>|<\/([a-zA-Z][\w:-]*)\s*>|<([a-zA-Z][\w:-]*)((?:\s+[^\s/>=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
   for (const m of html.matchAll(re)) {

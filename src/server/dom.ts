@@ -100,10 +100,11 @@ export function useHot(wrap: (type: AnyComponent, props: Record<string, unknown>
 /** an empty text node, which the client keeps (see the header) */
 const EMPTY = "<!--$-->";
 
-const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
-const escText = (s: string) => (/[&<>]/.test(s) ? s.replace(/[&<>]/g, (c) => ESC[c]!) : s);
+// (a carriage return too, before a line feed as well: the HTML parser reads a raw one as a line feed, or drops it)
+const ESC: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "\r": "&#13;" };
+const escText = (s: string) => (/[&<>\r]/.test(s) ? s.replace(/[&<>\r]/g, (c) => ESC[c]!) : s);
 // (and `>`: an attribute's markup never holds one, so $ssel reads each <option>'s attributes whole)
-export const escAttr = (s: string) => (/[&"<>]/.test(s) ? s.replace(/[&"<>]/g, (c) => ESC[c]!) : s);
+export const escAttr = (s: string) => (/[&"<>\r]/.test(s) ? s.replace(/[&"<>\r]/g, (c) => ESC[c]!) : s);
 
 const reactive = (v: unknown) => typeof v === "function" || isSignal(v);
 
@@ -387,7 +388,7 @@ export function $ssel(value: unknown, options: string): string {
   });
 }
 
-const unescText = (s: string) => (s.includes("&") ? s.replace(/&(amp|lt|gt);/g, (_, e: string) => (e === "amp" ? "&" : e === "lt" ? "<" : ">")) : s);
+const unescText = (s: string) => (s.includes("&") ? s.replace(/&(amp|lt|gt|#13);/g, (_, e: string) => (e === "amp" ? "&" : e === "lt" ? "<" : e === "gt" ? ">" : "\r")) : s);
 
 /** The deploy base (fk build --base: "/repo"), as the browser reads it; "" without one. */
 const BASE: string = process.env.FK_BASE ?? "";

@@ -107,3 +107,13 @@ export const Inside = () => (
     </Suspense>
   </div>
 );
+
+/** A text and attributes with line breaks as a form sends them, CRLF (#420). */
+export const Breaks = (p: { text: string }) => (
+  <div title={p.text}>
+    <p>{p.text}</p>
+    <b>- {p.text}</b>
+    <input type="hidden" value={p.text} />
+    <i {...{ title: p.text }}>{() => p.text}</i>
+  </div>
+);

@@ -208,6 +208,35 @@ describe("server rendering and hydration", () => {
     expect(await options('b">a>b')).toEqual([["a", false], ["a&gt;b", false], ["b&quot;&gt;a&gt;b", true]]);
   });
 
+  test("a carriage return in a text or an attribute stays one, before a line feed too: taken over, no mismatch (#420)", async () => {
+    const text = "a\r\nb\rc";
+    const markup = await serverRender("basic", (app) => app.Breaks({ text }));
+    expect(markup).not.toContain("\r");
+    expect(strip(markup)).toContain('<div title="a&#13;\nb&#13;c"><p>a&#13;\nb&#13;c</p>');
+    // what the parser reads, before anything hydrates
+    const parsed = container();
+    parsed.innerHTML = markup;
+    const [p, b, input, i] = [...parsed.firstElementChild!.children];
+    expect([p!.textContent, b!.textContent, i!.textContent]).toEqual([text, "- " + text, text]);
+    expect([parsed.firstElementChild!, i!].map((e) => e.getAttribute("title"))).toEqual([text, text]);
+    expect(input!.getAttribute("value")).toBe(text);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      takeOver(markup, () => basic.Breaks({ text }));
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+    // a style's text is raw, no reference is read in it: written as it is
+    expect(strip(await serverRender("basic", (app) => app.TextTags({ v: text })))).toBe(`<div><textarea>a&#13;\nb&#13;c</textarea><style>${text}</style><textarea>- a&#13;\nb&#13;c</textarea></div>`);
+  });
+
+  test("a <select value> with a carriage return: the option of that value, or of that text, selected (#420)", async () => {
+    expect(strip(await serverRender("select", (app) => app.Breaks({ v: "a\r\nb" })))).toBe(
+      '<div><select><option value="x">x</option><option value="a&#13;\nb" selected="">a&#13;\nb</option></select><select><option>x</option><option selected="">a&#13;\nb</option></select></div>',
+    );
+  });
+
   test("templates, holes, a branch, a list and a component: taken over, then live", async () => {
     const markup = await serverRender("basic", (app) => app.Basic({ title: "fk & co" }));
     // escaped as the browser would read it

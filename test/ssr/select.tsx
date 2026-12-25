@@ -29,3 +29,17 @@ export const Arrows = (p: { v: string }) => (
     <option value={'b">a>b'}>quote</option>
   </select>
 );
+
+// an option's value, and its text, with a carriage return (#420)
+export const Breaks = (p: { v: string }) => (
+  <div>
+    <select value={p.v}>
+      <option value="x">x</option>
+      <option value={p.v}>{p.v}</option>
+    </select>
+    <select value={p.v}>
+      <option>x</option>
+      <option>{p.v}</option>
+    </select>
+  </div>
+);

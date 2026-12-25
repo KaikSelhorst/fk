@@ -24,6 +24,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   a getter is now a TypeError, as any other. (#418)
 - Components: in a right-to-left page ← and → follow the screen in a horizontal
   listbox too. (#419)
+- Server: a carriage return in a text or an attribute (a `<textarea>`'s line
+  breaks, sent as CRLF) is in the page as `&#13;`: the HTML parser dropped it,
+  and hydration warned of a mismatch in `fk dev`. (#420)
 
 ## [0.57.4] - 2026-12-24
 
