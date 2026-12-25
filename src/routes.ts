@@ -363,7 +363,7 @@ function devError(error: unknown): void {
  * its frames: see src/dev-log.ts) and shows it on the page; elsewhere (a
  * build's server, a test), the server's log as it is (`label` before it).
  */
-function logError(error: unknown, label?: string): void {
+export function logError(error: unknown, label?: string): void {
   const hook = process.env.NODE_ENV !== "production" ? (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")] : undefined;
   if (typeof hook === "function") hook(error);
   else if (label !== undefined) console.error(label, error);
@@ -557,8 +557,12 @@ export async function middlewareResponse(routes: RouteEntry[], request: Request)
 
 /** On the server, what failed while a request's page rendered, and the route file whose load it was (null: something else threw); see rendered. */
 const failedOn = new WeakMap<Request, { error: unknown; route: RouteEntry | null }>();
-/** On the server, the first route whose load failed while the request's page rendered, and its error. */
-const failedRoute = new WeakMap<Request, [RouteEntry, unknown]>();
+/** On the server, the errors of the loads that failed while the request's page rendered, each with its route. */
+const failedRoute = new WeakMap<Request, Map<unknown, RouteEntry>>();
+/** On the server, a request's page being streamed: what answers a failure once its start is sent (see pageResponse). */
+const late = new WeakMap<Request, (error: unknown) => Promise<Response>>();
+/** The same, for fk/server (undefined: a request pageResponse does not answer). */
+export const lateAnswer = (request: Request) => late.get(request);
 /** Requests for a path outside a prerender() list with `only`: a 404 (see staticResponse). */
 const unlisted = new WeakSet<Request>();
 
@@ -586,7 +590,9 @@ async function guard(mws: RouteEntry[], params: Params, url: URL, request: Reque
  * none: a plain page with the status. An error page renders inside the
  * layouts above it that ran: one whose load failed, or behind the
  * middleware that failed, is not rendered (nor any below it), and the next
- * error page up shows it.
+ * error page up shows it. A failure once the page's start is streamed gets
+ * the same page, which fk/server puts in place of the one sent (`late`); its
+ * status is the one sent.
  */
 export async function pageResponse(routes: RouteEntry[], request: Request, render: (failure?: RouteFailure) => Promise<Response>): Promise<Response> {
   const found = pageOf(routes, request);
@@ -602,6 +608,12 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
       const s = await staticResponse(routes, request);
       if (s !== null) return s;
       if (!unlisted.has(request)) {
+        // (a page written by the build: its failure is the build's)
+        const build = runs(request).get("build") === true;
+        late.set(request, async (e) => {
+          if (build) throw e;
+          return failurePage(routes, request, render, found, [e, failedRoute.get(request)?.get(e) ?? found.page]);
+        });
         const res = await rendered(request, render);
         if (!failedOn.has(request)) {
           // a redirect and a status are the load's: redirect() and error(), not a
@@ -620,16 +632,30 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
       }
     }
   }
+  return failurePage(routes, request, render, found, fail);
+}
+
+/** What pageResponse answers for what failed (`before`: the failure whose error page was being shown when this one came, streamed). */
+async function failurePage(
+  routes: RouteEntry[],
+  request: Request,
+  render: (failure?: RouteFailure) => Promise<Response>,
+  found: ReturnType<typeof pageOf>,
+  fail: [unknown, RouteEntry | null] | null,
+  before?: { props: ErrorProps; blocked: string[][]; tried: Set<string> },
+): Promise<Response> {
+  let u: URL | undefined;
+  const url = () => (u ??= new URL(request.url));
   if (fail !== null && redirects(fail[0])) {
     if (process.env.NODE_ENV !== "production" && found !== null) devSeen(request, fail[0] as Response, found.page);
     return fail[0] as Response;
   }
   const error = fail?.[0] ?? null;
   if (error !== null && !(error instanceof Response)) logError(error);
-  const props: ErrorProps = error === null ? { status: 404, body: undefined } : error instanceof Response ? { status: error.status, body: parsed(await error.text()) } : { status: 500, body: undefined };
+  const props: ErrorProps = before !== undefined ? before.props : error === null ? { status: 404, body: undefined } : error instanceof Response ? { status: error.status, body: parsed(await error.text()) } : { status: 500, body: undefined };
   // the folders whose layouts are not rendered (a failed one's, a failed middleware's), the error pages tried
-  const blocked: string[][] = [];
-  const tried = new Set<string>();
+  const blocked = before?.blocked ?? [];
+  const tried = before?.tried ?? new Set<string>();
   const from = fail?.[1] ?? null;
   if (from !== null && from.kind !== "page") blocked.push(from.dir);
   for (;;) {
@@ -647,6 +673,8 @@ export async function pageResponse(routes: RouteEntry[], request: Request, rende
         continue;
       }
     }
+    // (failing too once its start is streamed: the next one up)
+    late.set(request, (e) => failurePage(routes, request, render, found, [e, failedRoute.get(request)?.get(e) ?? null], { props, blocked, tried }));
     const res = await rendered(request, () => render({ at: at.e.id, ...props }));
     const f = failedOn.get(request);
     if (f === undefined && navigated.has(res!)) {
@@ -713,10 +741,7 @@ async function rendered(request: Request, render: () => Promise<Response>): Prom
   failedOn.delete(request);
   failedRoute.delete(request);
   let res: Response;
-  const at = () => {
-    const f = failedRoute.get(request);
-    return f !== undefined && f[1] === error ? f[0] : null;
-  };
+  const at = () => failedRoute.get(request)?.get(error) ?? null;
   let error: unknown;
   try {
     res = await render();
@@ -758,12 +783,14 @@ function errorPage(routes: RouteEntry[], path: string, page: RouteEntry | null, 
 
 /** The answer when no error page shows what failed: its status, as a page. */
 function plainError(status: number): Response {
-  const text = `${status} ${STATUS[status] ?? "Error"}`;
+  const text = statusLine(status);
   return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${text}</title></head><body><h1>${text}</h1></body></html>`, {
     status,
     headers: { "content-type": "text/html; charset=utf-8" },
   });
 }
+/** A status as a page with nothing better says it: "404 Not Found". */
+export const statusLine = (status: number): string => `${status} ${STATUS[status] ?? "Error"}`;
 const STATUS: Record<number, string> = { 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 410: "Gone", 422: "Unprocessable Content", 429: "Too Many Requests", 500: "Internal Server Error", 503: "Service Unavailable" };
 
 /** A layout's key: "/posts/layout" for routes/posts/layout.tsx. */
@@ -1112,7 +1139,9 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
       // not read its data: its Response (a 404, a redirect) is the answer,
       // an error the nearest ErrorBoundary's (a load's 404 was a 200 page)
       if (request !== undefined && data.error !== undefined) {
-        if (!failedRoute.has(request)) failedRoute.set(request, [e, data.error]);
+        let failed = failedRoute.get(request);
+        if (failed === undefined) failedRoute.set(request, (failed = new Map()));
+        if (!failed.has(data.error)) failed.set(data.error, e);
         throw data.error;
       }
       if (request === undefined) {

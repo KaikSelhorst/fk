@@ -40,13 +40,20 @@ export const Page = () => {
 };
 
 // a boundary that throws once its data is there (#212): an error, or a redirect
-export const breaking = { mode: "error" as "error" | "redirect" | "script" | "none" };
+export const breaking = { mode: "error" as "error" | "redirect" | "script" | "missing" | "load" | "none" };
 const Breaks = () => {
-  const v = resource(later("breaks", "x"));
+  const v = resource(() =>
+    later("breaks", "x")().then((x) => {
+      if (breaking.mode === "load") throw new Error("broke");
+      return x;
+    }),
+  );
   const shown = () => {
+    if (v.error !== undefined) throw v.error;
     if (v.value === undefined || breaking.mode === "none") return v.value ?? "";
     if (breaking.mode === "redirect") throw new Response(null, { status: 302, headers: { location: "/login" } });
     if (breaking.mode === "script") throw new Response(null, { status: 302, headers: { location: " java\tscript:alert(1)" } });
+    if (breaking.mode === "missing") throw Response.json({ message: "No such post" }, { status: 404 });
     throw new Error("broke");
   };
   return <p>{shown}</p>;
@@ -76,6 +83,47 @@ export const BrokenTwice = () => (
     </ErrorBoundary>
   </main>
 );
+
+// nothing around the boundary that fails, one beside it that does not (#437)
+export const Unguarded = () => (
+  <main>
+    <Suspense fallback={<p>loading</p>}>
+      <Breaks />
+    </Suspense>
+    <Suspense fallback={<p>loading beside</p>}>
+      <Slow name="beside" />
+    </Suspense>
+  </main>
+);
+// the fallback of the ErrorBoundary around it fails too: the next one's
+const NoFallback = (): any => {
+  throw new Error("the fallback broke");
+};
+export const FallbackFails = () => (
+  <main>
+    <ErrorBoundary fallback={(e: Error) => <p>outer: {e.message}</p>}>
+      <ErrorBoundary fallback={<NoFallback />}>
+        <Suspense fallback={<p>loading</p>}>
+          <Breaks />
+        </Suspense>
+      </ErrorBoundary>
+    </ErrorBoundary>
+  </main>
+);
+// its load fails with nothing to wait for
+export const FailsNow = () => {
+  const Now = () => {
+    const v = resource(async (): Promise<string> => {
+      throw new Error("at once");
+    });
+    return <p>{() => { if (v.error !== undefined) throw v.error; return v.value; }}</p>;
+  };
+  return (
+    <Suspense fallback={<p>loading</p>}>
+      <Now />
+    </Suspense>
+  );
+};
 
 // a boundary whose client goes before its data comes (#222): what ran of it, and whether its owner went
 export const gone = { rendered: 0, cleaned: 0 };

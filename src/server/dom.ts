@@ -641,7 +641,8 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
     // streamed: the boundaries inside it sent later fail into it (see Catcher)
     const later = streaming.later;
     const outer = getOwner();
-    const c: Catcher | null = later !== null ? { id: String(++catchers), used: false, fallback: (e) => markup(runWithOwner(outer, () => show(e))) } : null;
+    const c: Catcher | null =
+      later !== null ? { id: String(++catchers), used: false, shown: false, up: readContext(CatchContext), fallback: (e) => markup(runWithOwner(outer, () => show(e))) } : null;
     const before = later?.length ?? 0;
     const restore = collectedNow();
     try {
@@ -655,6 +656,7 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
       return new Markup(`<!--fk-e${c.id}-->${html.html}<!--/fk-e${c.id}-->`);
     } catch (e) {
       void owner;
+      if (c !== null) c.shown = true;
       // a Response thrown (a load's redirect) is the page's answer, not an error to show
       if (e instanceof Response) throw e;
       // before the fallback renders: its own tags and status stay
@@ -672,6 +674,10 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
 export interface Catcher {
   id: string;
   used: boolean;
+  /** its fallback is in what was written at once: a boundary of its content, still loading, is not on the page */
+  shown: boolean;
+  /** the one around it, which shows what its fallback throws */
+  up: Catcher | null;
   fallback: (e: unknown) => string;
 }
 const CatchContext: ContextKey<Catcher | null> = { id: /* @__PURE__ */ Symbol("fk.catch"), defaultValue: null };

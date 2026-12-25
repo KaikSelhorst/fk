@@ -2046,6 +2046,23 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
 export function Suspense(props: { fallback?: any; children?: any }) {
   // placed as on the server (see boundary): resources are known by it while hydrating
   const b: Boundary = boundary(readContext(SuspenseContext));
+  if (hy === null || !("!" + b.id in shared.data!)) return suspense(props, b);
+  // hydrating, its content failed on the server once the page's start was sent, with nothing to show
+  // it (see fk/server): made here, in place of what the server wrote (its four marks, a text)
+  for (let i = 0; i < 5; i++) {
+    const n = hc!;
+    hc = n.nextSibling;
+    hp.removeChild(n);
+  }
+  const out: Filled = fresh(() => suspense(props, b));
+  const { firstChild, lastChild } = out;
+  hp.insertBefore(out, hc);
+  out.$h = firstChild!;
+  out.$t = lastChild!;
+  return out;
+}
+
+function suspense(props: { fallback?: any; children?: any }, b: Boundary) {
   // a fixed first node: whatever contains the boundary (a region, a list row)
   // keeps a reference to its first node, which must not be the fallback or
   // the content, since they come and go

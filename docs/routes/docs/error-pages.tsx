@@ -85,6 +85,12 @@ const ErrorPages = () => (
         the load's JSON.
       </li>
       <li>
+        <b>A failure under a <code>&lt;Suspense&gt;</code></b>, once the page has started streaming, shows the same error page: it takes the
+        place of what was sent, in the same response. The status was sent already, a 200. A load that fails with nothing to wait for (
+        <code>error()</code> before any <code>await</code>) still gives the page its status, and a crawler, which gets the page whole, always
+        gets it. For a page whose 404 matters to every client, load what decides it outside any <code>Suspense</code>.
+      </li>
+      <li>
         <b>A navigation away</b> renders the next page as usual, once its data and code are in.
       </li>
     </ul>

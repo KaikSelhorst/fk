@@ -13,7 +13,7 @@
 // `ssr: true` (fk/ssr-plugin as a preload, or in Bun.build). It writes each
 // template as a string and loads the server's DOM layer (src/server/dom.ts).
 import { createRoot } from "./reactive";
-import { fnResponse, routeTail } from "./routes";
+import { fnResponse, lateAnswer, logError, routeTail, statusLine } from "./routes";
 import { shared } from "./resource";
 import { rtl } from "./head";
 import { scriptUrl } from "./elements";
@@ -134,8 +134,13 @@ async function renderPage(code: () => unknown, options: RenderOptions): Promise<
  * what renderToString writes: `hydrate()` takes it over (a module script
  * runs once the page is parsed). The prefix is written at once, unless it
  * has a `</head>` for the page's head tags: then with the app's first part.
+ *
+ * A boundary that fails never ends the stream. What an ErrorBoundary around
+ * it does not show is `late.answer`'s (a page of routes/: its error page, in
+ * place of the whole page); without one, the boundary says the status, and
+ * the browser renders it again (see Suspense in src/dom.ts).
  */
-export function renderToStream(code: () => unknown, options: RenderOptions = {}, onShell?: (page: Page, later: number) => void): ReadableStream<Uint8Array> {
+export function renderToStream(code: () => unknown, options: RenderOptions = {}, onShell?: (page: Page, later: number) => void, late?: Late): ReadableStream<Uint8Array> {
   const passes = options.passes ?? 10;
   const encoder = new TextEncoder();
   // the reader gone (the client disconnected): nothing more rendered nor written, the page's owner disposed
@@ -150,8 +155,8 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
       const write = (s: string) => {
         if (s !== "" && !cancelled) controller.enqueue(encoder.encode(s));
       };
-      const late = (options.prefix ?? "").includes("</head>");
-      if (!late) write(options.prefix ?? "");
+      const held = (options.prefix ?? "").includes("</head>");
+      if (!held && late?.over === undefined) write(options.prefix ?? "");
       const data: Record<string, unknown> = {};
       // the page's owner lives until the last boundary is written: they render in it
       let dispose = () => {};
@@ -179,41 +184,80 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
             // as in renderPage: a pass waiting for data may fail for the lack of it
             if (wait.length === 0 || n >= passes) throw e;
           }
-          if (wait.length === 0 || n >= passes) break;
+          if (n >= passes) break;
+          if (wait.length === 0) {
+            if (later.length === 0) break;
+            // a boundary's load that fails with nothing to wait for (an `async` one's error()) has failed by
+            // now, or in a few microtasks: rendered with it, the page answers with its status
+            const failed = failedOf(data);
+            const before = Object.keys(failed).length;
+            for (let i = 0; i < SETTLE && Object.keys(failed).length === before; i++) await null;
+            if (cancelled) return;
+            if (Object.keys(failed).length === before) break;
+          }
           await Promise.all(wait);
           if (cancelled) return;
         }
         onShell?.(page, later.length);
-        write((late ? defaults(prefixOf(options, page), page) : "") + html + (later.length > 0 ? SWAP : ""));
+        const prefix = held ? defaults(prefixOf(options, page), page) : "";
+        write((late?.over !== undefined ? inPlace(late.over, page, prefix, html) : prefix + html) + (later.length > 0 ? SWAP : ""));
         // each boundary when its loads end, then the boundaries inside it
         // an ErrorBoundary's fallback streamed (see Catcher): its script once, its markers cleared at the end
         let caught = false;
         let marked = streaming.marked;
+        // what failed with nothing on the page to show it: the page is late.answer's from then on
+        let lost = false;
+        let lose!: (failure: [unknown]) => void;
+        const losing = new Promise<[unknown]>((r) => (lose = r));
+        /** Whether an ErrorBoundary around a boundary shows its fallback: what is in it is not on the page. */
+        const gone = (c: Later["catcher"], key: "used" | "shown") => {
+          for (; c !== null; c = c.up) if (c[key]) return true;
+          return false;
+        };
+        /** What boundary `b` threw, shown: by the browser going there (a redirect), the ErrorBoundary around it, else late.answer. */
+        const fail = (b: Later, thrown: unknown) => {
+          let e = thrown;
+          for (let c = b.catcher; ; c = c.up) {
+            // a redirect thrown once its data came (the page is sent already): the browser goes there
+            const to = redirected(e);
+            if (typeof to === "string") return write(to);
+            if (to !== null) e = to;
+            // (a Response is the page's answer, not an error to show)
+            if (c === null || e instanceof Response) break;
+            // the ErrorBoundary around it: its fallback in place of its content, as written at once
+            if (c.used) return;
+            c.used = true;
+            const { fallback, id } = c;
+            try {
+              const html = pass(data, [], [], { ...newPage(), ids: page.ids }, () => fallback(e));
+              write(`${caught ? "" : CATCH}<template id="fk-e${id}">${html}</template><script>$fke("${id}")</script>`);
+              caught = true;
+              return;
+            } catch (x) {
+              // its fallback failed: the next one around it
+              e = x;
+            }
+          }
+          if (gone(b.catcher, "shown")) return;
+          if (late !== undefined) {
+            lost = true;
+            return lose([e]);
+          }
+          if (!(e instanceof Response)) logError(e);
+          data["!" + b.id] = 1;
+          write(`<template id="fk-b${b.id}">${statusLine(e instanceof Response ? e.status : 500)}</template><script>$fks("${b.id}")</script>`);
+        };
         const send = async (b: Later): Promise<void> => {
           let wait = b.wait;
           for (let n = 1; ; n++) {
             await Promise.all(wait);
-            if (cancelled) return;
+            if (cancelled || lost || gone(b.catcher, "used")) return;
             // the shell's ids go on: a boundary's never one the page already has
             let r: ReturnType<Later["render"]>;
             try {
               r = pass(data, [], [], { ...newPage(), ids: page.ids }, b.render);
-            } catch (thrown) {
-              let e = thrown;
-              // a redirect thrown once its data came (the page is sent already): the browser goes there
-              const to = e instanceof Response && e.status >= 300 && e.status < 400 ? e.headers.get("location") : null;
-              // (a javascript: URL would run in the page, as no Location header does: an error, as redirect()'s)
-              if (to !== null && scriptUrl("href", to)) e = new Error("a redirect to a javascript: URL, which would run as code in the page: redirect to a path or a URL");
-              else if (to !== null) return write(`<script>location.replace(${JSON.stringify(to).replace(/</g, "\\u003c")})</script>`);
-              // the ErrorBoundary around it: its fallback in place of its content, as written at once
-              const c = b.catcher;
-              if (c === null || e instanceof Response) throw e;
-              if (c.used) return;
-              c.used = true;
-              const html = pass(data, [], [], { ...newPage(), ids: page.ids }, () => c.fallback(e));
-              write(`${caught ? "" : CATCH}<template id="fk-e${c.id}">${html}</template><script>$fke("${c.id}")</script>`);
-              caught = true;
-              return;
+            } catch (e) {
+              return fail(b, e);
             }
             if (r.wait.length > 0 && n < passes) {
               wait = r.wait;
@@ -222,12 +266,32 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
             marked ||= streaming.marked;
             const head = r.head.size > 0 ? `<template id="fk-h${b.id}">${[...r.head.values()].join("")}</template>` : "";
             write(`<template id="fk-b${b.id}">${r.html}</template>${head}<script>$fks("${b.id}")</script>`);
+            for (const [k, v] of r.head) page.head.set(k, v);
             await Promise.all(r.inside.map(send));
             return;
           }
         };
-        await Promise.all(later.map(send));
+        const failure = await Promise.race([losing, Promise.all(later.map(send)).then(() => null)]);
         if (cancelled) return;
+        if (failure !== null) {
+          // nothing more of this page: the one that shows the failure goes on in its stream
+          stop();
+          const res = await late!.answer(failure[0], page);
+          const to = redirected(res);
+          if (typeof to === "string") write(to + (late!.end ?? ""));
+          else if (!goesOn.has(res)) {
+            // no error page: the status alone, and no script of the client's (it would render the page that failed)
+            const text = statusLine(res.status);
+            write(inPlace(page, { ...newPage(), head: new Map([["title", `<title>${text}</title>`]]) }, options.prefix ?? "", `<h1>${text}</h1>`) + (late!.end ?? ""));
+          } else {
+            const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+            stop = () => void reader.cancel();
+            if (cancelled) return stop();
+            for (let r = await reader.read(); !r.done && !cancelled; r = await reader.read()) controller.enqueue(r.value);
+          }
+          if (!cancelled) controller.close();
+          return;
+        }
         // the ErrorBoundaries' markers left (none failed inside them): gone, as the page written at once has none
         if (marked) write(CLEAR);
         write(dataScript(data) + (options.suffix ?? ""));
@@ -240,6 +304,59 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
     },
   });
 }
+
+/** What a streamed page does with a failure nothing on it shows (see renderToStream). */
+interface Late {
+  /** the page of it, which goes on in this one's stream (in goesOn), a redirect, or any other answer: its status is shown */
+  answer: (error: unknown, sent: Page) => Promise<Response>;
+  /** this page is such a page: what the one it takes the place of collected */
+  over: Page | undefined;
+  /** the document's end, without the client's script */
+  end: string | undefined;
+}
+/** The requests whose page failed once its start was sent, with what that page collected. */
+const overs = new WeakMap<Request, Page>();
+/** The Responses that go on in a stream already sent (see Late). */
+const goesOn = new WeakSet<Response>();
+
+/** The microtasks a boundary's load may take to fail and still give the page its status (a middleware's locals, the load, its result). */
+const SETTLE = 30;
+
+/**
+ * A redirect as a script in a page already sent (null: `e` is none). One to a javascript: URL would run
+ * in the page, as no Location header does: an error, as redirect()'s.
+ */
+function redirected(e: unknown): string | Error | null {
+  const to = e instanceof Response && e.status >= 300 && e.status < 400 ? e.headers.get("location") : null;
+  if (to === null) return null;
+  if (scriptUrl("href", to)) return new Error("a redirect to a javascript: URL, which would run as code in the page: redirect to a path or a URL");
+  return `<script>location.replace(${JSON.stringify(to).replace(/</g, "\\u003c")})</script>`;
+}
+
+/**
+ * A page in place of the one whose start is sent (`sent`): its markup in the container, its head's
+ * tags in the head (those of `prefix` too: its error page's CSS), the `<html>`'s attributes; the tags
+ * only the page before had go.
+ */
+function inPlace(sent: Page, page: Page, prefix: string, html: string): string {
+  const now = new Set(page.head.values());
+  const old = [...sent.head.values()].filter((t) => !now.has(t)).join("");
+  const tags = /<head(?:\s[^>]*)?>([^]*)<\/head>/i.exec(prefix)?.[1] ?? "";
+  // (a plain page: its tags are not in the prefix)
+  const own = [...now].filter((t) => !tags.includes(t)).join("");
+  const attrs = new Set([...sent.html.keys(), ...page.html.keys()]);
+  if (attrs.has("lang")) attrs.add("dir");
+  const args = JSON.stringify([[...attrs], /<html(?:\s[^>]*)?>/i.exec(prefix)?.[0] ?? ""]).replace(/</g, "\\u003c");
+  return `<template id="fk-o">${old}</template><template id="fk-n">${tags}${own}</template><template id="fk-p">${html}</template><script>(${OVER})(${args})</script>`;
+}
+
+/** inPlace()'s script (its own element, and the templates, go with the page before). */
+const OVER =
+  "function(a){var d=document,h=d.head,t=function(i){return d.getElementById('fk-'+i).content},same=function(e){return[...h.children].find(function(x){return x.isEqualNode(e)})},e,k,r;" +
+  "for(e of[...t('o').children])(e=same(e))&&e.remove();" +
+  "for(e of[...t('n').children])e.localName!=='script'&&!same(e)&&h.append(e);" +
+  "r=new DOMParser().parseFromString(a[1],'text/html').documentElement;for(k of a[0])r.hasAttribute(k)?d.documentElement.setAttribute(k,r.getAttribute(k)):d.documentElement.removeAttribute(k);" +
+  "d.currentScript.parentNode.replaceChildren(t('p'))}";
 
 export interface ResponseOptions extends RenderOptions {
   /** the request: a search engine's crawler (by its user agent) gets the whole page at once, never streamed */
@@ -307,6 +424,7 @@ export async function renderToResponse(code: () => unknown, options: ResponseOpt
 }
 
 async function respond(code: () => unknown, options: ResponseOptions): Promise<Response> {
+  const request = options.request;
   const headers = new Headers(options.headers);
   if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8");
   // the client: given, or the fk CLI's (fk dev: Bun's dev server's script tags, with hot module replacement)
@@ -353,12 +471,28 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   let shellPage: Page | undefined;
   let shell!: () => void;
   const first = new Promise<void>((r) => (shell = r));
-  const body = renderToStream(code, doc, (page, later) => {
-    status = page.status;
-    pending = later;
-    shellPage = page;
-    shell();
-  });
+  // a page of routes/: what fails once its start is sent is its error page's (see pageResponse)
+  const answer = request !== undefined ? lateAnswer(request) : undefined;
+  const over = request !== undefined ? overs.get(request) : undefined;
+  const body = renderToStream(
+    code,
+    doc,
+    (page, later) => {
+      status = page.status;
+      pending = later;
+      shellPage = page;
+      shell();
+    },
+    answer && {
+      answer: (e, sent) => {
+        // (failed again in the page shown for a failure: the document has what that one collected)
+        overs.set(request!, sent);
+        return answer(e);
+      },
+      over,
+      end: options.suffix ?? "</div></body></html>",
+    },
+  );
   // the status is known once the page's first part has rendered (or the render failed)
   const reader = body.getReader();
   // (a prefix with no </head> is written before it: kept, and the next piece waited for)
@@ -374,7 +508,11 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   if (pending === 0) {
     const parts = before;
     for (let r = await head; !r.done; r = await reader.read()) parts.push(r.value);
-    return whole(parts.length === 1 ? parts[0]! : Buffer.concat(parts), status, headers, start(shellPage!));
+    const all = parts.length === 1 ? parts[0]! : Buffer.concat(parts);
+    if (over === undefined) return whole(all, status, headers, start(shellPage!));
+    const res = new Response(all as BodyInit, { status, headers });
+    goesOn.add(res);
+    return res;
   }
   const rest = new ReadableStream<Uint8Array>({
     // the client gone: the render stops (see renderToStream)
@@ -389,7 +527,9 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
       }
     },
   });
-  return new Response(rest, { status, headers });
+  const res = new Response(rest, { status, headers });
+  if (over !== undefined) goesOn.add(res);
+  return res;
 }
 
 /**

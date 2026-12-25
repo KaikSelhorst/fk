@@ -362,7 +362,11 @@ around a hole or a region, `<!--$-->` for a node the client keeps empty
 `Suspense` has loaded; a boundary still waiting writes its fallback between
 `<!--fk-b<id>-->` comments and is rendered again in its owner when its loads
 end, sent as a `<template>` and a script that puts it in place. When the
-stream ends the page is what `renderToString` writes (§ 31.2).
+stream ends the page is what `renderToString` writes (§ 31.2). A boundary
+that fails never ends the stream: the `ErrorBoundary` around it shows its
+fallback (one that throws, the next one up); else a page of `routes/` gets its
+error page (below), and any other the status in the boundary's place, its id
+in the data (`"!.0"`) so the browser renders that boundary anew.
 `renderToResponse` writes the document around it (head tags, `<Status>`,
 the client's script) and renders whole for crawlers (§ 31.3).
 
@@ -567,7 +571,11 @@ the failure goes with the page's data (`"!"`) so hydration starts with it.
 Its boundary has the same shape on both sides (a region with the server's
 `ErrorBoundary`, which rethrows, or the error page) so the nodes are taken
 over. Rendering twice costs only the failed requests; the loads that ran
-are kept per request. In the browser, the boundary (an `ErrorBoundary`
+are kept per request. A failure once the page's start is streamed takes the
+same way (`lateAnswer`): the page rendered with it goes on in the first one's
+stream, its markup, head tags and `<html>` attributes put in place of those
+sent (`inPlace` in `fk/server`), its data the only one, so it hydrates as any
+error page; only the status, sent, stays. In the browser, the boundary (an `ErrorBoundary`
 inside the folder's layout) catches what its routes throw: a navigation's
 data failure (its body read before it shows), the 404 route each folder
 with an error page adds; a later navigation renders the routes again once

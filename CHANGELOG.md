@@ -66,6 +66,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   before it are back. (#423)
 - Server: a head tag without a key (`<meta itemprop>`) in a `<Suspense>` no
   longer replaces another of the page's. (#428)
+- Streaming: what fails under a `<Suspense>` once the page's start is sent, with no
+  `ErrorBoundary` to show it (a route's load, a resource, an `error()`), no longer
+  resets the connection. The error page takes the place of the page sent, in the
+  same response (a 200 by then), and hydrates; with no error page, a plain page with
+  the status. On a server of one's own, the boundary says the status, the rest of
+  the page goes on, and the browser renders that boundary again. An `async` load
+  that fails with nothing to wait for gives the page its status. A fallback that
+  fails shows the `ErrorBoundary` around it. +92 B gzip in an app with a
+  `<Suspense>` that hydrates. (#437)
 
 ## [0.57.4] - 2026-12-24
 

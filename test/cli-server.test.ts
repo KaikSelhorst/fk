@@ -253,6 +253,20 @@ export const load = ({ params }: LoadArgs<"/posts/[slug]">) => {
 };
 export default (p: PageProps<typeof load>) => <h1>{p.data.title}</h1>;
 `,
+    // its pages stream: what fails there does once the page's start is sent (#437)
+    "routes/late/layout.tsx": `import { Suspense } from "fk";
+export default (p: { children?: unknown }) => <main><Suspense fallback={<i>Loading</i>}>{p.children}</Suspense></main>;
+`,
+    "routes/late/[slug].tsx": `import { error, type LoadArgs, type PageProps } from "fk/routes";
+export const load = async ({ params }: LoadArgs<"/late/[slug]">) => {
+  if (params.slug === "now") return error({ message: "Not now" }, 404);
+  await Bun.sleep(30);
+  if (params.slug === "boom") throw new Error("the late database is down");
+  if (params.slug === "missing") return error({ message: "No such late post" }, 404);
+  return { title: params.slug };
+};
+export default (p: PageProps<typeof load>) => <h1>{p.data.title}</h1>;
+`,
     "routes/status.tsx": `import { Status } from "fk";
 export default () => <><Status code={404} /><h1>gone</h1></>;
 `,
@@ -320,6 +334,19 @@ export default () => <p>dashboard</p>;
       expect(boom.status).toBe(500);
       expect(app(boom.html)).toContain("<h1>500</h1><p>none</p>");
       expect(boom.html).not.toContain("database");
+      // streamed (compressed, or not): the error page in the stream, which ends as any other
+      for (const encoding of ["gzip", "identity"]) {
+        const late = await get("/late/missing", { "accept-encoding": encoding });
+        expect(late.status).toBe(200);
+        expect(strip(late.html)).toContain('<template id="fk-p"><div class="site"><header>blog</header><section><h1>404</h1><p>No such late post</p></section></div></template>');
+        expect(late.html).toContain("<title>Error 404</title>");
+        expect(late.html).toMatch(/<script type="fk\/data">\{"!":\{"at":"\d+","status":404,"body":\{"message":"No such late post"\}\}\}<\/script><\/div><script type="module" src="[^"]+"><\/script><\/body><\/html>$/);
+        const now = await get("/late/now", { "accept-encoding": encoding });
+        expect([now.status, app(now.html)]).toEqual([404, '<div class="site"><header>blog</header><section><h1>404</h1><p>Not now</p></section></div>']);
+      }
+      const down = await get("/late/boom");
+      expect(strip(down.html)).toContain("<section><h1>500</h1><p>none</p></section>");
+      expect(down.html).not.toContain("database");
       // a path no page takes: the nearest error page's 404
       const nope = await get("/a/b/c");
       expect([nope.status, app(nope.html)]).toEqual([404, '<div class="site"><header>blog</header><section><h1>404</h1><p>none</p></section></div>']);
@@ -348,6 +375,8 @@ export default () => <p>dashboard</p>;
       server.kill();
       const log = await new Response(server.stderr as ReadableStream).text();
       expect(log).toContain("the database is down");
+      expect(log.split("error: the late database is down").length - 1).toBe(1);
+      expect(log).not.toContain("No such late post");
       expect(log).toContain("routes/status: <Status code={404} /> in routes/ is not read: give the status from the page's load, `return error(body, 404)`");
       expect(log).toContain('routes/old: <Navigate href="/" /> in routes/ is not followed on the server: redirect from the page\'s load, `return redirect("/")`');
     } finally {
@@ -383,6 +412,9 @@ export default (p: PageProps<typeof load>) => <p>{p.data.n}</p>;
       const missing = await fetch(`${base}/posts/missing`);
       expect(missing.status).toBe(404);
       expect(await missing.text()).toContain("<title>404 Not Found</title></head><body><h1>404 Not Found</h1></body>");
+      const late = await (await fetch(`${base}/late/missing`)).text();
+      expect(late).toContain('<template id="fk-p"><h1>404 Not Found</h1></template>');
+      expect(late).toContain("</script></div></body></html>");
       expect((await fetch(`${base}/admin`)).status).toBe(401);
       expect(strip(await (await fetch(`${base}/loaded`)).text())).toContain("<p>2</p>");
       expect(strip(await (await fetch(`${base}/res`)).text())).toContain("<p>1</p>");

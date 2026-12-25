@@ -668,6 +668,122 @@ describe("streaming", () => {
   });
 });
 
+describe("a streamed boundary that fails with no ErrorBoundary around it (#437)", () => {
+  for (const [mode, says] of [["error", "500 Internal Server Error"], ["load", "500 Internal Server Error"], ["missing", "404 Not Found"]] as const)
+    test(`${mode}: the status in its place, what is beside it, the data and the client's script still sent; the browser renders it again`, async () => {
+      const log = spyOn(console, "error").mockImplementation(() => {});
+      const s = await serverStream("stream", (app) => app.Unguarded(), (app) => ((app.control.gated = true), (app.breaking.mode = mode)));
+      const shell = (await s.next()) + (await s.next());
+      s.app.gates.breaks();
+      const failed = await s.next();
+      expect(failed).toContain(`<template id="fk-b.0">${says}</template>`);
+      s.app.gates.beside();
+      const rest = await s.next();
+      expect(s.done).toBe(true);
+      expect(strip(rest)).toContain("<b>beside data</b>");
+      expect(rest.endsWith("<!--end-->")).toBe(true);
+      // an Error in the server's log, once; an answer is none
+      expect(log.mock.calls.length).toBe(mode === "missing" ? 0 : 1);
+      log.mockRestore();
+      const root = container();
+      root.innerHTML = (shell + failed + rest).replace("<!--start-->", "").replace("<!--end-->", "");
+      swapAll(root);
+      expect(html(root)).toStartWith(`<main>${says}<div><b>beside data</b></div></main>`);
+      // in the browser it does not fail
+      stream.breaking.mode = "none";
+      stream.control.gated = true;
+      const beside = root.querySelector("b");
+      hydrated.push(hydrate(() => stream.Unguarded(), root));
+      // (its value sent, unless it is the load that failed: loaded there, as any Suspense shows it)
+      if (mode === "load") {
+        expect(html(root)).toBe("<main><p>loading</p><div><b>beside data</b></div></main>");
+        stream.gates.breaks!();
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      expect(html(root)).toBe("<main><p>x</p><div><b>beside data</b></div></main>");
+      expect(root.querySelector("b")).toBe(beside);
+      stream.control.gated = false;
+    });
+
+  test("the ErrorBoundary's fallback fails too: the next one's shows", async () => {
+    const s = await serverStream("stream", (app) => app.FallbackFails(), (app) => ((app.control.gated = true), (app.breaking.mode = "error")));
+    await s.next();
+    s.app.gates.breaks();
+    expect(strip(await s.next())).toContain("<p>outer: the fallback broke</p>");
+    expect(s.done).toBe(true);
+  });
+
+  test("a load that fails with nothing to wait for fails the page, before its start is sent", async () => {
+    const { app, server } = await serverBuild("stream");
+    expect(server.renderToResponse(() => app.FailsNow(), { client: [] })).rejects.toThrow("at once");
+  });
+});
+
+describe("a route's load that fails once the page's start is streamed (#437)", () => {
+  const get = async (path: string, withError: boolean) => {
+    const { app, server } = await serverBuild("layouts");
+    app.loads.n = 0;
+    const log = spyOn(console, "error").mockImplementation(() => {});
+    const res = await app.answer(new Request("http://localhost" + path), server.renderToResponse, withError ? [...app.routes, app.lateError] : app.routes);
+    const text = await res.text();
+    const logged = log.mock.calls.map((c) => c[0]);
+    log.mockRestore();
+    return { status: res.status, text, logged, loads: app.loads.n };
+  };
+
+  test("the error page in place of the page sent, its title in the head; hydrated, its nodes taken over and no data asked for", async () => {
+    for (const [path, says, body] of [["/late/nope", "404 No such post", { message: "No such post" }], ["/late/boom", "500 ", undefined]] as const) {
+      const r = await get(path, true);
+      expect([r.status, r.loads]).toEqual([200, 1]);
+      expect(strip(r.text)).toContain("<i>Loading…</i>");
+      // an Error in the log, once; a 404 is not one
+      expect(r.logged.map((e) => (e as Error).message)).toEqual(body === undefined ? ["the database is down"] : []);
+      // the tags only the page sent had go, the error page's come
+      expect(/<template id="fk-o">(.*?)<\/template>/.exec(r.text)![1]).toBe("<title>Late</title>");
+      expect(/<template id="fk-n">(.*?)<\/template>/.exec(r.text)![1]).toContain(`<title>Error ${says.slice(0, 3)}</title>`);
+      const [, page, , after] = /<template id="fk-p">([^]*)<\/template><script>\((function[^]*?)<\/script>([^]*)$/.exec(r.text)!;
+      expect(after).toBe(`<script type="fk/data">${JSON.stringify({ "!": { at: "late-error", status: Number(says.slice(0, 3)), body } })}</script></div><script type="module" src="/client.js"></script></body></html>`);
+      const real = globalThis.fetch;
+      const asked: unknown[] = [];
+      globalThis.fetch = ((url: unknown) => (asked.push(url), new Promise(() => {}))) as unknown as typeof fetch;
+      navigate(path, { replace: true });
+      try {
+        const root = takeOver(page + after!.slice(0, after!.indexOf("</div>")), () => layouts.App(undefined, undefined, [...layouts.routes, layouts.lateError]));
+        await new Promise((r) => setTimeout(r, 5));
+        expect(html(root)).toBe(`<div class="page"><header><a href="/">blog</a></header><main><section class="late"><p class="error">${says}</p></section></main></div>`);
+        expect(asked).toEqual([]);
+      } finally {
+        // (off the page before the location changes)
+        hydrated.pop()?.();
+        globalThis.fetch = real;
+        navigate("/", { replace: true });
+      }
+    }
+  });
+
+  test("a load that fails with nothing to wait for: the page answers with its status", async () => {
+    const r = await get("/late/now", true);
+    expect([r.status, r.loads]).toEqual([404, 1]);
+    expect(r.text).toContain("<title>Error 404</title>");
+    expect(r.text).not.toContain("Loading…");
+  });
+
+  test("no error page: the status in place of the page, and no script of the client's to render it again", async () => {
+    const r = await get("/late/nope", false);
+    expect(r.status).toBe(200);
+    expect(r.text).toContain('<template id="fk-p"><h1>404 Not Found</h1></template>');
+    expect(r.text).toContain("<title>404 Not Found</title>");
+    expect(r.text).toEndWith("</script></div></body></html>");
+    expect(r.text).not.toContain("/client.js");
+  });
+
+  test("a page whose load does not fail is streamed as before", async () => {
+    const r = await get("/late/ok", true);
+    expect(strip(r.text)).toContain("<h1>Signals</h1></template>");
+    expect(r.text).not.toContain("fk-p");
+  });
+});
+
 describe("head and status", () => {
   test("renderToResponse: the whole document, its head, the status; a crawler gets it at once", async () => {
     const { app, server } = await serverBuild("heads");
