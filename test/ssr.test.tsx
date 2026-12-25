@@ -4,6 +4,7 @@ import { hydrate, render } from "fk";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
 import { navigate, url } from "fk/router";
 import * as basic from "./ssr/basic";
+import * as caught from "./ssr/caught";
 import * as control from "./ssr/control";
 import * as data from "./ssr/data";
 import * as lazy from "./ssr/lazy";
@@ -1439,6 +1440,118 @@ describe("a Response a route's load throws or returns", () => {
       expect(strip(await broken.text())).toContain("<p>caught</p>");
     });
   }
+});
+
+describe("a route's load that fails under a layout's ErrorBoundary, no error page (#458)", () => {
+  (globalThis as { location?: unknown }).location = window.location;
+  const w = window as unknown as { reloaded?: number };
+  const tick = () => new Promise((r) => setTimeout(r, 5));
+  /** A streamed page once its scripts have run: each template's content in place of what waited for it. */
+  const settled = (page: string) => {
+    for (const [, id] of page.matchAll(/<script>\$fk[es]\("([^"]+)"\)<\/script>/g)) {
+      const name = id!.startsWith(".") ? `fk-b${id}` : `fk-e${id}`;
+      const [whole, content] = new RegExp(`<template id="${name}">([^]*?)</template>`).exec(page)!;
+      page = page.replace(whole!, "").replace(new RegExp(`<!--${name}-->[^]*?<!--/${name}-->`), () => content!);
+    }
+    return page.replace(/<script>[^]*?<\/script>/g, "").replace(/<!--\/?fk-e\d+-->/g, "");
+  };
+  /** The server's page at `path`, hydrated: what it logged, and the data asked for (`answer`: what the server says to that). */
+  async function open(path: string, stream: boolean, answer: () => Response) {
+    const { app, server } = await serverBuild("caught");
+    app.seen.server = true;
+    const request = new Request("http://localhost" + path);
+    const logged = spyOn(console, "error").mockImplementation(() => {});
+    const res = await server.renderToResponse(() => app.App(request), { request, stream, prefix: "", suffix: "" });
+    const sent = await res.text();
+    const errors = logged.mock.calls.map((c) => (c[0] as Error).message);
+    logged.mockRestore();
+    const asked: string[] = [];
+    const before = hydrated.length;
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (url: string) => (asked.push(String(url)), answer())) as unknown as typeof fetch;
+    navigate(path, { replace: true });
+    w.reloaded = 0;
+    caught.seen.after = 0;
+    const page = settled(sent);
+    return { res, sent, page, errors, asked, done: () => (hydrated.splice(before).forEach((u) => u()), (globalThis.fetch = real), navigate("/", { replace: true })) };
+  }
+  const down = () => new Response("down", { status: 500 });
+
+  for (const stream of [true, false])
+    for (const path of ["plain", "inside", "around", "lazy", "nested"].flatMap((l) => ["sync", "later", "unread"].map((p) => `/${l}/${p}`)))
+      test(`${path}: the server's fallback stays, its message with it; nothing loaded, no reload (${stream ? "streamed" : "at once"})`, async () => {
+        const { res, sent, page, errors, asked, done } = await open(path, stream, down);
+        try {
+          const message = path.startsWith("/nested") ? "again, db down" : "db down";
+          expect(res.status).toBe(200);
+          const root = takeOver(page, () => caught.App());
+          const shown = `<main><section><p>Failed: ${message}</p><button>0</button><button>again</button></section><em>after</em></main>`;
+          expect(html(root)).toBe(shown);
+          await tick();
+          expect(html(root)).toBe(shown);
+          expect([asked, w.reloaded, caught.seen.after]).toEqual([[], 0, 0]);
+          // it is live
+          fire(root.querySelectorAll("button")[0]!, "click");
+          expect(html(root)).toContain("<button>1</button>");
+          // the server's log has the error, once; the page's data nothing of it
+          expect(errors).toEqual(["db down"]);
+          expect(/<script type="fk\/data">.*?<\/script>/.exec(sent)![0]).not.toContain("down");
+        } finally {
+          done();
+        }
+      });
+
+  test("reset asks for the data again: a success shows the page, a failure loads the document once", async () => {
+    let answer = () => Response.json({ title: "back" });
+    const { page, asked, done } = await open("/plain/later", false, () => answer());
+    try {
+      const again = (root: Element) => fire(root.querySelectorAll("button")[1]!, "click");
+      const root = takeOver(page, () => caught.App());
+      again(root);
+      expect((caught.seen.errors.pop() as Error).message).toBe("fk: a load failed on the server, whose log has its error");
+      await tick();
+      expect(asked).toEqual(["/plain/later/__fk/plain-later.json"]);
+      expect(html(root)).toBe("<main><h2>Title</h2><h1>back</h1><em>after</em></main>");
+      expect(w.reloaded).toBe(0);
+      hydrated.pop()!();
+      answer = down as () => Response;
+      again(takeOver(page, () => caught.App()));
+      await tick();
+      expect([asked.length, w.reloaded]).toEqual([2, 1]);
+    } finally {
+      done();
+    }
+  });
+
+  test("a load the browser asks for as it hydrates fails: the document is not loaded again; a navigation's failure loads it, once", async () => {
+    const { page, asked, done } = await open("/plain/empty", false, down);
+    try {
+      takeOver(page, () => caught.App());
+      await tick();
+      expect([asked, w.reloaded]).toEqual([["/plain/empty/__fk/plain-empty.json"], 0]);
+      navigate("/plain/later");
+      await tick();
+      expect([asked.length, w.reloaded]).toEqual([2, 1]);
+    } finally {
+      done();
+    }
+  });
+
+  test("an error that is no load's: the browser runs the content, which may work there", async () => {
+    const { page, errors, done } = await open("/plain/server-only", false, down);
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      expect(errors).toEqual([]);
+      expect(strip(page)).toContain("Failed: not here");
+      const root = container();
+      root.innerHTML = page;
+      hydrated.push(hydrate(() => caught.App(), root));
+      expect(html(root)).toContain("<h1>in the browser</h1>");
+    } finally {
+      warned.mockRestore();
+      done();
+    }
+  });
 });
 
 

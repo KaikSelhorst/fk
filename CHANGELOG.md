@@ -112,6 +112,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   import, its render) shows again at the save that fixes it, without a reload by
   hand: in place of its error page, the layouts around it keeping their state;
   with no error page, the page is loaded again. 0 B in a build. (#434)
+- Routes: a load that throws under a layout's `ErrorBoundary` no longer reloads the
+  page in a loop in an app with no `error.tsx`, nor changes the fallback's message in
+  one that has it. The fallback the server sent stays, and nothing is loaded until a
+  `reset` or a later visit; the error the browser gives it is a generic one, the
+  server's is in the server's log. +0.09 kB gzip in a `routes/` app, +0.2 kB in one
+  with an `ErrorBoundary`. (#458)
 
 ## [0.57.4] - 2026-12-24
 

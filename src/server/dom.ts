@@ -631,10 +631,33 @@ export function Portal(_props: { mount?: unknown; children?: any }): null {
   return null;
 }
 
+/** How many resources and Suspenses have been made where this renders, as hydration counts them (see shared in ../resource.ts). */
+function places(): string {
+  const b = readContext(SuspenseContext);
+  return b !== null ? `${b.n},${b.kids}` : `${shared.i},${shared.k}`;
+}
+
 export function ErrorBoundary(props: { fallback: any; children?: any }) {
-  const show = (e: unknown) => {
+  // `at`: the places its content left (see places)
+  const show = (e: unknown, at: string) => {
     const f = props.fallback;
-    return typeof f === "function" && f.length > 0 ? untrack(() => f(e, () => {})) : f;
+    const fallback = () => (typeof f === "function" && f.length > 0 ? untrack(() => f(e, () => {})) : f);
+    const failed = shared.failed;
+    const load = failed?.["!"] as unknown[] | undefined;
+    if (load === undefined || load[0] !== e) return fallback();
+    // a route's load failed (any other error may be the server's alone: the browser runs the content): the browser
+    // takes the fallback over as it is, and runs none of the content (see caughtThere in ../dom.ts)
+    const first = load[load.length - 1];
+    try {
+      const html = new Markup(`<!--!,${at}-->${content(fallback())}`);
+      // shown: for the log (what goes on to the error page, or fails the page, is logged there)
+      ((failed!["!!"] ??= new Set()) as Set<unknown>).add(first);
+      return html;
+    } catch (x) {
+      // its fallback failed too: the same for the ErrorBoundary around this one
+      failed!["!"] = [x, first];
+      throw x;
+    }
   };
   return () => {
     let owner: Owner | null = null;
@@ -642,14 +665,16 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
     const later = streaming.later;
     const outer = getOwner();
     const c: Catcher | null =
-      later !== null ? { id: String(++catchers), used: false, shown: false, up: readContext(CatchContext), fallback: (e) => markup(runWithOwner(outer, () => show(e))) } : null;
+      later !== null ? { id: String(++catchers), used: false, shown: false, up: readContext(CatchContext), fallback: (e) => markup(runWithOwner(outer, () => show(e, left))) } : null;
     const before = later?.length ?? 0;
     const restore = collectedNow();
+    let left = "";
     try {
       const html = createRoot(() => {
         owner = getOwner();
         return runWithContext(CatchContext, c, () => resolve(kidsOf(props)));
       }, outer);
+      left = places();
       // between comments that name it when a boundary inside it comes later: what fails then takes its place
       if (c === null || later!.length === before) return html;
       streaming.marked = true;
@@ -660,8 +685,9 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
       // a Response thrown (a load's redirect) is the page's answer, not an error to show
       if (e instanceof Response) throw e;
       // before the fallback renders: its own tags and status stay
+      const at = places();
       restore();
-      return show(e);
+      return show(e, at);
     }
   };
 }

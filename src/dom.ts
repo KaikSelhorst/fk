@@ -264,7 +264,7 @@ let hy: Hydration | null = null;
 /** what a lazy component that has not arrived shows while hydrating: the server's nodes, kept */
 const KEEP = {};
 /** The regions whose lazy component had not arrived when the page hydrated: their `<!--[-->` and `<!---->` (see adoptLater). */
-let kept: Map<Head, [Node, Node]> | null = null;
+let kept: Map<Head, [Node, Node, boolean]> | null = null;
 /** Set once a region kept the server's nodes (only hydration sets it: an app that does not hydrate carries a null check). */
 let later: ((r: Head, fn: BindingSource) => boolean) | null = null;
 /** The hydration hy was (adoptLater takes over with it again). */
@@ -274,6 +274,8 @@ let hp: Node = null!;
 let hc: Node | null = null;
 /** In development, the mismatches of an ErrorBoundary's content, held until it is known not to fail (see attempt). */
 let held: string[] | null = null;
+/** In a fallback the server rendered with an error the browser does not have (see caughtThere): its texts stay as sent. */
+let asSent = false;
 
 const isComment = (n: Node | null, data: string): n is Comment => n !== null && n.nodeType === 8 && (n as Comment).data === data;
 
@@ -357,11 +359,12 @@ function takeText(s: string): Text {
     if (isComment(n, "$")) return placeMark(text("")) as Text;
     // null, true and false, as nothing: its hole, or the element it fills, is empty
     if (n === null || isComment(n, "")) return hp.insertBefore(text(""), n);
-  } else if (n !== null && n.nodeType === 3) {
+  }
+  if (n !== null && n.nodeType === 3 && (asSent || s !== "")) {
     const d = (n as Text).data;
     if (d !== s) {
-      if (d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
-      else {
+      if (s !== "" && d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
+      else if (!asSent) {
         if (process.env.NODE_ENV !== "production") mismatch(`the text "${s.slice(0, 40)}"`, n, "set in the browser");
         (n as Text).data = s;
       }
@@ -448,6 +451,7 @@ function attempt(content: () => unknown, caught: (e: unknown) => unknown): unkno
 function within<T>(parent: Node, at: Node | null, fn: () => T): T {
   const p = hp;
   const c = hc;
+  const t = asSent;
   hp = parent;
   hc = at;
   try {
@@ -455,6 +459,7 @@ function within<T>(parent: Node, at: Node | null, fn: () => T): T {
   } finally {
     hp = p;
     hc = c;
+    asSent = t;
   }
 }
 
@@ -587,7 +592,7 @@ export function hydrate(code: unknown, container: Element = document.getElementB
     attempt,
     // in development only (see its callers): reading every element's text back costs
     only: (el, s) => {
-      if (el.textContent === s) return;
+      if (asSent || el.textContent === s) return;
       if (process.env.NODE_ENV !== "production") mismatch(`the text "${s.slice(0, 40)}"`, el.firstChild, "set in the browser", el);
       el.textContent = s;
     },
@@ -645,14 +650,17 @@ function adoptLater(r: Head, fn: BindingSource): boolean {
   const marks = kept!.get(r);
   if (marks === undefined) return false;
   kept!.delete(r);
-  const [open, end] = marks;
+  const [open, end, sent] = marks;
   r.first = open;
   r.last = end;
   r.text = undefined;
   const h = hy;
   hy = made;
   try {
-    within(end.parentNode!, open.nextSibling, () => adoptRegion(r, fn));
+    within(end.parentNode!, open.nextSibling, () => {
+      asSent = sent;
+      adoptRegion(r, fn);
+    });
   } finally {
     hy = h;
   }
@@ -786,7 +794,7 @@ function adoptRegion(r: Head, fn: BindingSource) {
     if (v === KEEP) {
       r.first = start === end ? end : start;
       r.last = start === end ? end : end.previousSibling!;
-      (kept ??= new Map()).set(r, [open, end]);
+      (kept ??= new Map()).set(r, [open, end, asSent]);
       later = adoptLater;
       return;
     }
@@ -2073,6 +2081,32 @@ function toBoundary(node: Owner, e: unknown): boolean {
   return false;
 }
 
+/**
+ * Hydrating, an ErrorBoundary whose content failed on the server for a
+ * route's load, which wrote so before the fallback (`<!--!,n,kids-->`, see
+ * src/server/dom.ts): the fallback is taken over at once, with an error in
+ * place of the server's, whose message stays on the page and is not sent
+ * apart. The content does not run, so nothing is loaded again until a
+ * `reset`; the resources after it keep their places (`n` and `kids`: the
+ * counts it left, see shared).
+ */
+function caughtThere(): [unknown] | null {
+  if (hc === null || hc.nodeType !== 8) return null;
+  const [mark, n, kids] = (hc as Comment).data.split(",");
+  if (mark !== "!") return null;
+  const b = readContext(SuspenseContext);
+  if (b !== null) {
+    b.n = +n!;
+    b.kids = +kids!;
+  } else {
+    shared.i = +n!;
+    shared.k = +kids!;
+  }
+  hc = hc.nextSibling;
+  asSent = true;
+  return [new Error("fk: a load failed on the server, whose log has its error")];
+}
+
 export function ErrorBoundary(props: { fallback: any; children?: any }) {
   catchErrors(toBoundary);
   const version = signal(0);
@@ -2093,6 +2127,7 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
   };
   return () => {
     version.value;
+    if (hy !== null) failed = caughtThere() ?? failed;
     if (failed !== null) return fallback(failed[0]);
     let owner: Owner | null = null;
     const content = () =>

@@ -609,7 +609,16 @@ with an error page adds; a later navigation renders the routes again once
 the route there is ready. The generated client passes the boundary to
 `FileRouter` only when the app has an error page: without one, a failure
 loads the page from the server (a plain page with the status), and the
-app carries none of it.
+app carries none of it. The document is not loaded again for a request made
+as it hydrates: its answer would be the same.
+
+An `Error` of a route's load that a layout's own `ErrorBoundary` takes is
+not a failure of the page: a 200 with the fallback, which the server marks
+(`<!--!,n,kids-->`: the resources and Suspenses its content counted). The
+browser takes the marked fallback over without running the content, so it
+asks for no data: the texts stay as sent, its error is a generic one, and
+what comes after the boundary keeps its places. Any other error may be the
+server's alone: not marked, the browser runs the content.
 
 Typed routes are types only. The scan writes `.fk/routes.d.ts`, which
 augments fk/router's `Register` with each file's key (its path in routes/),

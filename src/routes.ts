@@ -1079,7 +1079,7 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
         if (!r.ok) {
           // no error page above it: the page loaded, the server's answer (the router waits for it);
           // on a static host (fk build --static), no file there: the host's answer for the page (a redirect's file)
-          if (process.env.FK_STATIC !== undefined || !covered(e)) {
+          if ((process.env.FK_STATIC !== undefined || !covered(e)) && !(here(path) && asOpened())) {
             done();
             // (a page left since: not loaded again where the reader is now)
             return here(path) ? new Promise<never>(() => reload()) : undefined;
@@ -1183,7 +1183,10 @@ const InLayout = (p: { scope: LayoutScope; children?: unknown }) => runWithConte
 function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null): AnyComponent {
   const { request, routes, load } = ctx;
   const C: MaybeLazy = (props: { children?: unknown }) => {
-    if (request === undefined) styles?.apply(e);
+    if (request === undefined) {
+      styles?.apply(e);
+      if (shared.data === null) opened = undefined;
+    }
     const ps = params();
     const loc = url();
     const m = moduleOf(e)!;
@@ -1245,6 +1248,8 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
         let failed = failedRoute.get(request);
         if (failed === undefined) failedRoute.set(request, (failed = new Map()));
         if (!failed.has(data.error)) failed.set(data.error, e);
+        // (an ErrorBoundary that shows it tells the browser, see src/server/dom.ts)
+        if (shared.failed !== null) shared.failed["!"] = [data.error];
         throw data.error;
       }
       if (request === undefined) {
@@ -1425,7 +1430,11 @@ const NotFound = (): never => {
 };
 
 /** In the browser, a failure no error page shows: the page loaded, the server's answer for it (its error page, or a plain one). */
-const reload = (): null => (location.reload(), null);
+const reload = (): null => (asOpened() || location.reload(), null);
+
+/** The path the server's page was hydrated at, while no other route has shown: loaded again, its answer would be the same. */
+let opened: string | undefined;
+const asOpened = () => location.pathname + location.search === opened;
 
 /** In the browser, the app's error pages (when FileRouter is given them): which shows a failure of a route (see fetchData). */
 let errorFiles: RouteEntry[] = [];
@@ -1606,6 +1615,7 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
   const ctx: Ctx = { request, routes: props.routes, load: props.load, failure: props.failure, comps: new Map(), errors: props.errors };
   if (request === undefined) {
     listenPress();
+    if (shared.data !== null) opened = location.pathname + location.search;
     errorFiles = props.errors !== undefined ? props.routes.filter((e) => e.kind === "error") : [];
     styles = props.styles;
     const on = (ctx.on = matched());

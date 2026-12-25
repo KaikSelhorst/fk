@@ -51,6 +51,11 @@ const failedOf = (data: Data) => {
   return f;
 };
 
+/** Logs the errors of the routes' loads an ErrorBoundary of the page took, once it is written: the page answers, and nothing else says them. */
+function logShown(data: Data): void {
+  for (const e of (failedOf(data)["!!"] as Set<unknown> | undefined) ?? []) logError(e);
+}
+
 /** One render of `code` (or of a boundary again) with the page's shared state set, then reset. */
 function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, page: Page, fn: () => T): T {
   shared.data = data;
@@ -120,7 +125,10 @@ async function renderPage(code: () => unknown, options: RenderOptions): Promise<
       // reading `data.title` before its load ends): only the last pass counts
       if (wait.length === 0 || n >= passes) throw e;
     }
-    if (wait.length === 0 || n >= passes) return { html: html + dataScript(data), page };
+    if (wait.length === 0 || n >= passes) {
+      logShown(data);
+      return { html: html + dataScript(data), page };
+    }
     await Promise.all(wait);
   }
 }
@@ -273,6 +281,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
         };
         const failure = await Promise.race([losing, Promise.all(later.map(send)).then(() => null)]);
         if (cancelled) return;
+        logShown(data);
         if (failure !== null) {
           // nothing more of this page: the one that shows the failure goes on in its stream
           stop();

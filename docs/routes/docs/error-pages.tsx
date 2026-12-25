@@ -144,5 +144,10 @@ const ErrorPages = () => (
       An app without <code>error.tsx</code> carries none of its code. Inside a page, an <code>ErrorBoundary</code> still catches what fails
       in one part of it (a chart, a widget): see <a href="/docs/control-flow">Control flow</a>.
     </p>
+    <p>
+      One that a layout puts around its children takes an <code>Error</code> thrown by a load below it, before any error page: the page is a
+      200 with the fallback. The browser keeps the text the server sent; the error it gives the fallback is a generic one, since the
+      server's stays in the server's log. <code>reset</code> asks for the data again.
+    </p>
   </>
 );

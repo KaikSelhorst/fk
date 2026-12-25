@@ -96,7 +96,9 @@ const same = (a: unknown, b: unknown) => a === b;
  * hydrating, a resource whose value the server sent starts with it and does
  * not load. On the server, `failed` collects the errors of the loads that
  * failed, by place: the next pass starts them failed instead of loading them
- * again (it is never sent to the browser).
+ * again (it is never sent to the browser). Its "!" holds the error of the last
+ * route's load that failed (fk/routes; what an ErrorBoundary's fallback threw
+ * for it, before it), its "!!" those an ErrorBoundary got, for the log.
  */
 export const shared: {
   /** a server function's call result to the resource's value or error (fk/internal/fn sets it: an app with none pays nothing) */
