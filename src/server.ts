@@ -603,7 +603,7 @@ const SWAP =
   "<script>$fks=function(i){var d=document,t=d.getElementById('fk-b'+i),h=d.getElementById('fk-h'+i),w=d.createTreeWalker(d,128),s,n,x,e,k,q;" +
   "while((s=w.nextNode())&&s.data!=='fk-b'+i);if(!s){t.remove();h&&h.remove();d.currentScript.remove();return}for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-b'+i;n=x){x=n.nextSibling;n.remove()}" +
   "s.replaceWith(t.content);n.remove();t.remove();" +
-  "if(h){for(e of[...h.content.children]){if(e.localName==='title')d.title=e.textContent;else{k=e.getAttribute('data-fk');q=k&&d.head.querySelector('[data-fk=\"'+CSS.escape(k)+'\"]');q?q.replaceWith(e):d.head.append(e)}}h.remove()}" +
+  "if(h){for(e of[...h.content.children]){if(e.localName==='title'){d.title=e.textContent;d.head.querySelector('title').dataset.fk='title'}else{k=e.getAttribute('data-fk');q=k&&d.head.querySelector('[data-fk=\"'+CSS.escape(k)+'\"]');q?q.replaceWith(e):d.head.append(e)}}h.remove()}" +
   "d.currentScript.remove()};document.currentScript.remove()</script>";
 
 /**

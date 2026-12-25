@@ -1,5 +1,5 @@
 import { container, document, fire, window } from "./dom-shim";
-import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { hydrate, render } from "fk";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
 import { navigate, url } from "fk/router";
@@ -12,6 +12,7 @@ import * as stores from "./ssr/stores";
 import * as stream from "./ssr/stream";
 import * as heads from "./ssr/heads";
 import * as headItems from "./ssr/head-items";
+import * as headLazy from "./ssr/head-lazy";
 import * as htmlLang from "./ssr/html-lang";
 import * as mismatch from "./ssr/mismatch";
 import * as virtual from "./ssr/virtual";
@@ -835,8 +836,8 @@ describe("a route's load that fails once the page's start is streamed (#437)", (
       // an Error in the log, once; a 404 is not one
       expect(r.logged.map((e) => (e as Error).message)).toEqual(body === undefined ? ["the database is down"] : []);
       // the tags only the page sent had go, the error page's come
-      expect(/<template id="fk-o">(.*?)<\/template>/.exec(r.text)![1]).toBe("<title>Late</title>");
-      expect(/<template id="fk-n">(.*?)<\/template>/.exec(r.text)![1]).toContain(`<title>Error ${says.slice(0, 3)}</title>`);
+      expect(/<template id="fk-o">(.*?)<\/template>/.exec(r.text)![1]).toBe('<title data-fk="title">Late</title>');
+      expect(/<template id="fk-n">(.*?)<\/template>/.exec(r.text)![1]).toContain(`<title data-fk="title">Error ${says.slice(0, 3)}</title>`);
       const [, page, , after] = /<template id="fk-p">([^]*)<\/template><script>\((function[^]*?)<\/script>([^]*)$/.exec(r.text)!;
       expect(after).toBe(`<script type="fk/data">${JSON.stringify({ "!": { at: "late-error", status: Number(says.slice(0, 3)), body } })}</script></div><script type="module" src="/client.js"></script></body></html>`);
       const real = globalThis.fetch;
@@ -860,7 +861,7 @@ describe("a route's load that fails once the page's start is streamed (#437)", (
   test("a load that fails with nothing to wait for: the page answers with its status", async () => {
     const r = await get("/late/now", true);
     expect([r.status, r.loads]).toEqual([404, 1]);
-    expect(r.text).toContain("<title>Error 404</title>");
+    expect(r.text).toContain('<title data-fk="title">Error 404</title>');
     expect(r.text).not.toContain("Loading…");
   });
 
@@ -889,7 +890,7 @@ describe("head and status", () => {
     expect(res.headers.get("content-type")).toContain("text/html");
     const page = await res.text();
     expect(page.startsWith('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport"')).toBe(true);
-    expect(page).toContain('<title>Post &amp; co</title><meta data-fk="meta:description" name="description" content="a post"><meta data-fk="meta:late" name="late" content="late"></head><body><div id="app">');
+    expect(page).toContain('<title data-fk="title">Post &amp; co</title><meta data-fk="meta:description" name="description" content="a post"><meta data-fk="meta:late" name="late" content="late"></head><body><div id="app">');
     expect(page.endsWith('</div><script type="module" src="/client.js"></script></body></html>')).toBe(true);
     // a crawler is never streamed: everything, at once
     app.control.gated = true;
@@ -929,7 +930,7 @@ describe("head and status", () => {
     expect(res.status).toBe(404);
     const reader = res.body!.getReader();
     const first = new TextDecoder().decode((await reader.read()).value);
-    expect(first).toContain("<title>Post &amp; co</title>");
+    expect(first).toContain('<title data-fk="title">Post &amp; co</title>');
     expect(first).not.toContain('name="late"');
     app.control.open();
     let rest = "";
@@ -949,18 +950,18 @@ describe("head and status", () => {
       const page = await get("Failed");
       expect(page.status).toBe(203);
       expect(page.start).toContain('<html lang="en">');
-      expect(page.start).toContain("<title>Shop</title>");
+      expect(page.start).toContain('<title data-fk="title">Shop</title>');
       for (const name of ["Fails", "FailsInSuspense", "SuspenseFails", "FailsTwice"]) expect([name, await get(name)]).toEqual([name, page]);
       // the fallback's own stay, and those of what holds around it
       const own = await get("FallbackTags");
       expect(own.status).toBe(503);
       expect(own.start).toContain('<html lang="pt">');
-      expect(own.start).toContain('<title>Failed: broke</title><meta data-fk="meta:outer" name="outer" content="1"></head>');
+      expect(own.start).toContain('<title data-fk="title">Failed: broke</title><meta data-fk="meta:outer" name="outer" content="1"></head>');
       // content that does not fail: its tags, its attributes, its status
       const holds = await get("Holds");
       expect(holds.status).toBe(404);
       expect(holds.start).toContain('<html lang="fr" class="order">');
-      expect(holds.start).toContain("<title>Order 42</title>");
+      expect(holds.start).toContain('<title data-fk="title">Order 42</title>');
       expect(holds.start).toContain('content="noindex"');
     }
   });
@@ -978,7 +979,7 @@ describe("head and status", () => {
       // siblings, one in another; those with a key are still one each, the latest's
       const head = await get(() => app.Items());
       expect(items(head)).toBe("a b c d e f g");
-      expect(head.match(/<title>.*?<\/title>/g)).toEqual(["<title>Inside</title>"]);
+      expect(head.match(/<title[^>]*>.*?<\/title>/g)).toEqual(['<title data-fk="title">Inside</title>']);
       expect(head.match(/<meta data-fk="meta:description"[^>]*>/g)).toEqual(['<meta data-fk="meta:description" name="description" content="latest">']);
     }
     // boundaries ready inside one that waits
@@ -1123,6 +1124,136 @@ describe("hydrated: head tags without a key (<meta itemprop>)", () => {
   });
 });
 
+describe("hydrated: the head tags of a lazy component the server rendered (#433)", () => {
+  const { shown, dialog, hold, release, fail } = headLazy;
+  /** (its data too, Streamed's) */
+  const settled = () => new Promise((r) => setTimeout(r, 15));
+  /** The document's title, as a browser has it: its element's in the head. */
+  const titled = Object.getOwnPropertyDescriptor(document, "title")!;
+  const titleOf = () => (document.head as any).querySelector("title");
+  beforeEach(() => {
+    Object.defineProperty(document, "title", {
+      configurable: true,
+      get: () => titleOf()?.textContent ?? "",
+      set: (v: string) => ((titleOf() ?? document.head.appendChild(document.createElement("title"))).textContent = v),
+    });
+    shown.value = hold.on = true;
+    dialog.value = false;
+  });
+  let dispose = () => {};
+  // (their titles would be under these)
+  beforeAll(() => hydrated.splice(0).forEach((u) => u()));
+  afterEach(async () => {
+    dispose();
+    await settled();
+    (document.head as any).innerHTML = "";
+    Object.defineProperty(document, "title", titled);
+  });
+  /** What the head has: its title, then its tags. */
+  const head = () => [document.title, ...[...(document.head as any).childNodes].filter((n: any) => n.localName !== "title").map((n: any) => n.getAttribute("content") ?? n.getAttribute("href"))];
+  const CHAIR = ["chair", "/chair", "chair"];
+
+  /** The server's page `name`, its head after `own` in the document's, hydrated. */
+  async function open(name: "Page" | "Layout" | "Left" | "Fails" | "Dialog" | "Nested" | "Streamed" | "Waits" | "Two", own = ""): Promise<void> {
+    const { app, server } = await serverBuild("head-lazy");
+    const page = await (await server.renderToResponse(() => app[name](), { prefix: `<head>${own}</head><div>`, suffix: "</div>", stream: name === "Streamed" })).text();
+    const root = container();
+    root.innerHTML = page.slice(page.indexOf("<div>") + 5, page.lastIndexOf("</div>")).replace(/<!--\/?fk-e\d+-->/g, "");
+    (document.head as any).innerHTML = page.slice(6, page.indexOf("</head>"));
+    if (name === "Streamed") {
+      // as the page's own scripts leave it: the boundary's tags in the head, its content in place
+      const tags = /<template id="fk-h[^>]*>(.*?)<\/template>/.exec(page)![1]!;
+      (document.head as any).innerHTML += tags;
+      for (const n of [...root.childNodes]) if (n.nodeName === "SCRIPT" && (n as Element).getAttribute("type") !== "fk/data") (n as Element).remove();
+      for (const n of [...root.childNodes]) if (n.nodeName === "TEMPLATE" && (n as Element).id.startsWith("fk-h")) (n as Element).remove();
+      swapAll(root);
+    }
+    dispose = hydrate(() => headLazy[name](), root);
+  }
+
+  for (const name of ["Page", "Streamed", "Nested"] as const)
+    test(`${name}: taken over once it arrives, gone with it`, async () => {
+      await open(name);
+      expect(head()).toEqual(CHAIR);
+      const before = [...document.head.childNodes];
+      for (let i = 0; i < 2; i++) {
+        release();
+        await settled();
+      }
+      expect([...document.head.childNodes]).toEqual(before);
+      expect(head()).toEqual(CHAIR);
+      shown.value = false;
+      expect(head()).toEqual([""]);
+      // nor back after another with the same
+      dialog.value = true;
+      expect(head()).toEqual(["dialog", "/dialog", "dialog"]);
+      dialog.value = false;
+      expect(head()).toEqual([""]);
+    });
+
+  test("arrived, and gone before its data is there: its tags go", async () => {
+    await open("Waits");
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(head()).toEqual(CHAIR);
+    shown.value = false;
+    await settled();
+    expect(head()).toEqual([""]);
+  });
+
+  test("a layout's are back when it goes, and go with the layout", async () => {
+    await open("Layout");
+    release();
+    await settled();
+    expect(head()).toEqual(CHAIR);
+    shown.value = false;
+    expect(head()).toEqual(["shop", "/shop", "shop"]);
+    dispose();
+    expect(head()).toEqual([""]);
+  });
+
+  test("gone before it arrives, or its load failed: its tags go, the page's own stay", async () => {
+    const own = '<title>App</title><meta name="author" content="me">';
+    await open("Left", own);
+    expect(head()).toEqual(["App", "me", "/chair", "chair"]);
+    shown.value = false;
+    await settled();
+    expect(head()).toEqual(["App", "me"]);
+
+    dispose();
+    shown.value = true;
+    await open("Fails", own);
+    fail();
+    await settled();
+    expect(head()).toEqual(["App", "me"]);
+  });
+
+  test("another component with the same tags, before it arrives: takes them over, none back", async () => {
+    await open("Dialog");
+    dialog.value = true;
+    expect(head()).toEqual(["dialog", "/dialog", "dialog"]);
+    dialog.value = false;
+    expect(head()).toEqual([""]);
+    release();
+    await settled();
+    expect(head()).toEqual(CHAIR);
+    shown.value = false;
+    expect(head()).toEqual([""]);
+  });
+
+  test("one gone while another waits: the other's stay for it", async () => {
+    await open("Two");
+    expect(head()).toEqual(["stays", "gone", "/stays", "stays"]);
+    const [, , ...stays] = [...document.head.childNodes];
+    shown.value = false;
+    await settled();
+    release();
+    await settled();
+    expect(head()).toEqual(["stays", "/stays", "stays"]);
+    expect([...document.head.childNodes].slice(1)).toEqual(stays);
+  });
+});
+
 describe("<html lang> written in a component", () => {
   test("on the document's <html>: over the lang option, dir=\"rtl\" with a language written right to left", async () => {
     const { app, server } = await serverBuild("html-lang");
@@ -1135,7 +1266,7 @@ describe("<html lang> written in a component", () => {
     // a prefix of one's own (renderToString): its <html> too, its other attributes kept
     app.lang.value = "pt-BR";
     const html = await server.renderToString(() => app.Page(), { prefix: '<!doctype html><html class="x"><head></head><body>', suffix: "</body></html>" });
-    expect(html.startsWith('<!doctype html><html class="x" lang="pt-BR"><head><title>Page</title></head><body>')).toBe(true);
+    expect(html.startsWith('<!doctype html><html class="x" lang="pt-BR"><head><title data-fk="title">Page</title></head><body>')).toBe(true);
     // its attributes as written there: escaped once, single quotes and bare values kept (#217)
     const own = await server.renderToString(() => app.Page(), { prefix: `<!doctype html><html data-a="a&amp;b" class='y z' hidden lang=en><head></head><body>`, suffix: "</body></html>" });
     expect(own.startsWith(`<!doctype html><html data-a="a&amp;b" class='y z' hidden lang="pt-BR"><head>`)).toBe(true);

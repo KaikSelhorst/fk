@@ -47,7 +47,7 @@ import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, enumerated, ma
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
-import { $Title as headTitle } from "./head";
+import { $Title as headTitle, type Tag } from "./head";
 
 // the head's tags (<title>, <meta>, <link> anywhere) and Status: the browser's side
 export { $Html, $Link, $Meta, Status } from "./head";
@@ -540,6 +540,9 @@ function materialize(t: FkTemplate): Node {
   return root;
 }
 
+/** The head's elements with fk's mark: the server's, those of the browser's components. */
+const served = () => document.head.querySelectorAll<Tag>("[data-fk]");
+
 /**
  * Mounts `code` over the markup fk/server wrote in `container` (default:
  * `#app`, where renderToResponse writes it): the nodes
@@ -558,6 +561,8 @@ export function hydrate(code: unknown, container: Element = document.getElementB
   }
   shared.data = data;
   shared.i = shared.k = 0;
+  // the server's head tags, known as its own until something takes them over (see head.ts)
+  for (const e of served()) e.$s ??= true;
   hy = made = {
     insert: (parent, value, before) => (position(parent, before), adopt(value)),
     adopt,
@@ -609,8 +614,6 @@ export function hydrate(code: unknown, container: Element = document.getElementB
 
 /** How many regions show the server's nodes until their lazy component arrives. */
 let waiting = 0;
-/** One of them has it, or is gone (its cleanup): once what replaces it has rendered. */
-const arrived = () => (waiting--, queueMicrotask(settled));
 /** The page is hydrated, once none waits (see shared.h). */
 function settled() {
   if (waiting === 0) shared.h?.();
@@ -2375,11 +2378,9 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
     // hydrating: a region, as on the server (its nodes kept until it arrives)
     if (keep)
       return () => {
-        if (!a.ready.value) {
-          waiting++;
-          onCleanup(arrived);
-          return KEEP;
-        }
+        const ready = a.ready.value;
+        awaits(a, ready);
+        if (!ready) return KEEP;
         if (a.error !== undefined) throw a.error[0];
         return new FkElement(comp!, props);
       };
@@ -2392,6 +2393,27 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
   };
   (Lazy as typeof Lazy & { preload?: typeof preload }).preload = preload;
   return Lazy as unknown as T & { preload(): Promise<T> };
+}
+
+/** One of the regions that wait (see waiting) went, or its load failed: nothing will take over what is left of its head tags. */
+let left = false;
+/**
+ * A run of such a region: the server's head tags nothing took over go with
+ * it, once what replaces it has rendered and no other waits (they may be its).
+ */
+function awaits(a: Attempt, ready: boolean) {
+  if (!ready) waiting++;
+  onCleanup(() => {
+    if (!ready) waiting--;
+    // (arrived, it may go before it rendered them: its data still loading)
+    left ||= ready || a.comp === undefined;
+    queueMicrotask(() => {
+      settled();
+      if (waiting > 0 || !left) return;
+      left = false;
+      for (const e of served()) if (e.$s) e.remove();
+    });
+  });
 }
 
 /** One load of a lazy component, as its instances see it. */

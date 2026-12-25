@@ -22,7 +22,7 @@ describe("server rendering (a server entry)", () => {
       while (!(await reachable(`${base}/style.css`)) && Date.now() < deadline) await Bun.sleep(100);
       const page = await (await fetch(`${base}/`)).text();
       // the server's markup, with its head and data, the client's script, the reload's
-      expect(page).toContain("<title>fk blog</title>");
+      expect(page).toContain('<title data-fk="title">fk blog</title>');
       expect(page).toContain('<ul class="posts"><li>');
       expect(page).toContain('<script type="fk/data">');
       expect(page).toContain("/__fk/live");
@@ -97,7 +97,7 @@ describe("server rendering (a server entry)", () => {
         expect(page).not.toContain("/__fk/live");
         // a crawler gets it whole
         const bot = await (await fetch(`${base}/posts/signals`, { headers: { "user-agent": "Googlebot/2.1" } })).text();
-        expect(bot).toContain("<title>Signals, not re-renders · fk blog</title>");
+        expect(bot).toContain('<title data-fk="title">Signals, not re-renders · fk blog</title>');
         expect(bot).not.toContain("fk-b");
         const js = await fetch(`${base}/${entry}`);
         expect(js.ok).toBe(true);
@@ -327,7 +327,7 @@ export default () => <p>dashboard</p>;
       const missing = await get("/posts/missing");
       expect([missing.status, missing.type]).toEqual([404, "text/html; charset=utf-8"]);
       expect(app(missing.html)).toBe('<div class="site"><header>blog</header><section><h1>404</h1><p>No such post</p></section></div>');
-      expect(missing.html).toContain("<title>Error 404</title>");
+      expect(missing.html).toContain('<title data-fk="title">Error 404</title>');
       expect(missing.html).toMatch(/<script type="fk\/data">\{"!":\{"at":"\d+","status":404,"body":\{"message":"No such post"\}\}\}<\/script>/);
       // an Error: a 500, its message in the server's log only
       const boom = await get("/posts/boom");
@@ -339,7 +339,7 @@ export default () => <p>dashboard</p>;
         const late = await get("/late/missing", { "accept-encoding": encoding });
         expect(late.status).toBe(200);
         expect(strip(late.html)).toContain('<template id="fk-p"><div class="site"><header>blog</header><section><h1>404</h1><p>No such late post</p></section></div></template>');
-        expect(late.html).toContain("<title>Error 404</title>");
+        expect(late.html).toContain('<title data-fk="title">Error 404</title>');
         expect(late.html).toMatch(/<script type="fk\/data">\{"!":\{"at":"\d+","status":404,"body":\{"message":"No such late post"\}\}\}<\/script><\/div><script type="module" src="[^"]+"><\/script><\/body><\/html>$/);
         const now = await get("/late/now", { "accept-encoding": encoding });
         expect([now.status, app(now.html)]).toEqual([404, '<div class="site"><header>blog</header><section><h1>404</h1><p>Not now</p></section></div>']);

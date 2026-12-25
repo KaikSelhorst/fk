@@ -109,7 +109,7 @@ describe("on the server", () => {
     const page = await (await server.renderToResponse(() => app.Head({ s: PAYLOAD, props: EVIL }), { stream: false })).text();
     const head = page.slice(page.indexOf("<head>"), page.indexOf("</head>"));
     expect(head).not.toContain("<script>");
-    expect(head).toContain(`<title>"'&gt;&lt;script&gt;alert(5)&lt;/script&gt;&amp;amp;\u2028\u2029</title>`);
+    expect(head).toContain(`<title data-fk="title">"'&gt;&lt;script&gt;alert(5)&lt;/script&gt;&amp;amp;\u2028\u2029</title>`);
     expect(head).not.toContain("onfocus");
     expect(head).not.toContain("onerror");
     expect(head).not.toContain("onclick");

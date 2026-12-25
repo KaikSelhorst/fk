@@ -88,6 +88,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Head: hydrating takes over the server's tags without a key (`<meta
   itemprop>`): each was added a second time, and the server's stayed after a
   navigation. (#431)
+- Head: the title and the tags of a `lazy()` component the server rendered go
+  with it: they stayed on the pages after, also when it was left before its
+  code arrived, or its load failed. The server's `<title>` has `data-fk`, as
+  its other tags. (#433)
 
 ## [0.57.4] - 2026-12-24
 

@@ -263,7 +263,10 @@ per instance (§ 27.4).
 rendered where written: a hidden branch's do nothing, a disposed one's go.
 One per key; the latest rendered wins and the one before comes back when it
 is disposed. In the browser each takes over the head's element with its key
-(`data-fk`, written by the server) (§ 31.3). `<html>` becomes `$Html`: its
+(`data-fk`, written by the server) (§ 31.3), and the server's own is not put
+back when it goes: `hydrate()` marks them (`$s`), so one a `lazy` component
+takes over later is known too; those of one that goes before are removed.
+`<html>` becomes `$Html`: its
 attributes are the document's `<html>`'s, collected apart from the head
 (`collected.html`) and written over the document's start's (`withHtml` in
 `src/server.ts`, so the start shared by every page of an app stays one

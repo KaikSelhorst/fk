@@ -860,7 +860,8 @@ function headTag(tag: string, props: Record<string, unknown>): null {
   if (h === null) return null;
   const key = keyOf(tag, props);
   let s: string;
-  if (tag === "title") s = `<title>${escText(text(props.children))}</title>`;
+  // (its key too: the browser tells it from the page's own)
+  if (tag === "title") s = `<title data-fk="title">${escText(text(props.children))}</title>`;
   else {
     // its key, for a streamed boundary's script to find it in the head (none: empty, for the browser to know it as fk's)
     s = key !== null ? `<${tag} data-fk="${escAttr(key)}"` : `<${tag} data-fk`;

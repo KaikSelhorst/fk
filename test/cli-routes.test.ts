@@ -76,7 +76,7 @@ describe("file-based routing (a routes/ folder)", () => {
       expect(home).toContain('<script type="fk/data">{":0":{"site":"routes app"},":1":[');
       const post = await fetch(`${base}/posts/two`);
       expect(post.status).toBe(200);
-      expect(await post.text()).toContain("<title>Second post</title>");
+      expect(await post.text()).toContain('<title data-fk="title">Second post</title>');
       expect((await fetch(`${base}/posts/nope`)).status).toBe(404);
       // a NUL in the path (%00) names no file in public/: the routes answer it, not a 500 (#37)
       expect((await fetch(`${base}/posts/a%00b`)).status).toBe(404);

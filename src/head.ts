@@ -88,11 +88,18 @@ function show(e: Element, v: Record<string, string>): void {
   for (const k in v) if (e.getAttribute(k) !== v[k]) e.setAttribute(k, v[k]!);
 }
 
-/** The page's data of the hydration whose first head elements were rendered: the server's, the app's own (none to put back). */
-let claimed: object | null = null;
-/** Whether this render takes over a hydration's server-rendered head (its first element of a key: the server's is its own). */
-function hydrating(): boolean {
-  return shared.data !== null;
+/**
+ * A head element with `data-fk`. `$s`: whether the server wrote it and
+ * nothing has taken it over (hydrate() says so of all there: a lazy
+ * component's is taken over once its code arrives); false from then on.
+ */
+export type Tag = Element & { $s?: boolean };
+
+/** Takes over `e`, if there: whether it was the server's (the app's own then, none to put back). */
+function claim(e: Tag | null): boolean {
+  const server = e?.$s === true;
+  if (e !== null) e.$s = false;
+  return server;
 }
 
 /**
@@ -152,8 +159,8 @@ function keyed(name: string, props: Props, key: string | null): void {
     const el = found ?? document.head.appendChild(document.createElement(name));
     el.setAttribute("data-fk", key);
     // the page's own (or one before the app) comes back when the last goes;
-    // the server's, taken over while hydrating, is the app's: none
-    stacks.set(key, (st = { el, entries: [], base: found !== null && !hydrating() ? attrsOf(found) : null }));
+    // the server's, taken over, is the app's: none
+    stacks.set(key, (st = { el, entries: [], base: !claim(el) && found !== null ? attrsOf(found) : null }));
   }
   const stack = st;
   stack.entries.push(entry);
@@ -180,12 +187,9 @@ function keyed(name: string, props: Props, key: string | null): void {
 // only those it uses.
 
 export function $Title(props: Props): null {
-  // the first of a hydration finds the server's title, its own: none to put back
-  if (titles.entries.length === 0) {
-    const first = hydrating() && shared.data !== claimed;
-    if (first) claimed = shared.data;
-    titles.base = first ? "" : document.title;
-  }
+  // the server's title, taken over, is the app's: none to put back
+  const server = claim(document.head.querySelector("title[data-fk]"));
+  if (titles.entries.length === 0) titles.base = server ? "" : document.title;
   const entry = { v: "" };
   titles.entries.push(entry);
   renderEffect(() => {
