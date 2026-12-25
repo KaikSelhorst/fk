@@ -418,6 +418,52 @@ test("a write to a property with only a getter is a TypeError, as on a plain obj
     },
   }) as { a: number; double: number };
   expect(() => (state.double = 5)).toThrow("double has only a getter in this store");
+  // (the value it already reads, too: #418)
+  expect(() => (state.double = 2)).toThrow("double has only a getter in this store");
   state.a = 2;
   expect(state.double).toBe(4);
+});
+
+test("a setter runs on every write, also of the value its getter already gives (#418)", () => {
+  const state = store({
+    _n: 0,
+    sets: 0,
+    get n() {
+      return Math.max(0, this._n);
+    },
+    set n(x: number) {
+      this._n = x;
+      this.sets++;
+    },
+  });
+  const seen: number[] = [];
+  effect(() => void seen.push(state._n));
+  state.n = -5;
+  expect([state._n, state.n]).toEqual([-5, 0]);
+  state.n = 0;
+  expect(state._n).toBe(0);
+  state.n = 0;
+  expect(state.sets).toBe(3);
+  state.n = NaN;
+  state.n = NaN;
+  expect(state.sets).toBe(5);
+  // what the setter writes is still no change when it is the same value
+  expect(seen).toEqual([0, -5, 0, NaN]);
+});
+
+test("a write to a store's property does not run its getter (#418)", () => {
+  let gets = 0;
+  const state = store({
+    _n: 0,
+    get n() {
+      gets++;
+      return this._n;
+    },
+    set n(x: number) {
+      this._n = x;
+    },
+  });
+  gets = 0;
+  state.n = 1;
+  expect([state._n, gets]).toEqual([1, 0]);
 });

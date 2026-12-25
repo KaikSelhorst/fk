@@ -19,6 +19,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sessions: with two processes on one `sqliteStore()` file (two instances, a new
   version starting while the old one stops), each waits its turn, 5 s at most; a
   request that met the other's write was a 500, `database is locked`. (#417)
+- `store()`: a setter runs on every write, as on a plain object; it did not when
+  its getter already gave the value written. Such a write to a property with only
+  a getter is now a TypeError, as any other. (#418)
 
 ## [0.57.4] - 2026-12-24
 

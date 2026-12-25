@@ -167,13 +167,17 @@ const objects: ProxyHandler<Bag> = {
   set(this: Handler, target, key, value, receiver) {
     const v = raw(value);
     // its own key (`constructor` is the prototype's: a new key, as Object.keys sees it)
-    const had = Object.hasOwn(target, key);
-    if (had && (target[key] === v || (v !== v && target[key] !== target[key]))) return true;
+    const d = Object.getOwnPropertyDescriptor(target, key);
+    const had = d !== undefined;
+    if (!had || "value" in d) {
+      // no change: only a value the object holds says so, not what a getter
+      // gives (its setter runs on every write, as on a plain object)
+      if (had && (d.value === v || (v !== v && d.value !== d.value))) return true;
+      target[key] = v;
+    }
     // a setter runs with the proxy as `this`: its writes notify too. Not
     // Reflect.set(target, key, v, receiver): it writes a plain property
     // through the proxy as well (2.75× slower in V8, measured)
-    const d = Object.getOwnPropertyDescriptor(target, key);
-    if (d === undefined || "value" in d) target[key] = v;
     else if (d.set !== undefined) d.set.call(receiver, v);
     // (as on a plain object in a module)
     else throw new TypeError(`fk: ${String(key)} has only a getter in this store, and a value was assigned to it: write what the getter reads, or give it a setter`);
