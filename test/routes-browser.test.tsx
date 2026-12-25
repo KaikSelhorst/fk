@@ -140,6 +140,125 @@ describe("a navigation's data", () => {
   });
 });
 
+describe("a load that failed, its data never read", () => {
+  const error = (id: string, dir: string[] = []): RouteEntry => ({
+    id, kind: "error", dir, seg: "", load: false, mod: { default: (p: { status: number; body?: { code: string } }) => <p>{id} {p.status} {p.body?.code}</p> },
+  });
+  const home: RouteEntry = { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <p>home</p> } };
+  const unread: RouteEntry[] = [
+    home,
+    { id: "item", kind: "page", dir: ["item"], seg: "[id]", load: true, mod: { default: (p: { params: { id: string } }) => <p>item {p.params.id}</p> } },
+    error("error"),
+  ];
+  const forbidden = () => Response.json({ code: "FORBIDDEN" }, { status: 403 });
+  const go = async (path: string) => {
+    navigate(path);
+    await tick();
+  };
+
+  test("the error page shows, with the status and the body; a visit once access is granted shows the page (#425)", async () => {
+    let allowed = false;
+    const asked = answer({ "/item/1": () => (allowed ? Response.json(null) : forbidden()) });
+    const root = container();
+    unmount = render(() => FileRouter({ routes: unread, errors: errorPages }), root);
+    await go("/item/1");
+    expect(html(root)).toBe("<p>error 403 FORBIDDEN</p>");
+    await go("/");
+    expect(html(root)).toBe("<p>home</p>");
+    allowed = true;
+    await go("/item/1");
+    expect(html(root)).toBe("<p>item 1</p>");
+    expect(asked).toEqual(["/item/1", "/item/1"]);
+  });
+
+  test("a load that threw an Error (a 500 with no body), a request the network refused", async () => {
+    const logged = console.error;
+    console.error = () => {};
+    try {
+      answer({
+        "/item/1": () => new Response("Internal Server Error", { status: 500 }),
+        "/item/2": () => {
+          throw new TypeError("NetworkError");
+        },
+      });
+      const root = container();
+      unmount = render(() => FileRouter({ routes: unread, errors: errorPages }), root);
+      await go("/item/1");
+      expect(html(root)).toBe("<p>error 500 </p>");
+      await go("/");
+      await go("/item/2");
+      expect(html(root)).toBe("<p>error 500 </p>");
+    } finally {
+      console.error = logged;
+    }
+  });
+
+  test("a parameter changed on the page shown: the error page, then the page again when the next one's load passes", async () => {
+    answer({ "/item/1": () => Response.json(null), "/item/2": () => Response.json({ code: "NONE" }, { status: 404 }), "/item/3": () => Response.json(null) });
+    const root = container();
+    unmount = render(() => FileRouter({ routes: unread, errors: errorPages }), root);
+    await go("/item/1");
+    expect(html(root)).toBe("<p>item 1</p>");
+    await go("/item/2");
+    expect(html(root)).toBe("<p>error 404 NONE</p>");
+    await go("/item/3");
+    expect(html(root)).toBe("<p>item 3</p>");
+  });
+
+  test("a layout's: the error page above its folder, neither the layout nor its page shown", async () => {
+    answer({ "/admin": forbidden });
+    const root = container();
+    const admin: RouteEntry[] = [
+      home,
+      { id: "admin", kind: "layout", dir: ["admin"], seg: "", load: true, mod: { default: (p: { children?: any }) => <section>{p.children}</section> } },
+      { id: "tools", kind: "page", dir: ["admin"], seg: "", load: false, mod: { default: () => <p>tools</p> } },
+      error("error"),
+      error("inner", ["admin"]),
+    ];
+    unmount = render(() => FileRouter({ routes: admin, errors: errorPages }), root);
+    await go("/admin");
+    expect(html(root)).toBe("<p>error 403 FORBIDDEN</p>");
+  });
+
+  for (const read of [false, true])
+    test(`a failure that comes once the reader has left for a page still loading: that page shows${read ? " (data read)" : ""}; back before it, the error page`, async () => {
+      const release: Record<string, (r: Response) => void> = {};
+      globalThis.fetch = ((input: RequestInfo | URL) => {
+        const { path } = dataOf(input);
+        return path.endsWith("/1") ? Promise.resolve(Response.json("one")) : new Promise<Response>((r) => (release[path] = r));
+      }) as typeof fetch;
+      const root = container();
+      const slow: RouteEntry[] = [
+        home,
+        { id: "doc", kind: "page", dir: ["doc"], seg: "[id]", load: true, mod: { default: (p: { params: { id: string }; data: string }) => <p>doc {p.params.id}{read ? p.data : ""}</p> } },
+        { id: "slow", kind: "page", dir: [], seg: "slow", load: true, mod: { default: () => <p>slow</p> } },
+        error("error"),
+      ];
+      unmount = render(() => FileRouter({ routes: slow, errors: errorPages }), root);
+      const one = `<p>doc 1${read ? "one" : ""}</p>`;
+      await go("/doc/1");
+      await go("/doc/2");
+      await go("/slow");
+      release["/doc/2"]!(forbidden());
+      await tick();
+      expect(html(root)).toBe(one);
+      // on to a page whose load passes: the failure before it is not its own
+      await go("/doc/1");
+      expect(html(root)).toBe(one);
+      await go("/doc/3");
+      await go("/slow");
+      release["/doc/3"]!(forbidden());
+      await tick();
+      await go("/doc/3");
+      expect(html(root)).toBe("<p>error 403 FORBIDDEN</p>");
+      await go("/slow");
+      release["/slow"]!(Response.json(null));
+      await tick();
+      await tick();
+      expect(html(root)).toBe("<p>slow</p>");
+    });
+});
+
 describe("data ahead of a click: never kept for later", () => {
   // the link on the home page; each answer counts, so a stale one shows
   const app = () => {

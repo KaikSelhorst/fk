@@ -92,6 +92,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   with it: they stayed on the pages after, also when it was left before its
   code arrived, or its load failed. The server's `<title>` has `data-fk`, as
   its other tags. (#433)
+- Routes: in a navigation, a page or a layout whose load failed (a guard's 403)
+  shows the error page when it does not read its `data` too, as when it is
+  opened; it showed as if the load had passed. (#425)
 
 ## [0.57.4] - 2026-12-24
 

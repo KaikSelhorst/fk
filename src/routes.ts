@@ -20,7 +20,7 @@
 // the page it leaves until both are there.
 import { baseUrl, scriptUrl } from "./elements";
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent } from "./dom";
-import { effect, memo, onCleanup, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
+import { effect, memo, onCleanup, renderEffect, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Called, type Resource } from "./resource";
 import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type Pattern, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
@@ -1152,6 +1152,13 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
         }
         // its data lives while it is on the page: a later visit loads it again
         onCleanup(() => cache.delete(e.id));
+        // here too a load that failed fails the page, read or not: as it shows, or
+        // later (it stays while its parameters change); not once the reader has
+        // left for another page, which this one waits for
+        const d = data;
+        renderEffect(() => {
+          if (d.error !== undefined && !d.loading && last === dataKey(e, loc.value.pathname + loc.value.search)) throw d.error;
+        });
         if (process.env.NODE_ENV !== "production") {
           const r = data;
           live.add(r);
@@ -1159,12 +1166,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
         }
       }
     }
-    // its load failed: the page has no data to show (the server answers
-    // 500; in the browser, the nearest ErrorBoundary shows it)
-    const read = () => {
-      if (data !== null && data.error !== undefined) throw data.error;
-      return data?.value;
-    };
+    const read = () => data?.value;
     // a layout: what it wraps finds its data by its key (layoutData)
     const scope: LayoutScope | null = e.kind === "layout" ? { dir: e.dir, read, up: readContext(LayoutContext) } : null;
     return untrack(
