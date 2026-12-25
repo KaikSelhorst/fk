@@ -256,6 +256,10 @@ export default (p: PageProps<typeof load>) => <h1>{p.data.title}</h1>;
     "routes/status.tsx": `import { Status } from "fk";
 export default () => <><Status code={404} /><h1>gone</h1></>;
 `,
+    "routes/part.tsx": `import { ErrorBoundary, Status } from "fk";
+const Part = () => { throw new Error("broke"); };
+export default () => <ErrorBoundary fallback={<p>failed</p>}><Status code={404} /><Part /></ErrorBoundary>;
+`,
     "routes/old.tsx": `import { Navigate } from "fk/router";
 export default () => <Navigate href="/" />;
 `,
@@ -336,6 +340,9 @@ export default () => <p>dashboard</p>;
       expect(await (await fetch(`${base}/admin/zzz/__fk/${id("admin/layout.tsx")}.json`, { headers: { ...member } })).json()).toEqual({ secret: "admin data" });
       // a <Status> or a <Navigate> rendered in routes/: a 500 that says it is the load's
       expect((await get("/status")).status).toBe(500);
+      // one in content that failed is not on the page: its ErrorBoundary's fallback, a 200 (#423)
+      const part = await get("/part");
+      expect([part.status, app(part.html)]).toEqual([200, '<div class="site"><header>blog</header><p>failed</p></div>']);
       const moved = await fetch(`${base}/old`, { redirect: "manual" });
       expect([moved.status, moved.headers.get("location")]).toEqual([500, null]);
       server.kill();

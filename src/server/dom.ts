@@ -643,6 +643,7 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
     const outer = getOwner();
     const c: Catcher | null = later !== null ? { id: String(++catchers), used: false, fallback: (e) => markup(runWithOwner(outer, () => show(e))) } : null;
     const before = later?.length ?? 0;
+    const restore = collectedNow();
     try {
       const html = createRoot(() => {
         owner = getOwner();
@@ -656,6 +657,8 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
       void owner;
       // a Response thrown (a load's redirect) is the page's answer, not an error to show
       if (e instanceof Response) throw e;
+      // before the fallback renders: its own tags and status stay
+      restore();
       return show(e);
     }
   };
@@ -822,6 +825,25 @@ export const collected: { head: Map<string, string> | null; html: Map<string, st
   status: 200,
   ids: null,
 };
+
+/**
+ * What is collected so far, given back by the function returned: an
+ * ErrorBoundary's content that failed leaves no tag, attribute or status, and
+ * those it replaced return. The same Maps, filled again: the page and the
+ * Suspense around hold them. (The ids go on: a number is never given twice.)
+ */
+function collectedNow(): () => void {
+  const { head, html, status } = collected;
+  const tags = new Map(head);
+  const attributes = new Map(html);
+  return () => {
+    head?.clear();
+    for (const [k, v] of tags) head!.set(k, v);
+    html?.clear();
+    for (const [k, v] of attributes) html!.set(k, v);
+    collected.status = status;
+  };
+}
 
 /** A head tag, written for the page's head (the latest rendered for a key wins). */
 function headTag(tag: string, props: Record<string, unknown>): null {

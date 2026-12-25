@@ -61,6 +61,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   and a `.map()` with a `//` comment in it keeps its rows. (#421)
 - Compiler: `(cond && <A />) || <B />` shows `B` when `cond` is falsy; a branch in
   parentheses was always true to the `||`, `??`, `===` or `?` after it. (#424)
+- Server: content that fails in an `<ErrorBoundary>` leaves none of its head tags,
+  `<html>` attributes or `<Status>` on the page its fallback is shown in: those from
+  before it are back. (#423)
 
 ## [0.57.4] - 2026-12-24
 

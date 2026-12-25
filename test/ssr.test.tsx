@@ -725,6 +725,34 @@ describe("head and status", () => {
     expect(rest).toContain('<template id="fk-h.0"><meta data-fk="meta:late" name="late" content="late"></template>');
   });
 
+  test("content that failed leaves no head tag, <html> attribute nor status: those from before it are back (#423)", async () => {
+    const { app, server } = await serverBuild("heads");
+    for (const stream of [false, true]) {
+      const get = async (name: string) => {
+        const res = await server.renderToResponse(() => app[name](), { client: [], stream });
+        const text = await res.text();
+        return { status: res.status, start: text.slice(0, text.indexOf("<body>")), body: strip(text.slice(text.indexOf("<body>"))) };
+      };
+      // the page as if the content had never been there: its tags in their order too
+      const page = await get("Failed");
+      expect(page.status).toBe(203);
+      expect(page.start).toContain('<html lang="en">');
+      expect(page.start).toContain("<title>Shop</title>");
+      for (const name of ["Fails", "FailsInSuspense", "SuspenseFails", "FailsTwice"]) expect([name, await get(name)]).toEqual([name, page]);
+      // the fallback's own stay, and those of what holds around it
+      const own = await get("FallbackTags");
+      expect(own.status).toBe(503);
+      expect(own.start).toContain('<html lang="pt">');
+      expect(own.start).toContain('<title>Failed: broke</title><meta data-fk="meta:outer" name="outer" content="1"></head>');
+      // content that does not fail: its tags, its attributes, its status
+      const holds = await get("Holds");
+      expect(holds.status).toBe(404);
+      expect(holds.start).toContain('<html lang="fr" class="order">');
+      expect(holds.start).toContain("<title>Order 42</title>");
+      expect(holds.start).toContain('content="noindex"');
+    }
+  });
+
   test("hydrated: the server's head tags taken over, the title live", async () => {
     const { app, server } = await serverBuild("heads");
     app.control.gated = false;

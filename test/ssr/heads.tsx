@@ -1,5 +1,5 @@
 // The head and the status, for test/ssr.test.tsx.
-import { resource, signal, Status, Suspense } from "fk";
+import { ErrorBoundary, resource, signal, Status, Suspense } from "fk";
 
 export const title = signal("Post");
 export const control = { gated: false, open: () => {} };
@@ -54,4 +54,120 @@ export const Svg = () => (
       <title>Close</title>
     </Icon>
   </div>
+);
+
+// content that fails after its head tags, its <html> and its status: its ErrorBoundary's fallback in its place (#423)
+const Boom = (): any => {
+  throw new Error("broke");
+};
+const Order = (p: { children?: any }) => (
+  <div>
+    <title>Order 42</title>
+    <meta name="robots" content="noindex" />
+    <meta name="order" content="42" />
+    <meta data-item="order" content="42" />
+    <link rel="canonical" href="/orders/42" />
+    <html lang="fr" class="order" />
+    <Status code={404} />
+    {p.children}
+  </div>
+);
+const Shop = (p: { children?: any }) => (
+  <main>
+    <title>Shop</title>
+    <meta name="robots" content="index" />
+    <meta data-item="shop" content="1" />
+    <link rel="canonical" href="/shop" />
+    <html lang="en" />
+    <Status code={203} />
+    {p.children}
+    <meta name="after" content="1" />
+  </main>
+);
+export const Fails = () => (
+  <Shop>
+    <ErrorBoundary fallback={<p>failed</p>}>
+      <Order>
+        <Boom />
+      </Order>
+    </ErrorBoundary>
+  </Shop>
+);
+// the same page with nothing that failed
+export const Failed = () => (
+  <Shop>
+    <p>failed</p>
+  </Shop>
+);
+export const FailsInSuspense = () => (
+  <Shop>
+    <ErrorBoundary fallback={<p>failed</p>}>
+      <Suspense fallback={<p>…</p>}>
+        <Order>
+          <Boom />
+        </Order>
+      </Suspense>
+    </ErrorBoundary>
+  </Shop>
+);
+export const SuspenseFails = () => (
+  <Shop>
+    <Suspense fallback={<p>…</p>}>
+      <ErrorBoundary fallback={<p>failed</p>}>
+        <Order>
+          <Boom />
+        </Order>
+      </ErrorBoundary>
+    </Suspense>
+  </Shop>
+);
+// the inner fallback fails too: the outer one's
+export const FailsTwice = () => (
+  <Shop>
+    <ErrorBoundary fallback={<p>failed</p>}>
+      <meta name="outer" content="1" />
+      <ErrorBoundary
+        fallback={() => (
+          <Order>
+            <Boom />
+          </Order>
+        )}
+      >
+        <Order>
+          <Boom />
+        </Order>
+      </ErrorBoundary>
+    </ErrorBoundary>
+  </Shop>
+);
+// the inner one shows its fallback, with tags and a status of its own: they stay, and the outer content's
+export const FallbackTags = () => (
+  <main>
+    <title>Shop</title>
+    <ErrorBoundary fallback={<p>outer</p>}>
+      <meta name="outer" content="1" />
+      <ErrorBoundary
+        fallback={(e: Error) => (
+          <p>
+            <title>Failed: {e.message}</title>
+            <html lang="pt" />
+            <Status code={503} />
+            failed
+          </p>
+        )}
+      >
+        <Order>
+          <Boom />
+        </Order>
+      </ErrorBoundary>
+    </ErrorBoundary>
+  </main>
+);
+// nothing fails: what the content collects is the page's
+export const Holds = () => (
+  <Shop>
+    <ErrorBoundary fallback={<p>failed</p>}>
+      <Order />
+    </ErrorBoundary>
+  </Shop>
 );

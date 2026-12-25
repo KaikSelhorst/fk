@@ -62,8 +62,8 @@ const Server = () => (
     <p>
       Without the <code>Suspense</code>, the page would wait for the comments before sending a byte. With it, the reader sees the post after
       the load's 20 ms, not the comments' 1.4 s; a crawler still gets everything, in the same response. What a streamed boundary throws
-      once its data is there shows the <code>ErrorBoundary</code> around it, in place of all it holds, as a page sent at once does; a{" "}
-      <code>redirect()</code> thrown then sends the browser there.
+      once its data is there shows the <code>ErrorBoundary</code> around it, in place of all it holds, as a page sent at once does (the
+      status and the head tags already sent stay); a <code>redirect()</code> thrown then sends the browser there.
     </p>
     <Code>{`
       const Clock = () => {
