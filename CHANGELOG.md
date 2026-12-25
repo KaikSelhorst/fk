@@ -95,6 +95,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Routes: in a navigation, a page or a layout whose load failed (a guard's 403)
   shows the error page when it does not read its `data` too, as when it is
   opened; it showed as if the load had passed. (#425)
+- Router: a navigation to a page that fails (a 404) while a layout above it still
+  loads shows its error page, once the layout is there; it showed a 500. (#426)
 
 ## [0.57.4] - 2026-12-24
 

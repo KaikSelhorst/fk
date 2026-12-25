@@ -4,6 +4,7 @@ import { container, fire, history, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { render, resource } from "fk";
 import { navigate } from "fk/router";
+import { viewTransitions } from "../src/router";
 import { errorPages, FileRouter, preloadRoutes, formResult, pending, progress, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
 import { remote } from "../src/fn";
 
@@ -257,6 +258,104 @@ describe("a load that failed, its data never read", () => {
       await tick();
       expect(html(root)).toBe("<p>slow</p>");
     });
+});
+
+describe("a page that fails while a layout above it still loads (#426)", () => {
+  let n = 0;
+  /** /shop/x, its load a 404 at once, under a layout whose data comes with `release`; `errors`: the folders with an error page. */
+  const shop = (errors: string[][], code?: Promise<void>) => {
+    // (ids of their own: a route's module and data are kept by its id)
+    const id = `shop${n++}`;
+    let release: (r: Response) => void = () => {};
+    globalThis.fetch = ((input: RequestInfo | URL) =>
+      dataOf(input).id === id ? new Promise<Response>((r) => (release = r)) : Promise.resolve(Response.json({ code: "NONE" }, { status: 404 }))) as typeof fetch;
+    const layout = { default: (p: { data: { name: string }; children?: any }) => <section><h2>{p.data.name}</h2>{p.children}</section> };
+    const files: RouteEntry[] = [
+      ...routes,
+      { id, kind: "layout", dir: ["shop"], seg: "", load: true, mod: code === undefined ? layout : () => code.then(() => layout) },
+      { id: id + "-item", kind: "page", dir: ["shop"], seg: "[id]", load: true, mod: { default: (p: { data: { id: string } }) => <p>item {p.data.id}</p> } },
+      ...errors.map((dir): RouteEntry => ({
+        id: [id, "error", ...dir].join("-"),
+        kind: "error",
+        dir,
+        seg: "",
+        load: false,
+        mod: { default: (p: { status: number; body?: { code: string } }) => <p>{dir[0] ?? "root"} error {p.status} {p.body?.code}</p> },
+      })),
+    ];
+    const root = container();
+    unmount = render(() => FileRouter({ routes: files, errors: errorPages }), root);
+    return { root, release: (r: Response) => release(r) };
+  };
+  const home = '<a href="/dashboard">dashboard</a>';
+
+  for (const [name, errors, shown] of [
+    ["the root's error page", [[]], "<p>root error 404 NONE</p>"],
+    ["its folder's alone", [["shop"]], "<section><h2>fk shop</h2><p>shop error 404 NONE</p></section>"],
+    ["the nearest of the two", [[], ["shop"]], "<section><h2>fk shop</h2><p>shop error 404 NONE</p></section>"],
+  ] as [string, string[][], string][])
+    test(`the layout's data comes later: the page left stays until then, then ${name} shows the 404`, async () => {
+      const { root, release } = shop(errors);
+      navigate("/shop/x");
+      await tick();
+      expect(html(root)).toBe(home);
+      release(Response.json({ name: "fk shop" }));
+      await tick();
+      expect(html(root)).toBe(shown);
+    });
+
+  test("the layout's code comes later: the same", async () => {
+    let came = () => {};
+    const { root, release } = shop([["shop"]], new Promise<void>((r) => (came = r)));
+    navigate("/shop/x");
+    await tick();
+    release(Response.json({ name: "fk shop" }));
+    await tick();
+    expect(html(root)).toBe(home);
+    came();
+    await tick();
+    expect(html(root)).toBe("<section><h2>fk shop</h2><p>shop error 404 NONE</p></section>");
+  });
+
+  test("the layout fails later: its own status shows", async () => {
+    const { root, release } = shop([[]]);
+    navigate("/shop/x");
+    await tick();
+    expect(html(root)).toBe(home);
+    release(Response.json({ code: "FORBIDDEN" }, { status: 403 }));
+    await tick();
+    expect(html(root)).toBe("<p>root error 403 FORBIDDEN</p>");
+  });
+
+  test("the layout redirects later: the router goes there, no error shown before", async () => {
+    const { root, release } = shop([[]]);
+    navigate("/shop/x");
+    await tick();
+    expect(html(root)).toBe(home);
+    release(new Response(null, { status: 204, headers: { "x-fk-redirect": "/login" } }));
+    await tick();
+    expect([location.pathname, html(root)]).toEqual(["/login", "<p>login</p>"]);
+  });
+
+  test("in a view transition: it starts once the layout is there", async () => {
+    const started: (() => void)[] = [];
+    (document as any).startViewTransition = (update: () => void) => (started.push(update), {});
+    viewTransitions();
+    try {
+      const { root, release } = shop([["shop"]]);
+      navigate("/shop/x");
+      await tick();
+      expect(started.length).toBe(0);
+      release(Response.json({ name: "fk shop" }));
+      await tick();
+      expect([started.length, html(root)]).toEqual([1, home]);
+      started[0]!();
+      expect(html(root)).toBe("<section><h2>fk shop</h2><p>shop error 404 NONE</p></section>");
+    } finally {
+      viewTransitions(false);
+      delete (document as any).startViewTransition;
+    }
+  });
 });
 
 describe("data ahead of a click: never kept for later", () => {

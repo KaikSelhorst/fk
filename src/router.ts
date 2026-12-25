@@ -765,11 +765,12 @@ const toLoad = (m: Match, path: string, data?: boolean) =>
 
 /**
  * Loads the components of a match for `path` (a lazy one's load starts
- * once: see lazy); `data`: false, their code alone. Settles either way: a
- * route that failed to load shows, and its error is its error page's.
+ * once: see lazy); `data`: false, their code alone. Never rejects: a
+ * route that failed to load shows, and its error is its error page's. Done
+ * once every one settles: a layout still loading would render without its data.
  */
 const load = (m: Match, path: string, data?: boolean) =>
-  Promise.all(toLoad(m, path, data).map((c) => c.preload!(path, data).then(() => c.ready === undefined && loaded.add(c)))).catch(() => {});
+  Promise.allSettled(toLoad(m, path, data).map((c) => c.preload!(path, data).then(() => c.ready === undefined && loaded.add(c))));
 
 const sameParams = (a: Params, b: Params) => {
   const ka = Object.keys(a);
