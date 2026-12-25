@@ -1,5 +1,5 @@
-import { container, document, window } from "./dom-shim";
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { container, document, fire, window } from "./dom-shim";
+import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { hydrate, render } from "fk";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
 import { navigate, url } from "fk/router";
@@ -16,6 +16,7 @@ import * as mismatch from "./ssr/mismatch";
 import * as virtual from "./ssr/virtual";
 import * as layouts from "./ssr/layouts";
 import * as branches from "./ssr/branches";
+import * as boundary from "./ssr/boundary";
 import * as selects from "./ssr/select";
 
 const strip = (s: string) => s.replace(/<!--[^>]*-->/g, "");
@@ -346,6 +347,99 @@ describe("control flow", () => {
     expect(html(root)).toBe("<main><p>mode b</p><p>hi bo</p><ol><li>x</li><li>y</li></ol><b>3</b><strong>B1</strong><i>tag</i><span>dark</span><p>error: boom</p>xy<i>1</i>two</main>");
     control.list.value = [];
     expect(html(root)).toContain("<ol><li>empty</li></ol>");
+  });
+});
+
+// (production trusts the server's markup, with no tag checked: what the content took over differs)
+describe.each(["development", "production"])("an ErrorBoundary whose content fails while hydrating, in %s (#427)", (mode) => {
+  const env = process.env.NODE_ENV;
+  const { fails, clicks, pages } = boundary;
+  let warn: ReturnType<typeof spyOn>;
+  beforeEach(() => {
+    process.env.NODE_ENV = mode;
+    warn = spyOn(console, "warn").mockImplementation(() => {});
+    fails.now = true;
+    clicks.length = 0;
+  });
+  afterEach(() => {
+    warn.mockRestore();
+    if (env === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = env;
+  });
+  /** The page the server wrote, its Fails throwing there or not; hydrated, it throws. */
+  const open = async (onServer: boolean, code: (app: any) => any) => {
+    const { app } = await serverBuild("boundary");
+    app.fails.now = onServer;
+    const root = container();
+    root.innerHTML = await serverRender("boundary", code);
+    const around = [...root.querySelectorAll("b")];
+    hydrated.push(hydrate(() => code(boundary), root));
+    // what is outside the boundary is the server's
+    expect([...root.querySelectorAll("b")]).toEqual(around);
+    return root;
+  };
+
+  for (const onServer of [true, false])
+    for (const name of Object.keys(pages))
+      test(`${name}, ${onServer ? "failed on the server too" : "in the browser only"}: the fallback alone, its own listeners, then reset`, async () => {
+        const root = await open(onServer, (app) => app.pages[name]());
+        const [before, after] = name === "only" ? ["", ""] : ["<b>before</b>", "<b>after</b>"];
+        const failed = `<main>${before}<button>Try again</button>${after}</main>`;
+        expect(html(root)).toBe(failed);
+        expect(warn).not.toHaveBeenCalled();
+        // failing again, then not: nothing left of either
+        fire(root.querySelector("button")!, "click");
+        expect(clicks).toEqual(["retry"]);
+        expect(html(root)).toBe(failed);
+        fails.now = false;
+        fire(root.querySelector("button")!, "click");
+        expect(clicks).toEqual(["retry", "retry"]);
+        const made = container();
+        const unmount = render(pages[name]!, made);
+        expect(html(root)).toBe(html(made));
+        unmount();
+      });
+
+  test("a fallback that fails too: the outer boundary's, alone", async () => {
+    for (const onServer of [true, false]) expect(html(await open(onServer, (app) => app.Nested()))).toBe("<main><p>outer: fallback</p><b>after</b></main>");
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("a list's row: its own boundary's, moved and removed with it", async () => {
+    for (const onServer of [true, false]) {
+      const root = await open(onServer, (app) => app.Rows());
+      expect(html(root)).toBe("<ul><li>row 1</li><li>row 2 failed</li><li>row 3</li></ul>");
+      boundary.rows.value = [3, 2, 1];
+      expect(html(root)).toBe("<ul><li>row 3</li><li>row 2 failed</li><li>row 1</li></ul>");
+      boundary.rows.value = [3, 1];
+      expect(html(root)).toBe("<ul><li>row 3</li><li>row 1</li></ul>");
+      boundary.rows.value = [1, 2, 3];
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test.skipIf(!compiled)("in a branch: the whole fallback goes with it", async () => {
+    for (const onServer of [true, false]) {
+      const root = await open(onServer, (app) => app.Toggled());
+      expect(html(root)).toBe("<main><p>one</p><p>two</p></main>");
+      boundary.shown.value = false;
+      expect(html(root)).toBe("<main><p>off</p></main>");
+      boundary.shown.value = true;
+    }
+  });
+
+  test("resources in the content, the fallback and after: each its own value, none loaded again", async () => {
+    boundary.loads.n = 0;
+    const root = await open(true, (app) => app.Resources());
+    expect(html(root)).toBe("<main><p>loaded</p><p>loaded</p></main>");
+    expect(boundary.loads.n).toBe(0);
+  });
+
+  test("content that does not fail: what differs from the server's is still said (in development)", async () => {
+    boundary.where.client = true;
+    await open(false, (app) => app.Differs());
+    boundary.where.client = false;
+    expect(warn).toHaveBeenCalledTimes(mode === "production" ? 0 : 1);
   });
 });
 

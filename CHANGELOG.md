@@ -75,6 +75,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that fails with nothing to wait for gives the page its status. A fallback that
   fails shows the `ErrorBoundary` around it. +92 B gzip in an app with a
   `<Suspense>` that hydrates. (#437)
+- Hydration: an `ErrorBoundary` whose content fails (on the server too, or in the
+  browser only) shows its fallback alone; what the content had taken over stayed
+  beside it, and in production the content's click could run from the fallback's
+  button. A page that throws in the browser shows its `error.tsx` in its place, not
+  below it. (#427)
 
 ## [0.57.4] - 2026-12-24
 

@@ -254,6 +254,8 @@ interface Hydration {
   fresh<T>(fn: () => T): T;
   region(r: Head, fn: BindingSource): void;
   row(row: Row, content: unknown): void;
+  /** an ErrorBoundary's `content`, or what `caught` gives when it throws */
+  attempt(content: () => unknown, caught: (e: unknown) => unknown): unknown;
   /** an element whose only child is the text `s`: the server's, checked */
   only(el: Element, s: string): void;
 }
@@ -269,6 +271,8 @@ let made: Hydration | null = null;
 /** the parent and the next node to take over while hydrating */
 let hp: Node = null!;
 let hc: Node | null = null;
+/** In development, the mismatches of an ErrorBoundary's content, held until it is known not to fail (see attempt). */
+let held: string[] | null = null;
 
 const isComment = (n: Node | null, data: string): n is Comment => n !== null && n.nodeType === 8 && (n as Comment).data === data;
 
@@ -314,10 +318,16 @@ function describe(n: Node | null): string {
  */
 function mismatch(what: string, found: Node | null, fixed = "created in the browser", where: Node = hp) {
   if (process.env.NODE_ENV !== "production")
-    console.warn(
+    report(
       `fk: hydration mismatch: ${what} expected, ${describe(found)} found in ${describe(where)}: ${fixed}. ` +
         (moved(what, where) ?? "The server rendered something else (other data, or a value only the browser has?)."),
     );
+}
+
+/** In development: a mismatch said, or held (see attempt). */
+function report(message: string) {
+  if (held !== null) held.push(message);
+  else console.warn(message);
 }
 
 /**
@@ -393,6 +403,43 @@ function fresh<T>(fn: () => T): T {
     return fn();
   } finally {
     hy = h;
+  }
+}
+
+/**
+ * An ErrorBoundary's `content` while hydrating. If it throws, the server's
+ * nodes there are the fallback's (it failed there too) or the content's (it
+ * fails in the browser only): nothing tells which, and the content may have
+ * taken some over, its listeners on them. So the boundary's region is emptied
+ * and what `caught` gives created in it, in place already, as resolve() leaves
+ * what it takes over.
+ */
+function attempt(content: () => unknown, caught: (e: unknown) => unknown): unknown {
+  const parent = hp;
+  // the region's <!--[--> (none: the boundary is all its element holds)
+  const open = hc === null ? null : hc.previousSibling;
+  const outer = held;
+  if (process.env.NODE_ENV !== "production") held = [];
+  try {
+    const v = content();
+    if (process.env.NODE_ENV !== "production") {
+      const own = held!;
+      held = outer;
+      own.forEach(report);
+    }
+    return v;
+  } catch (e) {
+    // (content that failed on the server too is not what it wrote: no mismatch to say)
+    if (process.env.NODE_ENV !== "production") held = outer;
+    hp = parent;
+    const end = open === null ? null : holeEnd(open);
+    while ((hc = open === null ? parent.firstChild : open.nextSibling) !== end) parent.removeChild(hc!);
+    const shown = fresh(() => {
+      const v = caught(e);
+      return untrack(() => resolve(v));
+    });
+    parent.insertBefore(shown, end);
+    return shown;
   }
 }
 
@@ -525,6 +572,7 @@ export function hydrate(code: unknown, container: Element = document.getElementB
     fresh,
     region: (r, fn) => within((r.last as Node).parentNode!, (r.first as Node).nextSibling, () => adoptRegion(r, fn)),
     row: adoptRow,
+    attempt,
     // in development only (see its callers): reading every element's text back costs
     only: (el, s) => {
       if (el.textContent === s) return;
@@ -2020,18 +2068,25 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
     version.value;
     if (failed !== null) return fallback(failed[0]);
     let owner: Owner | null = null;
-    try {
-      return untrack(() =>
+    const content = () =>
+      untrack(() =>
         runWithContext(ErrorContext, fail, () => {
           owner = getOwner();
           return resolve(kidsOf(props));
         }),
       );
-    } catch (e) {
+    const caught = (e: unknown) => {
       // what was created before the error goes with it
       if (owner !== null) disposeOwner(owner);
       failed = [e];
       return fallback(e);
+    };
+    // hydrating, what was created is in the page: taken out too
+    if (hy !== null) return hy.attempt(content, caught);
+    try {
+      return content();
+    } catch (e) {
+      return caught(e);
     }
   };
 }

@@ -375,9 +375,12 @@ order, so a cursor takes over the node in place wherever one would be
 created; compiled walks reach a hole's marker through `$m`. Regions take
 over their range, lists their rows, `Suspense` its bounds; a lazy component
 not loaded yet keeps the server's nodes and hydrates them when it arrives
-(§ 31.4). The hydration code is an object only `hydrate()` makes: other apps
-carry only the checks where nodes are created. Mismatch reports run in
-development only; a production build trusts the server's markup.
+(§ 31.4). An `ErrorBoundary` whose content throws empties its range and creates
+its fallback there: the server's nodes may be the fallback's or the content's,
+and the content may have taken some over. The hydration code is an object only
+`hydrate()` makes: other apps carry only the checks where nodes are created.
+Mismatch reports run in development only; a production build trusts the
+server's markup.
 
 ## 6. File-based routing (`src/routes.ts`, `src/routes-scan.ts`)
 
