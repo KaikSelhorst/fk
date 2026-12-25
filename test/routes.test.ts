@@ -1563,6 +1563,48 @@ describe("pages() and sitemap()", () => {
     expect(r.stdout.toString()).toBe("/pt-BR|/pt-BR|/zh-Hant|/zh-Hant|/zh-Hans|stays|stays|stays|stays\n");
   });
 
+  test("the default locale's prefix alone is the reader's choice of its home: remembered on the way to the root, never kept by a cache (#435)", () => {
+    // a process of its own: the deploy base is read once, as is routes/i18n.ts
+    const script = `
+      process.env.FK_BASE = "/repo";
+      const R = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      R.configureLocales(R.locales({ default: "en", others: ["pt"] }));
+      const go = (path, headers = {}, method = "GET") => {
+        const r = R.localize(R.baseRequest(new Request("http://site.test/repo" + path, { method, headers: { accept: "text/html", cookie: "locale=pt", ...headers } })));
+        if (!(r instanceof Response)) return console.log("page");
+        console.log(r.status, r.headers.get("location"), r.headers.get("cache-control"), r.headers.getSetCookie().map((c) => c.split(";")[0]).join());
+      };
+      go("/en/");
+      go("/en?q=1&to=//evil.com");
+      go("/en//");
+      // the root, before and after it: the cookie's
+      go("/");
+      go("/", { cookie: "locale=en", "accept-language": "pt" });
+      // cookies refused: the reader's language, and no loop
+      go("/", { cookie: "", "accept-language": "pt" });
+      // no page asked for, or none by the reader yet: no choice
+      go("/en/", { accept: "*/*" });
+      go("/en/", {}, "HEAD");
+      go("/en/", { "sec-purpose": "prefetch;prerender" });
+      // a page under it: moved for good
+      go("/en/posts/x?q=1");
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(r.stderr.toString()).toBe("");
+    expect(r.stdout.toString().split("\n").slice(0, -1)).toEqual([
+      "302 /repo/ no-store locale=en",
+      "302 /repo/?q=1&to=//evil.com no-store locale=en",
+      "302 /repo/ no-store locale=en",
+      "302 /repo/pt null ",
+      "page",
+      "302 /repo/pt null ",
+      "302 /repo/ no-store ",
+      "302 /repo/ no-store ",
+      "503 null no-store ",
+      "301 /repo/posts/x?q=1 null ",
+    ]);
+  });
+
   test("with locales, a call whose page header is no path nor URL: as one with none, never a 500", () => {
     // a process of its own: routes/i18n.ts is the server's, once
     const script = `

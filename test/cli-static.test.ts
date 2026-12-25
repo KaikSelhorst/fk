@@ -435,7 +435,7 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
       "routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"] });\n',
       "messages/en.ts": 'export const hi = () => "hi";\n',
       "messages/pt.ts": 'export const hi = () => "oi";\n',
-      "routes/index.tsx": 'import { locale, messages } from "fk/i18n";\nexport default () => <p id="hi">{locale()} {messages().hi()}</p>;\n',
+      "routes/index.tsx": 'import { alternate, locale, messages } from "fk/i18n";\nexport default () => <><p id="hi">{locale()} {messages().hi()}</p><a href={alternate("en")}>en</a></>;\n',
     };
     const text = (html: string) => /<p id="hi">([^]*?)<\/p>/.exec(html.replace(/<!--[^>]*-->/g, ""))?.[1];
     await site(files, ["--base", "/repo"], async (dir, _out, b) => {
@@ -447,7 +447,10 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
         for (let i = 0; i < 100 && !(await reachable(`${base}/repo/pt`)); i++) await Bun.sleep(50);
         for (const [path, shown] of [["/repo/", "en hi"], ["/repo/pt", "pt oi"]]) {
           const r = await fetch(base + path);
-          expect([path, r.status, text(await r.text())]).toEqual([path, 200, shown]);
+          const html = await r.text();
+          expect([path, r.status, text(html)]).toEqual([path, 200, shown]);
+          // the default's home, from another locale: the link the server reads as the reader's choice (#435)
+          expect(html).toContain(path === "/repo/" ? '<a href="/repo/" aria-current="page">en</a>' : '<a href="/repo/en/">en</a>');
         }
       } finally {
         proc.kill();
@@ -457,6 +460,8 @@ describe("a site with no server (--static) and a deploy base (--base)", () => {
     await site(files, ["--static", "--base", "/repo/"], (_dir, out, b) => {
       expect(b.exitCode).toBe(0);
       expect([text(readFileSync(join(out, "index.html"), "utf8")), text(readFileSync(join(out, "pt.html"), "utf8"))]).toEqual(["en hi", "pt oi"]);
+      // (no server to read a choice: the page's own file)
+      expect(readFileSync(join(out, "pt.html"), "utf8")).toContain('<a href="/repo/">en</a>');
     });
   }, 90000);
 

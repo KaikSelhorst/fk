@@ -83,7 +83,9 @@ describe("locales", () => {
         const ptPage = await pt.text();
         expect(ptPage).toContain('<html lang="pt">');
         expect([text(ptPage, "hello"), text(ptPage, "items"), text(ptPage, "date")]).toEqual(["Olá, Ada", "2 itens", "1 de janeiro de 1970"]);
-        expect([attr(ptPage, "post", "href"), attr(ptPage, "switch", "href")]).toEqual(["/pt/posts/x", "/"]);
+        expect([attr(ptPage, "post", "href"), attr(ptPage, "switch", "href")]).toEqual(["/pt/posts/x", "/en/"]);
+        // (search engines are given the page, not the link that chooses it)
+        expect(ptPage).toContain(`<link rel="alternate" hreflang="en" href="https://acme.com/">`);
         expect(pt.headers.getSetCookie().join()).toContain("locale=pt");
         // an endpoint or a call: no locale cookie, no redirect of the root
         expect((await fetch(`${base}/pt/posts/x`, { headers: { accept: "application/json" } })).headers.getSetCookie().join()).not.toContain("locale=");
@@ -96,6 +98,14 @@ describe("locales", () => {
         expect(await (await get("/pt/about")).text()).toContain('<h1 id="about">Sobre nós</h1>');
         // the root with the choice made: there, whatever Accept-Language says
         expect((await get("/", { cookie: "locale=pt", "accept-language": "en" })).headers.get("location")).toBe("/pt");
+        // the switcher's link to the default's home, from /pt: chosen, shown, and there on the next visit (#435)
+        const chosen = await get(attr(ptPage, "switch", "href")!, { cookie: "locale=pt", "accept-language": "pt" });
+        expect([chosen.status, chosen.headers.get("location"), chosen.headers.get("cache-control")]).toEqual([302, "/", "no-store"]);
+        const cookie = chosen.headers.getSetCookie()[0]!.split(";")[0]!;
+        expect(cookie).toBe("locale=en");
+        const home = await get("/", { cookie, "accept-language": "pt" });
+        expect(home.status).toBe(200);
+        expect(text(await home.text(), "hello")).toBe("Hello, Ada");
         // among others, with or without a space after ";" (not another cookie ending in "locale")
         expect((await get("/", { cookie: "a=b;locale=pt", "accept-language": "en" })).headers.get("location")).toBe("/pt");
         expect((await get("/", { cookie: "a=b; xlocale=pt", "accept-language": "en" })).headers.get("location")).toBeNull();

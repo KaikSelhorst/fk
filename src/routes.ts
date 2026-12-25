@@ -2231,6 +2231,8 @@ function underLocale(path: string): [string, string] {
 }
 
 const LOCALE_COOKIE = /(?:^|;)\s*locale=([^;]*)/;
+/** How long it is kept: a year. */
+const LOCALE_KEPT = { maxAge: 60 * 60 * 24 * 365 };
 
 /** The `locale` cookie's value, read alone (a locale's name: nothing to decode; the request's other cookies left unparsed). */
 function localeCookie(request: Request): string | undefined {
@@ -2281,7 +2283,8 @@ function written(tag: string): string | undefined {
  * locale from its path's prefix (a call or a form from a page: that page's),
  * and the request as the routes see it, without the prefix. A page with the
  * default's prefix redirects to it without; the root sends a reader to their
- * language. A page asked for remembers its locale (the `locale` cookie).
+ * language. A page asked for remembers its locale (the `locale` cookie), and
+ * so does the default's prefix alone (`/en/`), on its way to the root.
  */
 export function localize(request: Request): Request | Response {
   if (i18n === undefined) return request;
@@ -2296,7 +2299,16 @@ export function localize(request: Request): Request | Response {
   const page = get && (h.get("accept")?.includes("text/html") ?? false);
   const first = firstSegment(pathname);
   // the default's prefix: the path without it (its leading slashes one: /en//evil.com is /evil.com, never another site's //evil.com)
-  if ((get || (request.method === "HEAD" && !h.has("x-fk-data"))) && first === i18n.def && i18n.all.length > 1) return new Response(null, { status: 301, headers: { location: BASE + (pathname.slice(first.length + 1).replace(/^[/\\]+/, "/") || "/") + (q === -1 ? "" : href.slice(q)) } });
+  if ((get || (request.method === "HEAD" && !h.has("x-fk-data"))) && first === i18n.def && i18n.all.length > 1) {
+    const to = pathname.slice(first.length + 1).replace(/^[/\\]+/, "/") || "/";
+    const location = BASE + to + (q === -1 ? "" : href.slice(q));
+    if (to !== "/") return new Response(null, { status: 301, headers: { location } });
+    // its home (alternate()'s link): the reader's choice, or the root sends them back to the locale they leave.
+    // Never kept: a redirect from a cache sets no cookie. One fetched ahead of a click is no choice: refused, the click asks
+    if (/\bprefetch\b/.test(h.get("sec-purpose") ?? "")) return new Response(null, { status: 503, headers: { "cache-control": "no-store" } });
+    if (page) jarFor(request).api.set("locale", first, LOCALE_KEPT);
+    return withCookies(request, new Response(null, { status: 302, headers: { location, "cache-control": "no-store" } }));
+  }
   // a call or a form from a page: that page's locale (its path in a header)
   const call = pathname.startsWith("/__fk/fn/");
   const by = call ? (h.get("x-fk-page") ?? h.get("referer")) : null;
@@ -2320,7 +2332,7 @@ export function localize(request: Request): Request | Response {
     runs(r).set("locale", l);
   }
   // a page in a locale: the reader's choice for the root's next visit (set once: a browser keeps it)
-  if (page && localeCookie(request) !== l) jarFor(r).api.set("locale", l, { maxAge: 60 * 60 * 24 * 365 });
+  if (page && localeCookie(request) !== l) jarFor(r).api.set("locale", l, LOCALE_KEPT);
   return r;
 }
 
@@ -2393,9 +2405,17 @@ export function messages(): Messages {
   return i18n!.messages[l] as Messages;
 }
 
-/** The current page in another locale (`alternate("pt")`: "/pt/posts/x"): a language switcher's link (a full load, its messages; `hreflang` on it for search engines and screen readers). */
+/**
+ * The current page in another locale (`alternate("pt")`: "/pt/posts/x"): a
+ * language switcher's link (a full load, its messages; `hreflang` on it for
+ * search engines and screen readers). The home page in the default locale,
+ * from another's, is "/en/": the server remembers the choice and sends the
+ * reader to "/", which alone sends them to the language they chose before.
+ */
 export function alternate(l: Locale): string {
   const where = url().value;
+  // (a static host has no such answer, nor sends a reader from "/": the page itself)
+  if (process.env.FK_STATIC !== "1" && where.pathname === "/" && l === i18n?.def && l !== locale()) return `/${l}/` + where.search;
   return prefixOf(l) + (where.pathname === "/" && prefixOf(l) !== "" ? "" : where.pathname) + where.search;
 }
 

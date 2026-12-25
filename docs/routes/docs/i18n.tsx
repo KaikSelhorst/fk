@@ -74,7 +74,8 @@ const I18n = () => (
       <li>
         <b>Switching language</b> is a link to <code>alternate(locale)</code>. The router knows the app's locales, so a link to another
         locale's page loads it whole, with its messages. <code>hreflang</code> on the link is for search engines and screen readers; the link
-        works without it. A path is the same in every locale (<code>/pt/posts/x</code>); a slug per locale is the app's data.
+        works without it. From another locale, the link to the home page in the default one is <code>/en/</code>: the server remembers the
+        choice and sends the reader to <code>/</code> (a static build links to <code>/</code> itself). A path is the same in every locale (<code>/pt/posts/x</code>); a slug per locale is the app's data.
       </li>
       <li>
         <code>locale()</code> and <code>messages()</code> work in components, loads, endpoints, server functions and middleware: a call or

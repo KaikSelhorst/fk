@@ -1826,7 +1826,7 @@ try {
     mkdirSync(out, { recursive: true });
     await buildToRun(entry, temp, "static", names, server);
     const run = Bun.spawnSync([process.execPath, join(temp, "static.js")], {
-      env: { ...process.env, NODE_ENV: "production", FK_SITE: resolve(out) },
+      env: { ...process.env, NODE_ENV: "production", FK_SITE: resolve(out), FK_STATIC: "1" },
       stdout: "pipe",
       stderr: "pipe",
     });
