@@ -309,6 +309,18 @@ describe.skipIf(!compiled)("conditional children", () => {
     expect(html(root)).toBe(`<div>${"<i>off</i>".repeat(3)}</div>`);
     branches.open.value = true;
     expect(html(root)).toBe(`<div>${"<b>on</b>".repeat(3)}</div>`);
+    });
+
+  test("a branch in parentheses, then a fallback or a test: the server writes it, and it is taken over (#424)", async () => {
+    const markup = await serverRender("branches", (app) => app.Fallbacks());
+    const root = takeOver(markup, () => branches.Fallbacks());
+    const shown = "<div><p><i>out</i></p><p>no</p><p></p><ul><li>-</li><li>-</li></ul><i>shut</i></div>";
+    expect(markup.replace(/<!--.*?-->/g, "")).toContain(shown);
+    expect(html(root)).toBe(shown);
+    branches.signedIn.value = true;
+    expect(html(root)).toBe("<div><p><b>in</b></p><p>yes</p><p><em>both</em></p><ul><li>1</li><li>2</li></ul><i>shut</i></div>");
+    branches.signedIn.value = false;
+    expect(html(root)).toBe(shown);
   });
 });
 

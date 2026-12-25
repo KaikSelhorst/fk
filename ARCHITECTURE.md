@@ -222,17 +222,17 @@ compared by truthiness. Inside a JSX expression, an arrow function's
 concise body (and the parentheses around it) is scanned the same way, as a
 frame that ends at its level's `,`/`;` or closing bracket and is rewritten
 in place (a `:` with no `?` of its own, or an `await` in it, leaves it; so
-does an operator after a second pair of parentheses, which reads what they
-give: `((a && <X />)) || <Y />`). So
-is what a component returns: its concise body (`const Gate = () => a ? <X
-/> : <Y />`), or each `return` at its body's own level (a capitalized
-function, or a default export: a route's page), and each `return` of a
-block-bodied arrow inside JSX. A function that is neither keeps returning
-what it returns. The slot's probe reads nothing while `$if` is made, so the
-slot becomes a region over the returned function, created once. The server
-build rewrites the same way (its `$if` renders the branch once): both sides
-then give a function where the other does, so hydration finds a region
-where it expects one (a row of a `.map`, a component's return).
+do parentheses whose value something reads, one pair or more, `(a && <X
+/>) || <Y />`: what `$if` gives is never falsy). So is what a component
+returns: its concise body (`const Gate = () => a ? <X /> : <Y />`), or each
+`return` at its body's own level (a capitalized function, or a default
+export: a route's page), and each `return` of a block-bodied arrow inside
+JSX. A function that is neither keeps returning what it returns. The slot's
+probe reads nothing while `$if` is made, so the slot becomes a region over
+the returned function, created once. The server build rewrites the same way
+(its `$if` renders the branch once): both sides then give a function where
+the other does, so hydration finds a region where it expects one (a row of
+a `.map`, a component's return).
 
 **A `.map` is a `For`** when it is a JSX child's whole expression over
 something live: `{todos.value.map((t) => …)}` (it reads `.value`) or over

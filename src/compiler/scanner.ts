@@ -6,7 +6,7 @@
 import { Codegen } from "./codegen";
 import { type Attr, type Child, type JSXNode, ParseError } from "./jsx";
 import { decodeEntities } from "./html";
-import { Bail, componentHead, matching, pastSpace, PropsRewriter, uncomment } from "./props";
+import { Bail, componentHead, matching, pastSpace, pastType, PropsRewriter, uncomment } from "./props";
 import { CAMEL } from "../events";
 
 /** A DOM event's camel-case name by its name (`keydown` → `KeyDown`): `on:keydown` is a build error naming `onKeyDown`. */
@@ -72,9 +72,6 @@ interface Frame {
 
 /** What starts a statement on a new line, after an expression (see startsStatement). */
 const STATEMENT = /(?!in(?:stanceof)?(?![\w$\u0080-\uffff]))[\w$\u0080-\uffff]|["'~@#]|!(?!=)|\+\+|--/y;
-
-/** A type after a value: `as any`, `as JSX.Element | null`, `satisfies Map<string, X[]>` (its `<…>` two deep at most). */
-const CAST = /(?:as|satisfies)\s+[\w$.]+(?:<(?:[^<>()]|<[^<>()]*>)*>)?(?:\[\])*(?:\s*[|&]\s*[\w$.]+(?:<(?:[^<>()]|<[^<>()]*>)*>)?(?:\[\])*)*/y;
 
 /** A destructured component's props, as the code written names them (see PropsRewriter.param). */
 const PARAM = /^_\$p\d*$/;
@@ -247,9 +244,9 @@ export class Scanner {
       const f = frames.pop()!;
       if (f.props) this.propsNames.pop();
       const sp = f.split;
-      // (parentheses in a body's own: only when nothing takes what they give, a `$if` is never falsy)
+      // (parentheses whose value something reads, `(a && <X />) || <Y />`, stay as written: a `$if` is never falsy)
       const pairs = f.kind === "paren" ? frames.length - 1 - frames.findLastIndex((o) => o.kind !== "paren") : 0;
-      const code = !sp.unsafe && sp.jsx.length > 0 && this.waits === f.waits && (pairs === 0 || this.isWhole(pairs)) ? this.branches(out, sp, f.start, out.length) : null;
+      const code = !sp.unsafe && sp.jsx.length > 0 && this.waits === f.waits && (f.kind !== "paren" || this.isWhole(pairs)) ? this.branches(out, sp, f.start, out.length) : null;
       if (code !== null) {
         // after a word (`return`), a space keeps them apart
         out = out.slice(0, f.start) + (/[\w$]$/.test(out.slice(0, f.start)) ? " " : "") + code;
@@ -618,16 +615,24 @@ export class Scanner {
   }
 
   /**
-   * Whether the parentheses closing at `i`, in `pairs` others, are all of a body (a cast aside): an operator
-   * after any of them (`((a && <X />)) || <Y />`) reads what they give.
+   * Whether the parentheses that close at `i`, in `pairs` others, are all of a body, past comments and
+   * TypeScript's `!`, `as T` and `satisfies T`: anything else after any of them (`||`, `===`, `.x`, a call)
+   * reads their value.
    */
   private isWhole(pairs: number): boolean {
     const s = this.src;
-    for (let j = pastSpace(s, this.i + 1); ; j = pastSpace(s, j)) {
-      CAST.lastIndex = j;
-      if (CAST.test(s)) j = CAST.lastIndex;
-      else if (s[j] === ")" && pairs-- > 0) j++;
-      else return j >= s.length || /[;,:)\]}]/.test(s[j]!) || this.startsStatement(j);
+    for (let end = this.i + 1; ; ) {
+      const k = pastSpace(s, end);
+      if (s[k] === ")" && pairs-- > 0) {
+        end = k + 1;
+        continue;
+      }
+      if (k >= s.length || ";,:)]}".includes(s[k]!)) return true;
+      if (s.slice(end, k).includes("\n") && this.startsStatement(k)) return true;
+      const cast = /^(?:as|satisfies)(?![\w$])/.exec(s.slice(k, k + 10));
+      if (cast !== null) end = pastType(s, k + cast[0].length);
+      else if (s[k] === "!" && s[k + 1] !== "=") end = k + 1;
+      else return false;
     }
   }
 

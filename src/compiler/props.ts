@@ -564,6 +564,32 @@ function angles(s: string, at: number, end: "=" | ">"): number | null {
   return null;
 }
 
+/** A token before a type (`keyof T`, `| A`), one that is a type, and one after which it goes on (`A | B`, `() => T`, `A.B`). */
+const TYPE_BEFORE = /(?:keyof|typeof|readonly|new|import)(?![\w$])|[|&](?![|&=])/y;
+const TYPE_NAME = /-?[\w$\u0080-\uffff]+|"[^"\n]*"|'[^'\n]*'|`[^`]*`/y;
+const TYPE_ON = /=>|[|&](?![|&=])|\./y;
+
+/** Index after the type starting at `at` (`as A | B`, up to a `||` or a `?`). */
+export function pastType(s: string, at: number): number {
+  const read = (re: RegExp, k: number) => ((re.lastIndex = k), re.test(s) ? re.lastIndex : null);
+  let end = at;
+  // (`more`: what comes next is still to be the type)
+  for (let more = true; ; ) {
+    const k = pastSpace(s, end);
+    const on = read(more ? TYPE_BEFORE : TYPE_ON, k);
+    let to = on;
+    if (to === null) {
+      if (s[k] === "<") to = (angles(s, k + 1, ">") ?? k - 1) + 1;
+      else if (s[k] === "[" || (more && (s[k] === "(" || s[k] === "{"))) to = matching(s, k);
+      else if (more) to = read(TYPE_NAME, k);
+      if (to === null || to === k) return end;
+    }
+    // (type parameters before a function type's: `<T>(x: T) => T`)
+    more = on !== null || (more && s[k] === "<");
+    end = to;
+  }
+}
+
 /** Index of the `)` that ends a type annotation starting at `at` (`: T`), or null. */
 function typeEnd(s: string, at: number): number | null {
   let depth = 0;

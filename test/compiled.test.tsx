@@ -647,4 +647,34 @@ describe(`JSX (${compiled ? "compiled" : "runtime"})`, () => {
     expect(ps[1]!.className).toBe("");
     if (compiled) expect(ps[0]!.className).toBe("x");
   });
+  test("a branch in parentheses, then a fallback or a comparison: read by its value (#424)", () => {
+    const root = container();
+    const on = signal(false);
+    const Status = (p: { on: boolean }) => <p>{(p.on && <b>in</b>) || <i>out</i>}</p>;
+    const Panel = (p: { open: boolean }) => (p.open ? <b>open</b> : null) ?? <i>shut</i>;
+    function Returned(p: { on: boolean }) {
+      return (p.on && <b>on</b>) || <i>off</i>;
+    }
+    render(
+      <div>
+        <Status on={false} />
+        <Panel open={false} />
+        <Panel open />
+        <Returned on={false} />
+        {() => (on.value && <b>yes</b>) || <i>no</i>}
+        {() => ((on.value && <b />) ? "yes" : "no")}
+        {() => (on.value ? <b /> : null) === null && <u>null</u>}
+        <For each={[true, false]}>{(v) => (v && <b>row</b>) || <i>none</i>}</For>
+        {[true, false].map((v) => (v && <b>row</b>) || <i>none</i>)}
+      </div>,
+      root,
+    );
+    const rows = "<b>row</b><i>none</i>".repeat(2);
+    const first = "<p><i>out</i></p><i>shut</i><b>open</b><i>off</i>";
+    expect(html(root)).toBe(`<div>${first}<i>no</i>no<u>null</u>${rows}</div>`);
+    on.value = true;
+    expect(html(root)).toBe(`<div>${first}<b>yes</b>yes${rows}</div>`);
+    on.value = false;
+    expect(html(root)).toBe(`<div>${first}<i>no</i>no<u>null</u>${rows}</div>`);
+  });
 });

@@ -760,6 +760,56 @@ export const after = 1;
     }
   });
 
+  test("a branch in parentheses whose value is read (`(a && <X />) || <Y />`) stays as written; one that is all of its body is kept (#424)", () => {
+    const branch = "(p.a && <b />)";
+    // where the scanner opens parentheses: a child, a function in one, a row, a render prop, a component's body and its return
+    const places: ((code: string) => string)[] = [
+      (code) => `const A = (p) => <p>{${code}\n}</p>;`,
+      (code) => `const A = (p) => <p>{() => ${code}\n}</p>;`,
+      (code) => `const A = (p) => <p>{p.l.map((t) => ${code}\n)}</p>;`,
+      (code) => `const A = (p) => <For each={p.l}>{(t) => ${code}\n}</For>;`,
+      (code) => `const A = (p) => <Show row={(t) => ${code}\n} />;`,
+      (code) => `const A = (p) => ${code}\n`,
+      (code) => `function A(p) { return ${code}\n}`,
+    ];
+    const kept = (code: string) =>
+      places.flatMap((place) => [false, true].map((ssr) => body(compile(place(code), { ssr })))).map((out) => /_\$if\(\(\) => \(\s*p\.a\s*\)/.test(out));
+    const all = (v: boolean) => Array(places.length * 2).fill(v);
+    const read = [
+      "|| <i />", "?? <i />", "&& 1", "? 1 : 2", "=== null", "!== null", "!= null", "== null", "+ 1", "instanceof X", "in x", ".x", "?.x", "[0]", "(1)", "`x`",
+      // past comments, lines and types
+      "/* c */ || <i />", "// c\n || <i />", "\n || <i />", "! || <i />", "as any || <i />", "as A | B ?? <i />", "satisfies A & B && 1", "as A.B<C>[] ? 1 : 2",
+      "as { a: 1; b: 2 } === null", "as () => void || <i />", "as unknown as T\n || <i />",
+    ];
+    for (const after of read) expect([after, kept(`${branch} ${after}`)]).toEqual([after, all(false)]);
+    const whole = [
+      "", "/* c */", "// c", "!", "as any", "as A | B", "as\n | A\n | B", "as JSX.Element[] | null", "as { a: 1; b: 2 }", "as (x: X) => T", "as <T>(x: T) => T", `as "a" | 'b'`,
+      "as typeof x[number]", `as import("fk").Child`, "satisfies Map<string, X[]>", "as unknown as T", "! as T // c",
+    ];
+    for (const after of whole) expect([after, kept(`${branch} ${after}`)]).toEqual([after, all(true)]);
+    // ended by what is around it: the next statement, a `;`, another argument, a ternary's `:`
+    const out = (src: string) => body(compile(src));
+    for (const end of ["\ngo(1)", " as T\ngo(1)", " as T\nnew Go()", " // c\nconst b = 1", ";[1].at(0)"]) expect(out(`const A = (p) => ${branch}${end}`)).toContain("_$if(() => (p.a )");
+    expect(out("const A = (p) => <p>{p.l.map((u) => (u.a && <b />), this)}</p>;")).toContain("_$if(() => (u.a )");
+    expect(out("const A = (p) => <p>{p.c ? (u) => (u ? <b /> : <i />) : d}</p>;")).toContain("_$if(() => (u )");
+    // as a test, its own branch is the one kept
+    expect(out(`const A = (p) => <p>{${branch} && <i />}</p>;`)).toContain("_$if(() => ((p.a && ");
+    expect(out(`function A(p) { return ${branch} ? <i /> : <u />; }`)).toMatch(/return _\$if\(\(\) => \( \(p\.a && /);
+    // parentheses around the whole
+    expect(out(`const A = (p) => <p>{(${branch} || <i />)}</p>;`)).not.toContain("_$if(");
+  });
+
+  test("a prop read by a returned branch whose value is read (`(a && <X />) || <Y />`) is read once: a warning (#424)", () => {
+    const warned = (src: string) => {
+      const w: string[] = [];
+      compile(src, { warn: (x) => w.push(x) });
+      return w.length;
+    };
+    expect(warned("function A({ on }) { return (on && <b />) || <i />; }")).toBe(1);
+    expect(warned("function A({ on }) { return (on && <b />) ? <i /> : <u />; }")).toBe(0);
+    expect(warned("function A({ on }) { return (on && <b />); }")).toBe(0);
+  });
+
   test("a prop read in a returned ternary or `&&` of JSX is live: no warning that it is read once (#303)", () => {
     const warned = (src: string) => {
       const w: string[] = [];

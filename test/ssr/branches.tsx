@@ -44,3 +44,17 @@ export const Details = () => (
     <Pairs open={open.value} />
   </div>
 );
+
+// branches in parentheses whose value is read: the fallback shows, on both sides
+export const signedIn = signal(false);
+const Panel = (p: { open: boolean }) => (p.open ? <b>open</b> : null) ?? <i>shut</i>;
+
+export const Fallbacks = () => (
+  <div>
+    <p>{(signedIn.value && <b>in</b>) || <i>out</i>}</p>
+    <p>{(signedIn.value && <b />) ? "yes" : "no"}</p>
+    <p>{(signedIn.value && <b />) && <em>both</em>}</p>
+    <ul>{[1, 2].map((i) => (signedIn.value && <li>{i}</li>) || <li>-</li>)}</ul>
+    <Panel open={signedIn.value} />
+  </div>
+);

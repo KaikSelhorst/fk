@@ -59,6 +59,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   before its parentheses, or two pairs of them (`return ((…) as any)`), is live;
   it was read once. The same in a concise arrow component and a `<For>`'s row,
   and a `.map()` with a `//` comment in it keeps its rows. (#421)
+- Compiler: `(cond && <A />) || <B />` shows `B` when `cond` is falsy; a branch in
+  parentheses was always true to the `||`, `??`, `===` or `?` after it. (#424)
 
 ## [0.57.4] - 2026-12-24
 
