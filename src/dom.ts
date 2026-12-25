@@ -589,17 +589,31 @@ export function hydrate(code: unknown, container: Element = document.getElementB
   };
   hp = container;
   hc = container.firstChild;
-  // what a write in it changes waits until every node is taken over: created then, as in any update (#455)
-  return batch(() => {
-    try {
-      return render(code, container);
-    } finally {
-      hy = null;
-      hp = null!;
-      hc = null;
-      shared.data = null;
-    }
-  });
+  try {
+    // what a write in it changes waits until every node is taken over: created then, as in any update (#455)
+    return batch(() => {
+      try {
+        return render(code, container);
+      } finally {
+        hy = null;
+        hp = null!;
+        hc = null;
+        shared.data = null;
+      }
+    });
+  } finally {
+    // (after those updates: a tag they render may be the server's too)
+    settled();
+  }
+}
+
+/** How many regions show the server's nodes until their lazy component arrives. */
+let waiting = 0;
+/** One of them has it, or is gone (its cleanup): once what replaces it has rendered. */
+const arrived = () => (waiting--, queueMicrotask(settled));
+/** The page is hydrated, once none waits (see shared.h). */
+function settled() {
+  if (waiting === 0) shared.h?.();
 }
 
 /**
@@ -2361,7 +2375,11 @@ export function lazy<T extends AnyComponent>(load: () => PromiseLike<T | { defau
     // hydrating: a region, as on the server (its nodes kept until it arrives)
     if (keep)
       return () => {
-        if (!a.ready.value) return KEEP;
+        if (!a.ready.value) {
+          waiting++;
+          onCleanup(arrived);
+          return KEEP;
+        }
         if (a.error !== undefined) throw a.error[0];
         return new FkElement(comp!, props);
       };

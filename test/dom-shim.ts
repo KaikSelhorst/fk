@@ -211,6 +211,17 @@ class MNode {
     if (watching && gone.length) changed(this, [], gone);
     if (v != null && v !== "") this.appendChild(new MText(String(v)));
   }
+  /** the same node, written apart: its name, its attributes in any order, its text and its children */
+  isEqualNode(n: MNode | null): boolean {
+    if (n === null || n.nodeType !== this.nodeType || n.nodeName !== this.nodeName || n.childNodes.length !== this.childNodes.length) return false;
+    if ((this.nodeType === 3 || this.nodeType === 8) && n.textContent !== this.textContent) return false;
+    if (this instanceof MElement) {
+      const names = this.getAttributeNames();
+      const other = n as MElement;
+      if (names.length !== other.getAttributeNames().length || names.some((k) => other.getAttribute(k) !== this.getAttribute(k))) return false;
+    }
+    return this.childNodes.every((c, i) => c.isEqualNode(n.childNodes[i]!));
+  }
   cloneNode(deep = false): MNode {
     const copy = this.shallowClone();
     copy.inert = this.inert;

@@ -98,7 +98,9 @@ function hydrating(): boolean {
 /**
  * A `<meta>` or `<link>` in the head: the one there for its key, else a new
  * one. Each has its key in `data-fk` (the server writes it too: hydrating,
- * its element is taken over; a page's own tag can have it as well).
+ * its element is taken over; a page's own tag can have it as well). One
+ * without a key (`<meta itemprop>`) has it empty in the server's HTML, until
+ * its element is taken over.
  */
 function tag(name: string, props: Props): null {
   // its key follows the attributes that make it (a stylesheet's live href: the element of the new one)
@@ -108,6 +110,9 @@ function tag(name: string, props: Props): null {
   });
   return null;
 }
+
+/** The server's tags without a key that nothing has taken over. */
+const unclaimed = () => [...document.head.querySelectorAll('meta[data-fk=""]')];
 
 /** tag()'s element for one key: taken out when the key changes, or when it goes. */
 function keyed(name: string, props: Props, key: string | null): void {
@@ -126,10 +131,17 @@ function keyed(name: string, props: Props, key: string | null): void {
     }
     return v;
   };
-  // one without a key is its own element
+  // one without a key is its own element: the server's written the same, taken over once, else a new one
   if (key === null) {
-    const e = document.head.appendChild(document.createElement(name));
-    renderEffect(() => show(e, compute()));
+    let e: Element = document.createElement(name);
+    e.setAttribute("data-fk", "");
+    renderEffect(() => {
+      show(e, compute());
+      if (!e.hasAttribute("data-fk")) return;
+      // its first run: in the head from here
+      e = unclaimed().find((x) => x.isEqualNode(e)) ?? document.head.appendChild(e);
+      e.removeAttribute("data-fk");
+    });
     onCleanup(() => e.remove());
     return;
   }
@@ -247,7 +259,11 @@ function showHtml(of: HtmlAttrs): void {
   }
 }
 
-export const $Meta = (props: Props) => tag("meta", props);
+export const $Meta = /* @__PURE__ */ (() => {
+  // hydrated, the server's tags the browser rendered otherwise (another value, or none) go: its own are there
+  shared.h = () => unclaimed().forEach((e) => e.remove());
+  return (props: Props) => tag("meta", props);
+})();
 export const $Link = (props: Props) => tag("link", props);
 
 /** The response's status, set on the server (`<Status code={404} />` in a not-found page); nothing in the browser. */

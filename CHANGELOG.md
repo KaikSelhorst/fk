@@ -85,6 +85,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   does: the branch, the list or the text took the next component's nodes, so it
   showed twice or the page stopped. The update comes at the end of the hydration,
   before `hydrate()` returns. (#455)
+- Head: hydrating takes over the server's tags without a key (`<meta
+  itemprop>`): each was added a second time, and the server's stayed after a
+  navigation. (#431)
 
 ## [0.57.4] - 2026-12-24
 

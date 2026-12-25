@@ -101,6 +101,8 @@ const same = (a: unknown, b: unknown) => a === b;
 export const shared: {
   /** a server function's call result to the resource's value or error (fk/internal/fn sets it: an app with none pays nothing) */
   c?: (p: unknown) => unknown;
+  /** called once a page is hydrated, its lazy components too ($Meta sets it: an app with none pays nothing) */
+  h?: () => void;
   data: Record<string, unknown> | null;
   failed: Record<string, unknown> | null;
   i: number;

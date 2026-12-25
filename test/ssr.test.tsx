@@ -11,6 +11,7 @@ import * as routes from "./ssr/routes";
 import * as stores from "./ssr/stores";
 import * as stream from "./ssr/stream";
 import * as heads from "./ssr/heads";
+import * as headItems from "./ssr/head-items";
 import * as htmlLang from "./ssr/html-lang";
 import * as mismatch from "./ssr/mismatch";
 import * as virtual from "./ssr/virtual";
@@ -967,7 +968,7 @@ describe("head and status", () => {
   test("head tags without a key: each kept, in its order, in and out of a Suspense, whole and streamed (#428)", async () => {
     const { app, server } = await serverBuild("heads");
     app.control.gated = false;
-    const items = (s: string) => [...s.matchAll(/<meta itemprop="(\w+)" content="x">/g)].map((m) => m[1]).join(" ");
+    const items = (s: string) => [...s.matchAll(/<meta data-fk itemprop="(\w+)" content="x">/g)].map((m) => m[1]).join(" ");
     for (const stream of [false, true]) {
       const get = async (code: () => unknown) => {
         const page = await (await server.renderToResponse(code, { stream })).text();
@@ -1028,6 +1029,97 @@ describe("head and status", () => {
     hydrated.push(render(() => heads.Svg(), fresh));
     expect(html(fresh)).toBe("<div><svg><title>Inner</title></svg><svg><title>Close</title></svg></div>");
     expect(document.title).toBe("app");
+  });
+});
+
+describe("hydrated: head tags without a key (<meta itemprop>)", () => {
+  const items = () => [...(document.head as any).childNodes].map((n: any) => `${n.getAttribute("itemprop")}=${n.getAttribute("content")}`);
+  /** The server's page: its head in the document's, after the page's own tag, and its body. */
+  async function open(code: (app: any) => any): Promise<{ own: any; tags: any[]; body: string }> {
+    const { app, server } = await serverBuild("head-items");
+    const own = '<meta itemprop="name" content="Chair">';
+    const page = await (await server.renderToResponse(() => code(app), { head: own, client: [], stream: false })).text();
+    const at = page.indexOf(own);
+    (document.head as any).innerHTML = page.slice(at, page.indexOf("</head>"));
+    const [first, ...tags] = [...(document.head as any).childNodes];
+    return { own: first, tags, body: page.slice(page.indexOf('<div id="app">') + 14, page.lastIndexOf("</div>")) };
+  }
+  const reset = () => {
+    headItems.price.value = "42";
+    headItems.extra.value = false;
+    headItems.server.value = headItems.shown.value = true;
+  };
+
+  test("the server's taken over, each once, then live and gone with what rendered them; the page's own stays (#431)", async () => {
+    reset();
+    const { own, tags, body } = await open((app) => app.Page());
+    expect(tags.length).toBe(5);
+    takeOver(body, () => headItems.Page());
+    expect([...(document.head as any).childNodes]).toEqual([own, ...tags]);
+    expect(items()).toEqual(["name=Chair", "name=Chair", "image=/a.png", "image=/a.png", "price=42", "server=x"]);
+    expect((document.head as any).innerHTML).not.toContain("data-fk");
+    headItems.price.value = "43";
+    headItems.server.value = false;
+    expect(items()).toEqual(["name=Chair", "name=Chair", "image=/a.png", "image=/a.png", "price=43"]);
+    hydrated.pop()!();
+    expect([...(document.head as any).childNodes]).toEqual([own]);
+    (document.head as any).innerHTML = "";
+  });
+
+  test("rendered otherwise in the browser (another value, one more, one less): the browser's, none of the server's left (#431)", async () => {
+    reset();
+    const { own, body } = await open((app) => app.Page());
+    headItems.price.value = "browser";
+    headItems.extra.value = true;
+    headItems.server.value = false;
+    const root = container();
+    root.innerHTML = body;
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const dispose = hydrate(() => headItems.Page(), root);
+    warn.mockRestore();
+    expect(items().sort()).toEqual(["extra=x", "image=/a.png", "image=/a.png", "name=Chair", "name=Chair", "price=browser"]);
+    dispose();
+    expect([...(document.head as any).childNodes]).toEqual([own]);
+    (document.head as any).innerHTML = "";
+  });
+
+  test("a lazy component's stay until it arrives, then are its own; gone if it goes before (#431)", async () => {
+    reset();
+    const { own, tags, body } = await open((app) => app.Lazy());
+    expect(tags.length).toBe(3);
+    headItems.hold.on = true;
+    const mount = () => {
+      const root = container();
+      root.innerHTML = body;
+      return hydrate(() => headItems.Lazy(), root);
+    };
+    const gone = mount();
+    expect([...(document.head as any).childNodes]).toEqual([own, ...tags]);
+    headItems.shown.value = false;
+    await Promise.resolve();
+    expect([...(document.head as any).childNodes]).toEqual([own, tags[0]]);
+    gone();
+
+    reset();
+    const again = await open((app) => app.Lazy());
+    const dispose = mount();
+    // (its price another in the browser)
+    headItems.price.value = "43";
+    expect([...(document.head as any).childNodes]).toEqual([again.own, ...again.tags]);
+    headItems.release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(items()).toEqual(["name=Chair", "name=Chair", "offer=1", "price=43"]);
+    expect([...(document.head as any).childNodes].slice(0, 3)).toEqual([again.own, ...again.tags.slice(0, 2)]);
+    dispose();
+    expect([...(document.head as any).childNodes]).toEqual([again.own]);
+    (document.head as any).innerHTML = "";
+  });
+
+  test("a streamed boundary's are marked as fk's too, and the script puts them in the head (#431)", async () => {
+    const s = await serverStream("head-items", (app) => app.Streamed());
+    let page = await s.next();
+    while (!s.done) page += await s.next();
+    expect(page).toContain('<template id="fk-h.0"><meta data-fk itemprop="late" content="late"></template>');
   });
 });
 
