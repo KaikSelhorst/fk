@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `fk build --target cloudflare`: an imported file has its URL in a prerendered
+  page and its data (`/_fk/cover-….png`; it was a 404), and with `--base` also in
+  the Worker's pages where it is not in a URL attribute (a `style`, a `data-*`, a
+  load's data). (#460)
+
 ## [0.57.4] - 2026-12-24
 
 Forty-four fixes (#326–#413) from a sweep of the whole framework: props that

@@ -1,7 +1,7 @@
 // fk build --target cloudflare: what it writes and refuses, and the Worker run in Bun with Cloudflare's
 // bindings faked (its logic; workerd's own behavior: FK_TEST_WRANGLER=1 runs it in wrangler dev, on Node)
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const CLI = resolve(import.meta.dir, "../bin/fk.ts");
@@ -259,6 +259,44 @@ describe("fk build --target cloudflare", () => {
       await proc.exited;
     }
   }, 120_000);
+});
+
+describe("an imported file's URL is the file's, in a page written by the build and in the Worker's (#460)", () => {
+  // the Worker's answers to paths, in a process of its own: Cloudflare's module faked, no bindings
+  const RUN = `Bun.plugin({ name: "cloudflare:workers, faked", setup: (b) => b.module("cloudflare:workers", () => ({ loader: "object", exports: { env: {}, waitUntil() {}, DurableObject: class {} } })) });
+const worker = (await import(process.argv[1])).default;
+const texts = [];
+for (const path of process.argv.slice(2)) texts.push(await (await worker.fetch(new Request("https://shop.example.com" + path))).text());
+console.log(JSON.stringify(texts));`;
+  // the URL in an attribute that takes one, in two that do not, and in a load's data
+  const page = `import cover from "../cover.png";
+export const load = () => ({ cover });
+export default (p: { data: { cover: string } }) => <main><img src={cover} /><i style={{ backgroundImage: \`url(\${cover})\` }} data-cover={cover} /><img src={p.data.cover} /></main>;
+`;
+  for (const base of ["", "/repo"])
+    test(base === "" ? "without --base" : "with --base", () => {
+      const b = build(
+        {
+          "package.json": `{ "name": "shop" }`,
+          "cover.png": "a cover",
+          "routes/index.tsx": `import { prerender } from "fk/routes";\nexport const paths = prerender();\n${page}`,
+          "routes/live.tsx": page,
+        },
+        ...(base === "" ? [] : ["--base", base]),
+      );
+      tops.push(b.top);
+      expect([b.code, b.err]).toEqual([0, ""]);
+      const assets = join(b.top, "dist/assets");
+      const file = readdirSync(join(assets, base, "_fk")).find((f) => f.endsWith(".png"))!;
+      const written = readdirSync(join(assets, base, "_fk/static")).map((f) => readFileSync(join(assets, base, "_fk/static", f), "utf8"));
+      const run = Bun.spawnSync([process.execPath, "-e", RUN, join(b.top, "dist/worker.js"), base + "/live"], { stdout: "pipe", stderr: "pipe" });
+      expect(run.stderr.toString()).toBe("");
+      const urls = (text: string) => [...text.matchAll(/[\w/.-]*cover-\w+\.png/g)].map((m) => m[0]);
+      const url = `${base}/_fk/${file}`;
+      // the static page and its data's file; the live one: its three attributes, the load's, and the data in it
+      expect(written.map(urls).sort((a, b) => b.length - a.length)).toEqual([Array(5).fill(url), [url]]);
+      expect(JSON.parse(run.stdout.toString()).map(urls)).toEqual([Array(5).fill(url)]);
+    });
 });
 
 describe("fk build --target cloudflare refuses", () => {

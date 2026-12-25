@@ -1727,8 +1727,8 @@ async function buildToRun(entry: string, outdir: string, name: string, names: Re
     entrypoints: [entry],
     outdir,
     target: "bun",
-    naming: name + ".[ext]",
-    // (an imported file's URL as the browser's bundle has it: see clientBuild)
+    // (an imported file's URL as the browser's bundle has it, under /_fk/ for Workers: see clientBuild)
+    naming: { entry: name + ".[ext]", asset: `${target === "cloudflare" ? "_fk/" : ""}[name]-[hash].[ext]` },
     publicPath: deployBase + "/",
     define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
     env: "PUBLIC_*",
@@ -2050,7 +2050,7 @@ export { FkSession };
     sourcemap: "linked",
     // (an imported file's URL as the browser's bundle has it, under /_fk/: see clientBuild)
     naming: { entry: "worker.[ext]", asset: "_fk/[name]-[hash].[ext]" },
-    publicPath: "/",
+    publicPath: deployBase + "/",
     external: ["node:*", "cloudflare:*"],
     metafile: true,
     // (Bun's global renamed where code reads it, not in a string: what is left of it found below; `typeof Bun` checks pass)
