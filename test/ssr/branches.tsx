@@ -24,3 +24,23 @@ export const Branches = () => (
     <Badge />
   </div>
 );
+
+// the same with comments, and in two pairs of parentheses (#421)
+export const open = signal(false);
+const Commented = (p: { open: boolean }) => {
+  return (
+    // the details, once open
+    p.open ? <b>on</b> : <i>off</i>
+  );
+};
+const Before = (p: { open: boolean }) => /* the details */ (p.open ? <b>on</b> : <i>off</i>); // it
+const Pairs = (p: { open: boolean }) => {
+  return ((p.open ? <b>on</b> : <i>off</i>));
+};
+export const Details = () => (
+  <div>
+    <Commented open={open.value} />
+    <Before open={open.value} />
+    <Pairs open={open.value} />
+  </div>
+);

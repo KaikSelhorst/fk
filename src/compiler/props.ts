@@ -475,7 +475,7 @@ function skip(s: string, k: number): number {
 }
 
 /** Index of the first character from `k` that is no space nor in a comment. */
-function pastSpace(s: string, k: number): number {
+export function pastSpace(s: string, k: number): number {
   for (; k < s.length; k++) {
     if (/\s/.test(s[k]!)) continue;
     if (s[k] !== "/" || (s[k + 1] !== "/" && s[k + 1] !== "*")) break;

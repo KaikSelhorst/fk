@@ -216,12 +216,14 @@ condition in a memo and only switches branches when the condition's
 truthiness changes; a branch is read only when shown, so `{user.value ?
 user.value.name : …}` never reads a missing user. The
 scanner records the child's top-level `?`, `:`, `&&` (and what makes a
-split unsafe: `,`, `=`, `=>`, `||`/`??` for `&&`, a line comment), and if a
+split unsafe: `,`, `=`, `=>`, `||`/`??` for `&&`), and if a
 branch holds JSX writes it as `$if(() => a, () => X, () => Y)`, a memo
 compared by truthiness. Inside a JSX expression, an arrow function's
 concise body (and the parentheses around it) is scanned the same way, as a
 frame that ends at its level's `,`/`;` or closing bracket and is rewritten
-in place (a `:` with no `?` of its own, or an `await` in it, leaves it). So
+in place (a `:` with no `?` of its own, or an `await` in it, leaves it; so
+does an operator after a second pair of parentheses, which reads what they
+give: `((a && <X />)) || <Y />`). So
 is what a component returns: its concise body (`const Gate = () => a ? <X
 /> : <Y />`), or each `return` at its body's own level (a capitalized
 function, or a default export: a route's page), and each `return` of a

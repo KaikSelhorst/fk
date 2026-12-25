@@ -303,6 +303,13 @@ describe.skipIf(!compiled)("conditional children", () => {
     branches.user.value = null;
     expect(html(root)).toBe('<div><i>sign in</i><p class="count some"><em>3</em></p><ul><li>c</li><li>a</li><li>b</li></ul><ol><b>1</b><b>2</b></ol><strong>many</strong></div>');
   });
+
+  test("a returned ternary with a comment in it, or in two pairs of parentheses: taken over, then live (#421)", async () => {
+    const root = takeOver(await serverRender("branches", (app) => app.Details()), () => branches.Details());
+    expect(html(root)).toBe(`<div>${"<i>off</i>".repeat(3)}</div>`);
+    branches.open.value = true;
+    expect(html(root)).toBe(`<div>${"<b>on</b>".repeat(3)}</div>`);
+  });
 });
 
 describe("control flow", () => {

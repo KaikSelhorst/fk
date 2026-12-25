@@ -6,7 +6,7 @@
 import { Codegen } from "./codegen";
 import { type Attr, type Child, type JSXNode, ParseError } from "./jsx";
 import { decodeEntities } from "./html";
-import { Bail, componentHead, matching, PropsRewriter, uncomment } from "./props";
+import { Bail, componentHead, matching, pastSpace, PropsRewriter, uncomment } from "./props";
 import { CAMEL } from "../events";
 
 /** A DOM event's camel-case name by its name (`keydown` → `KeyDown`): `on:keydown` is a build error naming `onKeyDown`. */
@@ -25,8 +25,8 @@ const HEADER_WORDS = new Set(["function", "const", "let", "var", "export"]);
 /**
  * What a JSX child `{…}` has outside any bracket: its `?`, `:`, `&&` and
  * `||`/`??` (offsets in the scanned code), where JSX starts, and whether it
- * has anything that makes splitting it unsafe (`,`, `=`, `=>`, a `//`
- * comment). See branches.
+ * has anything that makes splitting it unsafe (`,`, `=`, `=>`). See
+ * branches.
  */
 interface Split {
   ops: { at: number; op: "?" | ":" | "&&" | "or" }[];
@@ -72,6 +72,9 @@ interface Frame {
 
 /** What starts a statement on a new line, after an expression (see startsStatement). */
 const STATEMENT = /(?!in(?:stanceof)?(?![\w$\u0080-\uffff]))[\w$\u0080-\uffff]|["'~@#]|!(?!=)|\+\+|--/y;
+
+/** A type after a value: `as any`, `as JSX.Element | null`, `satisfies Map<string, X[]>` (its `<…>` two deep at most). */
+const CAST = /(?:as|satisfies)\s+[\w$.]+(?:<(?:[^<>()]|<[^<>()]*>)*>)?(?:\[\])*(?:\s*[|&]\s*[\w$.]+(?:<(?:[^<>()]|<[^<>()]*>)*>)?(?:\[\])*)*/y;
 
 /** A destructured component's props, as the code written names them (see PropsRewriter.param). */
 const PARAM = /^_\$p\d*$/;
@@ -214,10 +217,9 @@ export class Scanner {
     let squares = 0;
     let exprStart = true; // can an expression start here? (decides `<` and `/`)
     // since the last token: where its spaces and comments start, whether they hold a line break (see
-    // startsStatement) and a `//` comment (unsafe to split around, inside an expression)
+    // startsStatement)
     let gap = -1;
     let newLine = false;
-    let lineComment = false;
     // per open `(`: whether it is a condition (`if (x) /re/`), after which an
     // expression starts
     const parens: boolean[] = [];
@@ -225,7 +227,7 @@ export class Scanner {
     const frames: Frame[] = split !== null ? [{ split, kind: "child", level: 0, start: 0, waits: this.waits, said: props.said() }] : [];
     // (on the server too: the same values, so hydration finds the same regions)
     const tracking = split !== null || inJSX;
-    // the next `(` starts a body's parentheses: `(u) => (…)`, `{(…)}`
+    // the next `(` starts a body's parentheses: `(u) => (…)`, `{(…)}`, `return ((…))`
     let wraps = split !== null && this.nextIs("(");
     const level = () => depth + parens.length + squares;
     // the child's `….map(fn)`: the `(` after `.map` starts its argument
@@ -245,7 +247,9 @@ export class Scanner {
       const f = frames.pop()!;
       if (f.props) this.propsNames.pop();
       const sp = f.split;
-      const code = !sp.unsafe && sp.jsx.length > 0 && this.waits === f.waits ? this.branches(out, sp, f.start, out.length) : null;
+      // (parentheses in a body's own: only when nothing takes what they give, a `$if` is never falsy)
+      const pairs = f.kind === "paren" ? frames.length - 1 - frames.findLastIndex((o) => o.kind !== "paren") : 0;
+      const code = !sp.unsafe && sp.jsx.length > 0 && this.waits === f.waits && (pairs === 0 || this.isWhole(pairs)) ? this.branches(out, sp, f.start, out.length) : null;
       if (code !== null) {
         // after a word (`return`), a space keeps them apart
         out = out.slice(0, f.start) + (/[\w$]$/.test(out.slice(0, f.start)) ? " " : "") + code;
@@ -292,16 +296,15 @@ export class Scanner {
           closeTo(level(), true);
           out += between;
           props.endExpression();
-        } else if (lineComment) for (const f of frames) f.split.unsafe = true;
+        }
         gap = -1;
-        newLine = lineComment = false;
+        newLine = false;
       }
       if (space) {
         if (c === "\n") newLine = true;
         out += c;
         this.i++;
       } else if (c === "/" && next === "/") {
-        lineComment = true;
         const end = s.indexOf("\n", this.i);
         const stop = end < 0 ? s.length : end;
         out += s.slice(this.i, stop);
@@ -341,7 +344,7 @@ export class Scanner {
           bodyNext = null;
         }
         if (wraps && c === "(") frames.push({ split: newSplit(), kind: "paren", level: level(), start: out.length, waits: this.waits, said: props.said() });
-        wraps = false;
+        wraps = wraps && c === "(" && this.nextIs("(");
       } else if (c === "}" || c === ")" || c === "]") {
         wraps = false;
         closeTo(level() - 1, false);
@@ -416,7 +419,8 @@ export class Scanner {
         // a return of a body being scanned: what it returns, up to its `;`
         const b = bodies[bodies.length - 1];
         if (word === "return" && b !== undefined && b.who !== null && !b.warned) this.earlyReturn(b, start, level());
-        if (word === "return" && b !== undefined && b.level === level()) {
+        // (one alone on its line returns nothing: what is on the next is another statement)
+        if (word === "return" && b !== undefined && b.level === level() && !s.slice(this.i, pastSpace(s, this.i)).includes("\n")) {
           frames.push({ split: newSplit(), kind: "arrow", level: level(), start: out.length, waits: this.waits, said: props.said() });
           wraps = this.nextIs("(");
         }
@@ -485,18 +489,21 @@ export class Scanner {
     if (m === undefined || m.dot < 0 || m.open < 0 || m.close < 0 || m.other || m.punct || m.commas > 0 || split.unsafe) return null;
     if (split.ops.some((o) => o.at < m.dot)) return null;
     const list = code.slice(0, m.dot);
-    // something live: a signal read, or the props (`props`, `_$p`, or the component's own name for them, `p`)
-    const root = /^\s*([A-Za-z_$][\w$]*)\s*[.?]/.exec(list)?.[1];
-    // (a store may be the list itself: `const rows = store([…])`)
-    const held = this.stores.includes(/^\s*([A-Za-z_$][\w$]*)\s*(?:[.?[]|$)/.exec(list)?.[1] ?? "");
-    if (!held && !/\.value\b/.test(list) && !(root !== undefined && (PARAM.test(root) || root === "props" || this.propsNames.includes(root)))) return null;
     const fn = code.slice(m.open, m.close);
+    // (read without their comments, as long as they were)
+    const from = uncomment(list);
+    const made = uncomment(fn);
+    // something live: a signal read, or the props (`props`, `_$p`, or the component's own name for them, `p`)
+    const root = /^\s*([A-Za-z_$][\w$]*)\s*[.?]/.exec(from)?.[1];
+    // (a store may be the list itself: `const rows = store([…])`)
+    const held = this.stores.includes(/^\s*([A-Za-z_$][\w$]*)\s*(?:[.?[]|$)/.exec(from)?.[1] ?? "");
+    if (!held && !/\.value\b/.test(from) && !(root !== undefined && (PARAM.test(root) || root === "props" || this.propsNames.includes(root)))) return null;
     // one parameter: `t =>`, `(t) =>`, `({ id, text }) =>`, `(t: Todo) =>`
-    const head = /^\s*(?:async\s+)?(?:[A-Za-z_$][\w$]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(fn);
+    const head = /^\s*(?:async\s+)?(?:[A-Za-z_$][\w$]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(made);
     if (head === null || (head[1] !== undefined && (head[1].trim() === "" || topLevelComma(head[1])))) return null;
     // a row runs once per item: a signal or a prop it reads outside its JSX (a template, a component,
     // a branch, whose expressions stay live), as `x + suffix.value` does, would never update it: kept a .map
-    let row = fn.slice(head[0].length);
+    let row = made.slice(head[0].length);
     for (let k = row.search(/_\$(?:tpl|c|if)\(/); k !== -1; k = row.search(/_\$(?:tpl|c|if)\(/)) {
       const end = matching(row, row.indexOf("(", k));
       if (end === null) return null;
@@ -507,12 +514,12 @@ export class Scanner {
     if (/\.value\b/.test(row) || new RegExp(`(?<![\\w$.])(?:${reads})\\s*[.?[]`).test(row)) return null;
     // a store's item is live itself: read outside the row's JSX, or taken apart in its parameter, it would be read once
     if (held) {
-      const item = /^\s*(?:async\s+)?\(?\s*([A-Za-z_$][\w$]*)/.exec(fn)?.[1];
+      const item = /^\s*(?:async\s+)?\(?\s*([A-Za-z_$][\w$]*)/.exec(made)?.[1];
       if (item === undefined || new RegExp(`(?<![\\w$.])${named(item)}(?![\\w$])`).test(row)) return null;
     }
     this.codegen.uses();
     // `items?.map(…)`: the `?` of its `?.` left out, no list rendering nothing
-    const optional = /\?\s*$/.exec(list);
+    const optional = /\?\s*$/.exec(from);
     if (optional !== null) return `_$c(_For, { children: (${fn}), $$: { each: () => (${list.slice(0, optional.index)}) ?? [] } })`;
     return `_$c(_For, { children: (${fn}), $$: { each: () => (${list}) } })`;
   }
@@ -596,20 +603,32 @@ export class Scanner {
   }
 
   /**
-   * Whether the token at `i`, the first of its line after an expression, starts a statement
+   * Whether the token at `at`, the first of its line after an expression, starts a statement
    * (JavaScript's automatic semicolon): a word but `in` and `instanceof`, a number, a string, a prefix
    * operator. An operator, a bracket, a template goes on with the expression.
    */
-  private startsStatement(): boolean {
-    STATEMENT.lastIndex = this.i;
+  private startsStatement(at = this.i): boolean {
+    STATEMENT.lastIndex = at;
     return STATEMENT.test(this.src);
   }
 
-  /** Whether the next character past whitespace is `c`. */
+  /** Whether the next character past whitespace and comments is `c`. */
   private nextIs(c: string): boolean {
-    let j = this.i;
-    while (j < this.src.length && /\s/.test(this.src[j]!)) j++;
-    return this.src[j] === c;
+    return this.src[pastSpace(this.src, this.i)] === c;
+  }
+
+  /**
+   * Whether the parentheses closing at `i`, in `pairs` others, are all of a body (a cast aside): an operator
+   * after any of them (`((a && <X />)) || <Y />`) reads what they give.
+   */
+  private isWhole(pairs: number): boolean {
+    const s = this.src;
+    for (let j = pastSpace(s, this.i + 1); ; j = pastSpace(s, j)) {
+      CAST.lastIndex = j;
+      if (CAST.test(s)) j = CAST.lastIndex;
+      else if (s[j] === ")" && pairs-- > 0) j++;
+      else return j >= s.length || /[;,:)\]}]/.test(s[j]!) || this.startsStatement(j);
+    }
   }
 
   /** Records the operator at `i` (a JSX child's, outside brackets) in `split`, at offset `at` of the scanned code. */

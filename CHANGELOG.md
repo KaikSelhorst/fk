@@ -55,6 +55,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   disk now needs `with { type: "file" }`. (#456)
 - `--target cloudflare`: an image a component imports has its URL on a prerendered
   page, and on every page with `--base`. (#460)
+- Compiler: a returned ternary or `&&` with a `//` comment in it, a comment
+  before its parentheses, or two pairs of them (`return ((…) as any)`), is live;
+  it was read once. The same in a concise arrow component and a `<For>`'s row,
+  and a `.map()` with a `//` comment in it keeps its rows. (#421)
 
 ## [0.57.4] - 2026-12-24
 

@@ -586,9 +586,9 @@ export const after = 1;
     const ternary = out("const A = ({ x }) => x ? <a>1</a> : <b>2</b>\ngo(1)\n");
     expect(ternary).toContain("_$if(() => ( _$p.x )");
     expect(ternary).toMatch(/\)\)\n?go\(1\)\n$/);
-    // a comment after it (or at the module's end) leaves it live; one inside it, as written
+    // a comment after it (or at the module's end) leaves it live; so does one inside it (#421)
     for (const end of ["// next\ngo(1)\n", " // it\ngo(1)", "// last", "/* last\n*/\ngo(1)"]) expect(out(`const A = ({ x }) => x ? <a>1</a> : <b>2</b>${end.startsWith(" ") ? "" : "\n"}${end}`)).toContain("_$if(() => ( _$p.x )");
-    expect(out("const A = ({ x }) => x // why\n ? <a>1</a> : <b>2</b>\n")).not.toContain("_$if(");
+    expect(out("const A = ({ x }) => x // why\n ? <a>1</a> : <b>2</b>\n")).toContain("_$if(() => ( _$p.x // why\n )");
     // one going on past the line: still its body
     expect(out("const A = ({ a, b }) =>\n  a\n    ? <i>{b}</i>\n    : typeof\n b\n")).not.toMatch(/[^.$\w]b\n/);
     expect(out("const A = ({ a, b }) => a\n  && b\n;const K = () => <i />;\n")).toContain("&& _$p.b");
@@ -596,6 +596,65 @@ export const after = 1;
     expect(out("const A = ({ a, b }) => a\n  .map(b)\n;const K = () => <i />;\n")).toContain(".map(_$p.b)");
     expect(out("const A = ({ a, b }) => a\n  != b\n;const K = () => <i />;\n")).toContain("!= _$p.b");
     expect(warnings).toEqual([]);
+  });
+
+  test("a comment or a second pair of parentheses changes nothing: a returned ternary is live, its lines kept (#421)", () => {
+    const parses = (code: string) => new Bun.Transpiler({ loader: "tsx" }).transformSync(code);
+    const ifs = (src: string) => {
+      const [dom, ssr] = [false, true].map((ssr) => {
+        const c = compile(`${src}\nconst after = 1;`, { ssr });
+        expect(() => parses(c)).not.toThrow();
+        expect(body(c).split("\n").findIndex((l) => l.includes("const after"))).toBe(src.split("\n").length);
+        return body(c).split("_$if(").length - 1;
+      });
+      // (the browser and the server alike, or hydration finds other regions)
+      expect(ssr).toBe(dom!);
+      return dom;
+    };
+    const t = "p.a ? <b/> : <i/>";
+    for (const e of [
+      `(\n// c\n${t})`,
+      `/* c */ (${t})`,
+      "p.a // c, d = (\n ? <b/> : <i/>",
+      "p.a ? <b/> // it's\n : <i/>",
+      "p.a ? ( // c\n <b/>) : <i/>",
+      `(${t} // c\n)`,
+      `${t} // c\n`,
+      "p.list.some((x) => // c\n x.on) ? <b/> : <i/>",
+      `((${t}))`,
+      `(( // c\n (${t}) /* d */ ) // e\n)`,
+      `((${t}) as any)`,
+      `((${t})) as unknown as Map<string, X<1>[]> | null`,
+    ]) {
+      expect(ifs(`const A = (p) => { return ${e}; };`)).toBe(1);
+      expect(ifs(`function A(p) { return ${e}\n}`)).toBe(1);
+      expect(ifs(`const A = (p) => ${e};`)).toBe(1);
+      expect(ifs(`const A = () => <For each={x}>{(p) => ${e}}</For>;`)).toBe(1);
+      expect(ifs(`const A = (p) => <p>{${e}}</p>;`)).toBe(1);
+    }
+    expect(ifs(`const A = (p) => // c\n (${t});`)).toBe(1);
+    expect(ifs(`const A = (p) => /* c */ { return ${t}; };`)).toBe(1);
+    // an operator after the parentheses reads what they give, which a $if's function is not
+    for (const e of ["((p.a && <b/>)) || <i/>", "((p.a && <b/>) as any) || <i/>", "((p.a && <b/>)) as any ?? <i/>", "((p.a && <b/>) || <i/>)", "((p.a && <b/>)) ? 1 : 2", "((p.a && <b/>)) in x"]) {
+      expect(ifs(`const A = (p) => { return ${e}; };`)).toBe(0);
+      expect(ifs(`const A = (p) => <p>{${e}}</p>;`)).toBe(0);
+    }
+    // a `return` alone on its line returns nothing: the next line is no part of it
+    expect(ifs("const A = (p) => { if (p.x) return // c\n p.a && show(<b/>)\n return <i/>; };")).toBe(0);
+  });
+
+  test("a .map over a live list with // comments in it is a For (#421)", () => {
+    const list = (e: string) => {
+      const c = compile(`const A = (p) => <p>{${e}}</p>;`);
+      expect(() => new Bun.Transpiler({ loader: "tsx" }).transformSync(c)).not.toThrow();
+      return c.includes("_$c(_For, {");
+    };
+    expect(list("// the rows\n p.items.map((t) => <b>{t}</b>)")).toBe(true);
+    expect(list("p.items // any?\n .map((t) => <b>{t}</b>)")).toBe(true);
+    expect(list("p.items.map((t // one, (two\n ) => // t.value\n <b>{t}</b> // it\n)")).toBe(true);
+    // what is said in a comment does not hide an index parameter
+    expect(list("p.items.map((t // one (\n , i) => <b>{t}{i}</b>)")).toBe(false);
+    expect(list("ITEMS // .value\n .map((t) => <b>{t}</b>)")).toBe(false);
   });
 
   test("a root left as JSX (<noscript>, <template>, an <iframe> or a void element with children): no position mark left in it (#277)", () => {

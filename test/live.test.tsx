@@ -493,6 +493,65 @@ describe.skipIf(!compiled)("conditional children", () => {
     expect(html(root)).toBe("<div><p>login</p></div>");
   });
 
+  test("a returned ternary with a comment in it, or in more parentheses, is live as any other (#421)", () => {
+    type P = { open: boolean };
+    const Inside = (p: P) => {
+      return (
+        // the details, once open
+        p.open ? <b>on</b> : <i>off</i>
+      );
+    };
+    const InBranch = (p: P) => {
+      return p.open ? ( // the details
+        <b>on</b>
+      ) : (
+        <i>off</i>
+      );
+    };
+    const Pairs = (p: P) => {
+      return ((p.open ? <b>on</b> : <i>off</i>));
+    };
+    const Cast = (p: P) => {
+      return ((p.open ? <b>on</b> : <i>off</i>) as any);
+    };
+    const Before = (p: P) => {
+      return /* the details */ (p.open ? <b>on</b> : <i>off</i>);
+    };
+    const Concise = ({ open }: P) => ( // the details
+      open ? <b>on</b> : <i>off</i> // or not
+    );
+    const open = signal(false);
+    const root = container();
+    render(
+      <div>
+        <Inside open={open.value} />
+        <InBranch open={open.value} />
+        <Pairs open={open.value} />
+        <Cast open={open.value} />
+        <Before open={open.value} />
+        <Concise open={open.value} />
+        <For each={[1]}>{() => ( // a row
+          open.value ? <b>on</b> : <i>off</i>
+        )}</For>
+      </div>,
+      root,
+    );
+    expect(html(root)).toBe(`<div>${"<i>off</i>".repeat(7)}</div>`);
+    open.value = true;
+    expect(html(root)).toBe(`<div>${"<b>on</b>".repeat(7)}</div>`);
+    open.value = false;
+    expect(html(root)).toBe(`<div>${"<i>off</i>".repeat(7)}</div>`);
+  });
+
+  test("&& in two pairs of parentheses, then ||: its fallback is shown (#421)", () => {
+    const on = signal(false);
+    const root = container();
+    render(<div>{((on.value && <b>on</b>)) || <i>off</i>}</div>, root);
+    expect(html(root)).toBe("<div><i>off</i></div>");
+    on.value = true;
+    expect(html(root)).toBe("<div><b>on</b></div>");
+  });
+
   test("a list over the component's props, kept as p: a For; a block arrow's return in JSX: kept", () => {
     type Item = { id: number; on: ReturnType<typeof signal<boolean>> };
     const a: Item = { id: 1, on: signal(true) };
