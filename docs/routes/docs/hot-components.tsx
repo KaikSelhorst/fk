@@ -50,6 +50,10 @@ const Hot = () => (
           <td>its data loaded again and shown, the page's state kept</td>
         </tr>
         <tr>
+          <td>what made a page fail (its error page shows)</td>
+          <td>the page in its place, the layouts around it kept; with no error page, the page loaded again</td>
+        </tr>
+        <tr>
           <td>a CSS file or module</td>
           <td>the styles replaced, nothing rendered again</td>
         </tr>

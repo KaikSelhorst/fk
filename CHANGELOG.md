@@ -108,6 +108,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   middleware: a guard's redirect is followed, its `error()` shows, as when the
   page is opened. The page showed as if it had been let through. Such a page now
   makes one request per navigation, and an app without middleware none. (#436)
+- `fk dev`: a page that failed (its load, a layout's, a middleware, a module they
+  import, its render) shows again at the save that fixes it, without a reload by
+  hand: in place of its error page, the layouts around it keeping their state;
+  with no error page, the page is loaded again. 0 B in a build. (#434)
 
 ## [0.57.4] - 2026-12-24
 

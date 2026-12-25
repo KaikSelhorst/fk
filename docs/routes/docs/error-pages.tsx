@@ -105,7 +105,9 @@ const ErrorPages = () => (
       When the server fails in <code>fk dev</code>, the browser shows why, over the page: fk's message, the file and line, the code around it,
       and the stack with the app's own frames first. It covers a page's load or render, a middleware, a navigation's data, a server
       function, an endpoint the page fetched, and a file saved with an error (the last code that loaded keeps answering until a save loads).
-      Esc closes it, and the next save that loads takes it away. The error page still renders under it, as it will in production.
+      Esc closes it, and the next save that loads takes it away. The error page still renders under it, as it will in production; at that
+      save the page that failed is tried again and shows in its place, the layouts around it keeping their state (with no error page, the
+      page is loaded again).
     </p>
     <Code title="routes/posts/[slug].tsx">{`
       export const load = () => {

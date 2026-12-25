@@ -1004,6 +1004,14 @@ async function compressPages(dir: string) {
 const LIVE =
   '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=(m)=>{if(m.data==="css")for(const l of document.querySelectorAll("link[rel=stylesheet]")){const u=new URL(l.href);if(u.origin===location.origin){u.searchParams.set("fk",Date.now());l.href=u.href}}else if(m.data==="reload")location.reload();else if(m.data.startsWith("error "))dispatchEvent(new CustomEvent("fk:error",{detail:JSON.parse(m.data.slice(6))}));else if(m.data.startsWith("state "))dispatchEvent(new CustomEvent("fk:state",{detail:m.data.slice(6)}));else if(m.data==="ok")dispatchEvent(new Event("fk:loaded"));else{dispatchEvent(new Event("fk:server"));dispatchEvent(new Event("fk:data"))}};s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
 
+/**
+ * What a page that failed with none of the client's code on it (a plain 500, a plain 404) ends with:
+ * nothing on it can load its data again, so a save that loads loads the page again, once. One that
+ * answered a form is asked for as a link is: a reload would post the form again.
+ */
+const AGAIN = (method: string) =>
+  `<script>addEventListener("fk:server",()=>{if(!document.querySelector("script[type=module]"))location.${method === "GET" ? "reload()" : "replace(location.pathname+location.search)"}})</script>`;
+
 /** fk dev's error overlay (src/dev-overlay.ts), its source as a script each page ends with. */
 const OVERLAY = `<script>(${overlay.toString()})()</script>`;
 
@@ -1456,7 +1464,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         return res;
       }
       // a page: the reload's script and the overlay at its end, and what failed for it
-      const tail = failed === null ? live : enc.encode(`<script type="application/json" id="fk-error">${JSON.stringify(failed).replace(/</g, "\\u003c")}</script>${RELAY}${LIVE}${OVERLAY}`);
+      const again = res.status >= 400 ? AGAIN(request.method) : "";
+      const tail = failed === null && again === "" ? live : enc.encode(`${failed === null ? "" : `<script type="application/json" id="fk-error">${JSON.stringify(failed).replace(/</g, "\\u003c")}</script>`}${RELAY}${LIVE}${OVERLAY}${again}`);
       const body = res.body!.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(tail) }));
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     },

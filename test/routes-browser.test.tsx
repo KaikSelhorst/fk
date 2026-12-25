@@ -8,6 +8,7 @@ import { navigate } from "fk/router";
 import { viewTransitions } from "../src/router";
 import { errorPages, FileRouter, preloadRoutes, formResult, pending, progress, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
 import { remote } from "../src/fn";
+import { shared } from "../src/resource";
 
 // fk/routes reads the page's location as a global, as in a browser
 (globalThis as any).location = window.location;
@@ -1456,5 +1457,126 @@ describe("fk dev: what the page shows, for the assistant tools", () => {
     const h = hook()[0]!;
     expect(h).toMatchObject({ route: "/items/[id]", kind: "page", params: { id: "2" } });
     expect(h.failed === "a Response, status 404" || h.data === "(none held: not loaded yet, or an error page shows instead)").toBe(true);
+  });
+});
+
+describe("fk dev: an error page at a save that loads (#434)", () => {
+  // a layout with a state of its own around the error page; its folder's pages fail and are fixed
+  const Shell = (p: { children?: any }) => {
+    const n = signal(0);
+    return <main><button onClick={() => n.value++}>{() => n.value}</button>{p.children}</main>;
+  };
+  const Broken = (): any => {
+    throw new Error("render broke");
+  };
+  const Page = () => Broken();
+  const files: RouteEntry[] = [
+    { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <p>home</p> } },
+    { id: "shell", kind: "layout", dir: ["area"], seg: "", load: false, mod: { default: Shell } },
+    { id: "oops", kind: "error", dir: ["area"], seg: "", load: false, mod: { default: (p: { status: number }) => <p>error {p.status}</p> } },
+    { id: "item", kind: "page", dir: ["area"], seg: "item", load: true, mod: { default: (p: { data: { n: number } }) => <p>item {p.data.n}</p> } },
+    { id: "drawn", kind: "page", dir: ["area"], seg: "drawn", load: false, mod: { default: Page } },
+  ];
+  // what fk dev tells the page (LIVE in bin/fk.ts), and what a component's new code does (src/hot.ts)
+  const save = async () => {
+    dispatchEvent(new Event("fk:data"));
+    await tick();
+  };
+  const open = async (path: string) => {
+    const root = container();
+    unmount = render(() => FileRouter({ routes: files, errors: errorPages }), root);
+    navigate(path as "/");
+    await tick();
+    // (none yet: its load is on its way)
+    const button = root.querySelector("button");
+    if (button !== null) fire(button, "click");
+    return root;
+  };
+
+  test("a load fixed: the page shows with its data, the layout around it keeps its state; still failing, the error page, one request a save", async () => {
+    let fixed = false;
+    const asked = answer({ "/area/item": () => (fixed ? Response.json({ n: 1 }) : new Response("no", { status: 500 })) });
+    const root = await open("/area/item");
+    expect(html(root)).toBe("<main><button>1</button><p>error 500</p></main>");
+    await save();
+    await tick();
+    expect(html(root)).toBe("<main><button>1</button><p>error 500</p></main>");
+    expect(asked.length).toBe(2);
+    fixed = true;
+    await save();
+    expect(html(root)).toBe("<main><button>1</button><p>item 1</p></main>");
+    expect(asked.length).toBe(3);
+  });
+
+  test("the error page the server sent: the same", async () => {
+    answer({ "/area/item": () => Response.json({ n: 1 }) });
+    navigate("/area/item" as "/");
+    shared.data = { "!": { at: "oops", status: 500, body: undefined } };
+    const root = container();
+    try {
+      unmount = render(() => FileRouter({ routes: files, errors: errorPages }), root);
+    } finally {
+      shared.data = null;
+    }
+    expect(html(root)).toBe("<main><button>0</button><p>error 500</p></main>");
+    fire(root.querySelector("button")!, "click");
+    await save();
+    expect(html(root)).toBe("<main><button>1</button><p>item 1</p></main>");
+  });
+
+  test("a save while the one before is still answered: its own answer is the one shown, once", async () => {
+    const sent: ((r: Response) => void)[] = [];
+    globalThis.fetch = (() => new Promise<Response>((r) => sent.push(r))) as unknown as typeof fetch;
+    const root = await open("/area/item");
+    expect(html(root)).toBe("<p>home</p>");
+    sent[0]!(new Response("no", { status: 500 }));
+    await tick();
+    fire(root.querySelector("button")!, "click");
+    await save();
+    await save();
+    expect(sent.length).toBe(3);
+    sent[1]!(new Response("no", { status: 500 }));
+    await tick();
+    sent[2]!(Response.json({ n: 2 }));
+    await tick();
+    expect(html(root)).toBe("<main><button>1</button><p>item 2</p></main>");
+  });
+
+  test("the reader gone before its answer: they stay where they went", async () => {
+    let release: (r: Response) => void = () => {};
+    let first = true;
+    globalThis.fetch = (() => (first ? ((first = false), Promise.resolve(new Response("no", { status: 500 }))) : new Promise<Response>((r) => (release = r)))) as unknown as typeof fetch;
+    const root = await open("/area/item");
+    await save();
+    navigate("/");
+    await tick();
+    release(Response.json({ n: 1 }));
+    await tick();
+    expect(html(root)).toBe("<p>home</p>");
+  });
+
+  test("a component that threw: its new code shows, though it comes after the server's", async () => {
+    const logged = console.error;
+    console.error = () => {};
+    try {
+      $register("/app/drawn.tsx", { Page });
+      const root = await open("/area/drawn");
+      expect(html(root)).toBe("<main><button>1</button><p>error 500</p></main>");
+      await save();
+      expect(html(root)).toBe("<main><button>1</button><p>error 500</p></main>");
+      $register("/app/drawn.tsx", { Page: () => <p>drawn</p> });
+      await tick();
+      expect(html(root)).toBe("<main><button>1</button><p>drawn</p></main>");
+    } finally {
+      console.error = logged;
+    }
+  });
+
+  test("a path no page takes: its 404 stays as it is", async () => {
+    const root = await open("/area/nowhere");
+    const shown = root.querySelector("p");
+    expect(html(root)).toBe("<main><button>1</button><p>error 404</p></main>");
+    await save();
+    expect(root.querySelector("p")).toBe(shown);
   });
 });

@@ -114,6 +114,46 @@ describe("fk dev: the error overlay", () => {
     });
   }, 90000);
 
+  test("a page that failed with no error page: a save that loads loads it again, once, a form's answer without posting it again; a page that renders stays (#434)", async () => {
+    // the page's scripts run as fk dev wrote them, in a page of the test's own: what they did to its location
+    const opened = (html: string) => {
+      const did: string[] = [];
+      const page = new EventTarget();
+      let live: { onmessage?: (m: { data: string }) => void } = {};
+      const globals = {
+        EventSource: function (this: object) {
+          live = this;
+        },
+        location: { pathname: "/boom", search: "?a=1", reload: () => did.push("reload"), replace: (to: string) => did.push("replace " + to) },
+        document: { querySelector: (s: string) => (s === "script[type=module]" && html.includes('<script type="module"') ? {} : null) },
+        addEventListener: page.addEventListener.bind(page),
+        dispatchEvent: page.dispatchEvent.bind(page),
+      };
+      // (the overlay and the relay, which need a whole DOM, have tests of their own)
+      const scripts = [...html.matchAll(/<script>(.*?)<\/script>/gs)].map((m) => m[1]!).filter((s) => s.includes("EventSource(") || s.startsWith("addEventListener("));
+      for (const s of scripts) new Function(...Object.keys(globals), s)(...Object.values(globals));
+      return { did, tell: (data: string) => live.onmessage!({ data }) };
+    };
+    await devApp({ ...APP, "routes/gone.tsx": 'import { error } from "fk/routes";\nexport const load = () => error({ code: "GONE" }, 410);\nexport default () => <h1>never</h1>;\n' }, async (base) => {
+      const html = async (path: string, init?: RequestInit) => (await fetch(base + path, init)).text();
+      for (const path of ["/boom", "/gone", "/nowhere"]) {
+        const p = opened(await html(path));
+        // (as it connects, and at a save that does not load: nothing)
+        p.tell("ok");
+        p.tell("error {}");
+        expect([path, p.did]).toEqual([path, []]);
+        p.tell("server");
+        expect([path, p.did]).toEqual([path, ["reload"]]);
+      }
+      const posted = opened(await html("/boom?a=1", { method: "POST", body: new URLSearchParams({ a: "b" }), headers: { origin: base } }));
+      posted.tell("server");
+      expect(posted.did).toEqual(["replace /boom?a=1"]);
+      const fine = opened(await html("/"));
+      fine.tell("server");
+      expect(fine.did).toEqual([]);
+    });
+  }, 60000);
+
   test("fk build: none of it in the server or the browser", async () => {
     const top = mkdtempSync(join(import.meta.dir, ".fk-overlay-"));
     try {
@@ -126,6 +166,8 @@ describe("fk dev: the error overlay", () => {
       expect(server).not.toContain('id="fk-error"');
       const client = readdirSync(join(top, "dist/client")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(top, "dist/client", f), "utf8")).join("");
       expect(client).not.toContain("fk-error-overlay");
+      expect(client).not.toContain("fk:data");
+      expect(client).not.toContain("fk:hot");
     } finally {
       rmSync(top, { recursive: true, force: true });
     }

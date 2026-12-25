@@ -50,8 +50,12 @@ export function $register(file: string, components: Record<string, unknown>): vo
     else if (hot.impl !== c) {
       hot.impl = c as AnyComponent;
       // after the module has run (and Bun has applied the update): its
-      // instances render again outside the update
-      queueMicrotask(() => hot.version.value++);
+      // instances render again outside the update; one that threw has none
+      // left: the error page in its place tries again (see fk/routes, retry)
+      queueMicrotask(() => {
+        hot.version.value++;
+        if (typeof window !== "undefined") dispatchEvent(new Event("fk:hot"));
+      });
     }
   }
 }

@@ -879,11 +879,19 @@ function dropHidden(ctx: Ctx, on: unknown[] = []) {
  * changed load shows, the page keeps its state).
  */
 const live = new Set<{ refetch(): void }>();
-if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
+/** In development, the last save the page was told of: the server's code loaded again ("data"), or a component's new code here ("hot"). */
+const saved = /* @__PURE__ */ signal<{ by: "data" | "hot" } | null>(null);
+if (process.env.NODE_ENV !== "production" && typeof window !== "undefined") {
+  addEventListener("fk:hot", () => (saved.value = { by: "hot" }));
   addEventListener("fk:data", () => {
     cache.clear();
+    // (a request on its way is answered by the code before the save)
+    fetching.clear();
+    latest = undefined;
     for (const r of live) r.refetch();
+    saved.value = { by: "data" };
   });
+}
 
 /** Each route's data request on its way, for its key: one request, however many ask. */
 const fetching = new Map<string, { key: string; p: Promise<unknown> }>();
@@ -1506,6 +1514,7 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
   };
   return () => {
     const f = failed.value;
+    if (process.env.NODE_ENV !== "production" && f !== null) retry(ctx, f.status, () => (failed.value = null), false);
     if (f !== null) return untrack(() => shown(f, () => (failed.value = null)));
     return untrack(
       () =>
@@ -1513,6 +1522,7 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
           fallback: (e: unknown, reset: () => void) => {
             // (fk dev: an error of the browser's, in its terminal and the assistant tools, see src/dev-relay.ts)
             if (!(e instanceof Response)) (process.env.NODE_ENV !== "production" && devCaught(e)) || console.error(e);
+            if (process.env.NODE_ENV !== "production") retry(ctx, propsOf(e).status, reset, !(e instanceof Response));
             return shown(propsOf(e), reset);
           },
           get children() {
@@ -1521,6 +1531,35 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
         }),
     );
   };
+}
+
+/**
+ * In development, while an error page shows: at a save (what failed may be
+ * fixed), the routes render again in its place, once their code and data are
+ * in, as a navigation from it does; the layouts around it keep their state.
+ * Still failing, the error page shows again, until the next save. What a
+ * component threw here (`threw`) waits for its new code too, which can come
+ * after the server's.
+ */
+function retry(ctx: Ctx, status: number, reset: () => void, threw: boolean) {
+  const loc = url();
+  const before = saved.peek();
+  let last = 0;
+  onCleanup(() => last++);
+  effect(() => {
+    const save = saved.value;
+    if (save === before || save === null || (save.by === "hot" && !threw)) return;
+    const l = loc.peek();
+    const found = findPage(ctx.routes, l.pathname);
+    // a path no page takes: its 404 is right (a page added restarts fk dev)
+    if (found === null && status === 404) return;
+    const n = ++last;
+    const path = location.pathname + location.search;
+    Promise.allSettled(found === null ? [] : chainOf(ctx.routes, found.page).map((e) => ctx.comps.get(e.id)?.preload?.(path))).then(() =>
+      // (not if the reader has left, nor for a save since: that one's own try)
+      setTimeout(() => loc.peek() === l && last === n && reset()),
+    );
+  });
 }
 
 /** A route's failure as its error page shows it (sent to the browser with the page, see Fallible). */
