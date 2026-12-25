@@ -109,6 +109,18 @@ exposes no syntax tree, so the compiler scans the code itself:
      are several sources), which binds the live ones (getters) like written
      props. A component's spreads become `$c(C, $merge(…))`: getters are
      forwarded, never read early.
+   - a spread of an expression (`{...(on.value ? { title } : {})}`,
+     `{...p.attrs}`; a plain name is passed as it is) goes through
+     `$live(() => …)`, which probes it: one that reads no signal is its object,
+     as above. A live one is a memo of the object, and the props that hold it a
+     proxy (`LiveProps`) that looks each key up in the sources as it is read,
+     the last that has it winning, with a memo per key read: a key comes, goes
+     or falls back to an earlier source, and only what reads a key whose value
+     changed runs. `$merge`, `$rest` and `$spread` (so `Dynamic` too) hand such
+     props to it through a hook the first `$live` sets: an app without a live
+     spread carries none of it. On an element, an effect finds the new keys
+     and binds each once, outside itself; a handler is one listener that calls
+     what the spread gives as the event comes. The server reads spreads once.
    - nesting the HTML parser would restructure (`<tr>` directly in
      `<table>`, a `<div>` in a `<p>`) is a build error naming what to write
      (`misnested`): the server's HTML would be another tree; other children

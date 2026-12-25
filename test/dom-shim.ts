@@ -664,6 +664,8 @@ class MElement extends MNode {
     this.attributeChanged(k, old);
   }
   removeAttribute(k: string) {
+    // (kept apart from the attributes here: see style)
+    if (k === "style") this.style.cssText = "";
     if (!this.attributes.has(k)) return;
     const old = this.attributes.get(k)!;
     this.attributes.delete(k);

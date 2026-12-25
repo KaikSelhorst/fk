@@ -19,6 +19,7 @@ export {
   $enter,
   $leave,
   $spread,
+  $live,
   $merge,
   $rest,
   $class,

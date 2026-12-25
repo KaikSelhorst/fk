@@ -238,6 +238,18 @@ describe("VirtualList", () => {
     expect(seen).toEqual(["cart-add", "Picked"]);
   });
 
+  test("a handler that is a prop of the component around it is attached (#422)", () => {
+    let clicks = 0;
+    const List = (p: { onClick: () => void }) => (
+      <VirtualList each={range(3)} rowHeight={10} height={50} onClick={p.onClick}>
+        {(item: any) => <p>{item}</p>}
+      </VirtualList>
+    );
+    const root = mount(() => <List onClick={() => clicks++} />);
+    fire(parts(root).scroller, "click");
+    expect(clicks).toBe(1);
+  });
+
   test("an on… prop that is not a function, in any case, is never an inline handler", () => {
     const evil: Record<string, unknown> = { onclick: "alert(1)", ONERROR: "alert(2)" }; // as data would have them
     const root = mount(() => (

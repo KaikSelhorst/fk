@@ -143,6 +143,25 @@ describe("server rendering and hydration", () => {
     }
   });
 
+  test.skipIf(process.env.FK_COMPILE === "0")("a spread of an expression: hydrated without a warning, live after, its children too (#422)", async () => {
+    const markup = await serverRender("basic", (app) => app.LiveSpread());
+    expect(strip(markup)).toBe('<p><b class="x" title="a">kid</b><i lang="en" title="a" class="x">kid</i></p>');
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    const { spread, LiveSpread } = basic;
+    const first = spread.peek();
+    try {
+      const root = takeOver(markup, () => <LiveSpread />);
+      expect(warn).not.toHaveBeenCalled();
+      spread.value = { id: "b", children: "other" };
+      expect(html(root)).toBe('<p><b class="base" id="b">other</b><i lang="en" id="b">other</i></p>');
+      spread.value = null;
+      expect(html(root)).toBe('<p><b class="base"></b><i lang="en"></i></p>');
+    } finally {
+      spread.value = first;
+      warn.mockRestore();
+    }
+  });
+
   test.skipIf(process.env.FK_COMPILE === "0")("live children right inside a context provider, an ErrorBoundary, a Suspense: updated, rendered in the browser or hydrated (#396)", async () => {
     const markup = await serverRender("basic", (app) => app.Inside({}));
     const { shown, Inside } = basic;

@@ -291,6 +291,16 @@ export const after = 1;
     expect(comp).toContain('_$c(Button, _$merge((props), { size: "s", get children() { return (label.value); } }))');
   });
 
+  test("a spread that may read a signal goes through $live in the browser; a plain name, and the server's, as written (#422)", () => {
+    const out = compile(`const el = <a title="t" {...(on.value ? { id } : {})} {...rest}>x</a>;`);
+    expect(out).toContain('_$merge({ title: "t" }, _$live(() => ((on.value ? { id } : {}))), (rest))');
+    expect(compile(`const el = <Button {...p.attrs} />;`)).toContain("_$c(Button, _$merge(_$live(() => (p.attrs))))");
+    expect(compile(`const C = ({ attrs, ...rest }) => <i {...attrs}><b {...rest} /></i>;`)).toMatch(/_\$live\(\(\) => \(_\$p\.attrs\)\)[^]*\(rest\)/);
+    // what waits is evaluated first, once
+    expect(compile(`const C = async () => <i {...(await load())} />;`)).not.toContain("_$live(() => ((await");
+    expect(compile(`const el = <><a {...on.value} /><B {...on.value} /></>;`, { ssr: true })).not.toContain("$live");
+  });
+
   test("text-only tags and an empty iframe are templates; script stays JSX", () => {
     // a <title> outside an <svg> is the document's (src/head.ts); inside one, the svg's own
     const title = compile(`const el = <title>App - {page.value}</title>;`);

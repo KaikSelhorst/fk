@@ -27,6 +27,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Server: a carriage return in a text or an attribute (a `<textarea>`'s line
   breaks, sent as CRLF) is in the page as `&#13;`: the HTML parser dropped it,
   and hydration warned of a mismatch in `fk dev`. (#420)
+- Compiler: a spread of an expression (`{...(on.value ? { title } : {})}`,
+  `{...{ title: p.label }}`, `{...p.attrs}`) is live, on an element, a component
+  and `<Dynamic>`; it was read once, and nothing said so. A key that goes is
+  removed, or is again what was written before the spread; a handler is the one
+  the spread has as the event comes; a `ref` is called once. A spread that reads
+  no signal is set as before. ~850 B gzip for an app with a live one, 15 B at most
+  with plain ones only, 0 B with none. (#422)
+- `fk/virtual`: a handler given to `VirtualList` as a live prop
+  (`onClick={p.onClick}`) is attached; it was left out. (#422)
 
 ## [0.57.4] - 2026-12-24
 

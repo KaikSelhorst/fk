@@ -111,12 +111,12 @@ function tag(name: string, props: Props): null {
 
 /** tag()'s element for one key: taken out when the key changes, or when it goes. */
 function keyed(name: string, props: Props, key: string | null): void {
-  const keys = attrs(props);
   // what it shows: its attributes as set (a value left out, false or a script URL: none)
   const entry = { v: {} as Record<string, string> };
   const compute = () => {
     const v: Record<string, string> = {};
-    for (const k of keys) {
+    // (asked each time: a live spread's keys come and go)
+    for (const k of attrs(props)) {
       const x = read(props[k]);
       if (x == null || x === false) continue;
       // (the text written checked, whatever the value: an array, a URL object)

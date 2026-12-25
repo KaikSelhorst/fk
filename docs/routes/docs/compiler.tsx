@@ -50,6 +50,15 @@ const Compiler = () => (
           </td>
           <td>still live: destructured props are read from the props object</td>
         </tr>
+        <tr>
+          <td>
+            <code>{"{...(on.value ? { title } : {})}"}</code>, <code>{"{...p.attrs}"}</code>
+          </td>
+          <td>
+            live: a key that comes is set, one that goes is removed (or is again what was written before the spread). A handler in it is
+            the one it has as the event comes; a <code>ref</code> is called once
+          </td>
+        </tr>
       </tbody>
     </table>
     <h2>What it makes</h2>

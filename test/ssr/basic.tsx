@@ -47,6 +47,16 @@ export const Styled = () => <p style={{ fontSize: "20px", backgroundColor: "red"
 export const SpreadInput = (p: { props: Record<string, unknown> }) => <input {...p.props} />;
 export const SpreadTextarea = (p: { props: Record<string, unknown> }) => <textarea {...p.props} />;
 
+/** Spreads of an expression (#422). */
+export const spread = signal<Record<string, unknown> | null>({ title: "a", class: { x: true, y: false }, children: "kid" });
+const Forwarded = (p: Record<string, unknown>) => <i {...p} />;
+export const LiveSpread = () => (
+  <p>
+    <b class="base" {...spread.value} />
+    <Forwarded lang="en" {...spread.value} />
+  </p>
+);
+
 /** A pre's and a textarea's content that may start with a line feed (#35). */
 export const Code = (p: { code: string }) => <pre>{p.code}</pre>;
 export const Note = (p: { text: string }) => <textarea value={p.text} />;

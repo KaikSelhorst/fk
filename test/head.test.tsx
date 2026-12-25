@@ -144,6 +144,20 @@ describe("the document's head", () => {
     expect(tags()).toEqual([]);
   });
 
+  test.skipIf(process.env.FK_COMPILE === "0")("a <meta> with a spread of an expression: its attributes come and go (#422)", () => {
+    const on = signal(false);
+    const root = container();
+    const dispose = render(<div><meta name="robots" content="all" {...(on.value ? { content: "noindex", lang: "en" } : {})} /></div>, root);
+    const shown = () => {
+      const m = document.head.querySelector('meta[name="robots"]')!;
+      return [m.getAttribute("content"), m.getAttribute("lang")];
+    };
+    const seen = [shown()];
+    for (const v of [true, false]) (on.value = v), seen.push(shown());
+    expect(seen).toEqual([["all", null], ["noindex", "en"], ["all", null]]);
+    dispose();
+  });
+
   test("icons of other sizes or types, metas for other media, are each their own; a stylesheet's live href moves it to its new key (#195)", () => {
     const css = signal("/a.css");
     const dispose = render(

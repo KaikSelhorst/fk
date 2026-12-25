@@ -32,6 +32,7 @@ import {
   signal,
   untrack,
   untrackWith,
+  tracking,
   batchCall,
   readContext,
   type ContextKey,
@@ -1014,14 +1015,9 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
         console.warn(`fk: ${key} takes a function, got ${typeof value}: ignored (a string is never set as an inline handler)`);
       return;
     }
-    if (key.charCodeAt(2) === 58 /* : */) {
-      const name = key.slice(3);
-      (el as unknown as Bag)["$$on" + name] = value;
-      el.addEventListener(name, direct);
-      return;
-    }
-    const name = key.slice(2).toLowerCase();
-    if (DELEGATED.has(name)) {
+    const custom = key.charCodeAt(2) === 58; /* : */
+    const name = custom ? key.slice(3) : key.slice(2).toLowerCase();
+    if (!custom && DELEGATED.has(name)) {
       (el as unknown as Bag)["$$" + name] = value;
       delegate(name);
     } else {
@@ -1610,28 +1606,40 @@ function entered() {
 // ---------------------------------------------------------------------------
 
 /**
+ * What a live spread (see $live) goes through as its props are merged with
+ * others, given on without some (`skip`) or set on an element: undefined for
+ * props that hold none, and in an app without one, which carries none of it.
+ */
+let mergeLive: typeof overLive | undefined;
+let spreadLive: typeof setLive | undefined;
+
+/**
  * One props object from several, in order (a later one wins a key). A key
  * that is a getter in its source stays a getter: spreading never reads a live
- * prop early. The keys are those the sources have when merged.
+ * prop early. The keys are those the sources have when merged, but a live
+ * spread's, which come and go (see $live).
  */
 export function $merge(...sources: unknown[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const s of sources) if (s != null) copyProps(out, s as Bag, null);
+  let out = mergeLive?.(sources);
+  if (out === undefined) {
+    out = {};
+    for (const s of sources) if (s != null) copyProps(out, s as Bag);
+  }
   return out;
 }
 
 /** The props not destructured by name (`...rest`), getters kept. */
 export function $rest(props: Record<string, unknown>, used: string[]): Record<string, unknown> {
-  return copyProps({}, props, used);
+  return mergeLive?.([props], used) ?? copyProps({}, props, used);
 }
 
 // (server/dom.ts has the same: one module for both moved it away from the code
 // like it in this bundle, and cost the browser 48 bytes of brotli)
-function copyProps(out: Record<string, unknown>, s: Bag, skip: string[] | null) {
+function copyProps(out: Record<string, unknown>, s: Bag, skip?: string[]) {
   // a store's keys are all live: its proxy tracks them on read
   const store = s[RAW] !== undefined;
   for (const k of Object.keys(s)) {
-    if (skip !== null && skip.includes(k)) continue;
+    if (skip?.includes(k)) continue;
     const d = Object.getOwnPropertyDescriptor(s, k)!;
     Object.defineProperty(
       out,
@@ -1651,13 +1659,12 @@ function copyProps(out: Record<string, unknown>, s: Bag, skip: string[] | null) 
  * gives it none.
  */
 export function $spread(el: Element, props: Record<string, unknown> | null | undefined, svg: boolean, hasChildren: boolean) {
-  if (props == null) return;
+  if (props == null || spreadLive?.(el, props, svg, hasChildren)) return;
   const store = (props as Bag)[RAW] !== undefined;
   for (const k of Object.keys(props)) {
-    if (k === "key") continue;
     // markup as it is (innerHTML, srcdoc): only written in the JSX, never from data
-    if (isMarkup(k)) {
-      if (process.env.NODE_ENV !== "production" && props[k] != null) console.warn(markupWarning(k));
+    if (k === "key" || isMarkup(k)) {
+      if (process.env.NODE_ENV !== "production" && k !== "key" && props[k] != null) console.warn(markupWarning(k));
       continue;
     }
     const getter = store || Object.getOwnPropertyDescriptor(props, k)!.get !== undefined;
@@ -1666,9 +1673,170 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
       // the element's own children, as createElement's (the server writes them with no region markers)
       // (in the element's namespace: while wiring a template, inSVG is not its)
       if (!hasChildren) children(el, getter ? () => props.children : props.children, svg && el.localName !== "foreignObject");
-    } else if ((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110 /* on, any case */) setProp(el, k, props[k], svg);
-    else setProp(el, k, getter ? () => props[k] : props[k], svg);
+    } else setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Live spreads (compiled): `<a {...(on.value ? { title } : {})}>`, `<C {...p.attrs}>`
+// ---------------------------------------------------------------------------
+//
+// The object is made again as what it reads changes, and its keys come and go.
+// So its props are a proxy that looks a key up in its sources (the spreads and
+// what is written between them) as it is read: the last one that has it wins,
+// and one gone shows the source before. Each key read has a memo of what gives
+// it: only a key whose value changed updates, not all of the object's.
+
+/** One of the objects props are merged from: a memo of a live spread's, or `{ value }` of any other. */
+type Props = { readonly value: unknown };
+/** The sources of a live spread, and of props that hold one. */
+const LIVE = /* @__PURE__ */ Symbol();
+const sourcesOf = (props: unknown) => (props as { [LIVE]?: Props[] } | null | undefined)?.[LIVE];
+
+/**
+ * What gives a key: `[object]` to read it from (a getter's, a store's: what
+ * reads the key follows it there, so children are not made again as another
+ * source changes), `[null, value]`, or nothing, `[]`.
+ */
+type Given = [from?: Bag | null, value?: unknown];
+const sameGiven = (a: Given, b: Given) => a.length === b.length && a[0] === b[0] && a[1] === b[1];
+
+/** What a live spread's props are read from; the handler of their proxy, whose own object is `own`. */
+class LiveProps implements ProxyHandler<Bag> {
+  declare sources: Props[];
+  /** how many of the sources, from the first, may change what they give: what comes after always wins, and is copied to `own` */
+  declare n: number;
+  declare skip: string[] | undefined;
+  declare own: Bag;
+  /** its memos' owner, whoever reads a key first */
+  declare owner: Owner | null;
+  declare memos: Record<string, ReadonlySignal<Given>>;
+  constructor(sources: Props[], n: number, skip: string[] | undefined) {
+    this.sources = sources;
+    this.n = n;
+    this.skip = skip;
+    this.own = {};
+    for (const s of sources.slice(n)) copyProps(this.own, Object(s.value), skip);
+    this.owner = getOwner();
+    this.memos = Object.create(null);
+  }
+  find(k: string): Given {
+    if (!this.skip?.includes(k))
+      for (let i = this.n; i-- > 0; ) {
+        // (Object: `on.value && {…}` may be false)
+        const o = Object(this.sources[i]!.value) as Bag;
+        // (`in`: a store and live props track it, for a key that comes or goes)
+        const d = k in o ? Object.getOwnPropertyDescriptor(o, k) : undefined;
+        if (d?.enumerable) return d.get !== undefined || o[RAW] !== undefined ? [o] : [null, d.value];
+      }
+    return [];
+  }
+  given(k: string): Given {
+    // (read once, as a handler when its event comes: no memo)
+    return tracking() ? (this.memos[k] ??= runWithOwner(this.owner, () => memo(() => this.find(k), { equals: sameGiven }))).value : this.find(k);
+  }
+  keys(): Set<string> {
+    const out = new Set<string>();
+    for (const s of this.sources) for (const k of Object.keys(Object(s.value))) if (!this.skip?.includes(k)) out.add(k);
+    return out;
+  }
+  get(own: Bag, k: string | symbol, props?: unknown): unknown {
+    if (k === LIVE) return this.skip === undefined ? this.sources : [{ value: props }];
+    if (typeof k === "symbol" || Object.hasOwn(own, k)) return own[k as string];
+    const g = this.given(k);
+    return g[0] ? g[0][k] : g.length > 0 ? g[1] : own[k];
+  }
+  has(own: Bag, k: string | symbol): boolean {
+    return k in own || (typeof k === "string" && this.given(k).length > 0);
+  }
+  ownKeys(own: Bag): (string | symbol)[] {
+    return [...new Set([...this.keys(), ...Reflect.ownKeys(own)])];
+  }
+  /** A getter, but for its own: whoever takes a value for a prop that does not change is right. */
+  getOwnPropertyDescriptor(own: Bag, k: string | symbol): PropertyDescriptor | undefined {
+    return (
+      Object.getOwnPropertyDescriptor(own, k) ??
+      (typeof k === "string" && this.find(k).length > 0 ? { get: () => this.get(own, k), enumerable: true, configurable: true } : undefined)
+    );
+  }
+}
+
+/** What props over `from`, in order, without `skip`, are read from: undefined if none of them holds a live spread. */
+function liveOver(from: unknown[], skip?: string[]): LiveProps | undefined {
+  // (props that hold one give their sources: a key is looked up once)
+  const sources = from.flatMap((s) => sourcesOf(s) ?? [{ value: s }]);
+  const n = sources.findLastIndex((s) => isSignal(s) || sourcesOf(s.value) !== undefined) + 1;
+  return n > 0 ? new LiveProps(sources, n, skip) : undefined;
+}
+
+/** The same, as props (see $merge, $rest). */
+function overLive(from: unknown[], skip?: string[]): Bag | undefined {
+  const live = liveOver(from, skip);
+  return live && new Proxy(live.own, live);
+}
+
+/**
+ * Live props on an element: each key set once, as it first comes, and bound
+ * from then on, outside the effect that finds it, so nothing is made again. A
+ * handler is one listener that calls what the spread gives as the event
+ * comes (nothing once it is gone); a `ref` is called once.
+ */
+function setLive(el: Element, from: Bag, svg: boolean, hasChildren: boolean): true | undefined {
+  const live = liveOver([from]);
+  if (live === undefined) return undefined;
+  const { own, owner } = live;
+  const seen = new Set<string>();
+  renderEffect(() => {
+    let added: Bag | undefined;
+    for (const k of live.keys()) {
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const read = () => live.get(own, k);
+      let d = Object.getOwnPropertyDescriptor(own, k);
+      if (d === undefined || d.get !== undefined) {
+        d = { get: k === "ref" || k === "children" ? read : () => plain(k, read()), enumerable: true };
+        if (/^on/i.test(k)) {
+          // (a string, never set: said once, by setProp)
+          if (process.env.NODE_ENV !== "production" && typeof untrack(read) !== "function") setProp(el, k, untrack(read), svg);
+          d = {
+            value(this: Element, e: Event) {
+              const f = read();
+              if (typeof f === "function") f.call(this, e);
+            },
+            enumerable: true,
+          };
+        }
+      }
+      Object.defineProperty((added ??= {}), k, d);
+    }
+    if (added !== undefined) runWithOwner(owner, () => $spread(el, added, svg, hasChildren));
+  });
+  return true;
+}
+
+/** A live prop's value, as its binding sets it whole: a signal or a function read, in a `class` or `style` object too. */
+function plain(key: string, value: unknown): unknown {
+  const v = readThrough(value);
+  if ((key !== "class" && key !== "style") || typeof v !== "object" || v === null) return v;
+  const out: Bag = {};
+  for (const k in v) out[k] = readThrough((v as Bag)[k]);
+  // (the classes as a string: with an object's toggled one by one, a string before it would stay)
+  return key === "style" ? out : Object.keys(out).filter((k) => out[k]).join(" ");
+}
+
+/**
+ * A spread's expression that may read a signal: live if it does (see above),
+ * else its object as it is, with nothing made for it (`{...row.attrs}`). For
+ * $merge or $spread only.
+ */
+export function $live(fn: () => unknown): unknown {
+  const v = probe(fn, undefined, undefined);
+  if (!probeLive()) return v;
+  probeDrop();
+  mergeLive = overLive;
+  spreadLive = setLive;
+  // (never equal: an object changed in place and written again is looked at again)
+  return { [LIVE]: [memo(fn, { equals: false })] };
 }
 
 // ---------------------------------------------------------------------------

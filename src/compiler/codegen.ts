@@ -93,7 +93,7 @@ function listRoles(root: ElementNode): Map<ElementNode, string> {
 }
 const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
 const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$text", "$Title", "$Html", "$Meta", "$Link"];
 
@@ -113,11 +113,12 @@ const countNewlines = (s: string) => {
 const propKey = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
 
 /**
- * Props as objects in order: each spread is its own source, the props
+ * Props as objects in order: each spread is its own source (in the browser, one
+ * that may read a signal through $live, which finds out), the props
  * between spreads one object literal (live ones as getters). `extra` (the
  * children) goes in the last literal, after every spread, as JSX children win.
  */
-function propSources(attrs: Attr[], extra: string | null, thunks: string[] | null, pos: (code: string) => string = () => ""): { code: string; spread: boolean }[] {
+function propSources(attrs: Attr[], extra: string | null, thunks: string[] | null, ssr: boolean, pos: (code: string) => string = () => ""): { code: string; spread: boolean }[] {
   const out: { code: string; spread: boolean }[] = [];
   let group: string[] = [];
   const flush = () => {
@@ -127,7 +128,7 @@ function propSources(attrs: Attr[], extra: string | null, thunks: string[] | nul
   for (const a of attrs) {
     if (a.kind === "spread") {
       flush();
-      out.push({ code: `(${a.code})`, spread: true });
+      out.push({ code: !ssr && classify(a.code).live ? `_$live(() => (${a.code}))` : `(${a.code})`, spread: true });
       continue;
     }
     if (a.name === "key") continue;
@@ -540,7 +541,7 @@ export class Codegen {
       thunks.push(`children: () => (${kids.length === 1 ? kids[0]!.code : `[${kids.map((k) => k.code).join(", ")}]`})`);
       children = null;
     }
-    const sources = propSources(node.attrs, children, thunks, this.pos);
+    const sources = propSources(node.attrs, children, thunks, this.ssr, this.pos);
     // with spreads, one object that keeps every source's getters (see $merge)
     let props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
     if (hidden !== "") props = `Object.defineProperties(${props}, { ${hidden} })`;
@@ -682,7 +683,7 @@ export class Codegen {
         // markup written in the JSX (innerHTML, srcdoc): set on its own, after
         // the spread, which leaves a spread's out (see $spread)
         const markup = attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && isMarkup(a.name));
-        const sources = propSources(markup.length > 0 ? attrs.filter((a) => !(markup as Attr[]).includes(a)) : attrs, null, null);
+        const sources = propSources(markup.length > 0 ? attrs.filter((a) => !(markup as Attr[]).includes(a)) : attrs, null, null, false);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const hasChildren = el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
         ops.push(`_$spread(${ref(path)}, ${value(props)}, ${svgArg(svg)}, ${hasChildren});`);
@@ -872,7 +873,7 @@ export class Codegen {
       if (spread) {
         // markup written in the JSX (innerHTML, srcdoc): its own, as a spread's is left out (see $ss)
         const markup = el.attrs.filter((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && isMarkup(a.name));
-        const sources = propSources(markup.length > 0 ? el.attrs.filter((a) => !(markup as Attr[]).includes(a)) : el.attrs, null, null);
+        const sources = propSources(markup.length > 0 ? el.attrs.filter((a) => !(markup as Attr[]).includes(a)) : el.attrs, null, null, true);
         const props = sources.length === 1 ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
         dyn(`_$ss(${p}, ${JSON.stringify(el.name)})`);
