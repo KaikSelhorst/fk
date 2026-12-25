@@ -100,6 +100,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Routes: a page left before it showed (its data still on its way, its layout
   slow, its layout failed) no longer shows that visit's data, or its failure, on
   a later one: each visit asks the server. (#429)
+- Routes: a layout that hides its `children` and shows them again, changes what
+  wraps them, or starts with them hidden shows the page with its data (kept, or
+  loaded before it shows); it rendered with `data` undefined. The same for an
+  `<ErrorBoundary>`'s `reset` around them, and a layout saved in `fk dev`. (#432)
 
 ## [0.57.4] - 2026-12-24
 

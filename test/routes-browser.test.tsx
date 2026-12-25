@@ -2,7 +2,8 @@
 // follows what the server answers for it (test/routes.test.ts is the server).
 import { container, fire, history, window } from "./dom-shim";
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { render, resource } from "fk";
+import { ErrorBoundary, render, resource, signal } from "fk";
+import { $register } from "fk/internal/hot";
 import { navigate } from "fk/router";
 import { viewTransitions } from "../src/router";
 import { errorPages, FileRouter, preloadRoutes, formResult, pending, progress, layoutData, type RouteEntry, type ServerFn } from "fk/internal/routes";
@@ -773,6 +774,246 @@ describe("a layout's data under a router's base (a locale's prefix, a deploy bas
     unmount();
     history.replaceState(null, "", "/");
     unmount = render(() => FileRouter({ routes: team }), container());
+  });
+});
+
+describe("a layout that shows its children again: their data there first (#432)", () => {
+  type D = { data: { n: number } };
+  const open = signal(true);
+  const wide = signal(false);
+  const inner = signal(true);
+  let boom = false;
+  let resetIt = () => {};
+  const Root = (p: { children?: any }) => (
+    <main>{() => open.value ? (wide.value ? <div class="wide">{p.children}</div> : <div>{p.children}</div>) : <nav>menu</nav>}</main>
+  );
+  const Bounded = (p: { children?: any }) => (
+    <ErrorBoundary fallback={(e: unknown, reset: () => void) => ((resetIt = reset), (<b>caught {e instanceof Response ? e.status : String(e)}</b>))}>{p.children}</ErrorBoundary>
+  );
+  // each answer is numbered: a page shows the number of the request it is of
+  const page = (id: string, dir: string[], seg: string): RouteEntry => ({ id, kind: "page", dir, seg, load: true, mod: { default: (p: D) => <p>{id} {() => p.data.n}</p> } });
+  const files: RouteEntry[] = [
+    { id: "root", kind: "layout", dir: [], seg: "", load: false, mod: { default: Root } },
+    { id: "plain", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <p>plain</p> } },
+    page("one", [], "one"),
+    page("two", [], "two"),
+    page("item", ["item"], "[id]"),
+    { id: "area", kind: "layout", dir: ["area"], seg: "", load: true, mod: { default: (p: D & { children?: any }) => <section>area {p.data.n} {() => inner.value ? p.children : "closed"}</section> } },
+    page("deep", ["area"], "deep"),
+    { id: "in", kind: "page", dir: ["area"], seg: "in", load: false, mod: { default: () => <p>in {(layoutData("/area/layout") as { value: { n: number } }).value.n}</p> } },
+    { id: "bounded", kind: "layout", dir: ["bounded"], seg: "", load: false, mod: { default: Bounded } },
+    {
+      id: "risky",
+      kind: "page",
+      dir: ["bounded"],
+      seg: "risky",
+      load: true,
+      mod: {
+        default: (p: D) => {
+          if (boom) throw "boom";
+          return <p>risky {p.data.n}</p>;
+        },
+      },
+    },
+  ];
+  const oops: RouteEntry = { id: "oops", kind: "error", dir: [], seg: "", load: false, mod: { default: (p: { status: number }) => <p>error {p.status}</p> } };
+
+  let release: (() => void)[] | null = null;
+  const start = (path: string, by: Record<string, () => Response> = {}, routes = files) => {
+    open.value = inner.value = true;
+    wide.value = boom = false;
+    release = null;
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const { path, id } = dataOf(input);
+      const n = asked.push(`${id} ${path}`);
+      if (release !== null) await new Promise<void>((r) => release!.push(r));
+      return by[path]?.() ?? Response.json({ n });
+    }) as typeof fetch;
+    history.replaceState(null, "", path);
+    const root = container();
+    const app = () => (unmount = render(() => FileRouter({ routes, errors: errorPages }), root));
+    return { root, asked, app, to: (to: string) => (navigate(to as "/"), tick()) };
+  };
+  const opened = async (path: string, by?: Record<string, () => Response>, routes?: RouteEntry[]) => {
+    const s = start(path, by, routes);
+    s.app();
+    await tick();
+    await tick();
+    return s;
+  };
+  /** The requests held until `answerAll()`. */
+  const hold = () => (release = []);
+  const answerAll = async () => {
+    const r = release!;
+    release = null;
+    for (const f of r) f();
+    await tick();
+    await tick();
+  };
+
+  test("hidden and shown, its wrapper changed: at once, the data kept; a later visit asks again", async () => {
+    const { root, asked, to } = await opened("/one");
+    expect(html(root)).toBe("<main><div><p>one 1</p></div></main>");
+    open.value = false;
+    expect(html(root)).toBe("<main><nav>menu</nav></main>");
+    open.value = true;
+    expect(html(root)).toBe("<main><div><p>one 1</p></div></main>");
+    wide.value = true;
+    expect(html(root)).toBe('<main><div class="wide"><p>one 1</p></div></main>');
+    expect(asked).toEqual(["one /one"]);
+    await to("/two");
+    expect(html(root)).toContain("two 2");
+    await to("/one");
+    expect(html(root)).toContain("one 3");
+  });
+
+  test("left while hidden: the data goes, a later visit asks again", async () => {
+    const { root, asked, to } = await opened("/one");
+    open.value = false;
+    await to("/");
+    open.value = true;
+    expect(html(root)).toBe("<main><div><p>plain</p></div></main>");
+    await to("/one");
+    expect(asked).toEqual(["one /one", "one /one"]);
+    expect(html(root)).toContain("one 2");
+  });
+
+  test("a menu closed by the click on its link: the page left stays, with its data, until the next one's is there", async () => {
+    const { root, asked, to } = await opened("/one");
+    open.value = false;
+    hold();
+    await to("/two");
+    open.value = true;
+    expect(html(root)).toBe("<main><div><p>one 1</p></div></main>");
+    await answerAll();
+    expect(html(root)).toBe("<main><div><p>two 2</p></div></main>");
+    expect(asked).toEqual(["one /one", "two /two"]);
+  });
+
+  test("the query and the parameter changed while hidden: the data is the location's", async () => {
+    const { root, asked, to } = await opened("/item/1");
+    open.value = false;
+    await to("/item/1?q=x");
+    hold();
+    open.value = true;
+    // nothing until it is there, never `data` undefined
+    expect(html(root)).toBe("<main><div></div></main>");
+    await answerAll();
+    expect(html(root)).toContain("item 2");
+    open.value = false;
+    await to("/item/2");
+    open.value = true;
+    expect(html(root)).toContain("item 3");
+    expect(asked).toEqual(["item /item/1", "item /item/1?q=x", "item /item/2"]);
+  });
+
+  test("a layout that starts closed: its page's data asked for as it opens", async () => {
+    const { root, asked, app } = start("/one");
+    open.value = false;
+    app();
+    await tick();
+    expect(asked).toEqual([]);
+    open.value = true;
+    expect(html(root)).toBe("<main><div></div></main>");
+    await tick();
+    expect(html(root)).toBe("<main><div><p>one 1</p></div></main>");
+    expect(asked).toEqual(["one /one"]);
+  });
+
+  test("a nested layout with a load, and what reads its data below it", async () => {
+    const { root, asked } = await opened("/area/deep");
+    expect(html(root)).toBe("<main><div><section>area 1 <p>deep 2</p></section></div></main>");
+    open.value = false;
+    open.value = true;
+    inner.value = false;
+    expect(html(root)).toContain("closed");
+    inner.value = true;
+    expect(html(root)).toBe("<main><div><section>area 1 <p>deep 2</p></section></div></main>");
+    expect(asked.length).toBe(2);
+    unmount!();
+    // closed at first: the layout's, then its page
+    const closed = start("/area/in");
+    open.value = false;
+    closed.app();
+    open.value = true;
+    await tick();
+    expect(html(closed.root)).toBe("<main><div><section>area 1 <p>in 1</p></section></div></main>");
+  });
+
+  test("a load that fails as it opens: the error page; one that redirects: the page it goes to", async () => {
+    const by = {
+      "/one": () => new Response("no", { status: 403 }),
+      "/two": () => new Response(null, { status: 204, headers: { "x-fk-redirect": "/" } }),
+      // a guard on the layout, whose page is in its folder too
+      "/area/deep": () => new Response(null, { status: 204, headers: { "x-fk-redirect": "/area/in" } }),
+    };
+    for (const [path, shown] of [["/one", "<main><div><p>error 403</p></div></main>"], ["/two", "<main><div><p>plain</p></div></main>"], ["/area/deep", "<main><div><section>area 2 <p>in 2</p></section></div></main>"]] as const) {
+      const { root, app } = start(path, by, [...files, oops]);
+      open.value = false;
+      app();
+      open.value = true;
+      await tick();
+      await tick();
+      expect(html(root)).toBe(shown);
+      unmount!();
+    }
+  });
+
+  test("the reader leaves before the data is there: its failure is not shown; back, asked again", async () => {
+    let status = 403;
+    const { root, app, to } = start("/one", { "/one": () => Response.json({ n: 9 }, { status }) }, [...files, oops]);
+    open.value = false;
+    app();
+    hold();
+    open.value = true;
+    const [one] = release!;
+    await to("/two");
+    one!();
+    await tick();
+    expect(html(root)).toBe("<main><div></div></main>");
+    await answerAll();
+    expect(html(root)).toBe("<main><div><p>two 2</p></div></main>");
+    status = 200;
+    await to("/one");
+    expect(html(root)).toBe("<main><div><p>one 9</p></div></main>");
+  });
+
+  test("an ErrorBoundary around the children: reset asks for a failed load again, and shows a page that threw with its data", async () => {
+    let status = 500;
+    const { root, asked, to } = await opened("/", { "/bounded/risky": () => (status === 200 ? Response.json({ n: 7 }) : new Response("down", { status })) }, [...files, oops]);
+    await to("/bounded/risky");
+    expect(html(root)).toContain("caught 500");
+    resetIt();
+    await tick();
+    expect(html(root)).toContain("caught 500");
+    status = 200;
+    resetIt();
+    await tick();
+    expect(html(root)).toContain("risky 7");
+    expect(asked.length).toBe(3);
+    boom = true;
+    wide.value = true;
+    expect(html(root)).toContain("caught boom");
+    boom = false;
+    resetIt();
+    expect(html(root)).toContain("risky 7");
+    expect(asked.length).toBe(3);
+  });
+
+  test("a layout saved in fk dev: its page stays, with its data, and with the new one once the server's load has changed", async () => {
+    const Old = (p: { children?: any }) => <main>old {p.children}</main>;
+    $register("/routes/layout.tsx", { Old });
+    const { root } = await opened("/one", {}, [{ ...files[0]!, mod: { default: Old } }, ...files.slice(1)]);
+    expect(html(root)).toBe("<main>old <p>one 1</p></main>");
+    $register("/routes/layout.tsx", { Old: (p: { children?: any }) => <main>new {p.children}</main> });
+    await Promise.resolve();
+    expect(html(root)).toBe("<main>new <p>one 1</p></main>");
+    // both at once, the page made again while its data loads
+    dispatchEvent(new Event("fk:data"));
+    $register("/routes/layout.tsx", { Old: (p: { children?: any }) => <main>newer {p.children}</main> });
+    await tick();
+    expect(html(root)).toBe("<main>newer <p>one 2</p></main>");
   });
 });
 

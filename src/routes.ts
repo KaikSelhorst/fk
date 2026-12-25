@@ -22,7 +22,7 @@ import { baseUrl, scriptUrl } from "./elements";
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent } from "./dom";
 import { effect, memo, onCleanup, renderEffect, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Called, type Resource } from "./resource";
-import { href, linkRoute, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type Pattern, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import { href, linkRoute, matched, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type Pattern, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
 import { errors, FILE, FN, limits, loading, MAX_SIZE, senders, serverFns } from "./fn";
 import { BadBody, formBody, jsonBody, TooLarge, type Disk } from "./form-body";
@@ -862,6 +862,16 @@ const cache = new Map<string, { key: string; data: unknown; failed?: unknown }>(
 const cached = (e: RouteEntry, path: string) => cache.get(e.id)?.key === dataKey(e, path);
 
 /**
+ * The routes of the page shown that are not in it for now, their data kept: a
+ * layout hid its children, or makes them again (see routeComponent).
+ */
+const hidden = new Set<string>();
+/** Drops the hidden routes' data, but for the routes `on` the page. */
+function dropHidden(ctx: Ctx, on: unknown[] = []) {
+  for (const id of hidden) if (!on.includes(ctx.comps.get(id))) (hidden.delete(id), cache.delete(id));
+}
+
+/**
  * In development, the routes' data shown: fk dev reloads the server's modules
  * on a save and tells the page ("fk:data"), which loads them again (a
  * changed load shows, the page keeps its state).
@@ -876,7 +886,7 @@ if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
 /** Each route's data request on its way, for its key: one request, however many ask. */
 const fetching = new Map<string, { key: string; p: Promise<unknown> }>();
 
-/** The routes on the page, by id: their data stays while they are (see routeComponent). */
+/** The routes on the page, by id: their data stays while they are, and while a layout hides them (see hidden, routeComponent). */
 const mounted = new Set<string>();
 
 /**
@@ -890,7 +900,7 @@ function forget(routes: RouteEntry[], loc: { pathname: string; search: string },
     const c = cache.get(e.id);
     const f = fetching.get(e.id);
     if (c === undefined && f === undefined) continue;
-    const on = mounted.has(e.id);
+    const on = mounted.has(e.id) || hidden.has(e.id);
     const key = (on || !ended) && covers(e, loc.pathname) ? dataKey(e, loc.pathname + loc.search) : null;
     if (f?.key !== key) fetching.delete(e.id);
     if (!on && c?.key !== key) cache.delete(e.id);
@@ -1133,14 +1143,21 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
     const loc = url();
     const m = moduleOf(e)!;
     let data: Resource<unknown> | null = null;
+    // (on the server, and hydrating what it sent, at once)
+    let shown = request !== undefined || shared.data !== null;
     if (e.load) {
       // what its data depends on, while the location is one it renders (a
-      // page being left does not load for the next page's path)
-      let last = "";
+      // page being left does not load for the next page's path: made again
+      // there, it shows what was kept, or nothing)
+      let last: string | undefined = "";
       data = resource(
         () => {
           const l = loc.value;
           if (covers(e, l.pathname)) last = dataKey(e, l.pathname + l.search);
+          else if (!shown) {
+            const c = cache.get(e.id);
+            last = c?.failed === undefined ? c?.key : undefined;
+          }
           return last;
         },
         () => {
@@ -1154,9 +1171,15 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
             return out instanceof Promise ? out.then(sent) : sent(out);
           }
           // fetched ahead (the router waited for it), else now
-          const path = location.pathname + location.search;
-          const c = cached(e, path) ? cache.get(e.id)! : null;
-          if (c === null) return fetchData(e, path);
+          const c = cache.get(e.id);
+          if (c === undefined || c.key !== last) {
+            const get = (): Promise<unknown> => {
+              const path = location.pathname + location.search;
+              // (no data, a redirect: to a page this layout is around too, its data there)
+              return fetchData(e, path).then((d) => (d === undefined && last === dataKey(e, location.pathname + location.search) ? get() : d));
+            };
+            return get();
+          }
           if (c.failed !== undefined) throw c.failed;
           return c.data;
         },
@@ -1174,11 +1197,17 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
         // in the browser, what the server sent counts as fetched for its key
         if (!cache.has(e.id)) {
           const d = untrack(() => data!.value);
-          if (d !== undefined) cache.set(e.id, { key: last, data: d });
+          if (d !== undefined) cache.set(e.id, { key: last!, data: d });
         }
-        // its data lives while it is on the page: a later visit loads it again
+        // its data lives while its route is the page's, hidden by a layout or
+        // not: a later visit loads it again (and so does a failure's reset)
         mounted.add(e.id);
-        onCleanup(() => (mounted.delete(e.id), cache.delete(e.id)));
+        hidden.delete(e.id);
+        onCleanup(() => {
+          mounted.delete(e.id);
+          if (ctx.on!.peek().includes(C) && cache.get(e.id)?.failed === undefined) hidden.add(e.id);
+          else cache.delete(e.id);
+        });
         // here too a load that failed fails the page, read or not: as it shows, or
         // later (it stays while its parameters change); not once the reader has
         // left for another page, which this one waits for
@@ -1196,7 +1225,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
     const read = () => data?.value;
     // a layout: what it wraps finds its data by its key (layoutData)
     const scope: LayoutScope | null = e.kind === "layout" ? { dir: e.dir, read, up: readContext(LayoutContext) } : null;
-    return untrack(
+    const page = () => untrack(
       () =>
         new FkElement(m.default!, {
           get data() {
@@ -1217,6 +1246,15 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
           },
         }),
     );
+    if (data === null || shown || (shown = untrack(() => data!.value) !== undefined)) return page();
+    // made again by a layout, with no navigation to wait for its data (one that
+    // starts with its children hidden never had it): shown once it is there
+    const ready = memo(() => {
+      if (shown) return true;
+      if (data!.error !== undefined) throw data!.error;
+      return (shown = data!.value !== undefined);
+    });
+    return () => (ready.value ? page() : null);
   };
   if (request === undefined) {
     // the router waits for these before showing the route (see fk/router)
@@ -1277,6 +1315,8 @@ interface Ctx {
   comps: Map<string, MaybeLazy>;
   /** the error pages' boundary, when the app has any (see errorPages) */
   errors: typeof Fallible | undefined;
+  /** in the browser: the route components of the page shown */
+  on?: ReadonlySignal<unknown[]>;
 }
 
 interface Folder {
@@ -1394,6 +1434,8 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
   const shown = (f: ErrorProps, reset: () => void) => {
     // a navigation from it: the routes render again once the route there is ready (as the router waits)
     let from = loc.peek();
+    // (what was below it too: asked for again)
+    dropHidden(ctx);
     // (one of a page being left, for a navigation out of its folder: that one goes on)
     if (covers(err, from.pathname)) forget(ctx.routes, from, true);
     effect(() => {
@@ -1481,6 +1523,9 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
     listenPress();
     errorFiles = props.errors !== undefined ? props.routes.filter((e) => e.kind === "error") : [];
     styles = props.styles;
+    const on = (ctx.on = matched());
+    effect(() => dropHidden(ctx, on.value));
+    onCleanup(() => dropHidden(ctx));
     const loc = url();
     effect(() => forget(props.routes, loc.value));
     if (process.env.NODE_ENV !== "production") (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devRoutes")] = () => shownRoutes(props.routes);

@@ -404,7 +404,11 @@ until the next route's module and data are there; one request per route and
 visit. What a visit asked for goes with it: on each navigation, and when an
 error page shows, `forget` drops the data (and the requests on their way) of
 the routes neither on the page nor at the location, by each route's own key, so
-two pages of a folder still share their layout's request. The pointer over a link loads its route's module only. fk/routes
+two pages of a folder still share their layout's request. A layout may hide its
+children and show them again (or be saved in fk dev): their data stays while
+their route is the one matched (`hidden`), and a route rendered with no data
+yet (a layout that starts closed) waits for it itself. The pointer over a link
+loads its route's module only. fk/routes
 listens for the mouse staying over a link (65 ms; a touch presses at once)
 or a link pressed (the router tells which route it goes to) and sends the
 data request ahead, which the click's navigation takes if it was sent less

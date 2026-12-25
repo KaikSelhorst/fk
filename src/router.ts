@@ -546,6 +546,12 @@ export function linkRoute(e: Event): [(MaybeLazy | undefined)[], string] | null 
   return r === null ? null : [r[0].branch.routes.map((x) => x.component as MaybeLazy | undefined), r[1]];
 }
 
+/** The components of the routes on screen (hidden by a layout or not), as a signal: for fk/routes, which keeps their data (not imported, not in the bundle). */
+export function matched(): ReadonlySignal<unknown[]> {
+  const s = state();
+  return memo(() => (s.made.value, s.match?.value?.branch.routes.map((r) => r.component) ?? []));
+}
+
 /** The pathname's segments, decoded: one memo per state, made on first use (outside any owner: it lives as long as the state). */
 const path = (s: RouterState) => (s.segs ??= runWithOwner(null, () => memo(() => segments(s.loc.value.pathname))));
 
