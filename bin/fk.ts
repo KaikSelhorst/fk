@@ -1577,9 +1577,10 @@ function routesOrStop<T>(read: () => T): T {
 }
 
 /** What `fk build` writes into its folder (with a server), files and folders: see builtByFk. */
-// (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker; server, server.exe on Windows: --compile's executable)
-const BUILT_FILES = new Set(["server.js", "server.js.map", "server", "server.exe", "worker.js", "worker.js.map", "wrangler.json"]);
-const BUILT_FOLDERS = new Set(["client", "static", "assets", ".wrangler"]);
+// (.wrangler: what wrangler writes beside dist/wrangler.json as it deploys or runs the Worker; server, server.exe on Windows: --compile's executable;
+// the CSS's maps and _fk, a Worker's copies of its images: written up to 0.57.4, see buildSSR)
+const BUILT_FILES = new Set(["server.js", "server.js.map", "server.css.map", "server", "server.exe", "worker.js", "worker.js.map", "worker.css.map", "wrangler.json"]);
+const BUILT_FOLDERS = new Set(["client", "static", "assets", "_fk", ".wrangler"]);
 
 /**
  * The entries of a folder that are a server build's of fk's: none unless it has
@@ -1648,7 +1649,12 @@ function checkOutdir(outdir: string, root: string) {
   // a build killed as it ran: what it wrote, and the last whole one (see setAside)
   if (entries.some((e) => e.name === PREVIOUS && e.isDirectory())) return;
   const server = builtByFk(entries);
-  const other = entries.map((e) => e.name).filter((n) => !server.has(n) && !built.has(n));
+  // the server's copy of an image, up to 0.57.4: named by its content, the same bytes in client/ (any other file is yours)
+  const copy = (e: Dirent) => {
+    const sent = join(outdir, "client", e.name);
+    return server.has("client") && e.isFile() && /-[a-z0-9]{8}\.\w+$/.test(e.name) && existsSync(sent) && readFileSync(join(outdir, e.name)).equals(readFileSync(sent));
+  };
+  const other = entries.filter((e) => !server.has(e.name) && !built.has(e.name) && !copy(e)).map((e) => e.name);
   if (other.length > 0)
     stop(
       `--outdir ${outdir} has files fk build did not write (${other.slice(0, 5).join(", ")}${other.length > 5 ? ", …" : ""}); ` +
@@ -2070,8 +2076,9 @@ export { FkSession };
     for (const log of result.logs) console.error(log);
     process.exit(1);
   }
-  // the server's copy of the CSS its modules import: the pages link the client's
-  for (const o of result.outputs) if (o.kind === "asset" && o.path.endsWith(".css")) rmSync(o.path, { force: true });
+  // the server's copies of what its modules import (the CSS and its map, images): the pages ask for the client's, in
+  // assets/, and a Worker has no disk to read them from
+  for (const n of ["worker.css", "worker.css.map", "_fk"]) rmSync(join(outdir, n), { recursive: true, force: true });
   const file = join(outdir, "worker.js");
   const code = readFileSync(file, "utf8");
   // Bun's own API in the app's code: undefined on Workers
@@ -2340,9 +2347,10 @@ serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)}${
     for (const log of result.logs) console.error(log);
     process.exit(1);
   }
-  // the server's copy of the CSS its modules import: the pages link the client's
+  // the server's copies of what its modules import (the CSS and its map, images): the pages ask for the client's
+  // (a file the client does not have, imported by the server's code alone, stays: that code may read it)
   const serverOut = result.outputs.filter((o) => {
-    if (o.kind !== "asset" || !o.path.endsWith(".css")) return true;
+    if (!/\.css(\.map)?$/.test(o.path) && !(o.kind === "asset" && existsSync(join(clientDir, relative(outdir, o.path))))) return true;
     rmSync(o.path, { force: true });
     return false;
   });

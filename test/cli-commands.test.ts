@@ -90,12 +90,12 @@ describe("cli", () => {
     try {
       cpSync(EXAMPLE, dir, { recursive: true });
       rmSync(join(dir, "dist"), { recursive: true, force: true });
-      const files = ["packages/server/index.ts", "packages/client/main.ts", "lib/assets/logo.svg", "api/server.js", "api/client/main.js", "bundles/server.js/a.js", "bundles/server.js.map/a.js", "bundles/client/a.js"];
+      const files = ["packages/server/index.ts", "packages/client/main.ts", "lib/assets/logo.svg", "api/server.js", "api/client/main.js", "bundles/server.js/a.js", "bundles/server.js.map/a.js", "bundles/client/a.js", "styles/server.css.map", "styles/client/a.js"];
       for (const f of files) {
         mkdirSync(join(dir, f, ".."), { recursive: true });
         writeFileSync(join(dir, f), "mine");
       }
-      for (const [out, names] of [["packages", "client, server"], ["lib", "assets"], ["api", "client, server.js"], ["bundles", "client, server.js, server.js.map"]] as const) {
+      for (const [out, names] of [["packages", "client, server"], ["lib", "assets"], ["api", "client, server.js"], ["bundles", "client, server.js, server.js.map"], ["styles", "client, server.css.map"]] as const) {
         const r = Bun.spawnSync([process.execPath, CLI, "build", "--outdir", out], { cwd: dir, stdout: "pipe", stderr: "pipe" });
         expect(r.exitCode).toBe(1);
         const found = /has files fk build did not write \(([^)]*)\)/.exec(r.stderr.toString())?.[1];
@@ -106,6 +106,48 @@ describe("cli", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30000);
+
+  test("an app importing CSS and images builds again over its own dist/, --compile too, and over one from fk 0.57.4 (#430)", () => {
+    const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));
+    try {
+      const dist = join(dir, "dist");
+      mkdirSync(join(dir, "routes"));
+      // (past 128 kB: a file, not written into the CSS)
+      writeFileSync(join(dir, "routes/photo.png"), Buffer.alloc(200_000, 1));
+      writeFileSync(join(dir, "routes/hero.png"), Buffer.alloc(200_000, 2));
+      writeFileSync(join(dir, "routes/app.css"), '.a { background: url("./hero.png") }\n');
+      writeFileSync(join(dir, "routes/index.tsx"), 'import "./app.css";\nimport photo from "./photo.png";\nexport default () => <img class="a" src={photo} />;\n');
+      const build = (...a: string[]) => {
+        const r = Bun.spawnSync([process.execPath, CLI, "build", ...a], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+        return [r.exitCode, r.stderr.toString(), readdirSync(dist).sort()];
+      };
+      const whole = ["client", "server.js", "server.js.map"];
+      expect(build()).toEqual([0, "", whole]);
+      expect(build("--compile")).toEqual([0, "", [...whole, process.platform === "win32" ? "server.exe" : "server"].sort()]);
+      expect(build()).toEqual([0, "", whole]);
+      // the images are the client's, the page's URL naming one
+      const images = readdirSync(join(dist, "client")).filter((f) => f.endsWith(".png")).sort();
+      expect(images.map((f) => f.replace(/-[a-z0-9]{8}\./, "."))).toEqual(["hero.png", "photo.png"]);
+      expect(readFileSync(join(dist, "server.js"), "utf8")).toContain(`"/${images[1]}"`);
+      // what fk 0.57.4 left beside server.js: the CSS's map, the server's copies of the images
+      const old = () => {
+        writeFileSync(join(dist, "server.css.map"), "{}");
+        for (const f of images) cpSync(join(dist, "client", f), join(dist, f));
+      };
+      old();
+      expect(build()).toEqual([0, "", whole]);
+      // a file of yours beside them, named as they are: refused, kept
+      old();
+      writeFileSync(join(dist, "photo-abcdefgh.png"), "mine");
+      writeFileSync(join(dist, images[0]!), "mine");
+      const [code, err] = build();
+      expect(code).toBe(1);
+      expect(/did not write \(([^)]*)\)/.exec(err as string)?.[1]?.split(", ").sort()).toEqual([images[0]!, "photo-abcdefgh.png"]);
+      expect(readFileSync(join(dist, "photo-abcdefgh.png"), "utf8")).toBe("mine");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60000);
 
   test("fk build index.html: the outdir checked and emptied as with routes/ (#148)", () => {
     const dir = mkdtempSync(join(import.meta.dir, ".fk-page-"));

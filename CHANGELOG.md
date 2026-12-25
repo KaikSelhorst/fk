@@ -36,6 +36,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   with plain ones only, 0 B with none. (#422)
 - `fk/virtual`: a handler given to `VirtualList` as a live prop
   (`onClick={p.onClick}`) is attached; it was left out. (#422)
+- `fk build`: an app that imports CSS, or an image, builds again over its own
+  `dist/`; the second build refused it for files the first one wrote
+  (`server.css.map`, the server's copy of the image), no longer written. A
+  `dist/` that has them from an earlier version is accepted. (#430)
 
 ## [0.57.4] - 2026-12-24
 

@@ -1,7 +1,7 @@
 // fk build --target cloudflare: what it writes and refuses, and the Worker run in Bun with Cloudflare's
 // bindings faked (its logic; workerd's own behavior: FK_TEST_WRANGLER=1 runs it in wrangler dev, on Node)
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const CLI = resolve(import.meta.dir, "../bin/fk.ts");
@@ -115,6 +115,28 @@ describe("fk build --target cloudflare", () => {
     mkdirSync(join(dist, ".wrangler/state"), { recursive: true });
     const again = Bun.spawnSync([process.execPath, CLI, "build", "--target", "cloudflare"], { cwd: top, stdout: "pipe", stderr: "pipe" });
     expect(again.stderr.toString()).toBe("");
+  });
+
+  test("an app importing CSS and an image builds again over its own dist/, and over one from fk 0.57.4 (#430)", () => {
+    const b = build({
+      "package.json": '{ "name": "shop" }',
+      "routes/app.css": ".a { color: red }\n",
+      "routes/photo.png": "\x01".repeat(200_000),
+      "routes/index.tsx": 'import "./app.css";\nimport photo from "./photo.png";\nexport default () => <img class="a" src={photo} />;\n',
+    });
+    tops.push(b.top);
+    const dist = join(b.top, "dist");
+    const whole = ["assets", "worker.js", "worker.js.map", "wrangler.json"];
+    expect([b.code, b.err, readdirSync(dist).sort()]).toEqual([0, "", whole]);
+    // the image: the assets', at the URL the Worker's pages name
+    const image = readdirSync(join(dist, "assets/_fk")).find((f) => f.endsWith(".png"))!;
+    expect(readFileSync(join(dist, "worker.js"), "utf8")).toContain(`"/_fk/${image}"`);
+    // what fk 0.57.4 left beside worker.js: the CSS's map, the Worker's copy of the image
+    writeFileSync(join(dist, "worker.css.map"), "{}");
+    mkdirSync(join(dist, "_fk"));
+    writeFileSync(join(dist, "_fk", image), readFileSync(join(dist, "assets/_fk", image)));
+    const again = Bun.spawnSync([process.execPath, CLI, "build", "--target", "cloudflare"], { cwd: b.top, stdout: "pipe", stderr: "pipe" });
+    expect([again.exitCode, again.stderr.toString(), readdirSync(dist).sort()]).toEqual([0, "", whole]);
   });
 
   test("the Worker answers: pages, a static page after its middleware, objectStore() sessions, after()", async () => {
