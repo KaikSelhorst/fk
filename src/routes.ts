@@ -275,8 +275,8 @@ function dataKey(e: RouteEntry, path: string): string {
   return "/" + segs.slice(0, e.dir.length).join("/");
 }
 
-/** Whether route `e` renders at `pathname` (a page: its pattern matches; a layout: the path is in its folder). */
-const covers = (e: RouteEntry, pathname: string) => matchPattern(patternOf(e), segments(pathname), e.kind === "layout") !== null;
+/** Whether route `e` renders at `pathname` (a page: its pattern matches; a layout, an error page: the path is in its folder). */
+const covers = (e: RouteEntry, pathname: string) => matchPattern(patternOf(e), segments(pathname), e.kind !== "page") !== null;
 
 /** A load that threw at once, kept so every caller in the request throws it again. */
 class Thrown {
@@ -873,8 +873,29 @@ if (process.env.NODE_ENV !== "production" && typeof window !== "undefined")
     for (const r of live) r.refetch();
   });
 
-/** Data requests on their way, by route and key: one request each, however many ask. */
-const fetching = new Map<string, Promise<unknown>>();
+/** Each route's data request on its way, for its key: one request, however many ask. */
+const fetching = new Map<string, { key: string; p: Promise<unknown> }>();
+
+/** The routes on the page, by id: their data stays while they are (see routeComponent). */
+const mounted = new Set<string>();
+
+/**
+ * The data a visit left behind, dropped: the reader is at `loc` now, so what
+ * was loaded, or is on its way, for a page they left before it showed is not
+ * a later visit's. `ended`: an error page shows there, and the routes below
+ * what failed never will.
+ */
+function forget(routes: RouteEntry[], loc: { pathname: string; search: string }, ended?: boolean) {
+  for (const e of routes) {
+    const c = cache.get(e.id);
+    const f = fetching.get(e.id);
+    if (c === undefined && f === undefined) continue;
+    const on = mounted.has(e.id);
+    const key = (on || !ended) && covers(e, loc.pathname) ? dataKey(e, loc.pathname + loc.search) : null;
+    if (f?.key !== key) fetching.delete(e.id);
+    if (!on && c?.key !== key) cache.delete(e.id);
+  }
+}
 
 /**
  * Requests sent ahead of a link's click (by route and key), when the mouse
@@ -983,17 +1004,22 @@ const A_PAGE = { kind: "page" } as RouteEntry;
 function fetchData(e: RouteEntry, path: string): Promise<unknown> {
   const key = dataKey(e, path);
   const k = e.id + " " + key;
-  let p = fetching.get(k);
+  const on = fetching.get(e.id);
+  let p = on?.key === key ? on.p : undefined;
   if (p === undefined) {
+    // (dropped since, the reader gone elsewhere: its answer is kept for no one, see forget)
+    const keep = (data: unknown, failed?: unknown) => fetching.get(e.id)?.p === p && cache.set(e.id, { key, data, failed });
+    const done = () => fetching.get(e.id)?.p === p && fetching.delete(e.id);
     const sent = ahead.get(k);
     ahead.delete(k);
     p = (fresh(sent) ? sent!.res : ask(e, path))
       .then((r) => {
         // the load redirected: go there instead (the route it leaves never shows), if the reader is still
-        // going there (a slow answer for a page left since: nothing, it would take them away from where they went)
+        // going there (a slow answer for a page left since: nothing, it would take them away from where they went;
+        // left and gone to again: that visit's own answer says)
         const to = r.headers.get("x-fk-redirect");
         if (to !== null) {
-          if (here(path)) navigate(to, { replace: true });
+          if (here(path) && (fetching.get(e.id)?.p ?? p) === p) navigate(to, { replace: true });
           return undefined;
         }
         // a status the load answered (a Response it threw or returned), or its
@@ -1003,7 +1029,7 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
           // no error page above it: the page loaded, the server's answer (the router waits for it);
           // on a static host (fk build --static), no file there: the host's answer for the page (a redirect's file)
           if (process.env.FK_STATIC !== undefined || !covered(e)) {
-            fetching.delete(k);
+            done();
             // (a page left since: not loaded again where the reader is now)
             return here(path) ? new Promise<never>(() => reload()) : undefined;
           }
@@ -1013,17 +1039,17 @@ function fetchData(e: RouteEntry, path: string): Promise<unknown> {
           ).then((b) => {
             (r as { [BODY]?: unknown })[BODY] = b;
             // kept as data is: the page the router then shows starts failed
-            cache.set(e.id, { key, data: undefined, failed: r });
+            keep(undefined, r);
             throw r;
           });
         }
         return r.json().then((d) => {
-          cache.set(e.id, { key, data: d });
+          keep(d);
           return d;
         });
       })
-      .finally(() => fetching.delete(k));
-    fetching.set(k, p);
+      .finally(done);
+    fetching.set(e.id, { key, p });
   }
   return p;
 }
@@ -1151,7 +1177,8 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
           if (d !== undefined) cache.set(e.id, { key: last, data: d });
         }
         // its data lives while it is on the page: a later visit loads it again
-        onCleanup(() => cache.delete(e.id));
+        mounted.add(e.id);
+        onCleanup(() => (mounted.delete(e.id), cache.delete(e.id)));
         // here too a load that failed fails the page, read or not: as it shows, or
         // later (it stays while its parameters change); not once the reader has
         // left for another page, which this one waits for
@@ -1224,8 +1251,9 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
     // a link pointed at or pressed: its data is asked for now, for the
     // click that follows (an answer asked for long before, asked again)
     C.press = (path: string) => {
-      const k = e.id + " " + dataKey(e, path);
-      if (e.load && !cached(e, path) && !fetching.has(k) && !fresh(ahead.get(k))) {
+      const key = dataKey(e, path);
+      const k = e.id + " " + key;
+      if (e.load && !cached(e, path) && fetching.get(e.id)?.key !== key && !fresh(ahead.get(k))) {
         const res = ask(e, path);
         const a: { res: Promise<Response>; at: number; data?: unknown } = { res, at: performance.now() };
         // the page's data read as it arrives (not at the click, a task later); the Response itself kept for the rest
@@ -1366,6 +1394,8 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
   const shown = (f: ErrorProps, reset: () => void) => {
     // a navigation from it: the routes render again once the route there is ready (as the router waits)
     let from = loc.peek();
+    // (one of a page being left, for a navigation out of its folder: that one goes on)
+    if (covers(err, from.pathname)) forget(ctx.routes, from, true);
     effect(() => {
       const l = loc.value;
       if (l === from) return;
@@ -1451,6 +1481,8 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
     listenPress();
     errorFiles = props.errors !== undefined ? props.routes.filter((e) => e.kind === "error") : [];
     styles = props.styles;
+    const loc = url();
+    effect(() => forget(props.routes, loc.value));
     if (process.env.NODE_ENV !== "production") (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devRoutes")] = () => shownRoutes(props.routes);
   }
   const app = new FkElement(Router, {

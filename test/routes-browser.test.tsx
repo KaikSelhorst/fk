@@ -506,6 +506,141 @@ describe("data ahead of a click: never kept for later", () => {
     });
 });
 
+describe("data of a page left before it showed: never kept for a later visit (#429)", () => {
+  // every request waits for its answer; a page shows the number of the request it is of
+  const files: RouteEntry[] = [
+    { id: "start", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <p>start</p> } },
+    { id: "cart", kind: "page", dir: [], seg: "cart", load: true, mod: { default: (p: { data: { n: number } }) => <p>cart {p.data.n}</p> } },
+    { id: "area", kind: "layout", dir: ["area"], seg: "", load: true, mod: { default: (p: { data: { n: number }; children?: any }) => <section>area {p.data.n} {p.children}</section> } },
+    { id: "item", kind: "page", dir: ["area"], seg: "[id]", load: true, mod: { default: (p: { data: { n: number } }) => <p>item {() => p.data.n}</p> } },
+    { id: "oops", kind: "error", dir: [], seg: "", load: false, mod: { default: (p: { status: number }) => <p>error {p.status}</p> } },
+  ];
+  const app = () => {
+    const sent: { of: string; answer: (r?: Response) => Promise<unknown> }[] = [];
+    globalThis.fetch = ((input: RequestInfo | URL) =>
+      new Promise<Response>((done) => {
+        const { path, id } = dataOf(input);
+        const n = sent.length + 1;
+        sent.push({ of: `${id} ${path}`, answer: (r = Response.json({ n })) => (done(r), tick()) });
+      })) as typeof fetch;
+    const root = container();
+    unmount = render(() => FileRouter({ routes: files, errors: errorPages }), root);
+    const to = (path: string) => (navigate(path as "/"), tick());
+    return { root, sent, to, asked: () => sent.map((s) => s.of) };
+  };
+
+  test("left before the answer: the next visit asks again, whether the answer came in between or not", async () => {
+    const { root, sent, to, asked } = app();
+    await to("/cart");
+    await to("/");
+    await sent[0]!.answer();
+    await to("/cart");
+    expect(asked()).toEqual(["cart /cart", "cart /cart"]);
+    await to("/");
+    // the second visit's still on its way: the third has its own
+    await to("/cart");
+    expect(asked().length).toBe(3);
+    await sent[1]!.answer();
+    expect(html(root)).toBe("<p>start</p>");
+    await sent[2]!.answer();
+    expect(html(root)).toBe("<p>cart 3</p>");
+  });
+
+  test("left and gone to again: the first visit's redirect is not followed", async () => {
+    const { root, sent, to } = app();
+    await to("/cart");
+    await to("/");
+    await to("/cart");
+    await sent[0]!.answer(new Response(null, { status: 204, headers: { "x-fk-redirect": "/" } }));
+    expect(location.pathname).toBe("/cart");
+    await sent[1]!.answer();
+    expect(html(root)).toBe("<p>cart 2</p>");
+  });
+
+  test("left by back, and gone to again by forward: asked again", async () => {
+    const { root, sent, to, asked } = app();
+    await to("/cart");
+    history.back();
+    await tick();
+    expect(location.pathname).toBe("/");
+    await sent[0]!.answer();
+    history.forward();
+    await tick();
+    expect(asked()).toEqual(["cart /cart", "cart /cart"]);
+    await sent[1]!.answer();
+    expect(html(root)).toBe("<p>cart 2</p>");
+  });
+
+  test("left after its answer, while its layout's was on its way: both asked again", async () => {
+    const { root, sent, to, asked } = app();
+    await to("/area/x");
+    const of = (id: string, from = 0) => sent.slice(from).find((s) => s.of.startsWith(id))!;
+    await of("item").answer();
+    expect(html(root)).toBe("<p>start</p>");
+    await to("/");
+    await of("area").answer();
+    await to("/area/x");
+    expect(asked().slice(2).sort()).toEqual(["area /area/x", "item /area/x"]);
+    await of("area", 2).answer();
+    await of("item", 2).answer();
+    expect(html(root)).toMatch(/^<section>area [34] <p>item [34]<\/p><\/section>$/);
+  });
+
+  test("a load that failed once the reader had left: the next visit asks again, no error page", async () => {
+    const { root, sent, to } = app();
+    await to("/cart");
+    await to("/");
+    await sent[0]!.answer(new Response("down", { status: 503 }));
+    await to("/cart");
+    expect(html(root)).toBe("<p>start</p>");
+    await sent[1]!.answer();
+    expect(html(root)).toBe("<p>cart 2</p>");
+  });
+
+  // from the error page elsewhere and back, or to the same page again (signed in on it)
+  for (const away of [true, false])
+    test(`a layout that failed: its page's data goes with it, ${away ? "for a later visit" : "for the same page gone to again"}`, async () => {
+      const { root, sent, to, asked } = app();
+      await to("/area/x");
+      await sent.find((s) => s.of.startsWith("item"))!.answer();
+      await sent.find((s) => s.of.startsWith("area"))!.answer(new Response("no", { status: 401 }));
+      expect(html(root)).toBe("<p>error 401</p>");
+      if (away) await to("/");
+      await to("/area/x");
+      await tick();
+      expect(asked().slice(2).sort()).toEqual(["area /area/x", "item /area/x"]);
+      await sent[2]!.answer();
+      await sent[3]!.answer();
+      await tick();
+      expect(html(root)).toMatch(/^<section>area [34] <p>item [34]<\/p><\/section>$/);
+    });
+
+  test("from one page of a folder to another before their layout's answer: one request of the layout's", async () => {
+    const { root, sent, to, asked } = app();
+    await to("/area/x");
+    await to("/area/y");
+    expect(asked().sort()).toEqual(["area /area/x", "item /area/x", "item /area/y"]);
+    for (const s of sent) await s.answer();
+    expect(html(root)).toMatch(/^<section>area [12] <p>item 3<\/p><\/section>$/);
+  });
+
+  test("the same route with another parameter, left before its answer: the page on screen keeps its data, the other is asked for again", async () => {
+    const { root, sent, to, asked } = app();
+    await to("/area/x");
+    for (const s of [...sent]) await s.answer();
+    const shown = html(root);
+    await to("/area/y");
+    await to("/area/x");
+    await sent[2]!.answer();
+    expect(html(root)).toBe(shown);
+    expect(asked().length).toBe(3);
+    await to("/area/y");
+    expect(asked().slice(2)).toEqual(["item /area/y", "item /area/y"]);
+    await sent[3]!.answer();
+    expect(html(root)).toContain("<p>item 4</p>");
+  });
+});
+
 describe("a click on a link", () => {
   test("its route's data and code are asked for before the history entry, once each", async () => {
     // where the page was when the data was asked for
