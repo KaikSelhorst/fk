@@ -114,6 +114,11 @@ const Cli = () => (
         is served as it is. CSS imported from code becomes one stylesheet that each page links (see <a href="/docs/styles">Styles</a>).
       </li>
       <li>
+        <b>An imported file</b> (<code>import cover from "./cover.png"</code>) is its URL, in a component and in a <code>load</code>. Of
+        those only the server's code imports, images, fonts, sounds and videos are sent to the browser; the others are not (see{" "}
+        <a href="/docs/security#secrets">Secrets</a>).
+      </li>
+      <li>
         <b>
           <code>fk build</code> empties its output folder first.
         </b>{" "}

@@ -2,13 +2,13 @@
 // fk CLI — uses only Bun.serve and Bun.build (no Vite, Babel, esbuild...).
 import { type Dirent, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, relative, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, relative, sep } from "node:path";
 import { format as formatArgs, promisify } from "node:util";
 import { brotliCompress, constants, gzip as gzipCb } from "node:zlib";
 
 const brotli = promisify(brotliCompress);
 const gzip = promisify(gzipCb);
-import { fk } from "../src/plugin";
+import { fk, MEDIA } from "../src/plugin";
 import { findServerCalls, mask, serverFiles, serverName } from "../src/server-fns";
 import { appFile, manifest, routeTypes, scanRoutes, sessionFile } from "../src/routes-scan";
 import { fileId } from "../src/server-fns";
@@ -713,6 +713,13 @@ declare module "*.css" {}
 /** The app's folder: public/ is there (the routes' folder, or the server entry's). */
 const appRoot = (server: string) => routesRoot ?? dirname(resolve(server));
 
+/**
+ * A built asset's name (an imported image), the same in the browser's bundle and in every build of
+ * the server's code: its URL is one. (for Workers, under /_fk/: one rule of its _headers makes them
+ * immutable, as Bun's server sends them)
+ */
+const ASSET_NAME = target === "cloudflare" ? "_fk/[name]-[hash].[ext]" : "[name]-[hash].[ext]";
+
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
 // (split: by export, production's own, see src/split.ts; fk check builds without it: it finds nothing of the app's, 110 of 370 ms for the docs)
 const clientBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void, split = production) =>
@@ -729,10 +736,7 @@ const clientBuild = async (client: string, production: boolean, outdir?: string,
     sourcemap: production ? "none" : "inline",
     // in production every file is named by its content, the entry too: a
     // browser keeps them for good (see buildSSR)
-    // (for Workers, under /_fk/: one rule of its _headers makes them immutable, as Bun's server sends them)
-    naming: production && target === "cloudflare"
-      ? { entry: "_fk/[name]-[hash].[ext]", chunk: "_fk/[name]-[hash].[ext]", asset: "_fk/[name]-[hash].[ext]" }
-      : { entry: production ? "[name]-[hash].[ext]" : "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
+    naming: { entry: production ? ASSET_NAME : "[name].[ext]", chunk: ASSET_NAME, asset: ASSET_NAME },
     // FK_BROWSER: fk's code for the server alone left out of the browser's (see routes.ts' locale())
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development"), "process.env.FK_BROWSER": '"1"', "process.env.FK_BASE": JSON.stringify(deployBase), ...(staticBuild ? { "process.env.FK_STATIC": '"1"' } : {}) },
     // process.env.PUBLIC_NAME written in; any other variable is the plugin's build error
@@ -888,6 +892,50 @@ function absoluteUrls(css: string, base: string): string {
   return css.replace(/url\(\s*(["']?)(?![a-z][\w+.-]*:|\/|#)([^"')]+)\1\s*\)/gi, (_, q: string, url: string) => `url(${q}${base}/${url.replace(/^\.\//, "")}${q})`);
 }
 
+/**
+ * The files the server's code imports and the browser's bundle does not have (a `load`'s image), to
+ * be sent with the client's: their names, from the build's folder (`outdir`) as from the client's.
+ * Images, fonts, sounds and videos (MEDIA) imported as such. Any other stays the server's: one
+ * imported `with { type: "file" }` (a key, a template read from the disk), and one of another type,
+ * with a warning (it may be a secret).
+ */
+function serverAssets(result: Bun.BuildOutput, outdir: string, clientDir: string): string[] {
+  // each file imported by code for its URL: the modules that do (a stylesheet's url() is the client's)
+  const importers = new Map<string, string[]>();
+  for (const [file, input] of Object.entries(result.metafile?.inputs ?? {}))
+    for (const i of input.imports)
+      if (i.with === undefined && /^(import-statement|dynamic-import|require-call)$/.test(i.kind)) importers.set(i.path, [...(importers.get(i.path) ?? []), file]);
+  const names: string[] = [];
+  for (const o of result.outputs) {
+    if (o.kind !== "asset") continue;
+    const name = relative(outdir, o.path).replaceAll("\\", "/");
+    if (existsSync(join(clientDir, name))) continue;
+    const sources = Object.keys(result.metafile?.outputs["./" + name]?.inputs ?? {}).filter((f) => importers.has(f));
+    if (sources.length === 0) continue;
+    if (MEDIA.test(name)) names.push(name);
+    else {
+      // (a package's own files, a native module's, are its business)
+      const by = importers.get(sources[0]!)!.find((f) => !/(^|[\\/])node_modules[\\/]/.test(f));
+      if (by !== undefined && !/\.(css|node)$/.test(name))
+        console.warn(
+          `\x1b[33mfk\x1b[0m ${by}: ${basename(sources[0]!)} is not sent to the browser: fk expected an image, a font, a sound or a video there, and any other file only the server's code imports stays private. ` +
+            `Read by the server: import it with { type: "file" }. For the browser: put it in public/, and name it by its path there`,
+        );
+    }
+  }
+  return names;
+}
+
+/** Those files copied into the client's folder: the server keeps its own, which its code may read from the disk. */
+function sendAssets(names: string[], outdir: string, clientDir: string): string[] {
+  return names.map((n) => {
+    const to = join(clientDir, n);
+    mkdirSync(dirname(to), { recursive: true });
+    cpSync(join(outdir, n), to);
+    return to;
+  });
+}
+
 // the server a build writes for Bun (dist/server.js imports it)
 const BUN_PLATFORM = resolve(import.meta.dir, "../src/platform/bun.ts");
 
@@ -895,14 +943,13 @@ const BUN_PLATFORM = resolve(import.meta.dir, "../src/platform/bun.ts");
  * Writes a brotli (`.br`) and a gzip (`.gz`) copy beside each compressible
  * file of `dir` that they make smaller (done once, at build time; the server
  * finds them beside their files), and returns each file's gzip size.
+ * `files`: those alone (default: every one there).
  */
-async function compress(dir: string): Promise<Map<string, number>> {
+async function compress(dir: string, files = readdirSync(dir, { recursive: true, withFileTypes: true }).flatMap((e) => (e.isFile() ? [join(e.parentPath, e.name)] : []))): Promise<Map<string, number>> {
   const sizes = new Map<string, number>();
   // each file in Bun's thread pool, side by side
-  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && COMPRESSIBLE.test(e.name));
   await Promise.all(
-    files.map(async (e) => {
-      const file = join(e.parentPath, e.name);
+    files.filter((f) => COMPRESSIBLE.test(f)).map(async (file) => {
       const data = readFileSync(file);
       // brotli at 11: with Bun 1.5's brotli, the docs' 100 files in 35 ms (10: 31 ms, 0.8% larger)
       const [br, gz] = await Promise.all([
@@ -1017,8 +1064,16 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const root = appRoot(server);
   const dir = join(root, ".fk");
   mkdirSync(dir, { recursive: true });
+  // the images, fonts, sounds and videos the server's modules import, by their URL (never a path a request
+  // names: any file of this machine would be read)
+  const assets = new Map<string, string>();
+  const asset = (path: string) => {
+    const url = `/__fk/asset/${Bun.hash(fileId(root, path)).toString(36)}${extname(path)}`;
+    assets.set(url, path);
+    return url;
+  };
   // the server's modules compiled for the server
-  Bun.plugin(fk({ ssr: true, hot: true, root }));
+  Bun.plugin(fk({ ssr: true, hot: true, root, asset }));
   // a probe (see loadsAfresh): the code loads, or not; nothing served
   if (process.env.FK_DEV_PROBE) {
     try {
@@ -1352,6 +1407,9 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
               }),
               { headers: { "content-type": "text/event-stream" } },
             );
+      // an image the server's code imports (asked again each time: the file may have changed)
+      const imported = assets.get(path);
+      if (imported !== undefined && (await Bun.file(imported).exists())) return new Response(Bun.file(imported), { headers: { "cache-control": "no-cache" } });
       // public/'s files; a path that is not valid percent-encoding names none
       const file = path === "/" ? null : decoded(path);
       if (file !== null && !file.includes("..") && !hidden(file)) {
@@ -1585,13 +1643,23 @@ const BUILT_FOLDERS = new Set(["client", "static", "assets", "_fk", ".wrangler"]
 /**
  * The entries of a folder that are a server build's of fk's: none unless it has
  * what every one has (server.js, its map and client/; a Worker's worker.js and
- * wrangler.json), then those of its names and kinds. A folder of yours with a
- * server/ and a client/ (a monorepo's packages/) is not one (#273).
+ * wrangler.json), then those of its names and kinds, and the files its
+ * server.js names. A folder of yours with a server/ and a client/ (a
+ * monorepo's packages/) is not one (#273).
  */
 function builtByFk(entries: Dirent[]): Set<string> {
   const names = new Set(entries.filter((e) => (e.isFile() && BUILT_FILES.has(e.name)) || (e.isDirectory() && BUILT_FOLDERS.has(e.name))).map((e) => e.name));
   const all = (...of: string[]) => of.every((n) => names.has(n));
-  return all("server.js", "server.js.map", "client") || all("worker.js", "wrangler.json") ? names : new Set();
+  if (!all("server.js", "server.js.map", "client") && !all("worker.js", "wrangler.json")) return new Set();
+  // the files its code imports, beside it: named by their content, and by server.js; one sent to the browser, the
+  // same as the client's (see serverAssets)
+  const files = names.has("server.js") ? entries.filter((e) => e.isFile() && /-[a-z0-9]{8}(\.|$)/.test(e.name)) : [];
+  const code = files.length > 0 ? readFileSync(join(files[0]!.parentPath, "server.js"), "utf8") : "";
+  for (const e of files) {
+    const sent = join(e.parentPath, "client", e.name);
+    if (code.includes(`/${e.name}"`) && (!existsSync(sent) || readFileSync(join(e.parentPath, e.name)).equals(readFileSync(sent)))) names.add(e.name);
+  }
+  return names;
 }
 
 /** The first line of the .nojekyll fk writes into a static build, the names it wrote under it. */
@@ -1728,14 +1796,16 @@ function scratch(path: string): string {
  * site's, the pages prerender() names): `outdir`/`name`.js. An error: its logs,
  * and the build stops.
  */
-async function buildToRun(entry: string, outdir: string, name: string, names: Record<string, string>, server: string): Promise<void> {
+async function buildToRun(entry: string, outdir: string, name: string, names: Record<string, string>, server: string): Promise<Bun.BuildOutput> {
   const built = await Bun.build({
     entrypoints: [entry],
     outdir,
     target: "bun",
-    naming: name + ".[ext]",
     // (an imported file's URL as the browser's bundle has it: see clientBuild)
+    naming: { entry: name + ".[ext]", asset: ASSET_NAME },
     publicPath: deployBase + "/",
+    // which files its code imports (see serverAssets)
+    metafile: true,
     define: { "process.env.NODE_ENV": '"production"', ...names, "process.env.FK_BUILD": '"1"' },
     env: "PUBLIC_*",
     plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
@@ -1744,6 +1814,7 @@ async function buildToRun(entry: string, outdir: string, name: string, names: Re
     for (const log of built.logs) console.error(log);
     process.exit(1);
   }
+  return built;
 }
 
 async function staticSite(server: string, out: string, names: Record<string, string>, clientDir: string, t0: number) {
@@ -1824,7 +1895,9 @@ try {
   try {
     // (emptied by setAside: its own folder stays, a link or a mounted volume)
     mkdirSync(out, { recursive: true });
-    await buildToRun(entry, temp, "static", names, server);
+    const built = await buildToRun(entry, temp, "static", names, server);
+    // (a load's images: with the client's files, copied into the site below)
+    sendAssets(serverAssets(built, temp, clientDir), temp, clientDir);
     const run = Bun.spawnSync([process.execPath, join(temp, "static.js")], {
       env: { ...process.env, NODE_ENV: "production", FK_SITE: resolve(out), FK_STATIC: "1" },
       stdout: "pipe",
@@ -2055,8 +2128,8 @@ export { FkSession };
     minify: true,
     sourcemap: "linked",
     // (an imported file's URL as the browser's bundle has it, under /_fk/: see clientBuild)
-    naming: { entry: "worker.[ext]", asset: "_fk/[name]-[hash].[ext]" },
-    publicPath: "/",
+    naming: { entry: "worker.[ext]", asset: ASSET_NAME },
+    publicPath: deployBase + "/",
     external: ["node:*", "cloudflare:*"],
     metafile: true,
     // (Bun's global renamed where code reads it, not in a string: what is left of it found below; `typeof Bun` checks pass)
@@ -2065,6 +2138,9 @@ export { FkSession };
     plugins: [fk({ ssr: true, root, base: deployBase })],
   }).catch(failed);
   rmSync(temp, { recursive: true, force: true });
+  // a load's images, to the assets; a Worker has no disk to read its own copies from
+  if (result.success) sendAssets(serverAssets(result, outdir, clientDir), outdir, clientDir);
+  rmSync(join(outdir, "_fk"), { recursive: true, force: true });
   if (!result.success) {
     // a module of Bun's (bun:sqlite): named with the file that imports it
     const bun = result.logs.filter((l) => /\bbun:[a-z]+|Bun builtin/.test(l.message));
@@ -2318,30 +2394,41 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   const compressing = compress(clientDir);
   const temp = scratch(mkdtempSync(join(tmpdir(), "fk-build-")));
   const main = join(temp, "server.ts");
-  writeFileSync(
-    main,
-    // the modules with server functions the client calls: each registers them
-    // (exported: a bundle keeps them where a package says it has no side effects)
-    [...serverFiles().values()].map((f, i) => `export * as __fn${i} from ${JSON.stringify(f)};\n`).join("") +
-      `import handler, * as app from ${JSON.stringify(resolve(server))};
+  const bundle = () => {
+    writeFileSync(
+      main,
+      // the modules with server functions the client calls: each registers them
+      // (exported: a bundle keeps them where a package says it has no side effects)
+      [...serverFiles().values()].map((f, i) => `export * as __fn${i} from ${JSON.stringify(f)};\n`).join("") +
+        `import handler, * as app from ${JSON.stringify(resolve(server))};
 import { serve${socketApp ? ", sockets" : ""} } from ${JSON.stringify(BUN_PLATFORM)};
 serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)}${socketApp ? ", sockets" : ""} });
 `,
-  );
-  const result = await Bun.build({
-    entrypoints: [main],
-    outdir,
-    target: "bun",
-    minify: true,
-    sourcemap: "linked",
-    naming: "server.[ext]",
-    publicPath: deployBase + "/",
-    define: { "process.env.NODE_ENV": '"production"', ...names },
-    // the PUBLIC_ variables as the browser's bundle has them (written in at the
-    // build), so a page and its hydration agree; the others read when it runs
-    env: "PUBLIC_*",
-    plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
-  });
+    );
+    return Bun.build({
+      entrypoints: [main],
+      outdir,
+      target: "bun",
+      minify: true,
+      sourcemap: "linked",
+      naming: { entry: "server.[ext]", asset: ASSET_NAME },
+      publicPath: deployBase + "/",
+      // which files its code imports (see serverAssets)
+      metafile: true,
+      define: { "process.env.NODE_ENV": '"production"', ...names },
+      // the PUBLIC_ variables as the browser's bundle has them (written in at the
+      // build), so a page and its hydration agree; the others read when it runs
+      env: "PUBLIC_*",
+      plugins: [fk({ ssr: true, root: appRoot(server), base: deployBase })],
+    });
+  };
+  let result = await bundle();
+  // a load's images, sent with the client's files: with one, the server is built again, naming it among the immutable
+  const sent = result.success ? serverAssets(result, outdir, clientDir) : [];
+  if (sent.length > 0) {
+    hashed.push(...sent.map((n) => "/" + n));
+    result = await bundle();
+  }
   rmSync(temp, { recursive: true, force: true });
   if (!result.success) {
     for (const log of result.logs) console.error(log);
@@ -2354,6 +2441,7 @@ serve({ handler, app, root: import.meta.dir, hashed: ${JSON.stringify(hashed)}${
     rmSync(o.path, { force: true });
     return false;
   });
+  await compress(clientDir, sendAssets(sent, outdir, clientDir));
   const statics = routesRoot !== null ? await prerenderBuild(server, join(outdir, "static"), names) : {};
   const gzipped = await compressing;
   for (const out of [...outputs, ...serverOut]) {

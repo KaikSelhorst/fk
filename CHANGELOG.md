@@ -46,6 +46,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Router: a link clicked as soon as the mouse is over it asks for its data once; a
   load that redirected or failed was asked again after the click, and that answer,
   kept 3 s, sent a reader who had just signed in back to the sign-in page. (#457)
+- An image, a font, a sound or a video only a `load` imports (or any code of the
+  server's) is sent to the browser: with `fk build` its URL was a 404 (`--static`,
+  `--compile` and `--target cloudflare` too), and in `fk dev` the file's path on
+  the disk. One imported `with { type: "file" }` stays on the server, and so does
+  any other type of file, with a warning in the build. The next `fk build` accepts
+  the `dist/` that has them. In `fk dev`, code that reads such an image from the
+  disk now needs `with { type: "file" }`. (#456)
+- `--target cloudflare`: an image a component imports has its URL on a prerendered
+  page, and on every page with `--base`. (#460)
 
 ## [0.57.4] - 2026-12-24
 

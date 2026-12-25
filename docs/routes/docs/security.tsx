@@ -78,6 +78,11 @@ const Security = () => (
       A file of <code>public/</code> whose name starts with a dot (<code>.env</code>, <code>.git/</code>, <code>.DS_Store</code>) is not
       sent, nor copied into the build: one left there by mistake does not leak. <code>.well-known/</code> is sent.
     </p>
+    <p>
+      An image, a font, a sound or a video that a <code>load</code> imports is sent to the browser, as one a component imports. A file only
+      the server should read, whatever its type, is imported <code>{'with { type: "file" }'}</code>: it stays on the server. So does any
+      other type of file that only the server's code imports (a key, a mail's template), and <code>fk build</code> warns of one without it.
+    </p>
     <h2>Guarding pages</h2>
     <p>
       Guard a folder with its middleware, not with a layout's load. A navigation asks for each route's data on its own, so a page's data

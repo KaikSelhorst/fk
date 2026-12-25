@@ -73,6 +73,49 @@ export interface FkPluginOptions {
    * uses (see src/split.ts). Off by default.
    */
   split?: boolean;
+  /**
+   * The URL of an image, a font, a sound or a video the server's code
+   * imports, given its path (fk dev, which serves it there): where code runs
+   * as it is, Bun gives the path itself. Default: Bun's.
+   */
+  asset?: (path: string) => string;
+}
+
+/**
+ * The files that go to the browser when only the server's code imports them
+ * (a `load`'s): images, fonts, sounds, videos and their captions. Any other
+ * may be a secret (a key, a mail's template), and stays on the server.
+ */
+export const MEDIA = /\.(png|apng|jpe?g|jfif|gif|webp|avif|jxl|heic|bmp|svg|ico|cur|woff2?|ttf|otf|eot|mp3|m4a|aac|og[gav]|opus|wav|flac|weba|mp4|m4v|webm|mov|vtt)$/i;
+
+/** What names a module in masked code (its text blanked): `from "…"`, `import("…")`, `require("…")`, and what follows it. */
+const NAMED_FILE = /(?:\bfrom\s*|\b(import|require)\s*\(\s*)(["'])( +)\2(?=(\s*(?:with|assert)\s*\{)?)(?=(\s*\))?)/g;
+
+/**
+ * A server's module where code runs as it is, the MEDIA files it imports by
+ * their URL (`asset`), not their path on the disk: each import named as a
+ * module of its URL alone. One `with { type: "file" }` is a path, as written.
+ */
+function assetUrls(code: string, path: string, asset: (path: string) => string, jsx: boolean): string {
+  if (!/\.\w+["']/.test(code)) return code;
+  let out = "";
+  let at = 0;
+  for (const m of mask(code, jsx).matchAll(NAMED_FILE)) {
+    const end = m.index + m[0].length - 1;
+    const start = end - m[3]!.length;
+    const spec = code.slice(start, end);
+    if (!MEDIA.test(spec) || m[4] !== undefined || (m[1] !== undefined && m[5] === undefined)) continue;
+    let file: string;
+    try {
+      file = Bun.resolveSync(spec, dirname(path));
+    } catch {
+      // (no such file: Bun's error names it)
+      continue;
+    }
+    out += code.slice(at, start) + "data:text/javascript," + encodeURIComponent(`export default ${JSON.stringify(asset(file))}`);
+    at = end;
+  }
+  return out + code.slice(at);
 }
 
 /** Whether the app in `root` uses fk's router: a `routes/` folder, or a module importing fk/router or fk/routes. */
@@ -480,6 +523,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         if (bundle && own) contents = unsetPublicEnv(contents, true);
         if (options.hot && browser && own) contents = await cssModuleNames(contents, path);
         if (options.hot && browser && own) contents = namedSignals(contents, fileId(root, path), module);
+        if (options.asset !== undefined && own) contents = assetUrls(contents, path, options.asset, true);
         if (options.hot && !/[\\/]node_modules[\\/]/.test(path)) contents = hotModule(source, contents, path, module, ssr);
         // what stays JSX goes to fk's runtime: a plugin's output loaded at
         // runtime (Bun.plugin) does not get the tsconfig's jsxImportSource
@@ -524,6 +568,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);
         if (options.hot && browser) contents = namedSignals(contents, fileId(root, path), module, false);
+        if (options.asset !== undefined) contents = assetUrls(contents, path, options.asset, false);
         return { contents, loader };
       };
       const jsxFilter = options.filter ?? /\.[jt]sx$/;
