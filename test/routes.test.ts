@@ -361,6 +361,14 @@ describe("redirect() and error(): Responses, returned or thrown", () => {
     expect(endpointResponse(routes, at("/api/fails"))).rejects.toThrow("db down");
   });
 
+  test("a rest sent on from a request's URL stays on this site, whatever slashes are encoded in it (#415)", async () => {
+    const old = e("old", "[...rest]", { GET: ({ params }: { params: Record<string, string> }) => redirect("/[...rest]" as "/", { params: { rest: params.rest! } } as {}) } as RouteModule);
+    for (const path of ["/api/%2Fevil.com/x", "/api/%2F%2Fevil.com/x", "/api//evil.com/x"]) {
+      const r = (await endpointResponse([old], at(path)))!;
+      expect([r.status, r.headers.get("location")]).toEqual([302, "/evil.com/x"]);
+    }
+  });
+
   test("a navigation's data: a load's redirect, thrown or returned, tells where to go; another status is sent as it is", async () => {
     const data = (path: string, id: string) => dataResponse(routes, at(path, { headers: { "x-fk-data": id } }));
     for (const [path, id] of [["/goes", "goes"], ["/returns", "returns"]] as const) {

@@ -865,6 +865,16 @@ describe("base", () => {
     );
     expect(html(root)).toBe('<a href="//cdn.example.com/lib.js">cdn</a>');
   });
+
+  test("a rest that starts with / is this site's: the base added (#415)", () => {
+    const Link = () => <a href={(href as (key: string, o: object) => string)("/[...rest]", { params: { rest: "/evil.com" } })}>x</a>;
+    const root = mount(
+      <Router base="/app">
+        <Route path="/" component={Link} />
+      </Router>,
+    );
+    expect(html(root)).toBe('<a href="/app/evil.com">x</a>');
+  });
 });
 
 describe("on the server: <Router url>", () => {
@@ -1177,6 +1187,21 @@ test("a parameter of . or .. is an error, in a rest's parts too: a URL would rea
   expect(() => to("/docs/[...path]", { params: { path: "a/../b" } })).toThrow("a route's parameter has the segment");
   expect(to("/users/[id]", { params: { id: "..." } })).toBe("/users/...");
   expect(to("/docs/[...path]", { params: { path: "a/.b/c..d" } })).toBe("/docs/a/.b/c..d");
+});
+
+test("a key and its parameters never go to another site: a rest's leading slashes dropped, an empty parameter an error (#415)", () => {
+  const to = href as (key: string, o: object) => string;
+  for (const rest of ["/evil.com/x", "//evil.com/x"]) {
+    expect(to("/[...rest]", { params: { rest } })).toBe("/evil.com/x");
+    expect(to("/docs/[...rest]", { params: { rest } })).toBe("/docs/evil.com/x");
+  }
+  expect(() => to("/[...rest]", { params: { rest: "/../x" } })).toThrow("a route's parameter has the segment");
+  expect(() => to("/[lang]/[slug]", { params: { lang: "", slug: "evil.com" } })).toThrow('a route\'s parameter has the segment "", which a URL reads as another path (/posts/ is /posts)');
+  expect(() => to("/posts/[slug]", { params: { slug: "" } })).toThrow("a route's parameter has the segment");
+  // a rest may be empty, and its other slashes stay
+  expect(to("/[...rest]", { params: { rest: "" } })).toBe("/");
+  expect(to("/docs/[...rest]", { params: { rest: "" } })).toBe("/docs/");
+  expect(to("/docs/[...rest]", { params: { rest: "a//b/" } })).toBe("/docs/a//b/");
 });
 
 test("search() has the keys named as Object's own, the first value of each (#335)", () => {

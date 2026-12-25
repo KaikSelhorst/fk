@@ -6,6 +6,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `href()`, `redirect()`, `navigate()`, `<Navigate>` and `api`: a `[...rest]` that
+  starts with `/` no longer goes to another site (`//evil.com`, from a request's
+  `/%2Fevil.com`): its leading slashes are dropped. An empty `[param]`, which made
+  one too or another route's path, is an error. (#415)
+
 ## [0.57.4] - 2026-12-24
 
 Forty-four fixes (#326–#413) from a sweep of the whole framework: props that

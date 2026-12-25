@@ -27,4 +27,13 @@ describe("fk/api", () => {
     expect(sent[0]!.url).toBe("/api/posts/a");
     expect([sent[0]!.init.body, "json" in sent[0]!.init, "params" in sent[0]!.init]).toEqual(['{"n":1}', false, false]);
   });
+
+  test("a parameter never picks another site: a rest that starts with /, an empty one (#415)", async () => {
+    record();
+    const call = api.get as unknown as (to: string, o: object) => Promise<Response>;
+    await call("/[...path]", { params: { path: "/evil.com/x" } });
+    expect(sent.map((s) => s.url)).toEqual(["/evil.com/x"]);
+    expect(async () => call("/[tenant]/[id]", { params: { tenant: "", id: "evil.com" } })).toThrow("a route's parameter has the segment");
+    expect(sent.length).toBe(1);
+  });
 });

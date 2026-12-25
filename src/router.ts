@@ -94,24 +94,29 @@ export type To<T extends string> = string extends T
 /** The parameters `T` needs, if it is a page's key with any. */
 export type ParamsFor<T extends string> = T extends RouteKey<"page"> ? ({} extends ParamsOf<T> ? { params?: ParamsOf<T> } : { params: ParamsOf<T> }) : { params?: undefined };
 
-/** A parameter's value as a path's segment, encoded; `.` and `..` are errors: a URL reads them, encoded too, as another path. */
+/** A parameter's value as a path's segment, encoded; an empty one, `.` and `..` are errors: a URL reads them (the dots encoded too) as another path. */
 const segment = (v: string) => {
-  if (v === "." || v === "..")
+  if (v === "" || v === "." || v === "..")
     throw new Error(
       process.env.NODE_ENV !== "production"
-        ? `fk: a route's parameter has the segment ${JSON.stringify(v)}, which a URL reads as another path (/posts/.. is /). fk expected a value a path can hold: check it before the link or the call`
+        ? `fk: a route's parameter has the segment ${JSON.stringify(v)}, which a URL reads as another path (${v === "" ? "/posts/ is /posts" : "/posts/.. is /"}). fk expected a value a path can hold: check it before the link or the call`
         : `fk: ${JSON.stringify(v)} as a route's parameter`,
     );
   return encodeURIComponent(v);
 };
 
-/** `[slug]` and `[...rest]` in `to` filled from `params`, each value encoded (a rest's slashes kept). */
+/**
+ * `[slug]` and `[...rest]` in `to` filled from `params`, each value encoded.
+ * A rest keeps its slashes, but the ones it starts with: the key has its own,
+ * and `//evil.com` is another site (a request's `/%2Fevil.com` is the rest
+ * "/evil.com"). It may be empty, or have empty parts, as the router reads it.
+ */
 const fill = (to: string, params?: Params) => {
   if (!params) return to;
   // the path only: a query's or a hash's brackets are theirs (`?filter[tag]=js`)
   const end = to.search(/[?#]/);
   const path = end === -1 ? to : to.slice(0, end);
-  return path.replace(/\[(\.{3})?([^\]]+)\]/g, (_, rest, k) => (rest ? params[k]!.split("/") : [params[k]!]).map(segment).join("/")) + (end === -1 ? "" : to.slice(end));
+  return path.replace(/\[(\.{3})?([^\]]+)\]/g, (_, rest, k) => (rest ? params[k]!.replace(/^\/+/, "").split("/").map((s) => s && segment(s)).join("/") : segment(params[k]!))) + (end === -1 ? "" : to.slice(end));
 };
 
 /** The options of `T`: its `params`, required when it is a page's key with any. */
