@@ -2652,6 +2652,9 @@ export function sqliteStore(file: string): SessionStore {
     const sqlite = ["bun", "sqlite"].join(":");
     const { Database } = (await import(sqlite)) as typeof import("bun:sqlite");
     const db = new Database(file, { create: true });
+    // (another process writing the file is waited for: SQLite's own wait is 0, an error at once. A few ms as a rule, the
+    // whole server waiting; 5 s at most, as with 1 s two processes writing without a pause still met the error)
+    db.run("PRAGMA busy_timeout = 5000");
     db.run("CREATE TABLE IF NOT EXISTS fk_sessions (id TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER NOT NULL)");
     db.run(EXPIRES_INDEX);
     const get = db.query<{ value: string }, [string, number]>("SELECT value FROM fk_sessions WHERE id = ? AND expires > ?");

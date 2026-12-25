@@ -1829,6 +1829,39 @@ describe("sqliteStore", () => {
     }
   });
 
+  test("a file another process is writing is waited for, as it is opened and after (#417)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fk-sqlite-"));
+    const file = join(dir, "sessions.sqlite");
+    /** Another process with the file locked, reads too, for 500 ms from when this resolves. */
+    const locked = async () => {
+      const code = `const db = new (require("bun:sqlite").Database)(${JSON.stringify(file)}, { create: true });
+        db.run("PRAGMA busy_timeout = 5000");
+        db.run("BEGIN EXCLUSIVE");
+        require("node:fs").writeSync(1, "locked");
+        Bun.sleepSync(500);
+        db.run("COMMIT");`;
+      const other = Bun.spawn([process.execPath, "-e", code], { stdout: "pipe", stderr: "inherit" });
+      const { value } = await other.stdout.getReader().read();
+      expect(new TextDecoder().decode(value)).toBe("locked");
+      return other;
+    };
+    try {
+      const store = sqliteStore(file);
+      let other = await locked();
+      await store.set("a", "v", new Date(Date.now() + 60_000));
+      expect(await other.exited).toBe(0);
+      other = await locked();
+      expect(store.get("a")).toBe("v");
+      expect(await other.exited).toBe(0);
+      other = await locked();
+      store.set("a", "w", new Date(Date.now() + 60_000));
+      expect(await other.exited).toBe(0);
+      expect(store.get("a")).toBe("w");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a session kept in a SQLite file, gone once deleted or expired; a store given as a string says what to write", async () => {
     const dir = mkdtempSync(join(tmpdir(), "fk-sqlite-"));
     try {

@@ -16,6 +16,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   property or none, as in the browser: `red;position:fixed` set the others too, and
   a quote or a bracket not closed took the properties after it. Left out of the HTML,
   with a warning in development; `!important` too, which only the server applied. (#416)
+- Sessions: with two processes on one `sqliteStore()` file (two instances, a new
+  version starting while the old one stops), each waits its turn, 5 s at most; a
+  request that met the other's write was a 500, `database is locked`. (#417)
 
 ## [0.57.4] - 2026-12-24
 
