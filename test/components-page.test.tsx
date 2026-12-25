@@ -847,6 +847,35 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(await keys("file", "ArrowDown", "ArrowLeft", "ArrowRight")).toBe("more email more");
   });
 
+  test("a right-to-left page: ← chooses the next option of a horizontal listbox, → the one before; a vertical one keeps ↑ ↓ (#419)", async () => {
+    const size = signal("m");
+    const city = signal("rio");
+    await page(() => (
+      <main dir="rtl">
+        <ul id="size" listbox={size} aria-orientation="horizontal" aria-label="Size">
+          <li option={size} value="s">S</li>
+          <li option={size} value="m">M</li>
+          <li option={size} value="l">L</li>
+        </ul>
+        <ul id="city" listbox={city} aria-label="City">
+          <li option={city} value="lima">Lima</li>
+          <li option={city} value="rio">Rio</li>
+        </ul>
+      </main>
+    ));
+    const keys = async (list: string, s: { value: string }, ...ks: string[]) => {
+      $(list).focus();
+      const out: string[] = [];
+      for (const k of ks) {
+        await key(k);
+        out.push(s.value);
+      }
+      return out.join(" ");
+    };
+    expect(await keys("size", size, "ArrowLeft", "ArrowLeft", "ArrowRight", "ArrowRight", "ArrowDown")).toBe("l l m s s");
+    expect(await keys("city", city, "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown")).toBe("rio rio lima rio");
+  });
+
   test("submenu: its item clicked opens it, the menu stays; an item chosen in it closes every menu, the focus back on the first button", async () => {
     const { open, share, chosen } = await withSub();
     await tap($("m"));

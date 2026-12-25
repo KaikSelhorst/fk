@@ -5,7 +5,7 @@
 // aria-activedescendant (a screen reader says the option while focus stays where it is), and scrolls
 // the active one into view.
 import { effect, onCleanup } from "../reactive";
-import { click, idOf, later, listsOf, tied, type State } from "./shared";
+import { across, click, idOf, later, listsOf, tied, type State } from "./shared";
 
 type Option = HTMLElement & { $v?: unknown };
 /** Per signal: its input (a combobox's) or its listbox, its list, its options by value, and how one is chosen (a listbox's). */
@@ -114,9 +114,9 @@ export function $listbox(box: HTMLElement, s: State) {
       return;
     }
     // a horizontal list (aria-orientation): ← → in place of ↑ ↓
-    const across = box.getAttribute("aria-orientation") === "horizontal";
-    const next = k === (across ? "ArrowRight" : "ArrowDown");
-    const prev = k === (across ? "ArrowLeft" : "ArrowUp");
+    const [after, before] = box.getAttribute("aria-orientation") === "horizontal" ? across(box) : ["ArrowDown", "ArrowUp"];
+    const next = k === after;
+    const prev = k === before;
     const chosen = l.options.get(s.peek());
     let i = chosen === undefined ? -1 : all.indexOf(chosen);
     // the chosen one disabled: from where it is among the others (none past it that way: it stays)
