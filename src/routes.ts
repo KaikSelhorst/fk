@@ -22,7 +22,7 @@ import { baseUrl, scriptUrl } from "./elements";
 import { ErrorBoundary, FkElement, resolve, Status, type AnyComponent } from "./dom";
 import { effect, memo, onCleanup, renderEffect, runWithContext, signal, untrack, readContext, type ContextKey, type ReadonlySignal } from "./reactive";
 import { resource, shared, type Called, type Resource } from "./resource";
-import { href, linkRoute, matched, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type Pattern, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
+import { failedAhead, href, linkRoute, matched, matchPattern, navigate, otherDocuments, parse, Route, Router, routerBase, segments, specific, url, params, type Params, type ParamsOf, type Pattern, type RouteKey, type MaybeLazy, type Register, type RouteMap, type Segment, type To, type WithParams } from "./router";
 import type { Json } from "./api";
 import { errors, FILE, FN, limits, loading, MAX_SIZE, senders, serverFns } from "./fn";
 import { BadBody, formBody, jsonBody, TooLarge, type Disk } from "./form-body";
@@ -1272,7 +1272,10 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
         // left for another page, which this one waits for
         const d = data;
         renderEffect(() => {
-          if (d.error !== undefined && !d.loading && last === dataKey(e, loc.value.pathname + loc.value.search)) throw d.error;
+          if (d.error !== undefined && !d.loading && last === dataKey(e, loc.value.pathname + loc.value.search)) {
+            failedAhead();
+            throw d.error;
+          }
         });
         if (process.env.NODE_ENV !== "production") {
           const r = data;
@@ -1509,9 +1512,11 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
       const path = location.pathname + location.search;
       const found = findPage(ctx.routes, l.pathname);
       Promise.allSettled(found === null ? [] : chainOf(ctx.routes, found.page).map((e) => ctx.comps.get(e.id)?.preload?.(path))).then(() =>
-        setTimeout(() => loc.peek() === l && reset()),
+        setTimeout(() => from === l && reset()),
       );
     });
+    // (the boundary's own reset came first: see ErrorBoundary)
+    onCleanup(() => (from = null!));
     const m = signal(moduleOf(err));
     if (m.value === undefined)
       Promise.all([(err.mod as () => Promise<RouteModule>)(), styles?.load(err)]).then(([x]) => {

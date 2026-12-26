@@ -2086,13 +2086,13 @@ function collectCases(c: unknown, out: Record<string, unknown>[]) {
  */
 const ErrorContext: ContextKey<(e: unknown) => void> = { id: /* @__PURE__ */ Symbol("fk.error"), defaultValue: () => {} };
 
-/** The nearest boundary around `node` takes its error (see catchErrors). */
+/** The nearest boundary around `node` takes its error (see catchErrors); each one, `shared`: the router shows its routes there. */
 function toBoundary(node: Owner, e: unknown): boolean {
   for (let o: Owner | null = node; o !== null; o = o.owner) {
     const c = o.context;
     if (c != null && ErrorContext.id in c) {
       (c[ErrorContext.id] as (e: unknown) => void)(e);
-      return true;
+      if (e !== shared) return true;
     }
   }
   return false;
@@ -2160,25 +2160,41 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
   const version = signal(0);
   // [error] while the fallback shows
   let failed: [unknown] | null = null;
+  // set once the router shows its routes in it (a layout's `children`)
+  let outlet: unknown;
   const reset = () => {
     failed = null;
     version.value++;
   };
   // an error in a later update: show the fallback (the region disposes the children)
   const fail = (e: unknown) => {
+    if (e === shared) return (outlet = e);
     failed = [e];
     version.value++;
   };
-  const fallback = (e: unknown) => {
+  // the page that failed is left: the next one shows, once the router has it ready
+  const leave = () =>
+    renderEffect((from) => {
+      const page = shared.page?.();
+      if (from && from !== page) reset();
+      return page;
+    });
+  const show = (e: unknown) => {
     const f = props.fallback;
     return typeof f === "function" && f.length > 0 ? untrack(() => f(e, reset)) : f;
+  };
+  const fallback = (e: unknown) => {
+    if (outlet) leave();
+    return show(e);
   };
   return () => {
     version.value;
     if (hy !== null) {
-      const f = caughtThere(fallback);
+      const f = caughtThere(show);
       if (f !== null) {
-        failed = [f[0]];
+        // (a route's load failed there: the routes are in it)
+        outlet = failed = [f[0]];
+        leave();
         return f[1];
       }
     }

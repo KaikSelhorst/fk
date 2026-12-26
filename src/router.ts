@@ -29,7 +29,7 @@
 // It is its own entry point: apps that do not import it pay nothing for it.
 import { FkElement, Fragment, resolve, useLinks, type AnyComponent } from "./dom";
 import { shared } from "./resource";
-import { effect, memo, onCleanup, runWithContext, runWithOwner, signal, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
+import { effect, memo, onCleanup, runWithContext, runWithOwner, signal, tell, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
 
 declare const process: { env: { NODE_ENV?: string } };
 
@@ -552,6 +552,17 @@ export function matched(): ReadonlySignal<unknown[]> {
   return memo(() => (s.made.value, s.match?.value?.branch.routes.map((r) => r.component) ?? []));
 }
 
+/** The page whose data failed, whether the router shows it yet or not (see failedAhead). */
+let ahead: Match | null | undefined;
+/**
+ * For fk/routes: a route on screen failed to load the location's data, which
+ * can come before the router shows that page (its parameters changed). The
+ * fallback is that page's already: it stays as the router gets there.
+ */
+export const failedAhead = () => {
+  ahead = page!.want!.peek();
+};
+
 /** The pathname's segments, decoded: one memo per state, made on first use (outside any owner: it lives as long as the state). */
 const path = (s: RouterState) => (s.segs ??= runWithOwner(null, () => memo(() => segments(s.loc.value.pathname))));
 
@@ -804,6 +815,8 @@ const sameMatch = (a: Match | null, b: Match | null) => a === b || (a !== null &
 export function Router(props: { base?: string; url?: string; onRedirect?: (href: string) => void; children?: any }) {
   const base = cleanBase(props.base ?? "");
   let s: RouterState;
+  // while an ErrorBoundary around the routes shows its fallback, the query it shows it at (see shared.page)
+  let failedAt: string | undefined;
   if (props.url !== undefined) {
     const url = new URL(props.url, "http://localhost");
     s = fresh(signal(at(url, base, null, "")), url, base, props.onRedirect ?? (() => {}));
@@ -812,6 +825,12 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
   } else {
     s = browser();
     s.base = base;
+    shared.page = () => {
+      failedAt = s.loc.peek().search;
+      onCleanup(() => (failedAt = undefined));
+      const m = s.match!.value;
+      return ahead === s.want!.peek() ? ahead : m;
+    };
     const real = (s.loc.value = read(s));
     // hydrating: the location the HTML was rendered at first (no hash; no query for
     // a page the build wrote once), then the browser's, so what reads search() or
@@ -820,16 +839,31 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
     if (sent !== undefined && (sent !== real.search || real.hash !== "")) {
       const shown = (s.loc.value = { ...real, search: sent, hash: "" });
       // (unless the page navigated while it rendered: its location then is the one, as history's)
-      queueMicrotask(() => s.loc.peek() === shown && (s.loc.value = real));
+      queueMicrotask(() => {
+        if (s.loc.peek() !== shown) return;
+        // (the same page: a fallback it shows stays)
+        if (failedAt !== undefined) failedAt = real.search;
+        s.loc.value = real;
+      });
     }
   }
   const list = (s.list = branches(collect(props.children, []), [], [], []).sort((a, b) => specific(a.pattern, b.pattern)));
   s.lazy = list.some((b) => b.routes.some((r) => typeof (r.component as MaybeLazy | undefined)?.preload === "function"));
   // the match of the location, and the one on screen: a lazy route that has
   // not loaded waits off screen, behind the page it leaves
-  const want = (s.want = memo(() => find(list, path(s).value), { equals: sameMatch }));
+  // while a fallback shows, another query is another page too, waited for as a route is: the page that failed is
+  // not there to ask for its data
+  const want = (s.want = memo(() => find(list, path(s).value), {
+    equals: (a, b) => {
+      const at = failedAt;
+      // (kept for another route too: the next query is compared with the last one asked for)
+      if (at !== undefined) failedAt = s.loc.peek().search;
+      return sameMatch(a, b) && at === failedAt;
+    },
+  }));
   const arrived = signal(null as Match | null, { equals: false });
   let shown: Match | null | undefined;
+  // (no equality of its own: what `want` takes for another page is one, see shared.page)
   const match = (s.match = memo<Match | null>(
     () => {
       const m = want.value;
@@ -847,7 +881,6 @@ export function Router(props: { base?: string; url?: string; onRedirect?: (href:
       load(m, to).then(done);
       return shown;
     },
-    { equals: sameMatch },
   ));
   // what read the match before it was there (a header above the Router) reads this one now
   s.made.value++;
@@ -863,6 +896,8 @@ function level(match: ReadonlySignal<Match | null>, i: number): Level {
   const route = memo(() => match.value?.branch.routes[i]);
   const show: Level = () => {
     const r = route.value;
+    // (the boundaries around: another page here takes their fallback away)
+    tell(shared);
     if (r === undefined) return null;
     if (r.component === undefined) return level(match, i + 1);
     let next: Level | undefined;
@@ -920,7 +955,7 @@ type ParamsAt<P extends string> = P extends `${string}[${string}]${string}` ? (P
 /** Whether a navigation waits for a lazy route to load (the page it leaves is still on screen), as a signal. */
 export function navigating(): ReadonlySignal<boolean> {
   const s = state();
-  return memo(() => (s.made.value, s.want !== null && !sameMatch(s.want.value, s.match!.value)));
+  return memo(() => (s.made.value, s.want !== null && s.want.value !== s.match!.value));
 }
 
 /**

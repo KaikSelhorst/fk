@@ -59,7 +59,8 @@ const ControlFlow = () => (
     `}</Code>
     <p>
       <code>reset</code> renders the children as they are now: fix what broke them first, or they fail again. Boundaries nest, and an
-      error goes to the nearest one: a broken widget takes its own corner, not the page.
+      error goes to the nearest one: a broken widget takes its own corner, not the page. One that a layout puts around its{" "}
+      <code>children</code> needs no <code>reset</code> to leave a page that failed: the next page shows in place of the fallback.
     </p>
     <Code>{`
       <ErrorBoundary fallback={() => <p>The page could not be shown.</p>}>

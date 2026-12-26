@@ -494,6 +494,186 @@ describe("Router", () => {
   });
 });
 
+describe("a page that failed under a layout's ErrorBoundary, left for another (#471)", () => {
+  /** What rendered, in order. */
+  let made: string[] = [];
+  let count!: { value: number };
+  const Chart = () => {
+    made.push("chart");
+    throw new Error("no chart");
+  };
+  // (no `reset` in its fallback)
+  const Layout = (p: { children?: Children }) => {
+    made.push("layout");
+    count = signal(0);
+    return (
+      <main>
+        <b>{() => count.value}</b>
+        <ErrorBoundary fallback={<i>chart failed</i>}><Chart /></ErrorBoundary>
+        <ErrorBoundary fallback={(e: Error) => <p>caught {e.message}</p>}>{p.children}</ErrorBoundary>
+      </main>
+    );
+  };
+  const page = (name: string, bad: () => unknown = () => false) => () => {
+    made.push(name);
+    if (bad()) throw new Error(name);
+    return <h1>{name}</h1>;
+  };
+  const shows = (what: string, n = 0) => `<main><b>${n}</b><i>chart failed</i>${what}</main>`;
+  /** What rendered since the last call. */
+  const since = () => made.splice(0).join();
+  const Item = () => {
+    const id = params<string>().value.id!;
+    return page(id, () => id.startsWith("bad"))();
+  };
+  const Query = () => {
+    const q = search().value.q ?? "none";
+    return page(q, () => q.startsWith("bad"))();
+  };
+  const app = (more?: any) => {
+    made = [];
+    return mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/in" component={Layout}>
+          <Route path="/ok" component={page("ok")} />
+          <Route path="/bad" component={page("bad", () => true)} />
+          <Route path="/worse" component={page("worse", () => true)} />
+          <Route path="/item/[id]" component={Item} />
+          <Route path="/query" component={Query} />
+          {more}
+        </Route>
+      </Router>,
+    );
+  };
+
+  test("the next page shows, rendered once; the layout, its state and its other boundary stay; the next one fails too: its own error", () => {
+    const root = app();
+    navigate("/in/bad");
+    count.value = 1;
+    expect(html(root)).toBe(shows("<p>caught bad</p>", 1));
+    expect(since()).toBe("layout,chart,bad");
+    navigate("/in/ok");
+    expect(html(root)).toBe(shows("<h1>ok</h1>", 1));
+    navigate("/in/bad");
+    navigate("/in/worse");
+    expect(html(root)).toBe(shows("<p>caught worse</p>", 1));
+    navigate("/in/ok");
+    expect(html(root)).toBe(shows("<h1>ok</h1>", 1));
+    expect(since()).toBe("ok,bad,worse,ok");
+  });
+
+  test("another parameter, another query; a hash, or the same URL, changes nothing", () => {
+    const root = app();
+    navigate("/in/item/bad");
+    expect(html(root)).toBe(shows("<p>caught bad</p>"));
+    navigate("/in/item/bad#top");
+    navigate("/in/item/bad#top");
+    expect(since()).toBe("layout,chart,bad");
+    navigate("/in/item/good");
+    expect(html(root)).toBe(shows("<h1>good</h1>"));
+    navigate("/in/query?q=bad");
+    navigate("/in/query?q=bad#top");
+    expect(since()).toBe("good,bad");
+    navigate("/in/query?q=bad2");
+    expect(html(root)).toBe(shows("<p>caught bad2</p>"));
+    navigate("/in/query?q=fine");
+    expect(html(root)).toBe(shows("<h1>fine</h1>"));
+    expect(since()).toBe("bad2,fine");
+    // a page that shows is not made again
+    navigate("/in/query?q=other");
+    expect(since()).toBe("");
+  });
+
+  test("a lazy page: the fallback until its code is there; gone back before it, the page that failed is tried again", async () => {
+    let arrive!: (m: { default: () => any }) => void;
+    const Slow = lazy(() => new Promise<{ default: () => any }>((r) => (arrive = r)));
+    const root = app(<Route path="/slow" component={Slow} />);
+    navigate("/in/bad");
+    navigate("/in/slow");
+    expect(html(root)).toBe(shows("<p>caught bad</p>"));
+    navigate("/in/bad");
+    expect(since()).toBe("layout,chart,bad,bad");
+    navigate("/in/slow");
+    expect(html(root)).toBe(shows("<p>caught bad</p>"));
+    arrive({ default: page("slow") });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe(shows("<h1>slow</h1>"));
+    expect(since()).toBe("slow");
+  });
+
+  test("a page whose data depends on the query: waited for at each query, navigating() true meanwhile", async () => {
+    // its data by path, as a file route's (see fk/routes)
+    const asked: string[] = [];
+    const has = new Set<string>();
+    const arrive: (() => void)[] = [];
+    const loaded = (name: string) =>
+      Object.assign(() => page(name, () => search().peek().q === "bad" && name === "f")(), {
+        ready: (path: string) => has.has(path),
+        preload: (path: string) => (asked.push(path), new Promise<void>((r) => arrive.push(() => (has.add(path), r())))),
+      });
+    let busy!: { value: boolean };
+    const Busy = () => ((busy = navigating()), null);
+    const root = app([<Route path="/f" component={loaded("f") as any} />, <Route path="/g" component={(() => { const g = loaded("g"); return Object.assign(() => (made.push(`at ${search().peek().q}`), g()), g); })() as any} />]);
+    render(() => <Busy />, container());
+    const come = async () => {
+      arrive.splice(0).forEach((r) => r());
+      await new Promise((r) => setTimeout(r, 0));
+    };
+    navigate("/in/f?q=bad");
+    expect(busy.value).toBe(true);
+    await come();
+    expect(html(root)).toBe(shows("<p>caught f</p>"));
+    expect(busy.value).toBe(false);
+    asked.length = 0;
+    // to a query and back to the first one's before it came: each asked for, the last one shown once it is there
+    navigate("/in/g?q=2");
+    navigate("/in/g?q=2#top");
+    navigate("/in/g?q=bad");
+    expect(asked).toEqual(["/in/g?q=2", "/in/g?q=bad"]);
+    arrive.shift()!();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(html(root)).toBe(shows("<p>caught f</p>"));
+    await come();
+    expect(html(root)).toBe(shows("<h1>g</h1>"));
+    expect(busy.value).toBe(false);
+    navigate("/in/f?q=bad");
+    await come();
+    navigate("/in/f?q=ok");
+    expect(html(root)).toBe(shows("<p>caught f</p>"));
+    expect(busy.value).toBe(true);
+    await come();
+    expect(html(root)).toBe(shows("<h1>f</h1>"));
+    expect(busy.value).toBe(false);
+  });
+
+  test("the fallback of the boundary that took it fails too: the one around it, reset as well; out of the layout, nothing in it rendered", () => {
+    made = [];
+    const Nested = (p: { children?: Children }) => (
+      <ErrorBoundary fallback={(e: Error) => <p>outer {e.message}</p>}>
+        <ErrorBoundary fallback={(e: Error) => { throw new Error(`again ${e.message}`); }}>{p.children}</ErrorBoundary>
+      </ErrorBoundary>
+    );
+    const root = mount(
+      <Router>
+        <Route path="/" component={Home} />
+        <Route path="/in" component={Nested}>
+          <Route path="/ok" component={page("ok")} />
+          <Route path="/bad" component={page("bad", () => true)} />
+        </Route>
+      </Router>,
+    );
+    navigate("/in/bad");
+    expect(html(root)).toBe("<p>outer again bad</p>");
+    navigate("/in/ok");
+    expect(html(root)).toBe("<h1>ok</h1>");
+    navigate("/in/bad");
+    navigate("/");
+    expect(html(root)).toBe("<p>home</p>");
+    expect(since()).toBe("bad,ok,bad");
+  });
+});
+
 describe("read before the Router", () => {
   test("params() in a header above the Router: the route's once it is there, then on each navigation (#228)", () => {
     const Header = () => {
@@ -1170,6 +1350,25 @@ describe("view transitions", () => {
     await tick();
     pending.shift()!();
     expect([...types.shift()!]).toEqual([]);
+  });
+
+  test("a page that failed under a layout's ErrorBoundary: its fallback stays until the callback (#471)", async () => {
+    const Bad = () => {
+      throw new Error("bad");
+    };
+    const root = mount(
+      <Router>
+        <Route path="/" component={(p: { children?: Children }) => <ErrorBoundary fallback={(e: Error) => <p>caught {e.message}</p>}>{p.children}</ErrorBoundary>}>
+          <Route path="/" component={Bad} />
+          <Route path="/about" component={About} />
+        </Route>
+      </Router>,
+    );
+    navigate("/about");
+    await tick();
+    expect(html(root)).toBe("<p>caught bad</p>");
+    pending.shift()!();
+    expect(html(root)).toBe("<p>about</p>");
   });
 
   test("without document.startViewTransition, the page shows without one", async () => {

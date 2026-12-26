@@ -1523,6 +1523,51 @@ describe("a route's load that fails under a layout's ErrorBoundary, no error pag
     }
   });
 
+  test("a page written without its query, opened with one: the server's fallback stays (#471)", async () => {
+    const { page, asked, done } = await open("/plain/later", false, down);
+    try {
+      navigate("/plain/later?utm=1#top", { replace: true });
+      const root = takeOver(page, () => caught.App());
+      await tick();
+      expect(html(root)).toContain("Failed: db down");
+      expect([asked, w.reloaded]).toEqual([[], 0]);
+      // another query from there is another page
+      navigate("/plain/later?utm=2");
+      await tick();
+      expect(asked).toEqual(["/plain/later/__fk/plain-later.json?utm=2"]);
+    } finally {
+      done();
+    }
+  });
+
+  test("a fallback that failed to hydrate goes with the next page of the layout (#471)", async () => {
+    const r = await bounded("/field/own", false);
+    try {
+      expect(r.shown).toContain("<b>ECONN</b>");
+      navigate("/field/fine");
+      await tick();
+      expect(html(r.root)).toBe("<main><u>before</u><h1>fine</h1><em>after</em></main>");
+    } finally {
+      r.done();
+    }
+  });
+
+  test("another page of the layout: it shows in place of the server's fallback, its data asked for once (#471)", async () => {
+    const { page, asked, done } = await open("/plain/later", false, () => Response.json({ title: "next" }));
+    try {
+      const root = takeOver(page, () => caught.App());
+      navigate("/plain/later#top");
+      expect(html(root)).toContain("Failed: db down");
+      navigate("/plain/sync");
+      expect(html(root)).toContain("Failed: db down");
+      await tick();
+      expect(html(root)).toBe("<main><h2>Title</h2><h1>next</h1><em>after</em></main>");
+      expect([asked, w.reloaded]).toEqual([["/plain/sync/__fk/plain-sync.json"], 0]);
+    } finally {
+      done();
+    }
+  });
+
   test("a load the browser asks for as it hydrates fails: the document is not loaded again; a navigation's failure loads it, once", async () => {
     const { page, asked, done } = await open("/plain/empty", false, down);
     try {

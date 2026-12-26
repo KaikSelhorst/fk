@@ -1182,6 +1182,53 @@ describe("a layout that shows its children again: their data there first (#432)"
     expect(asked.length).toBe(3);
   });
 
+  test("an ErrorBoundary around the children: the page that failed left, the fallback stays until the next one's data is there, asked for once (#471)", async () => {
+    let made = 0;
+    const part: RouteEntry = {
+      id: "part",
+      kind: "page",
+      dir: ["bounded"],
+      seg: "[id]",
+      load: true,
+      mod: { default: (p: D & { params: { id: string } }) => (made++, <p>part {p.params.id} {() => p.data.n}</p>) },
+    };
+    const down = () => new Response("down", { status: 500 });
+    const { root, asked, to } = await opened("/", { "/bounded/risky": down, "/bounded/b": down, "/bounded/c?q=bad": down }, [...files, oops, part]);
+    const shows = (what: string) => expect(html(root)).toBe(`<main><div>${what}</div></main>`);
+    const caught = "<b>caught 500</b>";
+    /** Goes to `path`: `before` until the answer, then `after`; the requests it made. */
+    const step = async (path: string, before: string, after: string) => {
+      asked.length = 0;
+      hold();
+      await to(path);
+      shows(before);
+      await answerAll();
+      shows(after);
+      return asked.join();
+    };
+    expect(await step("/bounded/risky", "<p>plain</p>", caught)).toBe("risky /bounded/risky");
+    expect(await step("/bounded/a", caught, "<p>part a 1</p>")).toBe("part /bounded/a");
+    // the page on screen fails for its next parameter, before the router shows it: that page's fallback already
+    expect(await step("/bounded/b", "<p>part a 1</p>", caught)).toBe("part /bounded/b");
+    expect(await step("/bounded/c", caught, "<p>part c 1</p>")).toBe("part /bounded/c");
+    expect(await step("/bounded/c?q=bad", "<p>part c 1</p>", caught)).toBe("part /bounded/c?q=bad");
+    expect(await step("/bounded/c?q=bad#top", caught, caught)).toBe("");
+    expect(await step("/bounded/c?q=good", caught, "<p>part c 1</p>")).toBe("part /bounded/c?q=good");
+    expect(made).toBe(3);
+  });
+
+  test("an error page left for another page: that one is rendered once (#471)", async () => {
+    let made = 0;
+    const counted: RouteEntry = { id: "counted", kind: "page", dir: [], seg: "counted", load: true, mod: { default: (p: D) => (made++, <p>counted {p.data.n}</p>) } };
+    const { root, asked, to } = await opened("/", { "/one": () => new Response("down", { status: 500 }) }, [...files, oops, counted]);
+    await to("/one");
+    expect(html(root)).toBe("<main><div><p>error 500</p></div></main>");
+    await to("/counted");
+    await tick();
+    expect(html(root)).toBe("<main><div><p>counted 2</p></div></main>");
+    expect([made, asked]).toEqual([1, ["one /one", "counted /counted"]]);
+  });
+
   test("a layout saved in fk dev: its page stays, with its data, and with the new one once the server's load has changed", async () => {
     const Old = (p: { children?: any }) => <main>old {p.children}</main>;
     $register("/routes/layout.tsx", { Old });

@@ -80,6 +80,7 @@ export const routes: RouteEntry[] = [
   { id: "home", kind: "page", dir: [], seg: "", load: false, mod: { default: () => <p>home</p> } },
   ...layouts,
   ...layouts.flatMap((l) => Object.keys(mods).map((m): RouteEntry => ({ id: `${l.id}-${m}`, kind: "page", dir: l.dir, seg: m, load: true, mod: mods[m]! }))),
+  { id: "field-fine", kind: "page", dir: ["field"], seg: "fine", load: false, mod: { default: () => <h1>fine</h1> } },
   // a parameter
   { id: "post", kind: "page", dir: ["posts"], seg: "[id]", load: true, mod: { default: Title, load: async ({ params }: any) => ({ title: params.id }) } },
   // no load: its component's error is the server's alone

@@ -1323,6 +1323,9 @@ export function catchErrors(fn: (node: Owner, e: unknown) => boolean): void {
   handled = fn;
 }
 
+/** Tells the ErrorBoundarys around the current owner `v`, which is no error: a routes' place (see level in router.ts). */
+export const tell = (v: unknown) => handled?.(currentOwner!, v);
+
 /** An error thrown outside any computation, for `node`: to its boundary as an effect's would go, or thrown. */
 export function fail(node: Owner | null, e: unknown): void {
   if (node === null || handled === null || !handled(node, e)) throw e;

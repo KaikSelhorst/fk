@@ -298,6 +298,16 @@ handler, which bumps a signal so the region shows the fallback and disposes
 the children. Unhandled errors are still thrown by `flush`, as before. Apps
 without a boundary keep only the `null` check in `flush`.
 
+A boundary around the router's routes (a layout's `children`) is reset when
+another page shows there. Each place the router shows a route tells the
+boundaries around it (`tell`, through the same hook). As one of them shows its
+fallback, a render effect in the boundary's own region (the routes' owners are
+disposed) follows `shared.page`, the router's match on screen, which changes
+once the next page's code and data are in. The query is not part of a match, so
+`want` compares it only while a fallback shows. A route whose data failed ahead
+of the router (its parameters changed) says so (`failedAhead`): the fallback is
+that page's already.
+
 **`resource` and `Suspense`.** A resource is a `Source` subclass, so its
 `.value` is a plain signal read and binds directly. While its first load is
 pending, a read also registers it with the nearest `Suspense` (found through

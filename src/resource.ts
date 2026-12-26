@@ -105,6 +105,8 @@ export const shared: {
   c?: (p: unknown) => unknown;
   /** called once a page is hydrated, its lazy components too ($Meta sets it: an app with none pays nothing) */
   h?: () => void;
+  /** in the browser, the page the router shows, another object once another is ready (fk/router sets it, for an ErrorBoundary's fallback) */
+  page?: () => unknown;
   data: Record<string, unknown> | null;
   failed: Record<string, unknown> | null;
   i: number;

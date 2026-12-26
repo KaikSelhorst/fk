@@ -121,6 +121,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   fallback that needs what only the server's error has stays as sent, and the rest of
   the page works. +0.24 kB gzip in a `routes/` app, +0.46 kB in one with an
   `ErrorBoundary`, +0.18 kB in any that hydrates. (#458)
+- Router: a page that failed under a layout's `<ErrorBoundary>` no longer leaves its
+  fallback on the layout's other pages. Another page there, another parameter or
+  another query takes it away once its code and data are in, with no `reset` to
+  call; a boundary around anything else in the layout stays as it is. `navigating()`
+  is true meanwhile, for another query too. (#471)
 
 ## [0.57.4] - 2026-12-24
 
