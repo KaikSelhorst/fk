@@ -632,30 +632,44 @@ export function Portal(_props: { mount?: unknown; children?: any }): null {
 }
 
 /** How many resources and Suspenses have been made where this renders, as hydration counts them (see shared in ../resource.ts). */
-function places(): string {
+type Places = [n: number, kids: number];
+function places(): Places {
   const b = readContext(SuspenseContext);
-  return b !== null ? `${b.n},${b.kids}` : `${shared.i},${shared.k}`;
+  return b !== null ? [b.n, b.kids] : [shared.i, shared.k];
 }
+function goTo([n, kids]: Places) {
+  const b = readContext(SuspenseContext);
+  if (b !== null) [b.n, b.kids] = [n, kids];
+  else [shared.i, shared.k] = [n, kids];
+}
+/** Places no pass gave: what failed may have left values at those that follow it (loaded before it failed). */
+const past = ([n, kids]: Places, by: number): Places => [n + by, kids + by];
+const APART = 1e6;
 
 export function ErrorBoundary(props: { fallback: any; children?: any }) {
-  // `at`: the places its content left (see places)
-  const show = (e: unknown, at: string) => {
+  // `own`: the places of what its fallback makes, `next`: of what comes after the boundary (null: as they come)
+  const show = (e: unknown, own: Places, next: Places | null) => {
     const f = props.fallback;
     const fallback = () => (typeof f === "function" && f.length > 0 ? untrack(() => f(e, () => {})) : f);
     const failed = shared.failed;
-    const load = failed?.["!"] as unknown[] | undefined;
-    if (load === undefined || load[0] !== e) return fallback();
+    const loads = failed?.["!"] as Map<unknown, unknown> | undefined;
+    if (loads === undefined || !loads.has(e)) return fallback();
     // a route's load failed (any other error may be the server's alone: the browser runs the content): the browser
     // takes the fallback over as it is, and runs none of the content (see caughtThere in ../dom.ts)
-    const first = load[load.length - 1];
+    const first = loads.get(e);
+    if (next === null) {
+      next = past(own, 2 * APART);
+      goTo((own = past(own, APART)));
+    }
     try {
-      const html = new Markup(`<!--!,${at}-->${content(fallback())}`);
+      const html = new Markup(`<!--!,${own},${next}-->${markup(fallback())}`);
+      goTo(next);
       // shown: for the log (what goes on to the error page, or fails the page, is logged there)
       ((failed!["!!"] ??= new Set()) as Set<unknown>).add(first);
       return html;
     } catch (x) {
       // its fallback failed too: the same for the ErrorBoundary around this one
-      failed!["!"] = [x, first];
+      loads.set(x, first);
       throw x;
     }
   };
@@ -665,10 +679,22 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
     const later = streaming.later;
     const outer = getOwner();
     const c: Catcher | null =
-      later !== null ? { id: String(++catchers), used: false, shown: false, up: readContext(CatchContext), fallback: (e) => markup(runWithOwner(outer, () => show(e, left))) } : null;
+      later !== null ? { id: String(++catchers), used: false, shown: false, up: readContext(CatchContext), fallback: (e) => markup(runWithOwner(outer, () => showLate(e))) } : null;
     const before = later?.length ?? 0;
     const restore = collectedNow();
-    let left = "";
+    let left: Places = [0, 0];
+    /** Its content is sent and fails: what follows the boundary has its places already (`left`). */
+    const showLate = (e: unknown) => {
+      // what the fallback loads is waited for with it, not with the Suspense around, written since
+      const b = readContext(SuspenseContext);
+      if (b !== null) b.wait = shared.wait;
+      // (apart from those of a boundary inside it that ends where it does, whose fallback failed)
+      let by = APART / 2;
+      for (let u = c!.up; u !== null; u = u.up) by += 1e3;
+      const own = past(left, by);
+      goTo(own);
+      return show(e, own, left);
+    };
     try {
       const html = createRoot(() => {
         owner = getOwner();
@@ -687,7 +713,7 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
       // before the fallback renders: its own tags and status stay
       const at = places();
       restore();
-      return show(e, at);
+      return show(e, at, null);
     }
   };
 }

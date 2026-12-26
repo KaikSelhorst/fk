@@ -276,6 +276,10 @@ let hc: Node | null = null;
 let held: string[] | null = null;
 /** In a fallback the server rendered with an error the browser does not have (see caughtThere): its texts stay as sent. */
 let asSent = false;
+/** That error's message in the browser: never shown in place of the server's. */
+const FAILED_THERE = "fk: a load failed on the server, whose log has its error";
+/** The last text kept as sent whole: the HTML parser may have merged the next ones into it. */
+let whole: Text | null = null;
 
 const isComment = (n: Node | null, data: string): n is Comment => n !== null && n.nodeType === 8 && (n as Comment).data === data;
 
@@ -351,20 +355,33 @@ function moved(what: string, where: Node): string | null {
   return null;
 }
 
-/** Takes over the text node at the cursor (splitting text the HTML parser merged), or creates one. */
-function takeText(s: string): Text {
-  const n = hc;
+/** Takes over the text node at the cursor (splitting text the HTML parser merged), or creates one. `live`: a signal's text, the browser's own. */
+function takeText(s: string, live?: true): Text {
+  let n = hc;
+  const sent = asSent && (live === undefined || s.includes(FAILED_THERE));
+  if (sent || whole !== null) {
+    // after a text kept whole: it may end with this one
+    const w = whole;
+    whole = null;
+    if (w !== null && s !== "" && n?.nodeType !== 3 && w === (n === null ? hp.lastChild : n.previousSibling)) {
+      const at = w.data.lastIndexOf(s);
+      if (at >= 0) n = w.splitText(at);
+    }
+    // the server's was empty
+    if (sent && s.includes(FAILED_THERE) && n?.nodeType !== 3) s = "";
+  }
   if (s === "") {
     // an empty text is written as <!--$-->
     if (isComment(n, "$")) return placeMark(text("")) as Text;
     // null, true and false, as nothing: its hole, or the element it fills, is empty
     if (n === null || isComment(n, "")) return hp.insertBefore(text(""), n);
   }
-  if (n !== null && n.nodeType === 3 && (asSent || s !== "")) {
+  if (n !== null && n.nodeType === 3 && (sent || s !== "")) {
     const d = (n as Text).data;
     if (d !== s) {
       if (s !== "" && d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
-      else if (!asSent) {
+      else if (sent) whole = n as Text;
+      else {
         if (process.env.NODE_ENV !== "production") mismatch(`the text "${s.slice(0, 40)}"`, n, "set in the browser");
         (n as Text).data = s;
       }
@@ -571,7 +588,7 @@ export function hydrate(code: unknown, container: Element = document.getElementB
   hy = made = {
     insert: (parent, value, before) => (position(parent, before), adopt(value)),
     adopt,
-    text: (parent, s, before) => (position(parent, before), takeText(s)),
+    text: (parent, s, before) => (position(parent, before), takeText(s, true)),
     mark: placeMark,
     el: takeElement,
     m: (n) => {
@@ -804,7 +821,7 @@ function adoptRegion(r: Head, fn: BindingSource) {
       return;
     }
     if (s !== null) {
-      r.first = r.last = r.text = takeText(s);
+      r.first = r.last = r.text = takeText(s, true);
       return;
     }
     const f = adopt(v);
@@ -2083,28 +2100,59 @@ function toBoundary(node: Owner, e: unknown): boolean {
 
 /**
  * Hydrating, an ErrorBoundary whose content failed on the server for a
- * route's load, which wrote so before the fallback (`<!--!,n,kids-->`, see
- * src/server/dom.ts): the fallback is taken over at once, with an error in
- * place of the server's, whose message stays on the page and is not sent
- * apart. The content does not run, so nothing is loaded again until a
- * `reset`; the resources after it keep their places (`n` and `kids`: the
- * counts it left, see shared).
+ * route's load, which wrote so before the fallback (`<!--!,n,kids,n,kids-->`,
+ * see src/server/dom.ts): the fallback (`show`) is taken over at once, with an
+ * error in place of the server's, whose message stays on the page and is not
+ * sent apart. The content does not run, so nothing is loaded again until a
+ * `reset`. The resources of the fallback, then those after the boundary, have
+ * the places the server gave them (`n` and `kids`, see shared). Null: no such
+ * fallback here.
  */
-function caughtThere(): [unknown] | null {
+function caughtThere(show: (e: unknown) => unknown): [error: unknown, shown: Node] | null {
   if (hc === null || hc.nodeType !== 8) return null;
-  const [mark, n, kids] = (hc as Comment).data.split(",");
+  const [mark, ...at] = (hc as Comment).data.split(",");
   if (mark !== "!") return null;
-  const b = readContext(SuspenseContext);
-  if (b !== null) {
-    b.n = +n!;
-    b.kids = +kids!;
-  } else {
-    shared.i = +n!;
-    shared.k = +kids!;
-  }
-  hc = hc.nextSibling;
+  const goTo = (i: number) => {
+    const b = readContext(SuspenseContext);
+    if (b !== null) {
+      b.n = +at[i]!;
+      b.kids = +at[i + 1]!;
+    } else {
+      shared.i = +at[i]!;
+      shared.k = +at[i + 1]!;
+    }
+  };
+  const parent = hp;
+  const open = hc;
+  const e = new Error(FAILED_THERE);
+  const outer = asSent;
+  let drop!: () => void;
+  onCleanup(() => drop());
+  goTo(0);
+  hc = open.nextSibling;
   asSent = true;
-  return [new Error("fk: a load failed on the server, whose log has its error")];
+  let shown: Filled;
+  try {
+    shown = createRoot((dispose) => ((drop = dispose), resolve(show(e))));
+  } catch (x) {
+    // it needs what only the server's error has: the server's nodes stay, not live, and the rest of the page is
+    drop();
+    console.error(x);
+    shown = document.createDocumentFragment();
+    hp = parent;
+    // (the region's end; none: the boundary is all its element holds)
+    hc = open.previousSibling === null ? null : holeEnd(open.previousSibling);
+    const last = hc === null ? parent.lastChild! : hc.previousSibling!;
+    if (last !== open) {
+      shown.$h = open.nextSibling!;
+      shown.$t = last;
+    }
+  } finally {
+    asSent = outer;
+    whole = null;
+  }
+  goTo(2);
+  return [e, shown];
 }
 
 export function ErrorBoundary(props: { fallback: any; children?: any }) {
@@ -2127,7 +2175,13 @@ export function ErrorBoundary(props: { fallback: any; children?: any }) {
   };
   return () => {
     version.value;
-    if (hy !== null) failed = caughtThere() ?? failed;
+    if (hy !== null) {
+      const f = caughtThere(fallback);
+      if (f !== null) {
+        failed = [f[0]];
+        return f[1];
+      }
+    }
     if (failed !== null) return fallback(failed[0]);
     let owner: Owner | null = null;
     const content = () =>

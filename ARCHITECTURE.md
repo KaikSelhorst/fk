@@ -614,11 +614,15 @@ as it hydrates: its answer would be the same.
 
 An `Error` of a route's load that a layout's own `ErrorBoundary` takes is
 not a failure of the page: a 200 with the fallback, which the server marks
-(`<!--!,n,kids-->`: the resources and Suspenses its content counted). The
-browser takes the marked fallback over without running the content, so it
-asks for no data: the texts stay as sent, its error is a generic one, and
-what comes after the boundary keeps its places. Any other error may be the
-server's alone: not marked, the browser runs the content.
+(`<!--!,n,kids,n,kids-->`: the places of the resources and Suspenses the
+fallback makes, then of those after the boundary). The browser takes the
+marked fallback over without running the content, so it asks for no data: its
+texts stay as sent but a signal's, and its error is a generic one. The places
+are ones no pass gave: what the content loaded before it failed is under those
+that would have come next. A fallback that throws with the generic error (it
+reads the server error's `code`) stays as sent, not live, and the rest of the
+page hydrates. Any other error may be the server's alone: not marked, the
+browser runs the content.
 
 Typed routes are types only. The scan writes `.fk/routes.d.ts`, which
 augments fk/router's `Register` with each file's key (its path in routes/),

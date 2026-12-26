@@ -1249,7 +1249,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
         if (failed === undefined) failedRoute.set(request, (failed = new Map()));
         if (!failed.has(data.error)) failed.set(data.error, e);
         // (an ErrorBoundary that shows it tells the browser, see src/server/dom.ts)
-        if (shared.failed !== null) shared.failed["!"] = [data.error];
+        if (shared.failed !== null) ((shared.failed["!"] ??= new Map()) as Map<unknown, unknown>).set(data.error, data.error);
         throw data.error;
       }
       if (request === undefined) {
@@ -1432,7 +1432,7 @@ const NotFound = (): never => {
 /** In the browser, a failure no error page shows: the page loaded, the server's answer for it (its error page, or a plain one). */
 const reload = (): null => (asOpened() || location.reload(), null);
 
-/** The path the server's page was hydrated at, while no other route has shown: loaded again, its answer would be the same. */
+/** The path the server's page was hydrated at, until the reader leaves it or a route renders again (a `reset`): loaded again, its answer would be the same. */
 let opened: string | undefined;
 const asOpened = () => location.pathname + location.search === opened;
 
@@ -1622,7 +1622,10 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
     effect(() => dropHidden(ctx, on.value));
     onCleanup(() => dropHidden(ctx));
     const loc = url();
-    effect(() => forget(props.routes, loc.value));
+    effect(() => {
+      forget(props.routes, loc.value);
+      if (!asOpened()) opened = undefined;
+    });
     if (process.env.NODE_ENV !== "production") (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devRoutes")] = () => shownRoutes(props.routes);
   }
   const app = new FkElement(Router, {

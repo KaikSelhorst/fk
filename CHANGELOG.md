@@ -116,8 +116,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   page in a loop in an app with no `error.tsx`, nor changes the fallback's message in
   one that has it. The fallback the server sent stays, and nothing is loaded until a
   `reset` or a later visit; the error the browser gives it is a generic one, the
-  server's is in the server's log. +0.09 kB gzip in a `routes/` app, +0.2 kB in one
-  with an `ErrorBoundary`. (#458)
+  server's is in the server's log. What the page loaded before it failed is not taken
+  for the data of what follows, and a streamed fallback waits for what it loads. A
+  fallback that needs what only the server's error has stays as sent, and the rest of
+  the page works. +0.24 kB gzip in a `routes/` app, +0.46 kB in one with an
+  `ErrorBoundary`, +0.18 kB in any that hydrates. (#458)
 
 ## [0.57.4] - 2026-12-24
 

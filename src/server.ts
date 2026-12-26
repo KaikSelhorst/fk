@@ -223,7 +223,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           return false;
         };
         /** What boundary `b` threw, shown: by the browser going there (a redirect), the ErrorBoundary around it, else late.answer. */
-        const fail = (b: Later, thrown: unknown) => {
+        const fail = async (b: Later, thrown: unknown): Promise<void> => {
           let e = thrown;
           for (let c = b.catcher; ; c = c.up) {
             // a redirect thrown once its data came (the page is sent already): the browser goes there
@@ -237,7 +237,19 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
             c.used = true;
             const { fallback, id } = c;
             try {
-              const html = pass(data, [], [], { ...newPage(), ids: page.ids }, () => fallback(e));
+              // (whole, what it loads waited for: nothing sends more of it later)
+              let html = "";
+              for (let n = 1; ; n++) {
+                const wait: Promise<unknown>[] = [];
+                try {
+                  html = pass(data, wait, null, { ...newPage(), ids: page.ids }, () => fallback(e));
+                } catch (x) {
+                  if (wait.length === 0 || n >= passes) throw x;
+                }
+                if (wait.length === 0 || n >= passes) break;
+                await Promise.all(wait);
+                if (cancelled || lost || gone(c.up, "used")) return;
+              }
               write(`${caught ? "" : CATCH}<template id="fk-e${id}">${html}</template><script>$fke("${id}")</script>`);
               caught = true;
               return;

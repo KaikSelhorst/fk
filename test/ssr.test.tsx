@@ -1537,6 +1537,97 @@ describe("a route's load that fails under a layout's ErrorBoundary, no error pag
     }
   });
 
+  /** A layout of bounded()'s, its page's load failed: hydrated, what it shows, what it warned of and loaded. */
+  async function bounded(path: string, stream: boolean) {
+    const o = await open(path, stream, down);
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    const said = spyOn(console, "error").mockImplementation(() => {});
+    caught.seen.loads.length = 0;
+    try {
+      const root = container();
+      root.innerHTML = o.page;
+      hydrated.push(hydrate(() => caught.App(), root));
+      await tick();
+      return { root, sent: strip(o.page), shown: html(root), loaded: [...caught.seen.loads, caught.seen.after], asked: o.asked, warned: warned.mock.calls.map(String), said: said.mock.calls.map(String), done: o.done };
+    } finally {
+      warned.mockRestore();
+      said.mockRestore();
+    }
+  }
+
+  for (const stream of [true, false])
+    for (const [w, s] of [["", ""], ["-wait", " around a Suspense"]] as const) {
+      const how = `${s} (${stream ? "streamed" : "at once"})`;
+      // [layout, what the fallback shows]
+      for (const [l, shown] of [
+        ["res", "<p>db down<u>own</u></p>"],
+        ["lazyres", "<p>Lazy: db down<u>own</u></p>"],
+        ["box", "<div>db down (try again)</div>"],
+      ] as const)
+        test(`${l}: the page's own resource, the fallback's and what follows each keep their data, nothing loaded again${how}`, async () => {
+          const r = await bounded(`/${l}${w}/own`, stream);
+          try {
+            const page = `<main><u>before</u>${shown}<em>after</em></main>`;
+            expect(r.sent).toStartWith(page);
+            expect(r.shown).toBe(page);
+            // (a lazy fallback's code may come once the page is hydrated: it loads its own then)
+            expect([r.loaded.filter((n) => l !== "lazyres" || n !== "own"), r.asked, r.warned]).toEqual([[0], [], []]);
+          } finally {
+            r.done();
+          }
+        });
+
+      test(`a fallback that needs what only the server's error has stays as sent, the rest of the page live${how}`, async () => {
+        const r = await bounded(`/field${w}/own`, stream);
+        try {
+          expect(r.shown).toBe("<main><u>before</u><p><b>ECONN</b><button>again</button></p><em>after</em></main>");
+          expect(r.said.length).toBe(1);
+          expect([r.loaded, r.asked]).toEqual([[0], []]);
+          navigate("/");
+          await tick();
+          expect(html(r.root)).toBe("<p>home</p>");
+        } finally {
+          r.done();
+        }
+      });
+
+      test(`an empty message stays empty; a signal's text is the browser's${how}`, async () => {
+        const r = await bounded(`/box${w}/blank`, stream);
+        expect(r.shown).toContain("<div> (try again)</div>");
+        r.done();
+        const plain = await bounded("/plain/blank", stream);
+        expect(plain.shown).toContain("<p>Failed: </p>");
+        plain.done();
+        caught.zone.value = "browser";
+        const live = await bounded(`/live${w}/later`, stream);
+        expect(live.sent).toContain("db down in server, server!");
+        // (without the compiler, `{zone.value}` is a value read once, not a live text)
+        const once = (v: string) => (process.env.FK_COMPILE === "0" ? "server" : v);
+        expect(live.shown).toContain(`<p>db down in browser, ${once("browser")}!</p>`);
+        caught.zone.value = "later";
+        expect(html(live.root)).toContain(`<p>db down in later, ${once("later")}!</p>`);
+        live.done();
+      });
+    }
+
+  test("back at the page first opened, its load failing now: the document is loaded, once", async () => {
+    let answer = () => Response.json({ title: "2" });
+    const { page, done } = await open("/posts/1", false, () => answer());
+    try {
+      const root = takeOver(page, () => caught.App());
+      expect(html(root)).toBe("<h1>1</h1>");
+      navigate("/posts/2");
+      await tick();
+      expect(html(root)).toBe("<h1>2</h1>");
+      answer = down as () => Response;
+      navigate("/posts/1");
+      await tick();
+      expect(w.reloaded).toBe(1);
+    } finally {
+      done();
+    }
+  });
+
   test("an error that is no load's: the browser runs the content, which may work there", async () => {
     const { page, errors, done } = await open("/plain/server-only", false, down);
     const warned = spyOn(console, "warn").mockImplementation(() => {});
