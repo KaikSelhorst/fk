@@ -75,6 +75,11 @@ const Security = () => (
       error: see <a href="/docs/environment">Environment variables</a>.
     </p>
     <p>
+      A constant that only <code>load</code> or a server function uses (<code>const mailer = connect(key)</code>) stays out of the bundle,
+      with what it is given. One the component uses too, or an export a page takes, is sent whole: keep what holds a key in a module that
+      only the server's code imports.
+    </p>
+    <p>
       A file of <code>public/</code> whose name starts with a dot (<code>.env</code>, <code>.git/</code>, <code>.DS_Store</code>) is not
       sent, nor copied into the build: one left there by mistake does not leak. <code>.well-known/</code> is sent.
     </p>

@@ -112,8 +112,8 @@ const FileRouting = () => (
         new Response(await docs.markdown(params.path), { headers: { "content-type": "text/markdown; charset=utf-8" } });
     `}</Code>
     <p>
-      A page or a layout may export <code>load</code>. It runs on the server only: the browser's build drops it, with what only it imports (a
-      database, a secret). Its result is the component's <code>data</code>.
+      A page or a layout may export <code>load</code>. It runs on the server only: the browser's build drops it, with the constants and imports only it uses
+      (a database, a secret). Its result is the component's <code>data</code>.
     </p>
     <Code title="routes/posts/[slug].tsx">{`
       import type { LoadArgs, PageProps } from "fk/routes";

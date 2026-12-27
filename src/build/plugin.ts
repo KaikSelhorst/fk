@@ -11,6 +11,7 @@ import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath } from "node:path";
 import { compile } from "../compiler";
+import { withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
 import { analyze, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
 
@@ -444,25 +445,25 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
   /**
    * A module's server functions (see src/build/server-fns.ts): on the server, each
    * given its id; in the browser, each a call to the server, its code and
-   * what only it imports removed. `trim`: the browser's code needs its
-   * imports trimmed.
+   * what only it imports removed (`bodies`: that code). `trim`: the browser's
+   * code needs its imports trimmed.
    */
-  const serverFns = (code: string, path: string): { code: string; trim: boolean } => {
-    if (/[\\/]node_modules[\\/]/.test(path) || !/\bserver\b/.test(code)) return { code, trim: false };
+  const serverFns = (code: string, path: string): { code: string; trim: boolean; bodies: string[] } => {
+    if (/[\\/]node_modules[\\/]/.test(path) || !/\bserver\b/.test(code)) return { code, trim: false, bodies: [] };
     const jsx = /x$/.test(path);
     const masked = mask(code, jsx);
     const rel = fileId(root, path);
     checkNamespace(code, masked, rel);
     const local = serverName(code, masked);
-    if (local === null) return { code, trim: false };
+    if (local === null) return { code, trim: false, bodies: [] };
     if (ssr) {
       checkLocals(code, masked, rel);
-      return { code: serverSide(code, masked, local, rel, rel), trim: false };
+      return { code: serverSide(code, masked, local, rel, rel), trim: false, bodies: [] };
     }
     const out = browserSide(code, masked, local, rel, rel, module);
     if (out.count > 0) serverFiles().set(rel, path);
     // trimmed even with none found: what checks that server is no longer used
-    return { code: out.code, trim: true };
+    return { code: out.code, trim: true, bodies: out.bodies };
   };
   /**
    * The browser's module, trimmed: it must not use fk/routes' server any more
@@ -518,7 +519,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const fns = serverFns(contents, path);
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
-        if (route || fns.trim) contents = dropLoad(contents, route);
+        if (route || fns.trim) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path)), route);
         if (fns.trim) contents = checked(contents, path, true);
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
@@ -566,7 +567,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const source = await Bun.file(path).text();
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
-        let contents = fns.trim ? checked(dropLoad(fns.code, false, loader), path, false) : fns.code;
+        let contents = fns.trim ? checked(dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path)), false, loader), path, false) : fns.code;
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false);
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);

@@ -17,8 +17,8 @@ const ServerFunctions = () => (
     <h1>Server functions</h1>
     <p>
       A function the browser calls that runs on the server: <code>server(fn)</code> from <code>fk/routes</code>, a <code>const</code> at a
-      module's top level. It is called as written, typed end to end; the browser's build keeps none of its code, nor what only it imports (a
-      database, a secret), and calls it over the network instead. No directive, nothing generated, nothing to wire.
+      module's top level. It is called as written, typed end to end; the browser's build keeps none of its code, nor the constants and
+      imports only it uses (a database, a secret), and calls it over the network instead. No directive, nothing generated, nothing to wire.
     </p>
     <Code title="lib/posts.ts">{`
       import { error, locals, server } from "fk/routes";

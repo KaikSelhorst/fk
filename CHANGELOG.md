@@ -185,6 +185,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk dev`: what a page logs is refused (400) when its level is not one of the
   console's or its arguments are not text: with `--host`, a level from the network
   could write escape sequences to the terminal. (#491)
+- The browser's bundle leaves out what only `load` or a server function uses when
+  it is a call too: `const mailer = connect(key)` stayed in it, with the key and
+  the file it came from, and ran in the reader's browser. What an export names as
+  well is there only for a page that uses that export. A statement of a module's
+  top level that mixes the server's and the browser's stops the build, naming both.
+  (#488)
 
 ## [0.57.4] - 2026-12-24
 

@@ -447,7 +447,7 @@ export function serverSide(code: string, masked: string, local: string, file: st
  * (`server("lib/posts.ts#like")`), its code removed. The imports only that
  * code used are left for the caller to trim.
  */
-export function browserSide(code: string, masked: string, local: string, file: string, id: string, module = "fk"): { code: string; count: number } {
+export function browserSide(code: string, masked: string, local: string, file: string, id: string, module = "fk"): { code: string; count: number; bodies: string[] } {
   const calls = findServerCalls(masked, local, file);
   let out = code;
   for (let k = calls.length - 1; k >= 0; k--) {
@@ -460,7 +460,7 @@ export function browserSide(code: string, masked: string, local: string, file: s
     out = out.slice(0, head) + "$fkServer" + out.slice(head + local.length, c.open) + JSON.stringify(FN + encodeURIComponent(id + "#" + c.name)) + "\n".repeat(lines) + out.slice(c.close);
   }
   if (calls.length > 0) out += `\nimport { remote as $fkServer } from ${JSON.stringify(module + "/internal/fn")};\n`;
-  return { code: out, count: calls.length };
+  return { code: out, count: calls.length, bodies: calls.map((c) => code.slice(c.open, c.close)) };
 }
 
 /**

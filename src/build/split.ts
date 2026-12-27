@@ -62,6 +62,8 @@ interface Item {
   refs: Set<string>;
   /** what its own text exports: its names (`export const`), "default" (`export default`), or nothing */
   exported: "named" | "default" | false;
+  /** a declarator's `=` (below 0: none) */
+  eq?: number;
   /** part of a `const a = 1, b = 2`: the keyword's range and the statement's end */
   decl?: { kw: [number, number]; stmtEnd: number; last: boolean };
 }
@@ -337,6 +339,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
           mutable,
           refs: new Set(),
           exported: exported && "named",
+          eq: d.eq,
           decl: { kw, stmtEnd: end, last: k === ds.length - 1 },
         });
         if (exported) exports.set(d.name, { kind: "local", local: d.name });
