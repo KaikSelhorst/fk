@@ -1424,7 +1424,7 @@ describe("a server function with a schema; a form's fields; files in a call", ()
     };
     expect((await call("lib/forms.ts#many", { body: form(1000) }))!.status).toBe(200);
     const big = (await call("lib/forms.ts#many", { body: form(1001) }))!;
-    expect([big.status, await big.text()]).toEqual([413, "a form of more than 1000 fields: fk refused it. To take more: server(schema, fn, { maxFields: 5000 })"]);
+    expect([big.status, await big.text()]).toEqual([413, "server function lib/forms.ts#many: a form of more than 1000 fields (a call's files count): fk refused it. To take more: server(fn, { maxFields: 5000 })"]);
     // its own limit
     reg("lib/forms.ts#more", schema(() => []), async () => (called++, null), { maxFields: 50000 });
     const t = performance.now();
@@ -1456,6 +1456,13 @@ describe("a server function with a schema; a form's fields; files in a call", ()
       FormData.prototype.get = get;
     }
     expect([got, scans]).toEqual([900, 0]);
+    // past maxFields, refused: 1000 files are taken, 1001 are not (#485)
+    for (const [n, status] of [[1000, 204], [1001, 413]] as const) {
+      const f = new FormData();
+      f.append("args", JSON.stringify([Array.from({ length: n }, (_, i) => ({ "fk:file": i }))]));
+      for (let i = 0; i < n; i++) f.append(String(i), new File([], "f"));
+      expect((await call("lib/files.ts#many", { headers: { "x-fk-files": "1" }, body: f }))!.status).toBe(status);
+    }
   });
 
   test("files in a call's arguments: each put back in its place ({ \"fk:file\": n }); a number with no file, one used twice, a text: refused", async () => {

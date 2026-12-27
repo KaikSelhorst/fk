@@ -140,6 +140,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Server functions: a call with many files no longer holds the server: each file
   was looked for from the start of the form (40,000 empty files, 3.5 MB: 1.4 s).
   (#475)
+- Server functions: `maxFields` (1000) is checked before the form is made, and for
+  a `server(fn)` without a schema and a call's files too: 10 MB of `a&a&…` took 410
+  MB of memory, refused or not. (#485)
 
 ### Changed
 

@@ -64,7 +64,7 @@ export function server(id: unknown, a?: unknown, b?: unknown, c?: unknown): unkn
   const fields = options?.maxFields ?? MAX_FIELDS;
   if (!(Number.isInteger(fields) && fields > 0))
     throw new Error(`server function ${id}: maxFields is the most fields a form sent to it has (a whole number above 0: 5000), and found ${fields}`);
-  limits().set(id, max ?? MAX_SIZE);
+  limits().set(id, { size: max ?? MAX_SIZE, fields });
   // on the server: the function, found by its id when the browser calls it
   // (with a schema: its input checked first, a form's fields made its object)
   const run =
@@ -110,9 +110,9 @@ export interface ServerOptions {
    */
   maxSize?: number;
   /**
-   * The most fields a form sent to it has (1000 by default), with a schema
-   * (`server(schema, fn)`, which makes them its object). More is refused
-   * (413) before any is read, its message naming the function.
+   * The most fields a form sent to it has, or files a call has (1000 by
+   * default). More is refused (413) before the form is made, its message
+   * naming the function.
    */
   maxFields?: number;
 }
@@ -122,8 +122,8 @@ export const MAX_SIZE = 10 * 1024 * 1024;
 /** A form's fields at most (ServerOptions.maxFields's default), and the parts of a field's name (address.street: 2). */
 export const MAX_FIELDS = 1000;
 const MAX_DEPTH = 32;
-/** Each server function's maxSize, by its id. */
-export const limits = (): Map<string, number> => ((globalThis as any)[Symbol.for("fk.serverFnLimits")] ??= new Map());
+/** What each server function's call takes, by its id: its body's bytes (maxSize) and its form's fields (maxFields). */
+export const limits = (): Map<string, { size: number; fields: number }> => ((globalThis as any)[Symbol.for("fk.serverFnLimits")] ??= new Map());
 
 /** The bodies of error()'s Responses (fk/routes' error() keeps each): a call's error, a form's result. */
 export const errors = new WeakMap<Response, unknown>();

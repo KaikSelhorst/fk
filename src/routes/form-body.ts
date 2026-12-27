@@ -31,6 +31,8 @@ const MAY_END = /^(?:-|[ \t]{0,100}\r?)$/;
 
 /** Too large for the function's limit: fnResponse answers 413, naming it. */
 export class TooLarge extends Error {}
+/** A form of more fields (files too) than the function takes: 413 as well, naming it. */
+export class TooMany extends Error {}
 /** Not the form it says it is (no boundary, a part's headers too long or unended): 400. */
 export class BadBody extends Error {}
 
@@ -85,13 +87,20 @@ export async function jsonBody(request: Request, limit: number): Promise<unknown
   }
 }
 
-/** A form's body (urlencoded or multipart) as a FormData, within `limit`. */
-export async function formBody(request: Request, limit: number, disk?: () => Disk): Promise<BodyRead> {
+/**
+ * A form's body (urlencoded or multipart) as a FormData, within `limit`
+ * bytes and `fields` fields: counted before they are made (10 MB of `a&a&…`
+ * was 420 MB of them, #485).
+ */
+export async function formBody(request: Request, limit: number, disk?: () => Disk, fields = Infinity): Promise<BodyRead> {
   const type = request.headers.get("content-type") ?? "";
   // (its media type in any case; its boundary as written)
   if (!type.toLowerCase().startsWith("multipart/form-data")) {
+    const bytes = await bytesOf(request, limit);
+    // (an `&` between two fields)
+    for (let n = 1, at = bytes.indexOf(38); at !== -1; at = bytes.indexOf(38, at + 1)) if (++n > fields) throw new TooMany();
     const form = new FormData();
-    for (const [k, v] of new URLSearchParams(new TextDecoder().decode(await bytesOf(request, limit)))) form.append(k, v);
+    for (const [k, v] of new URLSearchParams(new TextDecoder().decode(bytes))) form.append(k, v);
     return { value: form, done: () => {} };
   }
   const declared = Number(request.headers.get("content-length") ?? NaN);
@@ -139,6 +148,7 @@ export async function formBody(request: Request, limit: number, disk?: () => Dis
     let buf: Buffer = Buffer.from("\r\n");
     let inHeaders = false;
     let last = false;
+    let parts = 0;
     // every byte that comes counts: the parts' headers and the boundaries
     // too (empty parts with 16 kB names each, sent in chunks, got past it)
     let received = 0;
@@ -153,6 +163,7 @@ export async function formBody(request: Request, limit: number, disk?: () => Dis
             if (buf.length > HEAD_MAX) throw new BadBody("a form's part with headers past 16 kB");
             break;
           }
+          if (++parts > fields) throw new TooMany();
           const head = buf.subarray(0, h).toString("utf8");
           buf = buf.subarray(h + 4);
           // (names and filenames as the browser escaped them: `"` as %22, as Bun's formData() gives them)

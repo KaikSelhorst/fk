@@ -1,8 +1,8 @@
 // Server functions: a call answered, a form's result kept for the page it
 // goes back to, and what the browser shows of both (pending, progress).
 import { FkElement, resolve } from "../dom";
-import { errors, FILE, FN, limits, MAX_SIZE, senders, serverFns } from "../fn";
-import { BadBody, formBody, jsonBody, TooLarge } from "./form-body";
+import { errors, FILE, FN, limits, MAX_FIELDS, MAX_SIZE, senders, serverFns } from "../fn";
+import { BadBody, formBody, jsonBody, TooLarge, TooMany } from "./form-body";
 import { type ContextKey, memo, onCleanup, readContext, type ReadonlySignal, runWithContext, signal } from "../reactive";
 import { type Called, resource, type Resource } from "../resource";
 import { matchPattern, type Params, parse, type Segment, segments } from "../router";
@@ -128,7 +128,7 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   const type = (h.get("content-type") ?? "").toLowerCase();
   const byCode = h.has("x-fk-call");
   // its body as it comes, within its limit (a form's large files on disk, deleted once it has answered)
-  const limit = limits().get(id) ?? MAX_SIZE;
+  const { size: limit, fields } = limits().get(id) ?? { size: MAX_SIZE, fields: MAX_FIELDS };
   let args: unknown;
   let done = noDone;
   try {
@@ -144,7 +144,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
         }
       else args = await jsonBody(request, limit);
     } else if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) {
-      const read = await formBody(request, limit, platformNow?.disk);
+      // (a call with files: its JSON is a part of its own)
+      const read = await formBody(request, limit, platformNow?.disk, byCode && h.has("x-fk-files") ? fields + 1 : fields);
       done = read.done;
       const form = read.value as FormData;
       if (byCode && h.has("x-fk-files")) {
@@ -166,6 +167,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
         `server function ${id}: its call's body is past its limit, ${limit} bytes: fk refused the rest. To take more: server(fn, { maxSize: ${Math.max(limit * 2, 50 * 1024 * 1024)} }) (bytes), up to ${platformNow?.maxBody ?? "Bun's 128 MB"}`,
         { status: 413 },
       );
+    if (e instanceof TooMany)
+      return new Response(`server function ${id}: a form of more than ${fields} fields (a call's files count): fk refused it. To take more: server(fn, { maxFields: ${fields * 5} })`, { status: 413 });
     if (e instanceof BadBody) return new Response(`server function ${id}: ${e.message}`, { status: 400 });
     throw e;
   }

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BadBody, formBody, jsonBody, TooLarge } from "../src/routes/form-body";
+import { BadBody, formBody, jsonBody, TooLarge, TooMany } from "../src/routes/form-body";
 import { fnResponse, server, serving } from "../src/routes";
 import { disk } from "../src/platform/bun";
 
@@ -48,6 +48,27 @@ describe("a form's body, read as it comes", () => {
       expect(await nameOf(sent!)).toBe(name!);
     // one that is only a path has none
     for (const sent of ["..", ".", "a/..", "dir/"]) expect(["", undefined]).toContain(await nameOf(sent));
+  });
+
+  test("a form past the fields it may have is refused before any is made, in both encodings; as many as it may, read (#485)", async () => {
+    const plain = (body: string) => new Request("http://site.test/", { method: "POST", body, headers: { "content-type": "application/x-www-form-urlencoded" } });
+    const parts = (n: number) => new TextEncoder().encode('--X\r\ncontent-disposition: form-data; name="a"\r\n\r\nv\r\n'.repeat(n) + "--X--\r\n");
+    const several = (n: number) => chunked(parts(n), "multipart/form-data; boundary=X", 64);
+    let made = 0;
+    const { append } = FormData.prototype;
+    FormData.prototype.append = function (this: FormData, ...args: unknown[]) {
+      made++;
+      return Reflect.apply(append, this, args);
+    } as typeof append;
+    try {
+      await expect(formBody(plain("a&".repeat(100_000)), 1e6, undefined, 1000)).rejects.toBeInstanceOf(TooMany);
+      expect(made).toBe(0);
+      await expect(formBody(several(4), 1e6, undefined, 3)).rejects.toBeInstanceOf(TooMany);
+      expect(((await formBody(plain("a=1&b=2&c=3"), 1e6, undefined, 3)).value as FormData).get("c")).toBe("3");
+      expect(((await formBody(several(3), 1e6, undefined, 3)).value as FormData).getAll("a").length).toBe(3);
+    } finally {
+      FormData.prototype.append = append;
+    }
   });
 
   test("every byte as sent: files of 0 to 3 MB, chunks of 1 byte to 64 kB, data holding the boundary's start", async () => {
