@@ -157,6 +157,8 @@ describe("WebSockets", () => {
     const over = closed(small);
     small.ws.send("€".repeat(34));
     expect(await over).toBe(1009);
+    // (said as it closes: the line may come after the close does)
+    for (let i = 0; dev && i < 50 && !output().includes("past its socket's maxSize"); i++) await Bun.sleep(20);
     if (dev) expect(output()).toContain("WS /small/socket: a message past its socket's maxSize (100)");
     // a reader that stops: closed once 1 MB waits for it, the others served
     const url = new URL(ws);
