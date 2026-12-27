@@ -260,3 +260,47 @@ export default function Main() { return A().length + B().length; }
     expect(p4.ran).toContain("extra");
   });
 });
+
+// What a bundle leaves out: fk's code for the server, and what no part of the app uses.
+
+/** The browser's bundle of an app with file routes whose page is `page`. */
+async function routesBundle(page: string): Promise<string> {
+  const dir = mkdtempSync(join(import.meta.dir, ".fk-bundle-"));
+  try {
+    writeFileSync(join(dir, "page.tsx"), page);
+    writeFileSync(
+      join(dir, "client.ts"),
+      `import { hydrate } from "fk";
+import { FileRouter, preloadRoutes } from "fk/internal/routes";
+const routes: any[] = [{ id: "0", kind: "page", dir: [], seg: "", load: true, mod: () => import("./page.tsx") }];
+await preloadRoutes(routes);
+hydrate(() => FileRouter({ routes }));
+`,
+    );
+    const r = await Bun.build({ entrypoints: [join(dir, "client.ts")], target: "browser", minify: true, define: { "process.env.NODE_ENV": '"production"' }, plugins: [fk({ root: dir })] });
+    return (await Promise.all(r.outputs.map((o) => o.text()))).join("\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test.skipIf(process.env.FK_COMPILE === "0")("a routes/ app's bundle has none of the server's rendering, nor, for a <title>, what sets any attribute", async () => {
+  // (a boolean compared: a failure does not print the bundle)
+  const js = await routesBundle(`export default () => <main><title>Home</title><h1>Home</h1></main>;`);
+  expect(js.includes("fk/data")).toBe(true);
+  // a resource's value sent as JSON; a <Navigate>'s answer; the router's guard against running there
+  expect(js.includes("goes to the browser as JSON")).toBe(false);
+  expect(js.includes("status:302")).toBe(false);
+  expect(js.includes("on the server, render inside")).toBe(false);
+  // createElement's, a spread's and Dynamic's
+  expect(js.includes("defaultPlaybackRate")).toBe(false);
+  // an ErrorBoundary's
+  expect(js.includes("whose log has its error")).toBe(false);
+});
+
+test("what is used is there", async () => {
+  const js = await routesBundle(`import { ErrorBoundary } from "fk";
+export default (p: any) => <main {...p.data}><ErrorBoundary fallback="failed">{() => p.data.name}</ErrorBoundary></main>;`);
+  expect(js.includes("defaultPlaybackRate")).toBe(true);
+  expect(js.includes("whose log has its error")).toBe(true);
+});

@@ -1182,8 +1182,9 @@ const InLayout = (p: { scope: LayoutScope; children?: unknown }) => runWithConte
  */
 function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null): AnyComponent {
   const { request, routes, load } = ctx;
+  // (the browser's bundle leaves out what is the server's alone)
   const C: MaybeLazy = (props: { children?: unknown }) => {
-    if (request === undefined) {
+    if (process.env.FK_BROWSER === "1" || request === undefined) {
       styles?.apply(e);
       if (shared.data === null) opened = undefined;
     }
@@ -1192,7 +1193,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
     const m = moduleOf(e)!;
     let data: Resource<unknown> | null = null;
     // (on the server, and hydrating what it sent, at once)
-    let shown = request !== undefined || shared.data !== null;
+    let shown = (process.env.FK_BROWSER !== "1" && request !== undefined) || shared.data !== null;
     if (asks(e)) {
       // a page without a load asks as one with: only for its middleware's answer. The server's HTML has no place
       // for it, and the page it rendered is one its middleware let through
@@ -1216,7 +1217,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
           return last;
         },
         () => {
-          if (request !== undefined) {
+          if (process.env.FK_BROWSER !== "1" && request !== undefined) {
             // fk's server passes serverLoad (once per request, with parent);
             // without it, the load alone, as written
             const url = new URL(request.url);
@@ -1244,7 +1245,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
       // on the server, a load that failed fails the page even when it does
       // not read its data: its Response (a 404, a redirect) is the answer,
       // an error the nearest ErrorBoundary's (a load's 404 was a 200 page)
-      if (request !== undefined && data.error !== undefined) {
+      if (process.env.FK_BROWSER !== "1" && request !== undefined && data.error !== undefined) {
         let failed = failedRoute.get(request);
         if (failed === undefined) failedRoute.set(request, (failed = new Map()));
         if (!failed.has(data.error)) failed.set(data.error, e);
@@ -1252,7 +1253,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
         if (shared.failed !== null) ((shared.failed["!"] ??= new Map()) as Map<unknown, unknown>).set(data.error, data.error);
         throw data.error;
       }
-      if (request === undefined) {
+      if (process.env.FK_BROWSER === "1" || request === undefined) {
         // in the browser, what the server sent counts as fetched for its key
         if (!cache.has(e.id)) {
           const d = untrack(() => data!.value);
@@ -1318,7 +1319,7 @@ function routeComponent(e: RouteEntry, ctx: Ctx, err: RouteEntry | null = null):
     });
     return () => (ready.value ? page() : null);
   };
-  if (request === undefined) {
+  if (process.env.FK_BROWSER === "1" || request === undefined) {
     // the router waits for these before showing the route (see fk/router)
     // the router asks for the code alone when the pointer is over a link,
     // and for the data too when it navigates
@@ -1416,7 +1417,7 @@ function routesOf(f: Folder, seg: string, ctx: Ctx): FkElement {
   const err = ctx.errors !== undefined ? f.error : null;
   // a path no page of it takes: its error page's 404; with none at the
   // root, in the browser, the server's answer (the page loaded)
-  if ((err !== null || (seg === "" && ctx.request === undefined)) && !f.pages.some((p) => p.seg.startsWith("[...")))
+  if ((err !== null || (seg === "" && (process.env.FK_BROWSER === "1" || ctx.request === undefined))) && !f.pages.some((p) => p.seg.startsWith("[...")))
     children.push(new FkElement(Route, { path: "/[...notFound]", component: err !== null ? NotFound : reload }));
   const component =
     f.layout !== null
@@ -1618,7 +1619,7 @@ function listenPress() {
 export function FileRouter(props: { routes: RouteEntry[]; request?: Request; load?: Loader; form?: typeof formFlash; failure?: RouteFailure; errors?: typeof errorPages; styles?: typeof routeStyles; base?: string }) {
   const request = props.request;
   const ctx: Ctx = { request, routes: props.routes, load: props.load, failure: props.failure, comps: new Map(), errors: props.errors };
-  if (request === undefined) {
+  if (process.env.FK_BROWSER === "1" || request === undefined) {
     listenPress();
     if (shared.data !== null) opened = location.pathname + location.search;
     errorFiles = props.errors !== undefined ? props.routes.filter((e) => e.kind === "error") : [];
@@ -1635,20 +1636,23 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
   }
   const app = new FkElement(Router, {
     // the URL as it was asked (under the deploy base, a locale's prefix): the router takes its base off itself
-    url: request === undefined ? undefined : ((loads.get(request)?.get("url") as string | undefined) ?? request.url),
+    url: process.env.FK_BROWSER === "1" || request === undefined ? undefined : ((loads.get(request)?.get("url") as string | undefined) ?? request.url),
     // a locale's pages are under its prefix (see locales): links and navigations keep it
     base: props.base,
     // on the server, a <Navigate> rendered ends the page (a Response thrown:
     // see fk/server), which pageResponse answers with a 500 that names the
     // load's redirect() (marked in navigated, apart from a load's own)
-    onRedirect: (to: string) => {
-      const res = new Response(null, { status: 302, headers: { location: asHeader(to) } });
-      navigated.add(res);
-      throw res;
-    },
+    onRedirect:
+      process.env.FK_BROWSER === "1"
+        ? undefined
+        : (to: string) => {
+            const res = new Response(null, { status: 302, headers: { location: asHeader(to) } });
+            navigated.add(res);
+            throw res;
+          },
     children: routesOf(folders(props.routes), "", ctx),
   });
-  if (request === undefined) return app;
+  if (process.env.FK_BROWSER === "1" || request === undefined) return app;
   // on the server, with what a form posted without JavaScript brought back
   // for formResult (`form`: formFlash, which fk's server passes; the
   // browser's bundle never imports it)

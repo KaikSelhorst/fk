@@ -1034,6 +1034,19 @@ describe("head and status", () => {
   });
 });
 
+test.skipIf(!compiled)("a component's <title> in an <svg> follows its text and its attributes", () => {
+  const root = container();
+  hydrated.push(render(() => heads.SvgLive(), root));
+  const t: any = root.querySelector("title");
+  const now = () => [t.textContent, t.getAttribute("id"), t.getAttribute("aria-hidden")];
+  expect(now()).toEqual(["Close it", "Close", null]);
+  heads.tip.value = "Open";
+  expect(now()).toEqual(["Open it", "Open", null]);
+  heads.tip.value = null;
+  expect(now()).toEqual([" it", null, ""]);
+  heads.tip.value = "Close";
+});
+
 describe("hydrated: head tags without a key (<meta itemprop>)", () => {
   const items = () => [...(document.head as any).childNodes].map((n: any) => `${n.getAttribute("itemprop")}=${n.getAttribute("content")}`);
   /** The server's page: its head in the document's, after the page's own tag, and its body. */

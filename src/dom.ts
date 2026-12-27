@@ -47,13 +47,13 @@ import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, enumerated, ma
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
-import { $Title as headTitle, type Tag } from "./head";
+import { $Title as headTitle, svgTitle, type Tag } from "./head";
 
 // the head's tags (<title>, <meta>, <link> anywhere) and Status: the browser's side
 export { $Html, $Link, $Meta, Status } from "./head";
 
 /** `<title>`: the document's, or inside an `<svg>` (a component's, `<Icon><title>…`) an SVG element's own, its tooltip. */
-export const $Title = (p: Record<string, unknown>): Node | null => (inSVG ? dynamicElement("title", p, true) : headTitle(p));
+export const $Title = (p: Record<string, unknown>): Node | null => (inSVG ? svgTitle(hy?.el("title") ?? document.createElementNS(SVG_NS, "title"), p) : headTitle(p));
 
 /** A store's plain object or array, behind its proxy (see store.ts). */
 const RAW = Symbol.for("fk.raw");
@@ -357,30 +357,21 @@ function moved(what: string, where: Node): string | null {
 
 /** Takes over the text node at the cursor (splitting text the HTML parser merged), or creates one. `live`: a signal's text, the browser's own. */
 function takeText(s: string, live?: true): Text {
-  let n = hc;
-  const sent = asSent && (live === undefined || s.includes(FAILED_THERE));
-  if (sent || whole !== null) {
-    // after a text kept whole: it may end with this one
-    const w = whole;
-    whole = null;
-    if (w !== null && s !== "" && n?.nodeType !== 3 && w === (n === null ? hp.lastChild : n.previousSibling)) {
-      const at = w.data.lastIndexOf(s);
-      if (at >= 0) n = w.splitText(at);
-    }
-    // the server's was empty
-    if (sent && s.includes(FAILED_THERE) && n?.nodeType !== 3) s = "";
+  if (sentText !== null) {
+    const t = sentText(s, live);
+    if (typeof t !== "string") return t;
+    s = t;
   }
+  const n = hc;
   if (s === "") {
     // an empty text is written as <!--$-->
     if (isComment(n, "$")) return placeMark(text("")) as Text;
     // null, true and false, as nothing: its hole, or the element it fills, is empty
     if (n === null || isComment(n, "")) return hp.insertBefore(text(""), n);
-  }
-  if (n !== null && n.nodeType === 3 && (sent || s !== "")) {
+  } else if (n !== null && n.nodeType === 3) {
     const d = (n as Text).data;
     if (d !== s) {
-      if (s !== "" && d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
-      else if (sent) whole = n as Text;
+      if (d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
       else {
         if (process.env.NODE_ENV !== "production") mismatch(`the text "${s.slice(0, 40)}"`, n, "set in the browser");
         (n as Text).data = s;
@@ -392,6 +383,36 @@ function takeText(s: string, live?: true): Text {
   // not what the server wrote: created
   if (process.env.NODE_ENV !== "production") mismatch(s === "" ? "an empty text (<!--$-->)" : `the text "${s.slice(0, 40)}"`, n);
   return hp.insertBefore(text(s), hc);
+}
+
+/** takeText's, once a fallback kept what the server sent (see caughtThere, which sets it: no other app carries it). */
+let sentText: typeof takeSent | null = null;
+/** The text at the cursor as the server sent it, or, where there is none to keep, the text to take over as any other. */
+function takeSent(s: string, live?: true): Text | string {
+  let n = hc;
+  const sent = asSent && (live === undefined || s.includes(FAILED_THERE));
+  // after a text kept whole: it may end with this one
+  const w = whole;
+  whole = null;
+  if (w !== null && s !== "" && n?.nodeType !== 3 && w === (n === null ? hp.lastChild : n.previousSibling)) {
+    const at = w.data.lastIndexOf(s);
+    if (at >= 0) {
+      n = w.splitText(at);
+      if ((n as Text).data !== s) (n as Text).splitText(s.length);
+      hc = n.nextSibling;
+      return n as Text;
+    }
+  }
+  if (!sent) return s;
+  // the server's was empty
+  if (n?.nodeType !== 3) return s.includes(FAILED_THERE) ? "" : s;
+  const d = (n as Text).data;
+  if (d !== s) {
+    if (s !== "" && d.length > s.length && d.startsWith(s)) (n as Text).splitText(s.length);
+    else whole = n as Text;
+  }
+  hc = n.nextSibling;
+  return n as Text;
 }
 
 /** Puts `node` (an empty text the client keeps) where the server wrote `<!--$-->`. */
@@ -2131,6 +2152,7 @@ function caughtThere(show: (e: unknown) => unknown): [error: unknown, shown: Nod
   goTo(0);
   hc = open.nextSibling;
   asSent = true;
+  sentText = takeSent;
   let shown: Filled;
   try {
     shown = createRoot((dispose) => ((drop = dispose), resolve(show(e))));

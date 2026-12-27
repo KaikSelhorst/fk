@@ -56,6 +56,15 @@ export const Svg = () => (
   </div>
 );
 
+export const tip = signal<string | null>("Close");
+export const SvgLive = () => (
+  <Icon>
+    <title id={tip.value} aria-hidden={tip.value === null}>
+      {tip} it
+    </title>
+  </Icon>
+);
+
 // content that fails after its head tags, its <html> and its status: its ErrorBoundary's fallback in its place (#423)
 const Boom = (): any => {
   throw new Error("broke");

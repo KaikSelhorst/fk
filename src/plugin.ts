@@ -495,7 +495,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       // (Bun's dev server takes no define: `process` is not there, and reading it threw)
       const defined = (build as { config?: { define?: Record<string, string> } }).config?.define ?? {};
       if (!ssr && (browser || options.hot))
-        build.onLoad({ filter: new RegExp(`^${escape(import.meta.dir)}[\\\\/](routes|jsx-runtime|dom|head|fn)\\.ts$`) }, async ({ path }) => ({
+        build.onLoad({ filter: new RegExp(`^${escape(import.meta.dir)}[\\\\/](routes|jsx-runtime|dom|head|fn|resource|router)\\.ts$`) }, async ({ path }) => ({
           // (a value the build defines wins: fk build's FK_BASE; Bun's dev server defines none)
           contents: (await Bun.file(path).text()).replace(/process\.env\.(FK_[A-Z_]+)/g, (_, name: string) => defined[`process.env.${name}`] ?? (name === "FK_BROWSER" ? '"1"' : "undefined")),
           loader: "ts",

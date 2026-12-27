@@ -186,6 +186,26 @@ function keyed(name: string, props: Props, key: string | null): void {
 // branch's do nothing and a disposed one's go. Apart, so an app carries
 // only those it uses.
 
+/**
+ * A `<title>` inside an `<svg>` (a component's, `<Icon><title>…`): the SVG element's own, its tooltip. `e`: the
+ * element, new or the server's. Text and plain attributes only, as a title has: not createElement's props, which
+ * every page with a `<title>` would carry.
+ */
+export function svgTitle(e: Element, props: Props): Element {
+  renderEffect(() => {
+    for (const k of attrs(props)) {
+      const v = read(props[k]);
+      if (v == null || v === false) e.removeAttribute(k);
+      else e.setAttribute(k, v === true ? "" : String(v));
+    }
+  });
+  renderEffect(() => {
+    const t = text(props.children);
+    if (e.textContent !== t) e.textContent = t;
+  });
+  return e;
+}
+
 export function $Title(props: Props): null {
   // the server's title, taken over, is the app's: none to put back
   const server = claim(document.head.querySelector("title[data-fk]"));

@@ -31,7 +31,7 @@ import { FkElement, Fragment, resolve, useLinks, type AnyComponent } from "./dom
 import { shared } from "./resource";
 import { effect, memo, onCleanup, runWithContext, runWithOwner, signal, tell, untrack, readContext, type ContextKey, type Owner, type ReadonlySignal, type Signal } from "./reactive";
 
-declare const process: { env: { NODE_ENV?: string } };
+declare const process: { env: { NODE_ENV?: string; FK_BROWSER?: string } };
 
 /** The parameters of the current route: `{ id: "42" }` for `/users/[id]`. */
 export type Params = Record<string, string>;
@@ -201,7 +201,7 @@ let page: RouterState | undefined;
 
 function browser(): RouterState {
   if (page !== undefined) return page;
-  if (typeof window === "undefined") throw new Error("fk/router: on the server, render inside a <Router url>");
+  if (process.env.FK_BROWSER !== "1" && typeof window === "undefined") throw new Error("fk/router: on the server, render inside a <Router url>");
   const s: RouterState = (page = fresh(null!, null!, "", null));
   s.loc = signal(read(s), { equals: false });
   // each history entry's scroll, by its key (the Navigation API; without it, the browser's own
@@ -309,10 +309,13 @@ useLinks(
     }
     if (s !== undefined && s !== null) markLink(s, a);
   },
-  (href) => {
-    const s = readContext(RouterContext);
-    return s !== null && isCurrent(href, s.url);
-  },
+  // (the server's: none in the browser's bundle)
+  process.env.FK_BROWSER === "1"
+    ? undefined
+    : (href) => {
+        const s = readContext(RouterContext);
+        return s !== null && isCurrent(href, s.url);
+      },
 );
 
 const fresh = (loc: Signal<RouterLocation>, url: URL, base: string, redirect: RouterState["redirect"]): RouterState => ({

@@ -23,6 +23,8 @@ import {
   type Signal,
 } from "./reactive";
 
+declare const process: { env: { FK_BROWSER?: string } };
+
 /** What a fetcher gets besides the source value. */
 export interface FetchInfo<T> {
   /** aborted when a newer load starts, on `refetch`, or when the owner is disposed */
@@ -289,7 +291,7 @@ function load(r: Node) {
   if (p === null || typeof p !== "object" || typeof (p as PromiseLike<unknown>).then !== "function") {
     // on the server, a value at once is sent to the browser too (undefined
     // is not: JSON drops it, and the page needs no script for it)
-    if (r.k !== null && r.w !== null && p !== undefined) {
+    if (process.env.FK_BROWSER !== "1" && r.k !== null && r.w !== null && p !== undefined) {
       try {
         p = shared.data![r.k] = asSent(p);
       } catch (err) {
@@ -304,7 +306,7 @@ function load(r: Node) {
   setPhase(r, LOADING);
   // on the server: the page waits for it, and sends its value to the browser
   const k = r.k;
-  if (k !== null && r.w !== null) {
+  if (process.env.FK_BROWSER !== "1" && k !== null && r.w !== null) {
     // (rendered as the browser gets it)
     p = Promise.resolve(p).then(asSent);
     const data = shared.data!;
@@ -404,7 +406,7 @@ export function resource(a: unknown, b?: unknown, c?: ResourceOptions<unknown>):
     const bd = readContext(SuspenseContext);
     k = bd !== null ? bd.id + ":" + bd.n++ : ":" + shared.i++;
     if ((sent = k in data)) initial = data[k];
-    w = bd?.wait ?? shared.wait;
+    if (process.env.FK_BROWSER !== "1") w = bd?.wait ?? shared.wait;
   }
   const failed = shared.failed;
   const r = new ResourceNode(source, (sourced ? b : a) as Fetcher<unknown, unknown>, initial);
@@ -414,7 +416,7 @@ export function resource(a: unknown, b?: unknown, c?: ResourceOptions<unknown>):
   if (sent) {
     r.ready = true;
     r.id = -1;
-  } else if (failed !== null && k! in failed) {
+  } else if (process.env.FK_BROWSER !== "1" && failed !== null && k! in failed) {
     // its load failed in an earlier pass on the server: failed again, not loaded again
     r.id = -1;
     fail.call(r, failed[k!]);

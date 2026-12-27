@@ -130,6 +130,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   with `get percent() { return Math.min(state.n, 100); }`) shows the getter's value;
   after a write it showed the property's own when both were the same at first. (#400)
 
+### Changed
+
+- Smaller bundles for the browser: a `routes/` app with a `<title>` −1.8 kB gzip
+  (21.9 → 20.2 kB, the benchmarks' blog), any other with a `<title>` −1.6 kB, one
+  with a `resource` −0.25 kB. fk's code for the server is left out, and a `<title>`
+  no longer brings what sets a spread's attributes. One that hydrates an
+  `ErrorBoundary` is +0.06 kB.
+- A component's `<title>` in an `<svg>` takes text and attributes: a `ref` or an
+  event handler on it is ignored, as on the document's.
+
 ## [0.57.4] - 2026-12-24
 
 Forty-four fixes (#326–#413) from a sweep of the whole framework: props that
