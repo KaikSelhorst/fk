@@ -1,7 +1,7 @@
 // A request on the server, for the rest of fk/routes: what is kept for it
 // while it is answered (its loads, its middleware's runs, its scope), the
 // platform it runs on, its cookies. It runs none of the other files' code.
-import type { Locals, Platform } from "../routes";
+import type { Locals, Platform } from "./types";
 
 /** On the server, a request's loads by route id: each runs once, shared by the route and the routes below it (parent); its middleware's runs too. */
 export const loads = new WeakMap<Request, Map<string, unknown>>();
@@ -233,3 +233,15 @@ export function withCookies(request: Request, res: Response): Response {
   if (!/(^|,)\s*(cookie|\*)\s*(,|$)/i.test(res.headers.get("vary") ?? "")) res.headers.append("vary", "Cookie");
   return res;
 }
+
+/**
+ * A page rendered with a form's result is one user's (what they typed):
+ * `no-store`, whatever the page or a callback set, so no cache keeps it for
+ * another visitor.
+ */
+export function own(request: Request, res: Response): Response {
+  if (loads.get(request)?.get(FLASH) != null) res.headers.set("cache-control", "no-store");
+  return res;
+}
+
+export const FLASH = "fk-form";

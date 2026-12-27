@@ -69,7 +69,7 @@ export function relay(): void {
       return String(v);
     }
   };
-  // an error the router caught, its error page shown: the console's as before, and an error for fk dev (see devCaught in src/routes.ts)
+  // an error the router caught, its error page shown: the console's as before, and an error for fk dev (see devCaught in src/routes/answers.ts)
   const consoleError = console.error;
   // (once an error: the router may render its error page more than once for it)
   const caught = new WeakSet<object>();

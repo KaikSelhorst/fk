@@ -32,8 +32,8 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/animate.ts`, `src/sound.ts` | `fk/animate`: presets for `enter` and `leave`; `fk/sound`: a UI's sounds (each its own entry point) |
 | `src/components/` | the unstyled components' behavior (`popup.ts`: dialogs and popovers; `menu.ts`, `tabs.ts`…), each its own module; `shared.ts`: what they share |
 | `src/routes.ts`, `src/routes-scan.ts` | file-based routing at runtime (`fk/routes`' code; the server and the code fk writes from `routes/` import the rest from `fk/internal/routes`), and the scan of a `routes/` folder |
-| `src/routes/` | the parts of `src/routes.ts`: `request.ts` (what is kept for a request on the server, its scope, the platform, cookies), `sessions.ts` |
-| `src/api.ts`, `src/public/i18n.ts` | `fk/api`: typed calls to the app's endpoints; `fk/i18n`: the names of `src/routes.ts` for an app's languages |
+| `src/routes/` | the code of `src/routes.ts` (which lists its exports), a file per subject: `types.ts`; `paths.ts` (which file a URL is); `browser.ts` (`FileRouter`, a navigation's data and CSS); on the server `request.ts` (what is kept for a request, its scope, cookies), `answers.ts` (middleware, `error`, `redirect`, `after`), `pages.ts`, `endpoints.ts`, `functions.ts` (server functions, forms), `sockets.ts`, `sessions.ts`, `locales.ts`, `static.ts` and `prerender.ts` (static pages), `sitemap.ts`. No import cycles: `request.ts` and `paths.ts` at the bottom, `prerender.ts` at the top |
+| `src/api.ts`, `src/public/i18n.ts` | `fk/api`: typed calls to the app's endpoints; `fk/i18n`: the names of `src/routes/locales.ts` |
 | `src/server-fns.ts`, `src/form-body.ts` | server functions: what the build makes of `server(fn)`, and a call's body read as it arrives |
 | `src/hot.ts`, `src/fn.ts` | hot components in development (`fk/internal/hot`), a server function's call from the browser (`fk/internal/fn`) |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
@@ -410,7 +410,7 @@ hydration code is an object only
 Mismatch reports run in development only; a production build trusts the
 server's markup.
 
-## 6. File-based routing (`src/routes.ts`, `src/routes-scan.ts`)
+## 6. File-based routing (`src/routes/`, `src/routes-scan.ts`)
 
 The CLI scans `routes/` (`routes-scan.ts`: files and folders are segments,
 `layout.tsx`, `middleware.ts` and `error.tsx` are reserved, `_` and `.` files are helpers, a regex tells which

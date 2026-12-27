@@ -2,7 +2,7 @@
 // browser, a call to the server; on the server, the functions by their id.
 // A module of its own: a page that calls one carries this, not fk/routes.
 // See src/server-fns.ts for what the plugin does with them, and fnResponse
-// in src/routes.ts for the server's answer.
+// in src/routes/functions.ts for the server's answer.
 import type { SchemaFailure, SchemaInput, SchemaOutput, ServerFn, StandardSchema } from "./routes";
 import { shared } from "./resource";
 
