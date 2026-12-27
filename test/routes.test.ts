@@ -1877,10 +1877,12 @@ describe("a session renewed by its request (#151)", () => {
     delete: (id: string) => void kept.delete(id),
   };
   const routes: RouteEntry[] = [
-    { id: "logout", kind: "endpoint", dir: [], seg: "logout", load: false, mod: { POST: () => (session().clear(), { ok: true }) } as never },
-    { id: "login", kind: "endpoint", dir: [], seg: "login", load: false, mod: { POST: () => (session().set({ user: "bob" }), { ok: true }) } as never },
+    { id: "logout", kind: "endpoint", dir: [], seg: "logout", load: false, mod: { POST: () => (session().value, session().clear(), { ok: true }) } as never },
+    { id: "login", kind: "endpoint", dir: [], seg: "login", load: false, mod: { POST: () => (session().value, session().set({ user: "bob" }), { ok: true }) } as never },
+    { id: "reads", kind: "endpoint", dir: [], seg: "reads", load: false, mod: { POST: () => session().value } as never },
+    { id: "plain", kind: "endpoint", dir: [], seg: "plain", load: false, mod: { POST: () => new Response("same for all", { headers: { "cache-control": "public, s-maxage=300" } }) } as never },
   ];
-  /** A request with a session past half its lifetime (10 s, 4 s left): it renews as it opens. */
+  /** A request with a session past half its lifetime (10 s, 4 s left): it renews as it is read. */
   const call = async (path: string) => {
     const id = "a".repeat(22);
     kept.clear();
@@ -1904,6 +1906,38 @@ describe("a session renewed by its request (#151)", () => {
     } finally {
       configureSessions();
     }
+  });
+
+  test("it is renewed by a request that reads it, not by one that does not: that one's answer has no cookie (#484)", async () => {
+    try {
+      for (const config of [{ store, maxAge: 10 }, { store, maxAge: 10, rolling: false }]) {
+        configureSessions(sessions(config));
+        const plain = await call("/plain");
+        expect([plain.cookie, JSON.parse(kept.get(plain.id)!).e < Date.now() + 5000]).toEqual([undefined!, true]);
+        const read = await call("/reads");
+        const renewed = config.rolling !== false;
+        expect([read.cookie !== undefined, JSON.parse(kept.get(read.id)!).e > Date.now() + 5000]).toEqual([renewed, renewed]);
+      }
+    } finally {
+      configureSessions();
+    }
+  });
+
+  test("fk dev: a cookie on an answer a shared cache may keep is said, once a path (#484)", async () => {
+    const tree: RouteEntry[] = [{ id: "both", kind: "endpoint", dir: [], seg: "both", load: false, mod: { GET: () => (cookies().set("seen", "1"), new Response("x", { headers: { "cache-control": "public, max-age=60" } })) } as never }];
+    const { warn } = console;
+    const said: string[] = [];
+    console.warn = (m: string) => void said.push(m);
+    try {
+      for (let i = 0; i < 2; i++) {
+        const request = new Request("https://site.test/both");
+        await respond(request, (async () => (await endpointResponse(tree, request))!)());
+      }
+    } finally {
+      console.warn = warn;
+    }
+    expect(said.length).toBe(1);
+    expect(said[0]).toContain('/both: its answer sets a cookie (seen) and says "cache-control: public, max-age=60"');
   });
 
   test("a server function that returns right after set() or update(): its cookie waits for the store (#481)", async () => {

@@ -391,6 +391,8 @@ interface SessionState {
   kept: string | undefined;
   /** what update() changed since */
   fields: object;
+  /** past half its lifetime, and not written since */
+  old: boolean;
   /** its lifetime, in seconds (set's, or the app's) */
   maxAge: number;
   pending: Promise<unknown>[];
@@ -418,7 +420,7 @@ export function openSession(request: Request): Promise<void> | undefined {
 function stateOf(request: Request, c: Resolved): SessionState {
   let st = runs(request).get("session") as SessionState | undefined;
   if (st === undefined) {
-    st = { read: false, value: undefined, id: undefined, kept: undefined, fields: {}, maxAge: c.maxAge, pending: [], chain: Promise.resolve(), writes: 0, api: null! };
+    st = { read: false, value: undefined, id: undefined, kept: undefined, fields: {}, old: false, maxAge: c.maxAge, pending: [], chain: Promise.resolve(), writes: 0, api: null! };
     st.api = sessionApi(request, c, st);
     runs(request).set("session", st);
   }
@@ -468,14 +470,13 @@ function parsed(c: Resolved, text: string): { d: unknown; e: number; m?: number 
   }
 }
 
-/** A session's stored text, into its state; renewed past half its lifetime. */
+/** A session's stored text, into its state; past half its lifetime, to be renewed once it is read (see sessionApi's value). */
 function stored(c: Resolved, st: SessionState, text: string | null | undefined): void {
   const s = text == null ? undefined : parsed(c, text);
   if (s === undefined) return;
   st.value = s.d;
   if (s.m !== undefined) st.maxAge = s.m;
-  // in use past half its lifetime: renewed for all of it, its data and id the same
-  if (c.rolling && s.m !== undefined && s.e - Date.now() < (s.m * 1000) / 2) st.api.update({});
+  st.old = c.rolling && s.m !== undefined && s.e - Date.now() < (s.m * 1000) / 2;
 }
 
 /** The session's cookie, in the jar's `out` (see jarOf). */
@@ -519,6 +520,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
       st.kept = undefined;
       st.fields = {};
       const write = ++st.writes;
+      st.old = false;
       later(st, async () => {
         const s = await store;
         if (old !== undefined && old !== id) await s.delete(old);
@@ -544,6 +546,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
     st.fields = { ...st.fields, ...fields };
     st.value = { ...(st.value as object), ...fields };
     const write = ++st.writes;
+    st.old = false;
     later(st, async () => {
       const s = await store;
       // (a later write of this request does this one's too)
@@ -568,7 +571,11 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
   return {
     get value() {
       // read: the answer is this visitor's, as one that reads cookies() is (see withCookies)
-      jarFor(request).seen = true;
+      const jar = jarFor(request);
+      jar.seen = true;
+      // in use past half its lifetime: renewed for all of it, its data and id the same. By a request that reads it: the
+      // others' answers carry no cookie (#484); nor can one whose headers are sent (a part streamed late)
+      if (st.old && !jar.sent) st.api.update({});
       return st.value;
     },
     set(data, o) {
@@ -585,6 +592,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
       st.value = undefined;
       const store = storeOf(c);
       st.writes++;
+      st.old = false;
       if (store !== undefined && st.id !== undefined) {
         const id = st.id;
         later(st, async () => (await store).delete(id));

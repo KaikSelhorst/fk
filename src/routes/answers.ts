@@ -169,6 +169,7 @@ export async function respond(request: Request, out: Promise<Response>): Promise
   res = withCookies(request, res);
   const fns = loads.get(request)?.get("after") as OnResponse[] | undefined;
   if (fns === undefined) {
+    if (process.env.NODE_ENV !== "production") sharedCookie(request, res);
     if (failed) throw finish === undefined ? error : finish(request, null, error);
     return finish === undefined ? own(request, res) : finish(request, own(request, res));
   }
@@ -183,8 +184,23 @@ export async function respond(request: Request, out: Promise<Response>): Promise
       error = undefined;
     }
   }
+  if (process.env.NODE_ENV !== "production") sharedCookie(request, res);
   if (failed) throw finish === undefined ? error : finish(request, null, error);
   return finish === undefined ? own(request, res) : finish(request, own(request, res));
+}
+
+/** The paths fk dev warned about, once each. */
+const sharedPaths = new Set<string>();
+/** fk dev: one visitor's cookie on an answer the app lets a shared cache keep for all, said (#484). */
+function sharedCookie(request: Request, res: Response): void {
+  if (!res.headers.has("set-cookie") || !/\b(?:public|s-maxage)\b/i.test(res.headers.get("cache-control") ?? "")) return;
+  const { pathname } = new URL(request.url);
+  if (sharedPaths.has(pathname)) return;
+  sharedPaths.add(pathname);
+  const names = res.headers.getSetCookie().map((c) => c.slice(0, c.indexOf("=")));
+  console.warn(
+    `\x1b[33mfk\x1b[0m ${pathname}: its answer sets a cookie (${names.join(", ")}) and says "cache-control: ${res.headers.get("cache-control")}": a CDN may give one visitor's cookie to the next, or not keep the page. Leave out what sets it (a session read is renewed past half its lifetime), or answer "private".`,
+  );
 }
 
 /** The step that starts after()'s work, set by its first call (an app that never imports after() carries none of it). */

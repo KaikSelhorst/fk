@@ -150,6 +150,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   while another signs out no longer brings the session back, nor signs the browser
   in again; what another request changed meanwhile is kept. A store of the app's
   own may have a `replace()`. (#476)
+- Sessions: one past half its lifetime is renewed by a request that reads it, as
+  documented. Any request did, a page marked `public` for a CDN too, whose answer
+  then had the reader's `Set-Cookie`; `fk dev` now says when an answer has both.
+  (#484)
 
 ### Changed
 
