@@ -544,13 +544,15 @@ request's scope too, so it reads them.
 
 `formResult` brings a form's result back across its 303. `fnResponse`, for
 a form the browser posted (no `x-fk-call`) with a page to go back to, puts
-what the function gave (`{ i, p, d }`, or an error()'s `{ i, p, e, s }`:
-its id, the page's path, its data or its body and status) in the `fk-form`
-cookie, base64url JSON, `Path` the page's and `Max-Age=60`; one over
-4096 bytes throws, since a browser drops it silently. On the next render
+what the function gave (`{ i, p, d, t }`, or an error()'s `{ i, p, e, s, t }`:
+its id, the page's path, its data or its body and status, when it ends) in
+the `__Host-fk-form` cookie (`fk-form` where it is not Secure: fk dev on
+localhost), base64url JSON, signed with the sessions' secret if there is
+one, `Path=/` (what `__Host-` asks) and `Max-Age=60`; one over 4096 bytes
+throws, since a browser drops it silently. On the next render
 the generated server passes `formFlash` to `FileRouter` (`form`): it parses
 the cookie when the Cookie header has one (else nothing is made), keeps it
-for the request only if its path is the page's, deletes it on the answer
+for the request only if its path is the page's and it has not ended, deletes it on the answer
 (the jar, before the shell's headers go), and renders the app in a context
 that `formResult` reads. `formResult` is a resource, so the server's value
 reaches hydration as any other; undefined is not sent. In the browser,

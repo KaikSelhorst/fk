@@ -154,6 +154,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   documented. Any request did, a page marked `public` for a CDN too, whose answer
   then had the reader's `Set-Cookie`; `fk dev` now says when an answer has both.
   (#484)
+- Forms: the cookie that brings a form's result back is `__Host-fk-form`, which a
+  browser refuses from a sibling subdomain, and the minute it lasts is signed with
+  it. One the server had signed for someone else was taken from anyone, for ever.
+  (#480)
 
 ### Changed
 

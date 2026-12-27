@@ -155,7 +155,7 @@ const Forms = () => (
     </p>
     <ul class="points">
       <li>
-        <b>Posted without JavaScript,</b> the result goes back with the <code>303</code>, in a cookie for that page alone (
+        <b>Posted without JavaScript,</b> the result goes back with the <code>303</code>, in a cookie only that page reads (
         <code>HttpOnly</code>, a minute at most). The page reads and deletes it when it renders, so a refresh or the back button shows the
         page without posting again. A function that returns nothing sets no cookie.
       </li>

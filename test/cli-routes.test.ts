@@ -305,7 +305,8 @@ describe("server functions: an app built and in fk dev", () => {
     expect([refused.status, refused.headers.get("location")]).toEqual([303, "/news?tab=2"]);
     const set = refused.headers.getSetCookie();
     expect(set).toHaveLength(1);
-    expect(set[0]).toMatch(new RegExp(`^fk-form=[\\w-]+; Path=/news; Max-Age=60; HttpOnly;${secure} SameSite=Lax$`));
+    const name = secure === "" ? "fk-form" : "__Host-fk-form";
+    expect(set[0]).toMatch(new RegExp(`^${name}=[\\w-]+; Path=/; Max-Age=60; HttpOnly;${secure} SameSite=Lax$`));
     const flash = set[0]!.split(";")[0]!;
     const shown = await fetch(base + "/news?tab=2", { headers: { cookie: flash } });
     const html = await shown.text();
@@ -313,7 +314,7 @@ describe("server functions: an app built and in fk dev", () => {
     expect(html).toContain('value="nope"');
     // sent with the page for its hydration, and deleted on its answer
     expect(html).toContain('"error":{"email":"nope","message":"Invalid e-mail"},"status":422');
-    expect(shown.headers.getSetCookie()).toEqual([`fk-form=; Path=/news; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly;${secure} SameSite=Lax`]);
+    expect(shown.headers.getSetCookie()).toEqual([`${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly;${secure} SameSite=Lax`]);
     // one user's page (what they typed): no cache keeps it for another
     expect(shown.headers.get("cache-control")).toBe("no-store");
     // whatever the site's own caching says, and among other cookies (one whose name ends as its own)

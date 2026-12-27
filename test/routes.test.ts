@@ -985,8 +985,12 @@ describe("server functions", () => {
 
   /** What a form's 303 takes back to the page, in its cookie. */
   const flashed = (r: Response) => {
-    const c = r.headers.getSetCookie().find((c) => c.startsWith("fk-form="));
-    return c === undefined ? undefined : JSON.parse(Buffer.from(c.slice(8, c.indexOf(";")), "base64url").toString());
+    const c = r.headers.getSetCookie().find((c) => c.startsWith("__Host-fk-form="));
+    if (c === undefined) return undefined;
+    // (when it ends: a minute from now, checked here)
+    const { t, ...f } = JSON.parse(Buffer.from(c.slice(15, c.indexOf(";")), "base64url").toString());
+    expect(Math.abs(t - Date.now() - 60_000)).toBeLessThan(5000);
+    return f;
   };
 
   test("a form's result signed with the sessions' secret: one without its signature, or with another's, is not taken", async () => {
@@ -994,13 +998,23 @@ describe("server functions", () => {
     try {
       const back = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=ada%40site.test", "/news"));
       const cookie = back!.headers.getSetCookie()[0]!.split(";")[0]!;
-      expect(cookie).toMatch(/^fk-form=[\w-]+\.[\w-]{43}$/);
+      expect(cookie).toMatch(/^__Host-fk-form=[\w-]+\.[\w-]{43}$/);
       const page = (cookie: string) => new Request("http://site.test/news", { headers: { cookie } });
       const app = new FkElement(() => "page", {});
       expect(formFlash(page(cookie), app)).not.toBe(app);
       // a sibling subdomain's own: its data as it wants it, unsigned or signed with what it guesses
-      const data = cookie.slice("fk-form=".length, cookie.indexOf("."));
-      for (const forged of [`fk-form=${data}`, `fk-form=${data}.${"A".repeat(43)}`, `fk-form=${data}.`]) expect(formFlash(page(forged), app)).toBe(app);
+      const data = cookie.slice("__Host-fk-form=".length, cookie.indexOf("."));
+      for (const forged of [`__Host-fk-form=${data}`, `__Host-fk-form=${data}.${"A".repeat(43)}`, `__Host-fk-form=${data}.`]) expect(formFlash(page(forged), app)).toBe(app);
+      // one the server signed for someone else, set by that subdomain: under the only name it can use (a browser refuses it __Host-) (#480)
+      expect(formFlash(page(cookie.replace("__Host-", "")), app)).toBe(app);
+      // and one kept past its minute, whatever the browser says
+      const { now } = Date;
+      Date.now = () => now() + 61_000;
+      try {
+        expect(formFlash(page(cookie), app)).toBe(app);
+      } finally {
+        Date.now = now;
+      }
     } finally {
       delete process.env.SESSION_SECRET;
     }
@@ -1010,7 +1024,7 @@ describe("server functions", () => {
     const back = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=ada%40site.test", "/news?tab=2"));
     expect([back!.status, back!.headers.get("location")]).toEqual([303, "/news?tab=2"]);
     expect(flashed(back!)).toEqual({ i: "lib/forms.ts#subscribe", p: "/news", d: { email: "ada@site.test" } });
-    expect(back!.headers.getSetCookie()[0]).toEndWith("; Path=/news; Max-Age=60; HttpOnly; Secure; SameSite=Lax");
+    expect(back!.headers.getSetCookie()[0]).toEndWith("; Path=/; Max-Age=60; HttpOnly; Secure; SameSite=Lax");
     // a redirect, thrown or returned: there, with no result to flash
     const away = await fnResponse(routes, posted("lib/forms.ts#subscribe", "email=admin", "/news"));
     expect([away!.status, away!.headers.get("location"), flashed(away!)]).toEqual([303, "/admin", undefined]);
@@ -1151,7 +1165,7 @@ describe("cookies()", () => {
     expect([r.status, r.headers.get("location")]).toEqual([303, "/login"]);
     // (and what it returned, for the page: see formResult)
     expect(r.headers.getSetCookie()[0]).toBe("session=s-1; Path=/; HttpOnly; Secure; SameSite=Lax");
-    expect(r.headers.getSetCookie()[1]).toStartWith("fk-form=");
+    expect(r.headers.getSetCookie()[1]).toStartWith("__Host-fk-form=");
     // fk's call: the result, the cookie, and get() sees what was set
     const js = await serve(form("lib/auth.ts#login", "password=ok", "https://site.test", { "x-fk-call": "1" }));
     expect(await js.json()).toEqual({ name: "ada", session: "s-1" });
@@ -1736,7 +1750,7 @@ describe("pages() and sitemap()", () => {
     `;
     const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
     expect(r.stderr.toString()).toBe("");
-    expect(r.stdout.toString()).toBe(["303 /repo/form Path=/repo/form", "true", "303 /repo/pt/form?x=1 Path=/repo/pt/form", "true", '200 "abc"', ""].join("\n"));
+    expect(r.stdout.toString()).toBe(["303 /repo/form Path=/", "true", "303 /repo/pt/form?x=1 Path=/", "true", '200 "abc"', ""].join("\n"));
   });
 
   test("sitemap() with locales: each page once per locale, under its prefix, each with every locale's version and x-default", () => {

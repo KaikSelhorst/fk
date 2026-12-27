@@ -300,9 +300,22 @@ interface Flash {
   d?: unknown;
   e?: unknown;
   s?: number;
+  /** when it ends (ms): signed with the rest, as a cookie's Max-Age is only the browser's word */
+  t: number;
 }
 
+/** How long a form's result may take to reach its page, in seconds. */
+const FLASH_AGE = 60;
+
+/**
+ * The cookie's name and its value in a Cookie header. Where it is Secure,
+ * `__Host-`: a browser refuses one another host sets (a sibling subdomain,
+ * with Domain=), which its signature alone does not (one the server made
+ * for someone else is signed too: #480).
+ */
+const flashName = (request: Request) => (isLocal(request) ? FLASH : "__Host-" + FLASH);
 const FLASH_VALUE = /(?:^|;)\s*fk-form=([\w.-]*)/;
+const FLASH_HOST_VALUE = /(?:^|;)\s*__Host-fk-form=([\w.-]*)/;
 
 /**
  * The secrets that sign a form's result (the sessions': SESSION_SECRET, or
@@ -316,24 +329,21 @@ const flashSign = (secret: string, value: string) => nodeCrypto().createHmac("sh
 /** What a browser keeps of one cookie (its name and value): RFC 6265's least, where browsers stop. */
 const COOKIE_MAX = 4096;
 
-/** A path a cookie's Path can be (else "/": the page's path is in the cookie anyway). */
-const cookiePath = (p: string) => (/^\/[^;,\s]*$/.test(p) ? p : "/");
-
 /** The cookie (its Set-Cookie) that takes `f` back to the page at `back`; one too large for a browser is an error, not a result lost. */
-function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | "p">): string {
-  // the page's path in the browser (its cookie's Path), and as the routes see it, which flashOf compares
-  const at = back.split(/[?#]/)[0]!;
-  const p = routesPath(at);
-  const data = Buffer.from(JSON.stringify({ i: id, p, ...f })).toString("base64url");
+function flash(request: Request, id: string, back: string, f: Omit<Flash, "i" | "p" | "t">): string {
+  // the page's path as the routes see it, which flashOf compares (the cookie's own is "/", as __Host- asks)
+  const p = routesPath(back.split(/[?#]/)[0]!);
+  const data = Buffer.from(JSON.stringify({ i: id, p, ...f, t: Date.now() + FLASH_AGE * 1000 })).toString("base64url");
   const secrets = flashSecrets();
   const value = secrets.length > 0 ? data + "." + flashSign(secrets[0]!, data) : data;
-  const size = FLASH.length + 1 + value.length;
+  const name = flashName(request);
+  const size = name.length + 1 + value.length;
   if (size > COOKIE_MAX)
     throw new Error(
       `server function ${id}: what it gave a form posted without JavaScript goes back to the page in a cookie, and this is ${size} bytes: a browser keeps ${COOKIE_MAX} (and drops more without a word). Give back less (not a long text), or call it from JavaScript, where nothing limits it`,
     );
   // as cookies().set writes it (base64url needs no escape), without a jar
-  return `${FLASH}=${value}; Path=${cookiePath(at)}; Max-Age=60; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`;
+  return `${name}=${value}; Path=/; Max-Age=${FLASH_AGE}; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`;
 }
 
 /**
@@ -356,7 +366,8 @@ export function flashOf(request: Request): Flash | null {
   let f: Flash | null = null;
   // its value as it was set (base64url: nothing to decode; by its whole
   // name: "my-fk-form" is another's), the page's path from the URL as it came
-  const m = FLASH_VALUE.exec(h);
+  const name = flashName(request);
+  const m = (name === FLASH ? FLASH_VALUE : FLASH_HOST_VALUE).exec(h);
   const url = request.url;
   const from = url.indexOf("/", url.indexOf("//") + 2);
   const path = from === -1 ? "/" : url.slice(from).split(/[?#]/)[0]!;
@@ -374,15 +385,10 @@ export function flashOf(request: Request): Flash | null {
   }
   try {
     const v = JSON.parse(Buffer.from(raw, "base64url").toString()) as Flash;
-    if (typeof v === "object" && v !== null && typeof v.i === "string" && v.p === path) f = v;
+    if (typeof v === "object" && v !== null && typeof v.i === "string" && v.p === path && v.t > Date.now()) f = v;
   } catch {}
-  // deleted on the page's answer, as cookies().delete writes it, at the path it was set (the page's in the browser: base and prefix)
-  if (f !== null) {
-    const asked = (loads.get(request)?.get("url") as string | undefined) ?? url;
-    const at = asked.indexOf("/", asked.indexOf("//") + 2);
-    const p = cookiePath(at === -1 ? "/" : asked.slice(at).split(/[?#]/)[0]!);
-    jarFor(request).out.set(`${FLASH};${p};`, `${FLASH}=; Path=${p}; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly${isLocal(request) ? "" : "; Secure"}; SameSite=Lax`);
-  }
+  // deleted on the page's answer, as cookies().delete writes it
+  if (f !== null) jarFor(request).out.set(`${name};/;`, `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly${name === FLASH ? "" : "; Secure"}; SameSite=Lax`);
   done.set(FLASH, f);
   return f;
 }

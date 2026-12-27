@@ -167,9 +167,9 @@ const Security = () => (
       </li>
       <li>
         <b>A form's result is shown, not trusted.</b> <a href="/docs/forms"><code>formResult()</code></a> reads a cookie the browser sends
-        back. With <code>SESSION_SECRET</code> set (the sessions' secret) the cookie is signed, and one a page on a sibling subdomain sets
-        is ignored; without it, that page can set one. fk escapes it as any text, and its page is <code>no-store</code>. Grant nothing on
-        what it says (a "paid", a role): read that from your own data.
+        back, <code>__Host-fk-form</code>: a browser takes it from the site's own host only, not from a sibling subdomain. With{" "}
+        <code>SESSION_SECRET</code> set (the sessions' secret) it is signed too, with the minute it lasts. fk escapes it as any text, and
+        its page is <code>no-store</code>. Grant nothing on what it says (a "paid", a role): read that from your own data.
       </li>
       <li>
         <b>A page made from the visitor's cookies is theirs.</b> One whose middleware, load or endpoint read or set a cookie (a{" "}
