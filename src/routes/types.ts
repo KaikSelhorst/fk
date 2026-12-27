@@ -211,6 +211,15 @@ export interface Socket<K extends RouteKey = never> {
   open?(ws: SocketPeer<K>): unknown;
   message?(ws: SocketPeer<K>, message: SocketMessage): unknown;
   close?(ws: SocketPeer<K>, code: number, reason: string): unknown;
+  /** The largest message a browser may send, in bytes (1 MB by default): a larger one closes its connection (1009). */
+  maxSize?: number;
+  /**
+   * How much may wait for a browser that reads slower than it is sent to, in
+   * bytes (1 MB by default): past it, its connection is closed, so readers
+   * that stopped do not fill the server's memory. The app's largest applies to
+   * all its sockets. On Cloudflare, the platform's own limit.
+   */
+  maxQueue?: number;
 }
 
 /**

@@ -169,12 +169,17 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   let manifest: Parameters<typeof routesOf>[1] = [];
   /** The server module's hook for it (an app with sockets: see generate). */
   let serving: ((p: Platform) => void) | undefined;
+  let socketQueue = bunSockets.limits([]).backpressureLimit;
   const load = async () => {
     const mod = await import(resolve(server));
     const h = mod.default;
     if (typeof h !== "function") stop(`${server}: its default export must be the request handler, (request) => renderToResponse(…)`);
     serving = mod.serving;
     manifest = Array.isArray(mod.routes) ? mod.routes : [];
+    // (Bun takes a server's limits as it starts: a save that changes maxQueue starts it again)
+    const { backpressureLimit: queue } = bunSockets.limits(manifest);
+    if (platform !== undefined && queue !== socketQueue) process.exit(RESTART);
+    socketQueue = queue;
     // (once serving: after a save, the new module's)
     if (platform !== undefined) serving?.(platform);
     return h as (request: Request, platform?: Platform) => Promise<Response>;
@@ -372,7 +377,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     development: { hmr: true, console: false },
     routes: { "/__fk/shell": shell },
     // a connection's events to the socket it was opened for (after a save, a new connection gets the new module's)
-    websocket: bunSockets.websocket,
+    // (a message up to Bun's 16 MB arrives, so that one past its socket's maxSize is said)
+    websocket: { ...bunSockets.websocket, ...bunSockets.limits(manifest), maxPayloadLength: Math.max(16 * 1024 * 1024, bunSockets.limits(manifest).maxPayloadLength) },
     async fetch(request: Request) {
       // a name this machine is reached by: another site's (its DNS pointed here, a
       // rebinding) reads the app's pages and calls its functions as a same-origin page

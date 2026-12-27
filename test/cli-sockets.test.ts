@@ -34,6 +34,11 @@ describe("WebSockets", () => {
     // a handler that throws, sync or async (#142)
     "app/routes/boom/socket.ts":
       'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/boom/socket"> = {\n  async message(ws, text) { if (text === "bad") throw new Error("message boom"); ws.send("echo " + text); },\n};\n',
+    // a limit of its own on a message, below the default; the default elsewhere
+    "app/routes/small/socket.ts":
+      'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/small/socket"> = { maxSize: 100, message(ws, text) { ws.send(String((text as string).length)); } };\n',
+    "app/routes/flood/socket.ts":
+      'import { publish, type Socket } from "fk/routes";\nexport const socket: Socket<"/flood/socket"> = {\n  open(ws) { ws.subscribe("all"); },\n  message(ws, text) { publish("/flood/socket", "all", text); },\n  close(ws, code) { console.log("flood closed", code); },\n};\n',
     "app/routes/boom/open/socket.ts": 'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/boom/open/socket"> = { open() { throw new Error("open boom"); } };\n',
   };
   async function wsApp(run: (app: string) => Promise<void>, more: Record<string, string> = {}) {
@@ -138,6 +143,42 @@ describe("WebSockets", () => {
       expect(JSON.stringify(await (await fetch(`${base}/__fk/dev/errors`)).json())).toContain("WS /boom/socket, message");
     } else expect(output()).toContain("fk: socket message:");
     for (const c of [bad, boom]) c.ws.close();
+    await limits(ws, output, dev);
+  }
+  /** What a socket takes from a browser, and keeps for one that stopped reading (#483). */
+  async function limits(ws: string, output: () => string, dev: boolean) {
+    const small = await connect(`${ws}/small/socket`);
+    const flood = await connect(`${ws}/flood/socket`);
+    if (small === "failed" || flood === "failed") throw new Error("not connected");
+    const closed = (c: { ws: WebSocket }) => new Promise<number>((ok) => (c.ws.onclose = (e) => ok(e.code)));
+    // (bytes, not characters: 34 of 3 are 102)
+    small.ws.send("x".repeat(100));
+    expect(await small.next()).toBe("100");
+    const over = closed(small);
+    small.ws.send("€".repeat(34));
+    expect(await over).toBe(1009);
+    if (dev) expect(output()).toContain("WS /small/socket: a message past its socket's maxSize (100)");
+    // a reader that stops: closed once 1 MB waits for it, the others served
+    const url = new URL(ws);
+    const idle = await Bun.connect({
+      hostname: url.hostname,
+      port: Number(url.port),
+      socket: { data() {}, open: (s) => void s.write(`GET /flood/socket HTTP/1.1\r\nHost: ${url.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`) },
+    });
+    await Bun.sleep(100);
+    idle.pause();
+    // (what the system's own buffers hold comes first: a few MB)
+    for (let i = 0; i < 40 && !output().includes("flood closed"); i++) {
+      flood.ws.send("y".repeat(900_000));
+      expect((await flood.next()).length).toBe(900_000);
+    }
+    expect(output()).toContain("flood closed 1006");
+    idle.resume();
+    idle.end();
+    // the default: 1 MB
+    const big = closed(flood);
+    flood.ws.send("z".repeat(1024 * 1024 + 1));
+    expect(await big).toBe(1009);
   }
   /** A process's output so far (stdout and stderr), read as it comes. */
   const collect = (proc: ReturnType<typeof Bun.spawn>) => {
@@ -203,7 +244,7 @@ describe("WebSockets", () => {
 
   test("an app without a socket: its server has no WebSocket code", async () => {
     await wsApp(async (app) => {
-      for (const f of ["routes/chat", "routes/announce.ts", "routes/rich", "routes/boom"]) rmSync(join(app, f), { recursive: true, force: true });
+      for (const f of ["routes/chat", "routes/announce.ts", "routes/rich", "routes/boom", "routes/small", "routes/flood"]) rmSync(join(app, f), { recursive: true, force: true });
       const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
       expect(b.exitCode).toBe(0);
       expect(readFileSync(join(app, ".fk/server.ts"), "utf8")).not.toContain("handshakes");

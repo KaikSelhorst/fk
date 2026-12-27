@@ -15,6 +15,7 @@
 import * as workers from "cloudflare:workers";
 import type { Platform, RouteEntry, SessionStore, SocketData, SocketPeer, SocketSend } from "../routes";
 import { socketOf } from "../routes";
+import { pastSize, socketLimits, TOO_BIG } from "../routes/socket-limits";
 import { fresh } from "./fresh";
 
 /** A WebSocket in a Durable Object: what it keeps through a sleep. */
@@ -205,6 +206,8 @@ const report = (what: string, run: () => unknown) => {
  * (no duration billed while they sleep). Its topics are the room's.
  */
 export function rooms(routes: RouteEntry[]) {
+  // (a limit that is no size: an error as the Worker starts)
+  socketLimits(routes);
   return class FkRoom extends DurableObject {
     /** each connection's peer, made again after a sleep from what it kept */
     peers = new WeakMap<WebSocket, Peer>();
@@ -231,7 +234,9 @@ export function rooms(routes: RouteEntry[]) {
 
     webSocketMessage(ws: CfSocket, message: string | ArrayBuffer) {
       const p = this.peer(ws);
-      report("message", () => socketOf(routes, p.key)?.message?.(p, message));
+      const socket = socketOf(routes, p.key);
+      if (socket !== undefined && pastSize(socket, message)) return p.close(...TOO_BIG);
+      report("message", () => socket?.message?.(p, message));
     }
 
     webSocketClose(ws: CfSocket, code: number, reason: string) {

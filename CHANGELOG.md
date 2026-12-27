@@ -161,6 +161,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - i18n: the root reads an `Accept-Language`'s first 20 tags, and works each
   locale's script out once: a header of 15 kB cost up to 35 ms of CPU for each `GET
   /`. (#478)
+- WebSockets: a message has a limit, 1 MB or the file's `maxSize`, and a browser
+  that stops reading is closed once more than 1 MB waits for it, or the file's
+  `maxQueue`. Both were Bun's 16 MB: one message to 80 such connections took 1.3
+  GB. (#483)
 
 ### Changed
 

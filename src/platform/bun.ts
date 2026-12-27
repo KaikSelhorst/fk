@@ -13,7 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, createGzip, deflateRawSync, constants as Z } from "node:zlib";
 import type { Disk } from "../routes/form-body";
-import type { Platform, Socket, SocketData, SocketPeer, SocketSend } from "../routes";
+import type { Platform, RouteEntry, Socket, SocketData, SocketPeer, SocketSend } from "../routes";
+import { pastSize, socketLimits, TOO_BIG } from "../routes/socket-limits";
 import { fresh } from "./fresh";
 
 /** The files worth compressing: text a page downloads (scripts, styles, markup, data); not source maps, the devtools' alone. */
@@ -29,6 +30,7 @@ export interface BunServe {
   app: {
     serving?: (platform: Platform) => void;
     checkSessions?: () => void;
+    routes?: RouteEntry[];
   };
   /** dist/, where client/ and static/ are. */
   root: string;
@@ -128,9 +130,24 @@ export const sockets = {
       p.ws = ws;
       report(p, "open", () => p.socket.open?.(p));
     },
-    message: (ws, message) => report(ws.data, "message", () => ws.data.socket.message?.(ws.data, message as string | ArrayBuffer)),
+    message: (ws, message) => {
+      const p = ws.data;
+      if (pastSize(p.socket, message as string | ArrayBuffer)) {
+        if (process.env.NODE_ENV !== "production") console.warn(`\x1b[33mfk\x1b[0m WS ${p.room}: a message past its socket's maxSize (${p.socket.maxSize ?? "1 MB, the default"}): its connection closed`);
+        return ws.close(...TOO_BIG);
+      }
+      report(p, "message", () => p.socket.message?.(p, message as string | ArrayBuffer));
+    },
     close: (ws, code, reason) => report(ws.data, "close", () => ws.data.socket.close?.(ws.data, code, reason)),
   } satisfies Bun.WebSocketHandler<Peer>,
+  /**
+   * What the server takes, for the app's sockets (Bun has one limit of each for all; a file's own maxSize is
+   * checked above). Bun's defaults are 16 MB of both, kept for a reader that stopped: one message to 80 of them took 1.3 GB (#483).
+   */
+  limits: (routes: Parameters<typeof socketLimits>[0]) => {
+    const { size, queue } = socketLimits(routes);
+    return { maxPayloadLength: size, backpressureLimit: queue, closeOnBackpressureLimit: true };
+  },
   /** The platform for a Bun server. */
   platform: (server: Bun.Server<Peer>): Platform => ({
     // (upgraded: Bun answers the handshake itself, the Response returned is not sent)
@@ -385,7 +402,7 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
     // never Bun's development page (its stack, the files' paths and code)
     development: false,
     // an app with WebSockets: its connections' events
-    websocket: sockets?.websocket as Bun.WebSocketHandler<any>,
+    websocket: (sockets === undefined ? undefined : { ...sockets.websocket, ...sockets.limits(app.routes ?? []) }) as Bun.WebSocketHandler<any>,
     fetch(request) {
       const url = request.url;
       const start = url.indexOf("/", url.indexOf("//") + 2);

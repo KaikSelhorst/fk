@@ -28,7 +28,7 @@ const WebSockets = () => (
         },
         message(ws, text) {
           // to every other connection on the room's "chat"
-          ws.publish("chat", \`\${ws.data.locals.user}: \${text}\`);
+          ws.publish("chat", \`\${ws.data.locals.user}: \${String(text).slice(0, 500)}\`);
         },
       };
     `}</Code>
@@ -135,6 +135,16 @@ const WebSockets = () => (
       <li>
         Variables at a socket file's top (<code>const online = new Map()</code>) are one per server on Bun, and one per room on Cloudflare,
         lost when the room sleeps: keep what must last in a database.
+      </li>
+      <li>
+        <b>A message has a limit:</b> 1 MB, or the file's <code>maxSize</code> (bytes). A larger one closes its connection (code 1009), its{" "}
+        <code>message</code> not run.
+      </li>
+      <li>
+        <b>A browser that stops reading is closed</b> once more than 1 MB waits for it, or the file's <code>maxQueue</code> (the app's
+        largest, for all its sockets): what waits is in the server's memory, once per connection. It counts for one that reads too, when a
+        socket sends it many MB at once: give it a larger <code>maxQueue</code>, or send as it answers. On Cloudflare, the platform's limit
+        applies.
       </li>
       <li>
         A router file (Hono) answers HTTP; its WebSockets go in a socket file beside it. A router that exports its own{" "}

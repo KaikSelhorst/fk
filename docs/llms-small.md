@@ -378,6 +378,7 @@ export const socket: Socket<"/chat/[room]/socket"> = {
   message(ws, text) { ws.publish("chat", String(text)); ws.send("ok"); },
   close(ws) {},
 };
+// maxSize (a message) and maxQueue (what waits for a slow reader), in bytes, 1 MB each: past one, the connection is closed
 // anywhere on the server: publish("/chat/lobby/socket", "chat", "hello")
 // browser: new WebSocket("/chat/lobby/socket"), opened in onMount, closed in onCleanup
 ```

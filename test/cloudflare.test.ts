@@ -149,7 +149,7 @@ describe("fk build --target cloudflare", () => {
     const assets = join(dist, "assets");
     const waited: Promise<unknown>[] = [];
     const objects = new Map<string, any>();
-    const mod: { default?: { fetch(r: Request): Promise<Response> }; FkSession?: any } = {};
+    const mod: { default?: { fetch(r: Request): Promise<Response> }; FkSession?: any; FkRoom?: any } = {};
     // a Durable Object's storage, in memory
     const storage = () => {
       const m = new Map<string, unknown>();
@@ -252,6 +252,12 @@ describe("fk build --target cloudflare", () => {
     // after(): given to the platform's waitUntil
     expect(waited.length).toBeGreaterThan(0);
     await Promise.all(waited);
+    // a message past its socket's maxSize (1 MB by default): its connection closed, as on Bun; the socket's event not run (#483)
+    const room = new mod.FkRoom!({ getTags: () => ["/chat/[room]/socket"], getWebSockets: () => [] }, {});
+    const got: unknown[][] = [];
+    const conn = { deserializeAttachment: () => ({ d: { params: { room: "lobby" }, locals: {} }, t: [] }), serializeAttachment() {}, send: (m: unknown) => got.push(["sent", m]), close: (...a: unknown[]) => got.push(a) };
+    room.webSocketMessage(conn, "x".repeat(1024 * 1024 + 1));
+    expect(got).toEqual([[1009, "message too big"]]);
     // the socket's path without a handshake, and no route
     expect((await ask("/chat/lobby/socket")).status).toBe(426);
     expect((await ask("/nope")).status).toBe(404);
