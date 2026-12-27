@@ -172,6 +172,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A component's `<title>` in an `<svg>` takes text and attributes: a `ref` or an
   event handler on it is ignored, as on the document's.
 
+### Security
+
+- `fk dev`: what a page logs is refused (400) when its level is not one of the
+  console's or its arguments are not text: with `--host`, a level from the network
+  could write escape sequences to the terminal. (#491)
+
 ## [0.57.4] - 2026-12-24
 
 Forty-four fixes (#326–#413) from a sweep of the whole framework: props that

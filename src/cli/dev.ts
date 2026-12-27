@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeF
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { format as formatArgs } from "node:util";
-import { browserError, browserLine, type BrowserLog, devErrorOf, formatError, parseStack, requestLine, SourceMaps } from "../dev/log";
+import { browserError, browserLine, browserLog, type BrowserLog, devErrorOf, formatError, parseStack, requestLine, SourceMaps } from "../dev/log";
 import { type DevError, overlay } from "../dev/overlay";
 import { relay } from "../dev/relay";
 import { callTool, type DevState, mcp, Ring, routesOf, TOOLS } from "../dev/state";
@@ -421,11 +421,9 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         if (!ownPage()) return new Response("fk dev: fk expected a log from a page of this app (its Origin)", { status: 403 });
         const body = await request.text();
         if (body.length > 64 * 1024) return new Response(null, { status: 413 });
-        try {
-          await logged(JSON.parse(body) as BrowserLog);
-        } catch {
-          return new Response(null, { status: 400 });
-        }
+        const log = browserLog(body);
+        if (log === undefined) return new Response(null, { status: 400 });
+        await logged(log);
         return new Response(null, { status: 204 });
       }
       if (path === "/__fk/live")

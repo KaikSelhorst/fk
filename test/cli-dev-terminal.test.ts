@@ -212,6 +212,9 @@ describe("fk dev's terminal", () => {
     await devTerminal(async (base, terminal, top) => {
       expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", headers: { origin: base }, body: "x".repeat(70 * 1024) })).status).toBe(413);
       expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", headers: { origin: base }, body: "{not json" })).status).toBe(400);
+      // its level goes to the terminal as it is: one of fk's, never an escape sequence (#491); its arguments, text
+      const log = (body: object) => fetch(`${base}/__fk/dev/log`, { method: "POST", headers: { origin: base }, body: JSON.stringify({ level: "log", args: ["a"], page: "/", ...body }) }).then((r) => r.status);
+      expect(await Promise.all([log({ level: "\x1b]52;c;QUJD\x07" }), log({ args: [{}] }), log({ args: "a" }), log({ page: 1 }), log({ stack: {} }), log({})])).toEqual([400, 400, 400, 400, 400, 204]);
       // no Origin: no page's (a process of this machine, or of the network with --host), refused (#257)
       expect((await fetch(`${base}/__fk/dev/log`, { method: "POST", body: "{}" })).status).toBe(403);
       // a stack naming a file that is not the app's: none of it read into the error (#257)

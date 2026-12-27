@@ -240,15 +240,26 @@ export class SourceMaps {
 // What the browser logs, and each request
 // ---------------------------------------------------------------------------
 
+const LEVELS = ["log", "info", "warn", "error", "debug", "uncaught", "rejection", "caught"] as const;
+
 /** What the page's relay sends (see src/dev/relay.ts). */
 export interface BrowserLog {
-  level: "log" | "info" | "warn" | "error" | "debug" | "uncaught" | "rejection" | "caught";
+  level: (typeof LEVELS)[number];
   /** console's arguments as text; for an uncaught error or a rejection, its message */
   args: string[];
   /** where it was logged (warn, error) or thrown */
   stack?: string;
   /** the page's path */
   page: string;
+}
+
+/** What a page sent as its log, or undefined when it is not one (with --host, anyone on the network may write it: its level goes to the terminal as it is). */
+export function browserLog(text: string): BrowserLog | undefined {
+  try {
+    const l = JSON.parse(text) as BrowserLog;
+    if (LEVELS.includes(l.level) && Array.isArray(l.args) && l.args.every((a) => typeof a === "string") && typeof l.page === "string" && (l.stack === undefined || typeof l.stack === "string")) return l;
+  } catch {}
+  return undefined;
 }
 
 /**
