@@ -1,4 +1,6 @@
 node_modules
 dist
 .fk
-test/.fk-dev-*
+# the apps the tests write
+test/.fk-*
+test/.links-*

@@ -29,15 +29,23 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/server.ts` | `fk/server`: `renderToString`, `renderToStream`, `renderToResponse` |
 | `src/server/dom.ts` | `dom.ts`'s exports on the server, writing strings (`fk/internal/server-dom` for compiled server code) |
 | `src/virtual.ts` | `fk/virtual`: `VirtualList` (its own entry point) |
+| `src/animate.ts`, `src/sound.ts` | `fk/animate`: presets for `enter` and `leave`; `fk/sound`: a UI's sounds (each its own entry point) |
+| `src/components/` | the unstyled components' behavior (`popup.ts`: dialogs and popovers; `menu.ts`, `tabs.ts`…), each its own module; `shared.ts`: what they share |
 | `src/routes.ts`, `src/routes-scan.ts` | file-based routing at runtime (`fk/routes`' code; the server and the code fk writes from `routes/` import the rest from `fk/internal/routes`), and the scan of a `routes/` folder |
+| `src/api.ts`, `src/public/i18n.ts` | `fk/api`: typed calls to the app's endpoints; `fk/i18n`: the names of `src/routes.ts` for an app's languages |
+| `src/server-fns.ts`, `src/form-body.ts` | server functions: what the build makes of `server(fn)`, and a call's body read as it arrives |
 | `src/hot.ts`, `src/fn.ts` | hot components in development (`fk/internal/hot`), a server function's call from the browser (`fk/internal/fn`) |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
 | `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests (options `ssr`, `hot`, `routes`, `split`) |
 | `src/split.ts` | a module split by export for the browser's production build (`fk build`): its parts, what runs in its base, imports pointed at the parts |
+| `src/fonts.ts` | a font's fallback fitted to its metrics, at build time |
 | `src/ssr-plugin.ts`, `src/dev-plugin.ts` | the plugin registered for the server, and as `fk dev` runs it |
-| `src/jsx-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
+| `src/jsx-runtime.ts`, `src/jsx-dev-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
 | `src/platform/bun.ts`, `src/platform/cloudflare.ts` | the server a build runs on each platform: Bun's (`dist/server.js`), a Cloudflare Worker (`--target cloudflare`); the only files of the runtime that use a platform's own API |
-| `bin/fk.ts` | the `fk dev` and `fk build` commands (a page, a server entry, or `routes/`) |
+| `src/platform/fresh.ts` | whether the browser's copy is current (`If-None-Match`), for both platforms |
+| `src/check.ts` | `fk check`: what is wrong in an app, found without running it |
+| `src/dev-log.ts`, `src/dev-relay.ts`, `src/dev-overlay.ts`, `src/dev-state.ts` | `fk dev` only: its terminal, the browser's logs sent to it, the error overlay, the tools for an assistant |
+| `bin/fk.ts` | the `fk` command: `fk dev` and `fk build` (a page, a server entry, or `routes/`), `fk check` and the smaller ones (see its `USAGE`) |
 
 ## 1. The reactive core (`src/reactive.ts`)
 
