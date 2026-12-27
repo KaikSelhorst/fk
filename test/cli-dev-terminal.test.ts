@@ -202,6 +202,27 @@ describe("fk dev's terminal", () => {
     );
   }, 60000);
 
+  test("a module's signal or store written for a request, which every reader's page has: said once a place, with its line (#492)", async () => {
+    await devTerminal(
+      async (base, terminal) => {
+        for (let i = 0; i < 3; i++) expect((await fetch(`${base}/who?user=ada`)).status).toBe(200);
+        await fetch(`${base}/visit`, { method: "POST", headers: { origin: base } });
+        await until(() => terminal().includes("routes/visit.ts:2"), "the endpoint's");
+        const said = terminal().split("\n").filter((l) => l.includes("is written while a request is answered"));
+        expect(said.map((l) => /fk (\S+):/.exec(l)![1])).toEqual(["routes/who.tsx:7", "routes/who.tsx:8", "routes/who.tsx:9", "routes/visit.ts:2"]);
+        expect(terminal()).toContain('user.value = url.searchParams.get("user");');
+      },
+      {
+        "lib/user.ts": 'import { signal, store } from "fk";\nexport const user = signal<string | null>(null);\nexport const cart = store({ of: { name: "" }, rows: [] as string[] });\nuser.value = "nobody";\n',
+        // the component's own signal and store, and what fk writes: nothing to say
+        "routes/who.tsx":
+          'import { signal, store } from "fk";\nimport type { LoadArgs } from "fk/routes";\nimport { cart, user } from "../lib/user";\nexport const load = ({ url }: LoadArgs<"/who">) => {\n  const own = signal(0);\n  own.value++;\n  user.value = url.searchParams.get("user");\n  cart.of.name = "ada" + Math.random();\n  cart.rows.push("a");\n  return {};\n};\n' +
+          "export default () => {\n  const n = signal(1);\n  const s = store({ a: 1 });\n  n.value = 2;\n  s.a = 2;\n  return <h1>{user.value} {n} {s.a}</h1>;\n};\n",
+        "routes/visit.ts": 'import { user } from "../lib/user";\nexport const POST = () => { user.value = "bob"; return { ok: true }; };\n',
+      },
+    );
+  }, 60000);
+
   test("the server's code that fails to load, as it starts and after a save: as the overlay shows it", async () => {
     await devTerminal(
       async (base, terminal, top) => {

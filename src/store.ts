@@ -15,7 +15,7 @@
 // - array methods that mutate run on the raw array and notify once.
 // Do multi-step changes (swapping two items) inside batch(), as event
 // handlers already are: otherwise lists see the intermediate state.
-import { batch, probeDrop, probedSources, sink, Source, tracking, useStoreText } from "./reactive";
+import { batch, probeDrop, probedSources, sink, Source, tracking, useStoreText, watching } from "./reactive";
 import { sinkToRegion, textAt } from "./dom";
 
 /** the plain object behind a proxy; global, so lists can diff a store array raw (see dom.ts) */
@@ -189,6 +189,7 @@ const objects: ProxyHandler<Bag> = {
     else if (d.set !== undefined) d.set.call(receiver, v);
     // (as on a plain object in a module)
     else throw new TypeError(`fk: ${String(key)} has only a getter in this store, and a value was assigned to it: write what the getter reads, or give it a setter`);
+    if (process.env.NODE_ENV !== "production") watching()?.wrote(target);
     if (had) notify(this, key, v);
     else
       batch(() => {
@@ -200,6 +201,7 @@ const objects: ProxyHandler<Bag> = {
   deleteProperty(this: Handler, target, key) {
     if (!Object.hasOwn(target, key)) return true;
     delete target[key];
+    if (process.env.NODE_ENV !== "production") watching()?.wrote(target);
     batch(() => {
       notify(this, key, undefined);
       notify(this, ITEMS, 0);
@@ -223,6 +225,7 @@ const objects: ProxyHandler<Bag> = {
 /** Runs an array method on the raw array, then notifies once. */
 function mutate(h: Handler, target: unknown[], method: string, args: unknown[]) {
   for (let i = 0; i < args.length; i++) args[i] = raw(args[i]);
+  if (process.env.NODE_ENV !== "production") watching()?.wrote(target);
   const result = (Array.prototype as unknown as Record<string, Function>)[method]!.apply(target, args);
   notify(h, ITEMS, 0);
   // splice's removed items, as pop()'s and shift()'s: the store's (a write to one is seen)
@@ -257,11 +260,13 @@ const arrays: ProxyHandler<unknown[]> = {
     const was = (target as unknown as Bag)[key];
     if ((was === v || (v !== v && was !== was)) && key in target) return true;
     (target as unknown as Bag)[key] = v;
+    if (process.env.NODE_ENV !== "production") watching()?.wrote(target);
     notify(this, ITEMS, 0);
     return true;
   },
   deleteProperty(this: Handler, target, key) {
     delete (target as unknown as Bag)[key];
+    if (process.env.NODE_ENV !== "production") watching()?.wrote(target);
     notify(this, ITEMS, 0);
     return true;
   },
@@ -280,7 +285,9 @@ const arrays: ProxyHandler<unknown[]> = {
 /** Makes a plain object or array (and everything reachable from it) reactive. */
 export function store<T extends object>(value: T): T {
   useStoreText(storeText);
-  return wrap(raw(value) as T);
+  const v = raw(value) as T;
+  if (process.env.NODE_ENV !== "production") watching()?.made(v);
+  return wrap(v);
 }
 
 /** The plain object behind a store (or the value itself). Reading it is not tracked. */

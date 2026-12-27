@@ -97,6 +97,10 @@ const Store = () => (
       Signals are the clearest for separate values: a count, a selected id, an open menu. A store is the simplest for nested data you change
       in place: a form, a document, a list of objects with their own fields. A store is only bundled when an app imports it.
     </p>
+    <p>
+      One made at a module's top level is shared by every reader while the server renders: a request's data does not go in it (see{" "}
+      <a href="/docs/server#shared">Server rendering</a>).
+    </p>
     <Code>{`
       // separate values: a signal each
       const open = signal(false);

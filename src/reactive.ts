@@ -384,8 +384,16 @@ function behind(node: Computation): boolean {
 }
 
 
+/**
+ * fk dev's server: what is told of each signal and store made and written, to
+ * warn of a module's one written for a request, which is every reader's (see
+ * src/dev/shared.ts). Undefined in the browser; never called in production.
+ */
+export const watching = () => (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devShared")] as { made(x: object): void; wrote(x: object): void } | undefined;
+
 function write<T>(node: Source<T>, value: T) {
   if (node.equals === defaultEquals ? node.val === value || (value !== value && node.val !== node.val) : node.equals !== false && node.equals(node.val, value)) return;
+  if (process.env.NODE_ENV !== "production") watching()?.wrote(node);
   node.val = value;
   pass++;
   // written by the effect that read it, in this run: it runs again once done,
@@ -892,7 +900,9 @@ export interface Options<T> {
  * closure. In JSX, `{count}` stays reactive.
  */
 export function signal<T>(value: T, options?: Options<T>): Signal<T> {
-  return new Source<T>(value, options?.equals ?? defaultEquals);
+  const s = new Source<T>(value, options?.equals ?? defaultEquals);
+  if (process.env.NODE_ENV !== "production") watching()?.made(s);
+  return s;
 }
 
 /** Whether `v` is a signal or a memo. */

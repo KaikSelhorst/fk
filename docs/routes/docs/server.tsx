@@ -82,5 +82,29 @@ const Server = () => (
       On the server <code>effect()</code> and <code>onMount()</code> do not run, and a <code>Portal</code> renders when hydrated: code that
       needs the browser goes in them.
     </p>
+    <h2 id="shared">One module, every reader</h2>
+    <p>
+      In the browser a module is one page's. On the server it is loaded once, for every request: a signal or a store at its top level, given
+      a reader's name while a page renders, has it for the next reader too.
+    </p>
+    <Code title="lib/user.ts">{`
+      export const user = signal<string | null>(null);   // user.value = data.name in a layout: every reader's on the server
+    `}</Code>
+    <p>What belongs to a request goes in what fk keeps for each:</p>
+    <ul class="points">
+      <li>
+        a <code>load</code>'s data: <code>props.data</code>, or <code>layoutData("/layout").value</code> below it;
+      </li>
+      <li>
+        a <a href="/docs/middleware">middleware</a>'s <code>locals</code>, read by the loads, endpoints and server functions;
+      </li>
+      <li>
+        a <a href="/docs/components">context</a> given in the layout, or a signal made in the component.
+      </li>
+    </ul>
+    <p>
+      <code>fk dev</code> warns, with the file and the line, when a request writes a module's signal or store. A module's signal written in
+      an event or in <code>onMount()</code>, which only the browser runs, is one page's, and right.
+    </p>
   </>
 );

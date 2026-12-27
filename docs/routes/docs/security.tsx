@@ -94,6 +94,11 @@ const Security = () => (
       request does not run its layout's load. A folder's <code>middleware.ts</code> runs for the page, for its data and for its endpoints:
       see <a href="/docs/middleware">Middleware</a>.
     </p>
+    <h2>One reader's data, another's page</h2>
+    <p>
+      A module's signal or store is one for the whole server. Written with a reader's data while a page renders, it is sent to the others.{" "}
+      <code>fk dev</code> warns of the line: see <a href="/docs/server#shared">Server rendering</a>.
+    </p>
     <h2>Input from the network</h2>
     <p>
       A load's <code>params</code> and query, an endpoint's body and a server function's arguments all come from the network. Check them

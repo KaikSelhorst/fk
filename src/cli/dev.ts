@@ -7,6 +7,7 @@ import { format as formatArgs } from "node:util";
 import { browserError, browserLine, browserLog, type BrowserLog, devErrorOf, formatError, parseStack, requestLine, SourceMaps } from "../dev/log";
 import { type DevError, overlay } from "../dev/overlay";
 import { relay } from "../dev/relay";
+import { sharedWrites } from "../dev/shared";
 import { callTool, type DevState, mcp, Ring, routesOf, TOOLS } from "../dev/state";
 import { disk, sockets as bunSockets } from "../platform/bun";
 import { fk } from "../build/plugin";
@@ -192,6 +193,21 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   // (a file's path: not node:fs nor bun:sqlite)
   const ours = (key: string) =>
     (key.startsWith("/") || /^[A-Za-z]:[\\/]/.test(key)) && !/[\\/]node_modules[\\/]/.test(key) && (key.startsWith(own) || !fkOwn.some((d) => key.startsWith(d)));
+  // a module's signal or store written for a request: every reader's (see src/dev/shared.ts)
+  (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devShared")] = sharedWrites({
+    inRequest: () => answering.getStore() !== undefined,
+    fks: (file) => fkOwn.some((d) => file.startsWith(d)) && !file.startsWith(own),
+    apps: ours,
+    said: ({ file, line }) => {
+      let text = "";
+      try {
+        text = readFileSync(file, "utf8").split("\n")[line - 1]?.trim().slice(0, 200) ?? "";
+      } catch {}
+      console.warn(
+        `\x1b[33mfk\x1b[0m ${relative(root, file)}:${line}: a signal or a store of a module is written while a request is answered${text === "" ? "" : `:\n    ${text}\n `} The server has one for every reader: what it is given for this one is sent to the others. fk expected a request's data in its load (data, layoutData()), its middleware's locals() or a context(); a signal made in the component is this page's alone.`,
+      );
+    },
+  });
   /** The folders out of the app's that its modules come from, watched too (once each). */
   const outside = new Set<string>();
   const watchOutside = () => {

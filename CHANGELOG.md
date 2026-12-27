@@ -199,6 +199,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the URL, not its text (a tab passed); the webhook refuses to start without
   `WEBHOOK_SECRET`, where it took a signature anyone can make. (#486, #487)
 
+### Added
+
+- `fk dev` warns, with its file and line, of a module's signal or store written
+  while a request is answered: the server has one for every reader, who are sent
+  what it was given for another. The Server rendering guide says where a request's
+  data goes. (#492)
+
 ## [0.57.4] - 2026-12-24
 
 Forty-four fixes (#326–#413) from a sweep of the whole framework: props that
