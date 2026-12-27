@@ -26,6 +26,9 @@ const READ = Symbol.for("fk.read");
 /** the node of an array's contents (every index and the length), or of an object's keys */
 const ITEMS = Symbol("fk.store.items");
 
+/** The object whose property a computation read last (see storeText). */
+let by: Bag | undefined;
+
 type Nodes = Record<PropertyKey, StoreNode>;
 
 /** A store property: its value is always the property's own (see storeText). */
@@ -34,10 +37,12 @@ class StoreNode extends Source {}
 class ItemsNode extends Source {}
 
 /** For the dom: a member path's text as a sink of the store property it read (see storeText in reactive.ts). */
-function storeText(v: unknown, s: string, parent: Node, before: Node | null): boolean {
+function storeText(v: unknown, s: string, parent: Node, before: Node | null, values: (i: number) => unknown, index: number): boolean {
   const p = probedSources();
   const node = p !== null && p.length === 2 ? p[0] : null;
-  if (!(node instanceof StoreNode) || node.val !== v) return false;
+  // (read by the path itself, not by a getter of `row` or of what it inherits from: that one's value may be
+  // computed, though the same at first. A memo's path reads two sources: this read makes nothing)
+  if (!(node instanceof StoreNode) || node.val !== v || by![PROXY] !== values(~index)) return false;
   probeDrop();
   // as the dom's trySink
   sink(node, textAt(parent, s, before), sinkToRegion);
@@ -161,7 +166,10 @@ const objects: ProxyHandler<Bag> = {
     const value = Reflect.get(target, key, receiver);
     // (a method, inherited: as it is; a function the object holds is a value as any, tracked)
     if (typeof key === "symbol" || (typeof value === "function" && !Object.hasOwn(target, key))) return value;
-    if (tracking()) track(this, key, value);
+    if (tracking()) {
+      track(this, key, value);
+      by = target;
+    }
     return this.fixed ? readFixed(target, key, value) : read(value);
   },
   set(this: Handler, target, key, value, receiver) {

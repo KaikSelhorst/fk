@@ -1147,10 +1147,11 @@ export function probe<A, B>(fn: (a: A, b: B) => unknown, a: A, b: B): unknown {
 /**
  * Set by the first store (see store.ts): for a member path (`{row.label}`)
  * showing text `s`, makes the text node a sink of the store property the probe
- * read, if that is all it read and the value is the property's as is; false
+ * read, if that is all it read and the property is the path's own (`values(~index)`:
+ * the object it reads from; a getter of another may compute from it, #400); false
  * otherwise (always, until a store exists).
  */
-export let storeText: (v: unknown, s: string, parent: Node, before: Node | null) => boolean = () => false;
+export let storeText: (v: unknown, s: string, parent: Node, before: Node | null, values: (i: number) => unknown, index: number) => boolean = () => false;
 export function useStoreText(fn: typeof storeText): void {
   storeText = fn;
 }

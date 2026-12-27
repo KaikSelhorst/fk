@@ -640,11 +640,16 @@ export class Codegen {
     // no closure per live expression (the runtime makes one only for those
     // that turn out to read a signal)
     const value = (code: string) => `v(${values.push(code) - 1})`;
-    /** a plain value is passed as `v(i)`; a live one as `v` plus `, deref, i` (deref: 1 for `x.value`, 2 for a member path) */
-    const arg = (x: Expr) => {
+    // the objects the texts' member paths read from, by their value's index (see instance)
+    const objects = new Map<number, string>();
+    /** a plain value is passed as `v(i)`; a live one as `v` plus `, deref, i` (deref: 1 for `x.value`, 2 for a text's member path) */
+    const arg = (x: Expr, text?: true) => {
       if (!x.live) return { v: value(x.code), extra: "" };
       const i = values.push(x.code) - 1;
-      return { v: "v", extra: `, ${x.deref ? 1 : x.path && !this.isProp(x.code) ? 2 : 0}, ${i}` };
+      // (process.env.NAME is written in by the build, by its whole name)
+      const path = text && x.path && !this.isProp(x.code) && !/^\s*process\./.test(x.code);
+      if (path) objects.set(i, x.code.trim().replace(/\.[^.]*$/, ""));
+      return { v: "v", extra: `, ${x.deref ? 1 : path ? 2 : 0}, ${i}` };
     };
 
     const walk = (el: ElementNode, path: number[], parentSvg: boolean, ancestors: string[]): string => {
@@ -736,7 +741,7 @@ export class Codegen {
       const slots = this.childSlots(el, inner, childSvg, true);
 
       if (slots.length === 1 && slots[0]!.kind === "dyn") {
-        const { v, extra } = arg((slots[0] as { x: Expr }).x);
+        const { v, extra } = arg((slots[0] as { x: Expr }).x, true);
         ops.push(`_$child(${ref(path)}, ${v}, ${svgArg(childSvg)}${extra});`);
       } else {
         // a first line feed the parser would drop (`<pre>&#10;x</pre>`): one more before it
@@ -749,7 +754,7 @@ export class Codegen {
           else {
             html += "<!>";
             markers.add(childPath.join(","));
-            const { v, extra } = arg(slot.x);
+            const { v, extra } = arg(slot.x, true);
             ops.push(`_$insert(${ref(path)}, ${v}, ${ref(childPath)}, ${svgArg(childSvg)}${extra});`);
           }
         });
@@ -774,7 +779,7 @@ export class Codegen {
       this.hoisted.push(`function _wire$${n}(r, v) { ${pre.join(" ")} ${ops.join(" ")} }`);
       wire = `_wire$${n}`;
     }
-    return this.instance(n, wire, values);
+    return this.instance(n, wire, values, objects);
   }
 
   /**
@@ -825,11 +830,18 @@ export class Codegen {
     return slots;
   }
 
-  /** The code that makes an instance of template `n`: `_$tpl(…)` with its values getter. */
-  private instance(n: number, wire: string, values: string[]): string {
+  /**
+   * The code that makes an instance of template `n`: `_$tpl(…)` with its values getter. `objects`: what a
+   * text's member path reads from (`row` of `row.label`), given at `~i`, asked for by a store only (see storeText).
+   */
+  private instance(n: number, wire: string, values: string[], objects?: Map<number, string>): string {
+    // each once, for all its paths; the last with no test
+    const at = new Map<string, string[]>();
+    for (const [i, o] of objects ?? []) at.set(o, [...(at.get(o) ?? []), `_$i === ${~i}`]);
+    const from = [...at].map(([o, is], k) => (k < at.size - 1 ? `${is.join(" || ")} ? (${o}) : ` : `(${o})`)).join("");
     // the parameter must not shadow anything the expressions use
-    const last = values.length - 1;
-    const getter = `(_$i) => ${values.map((c, k) => (k < last ? `_$i === ${k} ? (${this.pos(c)}${c}) : ` : `(${this.pos(c)}${c})`)).join("")}`;
+    const last = from !== "" ? values.length : values.length - 1;
+    const getter = `(_$i) => ${values.map((c, k) => (k < last ? `_$i === ${k} ? (${this.pos(c)}${c}) : ` : `(${this.pos(c)}${c})`)).join("")}${from}`;
     // (its line count kept by nodeCode, at the outermost JSX)
     return `_$tpl(_tmpl$${n}, ${wire}, ${values.length ? getter : "null"})`;
   }

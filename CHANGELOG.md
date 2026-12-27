@@ -126,6 +126,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   another query takes it away once its code and data are in, with no `reset` to
   call; a boundary around anything else in the layout stays as it is. `navigating()`
   is true meanwhile, for another query too. (#471)
+- Reactivity: the text of a getter that reads a store's property (`{view.percent}`,
+  with `get percent() { return Math.min(state.n, 100); }`) shows the getter's value;
+  after a write it showed the property's own when both were the same at first. (#400)
 
 ## [0.57.4] - 2026-12-24
 

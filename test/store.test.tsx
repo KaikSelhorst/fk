@@ -282,6 +282,31 @@ describe.skipIf(!compiled)("store text (compiled)", () => {
     expect(html(root)).toBe("<div><b>100</b><p>ready</p><i>b</i></div>");
   });
 
+  test("a getter of another object is not the property it reads, though their values are the same at first (#400)", () => {
+    const s = store({ n: 50, sub: { n: 50, get same() { return this.n; } } });
+    const view = { get percent() { return Math.min(s.n, 100); }, get n() { return Math.min(s.n, 100); } };
+    // what inherits from the store: its getter reads the store's property through itself
+    const child = Object.create(s, { percent: { get(this: { n: number }) { return Math.min(this.n, 100); } } });
+    class Half {
+      get n() { return Math.min(s.sub.n, 100); }
+    }
+    const half = new Half();
+    const root = container();
+    render(
+      <p>
+        <b>{view.percent}</b>
+        {view.n} {child.percent} {half.n} {s.sub.same} {s.n}
+      </p>,
+      root,
+    );
+    expect(html(root)).toBe("<p><b>50</b>50 50 50 50 50</p>");
+    s.n = 150;
+    s.sub.n = 160;
+    expect(html(root)).toBe("<p><b>100</b>100 100 100 160 150</p>");
+    s.n = 7;
+    expect(html(root)).toBe("<p><b>7</b>7 7 100 160 7</p>");
+  });
+
   test("a path that is not the property's value as is stays a binding", () => {
     const s = store({ label: "a" });
     const root = container();

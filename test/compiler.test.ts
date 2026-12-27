@@ -225,6 +225,11 @@ describe("compiler", () => {
     // (not a prop: the parent's expression, maybe computed; a property of one is, #392)
     for (const c of ["({ label }: P) => <p>{label}</p>", "(p: P) => <p>{p.label}</p>"]) expect(compile(`const Row = ${c};`)).toContain(", 0, 0)");
     for (const c of ["({ row }: P) => <p>{row.label}</p>", "(p: P) => <p>{p.row.label}</p>"]) expect(compile(`const Row = ${c};`)).toContain(", 2, 0)");
+    // its object at ~i, once for all its paths, for the store to know the property is the path's own (#400)
+    expect(compile(`const el = <p>{row.label}</p>;`)).toContain("_$i === 0 ? (row.label) : (row)");
+    expect(compile(`const el = <p>{a.x} {a.y} {n.value} {b.c.z}</p>;`)).toContain("_$i === -1 || _$i === -2 ? (a) : (b.c)");
+    // (the build writes process.env.NAME in, never process.env)
+    expect(compile(`const el = <p title={row.title}>{process.env.PUBLIC_NAME}</p>;`)).toContain("_$i === 0 ? (row.title) : (process.env.PUBLIC_NAME))");
     for (const code of ["a", "1", '"s"', "() => x", "(e) => go(e)", "function () {}"]) expect(live(code)).toBe(false);
     // `x.value` is passed as `x` (deref flag): a signal is then bound directly
     expect(compile(`const el = <p>{row.label.value}</p>;`)).toContain("_$i) => (row.label)");

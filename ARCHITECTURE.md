@@ -286,7 +286,10 @@ tracked, which subscribes a store array through its proxy, and diffs
 paths (`{row.label}`, deref 2), so `$child`/`$insert` ask `storeText` (a
 no-op until the first store exists) whether the probe read exactly one store
 property and got its value as is, in which case the text node becomes that
-node's sink, as a signal's would.
+node's sink, as a signal's would. The property has to be the path's own, not
+one a getter of `row` computes from: the values getter gives the object a
+text's path reads from at `~i` (`row` for `row.label`, each object once),
+which only a store asks for, once the rest matches.
 
 **`ErrorBoundary`.** It is a region (a getter, like a branch) that creates its
 children inside an owner whose context holds its error handler. An error

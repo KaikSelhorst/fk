@@ -1387,7 +1387,7 @@ export function $child(el: Element, c: unknown, svg: boolean, deref?: number, in
     const s = probeLive() ? textOf(v) : null;
     if (s !== null) {
       // a store property's text (`{row.label}`): the text node is its sink
-      if (deref === 2 && storeText(v, s, el, null)) return;
+      if (deref === 2 && storeText(v, s, el, null, c as Values, index)) return;
       // hydrating, the server's text (checked in development)
       if (hy !== null) {
         if (process.env.NODE_ENV !== "production") hy.only(el, s);
@@ -1421,7 +1421,7 @@ export function $insert(parent: Node, value: unknown, marker: Node, svg: boolean
     // closure-free binding, from the probe: the expression runs once (17.2)
     const s = probeLive() ? textOf(v) : null;
     if (s !== null) {
-      if (deref === 2 && storeText(v, s, parent, marker)) return;
+      if (deref === 2 && storeText(v, s, parent, marker, value as Values, index)) return;
       bindLive(updateInsert, textAt(parent, s, marker), value as Values, deref, index, undefined, svg).val = s;
       return;
     }
