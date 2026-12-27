@@ -165,6 +165,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that stops reading is closed once more than 1 MB waits for it, or the file's
   `maxQueue`. Both were Bun's 16 MB: one message to 80 such connections took 1.3
   GB. (#483)
+- `<form action={fn}>`, a server function where a value goes: its URL is written,
+  as with `fn.url` (a button's `formaction` too). It was called each time the page
+  was shown, by the server and by the browser. In any other attribute, or as text,
+  the server's render is an error that names it. (#490)
 
 ### Changed
 

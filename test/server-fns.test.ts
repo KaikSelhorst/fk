@@ -268,3 +268,18 @@ test("a server function's type annotation may hold a ; and a function type (#332
   expect(names("function a() {} const save = server(async () => {});")).toEqual(["save"]);
   expect(() => names("let x: { a: 1; b: 2 }; x = server(async () => {});")).toThrow("server() is called here");
 });
+
+test("a server function given as a value is never called as a page renders: a form's action is its URL, anywhere else is an error (#490)", () => {
+  // a process of its own: the server's renderer turns the effects off
+  const script = `
+    const { $sa, $sh } = await import(${JSON.stringify(join(import.meta.dir, "../src/server/dom.ts"))});
+    let calls = 0;
+    const fn = Object.assign(async () => void calls++, { url: "/__fk/fn/lib%2Ff.ts%23wipe" });
+    const said = (f) => { try { return f(); } catch (e) { return e.message.split(":")[0]; } };
+    console.log([said(() => $sa("action", fn)), said(() => $sa("formaction", () => fn)), said(() => $sa("title", fn)), said(() => $sh(() => fn)), calls].join("|"));
+  `;
+  const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+  expect(r.stderr.toString()).toBe("");
+  const url = "/__fk/fn/lib%2Ff.ts%23wipe";
+  expect(r.stdout.toString()).toBe(` action="${url}"| formaction="${url}"|a server function (lib/f.ts#wipe) in the attribute title|a server function (lib/f.ts#wipe) as an element's content|0\n`);
+});

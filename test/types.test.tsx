@@ -100,6 +100,13 @@ test("router types", () => {
     x
   </a>;
   <a href={href("/users/[id]", { params: { id: "1" } })}>user</a>;
+  // a form's action takes a server function, its URL written; another attribute does not
+  const save = Object.assign(async (_: FormData) => 1, { url: "/__fk/fn/x" });
+  <form method="post" action={save}>
+    <button formaction={save} />
+    {/* @ts-expect-error a server function is no value */}
+    <button title={save} />
+  </form>;
   // checked, not run (this file has no DOM)
   const typesOnly = () => {
     // @ts-expect-error an unknown option

@@ -23,6 +23,32 @@ describe("dom", () => {
     expect(root.textContent).toBe("ab");
     stopList();
   });
+  test("a server function given as a value is never called: a form's action is its URL (#490)", () => {
+    let calls = 0;
+    const fn = Object.assign(async () => void calls++, { url: "/__fk/fn/lib%2Ff.ts%23wipe" });
+    const on = signal(false);
+    const yes = signal(true);
+    const Passed = (p: { action: typeof fn }) => <form action={p.action} />;
+    const root = container();
+    render(
+      <div>
+        <form action={fn}>
+          <button formaction={() => (on.value ? fn : undefined)} />
+          <button formaction={yes.value ? fn : undefined} />
+        </form>
+        <form {...{ action: fn }} />
+        <Passed action={fn} />
+        <p>{fn as never}</p>
+        <p>a {() => (on.value ? (fn as never) : "b")}</p>
+      </div>,
+      root,
+    );
+    on.value = true;
+    expect([...root.querySelectorAll("form")].map((f) => f.getAttribute("action"))).toEqual([fn.url, fn.url, fn.url]);
+    expect([...root.querySelectorAll("button")].map((b) => b.getAttribute("formaction"))).toEqual([fn.url, fn.url]);
+    expect([...root.querySelectorAll("p")].map((p) => p.textContent)).toEqual([fn.url, "a " + fn.url]);
+    expect(calls).toBe(0);
+  });
   test("unmounting takes out the app's own nodes, not the container's others (#374)", () => {
     const root = container();
     root.innerHTML = "<header></header>text";

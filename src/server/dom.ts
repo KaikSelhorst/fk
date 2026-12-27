@@ -121,7 +121,7 @@ export function markup(value: unknown): string {
     return typeof t === "string" ? element(t, value.props, false) : markup(untrack(() => t(value.props as never)));
   }
   // a live value: a region on the client
-  if (reactive(value)) return "<!--[-->" + markup(readThrough(value)) + "<!---->";
+  if (reactive(value)) return "<!--[-->" + markup(valueOf(value)) + "<!---->";
   if (Array.isArray(value)) {
     let s = "";
     for (let i = 0; i < value.length; i++) s += markup(value[i]);
@@ -132,7 +132,7 @@ export function markup(value: unknown): string {
 }
 
 /** An element's content, as an element's only child is rendered (no region of its own). */
-const content = (v: unknown) => markup(reactive(v) ? readThrough(v) : v);
+const content = (v: unknown) => markup(reactive(v) ? valueOf(v) : v);
 
 /** Whether what is being rendered is in an SVG element (a component's `<title>` is then its own: see $Title). */
 let inSvg = false;
@@ -351,9 +351,25 @@ export function $c(type: AnyComponent, props: Record<string, unknown>): FkElemen
   return new FkElement(type, props);
 }
 
+/**
+ * readThrough for an attribute, or content (no name): a server function is a form's action, its URL written;
+ * anywhere else, an error (it is never called for its value: #490).
+ */
+function valueOf(v: unknown, name?: string): unknown {
+  for (;;) {
+    if (typeof v === "function") {
+      const { url } = v as { url?: string };
+      if (url === undefined) v = v();
+      else if (name !== undefined && /^(?:form)?action$/i.test(name)) return url;
+      else throw new Error(`a server function (${decodeURIComponent(url.slice(url.lastIndexOf("/") + 1))}) ${name === undefined ? "as an element's content" : `in the attribute ${name}`}: fk expected a value, and does not call it for one. A form's action takes it (action={fn}); its URL is fn.url; what it gives comes from calling it, in an event or a load`);
+    } else if (isSignal(v)) v = v.value;
+    else return v;
+  }
+}
+
 /** An attribute: ` name="value"`, ` name` for true, nothing for null, undefined or false. */
 export function $sa(name: string, value: unknown): string {
-  let v = readThrough(value);
+  let v = valueOf(value, name);
   if (name === "style" && v !== null && typeof v === "object") v = css(v as Record<string, unknown>);
   if (typeof v === "boolean") v = enumerated(name, v) ?? v;
   if (v == null || v === false) return "";

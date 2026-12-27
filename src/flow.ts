@@ -2,10 +2,17 @@
 // browser (dom.ts) and on the server (server/dom.ts).
 import { isSignal } from "./reactive";
 
+/**
+ * A server function where a value goes (`<form action={fn}>`): its URL. It is
+ * a function, but no getter: read as one, it would run each time the page
+ * shows (#490).
+ */
+export const urlOrValue = (v: unknown): unknown => (typeof v === "function" ? ((v as { url?: string }).url ?? v) : v);
+
 /** A value through its getters and signals, to what they hold. */
 export function readThrough(v: unknown): unknown {
   for (;;) {
-    if (typeof v === "function") v = v();
+    if (typeof v === "function") v = (v as { url?: string }).url ?? v();
     else if (isSignal(v)) v = v.value;
     else return v;
   }

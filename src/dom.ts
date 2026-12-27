@@ -45,7 +45,7 @@ import {
 } from "./reactive";
 import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
-import { plainChildren, prop, readThrough } from "./flow";
+import { plainChildren, prop, readThrough, urlOrValue } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
 import { $Title as headTitle, svgTitle, type Tag } from "./head";
 
@@ -809,7 +809,7 @@ function region(parent: Node, fn: BindingSource, before: Node | null, node?: Nod
     if (hy !== null) hy.region(r, fn);
     // a lazy component that arrived after hydrating: its nodes, taken over (see later)
     else if (later === null || !later(r, fn)) {
-      r.v = readThrough(get(fn));
+      r.v = readThrough(fn);
       untrackWith(updateRegion, r);
     }
   });
@@ -825,7 +825,7 @@ function adoptRegion(r: Head, fn: BindingSource) {
   const end = r.last as Node;
   const open = r.first as Node;
   const start = open.nextSibling!;
-  const v: unknown = readThrough(get(fn));
+  const v: unknown = readThrough(fn);
   r.text = null;
   untrack(() => {
     // a lazy component not loaded yet: the server's nodes stay, taken over when it arrives
@@ -929,6 +929,7 @@ function insertAs(svg: boolean, parent: Node, value: unknown, before: Node | nul
  * is the element's only child (no markers, uses textContent: see updateChild).
  */
 function children(el: Element, c: unknown, svg: boolean) {
+  c = urlOrValue(c);
   if (reactive(c)) bind(updateChild, el, c, undefined, svg);
   else insertAs(svg, el, c, null);
 }
@@ -1170,6 +1171,7 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
     }
     return;
   }
+  value = urlOrValue(value);
   if (reactive(value)) bind(updateProp, el, value, key, svg);
   else assign(el, key, value, svg);
 }
@@ -1504,6 +1506,7 @@ function setOrBind<E, K extends string | undefined>(
     }
     value = plainValue(v, value as Values, deref, index);
   }
+  value = urlOrValue(value);
   if (reactive(value)) bind(update, el, value, key, false);
   else set(el, key, value);
 }
@@ -1613,6 +1616,8 @@ function selectPending(el: Node) {
 }
 
 function setAttribute(el: Element, key: string, value: unknown) {
+  // (what a getter gives: `action={on.value ? fn : undefined}`)
+  value = urlOrValue(value);
   if (typeof value === "boolean") value = enumerated(key, value) ?? value;
   if (value == null || value === false) return el.removeAttribute(key);
   // the text written, whatever the value (an array, a URL object: what it says is what is checked)

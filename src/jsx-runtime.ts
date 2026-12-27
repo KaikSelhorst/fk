@@ -78,6 +78,8 @@ type Writable<O, K extends keyof O> =
   (<T>() => T extends { [P in K]: O[K] } ? 1 : 2) extends <T>() => T extends { -readonly [P in K]: O[K] } ? 1 : 2 ? true : false;
 /** What an attribute takes: a string, a number or a boolean (`download`, `disabled`); null, undefined or false leaves it out. */
 type AttrValue = Reactive<string | number | boolean | null | undefined>;
+/** A form's `action` (a button's `formaction`): a server function too, its URL written (`fn.url`). */
+type FormAction = Reactive<(((...args: never) => Promise<unknown>) & { readonly url: string }) | null | undefined>;
 /**
  * A link's `href`: any URL, with the app's pages offered first (with fk's
  * route types: the keys with no parameter; one with parameters goes through
@@ -104,7 +106,7 @@ type Attributes<E> = {
           ? Lowercase<K>
           : never
         : never
-    : never]?: K extends "href" ? HrefValue : AttrValue;
+    : never]?: K extends "href" ? HrefValue : K extends "action" | "formAction" ? AttrValue | FormAction : AttrValue;
 } & {
   /** the attributes whose DOM property is a list of tokens, not a string: `sizes`, `sandbox`, `part` */
   [K in keyof E & TokenLists]?: AttrValue;

@@ -174,7 +174,7 @@ const Forms = () => (
     <h2>While it is on its way</h2>
     <p>
       <code>pending(fn)</code> says whether a call is on its way, as a signal. It is true from the call until its answer. A form whose
-      action is the function counts too: from its submit until the next page shows.
+      action is the function's <code>url</code> counts too: from its submit until the next page shows.
     </p>
     <Code title="routes/news.tsx">{`
       import { pending, server } from "fk/routes";
