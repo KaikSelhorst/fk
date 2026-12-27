@@ -37,6 +37,11 @@ export const POST = async ({ request }: { request: Request }) => {
   return Response.json({ ok: true });
 };
 export const DELETE = () => (session().clear(), Response.json({ ok: true }));
+export const PUT = async ({ request }: { request: Request }) => {
+  const name = await request.text();
+  session().update({ name });
+  return Response.json({ ok: true });
+};
 `,
   "routes/chat/[room]/socket.ts": `import type { Socket } from "fk/routes";
 export const socket: Socket<"/chat/[room]/socket"> = {
@@ -226,7 +231,16 @@ describe("fk build --target cloudflare", () => {
     const cookie = res.headers.get("set-cookie")!.split(";")[0]!;
     expect(objects.size).toBe(1);
     expect(await (await ask("/", { headers: { cookie } })).text()).toContain('<p id="who">ada</p>');
+    // changed where it is; one signed out while a request that read it waits for its body stays ended (#476)
+    await ask("/login", { method: "PUT", headers: { cookie }, body: "ada l." });
+    expect(await (await ask("/", { headers: { cookie } })).text()).toContain('<p id="who">ada l.</p>');
+    let send!: ReadableStreamDefaultController;
+    const late = ask("/login", { method: "PUT", headers: { cookie }, body: new ReadableStream({ start: (c) => void (send = c) }), duplex: "half" } as RequestInit);
+    await Bun.sleep(20);
     await ask("/login", { method: "DELETE", headers: { cookie } });
+    send.enqueue(new TextEncoder().encode("eve"));
+    send.close();
+    expect((await late).headers.get("set-cookie")).toBeNull();
     expect(await (await ask("/", { headers: { cookie } })).text()).toContain('<p id="who">nobody</p>');
     // a cookie of that name fk did not make (by hand, another app's): no session, never asked of the store (#66)
     const before = objects.size;

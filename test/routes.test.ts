@@ -1,11 +1,12 @@
 // File-based routing: the scan of a routes/ folder (src/build/routes-scan.ts) and
 // the matching fk/routes does with it. The app end to end (server, data,
 // the browser's bundle) is in cli-routes.test.ts.
-import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, d1Store, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, handshakes, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
+import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, d1Store, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, handshakes, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule, type SessionStore } from "../src/routes";
 import "./dom-shim";
 import { FkElement } from "../src/internal";
 import { manifest, routeKey, routeTypes, scanRoutes } from "../src/build/routes-scan";
@@ -1931,6 +1932,79 @@ describe("a session renewed by its request (#151)", () => {
       kept.clear();
     }
   });
+});
+
+describe("a session changed by two requests at once (#476)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "fk-sessions-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  /** An app's own store, with get, set and delete only. */
+  const own = (): SessionStore => {
+    const kept = new Map<string, string>();
+    return { get: async (id) => kept.get(id), set: async (id, v) => void kept.set(id, v), delete: async (id) => void kept.delete(id) };
+  };
+  /** A D1 database's shape over SQLite. */
+  const d1 = () => {
+    const db = new Database(":memory:");
+    return {
+      exec: async (sql: string) => db.run(sql),
+      prepare: (sql: string) => ({ bind: (...v: never[]) => ({ first: async (column: string) => (db.query(sql).get(...v) as Record<string, unknown> | null)?.[column] ?? null, run: async () => ({ meta: { changes: db.query(sql).run(...v).changes } }) }) }),
+    };
+  };
+  for (const [name, make] of [["sqliteStore", () => sqliteStore(join(dir, "s.sqlite"))], ["d1Store", () => (serving({ env: { DB: d1() } } as never), d1Store("DB"))], ["an app's own, without replace", own]] as const)
+    test(`${name}: one ended while a request changes it stays ended; a change keeps what another request wrote`, async () => {
+      configureSessions(sessions({ store: make(), secret: "s".repeat(32) }));
+      const S = session as unknown as () => { value: any; set(v: unknown): void; update(v: unknown): void; clear(): void };
+      let open = () => {};
+      const held = () => new Promise<void>((r) => (open = r));
+      let gate = Promise.resolve();
+      const get = (id: string, fn: () => unknown): RouteEntry => ({ id, kind: "endpoint", dir: [], seg: id, load: false, mod: { GET: fn } as never });
+      const routes = [
+        get("login", () => (S().set({ user: "ada", role: "admin" }), 1)),
+        get("logout", () => (S().clear(), 1)),
+        get("demote", () => (S().set({ user: "ada", role: "user" }), 1)),
+        get("theme", () => (S().update({ theme: "dark" }), 1)),
+        get("me", () => S().value ?? null),
+        get("slow", async () => (await gate, S().update({ seen: 1 }), S().update({ twice: 2 }), 1)),
+        get("both", () => (S().set({ user: "bob" }), S().update({ theme: "dark" }), 1)),
+      ];
+      const ask = async (path: string, cookie: string) => {
+        const request = new Request("https://site.test/" + path, { headers: { cookie } });
+        await openSession(request);
+        const r = await respond(request, (async () => (await endpointResponse(routes, request))!)());
+        return { body: await r.json(), set: r.headers.getSetCookie().map((c) => c.split(";")[0]!) };
+      };
+      const login = async () => (await ask("login", "")).set[0]!;
+      /** `other` answered while /slow, which has read the session, waits. */
+      const during = async (cookie: string, other: string) => {
+        gate = held();
+        const slow = ask("slow", cookie);
+        await Bun.sleep(5);
+        const o = await ask(other, cookie);
+        open();
+        return [o, await slow] as const;
+      };
+      try {
+        // a sign-out
+        let cookie = await login();
+        const [, late] = await during(cookie, "logout");
+        expect([late.set, (await ask("me", cookie)).body]).toEqual([[], null]);
+        // a sign-in: the old id stays closed, the new session as it was set
+        cookie = await login();
+        const [demoted, after] = await during(cookie, "demote");
+        expect([after.set, (await ask("me", cookie)).body]).toEqual([[], null]);
+        expect((await ask("me", demoted.set[0]!)).body).toEqual({ user: "ada", role: "user" });
+        // another change: both kept
+        cookie = await login();
+        await during(cookie, "theme");
+        expect((await ask("me", cookie)).body).toEqual({ user: "ada", role: "admin", theme: "dark", seen: 1, twice: 2 });
+        // in one request, set() then update(): a new session, whole
+        const both = (await ask("both", cookie)).set;
+        expect([both.length, (await ask("me", both[0]!)).body, (await ask("me", cookie)).body]).toEqual([1, { user: "bob", theme: "dark" }, null]);
+      } finally {
+        configureSessions();
+        serving({});
+      }
+    });
 });
 
 describe("a server function's arguments", () => {

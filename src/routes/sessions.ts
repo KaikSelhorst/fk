@@ -10,7 +10,22 @@ export interface SessionStore {
   get(id: string): string | null | undefined | Promise<string | null | undefined>;
   set(id: string, value: string, expires: Date): unknown;
   delete(id: string): unknown;
+  /**
+   * Keeps `value` only if what it has for `id` is still `was`, and says
+   * whether it did, in one step (SQL's `UPDATE … WHERE id = ? AND value = ?`):
+   * a session ended while a request changes it stays ended. Optional: without
+   * it, fk reads the session again just before it writes.
+   */
+  replace?(id: string, was: string, value: string, expires: Date): boolean | Promise<boolean>;
 }
+
+/** `store.replace`, or for a store without one a read, then a write. */
+const swap = async (store: SessionStore, id: string, was: string, value: string, expires: Date): Promise<boolean> => {
+  if (store.replace !== undefined) return store.replace(id, was, value, expires);
+  if ((await store.get(id)) !== was) return false;
+  await store.set(id, value, expires);
+  return true;
+};
 
 /** How an app's sessions work (routes/session.ts): every field optional. */
 export interface SessionsConfig<T> {
@@ -36,7 +51,7 @@ export interface SessionsConfig<T> {
    * Where the data lives: by default in the cookie, encrypted (~4 kB at
    * most), on every platform. A store keeps it on the server, and a session
    * can be ended at once: `sqliteStore("sessions.sqlite")` on Bun, or the
-   * app's own `{ get, set, delete }` (Redis, Postgres, Cloudflare's D1).
+   * app's own `{ get, set, delete }` (`replace` too: see SessionStore; Redis, Postgres, Cloudflare's D1).
    */
   store?: SessionStore;
   /**
@@ -195,7 +210,7 @@ function unseal(c: Resolved, sealed: string): string | undefined {
  */
 export function sqliteStore(file: string): SessionStore {
   let swept = 0;
-  type Queries = { get(id: string): string | undefined; put(id: string, value: string, expires: number): void; del(id: string): void };
+  type Queries = { get(id: string): string | undefined; put(id: string, value: string, expires: number): void; swap(id: string, was: string, value: string, expires: number): boolean; del(id: string): void };
   let q: Queries | undefined;
   let opening: Promise<Queries> | undefined;
   const open = async (): Promise<Queries> => {
@@ -210,6 +225,7 @@ export function sqliteStore(file: string): SessionStore {
     db.run(EXPIRES_INDEX);
     const get = db.query<{ value: string }, [string, number]>("SELECT value FROM fk_sessions WHERE id = ? AND expires > ?");
     const put = db.query("INSERT OR REPLACE INTO fk_sessions (id, value, expires) VALUES (?, ?, ?)");
+    const change = db.query("UPDATE fk_sessions SET value = ?, expires = ? WHERE id = ? AND value = ?");
     const del = db.query("DELETE FROM fk_sessions WHERE id = ?");
     const expired = db.query("DELETE FROM fk_sessions WHERE expires <= ?");
     return (q = {
@@ -220,6 +236,7 @@ export function sqliteStore(file: string): SessionStore {
         if (now - swept >= SWEEP) (swept = now), expired.run(now);
         put.run(id, value, expires);
       },
+      swap: (id, was, value, expires) => change.run(value, expires, id, was).changes > 0,
       del: (id) => void del.run(id),
     });
   };
@@ -238,6 +255,10 @@ export function sqliteStore(file: string): SessionStore {
     delete(id) {
       const r = ready();
       return r instanceof Promise ? r.then((o) => o.del(id)) : r.del(id);
+    },
+    replace(id, was, value, expires) {
+      const r = ready();
+      return r instanceof Promise ? r.then((o) => o.swap(id, was, value, expires.getTime())) : r.swap(id, was, value, expires.getTime());
     },
   };
 }
@@ -273,7 +294,7 @@ function platformStore(which: string, own: () => SessionStore | undefined, missi
     }
     return m;
   };
-  return { get: (id) => store().get(id), set: (id, value, expires) => store().set(id, value, expires), delete: (id) => store().delete(id) };
+  return { get: (id) => store().get(id), set: (id, value, expires) => store().set(id, value, expires), delete: (id) => store().delete(id), replace: (id, was, value, expires) => swap(store(), id, was, value, expires) };
 }
 
 /** A binding of the platform's (Cloudflare's env), by its name. */
@@ -292,7 +313,7 @@ export function objectStore(): SessionStore {
 
 /** What fk uses of a D1 database (Cloudflare's), by its shape. */
 interface D1Like {
-  prepare(sql: string): { bind(...values: unknown[]): { first<T>(column: string): Promise<T | null>; run(): Promise<unknown> } };
+  prepare(sql: string): { bind(...values: unknown[]): { first<T>(column: string): Promise<T | null>; run(): Promise<{ meta: { changes: number } }> } };
   exec(sql: string): Promise<unknown>;
 }
 
@@ -322,6 +343,8 @@ export function d1Store(binding: string): SessionStore {
         await db.prepare("INSERT OR REPLACE INTO fk_sessions (id, value, expires) VALUES (?, ?, ?)").bind(id, value, expires.getTime()).run();
       },
       delete: async (id) => (await ready(), await db.prepare("DELETE FROM fk_sessions WHERE id = ?").bind(id).run()),
+      replace: async (id, was, value, expires) =>
+        (await ready(), (await db.prepare("UPDATE fk_sessions SET value = ?, expires = ? WHERE id = ? AND value = ?").bind(value, expires.getTime(), id, was).run()).meta.changes > 0),
     };
   };
   return platformStore(`d1Store("${binding}")`, own, `fk expected a D1 database bound as ${binding} (d1_databases in wrangler.jsonc, built with fk build --target cloudflare), and found none`);
@@ -364,6 +387,10 @@ interface SessionState {
   value: unknown;
   /** with a store, the id its data is under */
   id: string | undefined;
+  /** what the store has for that id, as this request read or wrote it (none for a session it has not kept yet) */
+  kept: string | undefined;
+  /** what update() changed since */
+  fields: object;
   /** its lifetime, in seconds (set's, or the app's) */
   maxAge: number;
   pending: Promise<unknown>[];
@@ -391,7 +418,7 @@ export function openSession(request: Request): Promise<void> | undefined {
 function stateOf(request: Request, c: Resolved): SessionState {
   let st = runs(request).get("session") as SessionState | undefined;
   if (st === undefined) {
-    st = { read: false, value: undefined, id: undefined, maxAge: c.maxAge, pending: [], chain: Promise.resolve(), writes: 0, api: null! };
+    st = { read: false, value: undefined, id: undefined, kept: undefined, fields: {}, maxAge: c.maxAge, pending: [], chain: Promise.resolve(), writes: 0, api: null! };
     st.api = sessionApi(request, c, st);
     runs(request).set("session", st);
   }
@@ -413,7 +440,7 @@ async function readSession(request: Request, c: Resolved): Promise<void> {
     // where it could fail (KV takes keys of 512 bytes at most: a 1101, every request)
     if (id === undefined || !SESSION_ID.test(id)) return;
     text = await (await store).get(id);
-    if (text != null) st.id = id;
+    if (text != null) (st.id = id), (st.kept = text);
   } else text = unseal(c, raw);
   stored(c, st, text);
 }
@@ -430,27 +457,29 @@ function readCookie(request: Request, c: Resolved, st: SessionState): void {
   if (raw !== undefined && raw !== "") stored(c, st, unseal(c, raw));
 }
 
-/** A session's stored text, into its state: parsed, unexpired, checked by `data`; renewed past half its lifetime. */
-function stored(c: Resolved, st: SessionState, text: string | null | undefined): void {
-  if (text == null) return;
-  let stored: { d: unknown; e: number; m?: number };
+/** A session's stored text read: its data (checked by `data`), its lifetime and its end; undefined for one that is over, or that `data` refuses. */
+function parsed(c: Resolved, text: string): { d: unknown; e: number; m?: number } | undefined {
   try {
-    stored = JSON.parse(text);
+    const s = JSON.parse(text) as { d: unknown; e: number; m?: number };
+    if (!(s.e > Date.now())) return undefined;
+    return c.data === undefined ? s : { ...s, d: c.data(s.d) };
   } catch {
-    return;
+    return undefined;
   }
-  if (!(stored.e > Date.now())) return;
-  if (c.data === undefined) st.value = stored.d;
-  else
-    try {
-      st.value = c.data(stored.d);
-    } catch {
-      return;
-    }
-  if (stored.m !== undefined) st.maxAge = stored.m;
-  // in use past half its lifetime: renewed for all of it, its data and id the same
-  if (c.rolling && stored.m !== undefined && stored.e - Date.now() < (stored.m * 1000) / 2) st.api.update({});
 }
+
+/** A session's stored text, into its state; renewed past half its lifetime. */
+function stored(c: Resolved, st: SessionState, text: string | null | undefined): void {
+  const s = text == null ? undefined : parsed(c, text);
+  if (s === undefined) return;
+  st.value = s.d;
+  if (s.m !== undefined) st.maxAge = s.m;
+  // in use past half its lifetime: renewed for all of it, its data and id the same
+  if (c.rolling && s.m !== undefined && s.e - Date.now() < (s.m * 1000) / 2) st.api.update({});
+}
+
+/** The session's cookie, in the jar's `out` (see jarOf). */
+const cookieKey = (c: Resolved) => `${c.name};${c.path};${c.domain ?? ""}`;
 
 /** What sessionId makes: 16 bytes, base64url. */
 const SESSION_ID = /^[\w-]{22}$/;
@@ -487,6 +516,8 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
       // a new session, a new id: a sign-in never keeps the id the request came with
       const id = fresh || old === undefined ? sessionId() : old;
       st.id = id;
+      st.kept = undefined;
+      st.fields = {};
       const write = ++st.writes;
       later(st, async () => {
         const s = await store;
@@ -494,11 +525,45 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
         // a later set() or clear() in the same request (a renewal, then a sign-in or a sign-out): its data, not this
         if (write !== st.writes) return;
         await s.set(id, text, new Date(Date.now() + maxAge * 1000));
+        if (write === st.writes) st.kept = text;
         jar.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
       });
     }
     st.value = data;
     st.maxAge = maxAge;
+  };
+  /**
+   * update() of a session the store has: `fields` changed in what it has as
+   * this is written, only if it is there still. Another request may have
+   * ended it since this one read it (a sign-out, a sign-in under a new id):
+   * it stays ended, and no cookie is sent (#476).
+   */
+  const change = (fields: object, store: Promise<SessionStore>, id: string) => {
+    const jar = jarFor(request);
+    jar.api.set(c.name, "", options(st.maxAge));
+    st.fields = { ...st.fields, ...fields };
+    st.value = { ...(st.value as object), ...fields };
+    const write = ++st.writes;
+    later(st, async () => {
+      const s = await store;
+      // (a later write of this request does this one's too)
+      for (let was: string | null | undefined = st.kept; write === st.writes; was = await s.get(id)) {
+        const now = was == null ? undefined : parsed(c, was);
+        if (was == null || now === undefined) {
+          jar.out.delete(cookieKey(c));
+          st.value = st.id = st.kept = undefined;
+          return;
+        }
+        const maxAge = now.m ?? st.maxAge;
+        const data = { ...(now.d as object), ...st.fields };
+        const text = JSON.stringify({ d: data, e: Date.now() + maxAge * 1000, m: maxAge });
+        if (!(await swap(s, id, was, text, new Date(Date.now() + maxAge * 1000)))) continue;
+        jar.api.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
+        st.kept = text;
+        if (write === st.writes) (st.value = data), (st.fields = {});
+        return;
+      }
+    });
   };
   return {
     get value() {
@@ -511,7 +576,9 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
     },
     update(fields) {
       if (st.value === undefined) throw new Error("session().update(): no session to update. set() starts one (on sign-in), with all its data");
-      write({ ...(st.value as object), ...fields }, st.maxAge, false);
+      const store = storeOf(c);
+      if (store !== undefined && st.id !== undefined && st.kept !== undefined) change(fields, store, st.id);
+      else write({ ...(st.value as object), ...fields }, st.maxAge, false);
     },
     clear() {
       jarFor(request).api.delete(c.name, { path: c.path, domain: c.domain });
@@ -522,7 +589,8 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
         const id = st.id;
         later(st, async () => (await store).delete(id));
       }
-      st.id = undefined;
+      st.id = st.kept = undefined;
+      st.fields = {};
     },
   };
 }

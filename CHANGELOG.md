@@ -146,6 +146,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Server functions: the folder's middleware runs before the call's body is read.
   What it refused was read whole first, up to `maxSize` (3 calls of 95 MB answered
   401: 494 MB of memory). (#477)
+- Sessions: with a store, a request that calls `update()` (or renews the session)
+  while another signs out no longer brings the session back, nor signs the browser
+  in again; what another request changed meanwhile is kept. A store of the app's
+  own may have a `replace()`. (#476)
 
 ### Changed
 

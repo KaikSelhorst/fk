@@ -131,6 +131,7 @@ export function worker({ handler, app, statics }: Worker) {
       get: (id) => sessionOf(id).get(),
       set: (id, value, expires) => sessionOf(id).set(value, expires.getTime()),
       delete: (id) => sessionOf(id).delete(),
+      replace: (id, was, value, expires) => sessionOf(id).replace(was, value, expires.getTime()),
     } satisfies SessionStore,
   };
   app.serving?.(platform);
@@ -269,6 +270,12 @@ export class FkSession extends DurableObject {
   async set(value: string, expires: number) {
     await this.ctx.storage.put("s", [value, expires]);
     await this.ctx.storage.setAlarm(expires);
+  }
+  /** set(), if what it keeps is still `was` (an object runs one event at a time while its storage is read and written). */
+  async replace(was: string, value: string, expires: number): Promise<boolean> {
+    if ((await this.get()) !== was) return false;
+    await this.set(value, expires);
+    return true;
   }
   async delete() {
     await this.ctx.storage.deleteAlarm();

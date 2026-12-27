@@ -151,6 +151,13 @@ const Sessions = () => (
         },
       });
     `}</Code>
+    <p>
+      <code>update()</code> changes its fields in what the store has as it writes, and a session another request ended meanwhile stays
+      ended. fk's stores do both in one step. For the app's own, add{" "}
+      <code>replace(id, was, value, expires)</code>: it keeps <code>value</code> only if the store still has <code>was</code> for that id,
+      and returns whether it did (<code>UPDATE … WHERE id = ? AND value = ?</code>). Without it, and with <code>kvStore()</code>, fk
+      reads the session again just before it writes.
+    </p>
     <h2>Fields that changed between deploys</h2>
     <p>
       <code>data</code> checks what is read from older sessions. It returns the data, typed as the session, or throws to drop the session.

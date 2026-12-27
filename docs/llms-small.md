@@ -347,7 +347,7 @@ export default async ({ params, locals, url, request, onResponse }: MiddlewareAr
 };
 ```
 
-Sessions (signed cookie; `store: sqliteStore("s.sqlite")`, `objectStore()`, `d1Store`, `kvStore` or your own `{ get, set, delete }`):
+Sessions (signed cookie; `store: sqliteStore("s.sqlite")`, `objectStore()`, `d1Store`, `kvStore` or your own `{ get, set, delete, replace? }`):
 
 ```ts
 session().set({ userId }, { maxAge: 60 * 60 * 24 * 30 });
