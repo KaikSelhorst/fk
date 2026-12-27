@@ -1437,6 +1437,27 @@ describe("a server function with a schema; a form's fields; files in a call", ()
     expect(called).toBe(2);
   });
 
+  test("a call's many files are placed in one pass over its form, not one for each (#475)", async () => {
+    let got = 0;
+    reg("lib/files.ts#many", async (files: File[]) => void (got = files.filter((f) => f instanceof File).length));
+    const form = new FormData();
+    form.append("args", JSON.stringify([Array.from({ length: 900 }, (_, i) => ({ "fk:file": i }))]));
+    for (let i = 0; i < 900; i++) form.append(String(i), new File([], "f"));
+    // get() scans the form from its start: 130,000 empty files, 9 MB, took the server 29 s
+    const { get } = FormData.prototype;
+    let scans = 0;
+    FormData.prototype.get = function (name: string) {
+      scans++;
+      return get.call(this, name);
+    };
+    try {
+      expect((await call("lib/files.ts#many", { headers: { "x-fk-files": "1" }, body: form }))!.status).toBe(204);
+    } finally {
+      FormData.prototype.get = get;
+    }
+    expect([got, scans]).toEqual([900, 0]);
+  });
+
   test("files in a call's arguments: each put back in its place ({ \"fk:file\": n }); a number with no file, one used twice, a text: refused", async () => {
     let got: unknown;
     reg("lib/files.ts#upload", async (o: unknown, n: unknown) => ((got = [o, n]), 1));

@@ -137,6 +137,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Uploads: a file's name never has a path: `../dist/server.js`, sent by a client
   that is no browser, is `server.js`. The docs' example wrote with the name as
   sent. (#474)
+- Server functions: a call with many files no longer holds the server: each file
+  was looked for from the start of the form (40,000 empty files, 3.5 MB: 1.4 s).
+  (#475)
 
 ### Changed
 

@@ -150,7 +150,10 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
       if (byCode && h.has("x-fk-files")) {
         // a call's arguments with files: its JSON (each file's place `{ "fk:file": n }`), the files by their number
         try {
-          args = placeFiles(JSON.parse(String(form.get("args"))), form, new Set());
+          // (read in one pass: get() scans the form from its start, for each file)
+          const files = new Map<string, FormDataEntryValue>();
+          for (const [k, v] of form) if (!files.has(k)) files.set(k, v);
+          args = placeFiles(JSON.parse(String(files.get("args"))), files, new Set());
         } catch {
           done();
           return new Response("a server function's arguments with files: fk expected its JSON and each file at a place it left for it", { status: 400 });
@@ -256,19 +259,19 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
  * `{ "fk:file": n }` becomes the form's file "n". A number with no file, a
  * file placed twice, or a text where a file goes is refused (thrown).
  */
-function placeFiles(v: unknown, form: FormData, used: Set<string>): unknown {
+function placeFiles(v: unknown, files: Map<string, FormDataEntryValue>, used: Set<string>): unknown {
   if (typeof v !== "object" || v === null) return v;
-  if (Array.isArray(v)) return v.map((x) => placeFiles(x, form, used));
+  if (Array.isArray(v)) return v.map((x) => placeFiles(x, files, used));
   const keys = Object.keys(v);
   if (keys.length === 1 && keys[0] === FILE) {
     const n = String((v as Record<string, unknown>)[FILE]);
-    const file = form.get(n);
-    if (!/^\d+$/.test(n) || typeof file === "string" || file === null || used.has(n)) throw 0;
+    const file = files.get(n);
+    if (!/^\d+$/.test(n) || typeof file === "string" || file === undefined || used.has(n)) throw 0;
     used.add(n);
     return file;
   }
   // (a key "__proto__" left as JSON made it: assigned, it would be the object's prototype)
-  for (const k of keys) if (k !== "__proto__") (v as Record<string, unknown>)[k] = placeFiles((v as Record<string, unknown>)[k], form, used);
+  for (const k of keys) if (k !== "__proto__") (v as Record<string, unknown>)[k] = placeFiles((v as Record<string, unknown>)[k], files, used);
   return v;
 }
 
