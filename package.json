@@ -18,15 +18,15 @@
     "./animate": "./src/animate.ts",
     "./sound": "./src/sound.ts",
     "./i18n": "./src/public/i18n.ts",
-    "./plugin": "./src/plugin.ts",
+    "./plugin": "./src/build/plugin.ts",
     "./compiler": "./src/compiler/index.ts",
     "./server": "./src/server.ts",
-    "./ssr-plugin": "./src/ssr-plugin.ts",
+    "./ssr-plugin": "./src/build/ssr-plugin.ts",
     "./internal": "./src/internal.ts",
     "./internal/server-dom": "./src/server/dom.ts",
     "./internal/routes": "./src/routes.ts",
     "./internal/fn": "./src/fn.ts",
-    "./internal/hot": "./src/hot.ts"
+    "./internal/hot": "./src/dev/hot.ts"
   },
   "bin": {
     "fk": "./bin/fk.ts"

@@ -9,8 +9,8 @@
 // (Bun's hot module replacement runs the module again). A module that
 // exports anything else (a signal, a store) does not accept its update:
 // Bun passes it on, up to a reload of the page.
-import { useHot, type AnyComponent, type HotComponent } from "./dom";
-import { Computation, getOwner, onCleanup, signal, untrack, type Signal } from "./reactive";
+import { useHot, type AnyComponent, type HotComponent } from "../dom";
+import { Computation, getOwner, onCleanup, signal, untrack, type Signal } from "../reactive";
 
 interface Hot {
   /** the component's latest code */
@@ -61,7 +61,7 @@ export function $register(file: string, components: Record<string, unknown>): vo
 }
 
 // ---------------------------------------------------------------------------
-// Named signals, for fk dev's assistant tools (see src/dev-state.ts): the
+// Named signals, for fk dev's assistant tools (see src/dev/state.ts): the
 // compiler, in fk dev only, writes `const count = $named(signal(0), "count",
 // "routes/index.tsx:6")`; an assistant asking what the page holds gets each
 // signal alive by its name and file. Nothing of it in a build.

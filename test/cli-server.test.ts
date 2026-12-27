@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { brotliDecompressSync, constants as zlibConstants, gunzipSync } from "node:zlib";
 import { join, resolve } from "node:path";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 import { CLI, freePort, reachable, dev, clientSrc } from "./cli-helpers";
 
 describe("server rendering (a server entry)", () => {

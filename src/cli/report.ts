@@ -10,10 +10,10 @@ export const setChecking = (on: boolean): void => {
 
 export class Stopped extends Error {}
 
-// in development: the plugin with hot components (see src/hot.ts)
+// in development: the plugin with hot components (see src/dev/hot.ts)
 /** The fk command's own file: fk runs itself again with it. */
 export const CLI = resolve(import.meta.dir, "../../bin/fk.ts");
-export const PLUGIN = resolve(import.meta.dir, "../dev-plugin.ts");
+export const PLUGIN = resolve(import.meta.dir, "../build/dev-plugin.ts");
 
 export const USAGE = `usage:
   fk dev   [index.html] [--port 3000] [--host]   development server with hot components

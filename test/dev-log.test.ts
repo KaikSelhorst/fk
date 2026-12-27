@@ -1,8 +1,8 @@
-// fk dev's terminal (src/dev-log.ts): stacks read, source maps decoded, lines written.
+// fk dev's terminal (src/dev/log.ts): stacks read, source maps decoded, lines written.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { browserError, browserLine, decodeMappings, formatError, parseStack, requestLine } from "../src/dev-log";
+import { browserError, browserLine, decodeMappings, formatError, parseStack, requestLine } from "../src/dev/log";
 
 const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 

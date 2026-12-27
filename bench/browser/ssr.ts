@@ -15,7 +15,7 @@ import type { BunPlugin } from "bun";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fk } from "../../src/plugin";
+import { fk } from "../../src/build/plugin";
 import { buildLabels } from "./shared/data";
 
 const args = Bun.argv.slice(2);

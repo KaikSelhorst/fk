@@ -2,8 +2,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { format as formatArgs } from "node:util";
-import { formatProblems, fromBuild, habits, type Problem, sorted } from "../check";
-import { fk } from "../plugin";
+import { formatProblems, fromBuild, habits, type Problem, sorted } from "./problems";
+import { fk } from "../build/plugin";
 import { clientOf, deployBase, entry, flags, routesRoot, ssr } from "./args";
 import { clientBuild } from "./client";
 import { generate } from "./generate";

@@ -2,7 +2,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 
 export const CLI = resolve(import.meta.dir, "../bin/fk.ts");
 /** An app of one page (index.html), for fk dev and fk build without routes/. */

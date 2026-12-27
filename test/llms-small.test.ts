@@ -66,7 +66,7 @@ describe("llms-small.md", () => {
   });
 
   test("the reserved files of routes/ it lists are those fk's scan looks for", async () => {
-    const scan = await Bun.file(join(ROOT, "src/routes-scan.ts")).text();
+    const scan = await Bun.file(join(ROOT, "src/build/routes-scan.ts")).text();
     for (const name of ["layout", "error", "middleware", "session", "i18n"]) {
       expect(text).toContain(`routes/${name === "layout" || name === "error" ? name + ".tsx" : name + ".ts"}`);
       expect(scan).toContain(`"${name}"`);

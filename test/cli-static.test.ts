@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 import { CLI, freePort, reachable, dev } from "./cli-helpers";
 
 describe("a site with no server (--static) and a deploy base (--base)", () => {

@@ -2,10 +2,10 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { covers, rangeOf } from "../fonts";
-import { fk } from "../plugin";
-import { appFile, scanRoutes } from "../routes-scan";
-import { serverFiles } from "../server-fns";
+import { covers, rangeOf } from "../build/fonts";
+import { fk } from "../build/plugin";
+import { appFile, scanRoutes } from "../build/routes-scan";
+import { serverFiles } from "../build/server-fns";
 import { appRoot, clientOf, compileBuild, deployBase, entry, flag, routesRoot, ssr, staticBuild, target } from "./args";
 import { absoluteUrls, ASSET_NAME, builtFonts, clientAssets, clientBuild, compress, entryCSS, fontPreloads, INLINE_CSS, sendAssets, serverAssets } from "./client";
 import { workerBuild } from "./cloudflare";

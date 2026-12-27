@@ -10,9 +10,12 @@
 import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath } from "node:path";
-import { compile } from "./compiler";
+import { compile } from "../compiler";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
 import { analyze, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
+
+/** fk's own source, src/: its modules are not an app's. */
+const SRC = dirname(import.meta.dir);
 
 /** The compiler's output; its build error (`fk: <p className>…`) said with the file it is in. */
 function compiled(source: string, path: string, options: Parameters<typeof compile>[1]): string {
@@ -50,7 +53,7 @@ export interface FkPluginOptions {
   /**
    * Hot components (development: fk dev turns it on): each module registers
    * its components, and one that exports only components accepts its own
-   * updates (see src/hot.ts).
+   * updates (see src/dev/hot.ts).
    */
   hot?: boolean;
   /**
@@ -70,7 +73,7 @@ export interface FkPluginOptions {
   /**
    * The browser's production build (fk build): the app's modules split by
    * export, so a page loads the exports it imports, not every one some page
-   * uses (see src/split.ts). Off by default.
+   * uses (see src/build/split.ts). Off by default.
    */
   split?: boolean;
   /**
@@ -275,7 +278,7 @@ const IDENTS = /[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/g;
 /**
  * fk dev: each `const count = signal(0)` (a memo, a store) of the module as
  * `$named(signal(0), "count", "routes/x.tsx:6")`, for the assistant tools to
- * name the signals alive on the page (see src/hot.ts). In the browser's
+ * name the signals alive on the page (see src/dev/hot.ts). In the browser's
  * bundle of fk dev only; its lines kept (what is added is on the
  * declaration's lines, the import on the last).
  */
@@ -428,7 +431,7 @@ function checkBrowserEnv(code: string, source: string, file: string, jsx: boolea
   }
 }
 
-/** The local names of fk's functions whose call has no effect (a signal made), for the split's (see src/split.ts). */
+/** The local names of fk's functions whose call has no effect (a signal made), for the split's (see src/build/split.ts). */
 const pureCalls = (imports: ImportDecl[]) =>
   new Set(imports.filter((d) => d.spec === "fk").flatMap((d) => d.named.filter(([i]) => i === "signal").map(([, l]) => l)));
 
@@ -439,7 +442,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
   // with the router, every <a href> is marked; without it, nothing is (see links)
   const links = options.links ?? (options.hot === true || (options.root === undefined && options.routes === undefined) || usesRouter(root));
   /**
-   * A module's server functions (see src/server-fns.ts): on the server, each
+   * A module's server functions (see src/build/server-fns.ts): on the server, each
    * given its id; in the browser, each a call to the server, its code and
    * what only it imports removed. `trim`: the browser's code needs its
    * imports trimmed.
@@ -480,9 +483,9 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       // the server's DOM layer in place of the browser's, for every module
       // that imports it (fk's index, the router, the JSX runtime)
       if (ssr) {
-        const dom = `${import.meta.dir}/dom.ts`;
+        const dom = `${SRC}/dom.ts`;
         build.onLoad({ filter: new RegExp(`^${escape(dom)}$`) }, () => ({
-          contents: `export * from ${JSON.stringify(`${import.meta.dir}/server/dom.ts`)};`,
+          contents: `export * from ${JSON.stringify(`${SRC}/server/dom.ts`)};`,
           loader: "ts",
         }));
       }
@@ -495,7 +498,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       // (Bun's dev server takes no define: `process` is not there, and reading it threw)
       const defined = (build as { config?: { define?: Record<string, string> } }).config?.define ?? {};
       if (!ssr && (browser || options.hot))
-        build.onLoad({ filter: new RegExp(`^${escape(import.meta.dir)}[\\\\/](routes|routes[\\\\/]\\w+|jsx-runtime|dom|head|fn|resource|router)\\.ts$`) }, async ({ path }) => ({
+        build.onLoad({ filter: new RegExp(`^${escape(SRC)}[\\\\/](routes|routes[\\\\/]\\w+|jsx-runtime|dom|head|fn|resource|router)\\.ts$`) }, async ({ path }) => ({
           // (a value the build defines wins: fk build's FK_BASE; Bun's dev server defines none)
           contents: (await Bun.file(path).text()).replace(/process\.env\.(FK_[A-Z_]+)/g, (_, name: string) => defined[`process.env.${name}`] ?? (name === "FK_BROWSER" ? '"1"' : "undefined")),
           loader: "ts",
@@ -572,13 +575,13 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         return { contents, loader };
       };
       const jsxFilter = options.filter ?? /\.[jt]sx$/;
-      const plainFilter = new RegExp(`^(?!.*[\\\\/]node_modules[\\\\/])(?!${escape(import.meta.dir)}[\\\\/]).*\\.m?[jt]s$`);
+      const plainFilter = new RegExp(`^(?!.*[\\\\/]node_modules[\\\\/])(?!${escape(SRC)}[\\\\/]).*\\.m?[jt]s$`);
       if (!(options.split === true && browser && !options.hot)) {
         build.onLoad({ filter: jsxFilter }, ({ path }) => jsxModule(path));
         build.onLoad({ filter: plainFilter }, ({ path }) => plainModule(path));
         return;
       }
-      // split by export (see src/split.ts): each module as compiled, once a build
+      // split by export (see src/build/split.ts): each module as compiled, once a build
       const loaded = new Map<string, Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }>>();
       const load = (path: string) => {
         let l = loaded.get(path);
@@ -592,7 +595,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       const splittable = (path: string) =>
         path.startsWith(root + "/") &&
         !/[\\/]node_modules[\\/]/.test(path) &&
-        !path.startsWith(import.meta.dir + "/") &&
+        !path.startsWith(SRC + "/") &&
         !/[\\/]\.fk[\\/]/.test(path) &&
         !entries.has(path) &&
         (routesDir === undefined || !path.startsWith(routesDir + "/")) &&

@@ -1,4 +1,4 @@
-// A module split by export (src/split.ts, the plugin's `split`): the parts
+// A module split by export (src/build/split.ts, the plugin's `split`): the parts
 // it finds, and an app built with it: each page loads the exports it
 // imports, and the module does what its file says (its code run once, its
 // state one, its exports the file's).
@@ -6,9 +6,9 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fk } from "../src/plugin";
-import { analyze, facadeCode, partCode, pureExpr, type Analysis } from "../src/split";
-import { mask } from "../src/server-fns";
+import { fk } from "../src/build/plugin";
+import { analyze, facadeCode, partCode, pureExpr, type Analysis } from "../src/build/split";
+import { mask } from "../src/build/server-fns";
 
 const parts = (code: string, pure: string[] = []) => {
   const a = analyze(code, () => new Set(pure), 0);

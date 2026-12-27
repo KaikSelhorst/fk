@@ -625,7 +625,7 @@ function Fallible(p: { err: RouteEntry; ctx: Ctx; children?: unknown }) {
       () =>
         new FkElement(ErrorBoundary, {
           fallback: (e: unknown, reset: () => void) => {
-            // (fk dev: an error of the browser's, in its terminal and the assistant tools, see src/dev-relay.ts)
+            // (fk dev: an error of the browser's, in its terminal and the assistant tools, see src/dev/relay.ts)
             if (!(e instanceof Response)) (process.env.NODE_ENV !== "production" && devCaught(e)) || console.error(e);
             if (process.env.NODE_ENV !== "production") retry(ctx, propsOf(e).status, reset, !(e instanceof Response));
             return shown(propsOf(e), reset);
@@ -745,7 +745,7 @@ export function FileRouter(props: { routes: RouteEntry[]; request?: Request; loa
 }
 
 /**
- * fk dev, for the assistant tools (see src/dev-state.ts): the layouts and the
+ * fk dev, for the assistant tools (see src/dev/state.ts): the layouts and the
  * page that render the location, outermost first, each with its params and
  * the data its load returned (or how it failed), as the browser holds them.
  */

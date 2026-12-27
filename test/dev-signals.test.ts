@@ -1,10 +1,10 @@
 // Named signals, for fk dev's assistant tools: the plugin names each `const x = signal(…)` in fk dev's
-// browser bundle (only there), and src/hot.ts lists those alive with their values.
+// browser bundle (only there), and src/dev/hot.ts lists those alive with their values.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fk } from "../src/plugin";
-import { $named, namedSignals } from "../src/hot";
+import { fk } from "../src/build/plugin";
+import { $named, namedSignals } from "../src/dev/hot";
 import { createRoot as root, memo, signal } from "../src/reactive";
 import { store } from "../src/store";
 

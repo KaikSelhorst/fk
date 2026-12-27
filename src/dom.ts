@@ -163,7 +163,7 @@ export function $link(a: Element, live?: 1) {
 }
 
 /**
- * In development, hot components (src/hot.ts): a registered component is
+ * In development, hot components (src/dev/hot.ts): a registered component is
  * mounted through a region that renders it again when its module is
  * updated. Null otherwise; a production build drops its checks.
  */

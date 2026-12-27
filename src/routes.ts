@@ -1,5 +1,5 @@
 // fk/routes: file-based routing. The fk CLI scans `routes/` (see
-// routes-scan.ts) and builds a server and a client from it; this is what
+// src/build/routes-scan.ts) and builds a server and a client from it; this is what
 // they run.
 //
 //   routes/layout.tsx        a layout (reserved name): wraps its folder's pages

@@ -1,6 +1,6 @@
 // The fk CLI (bin/fk.ts) and plugin, run as real processes: fk dev: a save, with a server.
 import { describe, expect, test } from "bun:test";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 import { dev, devApp } from "./cli-helpers";
 
 describe("fk dev: a save, with a server", () => {

@@ -1,7 +1,7 @@
 // Builds each implementation with Bun.build (minified, production mode).
 import type { BunPlugin } from "bun";
 import { rmSync } from "node:fs";
-import { fk } from "../../src/plugin";
+import { fk } from "../../src/build/plugin";
 
 export const FRAMEWORKS = ["vanilla", "fk", "fk-store", "solid", "react", "svelte", "vue"] as const;
 

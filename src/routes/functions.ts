@@ -2,7 +2,7 @@
 // goes back to, and what the browser shows of both (pending, progress).
 import { FkElement, resolve } from "../dom";
 import { errors, FILE, FN, limits, MAX_SIZE, senders, serverFns } from "../fn";
-import { BadBody, formBody, jsonBody, TooLarge } from "../form-body";
+import { BadBody, formBody, jsonBody, TooLarge } from "./form-body";
 import { type ContextKey, memo, onCleanup, readContext, type ReadonlySignal, runWithContext, signal } from "../reactive";
 import { type Called, resource, type Resource } from "../resource";
 import { matchPattern, type Params, parse, type Segment, segments } from "../router";

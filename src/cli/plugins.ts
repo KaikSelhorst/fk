@@ -22,7 +22,7 @@ export function appPluginPaths(root: string): string[] {
   if (list === undefined) return [];
   if (!Array.isArray(list) || list.some((x) => typeof x !== "string"))
     stop(`bunfig.toml: [serve.static] plugins: fk expected a list of module names (["bun-plugin-tailwind"]) and found ${JSON.stringify(list)}`);
-  const own = new Set([PLUGIN, resolve(import.meta.dir, "../plugin.ts")]);
+  const own = new Set([PLUGIN, resolve(import.meta.dir, "../build/plugin.ts")]);
   const out: string[] = [];
   for (const name of list as string[]) {
     let path: string;

@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, createGzip, deflateRawSync, constants as Z } from "node:zlib";
-import type { Disk } from "../form-body";
+import type { Disk } from "../routes/form-body";
 import type { Platform, Socket, SocketData, SocketPeer, SocketSend } from "../routes";
 import { fresh } from "./fresh";
 

@@ -108,7 +108,7 @@ const responseFns = (done: Map<string, unknown>) => {
   return fns;
 };
 
-/** fk dev: an error the router caught in the browser, its error page shown instead, given to the relay (src/dev-relay.ts sets the hook): whether it took it. */
+/** fk dev: an error the router caught in the browser, its error page shown instead, given to the relay (src/dev/relay.ts sets the hook): whether it took it. */
 export function devCaught(error: unknown): boolean {
   const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devCaught")];
   if (typeof hook !== "function") return false;
@@ -125,7 +125,7 @@ function devError(error: unknown): void {
 /**
  * An error caught while answering, logged: in fk dev, its hook writes it in
  * the terminal as the overlay shows it (the request, the app's file and line,
- * its frames: see src/dev-log.ts) and shows it on the page; elsewhere (a
+ * its frames: see src/dev/log.ts) and shows it on the page; elsewhere (a
  * build's server, a test), the server's log as it is (`label` before it).
  */
 export function logError(error: unknown, label?: string): void {

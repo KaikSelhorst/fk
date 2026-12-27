@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 import { CLI, EXAMPLE, freePort, lanAddress, reachable, devTemps, dev, devWith } from "./cli-helpers";
 
 describe("cli", () => {

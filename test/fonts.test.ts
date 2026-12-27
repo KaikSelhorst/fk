@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { covers, cssImages, fallbackFace, fitFonts, fontMetrics, tablesOf } from "../src/fonts";
+import { covers, cssImages, fallbackFace, fitFonts, fontMetrics, tablesOf } from "../src/build/fonts";
 
 /** One stylesheet's fonts handled, as fk build does for each (fitFonts). */
 const fontCss = (css: string, base: string, file: (url: string) => Uint8Array | null, write: (name: string, bytes: Uint8Array) => void) => fitFonts([css], base, file, write).sheets[0]!;

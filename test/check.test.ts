@@ -1,11 +1,11 @@
-// fk check's own parts (src/check.ts): other frameworks' habits found in a module, a build's
+// fk check's own parts (src/cli/problems.ts): other frameworks' habits found in a module, a build's
 // messages placed at the app's file and line, the list sorted and written. The command run as a
 // process: cli-check.test.ts.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { formatProblems, fromBuild, habits, sorted } from "../src/check";
+import { formatProblems, fromBuild, habits, sorted } from "../src/cli/problems";
 
 const at = (code: string, file = "routes/a.tsx") => habits(code, file).map((p) => `${p.line}:${p.column} ${p.level} ${p.message}`);
 
@@ -100,6 +100,9 @@ describe("fk check: the build's messages", () => {
     const fk = relative(process.cwd(), join(import.meta.dir, "../src"));
     expect(fromBuild({ message: `No matching export in "${fk}/index.ts" for import "nope"` }, root).message).toBe('No matching export in "fk" for import "nope"');
     expect(fromBuild({ message: `No matching export in "${fk}/router.ts" for import "Link"` }, root).message).toBe('No matching export in "fk/router" for import "Link"');
+    // the ones in a folder of src/: named as the app imports them too
+    expect(fromBuild({ message: `No matching export in "${fk}/public/routes.ts" for import "nope"` }, root).message).toBe('No matching export in "fk/routes" for import "nope"');
+    expect(fromBuild({ message: `No matching export in "${fk}/build/plugin.ts" for import "nope"` }, root).message).toBe('No matching export in "fk/plugin" for import "nope"');
     // a file named with Windows' \\ (a warning of routes/): with /, the same on every platform (#253)
     expect(fromBuild({ message: "routes\\blog\\a.tsx: has no default export", level: "warning" }, root).file).toBe("routes/blog/a.tsx");
     // another src/ of the app's: as it is

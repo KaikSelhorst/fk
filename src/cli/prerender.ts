@@ -2,9 +2,9 @@
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { fk } from "../plugin";
-import { appFile, scanRoutes, sessionFile } from "../routes-scan";
-import { serverFiles } from "../server-fns";
+import { fk } from "../build/plugin";
+import { appFile, scanRoutes, sessionFile } from "../build/routes-scan";
+import { serverFiles } from "../build/server-fns";
 import { appRoot, deployBase, routesRoot } from "./args";
 import { ASSET_NAME, compressPages, sendAssets, serverAssets } from "./client";
 import { markBuilt, scratch } from "./folders";

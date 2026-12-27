@@ -129,6 +129,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Reactivity: the text of a getter that reads a store's property (`{view.percent}`,
   with `get percent() { return Math.min(state.n, 100); }`) shows the getter's value;
   after a write it showed the property's own when both were the same at first. (#400)
+- `fk check`: an import `fk/router` or `fk/routes` does not have is said with that
+  name, not with a path in fk's source (`src/public/router.ts`).
 
 ### Changed
 

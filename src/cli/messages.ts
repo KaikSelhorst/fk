@@ -1,7 +1,7 @@
 // An app's messages (messages/<locale>.ts), read for its build, and fk messages.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { appFile } from "../routes-scan";
+import { appFile } from "../build/routes-scan";
 import { fail, stop } from "./report";
 
 /**
@@ -99,7 +99,7 @@ function localesOf(root: string, config: string): LocalesRead {
   const was = localesRead().get(config);
   if (was?.stamp === stamp) return was.read;
   const script = `
-    const { appFile } = await import(${JSON.stringify(join(import.meta.dir, "../routes-scan.ts"))});
+    const { appFile } = await import(${JSON.stringify(join(import.meta.dir, "../build/routes-scan.ts"))});
     const c = (await import(${JSON.stringify(config)})).default?.config;
     const out = { config: c ?? null, messages: {} };
     if (c && typeof c.default === "string" && Array.isArray(c.others))

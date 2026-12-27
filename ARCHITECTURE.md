@@ -31,22 +31,17 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/virtual.ts` | `fk/virtual`: `VirtualList` (its own entry point) |
 | `src/animate.ts`, `src/sound.ts` | `fk/animate`: presets for `enter` and `leave`; `fk/sound`: a UI's sounds (each its own entry point) |
 | `src/components/` | the unstyled components' behavior (`popup.ts`: dialogs and popovers; `menu.ts`, `tabs.ts`…), each its own module; `shared.ts`: what they share |
-| `src/routes.ts`, `src/routes-scan.ts` | file-based routing at runtime (`fk/routes`' code; the server and the code fk writes from `routes/` import the rest from `fk/internal/routes`), and the scan of a `routes/` folder |
-| `src/routes/` | the code of `src/routes.ts` (which lists its exports), a file per subject: `types.ts`; `paths.ts` (which file a URL is); `browser.ts` (`FileRouter`, a navigation's data and CSS); on the server `request.ts` (what is kept for a request, its scope, cookies), `answers.ts` (middleware, `error`, `redirect`, `after`), `pages.ts`, `endpoints.ts`, `functions.ts` (server functions, forms), `sockets.ts`, `sessions.ts`, `locales.ts`, `static.ts` and `prerender.ts` (static pages), `sitemap.ts`. No import cycles: `request.ts` and `paths.ts` at the bottom, `prerender.ts` at the top |
+| `src/routes.ts` | file-based routing at runtime (`fk/routes`' code; the server and the code fk writes from `routes/` import the rest from `fk/internal/routes`) |
+| `src/routes/` | the code of `src/routes.ts` (which lists its exports), a file per subject: `types.ts`; `paths.ts` (which file a URL is); `browser.ts` (`FileRouter`, a navigation's data and CSS); on the server `request.ts` (what is kept for a request, its scope, cookies), `answers.ts` (middleware, `error`, `redirect`, `after`), `pages.ts`, `endpoints.ts`, `functions.ts` (server functions, forms) and `form-body.ts` (a call's body, read as it arrives), `sockets.ts`, `sessions.ts`, `locales.ts`, `static.ts` and `prerender.ts` (static pages), `sitemap.ts`. No import cycles: `request.ts` and `paths.ts` at the bottom, `prerender.ts` at the top |
 | `src/api.ts`, `src/public/i18n.ts` | `fk/api`: typed calls to the app's endpoints; `fk/i18n`: the names of `src/routes/locales.ts` |
-| `src/server-fns.ts`, `src/form-body.ts` | server functions: what the build makes of `server(fn)`, and a call's body read as it arrives |
-| `src/hot.ts`, `src/fn.ts` | hot components in development (`fk/internal/hot`), a server function's call from the browser (`fk/internal/fn`) |
+| `src/fn.ts` | a server function's call from the browser (`fk/internal/fn`) |
 | `src/compiler/` | the JSX compiler (see its `index.ts` for the map of its files) |
-| `src/plugin.ts` | runs the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests (options `ssr`, `hot`, `routes`, `split`) |
-| `src/split.ts` | a module split by export for the browser's production build (`fk build`): its parts, what runs in its base, imports pointed at the parts |
-| `src/fonts.ts` | a font's fallback fitted to its metrics, at build time |
-| `src/ssr-plugin.ts`, `src/dev-plugin.ts` | the plugin registered for the server, and as `fk dev` runs it |
+| `src/build/` | what a build does to an app's code, never in a bundle: `plugin.ts` (`fk/plugin`: the compiler on `.tsx`/`.jsx` files in `Bun.build`, the dev server and tests; options `ssr`, `hot`, `routes`, `split`), `ssr-plugin.ts` and `dev-plugin.ts` (it registered for the server, and as `fk dev` runs it), `routes-scan.ts` (a `routes/` folder scanned), `server-fns.ts` (what `server(fn)` becomes), `split.ts` (a module split by export for production), `fonts.ts` (a font's fallback fitted to its metrics) |
+| `src/dev/` | `fk dev` only: `hot.ts` (hot components, `fk/internal/hot`), `log.ts` (its terminal), `relay.ts` (the browser's logs sent to it), `overlay.ts` (the error overlay), `state.ts` (the tools for an assistant) |
 | `src/jsx-runtime.ts`, `src/jsx-dev-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
 | `src/platform/bun.ts`, `src/platform/cloudflare.ts` | the server a build runs on each platform: Bun's (`dist/server.js`), a Cloudflare Worker (`--target cloudflare`); the only files of the runtime that use a platform's own API |
 | `src/platform/fresh.ts` | whether the browser's copy is current (`If-None-Match`), for both platforms |
-| `src/check.ts` | `fk check`: what is wrong in an app, found without running it |
-| `src/dev-log.ts`, `src/dev-relay.ts`, `src/dev-overlay.ts`, `src/dev-state.ts` | `fk dev` only: its terminal, the browser's logs sent to it, the error overlay, the tools for an assistant |
-| `bin/fk.ts`, `src/cli/` | the `fk` command, a file per part: `args.ts` (the command line, checked), `dev.ts`, `build.ts`, `check.ts`, `messages.ts` (`fk messages`, and the messages a build reads); what they share: `report.ts` (what stops fk, its usage), `generate.ts` (the server and client written from `routes/`), `client.ts` (the browser's build), `folders.ts` (what a build may empty), `plugins.ts` (the app's own), `prerender.ts`, `cloudflare.ts` |
+| `bin/fk.ts`, `src/cli/` | the `fk` command, a file per part: `args.ts` (the command line, checked), `dev.ts`, `build.ts`, `check.ts` and `problems.ts` (`fk check`: what is wrong in an app, found without running it), `messages.ts` (`fk messages`, and the messages a build reads); what they share: `report.ts` (what stops fk, its usage), `generate.ts` (the server and client written from `routes/`), `client.ts` (the browser's build), `folders.ts` (what a build may empty), `plugins.ts` (the app's own), `prerender.ts`, `cloudflare.ts` |
 
 ## 1. The reactive core (`src/reactive.ts`)
 
@@ -410,9 +405,9 @@ hydration code is an object only
 Mismatch reports run in development only; a production build trusts the
 server's markup.
 
-## 6. File-based routing (`src/routes/`, `src/routes-scan.ts`)
+## 6. File-based routing (`src/routes/`, `src/build/routes-scan.ts`)
 
-The CLI scans `routes/` (`routes-scan.ts`: files and folders are segments,
+The CLI scans `routes/` (`src/build/routes-scan.ts`: files and folders are segments,
 `layout.tsx`, `middleware.ts` and `error.tsx` are reserved, `_` and `.` files are helpers, a regex tells which
 export `load`) and writes `.fk/server.ts` and `.fk/client.ts` from it (on
 the client, each route a dynamic import). At runtime the files become
@@ -496,7 +491,7 @@ for the client, Bun's transpiler drops the `load` export and the imports
 only it used (§ 32.1).
 
 Server functions are found at build time, not at runtime
-(`src/server-fns.ts`): in a module that imports `server` from fk/routes, a
+(`src/build/server-fns.ts`): in a module that imports `server` from fk/routes, a
 `const name = server(…)` at the top level, its id the file's path from the
 app's folder and the name (`lib/posts.ts#like`). The scan works on a copy of
 the module with what is not code blanked (strings, comments, regexes,
@@ -700,7 +695,7 @@ list once per module (a save makes a new one) to give `only`'s 404 and warn
 of a path outside it. The browser's build drops `paths` as it drops `load`,
 so the browser's bundles do not change.
 
-## 7. Development: the CLI and hot components (`src/cli/dev.ts`, `src/hot.ts`)
+## 7. Development: the CLI and hot components (`src/cli/dev.ts`, `src/dev/hot.ts`)
 
 `fk dev` and `fk build` take a page (`index.html`: Bun's dev server and
 `Bun.build`), a server entry, or a folder with `routes/`. `fk build`'s server
@@ -726,7 +721,7 @@ watch what a plugin loads): 67 → 56 ms from a save to the page served with
 it, the browser's hot update 18 → 8 ms. A module that failed to load is
 kept by Bun out of `require.cache`'s keys, and only its path takes it out:
 the paths seen and the files saved are kept for that. The client is bundled
-by Bun's dev server with the plugin from `src/dev-plugin.ts` (hot
+by Bun's dev server with the plugin from `src/build/dev-plugin.ts` (hot
 components, routes' `load` dropped), and its script tags go into each page.
 A small script in the page (an `EventSource` on `/__fk/live`) reloads a
 `public/` stylesheet in place, loads the routes' data again after the

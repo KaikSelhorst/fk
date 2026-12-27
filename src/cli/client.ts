@@ -4,10 +4,10 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip as gzipCb } from "node:zlib";
-import { covers, cssImages, fitFonts, rangeOf } from "../fonts";
+import { covers, cssImages, fitFonts, rangeOf } from "../build/fonts";
 import { COMPRESSIBLE } from "../platform/bun";
-import { fk, MEDIA } from "../plugin";
-import { scanRoutes } from "../routes-scan";
+import { fk, MEDIA } from "../build/plugin";
+import { scanRoutes } from "../build/routes-scan";
 import { deployBase, routesRoot, staticBuild, target } from "./args";
 import { guards } from "./generate";
 import { appPlugins } from "./plugins";
@@ -24,7 +24,7 @@ export const gzip = promisify(gzipCb);
 export const ASSET_NAME = target === "cloudflare" ? "_fk/[name]-[hash].[ext]" : "[name]-[hash].[ext]";
 
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
-// (split: by export, production's own, see src/split.ts; fk check builds without it: it finds nothing of the app's, 110 of 370 ms for the docs)
+// (split: by export, production's own, see src/build/split.ts; fk check builds without it: it finds nothing of the app's, 110 of 370 ms for the docs)
 export const clientBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void, split = production) =>
   Bun.build({
     entrypoints: [client],
@@ -47,7 +47,7 @@ export const clientBuild = async (client: string, production: boolean, outdir?: 
     // which CSS file is the entry's (see entryCSS)
     metafile: true,
     // fk's, then the app's own (bunfig.toml's: Tailwind's)
-    // (split by export in production: a page loads the exports it imports, see src/split.ts)
+    // (split by export in production: a page loads the exports it imports, see src/build/split.ts)
     plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase, split, warn }), ...(await appPlugins(root ?? process.cwd(), true))],
   });
 

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 import { CLI, EXAMPLE, freePort, reachable, dev, clientSrc, devApp } from "./cli-helpers";
 
 describe("file-based routing (a routes/ folder)", () => {

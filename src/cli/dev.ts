@@ -4,15 +4,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, watch, writeF
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { format as formatArgs } from "node:util";
-import { browserError, browserLine, type BrowserLog, devErrorOf, formatError, parseStack, requestLine, SourceMaps } from "../dev-log";
-import { type DevError, overlay } from "../dev-overlay";
-import { relay } from "../dev-relay";
-import { callTool, type DevState, mcp, Ring, routesOf, TOOLS } from "../dev-state";
+import { browserError, browserLine, type BrowserLog, devErrorOf, formatError, parseStack, requestLine, SourceMaps } from "../dev/log";
+import { type DevError, overlay } from "../dev/overlay";
+import { relay } from "../dev/relay";
+import { callTool, type DevState, mcp, Ring, routesOf, TOOLS } from "../dev/state";
 import { disk, sockets as bunSockets } from "../platform/bun";
-import { fk } from "../plugin";
+import { fk } from "../build/plugin";
 import type { Platform } from "../routes";
-import { scanRoutes } from "../routes-scan";
-import { fileId, findServerCalls, mask, serverFiles, serverName } from "../server-fns";
+import { scanRoutes } from "../build/routes-scan";
+import { fileId, findServerCalls, mask, serverFiles, serverName } from "../build/server-fns";
 import { appRoot, clientOf, entry, flag, flags, routesRoot, ssr } from "./args";
 import { builtHere, hidden } from "./folders";
 import { generate, routesOrStop, writeIfChanged } from "./generate";
@@ -24,7 +24,7 @@ import { cannotListen, CLI, NO_SERVER, PLUGIN, RESTART, stop } from "./report";
  * connection, then reloads once it answers again); a message tells it the
  * server's modules were loaded again (routes load their data again); fk dev
  * asks it what it shows ("state <id>", for the assistant tools: see
- * src/dev-state.ts).
+ * src/dev/state.ts).
  */
 const LIVE =
   '<script>(()=>{const s=new EventSource("/__fk/live");s.onmessage=(m)=>{if(m.data==="css")for(const l of document.querySelectorAll("link[rel=stylesheet]")){const u=new URL(l.href);if(u.origin===location.origin){u.searchParams.set("fk",Date.now());l.href=u.href}}else if(m.data==="reload")location.reload();else if(m.data.startsWith("error "))dispatchEvent(new CustomEvent("fk:error",{detail:JSON.parse(m.data.slice(6))}));else if(m.data.startsWith("state "))dispatchEvent(new CustomEvent("fk:state",{detail:m.data.slice(6)}));else if(m.data==="ok")dispatchEvent(new Event("fk:loaded"));else{dispatchEvent(new Event("fk:server"));dispatchEvent(new Event("fk:data"))}};s.onerror=()=>{s.close();const t=()=>fetch("/__fk/live",{method:"HEAD"}).then(()=>location.reload(),()=>setTimeout(t,100));setTimeout(t,100)}})()</script>';
@@ -37,11 +37,11 @@ const LIVE =
 const AGAIN = (method: string) =>
   `<script>addEventListener("fk:server",()=>{if(!document.querySelector("script[type=module]"))location.${method === "GET" ? "reload()" : "replace(location.pathname+location.search)"}})</script>`;
 
-/** fk dev's error overlay (src/dev-overlay.ts), its source as a script each page ends with. */
+/** fk dev's error overlay (src/dev/overlay.ts), its source as a script each page ends with. */
 const OVERLAY = `<script>(${overlay.toString()})()</script>`;
 
 /**
- * fk dev's relay (src/dev-relay.ts), its source as a script: the page's console and its errors
+ * fk dev's relay (src/dev/relay.ts), its source as a script: the page's console and its errors
  * to fk dev's terminal, with the app's files and lines (#137). Written before the app's modules
  * run (they are deferred), so what they log as they start is sent too.
  */
@@ -83,7 +83,7 @@ function devForeign(request: Request): string | null {
  * those it imports from outside its folder), the packages and fk itself stay
  * as they are, so a save costs what the app's own modules cost to evaluate. The client is a bundle
  * of Bun's dev server, with hot module replacement: a saved component
- * updates in place on the page (see src/hot.ts). Its script tags go into
+ * updates in place on the page (see src/dev/hot.ts). Its script tags go into
  * each page.
  */
 async function serveSSR(server: string, client: string, regenerate?: () => void) {
@@ -134,7 +134,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     const data = /^(.*?)\/__fk\/[\w-]+\.json$/.exec(p);
     return data !== null ? `${r.method} ${data[1] || "/"} (data)` : `${r.method} ${p}`;
   };
-  // for the assistant tools (src/dev-state.ts): the errors seen, and the terminal's last lines
+  // for the assistant tools (src/dev/state.ts): the errors seen, and the terminal's last lines
   const errorsSeen = new Ring<DevError & { time: string; otherFrames?: number }>(50);
   const lines = new Ring<string>(500);
   /** An error written in the terminal as the overlay shows it, and kept for the `errors` tool. */
@@ -299,7 +299,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const live = enc.encode(RELAY + LIVE + OVERLAY);
   // a browser's stacks mapped through the dev bundle's source maps (this server's own)
   const maps = new SourceMaps(() => `http://localhost:${s!.port}`);
-  /** What the page's relay sent, written in the terminal: the app's file and line of a warning, an error (see src/dev-log.ts). */
+  /** What the page's relay sent, written in the terminal: the app's file and line of a warning, an error (see src/dev/log.ts). */
   const logged = async (log: BrowserLog) => {
     const frames = (await maps.map(parseStack(log.stack ?? ""))).map((f) => ({
       ...f,
@@ -317,7 +317,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
     if (log.level === "warn" || log.level === "error") console.error(line);
     else console.log(line);
   };
-  // the assistant tools (src/dev-state.ts): the open pages asked what they show, their answers by the question's id
+  // the assistant tools (src/dev/state.ts): the open pages asked what they show, their answers by the question's id
   const asked = new Map<string, unknown[]>();
   const tools: DevState = {
     errors: errorsSeen,
@@ -384,7 +384,7 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
         const origin = request.headers.get("origin");
         return origin !== null && origin !== new URL(request.url).origin;
       };
-      // the assistant tools: MCP, and the same answers as JSON with a GET (src/dev-state.ts)
+      // the assistant tools: MCP, and the same answers as JSON with a GET (src/dev/state.ts)
       // (an assistant's: from this machine, even with --host, and from no page of another site; an
       // <img> of one sends no Origin, its Sec-Fetch-Site says so)
       const tool = /^\/__fk\/dev\/([a-z]+)$/.exec(path);

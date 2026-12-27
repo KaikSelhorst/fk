@@ -13,7 +13,7 @@
 // MCP here is what its Streamable HTTP transport needs of a server with tools
 // only: JSON-RPC over a POST answered with JSON (initialize, tools/list,
 // tools/call, ping; a notification answered 202). No package.
-import type { DevError } from "./dev-overlay";
+import type { DevError } from "./overlay";
 
 /** The last `size` things pushed, oldest first. */
 export class Ring<T> {

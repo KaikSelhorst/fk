@@ -1,4 +1,4 @@
-// Server functions at build time (src/server-fns.ts): what the plugin finds
+// Server functions at build time (src/build/server-fns.ts): what the plugin finds
 // in a module, what the server's and the browser's builds get of it, and the
 // misuses it refuses. Their runtime is in routes.test.ts, an app end to end in
 // cli-routes.test.ts.
@@ -6,8 +6,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fk } from "../src/plugin";
-import { browserSide, checkLocals, fileId, findServerCalls, leftover, mask, serverFiles, serverName, serverSide } from "../src/server-fns";
+import { fk } from "../src/build/plugin";
+import { browserSide, checkLocals, fileId, findServerCalls, leftover, mask, serverFiles, serverName, serverSide } from "../src/build/server-fns";
 
 const MODULE = `import { error, server } from "fk/routes";
 import { db } from "./db";

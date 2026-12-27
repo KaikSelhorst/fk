@@ -22,7 +22,7 @@ import { join } from "node:path";
 import { defaultBrowser, openBrowser, serveDir } from "./cdp";
 import type { BunPlugin } from "bun";
 import { svelte, vue } from "./build";
-import { fk } from "../../src/plugin";
+import { fk } from "../../src/build/plugin";
 import { N } from "./animate/shared";
 
 const args = Bun.argv.slice(2);

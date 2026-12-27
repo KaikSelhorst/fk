@@ -3,7 +3,7 @@
 // the stream's script, then the page hydrated (a click updates it), with no
 // template, script or marker of the stream left. Usage: bun experiments/stream/check.ts
 import { join } from "node:path";
-import { fk } from "../../../../src/plugin";
+import { fk } from "../../../../src/build/plugin";
 import { defaultBrowser, openBrowser } from "../../cdp";
 
 const out = join(import.meta.dir, "../../dist-stream");

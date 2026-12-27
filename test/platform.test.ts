@@ -6,15 +6,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SRC = join(import.meta.dir, "../src");
-/** Files that run at the build or in fk dev only, on Bun: never in a built server. */
-const BUILD_ONLY = new Set(["plugin.ts", "ssr-plugin.ts", "dev-plugin.ts", "dev-overlay.ts", "fonts.ts", "routes-scan.ts", "server-fns.ts", "hot.ts"]);
+/** Folders that run at the build or in fk dev only, on Bun, never in a built server; and the platforms' own. */
+const ELSEWHERE = /^(build|cli|compiler|dev|platform)[\\/]/;
 
 test("the code a built server runs uses no Bun API (src/platform/ holds the platforms')", () => {
-  const files = [
-    ...readdirSync(SRC).filter((f) => /\.tsx?$/.test(f) && !BUILD_ONLY.has(f)),
-    ...readdirSync(join(SRC, "server")).map((f) => "server/" + f),
-    ...readdirSync(join(SRC, "public")).map((f) => "public/" + f),
-  ];
+  const files = (readdirSync(SRC, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !ELSEWHERE.test(f));
+  // (the walk reads the folders below: a file of each)
+  expect(files.map((f) => f.replaceAll("\\", "/"))).toEqual(expect.arrayContaining(["dom.ts", "routes/pages.ts", "server/dom.ts", "public/routes.ts"]));
   const found: string[] = [];
   for (const f of files) {
     const lines = readFileSync(join(SRC, f), "utf8").split("\n");

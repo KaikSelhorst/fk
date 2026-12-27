@@ -1,7 +1,7 @@
 // The server and the client fk writes from routes/ (.fk/), and its types.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
-import { appFile, guarded, manifest, routeTypes, scanRoutes, sessionFile } from "../routes-scan";
+import { appFile, guarded, manifest, routeTypes, scanRoutes, sessionFile } from "../build/routes-scan";
 import { deployBase, staticBuild } from "./args";
 import { readLocales, routeMessages } from "./messages";
 import { cssFiles } from "./plugins";

@@ -1,8 +1,8 @@
-// fk dev's relay (src/dev-relay.ts), in the browser: run from its source, as
+// fk dev's relay (src/dev/relay.ts), in the browser: run from its source, as
 // fk dev writes it into each page (so it uses nothing from outside itself),
 // with the page's globals given: what it sends to fk dev's terminal (#137).
 import { describe, expect, test } from "bun:test";
-import { relay } from "../src/dev-relay";
+import { relay } from "../src/dev/relay";
 
 class FakeNode {
   constructor(public nodeName: string) {}

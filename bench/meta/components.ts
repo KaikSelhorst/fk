@@ -6,7 +6,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const root = join(import.meta.dir, "../..");
-const { fk } = await import("../../src/plugin");
+const { fk } = await import("../../src/build/plugin");
 const dir = mkdtempSync(join(root, ".bench-components-"));
 // each: the app with the component, the same without, and what both declare first (another signal)
 const apps: Record<string, [string, string, string?]> = {

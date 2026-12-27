@@ -10,7 +10,7 @@
 // - browserLine / requestLine: what the browser logs, and each request
 import { readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
-import type { DevError } from "./dev-overlay";
+import type { DevError } from "./overlay";
 
 type Frame = NonNullable<DevError["stack"]>[number];
 
@@ -240,7 +240,7 @@ export class SourceMaps {
 // What the browser logs, and each request
 // ---------------------------------------------------------------------------
 
-/** What the page's relay sends (see src/dev-relay.ts). */
+/** What the page's relay sends (see src/dev/relay.ts). */
 export interface BrowserLog {
   level: "log" | "info" | "warn" | "error" | "debug" | "uncaught" | "rejection" | "caught";
   /** console's arguments as text; for an uncaught error or a rejection, its message */

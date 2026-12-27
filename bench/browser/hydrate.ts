@@ -11,7 +11,7 @@
 // Usage: bun hydrate.ts [--rows 1000] [--runs 10] [--throttle 4] [--only fk,solid]
 import type { BunPlugin } from "bun";
 import { join } from "node:path";
-import { fk } from "../../src/plugin";
+import { fk } from "../../src/build/plugin";
 import { defaultBrowser, openBrowser, serveDir } from "./cdp";
 import { buildLabels } from "./shared/data";
 

@@ -1,6 +1,6 @@
 // fk dev's relay, in the browser: what the page logs and what fails in it,
 // sent to fk dev, which writes it in its terminal with the app's file and
-// line (see src/dev-log.ts). For whoever reads the terminal and not the
+// line (see src/dev/log.ts). For whoever reads the terminal and not the
 // browser's console: an AI assistant, mostly. fk dev writes this function
 // into each page it serves (its source, as a script, before the app's
 // modules run), never a build: 0 B in production.
@@ -134,7 +134,7 @@ export function relay(): void {
     if (keys.length > 50) out["…"] = `${keys.length - 50} more keys`;
     return out;
   };
-  // fk dev asking what the page shows (an assistant's tool: see src/dev-state.ts), on its live channel
+  // fk dev asking what the page shows (an assistant's tool: see src/dev/state.ts), on its live channel
   addEventListener("fk:state", (e) => {
     const id = (e as CustomEvent<string>).detail;
     const hook = (name: string) => {

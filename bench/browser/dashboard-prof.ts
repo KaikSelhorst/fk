@@ -6,7 +6,7 @@
 // Usage: bun dashboard-prof.ts [--framework fk] [--ticks 200] [--throttle 1] [--phase tick|create]
 import { join } from "node:path";
 import { defaultBrowser, openBrowser, serveDir } from "./cdp";
-import { fk } from "../../src/plugin";
+import { fk } from "../../src/build/plugin";
 
 const args = Bun.argv.slice(2);
 const opt = (n: string, d: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1]! : d);

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 import { CLI, freePort, reachable, dev } from "./cli-helpers";
 
 describe("WebSockets", () => {

@@ -1,4 +1,4 @@
-// Server functions at build time (run by the fk plugin, src/plugin.ts): a
+// Server functions at build time (run by the fk plugin, src/build/plugin.ts): a
 // module's `const name = server(fn)` at its top level, `server` imported from
 // fk/routes. Each gets an id, its file (relative to the app's folder) and its
 // name: "lib/posts.ts#like".
@@ -19,8 +19,8 @@
 // comments, template literals, regexes, JSX, brackets).
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
-import { matching } from "./compiler/props";
-import { FN } from "./fn";
+import { matching } from "../compiler/props";
+import { FN } from "../fn";
 
 const EXPR_KEYWORDS = new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await", "default", "extends"]);
 const isIdentStart = (c: string) => /[A-Za-z_$\u0080-\uffff]/.test(c);

@@ -1,9 +1,9 @@
-// A server function's body read as it comes: src/form-body.ts, and fnResponse's limit.
+// A server function's body read as it comes: src/routes/form-body.ts, and fnResponse's limit.
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BadBody, formBody, jsonBody, TooLarge } from "../src/form-body";
+import { BadBody, formBody, jsonBody, TooLarge } from "../src/routes/form-body";
 import { fnResponse, server, serving } from "../src/routes";
 import { disk } from "../src/platform/bun";
 

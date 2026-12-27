@@ -1,4 +1,4 @@
-// File-based routing: the scan of a routes/ folder (src/routes-scan.ts) and
+// File-based routing: the scan of a routes/ folder (src/build/routes-scan.ts) and
 // the matching fk/routes does with it. The app end to end (server, data,
 // the browser's bundle) is in cli-routes.test.ts.
 import { describe, expect, test } from "bun:test";
@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, d1Store, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, handshakes, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule } from "../src/routes";
 import "./dom-shim";
 import { FkElement } from "../src/internal";
-import { manifest, routeKey, routeTypes, scanRoutes } from "../src/routes-scan";
+import { manifest, routeKey, routeTypes, scanRoutes } from "../src/build/routes-scan";
 
 /** A routes/ folder with these files (path → content). */
 function folder(files: Record<string, string>): string {

@@ -5,10 +5,10 @@
 // <Show>, an import from React), each at its file and line, with the fix.
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
-import { mask } from "./server-fns";
+import { mask } from "../build/server-fns";
 
 /** fk's own source folder (its modules, as a build's message names them). */
-const FK_SRC = dirname(import.meta.path);
+const FK_SRC = dirname(import.meta.dir);
 
 /** One thing `fk check` found. */
 export interface Problem {
@@ -231,8 +231,8 @@ export function fromBuild(log: { message: string; level?: string; position?: { f
   message = message.replace(/^fk: /, "");
   // fk's own modules as the app imports them ("../../src/index.ts" is fk, ".../src/router.ts" fk/router)
   // (Bun writes them from the folder fk runs in)
-  message = message.replace(/"((?:[^"]*?[\\/])?src[\\/]([\w-]+)\.ts)"/g, (all, path: string, name: string) =>
-    resolve(path) === resolve(FK_SRC, `${name}.ts`) ? `"${name === "index" ? "fk" : `fk/${name}`}"` : all,
+  message = message.replace(/"((?:[^"]*?[\\/])?src[\\/]((?:public[\\/]|build[\\/])?)([\w-]+)\.ts)"/g, (all, path: string, folder: string, name: string) =>
+    resolve(path) === resolve(FK_SRC, folder, `${name}.ts`) ? `"${name === "index" ? "fk" : `fk/${name}`}"` : all,
   );
   const out: Problem = { level: log.level === "warning" ? "warning" : "error", message };
   if (file !== undefined) {

@@ -1,6 +1,6 @@
-// fk dev's assistant tools (src/dev-state.ts): the tools' answers, MCP over HTTP, the routes listed.
+// fk dev's assistant tools (src/dev/state.ts): the tools' answers, MCP over HTTP, the routes listed.
 import { describe, expect, test } from "bun:test";
-import { callTool, mcp, Ring, routesOf, TOOLS, type DevState } from "../src/dev-state";
+import { callTool, mcp, Ring, routesOf, TOOLS, type DevState } from "../src/dev/state";
 
 const state = (over: Partial<DevState> = {}): DevState => {
   const errors = new Ring<any>(50);

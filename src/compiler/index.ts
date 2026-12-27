@@ -1,4 +1,4 @@
-// fk JSX compiler (run by the Bun plugin, src/plugin.ts). It does two things:
+// fk JSX compiler (run by the Bun plugin, src/build/plugin.ts). It does two things:
 //
 // - keeps every JSX expression live: expressions that may read a signal are
 //   passed to the runtime as getters (live.ts), component props as getters

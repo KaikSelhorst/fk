@@ -4,7 +4,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 
 const dir = mkdtempSync(join(import.meta.dir, ".fk-lines-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));

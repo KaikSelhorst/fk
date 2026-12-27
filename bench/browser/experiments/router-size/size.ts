@@ -4,7 +4,7 @@
 // also has a live attribute and text, as real apps do: what the router shares
 // with them is not counted as its own.
 // Usage: bun experiments/router-size/size.ts
-import { fk } from "../../../../src/plugin";
+import { fk } from "../../../../src/build/plugin";
 
 for (const f of ["without", "with"]) {
   const r = await Bun.build({

@@ -2,7 +2,7 @@
 // what the middleware above it returned.
 import type { Json } from "../api";
 import type { AnyComponent } from "../dom";
-import type { Disk } from "../form-body";
+import type { Disk } from "./form-body";
 import type { Params, ParamsOf, Register, RouteKey, RouteMap } from "../router";
 import type { SessionStore } from "./sessions";
 
@@ -146,7 +146,7 @@ export interface RouteModule {
   origins?: readonly string[] | "*";
 }
 
-/** A route file, as the CLI writes the manifest (see routes-scan.ts). */
+/** A route file, as the CLI writes the manifest (see src/build/routes-scan.ts). */
 export interface RouteEntry {
   id: string;
   kind: "page" | "layout" | "endpoint" | "middleware" | "error";
@@ -156,9 +156,9 @@ export interface RouteEntry {
   seg: string;
   /** whether it exports load */
   load: boolean;
-  /** a page left out of pages() (a sitemap): its own JSX asks not to be indexed, or its load only redirects (read from its code, see routes-scan.ts) */
+  /** a page left out of pages() (a sitemap): its own JSX asks not to be indexed, or its load only redirects (read from its code, see src/build/routes-scan.ts) */
   noindex?: boolean;
-  /** in the browser's manifest: a page without a load, under a middleware. A navigation to it asks the server all the same, for the middleware's answer (see routes-scan.ts) */
+  /** in the browser's manifest: a page without a load, under a middleware. A navigation to it asks the server all the same, for the middleware's answer (see src/build/routes-scan.ts) */
   guarded?: boolean;
   /** the module (the server imports them all), or its import (the browser loads it when needed) */
   mod: RouteModule | (() => Promise<RouteModule>);

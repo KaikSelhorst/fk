@@ -4,7 +4,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { compile } from "../src/compiler";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 
 const LINK = `const N = () => <nav><a href="/">home</a></nav>;`;
 

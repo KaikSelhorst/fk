@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { For, hydrate, onCleanup, render, signal } from "fk";
 import { $register } from "fk/internal/hot";
-import { fk } from "../src/plugin";
+import { fk } from "../src/build/plugin";
 import { serverRender } from "./ssr-helpers";
 import * as hot from "./ssr/hot";
 
