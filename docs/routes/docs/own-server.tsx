@@ -28,7 +28,8 @@ const OwnServer = () => (
     <p>
       <code>renderToResponse</code> writes the whole document, with the client's script and <a href="/docs/styles">stylesheet</a> in it.
       Its options change that: <code>stream: false</code>, <code>head</code>, <code>lang</code>, <code>headers</code>, <code>client</code>,{" "}
-      <code>styles</code>, <code>prefix</code> and <code>suffix</code>. <code>renderToString</code> and{" "}
+      <code>styles</code>, <code>prefix</code>, <code>suffix</code>, and <code>nonce</code> (a Content-Security-Policy's, for the scripts
+      of a streamed page: a new one for each request). <code>renderToString</code> and{" "}
       <code>renderToStream</code> give the app's markup alone, to place yourself. <code>renderToResponse</code> also answers the calls
       to <a href="/docs/server-functions">server functions</a>.
     </p>

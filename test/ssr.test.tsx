@@ -839,7 +839,7 @@ describe("a route's load that fails once the page's start is streamed (#437)", (
       // the tags only the page sent had go, the error page's come
       expect(/<template id="fk-o">(.*?)<\/template>/.exec(r.text)![1]).toBe('<title data-fk="title">Late</title>');
       expect(/<template id="fk-n">(.*?)<\/template>/.exec(r.text)![1]).toContain(`<title data-fk="title">Error ${says.slice(0, 3)}</title>`);
-      const [, page, , after] = /<template id="fk-p">([^]*)<\/template><script>\((function[^]*?)<\/script>([^]*)$/.exec(r.text)!;
+      const [, page, , after] = /<template id="fk-p">([^]*)<\/template><script nonce="[^"]+">\((function[^]*?)<\/script>([^]*)$/.exec(r.text)!;
       expect(after).toBe(`<script type="fk/data">${JSON.stringify({ "!": { at: "late-error", status: Number(says.slice(0, 3)), body } })}</script></div><script type="module" src="/client.js"></script></body></html>`);
       const real = globalThis.fetch;
       const asked: unknown[] = [];

@@ -511,7 +511,10 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       // a page: the reload's script and the overlay at its end, and what failed for it
       const again = res.status >= 400 ? AGAIN(request.method) : "";
       const tail = failed === null && again === "" ? live : enc.encode(`${failed === null ? "" : `<script type="application/json" id="fk-error">${JSON.stringify(failed).replace(/</g, "\\u003c")}</script>`}${RELAY}${LIVE}${OVERLAY}${again}`);
-      const body = res.body!.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(tail) }));
+      // (the page's policy lets the scripts with its nonce run: fk dev's too, each at the start of what it is)
+      const nonce = /'nonce-([\w+/=-]+)'/.exec(res.headers.get("content-security-policy") ?? "")?.[1];
+      const end = nonce === undefined ? tail : enc.encode(new TextDecoder().decode(tail).replace(/<script>(?=\(|addEventListener)/g, `<script nonce="${nonce}">`));
+      const body = res.body!.pipeThrough(new TransformStream({ flush: (c) => c.enqueue(end) }));
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     },
   };

@@ -126,15 +126,21 @@ const Middleware = () => (
     `}</Code>
     <h2>On the way out</h2>
     <Code title="routes/middleware.ts">{`
+      import { nonce, type MiddlewareArgs } from "fk/routes";
+
       export default ({ onResponse, url }: MiddlewareArgs<"/middleware">) => {
         onResponse((response) => {
-          response.headers.set("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'");
+          response.headers.set("content-security-policy", \`default-src 'self'; script-src 'self' 'nonce-\${nonce()}'; style-src 'self' 'unsafe-inline'\`);
           // a page gone for good: another answer in its place
           // (one slash at its start: /blog//evil.com would be //evil.com, another site's URL)
           if (response.status === 404 && url.pathname.startsWith("/blog/")) return Response.redirect(new URL(url.pathname.slice(5).replace(/^\\/+/, "/"), url), 301);
         });
       };
     `}</Code>
+    <p>
+      <code>nonce()</code> is one for each request, which fk writes on the inline scripts of a streamed page: see{" "}
+      <a href="/docs/security#nonce">Security</a>.
+    </p>
     <p>
       Every load and endpoint under the folder gets the <code>locals</code>; their types come from the files, see{" "}
       <a href="/docs/typed-routes">Typed routes</a>.

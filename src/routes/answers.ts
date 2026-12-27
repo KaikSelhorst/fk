@@ -87,7 +87,7 @@ export function localsOf(mws: RouteEntry[], params: Params, url: URL, request: R
     if (q === undefined) {
       q = p.then(async (locals) => {
         const fn = (m.mod as RouteModule).default as unknown as (args: MiddlewareArgs) => unknown;
-        const out = await inScope(locals, request, () => fn({ params, url, request, locals, onResponse: (f: OnResponse) => responseFns(done).push(f) } as MiddlewareArgs));
+        const out = await inScope(locals, request, () => fn({ params, url, request, locals, onResponse: (f: OnResponse) => responseFns(done).push((res, error) => inScope(locals, request, () => f(res, error))) } as MiddlewareArgs));
         if (out instanceof Response) throw out;
         const next = out == null ? locals : { ...locals, ...(out as Locals) };
         // for a load that reads them at once

@@ -312,6 +312,7 @@ const likes = resource(() => slug, countLikes);   // a server function as a fetc
 - A server function is a public endpoint: check the input (schema) and the caller (`locals()`) inside it.
 - In a load it can be called too: `(await getCart()).data`.
 - Cookies (any load, endpoint, middleware, server function): `cookies().get("x")`, `cookies().set("x", v, { maxAge })` (HttpOnly, Lax, Secure, Path=/ by default), `cookies().delete("x")`.
+- A Content-Security-Policy: `nonce()` in the middleware's `onResponse` gives the request's nonce (`script-src 'self' 'nonce-…'`), which fk writes on a streamed page's scripts.
 
 Forms, with or without JavaScript:
 

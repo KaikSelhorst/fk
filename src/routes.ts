@@ -22,7 +22,7 @@
 // The code is in src/routes/, a file per subject; this one lists what the
 // rest of fk, the server and the code fk writes import of it.
 export { server } from "./fn";
-export { cookies, serving, type CookieOptions, type Cookies } from "./routes/request";
+export { cookies, nonce, nonceOf, serving, type CookieOptions, type Cookies } from "./routes/request";
 export {
   checkSessions,
   configureSessions,

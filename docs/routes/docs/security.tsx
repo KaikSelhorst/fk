@@ -211,17 +211,24 @@ const Security = () => (
       <code>onResponse</code>:
     </p>
     <Code title="routes/middleware.ts">{`
+      import { nonce, type MiddlewareArgs } from "fk/routes";
+
       // the headers fk does not set, on every answer
       export default ({ onResponse }: MiddlewareArgs<"/middleware">) => {
         onResponse((response) => {
           const h = response.headers;
-          h.set("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'");
+          h.set("content-security-policy", \`default-src 'self'; script-src 'self' 'nonce-\${nonce()}'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'\`);
           h.set("x-content-type-options", "nosniff");
           h.set("referrer-policy", "strict-origin-when-cross-origin");
           h.set("strict-transport-security", "max-age=63072000; includeSubDomains");
         });
       };
     `}</Code>
+    <p id="nonce">
+      <code>nonce()</code> is the request's own, new for each. A page that <a href="/docs/server">streams</a> puts its content in place
+      with small inline scripts, and fk writes the nonce on them: a policy without it leaves the fallback on the page until the app's
+      bundle arrives. A script injected in the page has none, and does not run; <code>'unsafe-inline'</code> would let it.
+    </p>
     <p>
       <b>Limits</b> other than a server function's body are a proxy's or the app's to set: how large an endpoint's body is (Bun takes
       128 MB by default), and how often one client may call.

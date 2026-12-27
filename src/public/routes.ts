@@ -6,6 +6,7 @@ export {
   error,
   redirect,
   cookies,
+  nonce,
   locals,
   formResult,
   pending,

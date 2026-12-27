@@ -386,6 +386,58 @@ export default () => <p>dashboard</p>;
     }
   }, 60000);
 
+  test("nonce(): the request's, on each inline script of a streamed page, the built server's and fk dev's (#494)", async () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-nonce-"));
+    const part = (fails: string) => `import { ErrorBoundary, resource, Suspense } from "fk";
+import { redirect } from "fk/routes";
+const boom = (): string => { ${fails}; };
+const Late = (p: { bad?: boolean }) => { const r = resource(async () => (await Bun.sleep(30), "late")); return <p>{r.value === undefined ? "" : p.bad ? boom() : r.value}</p>; };
+`;
+    write(top, {
+      "routes/middleware.ts": `import { locals, nonce, type MiddlewareArgs } from "fk/routes";
+export default ({ onResponse, url }: MiddlewareArgs<"/middleware">) => {
+  // asked in the callback only, once the page's start is written: the same one; and the request's locals are there
+  onResponse((r) => { r.headers.set("content-security-policy", "script-src 'self' 'nonce-" + nonce() + "'"); r.headers.set("x-locals", typeof locals()); });
+};
+`,
+      "routes/index.tsx": part('throw new Error("broke")') + 'export default () => <><Suspense fallback={<i>wait</i>}><Late /></Suspense><ErrorBoundary fallback={<b>caught</b>}><Suspense fallback={<i>wait</i>}><Late bad /></Suspense></ErrorBoundary></>;\n',
+      "routes/fails.tsx": part('throw new Error("broke")') + "export default () => <Suspense fallback={<i>wait</i>}><Late bad /></Suspense>;\n",
+      "routes/away.tsx": part('throw redirect("/")') + "export default () => <Suspense fallback={<i>wait</i>}><Late bad /></Suspense>;\n",
+    });
+    const env = { ...process.env, PORT: String(freePort()) };
+    const devPort = String(freePort());
+    const procs: ReturnType<typeof Bun.spawn>[] = [];
+    try {
+      expect(Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "ignore", stderr: "pipe" }).stderr.toString()).toBe("");
+      procs.push(Bun.spawn([process.execPath, "dist/server.js"], { cwd: top, env, stdout: "ignore", stderr: "ignore" }));
+      procs.push(Bun.spawn([process.execPath, CLI, "dev", "--port", devPort], { cwd: top, stdout: "ignore", stderr: "ignore" }));
+      for (const [port, tools] of [[env.PORT, 0], [devPort, 3]] as const) {
+        const base = `http://localhost:${port}`;
+        for (let i = 0; i < 200 && !(await reachable(`${base}/`)); i++) await Bun.sleep(50);
+        const seen = new Set<string>();
+        // what each has: the boundaries' script and each one's, the ErrorBoundary's; the error page's; the redirect's
+        for (const [path, own, has] of [["/", 4, '$fke("'], ["/fails", 2, 'id="fk-p"'], ["/away", 2, 'location.replace("/")']] as const) {
+          const r = await fetch(base + path);
+          const given = /'nonce-([^']+)'/.exec(r.headers.get("content-security-policy")!)![1]!;
+          expect(Buffer.from(given, "base64").length).toBe(16);
+          seen.add(given);
+          expect(r.headers.get("x-locals")).toBe("object");
+          const html = await r.text();
+          expect(html).toContain(has);
+          // (a script with a src is the policy's 'self'; one with JSON does not run)
+          const inline = [...html.matchAll(/<script(?![^>]*\b(?:src=|type="(?:fk\/data|application\/json)"))([^>]*)>/g)].map((m) => m[1]);
+          expect(new Set(inline)).toEqual(new Set([` nonce="${given}"`]));
+          expect(inline.length).toBeGreaterThanOrEqual(own + tools);
+        }
+        expect(seen.size).toBe(3);
+      }
+    } finally {
+      for (const p of procs) p.kill();
+      await Promise.all(procs.map((p) => p.exited));
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("fk dev: no error page, a plain page with the status; a server function called while a page renders, said once", async () => {
     const top = mkdtempSync(join(import.meta.dir, ".fk-errors-"));
     const files = { ...APP };

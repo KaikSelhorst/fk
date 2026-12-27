@@ -13,7 +13,7 @@
 // `ssr: true` (fk/ssr-plugin as a preload, or in Bun.build). It writes each
 // template as a string and loads the server's DOM layer (src/server/dom.ts).
 import { createRoot } from "./reactive";
-import { fnResponse, lateAnswer, logError, routeTail, statusLine } from "./routes";
+import { fnResponse, lateAnswer, logError, nonceOf, routeTail, statusLine } from "./routes";
 import { shared } from "./resource";
 import { rtl } from "./head";
 import { scriptUrl } from "./elements";
@@ -26,6 +26,11 @@ export interface RenderOptions {
   prefix?: string;
   /** written after the app (the container's end, the client's script) */
   suffix?: string;
+  /**
+   * a Content-Security-Policy's nonce, on the scripts a streamed page puts its content in place with
+   * (`script-src 'nonce-…'`): one for each request. A page of `routes/` has the request's, `nonce()`
+   */
+  nonce?: string;
 }
 
 /** What one render of the page collected besides its markup (see head.ts). */
@@ -150,6 +155,7 @@ async function renderPage(code: () => unknown, options: RenderOptions): Promise<
  */
 export function renderToStream(code: () => unknown, options: RenderOptions = {}, onShell?: (page: Page, later: number) => void, late?: Late): ReadableStream<Uint8Array> {
   const passes = options.passes ?? 10;
+  const run = scriptOf(options.nonce);
   const encoder = new TextEncoder();
   // the reader gone (the client disconnected): nothing more rendered nor written, the page's owner disposed
   let cancelled = false;
@@ -208,7 +214,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
         }
         onShell?.(page, later.length);
         const prefix = held ? defaults(prefixOf(options, page), page) : "";
-        write((late?.over !== undefined ? inPlace(late.over, page, prefix, html) : prefix + html) + (later.length > 0 ? SWAP : ""));
+        write((late?.over !== undefined ? inPlace(run, late.over, page, prefix, html) : prefix + html) + (later.length > 0 ? run(SWAP) : ""));
         // each boundary when its loads end, then the boundaries inside it
         // an ErrorBoundary's fallback streamed (see Catcher): its script once, its markers cleared at the end
         let caught = false;
@@ -227,7 +233,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           let e = thrown;
           for (let c = b.catcher; ; c = c.up) {
             // a redirect thrown once its data came (the page is sent already): the browser goes there
-            const to = redirected(e);
+            const to = redirected(run, e);
             if (typeof to === "string") return write(to);
             if (to !== null) e = to;
             // (a Response is the page's answer, not an error to show)
@@ -250,7 +256,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
                 await Promise.all(wait);
                 if (cancelled || lost || gone(c.up, "used")) return;
               }
-              write(`${caught ? "" : CATCH}<template id="fk-e${id}">${html}</template><script>$fke("${id}")</script>`);
+              write(`${caught ? "" : run(CATCH)}<template id="fk-e${id}">${html}</template>${run(`$fke("${id}")`)}`);
               caught = true;
               return;
             } catch (x) {
@@ -265,7 +271,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           }
           if (!(e instanceof Response)) logError(e);
           data["!" + b.id] = 1;
-          write(`<template id="fk-b${b.id}">${statusLine(e instanceof Response ? e.status : 500)}</template><script>$fks("${b.id}")</script>`);
+          write(`<template id="fk-b${b.id}">${statusLine(e instanceof Response ? e.status : 500)}</template>${run(`$fks("${b.id}")`)}`);
         };
         const send = async (b: Later): Promise<void> => {
           let wait = b.wait;
@@ -285,7 +291,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
             }
             marked ||= streaming.marked;
             const head = r.head.size > 0 ? `<template id="fk-h${b.id}">${[...r.head.values()].join("")}</template>` : "";
-            write(`<template id="fk-b${b.id}">${r.html}</template>${head}<script>$fks("${b.id}")</script>`);
+            write(`<template id="fk-b${b.id}">${r.html}</template>${head}${run(`$fks("${b.id}")`)}`);
             for (const [k, v] of r.head) page.head.set(k, v);
             await Promise.all(r.inside.map(send));
             return;
@@ -298,12 +304,12 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           // nothing more of this page: the one that shows the failure goes on in its stream
           stop();
           const res = await late!.answer(failure[0], page);
-          const to = redirected(res);
+          const to = redirected(run, res);
           if (typeof to === "string") write(to + (late!.end ?? ""));
           else if (!goesOn.has(res)) {
             // no error page: the status alone, and no script of the client's (it would render the page that failed)
             const text = statusLine(res.status);
-            write(inPlace(page, { ...newPage(), head: new Map([["title", `<title>${text}</title>`]]) }, options.prefix ?? "", `<h1>${text}</h1>`) + (late!.end ?? ""));
+            write(inPlace(run, page, { ...newPage(), head: new Map([["title", `<title>${text}</title>`]]) }, options.prefix ?? "", `<h1>${text}</h1>`) + (late!.end ?? ""));
           } else {
             const reader = (res.body as ReadableStream<Uint8Array>).getReader();
             stop = () => void reader.cancel();
@@ -314,7 +320,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
           return;
         }
         // the ErrorBoundaries' markers left (none failed inside them): gone, as the page written at once has none
-        if (marked) write(CLEAR);
+        if (marked) write(run(CLEAR));
         write(dataScript(data) + (options.suffix ?? ""));
         controller.close();
       } catch (e) {
@@ -343,15 +349,22 @@ const goesOn = new WeakSet<Response>();
 /** The microtasks a boundary's load may take to fail and still give the page its status (a middleware's locals, the load, its result). */
 const SETTLE = 30;
 
+/** An inline script of fk's, with the page's nonce when it has one. */
+type Run = (code: string) => string;
+const scriptOf = (nonce: string | undefined): Run => {
+  const open = nonce === undefined ? "<script>" : `<script nonce="${escAttr(nonce)}">`;
+  return (code) => `${open}${code}</script>`;
+};
+
 /**
  * A redirect as a script in a page already sent (null: `e` is none). One to a javascript: URL would run
  * in the page, as no Location header does: an error, as redirect()'s.
  */
-function redirected(e: unknown): string | Error | null {
+function redirected(run: Run, e: unknown): string | Error | null {
   const to = e instanceof Response && e.status >= 300 && e.status < 400 ? e.headers.get("location") : null;
   if (to === null) return null;
   if (scriptUrl("href", to)) return new Error("a redirect to a javascript: URL, which would run as code in the page: redirect to a path or a URL");
-  return `<script>location.replace(${JSON.stringify(to).replace(/</g, "\\u003c")})</script>`;
+  return run(`location.replace(${JSON.stringify(to).replace(/</g, "\\u003c")})`);
 }
 
 /**
@@ -359,7 +372,7 @@ function redirected(e: unknown): string | Error | null {
  * tags in the head (those of `prefix` too: its error page's CSS), the `<html>`'s attributes; the tags
  * only the page before had go.
  */
-function inPlace(sent: Page, page: Page, prefix: string, html: string): string {
+function inPlace(run: Run, sent: Page, page: Page, prefix: string, html: string): string {
   const now = new Set(page.head.values());
   const old = [...sent.head.values()].filter((t) => !now.has(t)).join("");
   const tags = /<head(?:\s[^>]*)?>([^]*)<\/head>/i.exec(prefix)?.[1] ?? "";
@@ -368,7 +381,7 @@ function inPlace(sent: Page, page: Page, prefix: string, html: string): string {
   const attrs = new Set([...sent.html.keys(), ...page.html.keys()]);
   if (attrs.has("lang")) attrs.add("dir");
   const args = JSON.stringify([[...attrs], /<html(?:\s[^>]*)?>/i.exec(prefix)?.[0] ?? ""]).replace(/</g, "\\u003c");
-  return `<template id="fk-o">${old}</template><template id="fk-n">${tags}${own}</template><template id="fk-p">${html}</template><script>(${OVER})(${args})</script>`;
+  return `<template id="fk-o">${old}</template><template id="fk-n">${tags}${own}</template><template id="fk-p">${html}</template>${run(`(${OVER})(${args})`)}`;
 }
 
 /** inPlace()'s script (its own element, and the templates, go with the page before). */
@@ -448,10 +461,13 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   const request = options.request;
   const headers = new Headers(options.headers);
   if (!headers.has("content-type")) headers.set("content-type", "text/html; charset=utf-8");
+  // a page of routes/: what fails once its start is sent is its error page's (see pageResponse)
+  const answer = request !== undefined ? lateAnswer(request) : undefined;
+  const nonce = options.nonce ?? (answer !== undefined ? nonceOf(request!) : undefined);
   // the client: given, or the fk CLI's (fk dev: Bun's dev server's script tags, with hot module replacement)
   const scripts =
     options.client === undefined && process.env.FK_CLIENT_HTML
-      ? [process.env.FK_CLIENT_HTML]
+      ? [nonce === undefined ? process.env.FK_CLIENT_HTML : process.env.FK_CLIENT_HTML.replaceAll("<script>", `<script nonce="${escAttr(nonce)}">`)]
       : ([] as string[]).concat(options.client ?? process.env.FK_CLIENT ?? []).map((src) => `<script type="module" src="${escAttr(src)}"></script>`);
   // its CSS: given, or the fk CLI's (fk dev: Bun's dev server's link tags;
   // built, a small stylesheet written in the page)
@@ -474,6 +490,7 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
     lead === null || page.head.has("meta:charset") || page.head.has("meta:viewport") ? undefined : { lead: withHtml(lead, page), head: options.head ?? "" };
   const doc: RenderOptions = {
     passes: options.passes,
+    nonce,
     prefix: options.prefix ?? `${lead}${options.head ?? ""}</head><body><div id="app">`,
     // (a page's fonts for other scripts, at its end: fk build's FK_ROUTE_LATE, see routeHead; none, and this is not in it)
     // (without routes/, the client's: fk build's FK_CLIENT_LATE, for its own CSS only)
@@ -492,8 +509,6 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
   let shellPage: Page | undefined;
   let shell!: () => void;
   const first = new Promise<void>((r) => (shell = r));
-  // a page of routes/: what fails once its start is sent is its error page's (see pageResponse)
-  const answer = request !== undefined ? lateAnswer(request) : undefined;
   const over = request !== undefined ? overs.get(request) : undefined;
   const body = renderToStream(
     code,
@@ -621,11 +636,11 @@ function defaults(prefix: string, page: Page): string {
  * and scripts leave, so the page ends as renderToString writes it.
  */
 const SWAP =
-  "<script>$fks=function(i){var d=document,t=d.getElementById('fk-b'+i),h=d.getElementById('fk-h'+i),w=d.createTreeWalker(d,128),s,n,x,e,k,q;" +
+  "$fks=function(i){var d=document,t=d.getElementById('fk-b'+i),h=d.getElementById('fk-h'+i),w=d.createTreeWalker(d,128),s,n,x,e,k,q;" +
   "while((s=w.nextNode())&&s.data!=='fk-b'+i);if(!s){t.remove();h&&h.remove();d.currentScript.remove();return}for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-b'+i;n=x){x=n.nextSibling;n.remove()}" +
   "s.replaceWith(t.content);n.remove();t.remove();" +
   "if(h){for(e of[...h.content.children]){if(e.localName==='title'){d.title=e.textContent;d.head.querySelector('title').dataset.fk='title'}else{k=e.getAttribute('data-fk');q=k&&d.head.querySelector('[data-fk=\"'+CSS.escape(k)+'\"]');q?q.replaceWith(e):d.head.append(e)}}h.remove()}" +
-  "d.currentScript.remove()};document.currentScript.remove()</script>";
+  "d.currentScript.remove()};document.currentScript.remove()";
 
 /**
  * The script that shows an ErrorBoundary's fallback (written once, before the first): the nodes between
@@ -634,12 +649,12 @@ const SWAP =
  * there), nothing is shown.
  */
 const CATCH =
-  "<script>$fke=function(i){var d=document,t=d.getElementById('fk-e'+i),w=d.createTreeWalker(d,128),s,n,x;" +
+  "$fke=function(i){var d=document,t=d.getElementById('fk-e'+i),w=d.createTreeWalker(d,128),s,n,x;" +
   "while((s=w.nextNode())&&s.data!=='fk-e'+i);if(!s){t.remove();d.currentScript.remove();return}for(n=s.nextSibling;n.nodeType!==8||n.data!=='/fk-e'+i;n=x){x=n.nextSibling;n.remove()}" +
-  "s.replaceWith(t.content);n.remove();t.remove();d.currentScript.remove()};document.currentScript.remove()</script>";
+  "s.replaceWith(t.content);n.remove();t.remove();d.currentScript.remove()};document.currentScript.remove()";
 /** The ErrorBoundaries' markers left at the end of a streamed page: removed. */
 const CLEAR =
-  "<script>(function(){var w=document.createTreeWalker(document,128),r=[],n;while(n=w.nextNode())if(/^\\/?fk-e\\d+$/.test(n.data))r.push(n);r.forEach(function(n){n.remove()});document.currentScript.remove()})()</script>";
+  "(function(){var w=document.createTreeWalker(document,128),r=[],n;while(n=w.nextNode())if(/^\\/?fk-e\\d+$/.test(n.data))r.push(n);r.forEach(function(n){n.remove()});document.currentScript.remove()})()";
 
 /** The resources' values, as JSON safe inside a script element (nothing if there are none). */
 function dataScript(data: Record<string, unknown>): string {

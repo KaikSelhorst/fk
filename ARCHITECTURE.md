@@ -542,6 +542,12 @@ under Suspense, the page's shell gone) throws instead of losing the cookie;
 a request that sets none pays that one entry. The middleware runs in the
 request's scope too, so it reads them.
 
+`nonce()` is kept with the request's loads too (`nonceOf`), made by whichever
+asks first: the middleware for its policy, or `renderToStream`, whose inline
+scripts (`scriptOf` in `src/server.ts`) all have it. An `onResponse` callback
+runs in the request's scope, so it is asked there, after the page's start is
+written. `fk dev` reads it back from the answer's header for its own scripts.
+
 `formResult` brings a form's result back across its 303. `fnResponse`, for
 a form the browser posted (no `x-fk-call`) with a page to go back to, puts
 what the function gave (`{ i, p, d, t }`, or an error()'s `{ i, p, e, s, t }`:

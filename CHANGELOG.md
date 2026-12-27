@@ -208,6 +208,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   while a request is answered: the server has one for every reader, who are sent
   what it was given for another. The Server rendering guide says where a request's
   data goes. (#492)
+- `nonce()` from `fk/routes`: the request's, for a Content-Security-Policy's
+  `script-src`. fk writes it on the inline scripts a streamed page puts its content
+  in place with, which the policy in the guides refused; `renderToResponse` and
+  `renderToStream` take a `nonce`. An `onResponse` callback runs in its request's
+  scope: `nonce()`, `locals()` and `cookies().get()` work in it. (#494)
 
 ## [0.57.4] - 2026-12-24
 

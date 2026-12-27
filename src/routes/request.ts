@@ -197,6 +197,25 @@ export function cookies(): Cookies {
   return jarFor(s.request).api;
 }
 
+/** A request's nonce, made when first asked: 128 random bits. */
+export function nonceOf(request: Request): string {
+  const done = runs(request);
+  let n = done.get("nonce") as string | undefined;
+  if (n === undefined) done.set("nonce", (n = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))))));
+  return n;
+}
+
+/**
+ * On the server: the request's nonce, for a Content-Security-Policy's
+ * `script-src 'nonce-…'`: the one fk writes on the scripts a streamed page
+ * puts its content in place with. The same however many times it is asked.
+ */
+export function nonce(): string {
+  const s = scope?.getStore();
+  if (s === undefined) throw new Error("nonce(): fk expected a request to give one to (a middleware or its onResponse, a load, an endpoint or a server function, while it runs), and found none: call it inside one of those, not at a module's top level");
+  return nonceOf(s.request);
+}
+
 /** A request's jar, made once. */
 export function jarFor(request: Request): Jar {
   const done = runs(request);
