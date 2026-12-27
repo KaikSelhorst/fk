@@ -28,10 +28,19 @@ const Docker = () => (
       FROM oven/bun:1.5
       WORKDIR /app
       COPY --from=build /app/dist ./dist
+      # what the app writes: a SQLite file, uploads
+      RUN mkdir data && chown bun data
       ENV NODE_ENV=production PORT=3000
       EXPOSE 3000
+      USER bun
       CMD ["bun", "dist/server.js"]
     `}</Code>
+    <p>
+      <code>USER bun</code> runs the server as the image's own user, not as root: it can read <code>dist/</code> and not write it, so nothing
+      that gets a file written by the server replaces its code. What the app writes goes in <code>data/</code> (
+      <code>sqliteStore("data/sessions.sqlite")</code>); an app that writes nothing leaves that line out. A volume mounted there has to
+      belong to that user too: Docker's named volumes take the folder's owner, a host's folder keeps its own.
+    </p>
     <p>
       The server listens on <code>PORT</code> (3000 by default) on every interface. Hosts that choose the port set <code>PORT</code>{" "}
       themselves, and fk follows it, with nothing to configure.
@@ -59,14 +68,16 @@ const Docker = () => (
       FROM debian:bookworm-slim
       WORKDIR /app
       COPY --from=build /app/dist/server ./server
+      RUN mkdir data && chown nobody data
       ENV NODE_ENV=production PORT=3000
       EXPOSE 3000
+      USER nobody
       CMD ["./server"]
     `}</Code>
     <p>
       It reads the <code>.env</code> of the folder it runs in, as <code>bun dist/server.js</code> does, and stops the same way on{" "}
       <code>SIGTERM</code>. It runs on the system it was built on (Linux here: build it in the image, as above, not on a Mac). What the
-      app writes (uploads, a SQLite file) still goes to the disk.
+      app writes (uploads, a SQLite file) still goes to the disk, in <code>data/</code> here.
     </p>
   </>
 );
