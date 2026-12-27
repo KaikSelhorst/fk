@@ -185,7 +185,10 @@ const ServerFunctions = () => (
       </li>
       <li>
         <b>A folder with parameters</b> (<code>routes/posts/[slug]/</code>): its middleware gets them from the page the call comes from (a
-        form's, its <code>Referer</code>). From a page outside the folder, the call gets 400.
+        form's, its <code>Referer</code>). From a page outside the folder, the call gets 400. <b>The caller chooses that page,</b> as it
+        does the arguments, and nothing ties one to the other: a member of <code>red</code> can call from <code>/teams/red</code> with{" "}
+        <code>"blue"</code> as an argument. The function works on what the middleware checked, <code>locals()</code>, not on an argument
+        that names it again: see <a href="/docs/middleware#nested">Middleware</a>.
       </li>
       <li>
         <b>A call from another site</b> (its <code>Origin</code>) gets 403, a form posted from it too.

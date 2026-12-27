@@ -83,7 +83,7 @@ const Middleware = () => (
         request once the middleware has let it through.
       </li>
     </ul>
-    <h2>Nested, with parameters</h2>
+    <h2 id="nested">Nested, with parameters</h2>
     <p>
       A middleware in a folder with parameters gets them, and the <code>locals</code> of the ones above: the root's finds the user, the
       team's checks that user is in that team, and every page and endpoint under <code>/teams/[team]</code> gets both.
@@ -101,7 +101,14 @@ const Middleware = () => (
     `}</Code>
     <Code title="routes/teams/[team]/settings.tsx">{`
       export const load = ({ locals }: LoadArgs<"/teams/[team]/settings">) => db.settings(locals.team.id); // team: Team, checked
+
+      // its page is the caller's word, and so is an argument: the team is the one the middleware checked
+      export const rename = server(async (name: string) => db.rename(locals<"/teams/[team]">().team.id, name));
     `}</Code>
+    <p>
+      A server function in the folder is guarded for the team of the page it says it is called from. Written{" "}
+      <code>rename(team, name)</code>, it would rename any team for a member of one: it takes the team from <code>locals()</code>.
+    </p>
     <h2>Cookies</h2>
     <Code title="routes/middleware.ts">{`
       import { cookies } from "fk/routes";

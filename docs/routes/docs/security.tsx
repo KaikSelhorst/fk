@@ -103,7 +103,9 @@ const Security = () => (
     <p>
       A load's <code>params</code> and query, an endpoint's body and a server function's arguments all come from the network. Check them
       before they reach a database. A function typed <code>(slug: string)</code> gets whatever was posted: a number, an object, a{" "}
-      <code>FormData</code>. Then check that the caller may touch what they ask for.
+      <code>FormData</code>. Then check that the caller may touch what they ask for: a folder's
+      middleware checks the page's parameters, which the caller chooses too, not the function's arguments (see{" "}
+      <a href="/docs/middleware#nested">Middleware</a>).
     </p>
     <Code title="lib/notes.ts">{`
       import { error, locals, server } from "fk/routes";
