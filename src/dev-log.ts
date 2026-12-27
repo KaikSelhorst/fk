@@ -1,6 +1,6 @@
 // fk dev's terminal: what the app does and what fails, written for whoever
 // reads the terminal (a person, an AI assistant that only sees it). Used by
-// bin/fk.ts in fk dev only: nothing of it reaches a build.
+// src/cli/dev.ts in fk dev only: nothing of it reaches a build.
 //
 // - devErrorOf: an error as fk dev's overlay shows it (fk's message, the
 //   app's file and line, the code around it, the app's frames)

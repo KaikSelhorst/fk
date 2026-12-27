@@ -11,7 +11,7 @@
 // sends on its live channel ("fk:error", a CustomEvent); a save that loads
 // ("fk:server") takes it away. Esc or its button closes it.
 
-/** What fk dev sends: one error, ready to show (see devErrorOf in bin/fk.ts). */
+/** What fk dev sends: one error, ready to show (see devErrorOf in src/dev-log.ts). */
 export interface DevError {
   /** a request's error, the server's code failing to load after a save (gone once a save loads), or the browser's */
   kind: "request" | "load" | "browser";

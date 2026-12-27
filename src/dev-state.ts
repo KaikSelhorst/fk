@@ -2,7 +2,7 @@
 // asked over MCP (`/__fk/mcp`, registered once in Claude Code, Cursor, Codex)
 // or as JSON with a GET (`/__fk/dev/<tool>`, curl, nothing to register). One
 // set of handlers for both (the choice: GUIDELINES.md, "Where fk stands", Tooling).
-// Used by bin/fk.ts in fk dev only: nothing of it reaches a build.
+// Used by src/cli/dev.ts in fk dev only: nothing of it reaches a build.
 //
 //   errors   the errors fk dev has seen, server's and browser's, latest last
 //   logs     fk dev's terminal, its last lines
