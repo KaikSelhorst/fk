@@ -1863,6 +1863,33 @@ describe("a session renewed by its request (#151)", () => {
       configureSessions();
     }
   });
+
+  test("a server function that returns right after set() or update(): its cookie waits for the store (#481)", async () => {
+    configureSessions(sessions({ store }));
+    try {
+      const signIn = (server as unknown as (id: string, fn: () => Promise<unknown>) => { url: string })("lib/s481.ts#signIn", async () => (session().set({ user: "ada" }), redirect("/")));
+      const rename = (server as unknown as (id: string, fn: (name: string) => Promise<unknown>) => { url: string })("lib/s481.ts#rename", async (name: string) => (session().update({ user: name }), { ok: true }));
+      const post = async (url: string, headers: Record<string, string>, body?: string) => {
+        const request = new Request("https://site.test" + url, { method: "POST", headers: { origin: "https://site.test", ...headers }, body });
+        await openSession(request);
+        return await respond(request, (async () => (await fnResponse(routes, request))!)());
+      };
+      const json = { "content-type": "application/json", "x-fk-call": "1" };
+      const byCode = await post(signIn.url, json, "[]");
+      expect([byCode.status, byCode.headers.get("x-fk-redirect")]).toEqual([204, "/"]);
+      const cookie = byCode.headers.getSetCookie()[0]!.split(";")[0]!;
+      expect(kept.has(cookie.slice("session=".length))).toBe(true);
+      // the form posted without JavaScript
+      const form = await post(signIn.url, { "content-type": "application/x-www-form-urlencoded" }, "a=1");
+      expect([form.status, form.headers.getSetCookie()[0]!.startsWith("session=")]).toEqual([303, true]);
+      const renamed = await post(rename.url, { ...json, cookie }, '["bob"]');
+      expect([renamed.status, renamed.headers.getSetCookie()[0]!.split(";")[0]!]).toEqual([200, cookie]);
+      expect(JSON.parse(kept.get(cookie.slice("session=".length))!).d).toEqual({ user: "bob" });
+    } finally {
+      configureSessions();
+      kept.clear();
+    }
+  });
 });
 
 describe("a server function's arguments", () => {

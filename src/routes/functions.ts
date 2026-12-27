@@ -10,7 +10,7 @@ import { foreign, localsOf, NONE } from "./answers";
 import { routesPath } from "./locales";
 import { setKnown } from "./paths";
 import { askedHost, FLASH, fnScope, isLocal, jarFor, loads, platformNow, runs, withCookies } from "./request";
-import { nodeCrypto, sess } from "./sessions";
+import { nodeCrypto, sess, sessionWrites } from "./sessions";
 import type { RouteEntry, TypedResponse, Wired } from "./types";
 
 /** What a server function's argument can be: what JSON carries as it is (no Date, Map, function nor class instance), Files and Blobs anywhere in it (a FormData only alone, see ServerFn). */
@@ -216,6 +216,8 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
       if (!(e instanceof Response)) throw e;
       out = e;
     }
+    // its session's writes (its store's) before the cookies they set, as respond() does (#481)
+    await sessionWrites(request);
     // its answer, with the cookies set (a server of one's own has no respond())
     const answer = (res: Response) => withCookies(request, res);
     const to = out instanceof Response ? out.headers.get("location") : null;

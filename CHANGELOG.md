@@ -131,6 +131,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   after a write it showed the property's own when both were the same at first. (#400)
 - `fk check`: an import `fk/router` or `fk/routes` does not have is said with that
   name, not with a path in fk's source (`src/public/router.ts`).
+- Sessions: with a store, a server function that returns right after
+  `session().set()` or `update()` sends its cookie; it answered 500, and no one
+  could sign in. (#481)
 
 ### Changed
 
