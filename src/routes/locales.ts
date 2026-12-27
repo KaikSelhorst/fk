@@ -64,6 +64,8 @@ interface I18n {
   load: Record<string, () => Promise<{ default: unknown }>> | undefined;
   /** the browser's locale */
   current: string | undefined;
+  /** the server's: the first locale of each language and script (see written), made when a tag asks for one */
+  near?: Map<string | undefined, string>;
 }
 
 export let i18n: I18n | undefined;
@@ -142,19 +144,23 @@ function localeCookie(request: Request): string | undefined {
   return c === null ? undefined : LOCALE_COOKIE.exec(c)?.[1]!.trim();
 }
 
+/** What is read of an Accept-Language: its first tags, and none longer (a browser sends fewer than 10; a tag has 35 characters at most as a rule). */
+const TAGS = 20;
+const TAG_MAX = 35;
+
 /** The reader's language among the app's: their choice (the `locale` cookie), or Accept-Language's first the app has. */
 function preferred(request: Request): string | undefined {
   const chosen = localeCookie(request);
   if (chosen !== undefined && i18n!.all.includes(chosen)) return chosen;
   // (RFC 9110: `tag;q=0.5`, with spaces around the `;` too and `Q` in any case; q=0 is "not this one")
   const asked = (request.headers.get("accept-language") ?? "")
-    .split(",")
+    .split(",", TAGS)
     .map((x) => {
       const [tag, ...params] = x.split(";").map((p) => p.trim());
       const w = params.find((p) => /^q\s*=/i.test(p));
       return { tag: tag!.toLowerCase(), q: w === undefined ? 1 : Number(w.slice(w.indexOf("=") + 1).trim()) };
     })
-    .filter((a) => a.q > 0 && a.q <= 1)
+    .filter((a) => a.q > 0 && a.q <= 1 && a.tag.length <= TAG_MAX)
     .sort((a, b) => b.q - a.q);
   for (const { tag } of asked) {
     // as asked, then with its last part off, one by one (RFC 4647: zh-Hant-TW, zh-Hant, zh)
@@ -164,7 +170,7 @@ function preferred(request: Request): string | undefined {
     }
     // another region's of the same language and script (pt or pt-PT: pt-BR; zh-TW: zh-Hant, never zh-Hans)
     const want = written(tag);
-    const near = want === undefined ? undefined : i18n!.all.find((l) => written(l) === want);
+    const near = want === undefined ? undefined : (i18n!.near ??= new Map(i18n!.all.map((l) => [written(l), l] as const).reverse())).get(want);
     if (near !== undefined) return near;
   }
   return undefined;

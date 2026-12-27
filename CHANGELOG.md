@@ -158,6 +158,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   browser refuses from a sibling subdomain, and the minute it lasts is signed with
   it. One the server had signed for someone else was taken from anyone, for ever.
   (#480)
+- i18n: the root reads an `Accept-Language`'s first 20 tags, and works each
+  locale's script out once: a header of 15 kB cost up to 35 ms of CPU for each `GET
+  /`. (#478)
 
 ### Changed
 

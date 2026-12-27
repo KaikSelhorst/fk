@@ -1663,6 +1663,24 @@ describe("pages() and sitemap()", () => {
     expect(r.stderr.toString()).toBe("");
     expect(r.stdout.toString()).toBe("/pt-BR|/pt-BR|/zh-Hant|/zh-Hant|/zh-Hans|stays|stays|stays|stays\n");
   });
+  test("the root reads a long Accept-Language for the price of a short one: its first tags, each locale's script worked out once (#478)", () => {
+    const script = `
+      const { configureLocales, locales, localize } = await import(${JSON.stringify(join(import.meta.dir, "../src/routes.ts"))});
+      configureLocales(locales({ default: "en", others: ["pt-BR", "es", "fr", "de", "it", "ja", "ko", "zh-Hans", "zh-Hant", "ru"] }));
+      let made = 0;
+      Intl.Locale = class extends Intl.Locale { constructor(...a) { super(...a); made++; } };
+      const go = (accept) => localize(new Request("https://s.test/", { headers: { accept: "text/html", "accept-language": accept } }))?.headers.get("location") ?? "stays";
+      const tags = (n) => Array.from({ length: n }, (_, k) => String.fromCharCode(97 + (k % 26), 97 + (((k / 26) | 0) % 26)) + "x").join(",");
+      console.log(go(tags(3876)), made);
+      // the locales': not again; one tag of 15 kB: none
+      made = 0;
+      console.log(go("xx,pt-PT"), go("a-".repeat(7500) + "a"), made);
+    `;
+    const r = Bun.spawnSync([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+    expect(r.stderr.toString()).toBe("");
+    expect(r.stdout.toString()).toBe("stays 31\n/pt-BR stays 2\n");
+  });
+
 
   test("the default locale's prefix alone is the reader's choice of its home: remembered on the way to the root, never kept by a cache (#435)", () => {
     // a process of its own: the deploy base is read once, as is routes/i18n.ts
