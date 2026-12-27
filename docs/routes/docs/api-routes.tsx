@@ -101,10 +101,13 @@ const ApiRoutes = () => (
       import { timingSafeEqual } from "node:crypto";
       import { error, type HandlerArgs } from "fk/routes";
 
+      const secret = process.env.WEBHOOK_SECRET;
+      if (!secret) throw new Error("WEBHOOK_SECRET is not set"); // the server does not start: with no key, the hash below is one anyone can make
+
       export const POST = async ({ request }: HandlerArgs<"/api/webhooks/payments">) => {
         const raw = await request.text();                        // the body as sent: the signature is over these bytes
         const sig = Buffer.from(request.headers.get("x-signature") ?? "", "hex");
-        const expected = new Bun.CryptoHasher("sha256", process.env.WEBHOOK_SECRET!).update(raw).digest(); // an HMAC
+        const expected = new Bun.CryptoHasher("sha256", secret).update(raw).digest(); // an HMAC
         if (sig.length !== expected.length || !timingSafeEqual(sig, expected)) return error({ message: "bad signature" }, 401);
         await db.markPaid(JSON.parse(raw).orderId);
       };

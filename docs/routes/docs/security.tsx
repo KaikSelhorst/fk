@@ -149,16 +149,20 @@ const Security = () => (
       server (a static build would write it as a link).
     </p>
     <p>
-      Another site's URL is still followed. Check a <code>next</code> you did not write, and keep it a path: one that starts with one{" "}
-      <code>/</code>, not two.
+      Another site's URL is still followed. Check a <code>next</code> you did not write by the origin of the URL it makes, not by its text: a
+      browser drops a tab or a line break from a URL, and <code>"/\t/evil.com"</code> is another site's.
     </p>
     <Code title="routes/login.ts">{`
       // after the sign-in, back where the reader was: a path of this site, never another site's URL
-      const safeNext = (next: string | null) => (next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\\\") ? next : "/");
+      const safeNext = (next: string | null, from: URL) => {
+        const to = URL.parse(next || "/", from);
+        if (to?.origin !== from.origin) return "/";
+        return to.pathname.replace(/^\\/+/, "/") + to.search + to.hash;      // one slash: "/.//evil.com" is the path //evil.com
+      };
 
       export const POST = async ({ request, url }: HandlerArgs<"/login">) => {
         // … the password checked, session().set({ userId })
-        return redirect(safeNext(url.searchParams.get("next")));
+        return redirect(safeNext(url.searchParams.get("next"), url));
       };
     `}</Code>
     <h2>Cookies</h2>

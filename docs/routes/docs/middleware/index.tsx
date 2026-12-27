@@ -123,7 +123,8 @@ const Middleware = () => (
         onResponse((response) => {
           response.headers.set("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'");
           // a page gone for good: another answer in its place
-          if (response.status === 404 && url.pathname.startsWith("/blog/")) return Response.redirect(new URL(url.pathname.slice(5), url), 301);
+          // (one slash at its start: /blog//evil.com would be //evil.com, another site's URL)
+          if (response.status === 404 && url.pathname.startsWith("/blog/")) return Response.redirect(new URL(url.pathname.slice(5).replace(/^\\/+/, "/"), url), 301);
         });
       };
     `}</Code>

@@ -191,6 +191,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   well is there only for a page that uses that export. A statement of a module's
   top level that mixes the server's and the browser's stops the build, naming both.
   (#488)
+- Docs: three examples that were unsafe as copied. The middleware's redirect of a
+  gone page sent `/blog//evil.com` to evil.com; `safeNext` compares the origin of
+  the URL, not its text (a tab passed); the webhook refuses to start without
+  `WEBHOOK_SECRET`, where it took a signature anyone can make. (#486, #487)
 
 ## [0.57.4] - 2026-12-24
 
