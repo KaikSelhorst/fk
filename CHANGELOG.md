@@ -134,6 +134,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sessions: with a store, a server function that returns right after
   `session().set()` or `update()` sends its cookie; it answered 500, and no one
   could sign in. (#481)
+- Uploads: a file's name never has a path: `../dist/server.js`, sent by a client
+  that is no browser, is `server.js`. The docs' example wrote with the name as
+  sent. (#474)
 
 ### Changed
 

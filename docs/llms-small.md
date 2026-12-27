@@ -300,7 +300,7 @@ export const like = server(async (slug: string) => {
 });
 
 export const signUp = server(z.object({ email: z.email(), age: z.coerce.number() }), async (input) => db.signUp(input)); // any Standard Schema
-export const upload = server(async (video: File) => { await Bun.write(`v/${video.name}`, video); }, { maxSize: 100 * 1024 * 1024 });
+export const upload = server(async (video: File) => { await Bun.write(`v/${crypto.randomUUID()}.mp4`, video); }, { maxSize: 100 * 1024 * 1024 });
 ```
 
 ```tsx

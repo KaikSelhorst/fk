@@ -34,6 +34,13 @@ export class TooLarge extends Error {}
 /** Not the form it says it is (no boundary, a part's headers too long or unended): 400. */
 export class BadBody extends Error {}
 
+/**
+ * A file's name as sent, without the folders before it: `../server.js` and
+ * `C:\\x\\y.mp4` are what a client wrote, not a path of this server's (RFC
+ * 7578, 4.2). None for a name that is one (`..`).
+ */
+const baseName = (filename: string): string => ((n) => (n === "." || n === ".." ? "" : n))(filename.slice(Math.max(filename.lastIndexOf("/"), filename.lastIndexOf("\\")) + 1));
+
 export interface BodyRead {
   /** the body's value: JSON's, or a FormData */
   value: unknown;
@@ -155,7 +162,7 @@ export async function formBody(request: Request, limit: number, disk?: () => Dis
           const filename = param(/;\s*filename=(?:"([^"]*)"|([^;\s"]+))/i);
           part = {
             name: param(/;\s*name=(?:"([^"]*)"|([^;\s"]+))/i) ?? "",
-            filename: filename ?? null,
+            filename: filename === undefined ? null : baseName(filename),
             type: /^content-type:\s*([^\r\n;]+(?:;[^\r\n]*)?)$/im.exec(head)?.[1]?.trim() ?? (filename === undefined ? "" : "application/octet-stream"),
             kept: [],
             size: 0,

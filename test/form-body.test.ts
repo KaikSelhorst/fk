@@ -39,6 +39,17 @@ describe("a form's body, read as it comes", () => {
     expect(((await formBody(chunked(body('name="a;b"; filename=""'), "multipart/form-data; boundary=XyZ", 7), 1e6)).value as FormData).has("a;b")).toBe(true);
   });
 
+  test("a file's name is a name, never a path: what a client wrote before the last / or \\ is dropped (#474)", async () => {
+    const nameOf = async (filename: string) => {
+      const body = new TextEncoder().encode(`--X\r\ncontent-disposition: form-data; name="f"; filename="${filename}"\r\n\r\nv\r\n--X--\r\n`);
+      return (((await formBody(chunked(body, "multipart/form-data; boundary=X", 64), 1e6)).value as FormData).get("f") as File).name;
+    };
+    for (const [sent, name] of [["../dist/server.js", "server.js"], ["a/../../x", "x"], ["/abs.txt", "abs.txt"], ["C:\\x\\y.mp4", "y.mp4"], ["..\\..\\z", "z"], ["a photo..é.png", "a photo..é.png"], [".env", ".env"]])
+      expect(await nameOf(sent!)).toBe(name!);
+    // one that is only a path has none
+    for (const sent of ["..", ".", "a/..", "dir/"]) expect(["", undefined]).toContain(await nameOf(sent));
+  });
+
   test("every byte as sent: files of 0 to 3 MB, chunks of 1 byte to 64 kB, data holding the boundary's start", async () => {
     for (const size of [0, 1, 100, 70_000, 1_100_000, 3_000_000]) {
       const data = new Uint8Array(size);

@@ -74,10 +74,19 @@ const Uploads = () => (
     </p>
     <Code title="lib/videos.ts">{`
       export const upload = server(
-        async (video: File) => { await Bun.write(\`videos/\${video.name}\`, video); },
+        async (video: File) => {
+          const id = crypto.randomUUID(); // a name of the app's own: the file's is what the client wrote
+          await Bun.write(\`videos/\${id}.mp4\`, video);
+          return id;
+        },
         { maxSize: 100 * 1024 * 1024 }, // 100 MB
       );
     `}</Code>
+    <p>
+      A file's <code>name</code> and <code>type</code> are what the client sent, whoever it is. fk keeps the name's last part
+      (<code>../server.js</code> is <code>server.js</code>, never a path), but one upload can still take another's name, or say it is an
+      image and be a page. Write it under a name of the app's own, with an extension it chose.
+    </p>
     <p>
       The body is read as it arrives. A file over 1 MB goes to a temporary file, never whole in memory: a 100 MB upload takes about 27 MB of
       the server's memory. The function gets a <code>File</code> either way. The temporary file is deleted once the call has answered, so
