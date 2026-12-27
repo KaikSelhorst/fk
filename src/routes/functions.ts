@@ -127,96 +127,53 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   // (a media type in any case: Application/JSON is JSON)
   const type = (h.get("content-type") ?? "").toLowerCase();
   const byCode = h.has("x-fk-call");
-  // its body as it comes, within its limit (a form's large files on disk, deleted once it has answered)
-  const { size: limit, fields } = limits().get(id) ?? { size: MAX_SIZE, fields: MAX_FIELDS };
-  let args: unknown;
-  let done = noDone;
-  try {
-    if (type.startsWith("application/json")) {
-      // its size declared and within the limit (a browser's call): parsed at once by Bun; else counted as it comes
-      const declared = Number(h.get("content-length") ?? NaN);
-      // (not request.body: reading it makes a stream, and json() then reads through it, slower)
-      if (declared >= 0 && declared <= limit)
-        try {
-          args = await request.json();
-        } catch {
-          args = null;
-        }
-      else args = await jsonBody(request, limit);
-    } else if (type.startsWith("multipart/form-data") || type.startsWith("application/x-www-form-urlencoded")) {
-      // (a call with files: its JSON is a part of its own)
-      const read = await formBody(request, limit, platformNow?.disk, byCode && h.has("x-fk-files") ? fields + 1 : fields);
-      done = read.done;
-      const form = read.value as FormData;
-      if (byCode && h.has("x-fk-files")) {
-        // a call's arguments with files: its JSON (each file's place `{ "fk:file": n }`), the files by their number
-        try {
-          // (read in one pass: get() scans the form from its start, for each file)
-          const files = new Map<string, FormDataEntryValue>();
-          for (const [k, v] of form) if (!files.has(k)) files.set(k, v);
-          args = placeFiles(JSON.parse(String(files.get("args"))), files, new Set());
-        } catch {
-          done();
-          return new Response("a server function's arguments with files: fk expected its JSON and each file at a place it left for it", { status: 400 });
-        }
-      } else args = [form];
-    } else return new Response("a server function takes JSON, or a form", { status: 415 });
-  } catch (e) {
-    if (e instanceof TooLarge)
-      return new Response(
-        `server function ${id}: its call's body is past its limit, ${limit} bytes: fk refused the rest. To take more: server(fn, { maxSize: ${Math.max(limit * 2, 50 * 1024 * 1024)} }) (bytes), up to ${platformNow?.maxBody ?? "Bun's 128 MB"}`,
-        { status: 413 },
-      );
-    if (e instanceof TooMany)
-      return new Response(`server function ${id}: a form of more than ${fields} fields (a call's files count): fk refused it. To take more: server(fn, { maxFields: ${fields * 5} })`, { status: 413 });
-    if (e instanceof BadBody) return new Response(`server function ${id}: ${e.message}`, { status: 400 });
-    throw e;
+  if (!/^(?:application\/(?:json|x-www-form-urlencoded)|multipart\/form-data)/.test(type)) return new Response("a server function takes JSON, or a form", { status: 415 });
+  // the page it was called from: fk's call says, a form's browser gives its
+  // Referer (the site's own; the page it is shown again)
+  let back: string | null = null;
+  if (!byCode) {
+    // the site's own, by its host as the browser knows it (behind a proxy the
+    // request's URL has another host and scheme); its path with one slash:
+    // "//evil.test" or "/\\evil.test" would be another site's URL in a Location
+    const m = /^https?:\/\/([^/?#]+)(\/[^#]*)?/.exec(h.get("referer") ?? "");
+    if (m !== null && m[1] === askedHost(request)) back = "/" + (m[2] ?? "").replace(/^[/\\]+/, "");
   }
+  // (per manifest: fk dev makes a new one on a save)
+  let folders = fnFolders.get(routes);
+  if (folders === undefined) fnFolders.set(routes, (folders = new Map()));
+  let folder = folders.get(file);
+  if (folder === undefined) {
+    // its folder in routes/: the middleware there and above; outside it, the root's
+    const dir = file.startsWith("routes/") ? file.split("/").slice(1, -1) : [];
+    folders.set(
+      file,
+      (folder = {
+        pattern: dir.some((d) => d.startsWith("[")) ? parse("/" + dir.join("/")) : null,
+        mws: routes.filter((r) => r.kind === "middleware" && r.dir.length <= dir.length && r.dir.every((d, i) => d === dir[i])).sort((a, b) => a.dir.length - b.dir.length),
+      }),
+    );
+  }
+  // a folder with parameters (routes/posts/[slug]/): its middleware gets them from the page
+  let params: Params = {};
+  if (folder.pattern !== null) {
+    const by = byCode ? h.get("x-fk-page") : back === null ? null : back.split(/[?#]/)[0]!;
+    const page = by === null ? null : routesPath(by);
+    const got = page === null ? null : matchPattern(folder.pattern, segments(page), true);
+    if (got === null)
+      return new Response(`server function ${id} is called from ${page ?? "no page"}, outside its folder: its middleware needs the folder's parameters`, { status: 400 });
+    params = got;
+  }
+  let done = noDone;
   // (its temporary files, if any, deleted once it has answered; none: a no-op)
   try {
-    if (!Array.isArray(args)) return new Response("a server function's arguments are a JSON array", { status: 400 });
-    // the arguments given as undefined, which JSON has as null (see callServer): a default parameter applies
-    const none = byCode ? h.get("x-fk-undefined") : null;
-    if (none !== null) for (const i of none.split(",")) if (args[i as unknown as number] === null) args[i as unknown as number] = undefined;
-    // the page it was called from: fk's call says, a form's browser gives its
-    // Referer (the site's own; the page it is shown again)
-    let back: string | null = null;
-    if (!byCode) {
-      // the site's own, by its host as the browser knows it (behind a proxy the
-      // request's URL has another host and scheme); its path with one slash:
-      // "//evil.test" or "/\\evil.test" would be another site's URL in a Location
-      const m = /^https?:\/\/([^/?#]+)(\/[^#]*)?/.exec(h.get("referer") ?? "");
-      if (m !== null && m[1] === askedHost(request)) back = "/" + (m[2] ?? "").replace(/^[/\\]+/, "");
-    }
-    // (per manifest: fk dev makes a new one on a save)
-    let folders = fnFolders.get(routes);
-    if (folders === undefined) fnFolders.set(routes, (folders = new Map()));
-    let folder = folders.get(file);
-    if (folder === undefined) {
-      // its folder in routes/: the middleware there and above; outside it, the root's
-      const dir = file.startsWith("routes/") ? file.split("/").slice(1, -1) : [];
-      folders.set(
-        file,
-        (folder = {
-          pattern: dir.some((d) => d.startsWith("[")) ? parse("/" + dir.join("/")) : null,
-          mws: routes.filter((r) => r.kind === "middleware" && r.dir.length <= dir.length && r.dir.every((d, i) => d === dir[i])).sort((a, b) => a.dir.length - b.dir.length),
-        }),
-      );
-    }
-    // a folder with parameters (routes/posts/[slug]/): its middleware gets them from the page
-    let params: Params = {};
-    if (folder.pattern !== null) {
-      const by = byCode ? h.get("x-fk-page") : back === null ? null : back.split(/[?#]/)[0]!;
-      const page = by === null ? null : routesPath(by);
-      const got = page === null ? null : matchPattern(folder.pattern, segments(page), true);
-      if (got === null)
-        return new Response(`server function ${id} is called from ${page ?? "no page"}, outside its folder: its middleware needs the folder's parameters`, { status: 400 });
-      params = got;
-    }
     let out: unknown;
     try {
       const locals = folder.mws.length > 0 ? await localsOf(folder.mws, params, new URL(href), request) : NONE;
-      out = await fnScope().run({ locals, request }, () => fn!(...(args as unknown[])));
+      // its body only now: what the middleware refuses is not read (nor its files kept)
+      const read = await argsOf(request, id, type, byCode);
+      if (read instanceof Response) return read;
+      done = read.done;
+      out = await fnScope().run({ locals, request }, () => fn!(...read.args));
     } catch (e) {
       // a Response thrown (error(), redirect(), the middleware's) is the answer
       if (!(e instanceof Response)) throw e;
@@ -255,6 +212,60 @@ export async function fnResponse(routes: RouteEntry[], request: Request): Promis
   } finally {
     done();
   }
+}
+
+/** A call's arguments, read from its body as it comes, within the function's limits (a form's large files on disk until done()); or the answer that refuses it. */
+async function argsOf(request: Request, id: string, type: string, byCode: boolean): Promise<{ args: unknown[]; done: () => void } | Response> {
+  const h = request.headers;
+  const { size: limit, fields } = limits().get(id) ?? { size: MAX_SIZE, fields: MAX_FIELDS };
+  let args: unknown;
+  let done = noDone;
+  try {
+    if (type.startsWith("application/json")) {
+      // its size declared and within the limit (a browser's call): parsed at once by Bun; else counted as it comes
+      const declared = Number(h.get("content-length") ?? NaN);
+      // (not request.body: reading it makes a stream, and json() then reads through it, slower)
+      if (declared >= 0 && declared <= limit)
+        try {
+          args = await request.json();
+        } catch {
+          args = null;
+        }
+      else args = await jsonBody(request, limit);
+    } else {
+      // (a call with files: its JSON is a part of its own)
+      const read = await formBody(request, limit, platformNow?.disk, byCode && h.has("x-fk-files") ? fields + 1 : fields);
+      done = read.done;
+      const form = read.value as FormData;
+      if (byCode && h.has("x-fk-files")) {
+        // a call's arguments with files: its JSON (each file's place `{ "fk:file": n }`), the files by their number
+        try {
+          // (read in one pass: get() scans the form from its start, for each file)
+          const files = new Map<string, FormDataEntryValue>();
+          for (const [k, v] of form) if (!files.has(k)) files.set(k, v);
+          args = placeFiles(JSON.parse(String(files.get("args"))), files, new Set());
+        } catch {
+          done();
+          return new Response("a server function's arguments with files: fk expected its JSON and each file at a place it left for it", { status: 400 });
+        }
+      } else args = [form];
+    }
+  } catch (e) {
+    if (e instanceof TooLarge)
+      return new Response(
+        `server function ${id}: its call's body is past its limit, ${limit} bytes: fk refused the rest. To take more: server(fn, { maxSize: ${Math.max(limit * 2, 50 * 1024 * 1024)} }) (bytes), up to ${platformNow?.maxBody ?? "Bun's 128 MB"}`,
+        { status: 413 },
+      );
+    if (e instanceof TooMany)
+      return new Response(`server function ${id}: a form of more than ${fields} fields (a call's files count): fk refused it. To take more: server(fn, { maxFields: ${fields * 5} })`, { status: 413 });
+    if (e instanceof BadBody) return new Response(`server function ${id}: ${e.message}`, { status: 400 });
+    throw e;
+  }
+  if (!Array.isArray(args)) return new Response("a server function's arguments are a JSON array", { status: 400 });
+  // the arguments given as undefined, which JSON has as null (see callServer): a default parameter applies
+  const none = byCode ? h.get("x-fk-undefined") : null;
+  if (none !== null) for (const i of none.split(",")) if (args[i as unknown as number] === null) args[i as unknown as number] = undefined;
+  return { args, done };
 }
 
 /**

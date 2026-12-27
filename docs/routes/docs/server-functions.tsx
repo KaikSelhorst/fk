@@ -180,6 +180,7 @@ const ServerFunctions = () => (
         <code>routes/admin/_actions.ts</code>, or in a page under <code>routes/admin/</code>, is guarded by{" "}
         <code>routes/admin/middleware.ts</code>, and <code>locals&lt;"/admin"&gt;()</code> is typed by it. The build checks that the folder
         is the file's own, or one above. A module outside <code>routes/</code> gets the root's middleware only: <code>locals()</code>.
+        What it refuses is answered before the call's body is read.
       </li>
       <li>
         <b>A folder with parameters</b> (<code>routes/posts/[slug]/</code>): its middleware gets them from the page the call comes from (a

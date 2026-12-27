@@ -908,6 +908,19 @@ describe("server functions", () => {
     expect(await ok!.json()).toEqual({ id: "p1", user: "ada", admin: true });
   });
 
+  test("what its folder's middleware refuses is answered without reading its body (#477)", async () => {
+    const send = (headers: Record<string, string>, type = "application/json") => {
+      let read = 0;
+      const body = new ReadableStream({ pull: (c) => (read++ === 0 ? c.enqueue(new TextEncoder().encode('["p1"]')) : c.close()) }, { highWaterMark: 0 });
+      const request = at("/__fk/fn/" + encodeURIComponent("routes/admin/_actions.ts#publish"), { method: "POST", headers: { "content-type": type, "x-fk-call": "1", "x-fk-page": "/admin", ...headers }, body, duplex: "half" } as RequestInit);
+      return fnResponse(routes, request).then((r) => [r!.status, r!.headers.get("x-fk-redirect"), read]);
+    };
+    expect(await send({})).toEqual([204, "/login", 0]);
+    // (a form with no boundary: refused by the middleware, not for its body)
+    expect(await send({}, "multipart/form-data")).toEqual([204, "/login", 0]);
+    expect((await send({ "x-admin": "1" }))[0]).toBe(200);
+  });
+
   test("refused: an unknown id, another site, a body that is not JSON nor an array; other requests are not its", async () => {
     const unknown = await fnResponse(routes, call("lib/secret.ts#key", []));
     expect([unknown!.status, await unknown!.text()]).toEqual([404, "no server function lib/secret.ts#key"]);
