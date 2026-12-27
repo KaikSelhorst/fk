@@ -327,6 +327,28 @@ describe("after()", () => {
     });
   }, 60000);
 
+  test("a promise nothing waits for, that fails: logged, the server kept (#489)", async () => {
+    await built(
+      async (app, log) => {
+        const { proc, base } = await start(app, log);
+        for (const path of ["/late", "/data", "/late"]) expect((await fetch(base + path)).status).toBe(200);
+        await Bun.sleep(100);
+        expect([(await fetch(base)).status, proc.exitCode]).toEqual([200, null]);
+        proc.kill();
+        await proc.exited;
+        const err = await new Response(proc.stderr).text();
+        expect(err.match(/fk: a promise nothing waited for failed \(await it, or give it to after\(\)\):/g)).toHaveLength(3);
+        expect(err).toContain("audit log is down");
+        expect(err).toContain("left in the data");
+      },
+      {
+        "app/routes/index.tsx": APP["app/routes/index.tsx"]!,
+        "app/routes/late.tsx": 'const audit = async () => { await Bun.sleep(5); throw new Error("audit log is down"); };\nexport const load = () => { audit(); return 1; };\nexport default () => <main>ok</main>;\n',
+        "app/routes/data.tsx": 'const slow = async () => { await Bun.sleep(5); throw new Error("left in the data"); };\nexport const load = () => ({ q: slow() });\nexport default () => <main>ok</main>;\n',
+      },
+    );
+  }, 60000);
+
   test("SIGTERM: no new connection, the work after the responses finished, then out", async () => {
     await built(async (app, log) => {
       const { proc, base } = await start(app, log);

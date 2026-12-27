@@ -186,6 +186,22 @@ describe("fk dev's terminal", () => {
     );
   }, 60000);
 
+  test("a promise nothing waits for, that fails: in the terminal as an error, the server kept (#489)", async () => {
+    await devTerminal(
+      async (base, terminal) => {
+        expect((await fetch(`${base}/audit`)).status).toBe(200);
+        await until(() => terminal().includes("✖ Server error"), "the promise's error");
+        expect(terminal()).toContain("a promise nothing waited for (await it, or give it to after())");
+        expect(terminal()).toContain("audit log is down");
+        expect(terminal()).toContain("routes/audit.tsx:1:");
+        expect((await fetch(`${base}/audit`)).status).toBe(200);
+      },
+      {
+        "routes/audit.tsx": 'const audit = async () => { await Bun.sleep(5); throw new Error("audit log is down"); };\nexport const load = () => { audit(); return 1; };\nexport default () => <h1>audit</h1>;\n',
+      },
+    );
+  }, 60000);
+
   test("the server's code that fails to load, as it starts and after a save: as the overlay shows it", async () => {
     await devTerminal(
       async (base, terminal, top) => {

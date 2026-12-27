@@ -439,6 +439,9 @@ export function serve({ handler, app, root, hashed, sockets }: BunServe): Bun.Se
   });
   if (sockets !== undefined) platform = { disk, waitUntil, ...sockets.platform(server) };
   app.serving?.(platform);
+  // a promise the app left with nothing waiting for it (a mail sent without await), that fails: logged. Bun would end
+  // the process, and one page's mistake every reader's server (#489). From here on: one failing as the server starts ends it
+  process.on("unhandledRejection", (e) => console.error("fk: a promise nothing waited for failed (await it, or give it to after()):", e));
   // a container stopping (SIGTERM: Docker, Fly, Railway) or Ctrl-C: no new connection, the requests
   // being answered and the work after them finished, then out (the platform's own grace period is the
   // deadline: it kills what is still running); a second signal: out at once

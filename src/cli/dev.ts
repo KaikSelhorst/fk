@@ -506,6 +506,8 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       return cannotListen(e, options.port, options.hostname);
     }
   })();
+  // a promise the app left with nothing waiting for it, that fails: said, the server kept, as the built one does (#489)
+  process.on("unhandledRejection", (e) => (globalThis as unknown as Record<symbol, (e: unknown, at: string) => void>)[Symbol.for("fk.devError")]!(e, "a promise nothing waited for (await it, or give it to after())"));
   platform = { disk, ...bunSockets.platform(s) };
   serving?.(platform);
   console.log(`\x1b[36mfk\x1b[0m dev → ${s.url} (server rendering ${relative(process.cwd(), server)}, hydrating ${relative(process.cwd(), client)}, hot components)`);

@@ -132,7 +132,8 @@ const ServerFunctions = () => (
       <code>after(fn)</code> runs <code>fn</code> once the response is sent, whole (a streamed page's last part too): an e-mail, a log, an
       analytics call the reader does not wait for. It works in a server function, a load, an endpoint or a middleware, and the same way on
       every platform fk builds for. A promise left running is cut on Vercel and Cloudflare once the response is sent; <code>after</code>{" "}
-      keeps it alive there, and the Bun server waits for it before it stops.
+      keeps it alive there, and the Bun server waits for it before it stops. One that fails with nothing waiting for it is logged, and the
+      server goes on.
     </p>
     <Code title="lib/signup.ts">{`
       import { after, server } from "fk/routes";

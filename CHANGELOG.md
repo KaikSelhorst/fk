@@ -169,6 +169,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   as with `fn.url` (a button's `formaction` too). It was called each time the page
   was shown, by the server and by the browser. In any other attribute, or as text,
   the server's render is an error that names it. (#490)
+- A promise the app does not wait for (a mail sent without `await`) that fails is
+  logged, and the server goes on, in `fk build`'s server and in `fk dev`. It ended
+  the process, for every reader. (#489)
 
 ### Changed
 
