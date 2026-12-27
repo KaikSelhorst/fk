@@ -3,7 +3,7 @@
 // the browser's bundle) is in cli-routes.test.ts.
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, chainOf, configureSessions, openSession, session, serving, sessions, sqliteStore, d1Store, cookies, dataResponse, endpointResponse, error, findPage, fnResponse, formFlash, handshakes, locals, middlewareResponse, pageResponse, pages, pathsOf, prerender, redirect, respond, server, serverLoad, sitemap, type MiddlewareArgs, type RouteEntry, type RouteModule, type SessionStore } from "../src/routes";
@@ -1908,6 +1908,8 @@ describe("a session renewed by its request (#151)", () => {
     set: async (id: string, text: string) => (await Bun.sleep(20), void kept.set(id, text)),
     delete: (id: string) => void kept.delete(id),
   };
+  /** What the store has a session under: its id's SHA-256, the id in the cookie alone (#479). */
+  const keyOf = (id: string) => new Bun.CryptoHasher("sha256").update(id).digest("base64url");
   const routes: RouteEntry[] = [
     { id: "logout", kind: "endpoint", dir: [], seg: "logout", load: false, mod: { POST: () => (session().value, session().clear(), { ok: true }) } as never },
     { id: "login", kind: "endpoint", dir: [], seg: "login", load: false, mod: { POST: () => (session().value, session().set({ user: "bob" }), { ok: true }) } as never },
@@ -1918,7 +1920,7 @@ describe("a session renewed by its request (#151)", () => {
   const call = async (path: string) => {
     const id = "a".repeat(22);
     kept.clear();
-    kept.set(id, JSON.stringify({ d: { user: "ada" }, e: Date.now() + 4000, m: 10 }));
+    kept.set(keyOf(id), JSON.stringify({ d: { user: "ada" }, e: Date.now() + 4000, m: 10 }));
     const request = new Request(`https://site.test${path}`, { method: "POST", headers: { cookie: `session=${id}`, origin: "https://site.test" } });
     await openSession(request);
     const r = await respond(request, (async () => (await endpointResponse(routes, request))!)());
@@ -1932,9 +1934,9 @@ describe("a session renewed by its request (#151)", () => {
       expect(out.cookie).toContain("Max-Age=0");
       expect(kept.size).toBe(0);
       const login = await call("/login");
-      expect(kept.has(login.id)).toBe(false);
+      expect(kept.has(keyOf(login.id))).toBe(false);
       expect([...kept.values()].map((t) => JSON.parse(t).d)).toEqual([{ user: "bob" }]);
-      expect(login.cookie).toContain(`session=${[...kept.keys()][0]}`);
+      expect(keyOf(/^session=([^;]*)/.exec(login.cookie)![1]!)).toBe([...kept.keys()][0]!);
     } finally {
       configureSessions();
     }
@@ -1945,10 +1947,10 @@ describe("a session renewed by its request (#151)", () => {
       for (const config of [{ store, maxAge: 10 }, { store, maxAge: 10, rolling: false }]) {
         configureSessions(sessions(config));
         const plain = await call("/plain");
-        expect([plain.cookie, JSON.parse(kept.get(plain.id)!).e < Date.now() + 5000]).toEqual([undefined!, true]);
+        expect([plain.cookie, JSON.parse(kept.get(keyOf(plain.id))!).e < Date.now() + 5000]).toEqual([undefined!, true]);
         const read = await call("/reads");
         const renewed = config.rolling !== false;
-        expect([read.cookie !== undefined, JSON.parse(kept.get(read.id)!).e > Date.now() + 5000]).toEqual([renewed, renewed]);
+        expect([read.cookie !== undefined, JSON.parse(kept.get(keyOf(read.id))!).e > Date.now() + 5000]).toEqual([renewed, renewed]);
       }
     } finally {
       configureSessions();
@@ -1986,13 +1988,13 @@ describe("a session renewed by its request (#151)", () => {
       const byCode = await post(signIn.url, json, "[]");
       expect([byCode.status, byCode.headers.get("x-fk-redirect")]).toEqual([204, "/"]);
       const cookie = byCode.headers.getSetCookie()[0]!.split(";")[0]!;
-      expect(kept.has(cookie.slice("session=".length))).toBe(true);
+      expect(kept.has(keyOf(cookie.slice("session=".length)))).toBe(true);
       // the form posted without JavaScript
       const form = await post(signIn.url, { "content-type": "application/x-www-form-urlencoded" }, "a=1");
       expect([form.status, form.headers.getSetCookie()[0]!.startsWith("session=")]).toEqual([303, true]);
       const renamed = await post(rename.url, { ...json, cookie }, '["bob"]');
       expect([renamed.status, renamed.headers.getSetCookie()[0]!.split(";")[0]!]).toEqual([200, cookie]);
-      expect(JSON.parse(kept.get(cookie.slice("session=".length))!).d).toEqual({ user: "bob" });
+      expect(JSON.parse(kept.get(keyOf(cookie.slice("session=".length)))!).d).toEqual({ user: "bob" });
     } finally {
       configureSessions();
       kept.clear();
@@ -2120,6 +2122,39 @@ describe("sqliteStore", () => {
       expect(calls).toBe(3);
     } finally {
       serving({});
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("sqliteStore's file is its user's only, and what is in it opens no session (#479)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fk-sqlite-"));
+    try {
+      const file = join(dir, "sessions.sqlite");
+      configureSessions(sessions({ store: sqliteStore(file) }));
+      const ask = async (path: string, cookie: string) => {
+        const request = new Request("https://site.test/" + path, { headers: { cookie } });
+        await openSession(request);
+        const routes = [
+          { id: "login", kind: "endpoint", dir: [], seg: "login", load: false, mod: { GET: () => (session().set({ user: "ada" }), 1) } as never },
+          { id: "me", kind: "endpoint", dir: [], seg: "me", load: false, mod: { GET: () => session().value ?? null } as never },
+        ] as RouteEntry[];
+        return respond(request, (async () => (await endpointResponse(routes, request))!)());
+      };
+      const cookie = (await ask("login", "")).headers.getSetCookie()[0]!.split(";")[0]!;
+      expect(await (await ask("me", cookie)).json()).toEqual({ user: "ada" });
+      if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
+      const db = new Database(file, { readonly: true });
+      const { id } = db.query("SELECT id FROM fk_sessions").get() as { id: string };
+      db.close();
+      expect(cookie).not.toContain(id);
+      for (const v of [id, id.slice(0, 22)]) expect(await (await ask("me", "session=" + v)).json()).toBeNull();
+      // one there before keeps what it was given
+      const other = join(dir, "other.sqlite");
+      writeFileSync(other, "", { mode: 0o640 });
+      await sqliteStore(other).get("x");
+      if (process.platform !== "win32") expect(statSync(other).mode & 0o777).toBe(0o640);
+    } finally {
+      configureSessions();
       rmSync(dir, { recursive: true, force: true });
     }
   });

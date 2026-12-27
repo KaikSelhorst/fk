@@ -4,7 +4,8 @@ import { jarFor, loads, platformNow, runs, scope, sentCookies } from "./request"
 
 /**
  * An app's own store for sessions (Redis, Postgres): each session's data
- * as a string by its id, until `expires`. Its methods may be async.
+ * as a string by its id, until `expires`. Its methods may be async. The id
+ * is the SHA-256 of the cookie's (43 characters): what is kept opens no session.
  */
 export interface SessionStore {
   get(id: string): string | null | undefined | Promise<string | null | undefined>;
@@ -217,6 +218,13 @@ export function sqliteStore(file: string): SessionStore {
     // (named at run time, joined so no build folds it: the browser's build, which bundles this module too, would refuse a Bun builtin)
     const sqlite = ["bun", "sqlite"].join(":");
     const { Database } = (await import(sqlite)) as typeof import("bun:sqlite");
+    // made here, for its user only (0600; SQLite makes its journal alike): SQLite's own is readable by the whole
+    // machine. One that is there keeps its permissions; one that cannot be made is SQLite's to say
+    if (!/^(?:$|:memory:|file:)/.test(file))
+      try {
+        const { closeSync, openSync } = process.getBuiltinModule("node:fs");
+        closeSync(openSync(file, "a", 0o600));
+      } catch {}
     const db = new Database(file, { create: true });
     // (another process writing the file is waited for: SQLite's own wait is 0, an error at once. A few ms as a rule, the
     // whole server waiting; 5 s at most, as with 1 s two processes writing without a pause still met the error)
@@ -441,7 +449,7 @@ async function readSession(request: Request, c: Resolved): Promise<void> {
     // name (sent by hand, another app's on the domain) never reaches the store,
     // where it could fail (KV takes keys of 512 bytes at most: a 1101, every request)
     if (id === undefined || !SESSION_ID.test(id)) return;
-    text = await (await store).get(id);
+    text = await (await store).get(keyOf(id));
     if (text != null) (st.id = id), (st.kept = text);
   } else text = unseal(c, raw);
   stored(c, st, text);
@@ -488,6 +496,12 @@ const SESSION_ID = /^[\w-]{22}$/;
 /** A new session id: 128 random bits, no one guesses it. */
 const sessionId = () => Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString("base64url");
 
+/**
+ * What the store knows a session by: its id's SHA-256. The id itself is in the cookie alone, so what
+ * reads the store (a backup, another user of the machine) opens no session with it (#479).
+ */
+const keyOf = (id: string) => nodeCrypto().createHash("sha256").update(id).digest("base64url");
+
 /** The largest session cookie value browsers keep for sure (4 kB, with its name and attributes). */
 const SESSION_MAX = 3800;
 
@@ -523,10 +537,10 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
       st.old = false;
       later(st, async () => {
         const s = await store;
-        if (old !== undefined && old !== id) await s.delete(old);
+        if (old !== undefined && old !== id) await s.delete(keyOf(old));
         // a later set() or clear() in the same request (a renewal, then a sign-in or a sign-out): its data, not this
         if (write !== st.writes) return;
-        await s.set(id, text, new Date(Date.now() + maxAge * 1000));
+        await s.set(keyOf(id), text, new Date(Date.now() + maxAge * 1000));
         if (write === st.writes) st.kept = text;
         jar.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
       });
@@ -550,7 +564,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
     later(st, async () => {
       const s = await store;
       // (a later write of this request does this one's too)
-      for (let was: string | null | undefined = st.kept; write === st.writes; was = await s.get(id)) {
+      for (let was: string | null | undefined = st.kept; write === st.writes; was = await s.get(keyOf(id))) {
         const now = was == null ? undefined : parsed(c, was);
         if (was == null || now === undefined) {
           jar.out.delete(cookieKey(c));
@@ -560,7 +574,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
         const maxAge = now.m ?? st.maxAge;
         const data = { ...(now.d as object), ...st.fields };
         const text = JSON.stringify({ d: data, e: Date.now() + maxAge * 1000, m: maxAge });
-        if (!(await swap(s, id, was, text, new Date(Date.now() + maxAge * 1000)))) continue;
+        if (!(await swap(s, keyOf(id), was, text, new Date(Date.now() + maxAge * 1000)))) continue;
         jar.api.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
         st.kept = text;
         if (write === st.writes) (st.value = data), (st.fields = {});
@@ -595,7 +609,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
       st.old = false;
       if (store !== undefined && st.id !== undefined) {
         const id = st.id;
-        later(st, async () => (await store).delete(id));
+        later(st, async () => (await store).delete(keyOf(id)));
       }
       st.id = st.kept = undefined;
       st.fields = {};

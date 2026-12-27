@@ -91,7 +91,7 @@ const Sessions = () => (
     `}</Code>
     <h2 id="store">A store</h2>
     <p>
-      With a store, the data stays on the server and the cookie holds a random id. That changes three things:
+      With a store, the data stays on the server and the cookie holds a random id. That changes four things:
     </p>
     <ul class="points">
       <li>
@@ -104,10 +104,15 @@ const Sessions = () => (
       <li>
         <b>No secret needed.</b> If one is given, the id is sealed too.
       </li>
+      <li>
+        <b>The store does not have the cookies.</b> It keeps each session by the SHA-256 of its id, so a copy of it (a backup, a query)
+        shows the sessions' data and signs in as no one.
+      </li>
     </ul>
     <p>
       <code>sqliteStore(file)</code> from <code>fk/routes</code> keeps them in a SQLite file (Bun's own), relative to where the server runs:
-      a server with a disk that lasts, Bun or a container with a volume. Only an app that imports it carries it.
+      a server with a disk that lasts, Bun or a container with a volume. fk makes the file for its user only (0600). Only an app that
+      imports it carries it.
     </p>
     <p>
       On <a href="/docs/deploy/cloudflare">Cloudflare Workers</a>, three stores from <code>fk/routes</code>, each kept in memory in{" "}

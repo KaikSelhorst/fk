@@ -198,6 +198,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   gone page sent `/blog//evil.com` to evil.com; `safeNext` compares the origin of
   the URL, not its text (a tab passed); the webhook refuses to start without
   `WEBHOOK_SECRET`, where it took a signature anyone can make. (#486, #487)
+- Sessions: `sqliteStore`'s file is made for its user only (0600), and every store
+  keeps a session by the SHA-256 of its id, which only the cookie has: a copy of
+  the store signs in as no one. Sessions kept by an earlier version end. (#479)
 
 ### Added
 
