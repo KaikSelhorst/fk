@@ -203,12 +203,6 @@ const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx"
   return inPlace(code, out, load, loader) ?? out;
 };
 
-/** A module without what is for the server by `typeof window`, nor the imports only that used: their module may not have them any more (see server-exports.ts). */
-const paged = (code: string, loader: "tsx" | "ts" | "js") => {
-  const page = forPage(code, loader);
-  return page === code ? code : dropLoad(page, false, loader);
-};
-
 /**
  * What the transpiler dropped (`out`: its output), blanked in the file's own
  * text: the browser's lines and columns stay the file's (the transpiler
@@ -555,7 +549,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
         if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), sayKept(contents, source, path, "tsx");
-        if (whose && own) contents = paged(contents, "tsx");
+        if (whose && own) contents = forPage(contents, "tsx");
         if (bundle && own) contents = unsetPublicEnv(contents, true);
         if (options.hot && browser && own) contents = await cssModuleNames(contents, path);
         if (options.hot && browser && own) contents = namedSignals(contents, fileId(root, path), module);
@@ -603,7 +597,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path)), false, loader) : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader);
-        if (whose) contents = paged(contents, loader);
+        if (whose) contents = forPage(contents, loader);
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);
         if (options.hot && browser) contents = namedSignals(contents, fileId(root, path), module, false);

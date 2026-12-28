@@ -549,12 +549,15 @@ export function statements(m: string): [number, number][] {
     else if (c === ")" || c === "]" || c === "}") {
       depth--;
       if (depth === 0 && c === "}" && declares && body) close(i + 1);
-    } else if (depth === 0 && c === ";") close(i + 1);
-    else if (depth === 0 && c === "\n" && seen) {
+    } else if (depth === 0 && c === ";") {
+      // (`if (a) b(); else c();`, `do b(); while (a)`: one statement)
+      const next = /^\s*(else|while)(?![\w$])/.exec(m.slice(i + 1, i + 1 + 400))?.[1];
+      if (next !== "else" && !(next === "while" && /(?<![\w$.])do(?![\w$])/.test(m.slice(start, i)))) close(i + 1);
+    } else if (depth === 0 && c === "\n" && seen) {
       // a new statement on the next line: it starts with a declaration's keyword, and this one cannot go on
       let j = i + 1;
       while (j < m.length && /\s/.test(m[j]!)) j++;
-      if (KEYWORD_START.test(m.slice(j, j + 40)) && !/(?:[=,(\[{:?+\-*/%&|^!<>~.]|\b(?:export|default|extends|return|new|typeof|in|of|await|yield|as))$/.test(m.slice(Math.max(start, last - 12), last + 1))) close(i + 1);
+      if (KEYWORD_START.test(m.slice(j, j + 40)) && !/(?:[=,(\[{:?+\-*/%&|^!<>~.]|\b(?:export|default|extends|return|new|typeof|in|of|await|yield|as|else|do))$/.test(m.slice(Math.max(start, last - 12), last + 1))) close(i + 1);
     }
   }
   close(m.length);

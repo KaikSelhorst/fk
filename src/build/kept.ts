@@ -67,6 +67,9 @@ export interface Asked {
   server: string;
 }
 
+/** (its text first: most modules do not ask, and are not read) */
+const asksWindow = (code: string) => /\btypeof\b/.test(code) && /\b(?:window|document)\b/.test(code);
+
 /**
  * `typeof window` and `typeof document`, answered (undefined: the code does not ask). With "object", what they are
  * in a page, the minifier drops what is for the server (`if (typeof window === "undefined") connect(key)`), and
@@ -75,7 +78,7 @@ export interface Asked {
  * the names of the module `code` is a statement of.
  */
 export function askWindow(code: string, loader: "tsx" | "ts" | "js", own: (name: string) => boolean = () => false): Asked | undefined {
-  if (!/\btypeof\b/.test(code) || !/\b(?:window|document)\b/.test(code)) return undefined;
+  if (!asksWindow(code)) return undefined;
   let out: string;
   try {
     const names = ["window", "document"].filter((n) => !own(n)).map((n) => [n, `$fk_${n}`]);
@@ -93,29 +96,39 @@ export function askWindow(code: string, loader: "tsx" | "ts" | "js", own: (name:
 /** `code` without what never runs (`if ("object" === "undefined")`, or what follows such a `return`). */
 export const reached = (code: string) => new Bun.Transpiler({ loader: "js", minify: { syntax: true }, define: { "process.env.NODE_ENV": "process.env.NODE_ENV" } } as Bun.TranspilerOptions).transformSync(code);
 
+/** An `if` that always leaves: what follows it never runs. */
+const LEAVES = /\bif \((?:true\)|false\)\s*(?:;|\{\s*\})\s*else\b)\s*(?:\{[^{}]*)?\b(?:return|throw|break|continue)\b/;
+const trimmed = (code: string) => new Bun.Transpiler({ loader: "js", trimUnusedImports: true, deadCodeElimination: true, define: { "process.env.NODE_ENV": "process.env.NODE_ENV" } }).transformSync(code);
+
 /**
- * A module for the browser's build, without what it asks `typeof window` to run on the server only (#540). Only the
- * statements that ask are written again: Bun writes none of the `@__PURE__` the bundler drops what is unused by.
+ * JavaScript without the branches never taken, and the imports only they used. Both of a build's readings of a module
+ * ask this: what one leaves out, the other does not import (#544).
+ */
+export function live(code: string): string {
+  const out = trimmed(code);
+  // (only then: it also joins the declarations side by side, which the bundler then takes together)
+  return LEAVES.test(out) ? trimmed(reached(out)) : out;
+}
+
+/** What Bun does not write again: a call's `@__PURE__`, by which the bundler drops what is unused, and an import's `with { type: "text" }`. */
+const PURE = /\/\*\s*[@#]__PURE__\s*\*\/\s*(new\s+)?(?:(?!(?:async|await|class|function|import|new|yield)\b)([A-Za-z_$][\w$]*(?:\.[\w$]+)*)|(?=\())/g;
+const WITH = /(\bfrom\s*|\bimport\s*)(["'])([^"'\n]+)\2(\s*with\s*\{[^}]*\})/g;
+
+/**
+ * A module for the browser's build, without what it asks `typeof window` to run on the server only (#540), nor the
+ * imports only that used: their module may not have them any more (see server-exports.ts). Written by Bun as a
+ * whole: no statement is told from the next by its text (#547).
  */
 export function forPage(code: string, loader: "tsx" | "ts" | "js"): string {
-  const asked = askWindow(code, loader);
+  if (!asksWindow(code)) return code;
+  // (as code Bun does write, the names in it still used: `$fk_pure_[signal](0)`)
+  const withs: string[] = [];
+  const marked = code.replace(PURE, (_, made, name) => `${made ?? ""}$fk_pure_${name === undefined ? "" : `[${name}]`}`).replace(WITH, (_, from, q, spec, attributes) => `${from}${q}${spec}?fk_with_${withs.push(attributes) - 1}_${q}`);
+  const asked = askWindow(marked, loader);
   if (asked === undefined) return code;
-  const a = scan(code);
-  if (typeof a === "string") return reached(asked.page);
-  const own = (n: string) => a.declared.has(n) || a.imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
-  let out = "";
-  let last = 0;
-  for (const { start, end, decl } of a.items) {
-    const text = code.slice(start, end);
-    const page = askWindow(decl === undefined ? text : `const ${text};`, loader, own)?.page;
-    if (page === undefined) continue;
-    // (JSX fk did not compile, which imports its runtime)
-    if (/^import .*jsx-(?:dev-)?runtime"/m.test(page)) return reached(asked.page);
-    const left = reached(page).trim();
-    out += code.slice(last, start) + (decl === undefined ? `;${left}` : left.replace(/^const /, "").replace(/;$/, ""));
-    last = end;
-  }
-  return out + code.slice(last);
+  return live(asked.page)
+    .replace(/(\bnew )?\$fk_pure_(?:\[([\w$.]+)\])?/g, (_, made, name) => `/* @__PURE__ */ ${made ?? ""}${name ?? ""}`)
+    .replace(/\?fk_with_(\d+)_(["'])/g, (_, k, q) => q + withs[Number(k)]);
 }
 
 /** What is left of a statement in a page, and of it where there is no window (undefined: it does not ask). */

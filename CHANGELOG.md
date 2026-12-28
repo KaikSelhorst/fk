@@ -186,6 +186,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`const off = db.on(…)`) goes with it: it stayed, and threw in the browser (#531)
 - `fk build` stopped with "No matching export" where the test for the server is
   written `typeof(window)`, or with a comment or a line break after `typeof` (#544)
+- `fk build`: `if (typeof window === "undefined") a(); else b();` at a module's
+  top, without braces, stopped the build, and inside another `if` ran `b()` when
+  that one was false (#547)
 
 ### Changed
 

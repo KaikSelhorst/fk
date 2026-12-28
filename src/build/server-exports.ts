@@ -16,7 +16,7 @@
 // mistake is a build error ("No matching export"), never a page that breaks.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import { type Asked, askWindow, eachSide, forBrowser, named, onBoth, reached, runsAtLoad } from "./kept";
+import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
 import { serverName } from "./server-fns";
 import { scan, type Scan } from "./split";
 
@@ -145,7 +145,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
       if (own !== undefined && it.refs.size > 0) {
         const text = asked!.page.slice(own.start, own.end);
         try {
-          if (text !== code.slice(it.start, it.end)) page.set(k, named(reached(it.decl === undefined ? text : `const ${text};`), [...it.refs].filter((n) => !it.names.includes(n) && /^[\w$]+$/.test(n)), "js"));
+          if (text !== code.slice(it.start, it.end)) page.set(k, named(live(it.decl === undefined ? text : `const ${text};`), [...it.refs].filter((n) => !it.names.includes(n) && /^[\w$]+$/.test(n)), "js"));
         } catch {
           // (all its names, then)
         }

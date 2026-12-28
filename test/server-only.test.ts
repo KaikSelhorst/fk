@@ -270,12 +270,21 @@ describe("an export only the server uses (#519)", () => {
     expect(page('if (typeof window === "object" && process.env.NODE_ENV !== "production") a();')).toContain('process.env.NODE_ENV !== "production"');
   }, 30_000);
 
-  test("a module that asks typeof window: the statements that ask are written again, the rest is as it was; what only the server's side imports goes (#544)", () => {
-    const rest = "const t = /* @__PURE__ */ make(1);\nexport const a = () => /* @__PURE__ */ make(2);";
-    const out = forPage(`${rest}\nif (typeof(window) === "undefined") start()\nexport const b = typeof window, c = 1;`, "ts");
-    expect(out).toContain(rest);
-    expect(out).toContain('b = "object", c = 1;');
-    expect(out).not.toContain("start");
+  test("a module that asks typeof window: written again with its declarations, pure marks and import attributes; what only the server's side imports goes (#544)", () => {
+    const out = forPage(
+      `import { make, K } from "./make";
+import text from "./a.sql" with { type: "text" };
+import { start } from "./start";
+const t = /* @__PURE__ */ make(1);
+export const a = () => /*#__PURE__*/ new K.Of(text), b = /* @__PURE__ */ (() => t)();
+if (typeof(window) === "undefined") start();
+export const c = typeof window;
+export const d = 1;`,
+      "ts",
+    );
+    // (make and K are named by what has a mark only: still imported)
+    for (const kept of ['import { make, K } from "./make";', 'from "./a.sql" with { type: "text" };', "const t = /* @__PURE__ */ make(1);", "/* @__PURE__ */ new K.Of(text)", "b = /* @__PURE__ */ (() => t)()", 'export const c = "object";\nexport const d = 1;']) expect(out).toContain(kept);
+    expect(out).not.toMatch(/start|fk_/);
 
     const b = built({
       "tsconfig.json": '{ "extends": "../../tsconfig.json", "compilerOptions": { "verbatimModuleSyntax": true } }',
@@ -334,6 +343,43 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect(warned({ ...config, "routes/a.tsx": I + C + 'if (typeof window !== "undefined") ' + db("KEY") + G })).toEqual([]);
     expect(warned({ ...config, "routes/a.tsx": I + C + `(globalThis as any).a = typeof(window) === "undefined" ? null : connect(KEY);` + G })).toEqual([]);
   }, 60_000);
+
+  test("statements with an else, or a do's while, run as they are written (#547)", () => {
+    const run = (code: string, on: boolean) => {
+      const ran: string[] = [];
+      const f = (n: string) => () => (ran.push(n), true);
+      new Function("a", "b", "c", "on", "window", new Bun.Transpiler({ loader: "ts" }).transformSync(code))(f("a"), f("b"), f("c"), on, {});
+      return ran.join("");
+    };
+    let n = 0;
+    for (const t of ['typeof window === "undefined"', 'typeof window !== "undefined"'])
+      for (const code of [
+        `if (${t}) a(); else b();`,
+        `if (${t}) a();\nelse b();`,
+        `if (${t}) a(); // else\nelse b();`,
+        `if (${t}) a()\nelse b()\nc()`,
+        `if (${t}) a(); else if (on) b(); else c();`,
+        `if (${t}) ; else b();`,
+        `x: if (${t}) a(); else b();`,
+        `for (const i of [1, 2]) if (${t}) a(); else b();`,
+        `let n = 0; while (n++ < 2) if (${t}) a(); else b();`,
+        `let n = 0; do a(); while (${t} && n++ < 2);`,
+        `let n = 0; do a(); while (n++ < 1) if (${t}) b(); else c();`,
+        `if (on) if (${t}) a(); else b();`,
+        `if (on) for (const i of [1]) if (${t}) a(); else b();`,
+        `if (on) a(); else if (${t}) b(); else c();`,
+        `if (on) a(); else b(); if (${t}) c();`,
+        `if (on) { if (${t}) a(); else b(); }`,
+        `if (${t}) { a(); }\nelse { b(); }`,
+        `if (on)\n  var x = ${t} ? a() : b();\nelse\n  var x = c();`,
+      ])
+        for (const on of [true, false]) expect([code, on, run(forPage(code, "ts"), on)]).toEqual([code, on, run(code, on)]), n++;
+    expect(n).toBe(72);
+
+    // what only the server names goes from both sides of an else
+    const b = built({ "routes/index.tsx": C + `const db = connect("${KEY}");\nif (db) db.on("x", () => {}); else db.on("y", () => {});\nexport const load = () => db.posts().length;\nexport default () => <p>KEEP_E</p>;\n` });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_E"]]);
+  }, 30_000);
 
   test("what looks like a secret: a URL with a password, a long random text, one called so; not a word, a path, a public key, a date", () => {
     for (const [text, name] of [[KEY, ""], ["sk_live_51H8abcdefGHIJ", ""], ["hunter2", "password"], ["abcdef", "apiKey"], ["hunter2", "pass"], ["hunter2", "SMTP_PASS"], ["hunter2", "dbPass"], ["hunter2", "key"], ["0123456789abcdef0123", "x"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, true]);
