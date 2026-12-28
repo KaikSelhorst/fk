@@ -1,0 +1,10 @@
+# The workflow's actions, taken by commit: a pull request when one has a new version (the commit and its tag's comment).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
