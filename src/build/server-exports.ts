@@ -16,7 +16,7 @@
 // mistake is a build error ("No matching export"), never a page that breaks.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import { inPage, named, pageNames } from "./kept";
+import { type Asked, askWindow, named, reached } from "./kept";
 import { serverName } from "./server-fns";
 import { scan, type Scan } from "./split";
 
@@ -94,8 +94,11 @@ export function serverExports(entries: string[], routes: string | undefined, own
     };
     let code: string;
     let s: Scan | string;
+    let asked: Asked | undefined;
     try {
       code = plain(/\.tsx$/.test(path) ? "tsx" : /\.m?ts$/.test(path) ? "ts" : "jsx").transformSync(readFileSync(path, "utf8"));
+      asked = askWindow(code, "js");
+      if (asked !== undefined) code = asked.code;
       s = scan(code);
     } catch {
       // (its own error comes with the build)
@@ -134,13 +137,14 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const members: Module["members"] = new Map();
     const { m } = s;
     const page: Module["inPage"] = new Map();
-    const names = pageNames(code, "js");
+    // (the same statements, but for the answer)
+    const there = asked === undefined ? null : scan(asked.page);
     s.items.forEach((it, k) => {
-      if (names.length > 0 && it.refs.size > 0) {
-        const own = code.slice(it.start, it.end);
-        const there = inPage(own, names, false);
+      const own = there === null || typeof there === "string" ? undefined : there.items[k];
+      if (own !== undefined && it.refs.size > 0) {
+        const text = asked!.page.slice(own.start, own.end);
         try {
-          if (there !== own) page.set(k, named(it.decl === undefined ? there : `const ${there};`, [...it.refs].filter((n) => !it.names.includes(n) && /^[\w$]+$/.test(n)), "js"));
+          if (text !== code.slice(it.start, it.end)) page.set(k, named(reached(it.decl === undefined ? text : `const ${text};`), [...it.refs].filter((n) => !it.names.includes(n) && /^[\w$]+$/.test(n)), "js"));
         } catch {
           // (all its names, then)
         }
@@ -174,8 +178,6 @@ export function serverExports(entries: string[], routes: string | undefined, own
       const mod = read(path)!;
       if (browser && mod.fns.has(k)) return;
       const there = browser ? mod.inPage.get(k) : undefined;
-      // (what only the server's branch names is not used, but its module is imported)
-      if (there !== undefined) for (const r of mod.items[k]!.refs) if (!there.has(r) && mod.from.get(r)?.path != null) load(mod.from.get(r)!.path!);
       for (const r of there ?? mod.items[k]!.refs) {
         for (const j of mod.declared.get(r) ?? []) item(path, j);
         const d = mod.from.get(r);

@@ -52,38 +52,67 @@ export function asJavaScript(code: string, loader: "tsx" | "ts" | "js"): string 
   }
 }
 
-/** `typeof window`, alone: not of a member (`typeof window.fetch`). */
-const TYPEOF = /(?<![\w$.])typeof[ \t]+(window|document)(?![\w$]|\s*(?:\??\.|\[|\())/g;
+/** A name of the page's, where the code means the global: Bun's parser puts it there, in place of `window`. */
+const GLOBAL = /\$fk_(window|document)(?![\w$])/g;
+const TYPEOF = /typeof \$fk_(?:window|document)(?![\w$]|\s*(?:\??\.|\[|\())/g;
 
-/** Of `window` and `document`, those whose `typeof` in the code is always the global's (by Bun's parser: a parameter or a local may have the name). */
-export function pageNames(code: string, loader: "tsx" | "ts" | "js"): string[] {
-  const names = ["window", "document"].filter((n) => new RegExp(`typeof[ \\t]+${n}(?![\\w$])`).test(code));
-  if (names.length === 0) return names;
-  try {
-    const define = Object.fromEntries(names.map((n) => [n, `$fk_${n}`]));
-    const out = new Bun.Transpiler({ loader, define, deadCodeElimination: false, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(code);
-    const m = mask(out, false);
-    return names.filter((n) => !new RegExp(`(?<![\\w$.])typeof ${n}(?![\\w$])`).test(m));
-  } catch {
-    return [];
-  }
+/** A module that asks `typeof window` or `typeof document`: as Bun writes it, and with the answer given. */
+export interface Asked {
+  code: string;
+  /** `typeof window` as "object", and as "undefined" */
+  page: string;
+  server: string;
 }
 
 /**
- * `code` with `typeof window` and `typeof document` (`names`, see pageNames) written as what they are in a page,
- * "object": the minifier then drops what is for the server (`if (typeof window === "undefined") connect(key)`),
- * and the secrets in it (#540).
+ * `typeof window` and `typeof document`, answered (undefined: the code does not ask). With "object", what they are
+ * in a page, the minifier drops what is for the server (`if (typeof window === "undefined") connect(key)`), and
+ * the secrets in it (#540). Read from what Bun writes, not from the text: it has one way to write them, whichever
+ * the app's is (`typeof(window)`, a comment between), and tells the global from a local of that name (#544). `own`:
+ * the names of the module `code` is a statement of.
  */
-export function inPage(code: string, names: string[], jsx: boolean, is = "object"): string {
-  if (names.length === 0) return code;
-  let out = "";
-  let from = 0;
-  for (const x of mask(code, jsx).matchAll(TYPEOF)) {
-    if (!names.includes(x[1]!)) continue;
-    out += `${code.slice(from, x.index)}"${is}"`;
-    from = x.index + x[0].length;
+export function askWindow(code: string, loader: "tsx" | "ts" | "js", own: (name: string) => boolean = () => false): Asked | undefined {
+  if (!/\btypeof\b/.test(code) || !/\b(?:window|document)\b/.test(code)) return undefined;
+  let out: string;
+  try {
+    const names = ["window", "document"].filter((n) => !own(n)).map((n) => [n, `$fk_${n}`]);
+    out = new Bun.Transpiler({ loader, define: { ...Object.fromEntries(names), "process.env.NODE_ENV": "process.env.NODE_ENV" }, deadCodeElimination: false, autoImportJSX: true, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(code);
+  } catch {
+    // (its own error comes with the build)
+    return undefined;
   }
-  return out + code.slice(from);
+  const as = (is?: string) => (is === undefined ? out : out.replace(TYPEOF, is)).replace(GLOBAL, "$1");
+  const page = as('"object"');
+  const plain = as();
+  return page === plain ? undefined : { code: plain, page, server: as('"undefined"') };
+}
+
+/** `code` without what never runs (`if ("object" === "undefined")`, or what follows such a `return`). */
+export const reached = (code: string) => new Bun.Transpiler({ loader: "js", minify: { syntax: true }, define: { "process.env.NODE_ENV": "process.env.NODE_ENV" } } as Bun.TranspilerOptions).transformSync(code);
+
+/**
+ * A module for the browser's build, without what it asks `typeof window` to run on the server only (#540). Only the
+ * statements that ask are written again: Bun writes none of the `@__PURE__` the bundler drops what is unused by.
+ */
+export function forPage(code: string, loader: "tsx" | "ts" | "js"): string {
+  const asked = askWindow(code, loader);
+  if (asked === undefined) return code;
+  const a = scan(code);
+  if (typeof a === "string") return reached(asked.page);
+  const own = (n: string) => a.declared.has(n) || a.imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
+  let out = "";
+  let last = 0;
+  for (const { start, end, decl } of a.items) {
+    const text = code.slice(start, end);
+    const page = askWindow(decl === undefined ? text : `const ${text};`, loader, own)?.page;
+    if (page === undefined) continue;
+    // (JSX fk did not compile, which imports its runtime)
+    if (/^import .*jsx-(?:dev-)?runtime"/m.test(page)) return reached(asked.page);
+    const left = reached(page).trim();
+    out += code.slice(last, start) + (decl === undefined ? `;${left}` : left.replace(/^const /, "").replace(/;$/, ""));
+    last = end;
+  }
+  return out + code.slice(last);
 }
 
 /** A value found by keptSecrets: its text, and its line in the file (undefined: not found there). */
@@ -94,10 +123,10 @@ export interface Kept {
 
 /** What is left of an item where there is no window (undefined: it does not ask). */
 function asOnServer(item: string, declares: boolean, loader: "tsx" | "ts" | "js"): string | undefined {
-  const names = pageNames(declares ? `const ${item};` : item, loader);
-  if (names.length === 0) return undefined;
+  const asked = askWindow(declares ? `const ${item};` : item, loader);
+  if (asked === undefined) return undefined;
   try {
-    return new Bun.Transpiler({ loader, minify: { syntax: true }, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } } as Bun.TranspilerOptions).transformSync(inPage(declares ? `const ${item};` : item, names, loader === "tsx", "undefined"));
+    return new Bun.Transpiler({ loader: "js", minify: { syntax: true } } as Bun.TranspilerOptions).transformSync(asked.server);
   } catch {
     return undefined;
   }

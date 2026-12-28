@@ -184,6 +184,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   boot() { start() }`, `boot()`) no longer stops the build with `No matching
   export` (since #519), and a constant of a call on what only the server uses
   (`const off = db.on(…)`) goes with it: it stayed, and threw in the browser (#531)
+- `fk build` stopped with "No matching export" where the test for the server is
+  written `typeof(window)`, or with a comment or a line break after `typeof` (#544)
 
 ### Changed
 

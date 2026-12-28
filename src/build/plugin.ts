@@ -11,7 +11,7 @@ import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { compile } from "../compiler";
-import { inPage, type Kept, keptSecrets, pageNames } from "./kept";
+import { forPage, type Kept, keptSecrets } from "./kept";
 import { serverExports } from "./server-exports";
 import { withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
@@ -201,6 +201,12 @@ const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx"
     tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } },
   }).transformSync(code);
   return inPlace(code, out, load, loader) ?? out;
+};
+
+/** A module without what is for the server by `typeof window`, nor the imports only that used: their module may not have them any more (see server-exports.ts). */
+const paged = (code: string, loader: "tsx" | "ts" | "js") => {
+  const page = forPage(code, loader);
+  return page === code ? code : dropLoad(page, false, loader);
 };
 
 /**
@@ -563,7 +569,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
         if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), findKept(contents, source, path, "tsx");
-        if (whose && own) contents = inPage(contents, pageNames(contents, "tsx"), true);
+        if (whose && own) contents = paged(contents, "tsx");
         if (bundle && own) contents = unsetPublicEnv(contents, true);
         if (options.hot && browser && own) contents = await cssModuleNames(contents, path);
         if (options.hot && browser && own) contents = namedSignals(contents, fileId(root, path), module);
@@ -611,7 +617,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path)), false, loader) : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), findKept(contents, source, path, loader);
-        if (whose) contents = inPage(contents, pageNames(contents, loader), false);
+        if (whose) contents = paged(contents, loader);
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);
         if (options.hot && browser) contents = namedSignals(contents, fileId(root, path), module, false);

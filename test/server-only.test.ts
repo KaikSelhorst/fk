@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { looksSecret } from "../src/build/kept";
+import { askWindow, forPage, looksSecret } from "../src/build/kept";
 import { withoutServerOnly } from "../src/build/server-only";
 
 const CLI = join(import.meta.dir, "../bin/fk.ts");
@@ -252,6 +252,46 @@ describe("an export only the server uses (#519)", () => {
     });
     expect([...kept.err.matchAll(/routes\/(\w)\.tsx: a value that looks like a secret/g)].map((m) => m[1]).sort()).toEqual(["a", "b", "c"]);
     expect(kept.marks).toEqual(expect.arrayContaining(["KEEP_U", "KEEP_D"]));
+  }, 30_000);
+
+  test("typeof window, however it is written, is one test; a member's and process.env.NODE_ENV are left (#544)", () => {
+    const tests = ["typeof(window)", "typeof (document)", "typeof ((window))", "typeof /* here */ window", "typeof\n  // here\n  window", "typeof (window as any)", "(typeof window)"];
+    const files: Record<string, string> = Object.fromEntries(
+      tests.map((t, i) => [`routes/t${i}.tsx`, C + `if (${t} === "undefined") {\n  (globalThis as any).db ??= connect("${KEY}");\n}\nexport const load = () => (globalThis as any).db.posts().length;\nexport default () => <p title="KEEP_G">{typeof(document)}</p>;\n`]),
+    );
+    files["lib/connect.ts"] = "export const connect = (k: string) => ({ k, posts: () => [k.length] });\n";
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_G"]]);
+
+    const page = (code: string) => askWindow(code, "tsx")?.page;
+    expect(page('if (typeof(window) === "undefined") a();')).toContain('"object" === "undefined"');
+    expect(page("a(typeof window.fetch, typeof window?.x, window);")).toBeUndefined();
+    expect(page("const f = (window?: string) => typeof window;")).toBeUndefined();
+    expect(page('if (typeof window === "object" && process.env.NODE_ENV !== "production") a();')).toContain('process.env.NODE_ENV !== "production"');
+  }, 30_000);
+
+  test("a module that asks typeof window: the statements that ask are written again, the rest is as it was; what only the server's side imports goes (#544)", () => {
+    const rest = "const t = /* @__PURE__ */ make(1);\nexport const a = () => /* @__PURE__ */ make(2);";
+    const out = forPage(`${rest}\nif (typeof(window) === "undefined") start()\nexport const b = typeof window, c = 1;`, "ts");
+    expect(out).toContain(rest);
+    expect(out).toContain('b = "object", c = 1;');
+    expect(out).not.toContain("start");
+
+    const b = built({
+      "tsconfig.json": '{ "extends": "../../tsconfig.json", "compilerOptions": { "verbatimModuleSyntax": true } }',
+      "lib/connect.js": "export const connect = (k) => ({ k, on: (n) => n, posts: () => [k.length] });\n",
+      "lib/pool.js": `import { connect } from "./connect.js";\nexport const pool = connect("${KEY}");\nexport const color = "KEEP_C";\n`,
+      "lib/uses.js": `import { pool, color } from "./pool.js"
+export const document = { n: 1 }
+export const own = typeof document === "object" ? "KEEP_O" : "KEEP_X", a = typeof(window) === "undefined" ? pool.on("x") : "KEEP_A"
+let n = 0
+if (typeof window !== "undefined") [1].forEach(() => n++)
+export function s() { if (typeof window !== "undefined") return color; return pool.on("x") }
+export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP_V" }
+`,
+      "routes/index.tsx": 'import { pool } from "../lib/pool.js";\nimport { s, a, own, K } from "../lib/uses.js";\nexport const load = () => pool.posts().length;\nexport default () => <p>{s()}{a}{own}{K.v}</p>;\n',
+    });
+    expect([b.err, b.marks.filter((m) => m !== "KEEP_X")]).toEqual(["", ["KEEP_A", "KEEP_C", "KEEP_O", "KEEP_V"]]);
   }, 30_000);
 
   test("what looks like a secret: a URL with a password, a long random text, one called so; not a word, a path, a public key, a date", () => {
