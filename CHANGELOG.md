@@ -217,6 +217,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   again (`board/` or `%62oard` as `board`), so who a middleware refused in a room
   could write in it, and a room with a `/` in its name got nothing. A value no
   connection can have is an error. The type `SocketPath` is `SocketKey` (#520)
+- `session().update()` of many requests of one session at once is a write each:
+  with a store that has `replace()`, each tried again after every other's, without
+  a limit (500 at once: 100,000 calls to the store; now 1,000). Between processes
+  fk tries 10 times, then the request fails with an error that names the store's
+  `replace()` (#522)
 
 ### Added
 

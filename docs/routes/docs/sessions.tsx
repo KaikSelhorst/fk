@@ -161,7 +161,8 @@ const Sessions = () => (
       ended. fk's stores do both in one step. For the app's own, add{" "}
       <code>replace(id, was, value, expires)</code>: it keeps <code>value</code> only if the store still has <code>was</code> for that id,
       and returns whether it did (<code>UPDATE … WHERE id = ? AND value = ?</code>). Without it, and with <code>kvStore()</code>, fk
-      reads the session again just before it writes.
+      reads the session again just before it writes. A session's changes in one process wait for each other, so many requests at once are
+      a write each; when other processes change it too, fk tries 10 times, and then the request fails with an error that says so.
     </p>
     <h2>Fields that changed between deploys</h2>
     <p>

@@ -2073,6 +2073,46 @@ describe("a session changed by two requests at once (#476)", () => {
         serving({});
       }
     });
+
+  /** N requests of one session at once, each with a change of its own, on a store that takes its time. */
+  const crowd = async (n: number, replace: ((was: boolean) => unknown) | undefined) => {
+    const kept = new Map<string, string>();
+    let calls = 0;
+    const io = async <T,>(f: () => T) => (calls++, await Bun.sleep(1), f());
+    const store: SessionStore = { get: (id) => io(() => kept.get(id)), set: (id, v) => io(() => void kept.set(id, v)), delete: (id) => io(() => void kept.delete(id)) };
+    if (replace !== undefined) store.replace = (id, was, v) => io(() => replace(kept.get(id) === was && (kept.set(id, v), true)) as boolean);
+    configureSessions(sessions({ store, secret: "s".repeat(32) }));
+    const S = session as unknown as () => { value: any; set(v: unknown): void; update(v: unknown): void };
+    const route = (id: string, fn: (a: { request: Request }) => unknown): RouteEntry => ({ id, kind: "endpoint", dir: [], seg: id, load: false, mod: { GET: fn } as never });
+    const routes = [route("login", () => (S().set({ user: "ada" }), 1)), route("me", () => S().value ?? null), route("add", ({ request }) => (S().update({ ["k" + new URL(request.url).search.slice(1)]: 1 }), 1))];
+    const ask = async (path: string, cookie: string) => {
+      const request = new Request("https://site.test/" + path, { headers: { cookie } });
+      await openSession(request);
+      return respond(request, (async () => (await endpointResponse(routes, request))!)());
+    };
+    try {
+      const cookie = (await ask("login", "")).headers.getSetCookie()[0]!.split(";")[0]!;
+      calls = 0;
+      const all = await Promise.allSettled(Array.from({ length: n }, (_, i) => ask("add?" + i, cookie)));
+      const made = calls;
+      return { made, failed: all.flatMap((a) => (a.status === "rejected" ? [String(a.reason)] : [])), me: (await (await ask("me", cookie)).json()) as object };
+    } finally {
+      configureSessions();
+    }
+  };
+  for (const [name, replace, each] of [["with replace()", (ok: boolean) => ok, 2], ["without", undefined, 3]] as const)
+    test(`many requests of one session at once are a write each, ${name}, and every change is kept (#522)`, async () => {
+      const { made, failed, me } = await crowd(200, replace);
+      expect([failed, Object.keys(me).length]).toEqual([[], 201]);
+      expect(made).toBeLessThanOrEqual(200 * each);
+    });
+
+  test("a store whose replace() never says true: an error that names it, not a request without an end (#522)", async () => {
+    const { made, failed } = await crowd(1, () => undefined);
+    expect(failed.length).toBe(1);
+    expect(failed[0]).toContain("session().update(): the session changed in its store each of the 10 times fk tried to write it. fk expected the store's replace(id, was, value, expires) to keep value and return true");
+    expect(made).toBeLessThan(25);
+  });
 });
 
 describe("a server function's arguments", () => {

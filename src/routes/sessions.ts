@@ -511,6 +511,32 @@ function later(st: SessionState, work: () => Promise<unknown>): void {
   st.pending.push(st.chain);
 }
 
+/** Each session's last change in this process (by its store's key): over with what it left in the store, or null when that is to be read. */
+const lines = new Map<string, Promise<string | null>>();
+/** How long a change waits for the ones before it, and how many times it tries (see change). */
+const LINE_WAIT = 5000;
+const TRIES = 10;
+const wait = (ms: number) => new Promise<null>((r) => setTimeout(r, ms, null));
+
+/**
+ * `work` after this process's earlier changes of the same session, given what the last one left (undefined: there
+ * was none). N requests at once are N writes, not each trying again after every other's (#522). A wait only: `work`
+ * is right without it, so one before that does not end (a Worker's request the browser left) does not hold it.
+ */
+async function inLine(key: string, work: (left: string | null | undefined) => Promise<string | null>): Promise<void> {
+  const before = lines.get(key);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const turn = before === undefined ? Promise.resolve(undefined) : Promise.race([before, new Promise<null>((r) => (timer = setTimeout(r, LINE_WAIT, null)))]).finally(() => clearTimeout(timer));
+  const mine = turn.then(work);
+  const over = mine.catch(() => null);
+  lines.set(key, over);
+  try {
+    await mine;
+  } finally {
+    if (lines.get(key) === over) lines.delete(key);
+  }
+}
+
 function sessionApi(request: Request, c: Resolved, st: SessionState): Session<unknown> {
   const options = (maxAge: number) => ({ path: c.path, domain: c.domain, maxAge });
   /** Keeps `data` for `maxAge` seconds; `fresh`: a new session (a new id with a store, the old one deleted). */
@@ -552,7 +578,8 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
    * update() of a session the store has: `fields` changed in what it has as
    * this is written, only if it is there still. Another request may have
    * ended it since this one read it (a sign-out, a sign-in under a new id):
-   * it stays ended, and no cookie is sent (#476).
+   * it stays ended, and no cookie is sent (#476). One of another process
+   * may change it at the same time: read again and tried again, TRIES times.
    */
   const change = (fields: object, store: Promise<SessionStore>, id: string) => {
     const jar = jarFor(request);
@@ -563,23 +590,35 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
     st.old = false;
     later(st, async () => {
       const s = await store;
+      const key = keyOf(id);
       // (a later write of this request does this one's too)
-      for (let was: string | null | undefined = st.kept; write === st.writes; was = await s.get(keyOf(id))) {
-        const now = was == null ? undefined : parsed(c, was);
-        if (was == null || now === undefined) {
-          jar.out.delete(cookieKey(c));
-          st.value = st.id = st.kept = undefined;
-          return;
+      if (write !== st.writes) return;
+      await inLine(key, async (left) => {
+        for (let tries = 1, was = left === undefined ? st.kept : (left ?? (await s.get(key))); write === st.writes; was = await s.get(key)) {
+          const now = was == null ? undefined : parsed(c, was);
+          if (was == null || now === undefined) {
+            jar.out.delete(cookieKey(c));
+            st.value = st.id = st.kept = undefined;
+            return null;
+          }
+          const maxAge = now.m ?? st.maxAge;
+          const data = { ...(now.d as object), ...st.fields };
+          const text = JSON.stringify({ d: data, e: Date.now() + maxAge * 1000, m: maxAge });
+          if (!(await swap(s, key, was, text, new Date(Date.now() + maxAge * 1000)))) {
+            if (tries++ === TRIES)
+              throw new Error(
+                `session().update(): the session changed in its store each of the ${TRIES} times fk tried to write it. fk expected the store's replace(id, was, value, expires) to keep value and return true when it has was for that id: found it never did (is its return missing?), or other servers changing this session all along.`,
+              );
+            await wait(Math.random() * 2 ** Math.min(tries, 6));
+            continue;
+          }
+          jar.api.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
+          st.kept = text;
+          if (write === st.writes) (st.value = data), (st.fields = {});
+          return text;
         }
-        const maxAge = now.m ?? st.maxAge;
-        const data = { ...(now.d as object), ...st.fields };
-        const text = JSON.stringify({ d: data, e: Date.now() + maxAge * 1000, m: maxAge });
-        if (!(await swap(s, keyOf(id), was, text, new Date(Date.now() + maxAge * 1000)))) continue;
-        jar.api.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
-        st.kept = text;
-        if (write === st.writes) (st.value = data), (st.fields = {});
-        return;
-      }
+        return null;
+      });
     });
   };
   return {
