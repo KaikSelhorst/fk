@@ -33,6 +33,9 @@ describe("WebSockets", () => {
       'import type { MiddlewareArgs } from "fk/routes";\nexport default ({ params, request }: MiddlewareArgs) => {\n  if (params.room === "lobby" && request.method === "POST") throw new Response("members only", { status: 403 });\n};\n',
     "app/routes/chat/[room]/say.ts":
       'import { publish } from "fk/routes";\nexport const POST = async ({ params, request }: { params: { room: string }; request: Request }) => {\n  try {\n    publish("/chat/[room]/socket", { params }, "chat", "said: " + (await request.text()));\n  } catch (e) {\n    return new Response((e as Error).message, { status: 400 });\n  }\n  return { ok: true };\n};\n',
+    // the form publish() had: a path, the parameter in it (#530)
+    "app/routes/chat/[room]/old.ts":
+      'import { publish } from "fk/routes";\nexport const POST = async ({ params }: { params: { room: string } }) => {\n  try {\n    (publish as any)(`/chat/${params.room}/socket`, "chat", "old");\n  } catch (e) {\n    return new Response((e as Error).message, { status: 400 });\n  }\n  return "sent";\n};\n',
     // a middleware's locals that are no plain data: a connection could not keep them on every platform
     "app/routes/rich/middleware.ts": "export default () => ({ since: new Date(0) });\n",
     "app/routes/rich/socket.ts": 'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/rich/socket"> = { open(ws) { ws.send("rich"); } };\n',
@@ -111,8 +114,13 @@ describe("WebSockets", () => {
     const say = async (room: string) => (await fetch(`${base}/chat/${room}/say?user=mal`, { method: "POST", body: room })).status;
     expect(await Promise.all(["lobby", "lobby%2F", "%2Flobby", "%256Cobby", "a%2Fb"].map(say))).toEqual([403, 200, 200, 200, 200]);
     expect(await eve.next()).toBe("said: a%2Fb");
+    // a path is an error on a built server too, whatever the parameter (#530)
+    for (const room of ["lobby%2F", "%2Flobby", "%256Cobby", "a%2Fb", "other"]) {
+      const old = await fetch(`${base}/chat/${room}/old?user=mal`, { method: "POST" });
+      expect([old.status, await old.text()]).toEqual([400, expect.stringContaining("fk expected the key of a file that exports socket, its parameters apart")]);
+    }
     await Bun.sleep(100);
-    for (const c of [ada, bob, dan, eve, fay]) expect(c.seen()).toEqual([]);
+    for (const c of [ada, bob, cy, dan, eve, fay]) expect(c.seen()).toEqual([]);
     for (const c of [dan, eve, fay]) c.ws.close();
     // bytes come as an ArrayBuffer, as on every platform
     ada.ws.send(new Uint8Array([1, 2, 3]));
@@ -282,6 +290,8 @@ describe("publish()'s room (#520)", () => {
       expect(to("/live/[id].json", { id: "a.b" })).toBe(pathKey("/live/a.b.json"));
       publish("/live/socket", "t", "m");
       expect(rooms.pop()).toBe("/live/socket");
+      // (no routes known yet: the server's first request)
+      for (const key of ["/chat/board//socket", "/chat//board/socket", "chat/socket", "/chat/"]) expect(() => publish(key, "t", "m")).toThrow("found one with an empty part");
       expect(() => to("/chat/[room]/socket", { room: "" })).toThrow('fk/routes: publish("/chat/[room]/socket", …): fk expected the parameter room as a connection\'s path has it (a string, with no empty part), and found ""');
       expect(() => to("/chat/[room]/socket", {})).toThrow("found none");
       for (const rest of ["board/", "/board", "a//b"]) expect(() => to("/live/[...rest]", { rest })).toThrow("with no empty part");

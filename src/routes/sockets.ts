@@ -35,7 +35,8 @@ export function publish<K extends SocketKey>(key: K, ...args: Publish<K>): Promi
     throw new Error(
       `fk/routes: publish("${key}", …) with no server: fk expected the server it serves the app with (fk dev, or fk build's server), and found none started. publish() runs on the server once it serves: in a load, an endpoint, a server function or a socket, not while modules load nor in a script of its own.`,
     );
-  if (process.env.NODE_ENV !== "production" && known !== undefined && socketOf(known, key) === undefined) {
+  // (on a built server too: an app may be deployed with no type check, and a path read as a key is another room, #530)
+  if (known !== undefined && !socketKeys(known).has(key)) {
     const found = find(known, key);
     throw new Error(
       `fk/routes: publish("${key}", …): fk expected the key of a file that exports socket, its parameters apart (publish("/chat/[room]/socket", { params: { room } }, topic, message) for routes/chat/[room]/socket.ts), and found ${found === null ? "no route" : `a path of ${fileName(found.e)}`}.`,
@@ -47,6 +48,14 @@ export function publish<K extends SocketKey>(key: K, ...args: Publish<K>): Promi
   platformNow.waitUntil?.(sent);
   return sent;
 }
+
+/** The keys of the routes with a socket, once per manifest: a server publishes often. */
+function socketKeys(routes: RouteEntry[]): Set<string> {
+  let keys = keysOf.get(routes);
+  if (keys === undefined) keysOf.set(routes, (keys = new Set(routes.flatMap((e) => (e.kind === "endpoint" && (e.mod as RouteModule).socket !== undefined ? [keyOf(e)] : [])))));
+  return keys;
+}
+const keysOf = /* @__PURE__ */ new WeakMap<RouteEntry[], Set<string>>();
 
 /** A connection's room: the path it was opened at, in one form. */
 const roomOf = pathKey;
@@ -60,6 +69,8 @@ function roomAt(key: string, params: Params = {}): string {
   const bad = (name: string, v: unknown): never => {
     throw new Error(`fk/routes: publish("${key}", …): fk expected the parameter ${name} as a connection's path has it (a string, with no empty part), and found ${v === undefined ? "none" : JSON.stringify(v)}`);
   };
+  // (a path with a parameter in it, before the server knows its routes: parse() drops an empty part)
+  if (!/^(?:\/|(?:\/[^/]+)+)$/.test(key)) throw new Error(`fk/routes: publish("${key}", …): fk expected the key of a file that exports socket ("/chat/[room]/socket"), and found one with an empty part`);
   let room = "";
   for (const s of parse(key)) {
     const v = s.kind === STATIC ? s.name : params[s.name];

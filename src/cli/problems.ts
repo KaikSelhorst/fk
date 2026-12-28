@@ -125,6 +125,8 @@ export function habits(code: string, file: string): Problem[] {
   const own = new Set<string>();
   // (what is imported from another framework: said once, at its import)
   const seen = new Set<string>();
+  /** fk/routes' publish, by the names it has here */
+  const publishes: string[] = [];
   for (const m of masked.matchAll(/\b(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/g)) own.add(m[1]!);
   for (const m of masked.matchAll(/\b(?:const|let|var)\s*[[{]([^\]}=]*)[\]}]\s*=/g)) for (const n of m[1]!.matchAll(/[A-Za-z_$][\w$]*/g)) own.add(n[0]);
   // a function's parameters (`function wrap(useState)`, `(useState) =>`, `useState =>`): its own names too
@@ -162,6 +164,7 @@ export function habits(code: string, file: string): Problem[] {
       });
       continue;
     }
+    if (from === "fk/routes" && m[1] === undefined) for (const n of names) if (n.imported === "publish") publishes.push(n.local);
     // one from fk itself of another framework's name: fk has none (the build says it too, less plainly)
     if ((from === "fk" || from.startsWith("fk/")) && m[1] === undefined) {
       const theirs = names.find((n) => HABITS.has(n.imported) || TAGS.has(n.imported));
@@ -173,6 +176,20 @@ export function habits(code: string, file: string): Problem[] {
     }
     for (const n of names) own.add(n.local);
   }
+  // publish() given a path with a value in it, not its socket's key: read again, a value is another room (#520)
+  for (const n of publishes)
+    for (const m of masked.matchAll(new RegExp(`(?<![\\w$.])${n.replace(/\$/g, "\\$")}\\s*(?:<[^()]*>\\s*)?\\(\\s*(["'\`])`, "g"))) {
+      const q = m.index! + m[0].length - 1;
+      // (the masked code has a string's quotes and a template's `${…}`, not their text)
+      const text = m[1] === "`" ? /^`[^`]*?\$\{/ : /^(["'])[^"']*\1\s*\+/;
+      if (!text.test(masked.slice(q))) continue;
+      at(m.index!, {
+        level: "error",
+        message: `${n}() with a path that has a value in it: a value from a request, read again as a path, is another room ("board/" is "board")`,
+        fix: 'the socket file\'s key, and its parameters apart: publish("/chat/[room]/socket", { params: { room } }, topic, message)',
+        docs: `${DOCS}/websockets`,
+      });
+    }
   // a directive: a string alone as a statement, at a module's or a function's start
   for (const m of code.matchAll(/(["'])use (client|server|cache)\1/g)) {
     const k = m.index!;

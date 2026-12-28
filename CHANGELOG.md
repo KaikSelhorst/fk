@@ -235,6 +235,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   answer goes, no longer sends an empty cookie, which signed the reader out (two
   requests at once were enough). The cookie is the session's from the start, and
   the answer waits for the writes made meanwhile (#529)
+- `publish()` given a path instead of a socket file's key is an error on a built
+  server too, not only in `fk dev`: an app deployed without a type check kept the
+  hole of #520. `fk check` finds one with a value in it, at its line (#530)
 
 ### Added
 

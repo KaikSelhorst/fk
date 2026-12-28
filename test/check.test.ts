@@ -10,6 +10,16 @@ import { formatProblems, fromBuild, habits, sorted } from "../src/cli/problems";
 const at = (code: string, file = "routes/a.tsx") => habits(code, file).map((p) => `${p.line}:${p.column} ${p.level} ${p.message}`);
 
 describe("fk check: other frameworks' habits", () => {
+  test("publish() given a path with a value in it is an error, with the key and its parameters; another publish, a key, are not (#530)", () => {
+    const said = (code: string) => at('import { publish, publish as send } from "fk/routes";\n' + code, "routes/chat/say.ts").map((l) => l.split(" ").slice(0, 2).join(" "));
+    expect(said("await publish(`/chat/${params.room}/socket`, \"chat\", text);")).toEqual(["2:7 error"]);
+    expect(said("publish(\n  `/chat/${room}/socket` as any, \"chat\", text);")).toEqual(["2:1 error"]);
+    expect(said('publish("/chat/" + room + "/socket", "chat", text);\nsend(`/chat/${a}/${b}`, "chat", text);')).toEqual(["2:1 error", "3:1 error"]);
+    expect(said('publish("/chat/[room]/socket", { params: { room } }, "chat", `${user}: ${text}`);\npublish(`/live/socket`, `a${b}`, "x");\nws.publish(`t${x}`, "hi");\n// publish(`/chat/${room}/socket`)')).toEqual([]);
+    expect(at("const publish = (a: string) => a;\npublish(`t${x}`);", "a.ts")).toEqual([]);
+    expect(habits('import { publish } from "fk/routes";\npublish(`/chat/${room}/socket`, "chat", text);', "a.ts")[0]!.fix).toContain('publish("/chat/[room]/socket", { params: { room } }, topic, message)');
+  });
+
   test("an import from React, Next.js, Solid: an error at the module's name, the fix of the first name fk knows", () => {
     const p = habits('import { useState, useEffect } from "react";\nimport Link from "next/link";\nimport { createSignal } from "solid-js";\n', "routes/a.tsx");
     expect(p.map((x) => [x.line, x.column, x.message])).toEqual([
