@@ -13,7 +13,7 @@
 // `ssr: true` (fk/ssr-plugin as a preload, or in Bun.build). It writes each
 // template as a string and loads the server's DOM layer (src/server/dom.ts).
 import { createRoot } from "./reactive";
-import { fnResponse, lateAnswer, logError, nonceOf, routeTail, statusLine } from "./routes";
+import { fnResponse, forFile, lateAnswer, logError, nonceOf, routeTail, statusLine } from "./routes";
 import { shared } from "./resource";
 import { rtl } from "./head";
 import { scriptUrl } from "./elements";
@@ -499,7 +499,9 @@ async function respond(code: () => unknown, options: ResponseOptions): Promise<R
       `</div>${scripts.join("")}${process.env.FK_ROUTE_LATE && options.request !== undefined ? routeTail(options.request) : ""}${process.env.FK_CLIENT_LATE && options.styles === undefined ? `<link rel="stylesheet" href="${process.env.FK_CLIENT_LATE}">` : ""}</body></html>`,
   };
   const crawler = CRAWLER.test(options.request?.headers.get("user-agent") ?? "");
-  if (options.stream === false || crawler) {
+  // (a page the build writes: nobody waits for its start, and the scripts that put a part in its place would have the
+  // build's nonce, in no policy: #523)
+  if (options.stream === false || crawler || (request !== undefined && forFile(request))) {
     const { html, page } = await renderPage(code, doc);
     return whole(defaults(prefixOf(doc, page), page) + html + doc.suffix, page.status, headers, start(page));
   }

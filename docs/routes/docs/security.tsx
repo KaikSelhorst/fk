@@ -237,7 +237,8 @@ const Security = () => (
     <p id="nonce">
       <code>nonce()</code> is the request's own, new for each. A page that <a href="/docs/server">streams</a> puts its content in place
       with small inline scripts, and fk writes the nonce on them: a policy without it leaves the fallback on the page until the app's
-      bundle arrives. A script injected in the page has none, and does not run; <code>'unsafe-inline'</code> would let it.
+      bundle arrives. A script injected in the page has none, and does not run; <code>'unsafe-inline'</code> would let it. A page written
+      at the build (<a href="/docs/static-pages">prerender()</a>) has no such script.
     </p>
     <p>
       <b>Limits</b> other than a server function's body are a proxy's or the app's to set: how large an endpoint's body is (Bun takes

@@ -114,6 +114,43 @@ export default (p: PageProps) => <h1>lang {p.params.lang}</h1>;
     }
   }, 60000);
 
+  test("a page with a Suspense is written whole: its content in place, no inline script for a policy's nonce to refuse; under a locale's prefix and in a static site too (#523)", () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
+    try {
+      write(top, {
+        "package.json": '{ "name": "app", "type": "module" }',
+        "routes/i18n.ts": 'import { locales } from "fk/i18n";\nexport default locales({ default: "en", others: ["pt"], timeZone: "UTC", origin: "https://acme.com" });\n',
+        "messages/en.ts": 'export const hi = () => "hi";\n',
+        "messages/pt.ts": 'export const hi = () => "oi";\n',
+        "routes/pre.tsx": `import { resource, Suspense } from "fk";
+import { prerender } from "fk/routes";
+const Late = () => {
+  const r = resource(async () => (await Bun.sleep(20), "CONTENT"));
+  return <p>{r.value}</p>;
+};
+export const paths = prerender();
+export default () => <main><p>now</p><Suspense fallback={<i>wait</i>}><Late /></Suspense></main>;
+`,
+      });
+      const pages = (dir: string): string[] => (readdirSync(join(top, dir), { recursive: true }) as string[]).filter((f) => f.endsWith(".html")).map((f) => readFileSync(join(top, dir, f), "utf8")).filter((h) => h.includes("now"));
+      for (const [args, dir] of [[[], "dist/static"], [["--static", "--outdir", "site"], "site"]] as const) {
+        const b = Bun.spawnSync([process.execPath, CLI, "build", ...args], { cwd: top, stdout: "pipe", stderr: "pipe" });
+        expect(b.exitCode).toBe(0);
+        const all = pages(dir);
+        expect(all.length).toBeGreaterThanOrEqual(2);
+        for (const html of all) {
+          expect(/<main>([^]*)<\/main>/.exec(html)![1]!.replace(/<!--.*?-->/g, "")).toBe("<p>now</p><p>CONTENT</p>");
+          expect(html).not.toContain("wait</i>");
+          expect(html).not.toContain("nonce=");
+          // what runs is the app's own files; the rest is data
+          for (const [tag] of html.matchAll(/<script[^>]*>/g)) expect(tag).toMatch(/ src=| type="fk\/data"/);
+        }
+      }
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 60000);
+
   test("fk build writes an endpoint with paths = prerender() once: the server sends its file with its headers, after its middleware; its other methods and the other endpoints run", async () => {
     const top = mkdtempSync(join(import.meta.dir, ".fk-static-"));
     let server: ReturnType<typeof Bun.spawn> | null = null;

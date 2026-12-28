@@ -95,6 +95,9 @@ const StaticPages = () => (
       };
     `}</Code>
     <p>
+      The build waits for what a <code>Suspense</code> loads: the file has its content in place, not its fallback.
+    </p>
+    <p>
       A navigation reads the page's data from the file the build wrote, with the same request as before. A form's result (
       <a href="/docs/forms">
         <code>formResult</code>

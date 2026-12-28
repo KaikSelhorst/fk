@@ -197,6 +197,9 @@ export function cookies(): Cookies {
   return jarFor(s.request).api;
 }
 
+/** Whether the build asks, to write the answer in a file (see prerenderPages). */
+export const forFile = (request: Request): boolean => loads.get(request)?.get("build") === true;
+
 /** A request's nonce, made when first asked: 128 random bits. */
 export function nonceOf(request: Request): string {
   const done = runs(request);

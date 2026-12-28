@@ -176,6 +176,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   new process, no longer starts the server again, its connections refused.
 - `fk build` that fails with no build there before removes what it wrote: the
   `dist` left half done stopped the next build (#519)
+- `prerender()` and `fk build --static`: a page with a `Suspense` is written whole,
+  its content in place. It was written as it streams: the fallback, then inline
+  scripts with the build's nonce, which the Security page's policy refuses, and a
+  crawler got the fallback (#523)
 
 ### Changed
 
