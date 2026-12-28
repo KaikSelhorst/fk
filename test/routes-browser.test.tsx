@@ -1524,7 +1524,7 @@ describe("fk dev: an error page at a save that loads (#434)", () => {
     { id: "item", kind: "page", dir: ["area"], seg: "item", load: true, mod: { default: (p: { data: { n: number } }) => <p>item {p.data.n}</p> } },
     { id: "drawn", kind: "page", dir: ["area"], seg: "drawn", load: false, mod: { default: Page } },
   ];
-  // what fk dev tells the page (LIVE in src/cli/dev.ts), and what a component's new code does (src/dev/hot.ts)
+  // what fk dev tells the page (LIVE in src/cli/dev/page.ts), and what a component's new code does (src/dev/hot.ts)
   const save = async () => {
     dispatchEvent(new Event("fk:data"));
     await tick();

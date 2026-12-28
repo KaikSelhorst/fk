@@ -116,7 +116,7 @@ export function devCaught(error: unknown): boolean {
   return true;
 }
 
-/** fk dev: an error caught while a request is answered, for its overlay (src/cli/dev.ts sets the hook; none elsewhere). */
+/** fk dev: an error caught while a request is answered, for its overlay (src/cli/dev/errors.ts sets the hook; none elsewhere). */
 function devError(error: unknown): void {
   const hook = (globalThis as { [k: symbol]: unknown })[Symbol.for("fk.devError")];
   if (typeof hook === "function") hook(error);

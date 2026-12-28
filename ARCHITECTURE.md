@@ -41,7 +41,7 @@ your .tsx ──► compiler (Bun plugin) ──► JavaScript with templates an
 | `src/jsx-runtime.ts`, `src/jsx-dev-runtime.ts` | the JSX runtime, for JSX the compiler leaves alone |
 | `src/platform/bun.ts`, `src/platform/cloudflare.ts` | the server a build runs on each platform: Bun's (`dist/server.js`), a Cloudflare Worker (`--target cloudflare`); the only files of the runtime that use a platform's own API |
 | `src/platform/fresh.ts` | whether the browser's copy is current (`If-None-Match`), for both platforms |
-| `bin/fk.ts`, `src/cli/` | the `fk` command, a file per part: `args.ts` (the command line, checked), `dev.ts`, `build.ts`, `check.ts` and `problems.ts` (`fk check`: what is wrong in an app, found without running it), `messages.ts` (`fk messages`, and the messages a build reads); what they share: `report.ts` (what stops fk, its usage), `generate.ts` (the server and client written from `routes/`), `client.ts` (the browser's build), `folders.ts` (what a build may empty), `plugins.ts` (the app's own), `prerender.ts`, `cloudflare.ts` |
+| `bin/fk.ts`, `src/cli/` | the `fk` command, a file per part: `args.ts` (the command line, checked), `dev.ts` (and `dev/`, for an app rendered on the server: `process.ts` runs its server in a child and starts it again, `server.ts` is that server, `modules.ts` the app's modules loaded again on a save, `errors.ts` what fails, `requests.ts` what `/__fk/…` answers, `page.ts` the scripts each page gets, `files.ts` which files are the app's), `build.ts`, `check.ts` and `problems.ts` (`fk check`: what is wrong in an app, found without running it), `messages.ts` (`fk messages`, and the messages a build reads); what they share: `report.ts` (what stops fk, its usage), `generate.ts` (the server and client written from `routes/`), `client.ts` (the browser's build), `folders.ts` (what a build may empty), `plugins.ts` (the app's own), `prerender.ts`, `cloudflare.ts` |
 
 ## 1. The reactive core (`src/reactive.ts`)
 
@@ -703,7 +703,7 @@ list once per module (a save makes a new one) to give `only`'s 404 and warn
 of a path outside it. The browser's build drops `paths` as it drops `load`,
 so the browser's bundles do not change.
 
-## 7. Development: the CLI and hot components (`src/cli/dev.ts`, `src/dev/hot.ts`)
+## 7. Development: the CLI and hot components (`src/cli/dev.ts`, `src/cli/dev/`, `src/dev/hot.ts`)
 
 `fk dev` and `fk build` take a page (`index.html`: Bun's dev server and
 `Bun.build`), a server entry, or a folder with `routes/`. `fk build`'s server
