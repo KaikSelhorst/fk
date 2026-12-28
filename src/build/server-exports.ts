@@ -8,8 +8,8 @@
 //
 //   - the server's side: from all of routes/ (or the app's own server), and from the server functions;
 //   - the browser's: from the build's entry and the routes' default exports, without `load`, `paths` and the
-//     server functions' code. What a module runs as it loads is the browser's too, unless the server's side
-//     uses it (`export const stop = analytics()`).
+//     server functions' code. What a module runs as it loads is the browser's too (`export const stop =
+//     analytics()`), unless it names what the server's side uses and the browser's does not (`db.on(…)`).
 //
 // An export the browser's side does not use goes, as `load` does (see withoutServerOnly). Names are read from
 // the text (see scan): one that is no reference only makes the browser's side bigger. An export removed by
@@ -46,7 +46,7 @@ interface Side {
 }
 
 /** The app's exports only the server uses, by module. `entries`: the browser build's; `routes`: the app's routes/, `own`: its server, if it has one; `skip`: fk's own source. */
-export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): (path: string) => Set<string> {
+export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): { gone: (path: string) => Set<string>; used: (path: string, name: string) => boolean } {
   const modules = new Map<string, Module | null>();
   /** names imported from a module fk cannot find (an alias of a plugin's): the browser's, whichever module they are of */
   const unknown = new Set<string>();
@@ -189,14 +189,13 @@ export function serverExports(entries: string[], routes: string | undefined, own
       const theirs = server?.items.get(path);
       mod.items.forEach((it, k) => {
         if (!browser) {
-          // (its server functions are called by their ids; what else it runs uses what it names, and is not used by that)
+          // (its server functions are called by their ids. What else it runs, runs in the browser too: naming a
+          // function there does not make it the server's)
           if (mod.fns.has(k)) item(path, k);
-          else if (!it.pure) next.push(() => inside(path, k));
           return;
         }
         if (isLoad(path, k)) return;
-        if (it.names.length === 0) waiting.push({ path, k, on: [...it.refs].flatMap((r) => mod.declared.get(r) ?? []).filter((j) => theirs?.has(j)) });
-        else if (!theirs?.has(k) && !it.pure) item(path, k);
+        if (!it.pure && !theirs?.has(k)) waiting.push({ path, k, on: [...it.refs].flatMap((r) => mod.declared.get(r) ?? []).filter((j) => theirs?.has(j)) });
       });
       // an import no code of its names: left as it is, so what it names is there
       if (browser) {
@@ -229,7 +228,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
         for (let f = next.pop(); f !== undefined; f = next.pop()) f();
         const ready = waiting.filter((w) => w.on.every((k) => side.items.get(w.path)?.has(k)));
         if (ready.length === 0) return;
-        for (const w of ready) waiting.splice(waiting.indexOf(w), 1), next.push(() => inside(w.path, w.k));
+        for (const w of ready) waiting.splice(waiting.indexOf(w), 1), item(w.path, w.k);
       }
     };
     return { ...side, use, run };
@@ -261,7 +260,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
   for (const e of entries) browser.use(resolve(e), null);
   browser.run();
 
-  return (path) => {
+  const goneOf = (path: string) => {
     const gone = new Set<string>();
     const mod = blind || !browser.loaded.has(path) ? null : read(path);
     if (mod === null || browser.names.get(path)?.has("*")) return gone;
@@ -272,4 +271,6 @@ export function serverExports(entries: string[], routes: string | undefined, own
     }
     return gone;
   };
+  const used = (path: string, name: string) => blind || unknown.has(name) || browser.names.get(path)?.has(name) === true || browser.names.get(path)?.has("*") === true;
+  return { gone: goneOf, used };
 }

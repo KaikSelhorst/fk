@@ -180,6 +180,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   its content in place. It was written as it streams: the fallback, then inline
   scripts with the build's nonce, which the Security page's policy refuses, and a
   crawler got the fallback (#523)
+- `fk build`: a function called at a module's top that uses an import (`function
+  boot() { start() }`, `boot()`) no longer stops the build with `No matching
+  export` (since #519), and a constant of a call on what only the server uses
+  (`const off = db.on(…)`) goes with it: it stayed, and threw in the browser (#531)
 
 ### Changed
 
@@ -238,6 +242,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `publish()` given a path instead of a socket file's key is an error on a built
   server too, not only in `fk dev`: an app deployed without a type check kept the
   hole of #520. `fk check` finds one with a value in it, at its line (#530)
+- `fk build` leaves out of the browser's bundle what only the server uses through a
+  function called at a module's top (`setup()`, which sets `db`), and in a module
+  with a `namespace`, whose whole server code stayed. What fk cannot tell whose it
+  is stays (`globalThis.db ??= connect(key)`, an export nothing imports), and `fk
+  build` and `fk check` warn, with the line, when a text there looks like a secret
+  (#531)
 
 ### Added
 

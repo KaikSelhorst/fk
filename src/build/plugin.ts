@@ -9,8 +9,9 @@
 // FK_COMPILE=0 disables it, for fk's own tests of the JSX runtime (apps are compiled).
 import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve as resolvePath } from "node:path";
+import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { compile } from "../compiler";
+import { keptSecrets } from "./kept";
 import { serverExports } from "./server-exports";
 import { withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
@@ -513,9 +514,20 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       // the exports only the server uses, of a build's modules (not fk dev's: a save changes who uses what)
       const entrypoints = (build as { config?: { entrypoints?: string[] } }).config?.entrypoints ?? [];
       const whose = browser && !options.hot && options.root !== undefined && entrypoints.every((e) => /\.[jt]sx?$/.test(e));
-      let gone: ((path: string) => Set<string>) | undefined;
+      let sides: ReturnType<typeof serverExports> | undefined;
       const NONE = new Set<string>();
-      const goneOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NONE : (gone ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC))(path));
+      const sidesOf = () => (sides ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC));
+      const goneOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NONE : sidesOf().gone(path));
+      const usedOf = (path: string) => (whose ? (name: string) => sidesOf().used(path, name) : undefined);
+      /** Warns of what a module still runs in the browser with a value that looks like a secret (see kept.ts). */
+      const sayKept = (code: string, source: string, path: string, loader: "tsx" | "ts" | "js") => {
+        if (!whose || path.startsWith(SRC + sep) || /[\\/]node_modules[\\/]/.test(path)) return;
+        for (const line of keptSecrets(code, source, loader, usedOf(path)!)) {
+          const message = `a value that looks like a secret is in code that runs as the module loads, in the browser too: anyone can read it. fk expected it in what only the server uses (a constant that load or a server() function uses, or a module only they import), or read from process.env; for the browser only, inside if (typeof window !== "undefined")${line === undefined ? "" : ` (line ${line})`}`;
+          if (options.warn !== undefined) options.warn(path, message);
+          else console.warn(`\x1b[33mfk\x1b[0m ${fileId(options.root ?? "", path)}: ${message}`);
+        }
+      };
       /** A .tsx/.jsx module, compiled. */
       const jsxModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
         const source = await Bun.file(path).text();
@@ -532,11 +544,11 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
         const servers = goneOf(path);
-        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers), route);
+        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path)), route);
         if (fns.trim) contents = checked(contents, path, true);
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
-        if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true);
+        if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), sayKept(contents, source, path, "tsx");
         if (bundle && own) contents = unsetPublicEnv(contents, true);
         if (options.hot && browser && own) contents = await cssModuleNames(contents, path);
         if (options.hot && browser && own) contents = namedSignals(contents, fileId(root, path), module);
@@ -581,9 +593,9 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
         const servers = goneOf(path);
-        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers), false, loader) : fns.code;
+        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path)), false, loader) : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
-        if (browser) checkBrowserEnv(contents, source, fileId(root, path), false);
+        if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader);
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);
         if (options.hot && browser) contents = namedSignals(contents, fileId(root, path), module, false);

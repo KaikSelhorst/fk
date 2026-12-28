@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { looksSecret } from "../src/build/kept";
 import { withoutServerOnly } from "../src/build/server-only";
 
 const CLI = join(import.meta.dir, "../bin/fk.ts");
@@ -159,6 +160,48 @@ describe("an export only the server uses (#519)", () => {
     expect([b.err, b.marks]).toEqual(["", ["KEEP_1"]]);
     expect(b.server).toContain("SECRET_1");
   }, 30_000);
+
+  const KEY = "postgres://app:SECRET_K@db.internal/app";
+  const T = "export const load = () => db.posts().length;\nexport default () => <p>KEEP_T</p>;\n";
+
+  test("what only the server uses through a function called at the top, a constant nothing uses, a namespace: not in the browser's files, no warning (#531)", () => {
+    const b = built({
+      "routes/a.tsx": C + `let db: any;\nfunction setup() { db = connect("${KEY}"); }\nsetup();\n` + T,
+      "routes/b.tsx": C + `let db: any;\nconst init = (k: string) => { db = connect(k); };\nconst setup = () => init("${KEY}");\nconst ok = setup();\n` + T,
+      "routes/c.tsx": S + C + `let db: any;\nfunction setup() { db = connect("${KEY}"); }\nsetup();\nexport const go = server(async () => db.posts().length);\nexport default () => <button onClick={() => go()}>KEEP_C</button>;\n`,
+      "lib/d.ts": L + `let db: any;\nfunction setup() { db = connect("${KEY}"); }\nsetup();\nexport const off = db.on("x", () => console.log("SECRET_CB"));\nexport const rows = () => db.posts();\nexport const title = "KEEP_D";\n`,
+      "routes/d.tsx": 'import { rows, title } from "../lib/d";\nexport const load = () => rows().length;\nexport default () => <p>{title}</p>;\n',
+      "routes/e.tsx": C + `namespace N { export const db = connect("${KEY}"); }\nnamespace M { export const n = "KEEP_E"; }\nconst own = connect("${KEY}");\nexport const load = () => N.db.posts().length + own.posts().length;\nexport default () => <p>{M.n}</p>;\n`,
+      // (its db went and it stayed: an error in the browser)
+      "routes/f.tsx": C + `const db = connect("${KEY}");\nconst off = db.on("x", () => console.log("SECRET_CB"));\n` + T,
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_C", "KEEP_D", "KEEP_E", "KEEP_T"]]);
+    expect(b.server).toContain("SECRET_K");
+  }, 30_000);
+
+  test("what fk cannot tell whose it is stays, and a value there that looks like a secret is a warning with its line, in fk check too; what the browser runs has none (#531)", () => {
+    const files = {
+      "routes/a.tsx": C + `\n(globalThis as any).db ??= connect("${KEY}");\nexport const load = () => (globalThis as any).db.posts().length;\nexport default () => <p>KEEP_A</p>;\n`,
+      "lib/init.ts": L + `(globalThis as any).db2 ??= connect("${KEY}");\n`,
+      "lib/mail.ts": L + `export const title = "KEEP_B";\n// a comment\nexport const mailer = connect("${KEY}");\n`,
+      "routes/b.tsx": 'import "../lib/init";\nimport { title } from "../lib/mail";\nexport default () => <p>{title}</p>;\n',
+      // of both sides: kept whole
+      "routes/c.tsx": C + `let db: any;\nlet seen = 0;\nfunction setup() {\n  db = connect("${KEY}");\n  seen++;\n}\nsetup();\nexport const load = () => db.posts().length;\nexport default () => <p>{seen}</p>;\n`,
+      // no warning: the browser's own, in a function called at the top, in a constant, under a typeof
+      "lib/an.ts": 'export const start = (id: string) => void ((globalThis as any).on = id);\nexport const other = () => "KEEP_O";\n',
+      "routes/d.tsx": 'import { other, start } from "../lib/an";\nfunction boot() { start("KEEP_D1"); }\nboot();\nconst off = start("KEEP_D2");\nif (typeof window !== "undefined") start("KEEP_D3-9f8e7d6c5b4a3210");\nexport default () => <p>{other()}</p>;\n',
+    };
+    const b = built(files);
+    expect(b.code).toBe(0);
+    expect(b.err.replace(/\x1b\[\d+m/g, "").trim().split("\n").map((l) => `${/^fk (\S+): a value that looks like a secret/.exec(l)?.[1]} ${/\(line (\d+)\)$/.exec(l)?.[1]}`).sort()).toEqual(["lib/init.ts 2", "lib/mail.ts 4", "routes/a.tsx 3", "routes/c.tsx 5"]);
+    expect(b.err).not.toContain("SECRET_K");
+    expect(b.marks).toEqual(["KEEP_A", "KEEP_B", "KEEP_D1", "KEEP_D2", "KEEP_D3", "KEEP_O", "SECRET_K"]);
+  }, 30_000);
+
+  test("what looks like a secret: a URL with a password, a long random text, one called so; not a word, a path, a public key, a date", () => {
+    for (const [text, name] of [[KEY, ""], ["sk_live_51H8abcdefGHIJ", ""], ["hunter2", "password"], ["abcdef", "apiKey"], ["0123456789abcdef0123", "x"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, true]);
+    for (const [text, name] of [["chat", ""], ["pt-BR", "locale"], ["https://acme.com/a1b2c3d4e5f6", "url"], ["./chunks/a1b2c3d4e5f6g7", "path"], ["pk_live_51H8abcdefGHIJ", "key"], ["2026-12-28T10:00:00Z", "at"], ["G-ABC1234567", "id"], ["two words 1234567890 here", "token"], ["id", "key"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, false]);
+  });
 
   test("a private key the page's own code uses stops the build, naming the file and who imports it, and leaves nothing; its mention is no key", () => {
     const pem = `-----BEGIN PRIVATE KEY-----\n${"A".repeat(64)}\n-----END PRIVATE KEY-----\n`;

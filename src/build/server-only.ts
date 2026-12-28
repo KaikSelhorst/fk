@@ -13,11 +13,16 @@
 //     (/* @__PURE__ */), so that the bundler drops it when no page uses
 //     what names it (`export const all = () => db.all()`, in a module of
 //     which the browser takes a server function only);
-//   - named by neither: the app's own code that runs, kept.
+//   - named by neither: the app's own code that runs, kept (see kept.ts).
 //
 // A statement of the module's top level (`db.on("error", …)`) goes with the
-// declarations it names. One that names the browser's too belongs to neither
-// for certain: the build stops, and says which.
+// declarations it names, and so does a constant nothing uses (`const off =
+// db.on(…)`). One that names the browser's too belongs to neither for
+// certain: the build stops, and says which. What only such a statement uses
+// and names the server's (`function setup() { db = connect(key) }`, then
+// `setup()`) is the server's too, with it, unless it also names something of
+// the browser's that does more than hold a value: then both stay.
+import { asJavaScript, BROWSER } from "./kept";
 import { importsOf, scan, statements } from "./split";
 
 const PROBE = "fk:probe";
@@ -33,12 +38,19 @@ function named(code: string, names: string[], loader: "tsx" | "ts" | "js"): Set<
  * `code` (a module for the browser, `load` still in it when `route`) without
  * what only the server uses; `bodies`: the server functions' code, removed
  * from it already; `gone`: its exports only the server uses (see
- * server-exports.ts), removed too. Its lines are kept. As it came when fk
+ * server-exports.ts), removed too; `used`: whether the browser's code
+ * imports an export: one with an effect that nothing imports runs as a
+ * statement does. Its lines are kept. As it came when fk
  * cannot read it.
  */
-export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set()): string {
-  const a = scan(code);
-  if (typeof a === "string") return code;
+export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true): string {
+  let a = scan(code);
+  if (typeof a === "string") {
+    // (a namespace: read as the JavaScript it is, or the whole module would keep what only the server uses)
+    const js = asJavaScript(code, loader);
+    if (js === undefined || typeof (a = scan(js)) === "string") return code;
+    code = js;
+  }
   const { items, declared, m } = a;
   const text = (k: number) => {
     const it = items[k]!;
@@ -50,8 +62,12 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     return e?.kind === "local" ? (declared.get(e.local) ?? []) : [];
   }));
   const isLoad = (k: number) => going.has(k) || (route && items[k]!.names.some((n) => n === "load" || n === "paths"));
-  const listed = new Set([...a.exports.values()].flatMap((e) => (e.kind === "local" ? [e.local] : [])));
-  const exported = (k: number) => items[k]!.exported !== false || items[k]!.names.some((n) => listed.has(n));
+  const listed = new Map<string, string[]>();
+  for (const [name, e] of a.exports) if (e.kind === "local") listed.set(e.local, [...(listed.get(e.local) ?? []), name]);
+  const exported = (k: number) => {
+    const as = items[k]!.names.flatMap((n) => listed.get(n) ?? []);
+    return as.length > 0 && (items[k]!.pure || as.some((n) => n === "default" || used(n)));
+  };
   /** what the removed code may name: every declaration but load's own */
   const names = [...declared.keys()].filter((n) => n !== "default" && /^[\w$\u0080-\uffff]+$/.test(n) && (gone.size > 0 || !declared.get(n)!.some(isLoad)));
   const known = new Map<number, number[]>();
@@ -79,16 +95,32 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     live = reach(all.filter((k) => exported(k) && !isLoad(k) && !(removed.has(k) && !items[k]!.pure)));
     // the statements: each stays, with what it names, unless it names what is the server's
     const server = (k: number) => removed.has(k) && !live.has(k);
-    let left = all.filter((k) => items[k]!.names.length === 0);
+    /** holds a value only: named by both sides, it says nothing of whose what names it is */
+    const inert = (k: number) => items[k]!.pure && !items[k]!.mutable && !/=>|\bfunction\b|\bclass\b/.test(m.slice(items[k]!.start, items[k]!.end));
+    /** the imports the browser's part names */
+    const taken = () => new Set([...live].flatMap((k) => [...items[k]!.refs].filter((r) => !declared.has(r))));
+    /** a declaration only statements use, that names the server's (see the top) */
+    const theirs = (k: number, imported: Set<string>, path: number[] = []): boolean =>
+      server(k) ||
+      (items[k]!.pure && !live.has(k) && !path.includes(k) && !BROWSER.test(m.slice(items[k]!.start, items[k]!.end)) && out(k).some((j) => theirs(j, imported, [...path, k])) && !out(k).some((j) => live.has(j) && !inert(j)) && ![...items[k]!.refs].some((r) => imported.has(r)));
+    // (a constant nothing exports or removes runs as a statement does)
+    let left = all.filter((k) => items[k]!.names.length === 0 || (!items[k]!.pure && !exported(k) && !isLoad(k) && !removed.has(k)));
     for (let more = true; more; ) {
-      const stay = left.filter((k) => !out(k).some(server));
+      const imported = taken();
+      left = left.filter((k) => !live.has(k) || items[k]!.names.length === 0);
+      const stay = left.filter((k) => {
+        const of = out(k);
+        return !of.some((j) => theirs(j, imported)) || (!of.some(server) && of.some((j) => live.has(j) && !inert(j)));
+      });
       more = stay.length > 0;
       left = left.filter((k) => !stay.includes(k));
       reach(stay, live);
     }
+    const imported = taken();
+    for (const k of all) if (!removed.has(k) && !isLoad(k) && theirs(k, imported)) cut.add(k);
     for (const k of left) {
       const of = out(k);
-      const shared = of.find((j) => live.has(j));
+      const shared = of.some(server) ? of.find((j) => live.has(j)) : undefined;
       if (shared !== undefined) {
         const [mine, theirs] = [of.find(server)!, shared].map((j) => items[j]!.names[0]);
         throw new Error(
@@ -133,6 +165,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       }
     }
   }
+  for (const k of cut) for (const n of items[k]!.names) for (const as of listed.get(n) ?? []) if (!isLoad(k)) gone = new Set([...gone, as]);
   // the lists they are in (`export { a, b }`, `export { a } from "./b"`)
   if (gone.size > 0)
     for (const [start, end] of statements(m)) {
