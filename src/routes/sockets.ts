@@ -1,49 +1,77 @@
 // WebSockets: a socket file's connections, and publish() to them.
-import type { Pattern, RouteMap } from "../router";
+import { type Params, type ParamsOf, parse, type RouteMap, SPLAT, SPLAT_EXT, STATIC } from "../router";
 import { localsOf, NONE } from "./answers";
 import { fileName, find, keyOf, known, pathKey } from "./paths";
 import { platformNow } from "./request";
 import type { Platform, RouteEntry, RouteModule, Socket, SocketSend } from "./types";
 
-/** The keys of the files with a socket (any string without fk's types). */
-type SocketKey = keyof RouteMap extends never
+/** The keys of the files with a socket ("/chat/[room]/socket"; any string without fk's types). */
+export type SocketKey = keyof RouteMap extends never
   ? string
   : { [K in keyof RouteMap]: RouteMap[K] extends { module: { socket: object } } ? K : never }[keyof RouteMap] & string;
 
-/**
- * A socket's room, checked against the app's socket files (fk's types): a
- * path one of them matches ("/chat/lobby/socket", `/chat/${room}/socket`),
- * or a string built at runtime; a key ("/chat/[room]/socket") or a path no
- * socket has is an error.
- */
-export type SocketPath<P extends string> = string extends P ? P : P extends `${string}[${string}]${string}` ? never : P extends Pattern<SocketKey> ? P : Pattern<SocketKey>;
+/** What publish() takes after a key: its `params`, when it has any, then the topic and the message. */
+type Publish<K extends string> =
+  // (without fk's types, any: asked of SocketKey, as TypeScript does not refuse a key without its params when asked of K)
+  string extends SocketKey
+    ? [topic: string, message: SocketSend] | [options: { params: Params }, topic: string, message: SocketSend]
+    : {} extends ParamsOf<K>
+      ? [topic: string, message: SocketSend]
+      : [options: { params: ParamsOf<K> }, topic: string, message: SocketSend];
 
 const DONE = Promise.resolve();
 
 /**
- * Sends a message to every connection on `topic` in the room at `path` (a
- * socket's path, as the browser opened it), from a load, an endpoint, a
- * server function or a middleware. The browsers get it, not the socket's
- * `message`. Delivered whether or not it is awaited.
+ * Sends a message to every connection on `topic` in a socket's room, from a
+ * load, an endpoint, a server function or a middleware:
+ * `publish("/chat/[room]/socket", { params: { room } }, "chat", "hello")`,
+ * the socket file's key and its parameters, as href() takes a page's
+ * (`publish("/live/socket", "all", "hello")` without any). The browsers get
+ * it, not the socket's `message`. Delivered whether or not it is awaited.
  */
-export function publish<P extends string>(path: SocketPath<P>, topic: string, message: SocketSend): Promise<void> {
+export function publish<K extends SocketKey>(key: K, ...args: Publish<K>): Promise<void> {
+  const [options, topic, message] = (args.length === 3 ? args : [undefined, ...args]) as [{ params: Params } | undefined, string, SocketSend];
   if (platformNow?.publish === undefined)
     throw new Error(
-      `fk/routes: publish("${path}", "${topic}") with no server: fk expected the server it serves the app with (fk dev, or fk build's server), and found none started. publish() runs on the server once it serves: in a load, an endpoint, a server function or a socket, not while modules load nor in a script of its own.`,
+      `fk/routes: publish("${key}", …) with no server: fk expected the server it serves the app with (fk dev, or fk build's server), and found none started. publish() runs on the server once it serves: in a load, an endpoint, a server function or a socket, not while modules load nor in a script of its own.`,
     );
-  if (process.env.NODE_ENV !== "production" && known !== undefined) {
-    const found = find(known, path);
-    if (found === null || !(found.e.mod as RouteModule).socket)
-      throw new Error(`fk/routes: publish("${path}", …): fk expected a socket's path (a file exporting socket matches it, as /chat/lobby/socket matches routes/chat/[room]/socket.ts) and found ${found === null ? "no route" : fileName(found.e)} there.`);
+  if (process.env.NODE_ENV !== "production" && known !== undefined && socketOf(known, key) === undefined) {
+    const found = find(known, key);
+    throw new Error(
+      `fk/routes: publish("${key}", …): fk expected the key of a file that exports socket, its parameters apart (publish("/chat/[room]/socket", { params: { room } }, topic, message) for routes/chat/[room]/socket.ts), and found ${found === null ? "no route" : `a path of ${fileName(found.e)}`}.`,
+    );
   }
-  const sent = platformNow.publish!(roomOf(path), topic, message);
+  const sent = platformNow.publish!(roomAt(key, options?.params), topic, message);
   if (sent === undefined) return DONE;
   // (delivered whether awaited or not: the request is kept alive for it, as for after())
   platformNow.waitUntil?.(sent);
   return sent;
 }
 
+/** A connection's room: the path it was opened at, in one form. */
 const roomOf = pathKey;
+
+/**
+ * The room of a socket's key and parameters: the one whose connections have these (see roomOf). Never read as a
+ * path: a value from a request is decoded, and "board/" or "%62oard" read as a path again is the room "board",
+ * which a middleware refused by that name (#520). A value no connection has is an error.
+ */
+function roomAt(key: string, params: Params = {}): string {
+  const bad = (name: string, v: unknown): never => {
+    throw new Error(`fk/routes: publish("${key}", …): fk expected the parameter ${name} as a connection's path has it (a string, with no empty part), and found ${v === undefined ? "none" : JSON.stringify(v)}`);
+  };
+  let room = "";
+  for (const s of parse(key)) {
+    const v = s.kind === STATIC ? s.name : params[s.name];
+    const rest = s.kind === SPLAT || s.kind === SPLAT_EXT;
+    // (a rest may match nothing)
+    if (rest && v === "" && s.ext === "") continue;
+    const parts = typeof v !== "string" ? bad(s.name, v) : rest ? v.split("/") : [v];
+    if (parts.includes("")) bad(s.name, v);
+    room += "/" + parts.map(encodeURIComponent).join("/") + encodeURIComponent(s.ext);
+  }
+  return room || "/";
+}
 
 /**
  * Whether `value` is plain data (what a connection keeps across platforms:

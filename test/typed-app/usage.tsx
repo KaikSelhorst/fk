@@ -7,7 +7,7 @@ import { resource } from "fk";
 import { href, Navigate, navigate, params } from "fk/router";
 import "./lib/global.css";
 import card from "./lib/card.module.css";
-import { error, formResult, locals, pages, prerender, server, sitemap, layoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs, type StandardSchema } from "fk/routes";
+import { error, formResult, locals, pages, prerender, server, sitemap, layoutData, type DataOf, type HandlerArgs, type LoadArgs, type LocalsOf, type MiddlewareArgs, type StandardSchema, publish } from "fk/routes";
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const is = <T extends true>() => {};
@@ -299,4 +299,18 @@ export function resources() {
   // anything else as before
   const e = resource(() => Promise.resolve({ n: 1 }));
   is<Equal<typeof e.value, { n: number } | undefined>>();
+}
+
+// publish(): a socket file's key, and its parameters apart
+export function sockets(room: string) {
+  publish("/api/rooms/[room]/socket", { params: { room } }, "chat", "hi");
+  publish("/api/live/socket", "all", "hi");
+  // @ts-expect-error its parameters
+  publish("/api/rooms/[room]/socket", "chat", "hi");
+  // @ts-expect-error another file's parameter
+  publish("/api/rooms/[room]/socket", { params: { slug: room } }, "chat", "hi");
+  // @ts-expect-error a path written with the parameter in it: read again, it could be another room
+  publish(`/api/rooms/${room}/socket`, "chat", "hi");
+  // @ts-expect-error a file with no socket
+  publish("/api/posts/[slug]", { params: { slug: room } }, "chat", "hi");
 }

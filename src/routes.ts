@@ -68,7 +68,7 @@ export { errorPages, FileRouter, layoutData, preloadRoutes, routeStyles, sentFai
 export { after, error, lateAnswer, locals, logError, middlewareResponse, redirect, respond } from "./routes/answers";
 export { dataResponse, pageResponse, routeHead, routeTail, serverLoad, statusLine } from "./routes/pages";
 export { baseRequest, chainOf, dataPath, dataRequest, findPage, pathKey } from "./routes/paths";
-export { handshakes, publish, socketOf, type SocketPath } from "./routes/sockets";
+export { handshakes, publish, socketOf, type SocketKey } from "./routes/sockets";
 export { endpointResponse } from "./routes/endpoints";
 export {
   fnResponse,

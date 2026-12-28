@@ -22,12 +22,17 @@ describe("WebSockets", () => {
       '    ws.publish("chat", `${ws.data.locals.user}: ${text}`);\n' +
       "  },\n" +
       "};\n",
-    // publish() from an endpoint: the room by its path
+    // publish() from an endpoint: the room by its socket's key and parameters
     "app/routes/announce.ts":
-      'import { publish } from "fk/routes";\nexport const POST = async ({ request }: { request: Request }) => {\n  publish(`/chat/${new URL(request.url).searchParams.get("room") ?? "lobby"}/socket`, "chat", "announced: " + (await request.text()));\n  return { ok: true };\n};\n',
+      'import { publish } from "fk/routes";\nexport const POST = async ({ request }: { request: Request }) => {\n  const q = new URL(request.url).searchParams;\n  const room = q.get("room") ?? "lobby";\n  const sub = q.get("sub");\n  const text = "announced: " + (await request.text());\n  if (sub !== null) publish("/chat/[room]/[sub]/socket", { params: { room, sub } }, "chat", text);\n  else publish("/chat/[room]/socket", { params: { room } }, "chat", text);\n  return { ok: true };\n};\n',
     // a room of a socket file deeper down: "a/b" is not the room "a%2Fb" of [room]
     "app/routes/chat/[room]/[sub]/socket.ts":
       'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/chat/[room]/[sub]/socket"> = { open(ws) { ws.subscribe("chat"); ws.send("sub"); } };\n',
+    // who is refused in a room, by its name (#520)
+    "app/routes/chat/[room]/middleware.ts":
+      'import type { MiddlewareArgs } from "fk/routes";\nexport default ({ params, request }: MiddlewareArgs) => {\n  if (params.room === "lobby" && request.method === "POST") throw new Response("members only", { status: 403 });\n};\n',
+    "app/routes/chat/[room]/say.ts":
+      'import { publish } from "fk/routes";\nexport const POST = async ({ params, request }: { params: { room: string }; request: Request }) => {\n  try {\n    publish("/chat/[room]/socket", { params }, "chat", "said: " + (await request.text()));\n  } catch (e) {\n    return new Response((e as Error).message, { status: 400 });\n  }\n  return { ok: true };\n};\n',
     // a middleware's locals that are no plain data: a connection could not keep them on every platform
     "app/routes/rich/middleware.ts": "export default () => ({ since: new Date(0) });\n",
     "app/routes/rich/socket.ts": 'import type { Socket } from "fk/routes";\nexport const socket: Socket<"/rich/socket"> = { open(ws) { ws.send("rich"); } };\n',
@@ -87,7 +92,7 @@ describe("WebSockets", () => {
     expect((await fetch(`${base}/announce`, { method: "POST", body: "news" })).status).toBe(200);
     expect(await ada.next()).toBe("announced: news");
     expect(await bob.next()).toBe("announced: news");
-    // a room's path as the browser opened it (encoded) and as written: one room; a segment's %2F is not a /
+    // a room is its connections' parameters; a segment's %2F is not a /
     const dan = await connect(`${ws}/chat/caf%C3%A9/socket?user=dan`);
     const eve = await connect(`${ws}/chat/a%2Fb/socket?user=eve`);
     const fay = await connect(`${ws}/chat/a/b/socket?user=fay`);
@@ -95,14 +100,19 @@ describe("WebSockets", () => {
     expect(await dan.next()).toBe("hi dan in café");
     expect(await eve.next()).toBe("hi eve in a/b");
     expect(await fay.next()).toBe("sub");
-    for (const room of ["café", "caf%C3%A9"]) {
-      expect((await fetch(`${base}/announce?room=${encodeURIComponent(room)}`, { method: "POST", body: room })).status).toBe(200);
-      expect(await dan.next()).toBe("announced: " + room);
-    }
-    expect((await fetch(`${base}/announce?room=a/b`, { method: "POST", body: "deeper" })).status).toBe(200);
+    const announce = async (query: string, body: string) => expect((await fetch(`${base}/announce?${query}`, { method: "POST", body })).status).toBe(200);
+    await announce(`room=${encodeURIComponent("café")}`, "un");
+    expect(await dan.next()).toBe("announced: un");
+    await announce("room=a&sub=b", "deeper");
     expect(await fay.next()).toBe("announced: deeper");
+    await announce("room=a/b", "slash");
+    expect(await eve.next()).toBe("announced: slash");
+    // who is refused in "lobby" does not write in it by a name that reads as it once decoded again: another room, or an error (#520)
+    const say = async (room: string) => (await fetch(`${base}/chat/${room}/say?user=mal`, { method: "POST", body: room })).status;
+    expect(await Promise.all(["lobby", "lobby%2F", "%2Flobby", "%256Cobby", "a%2Fb"].map(say))).toEqual([403, 200, 200, 200, 200]);
+    expect(await eve.next()).toBe("said: a%2Fb");
     await Bun.sleep(100);
-    expect(eve.seen()).toEqual([]);
+    for (const c of [ada, bob, dan, eve, fay]) expect(c.seen()).toEqual([]);
     for (const c of [dan, eve, fay]) c.ws.close();
     // bytes come as an ArrayBuffer, as on every platform
     ada.ws.send(new Uint8Array([1, 2, 3]));
@@ -254,6 +264,32 @@ describe("WebSockets", () => {
       expect(built).not.toContain("binaryType");
     });
   }, 60000);
+});
+
+describe("publish()'s room (#520)", () => {
+  test("the parameters as a connection's path has them: encoded once, never read as a path; one no connection has is an error", async () => {
+    const { publish } = await import("../src/public/routes");
+    const request = await import("../src/routes/request");
+    const { pathKey } = await import("../src/routes/paths");
+    const rooms: string[] = [];
+    const before = request.platformNow;
+    request.serving({ publish: (room: string) => void rooms.push(room) } as never);
+    try {
+      const to = (key: string, params: Record<string, string>) => (publish(key, { params }, "t", "m"), rooms.pop());
+      for (const v of ["lobby", "café", "a/b", "lobby/", "/lobby", "%6Cobby", "%2F", "a b", "?x#y", "[room]"]) expect(to("/chat/[room]/socket", { room: v })).toBe(pathKey(`/chat/${encodeURIComponent(v)}/socket`));
+      expect(to("/live/[...rest]", { rest: "a/b c" })).toBe("/live/a/b%20c");
+      expect(to("/live/[...rest]", { rest: "" })).toBe("/live");
+      expect(to("/live/[id].json", { id: "a.b" })).toBe(pathKey("/live/a.b.json"));
+      publish("/live/socket", "t", "m");
+      expect(rooms.pop()).toBe("/live/socket");
+      expect(() => to("/chat/[room]/socket", { room: "" })).toThrow('fk/routes: publish("/chat/[room]/socket", …): fk expected the parameter room as a connection\'s path has it (a string, with no empty part), and found ""');
+      expect(() => to("/chat/[room]/socket", {})).toThrow("found none");
+      for (const rest of ["board/", "/board", "a//b"]) expect(() => to("/live/[...rest]", { rest })).toThrow("with no empty part");
+      expect(rooms).toEqual([]);
+    } finally {
+      request.serving(before!);
+    }
+  });
 });
 
 describe("after()", () => {

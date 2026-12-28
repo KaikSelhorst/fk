@@ -211,6 +211,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   a `load`, a server function or a middleware calls was sent with the key it was
   given. A private key in the browser's code now stops `fk build` and `fk check`,
   naming the file (#519)
+- `publish()` takes a socket file's key and its parameters apart, as `href()` does
+  (`publish("/chat/[room]/socket", { params: { room } }, "chat", text)`), no longer
+  a path: a parameter from a request is decoded, and written in a path it was read
+  again (`board/` or `%62oard` as `board`), so who a middleware refused in a room
+  could write in it, and a room with a `/` in its name got nothing. A value no
+  connection can have is an error. The type `SocketPath` is `SocketKey` (#520)
 
 ### Added
 

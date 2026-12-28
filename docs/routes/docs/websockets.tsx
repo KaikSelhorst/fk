@@ -51,8 +51,9 @@ const WebSockets = () => (
       </li>
       <li>
         <b>From anywhere on the server</b> (a <code>load</code>, an endpoint, a <code>server()</code> function, a middleware),{" "}
-        <code>publish(path, topic, message)</code> from <code>fk/routes</code> sends to the browsers on a room's topic. The path is checked
-        against the app's socket files, as a link's is. A socket's <code>message</code> runs only for what a browser sends.
+        <code>publish(key, {"{ params }"}, topic, message)</code> from <code>fk/routes</code> sends to the browsers on a room's topic: the
+        socket file's key and its parameters, both checked against the app's files, as <code>href()</code> takes a page's. A key without
+        parameters goes alone: <code>publish("/live/socket", topic, message)</code>. A socket's <code>message</code> runs only for what a browser sends.
       </li>
       <li>
         A file can export <code>socket</code> beside <code>GET</code>, <code>POST</code>…; with <code>socket</code> only, its path asked without
@@ -110,7 +111,7 @@ const WebSockets = () => (
       import { publish, type LoadArgs } from "fk/routes";
 
       export const load = async ({ params }: LoadArgs<"/chat/[room]">) => {
-        publish(\`/chat/\${params.room}/socket\`, "chat", "someone is reading"); // delivered, awaited or not
+        publish("/chat/[room]/socket", { params }, "chat", "someone is reading"); // delivered, awaited or not
         return db.messages(params.room);
       };
     `}</Code>

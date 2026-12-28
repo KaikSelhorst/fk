@@ -612,15 +612,15 @@ export function setSearch(values: Record<string, string | number | boolean | nul
 // the weights that rank routes (see specific): a pattern that ends where the
 // path ends is more specific than a splat there
 // (integers: a double among them would make every comparison a double's)
-const STATIC = 6;
+export const STATIC = 6;
 // an extension after a parameter makes it more specific than one without
 // (`[slug].json` before `[slug]`); a rest with one, than a plain parameter
 // (`/docs/a.md` is `[...path].md`'s beside `[slug]`)
 const PARAM_EXT = 5;
-const SPLAT_EXT = 4;
+export const SPLAT_EXT = 4;
 const PARAM = 3;
 const END = 2;
-const SPLAT = 1;
+export const SPLAT = 1;
 
 /** A path pattern's segments: a static name, `[param]` or a final `[...rest]`, either with an extension after it (`[slug].json`). */
 export interface Segment {

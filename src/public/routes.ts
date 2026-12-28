@@ -33,7 +33,7 @@ export {
   type SocketPeer,
   type SocketMessage,
   type SocketSend,
-  type SocketPath,
+  type SocketKey,
   type ParamsOf,
   type RouteKey,
   type LoadArgs,
