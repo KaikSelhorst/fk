@@ -176,6 +176,17 @@ function thunkComponents(src: string, module: string): Map<string, string> {
   return out;
 }
 
+/**
+ * What a module imports from data files (`import config from "./config.json"`). A name found by mistake (in a
+ * comment, or a parameter's too) only goes without the shorter way a store's text has.
+ */
+function dataNames(src: string): Set<string> {
+  const out = new Set<string>();
+  for (const x of src.matchAll(/^[ \t]*import\s+([\w$\s{},*]+?)\s+from\s*["'][^"'\n]*\.(?:jsonc?|json5|toml|ya?ml)["']/gm))
+    for (const n of x[1]!.matchAll(/([\w$]+)\s*(?=[,}]|$)/g)) out.add(n[1]!);
+  return out;
+}
+
 export class Codegen {
   /** module-level code: templates, wire functions, delegated events */
   private hoisted: string[] = [];
@@ -190,6 +201,8 @@ export class Codegen {
   private waitId = 0;
   /** templates emitted so far (names them) */
   private id = 0;
+  /** the names imported from data files: never a store's, so a text's path passes no object (see instance) */
+  private data: Set<string>;
   /** whether a component call or a fragment was compiled (the file changed) */
   private compiled = false;
   /** delegated event types used in this module */
@@ -236,6 +249,7 @@ export class Codegen {
     private base = "",
   ) {
     this.thunked = thunkComponents(src, module);
+    this.data = dataNames(src);
     // (a source with the mark's character in it: a longer run of them, which it does not have)
     while (src.includes(this.mark_)) this.mark_ += MARK;
   }
@@ -647,7 +661,7 @@ export class Codegen {
       if (!x.live) return { v: value(x.code), extra: "" };
       const i = values.push(x.code) - 1;
       // (process.env.NAME is written in by the build, by its whole name)
-      const path = text && x.path && !this.isProp(x.code) && !/^\s*process\./.test(x.code);
+      const path = text && x.path && !this.isProp(x.code) && !/^\s*process\./.test(x.code) && !this.data.has(/^\s*([\w$]*)/.exec(x.code)![1]!);
       if (path) objects.set(i, x.code.trim().replace(/\.[^.]*$/, ""));
       return { v: "v", extra: `, ${x.deref ? 1 : path ? 2 : 0}, ${i}` };
     };

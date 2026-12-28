@@ -265,6 +265,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build` and `fk check` warn again of a secret in a template with a value in it
   (`` `postgres://app:hunter2@${HOST}/app` ``) or beside an emoji, and now of one
   another module holds, named by code that runs as the page loads (#543)
+- `fk build`: a page that names a value of a `.json`, `.toml` or `.yaml`
+  (`config.title`) is sent that value, not the whole file with what `load` reads of
+  it. Where a file is sent whole, or an object of a module is, with a URL with a
+  password in it, there is a warning (#548)
 
 ### Added
 

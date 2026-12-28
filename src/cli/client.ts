@@ -10,7 +10,7 @@ import { fk, MEDIA } from "../build/plugin";
 import { scanRoutes } from "../build/routes-scan";
 import { deployBase, routesRoot, staticBuild, target } from "./args";
 import { guards } from "./generate";
-import { appPlugins } from "./plugins";
+import { appPlugins, noted } from "./plugins";
 import { stop } from "./report";
 
 const brotli = promisify(brotliCompress);
@@ -26,8 +26,9 @@ export const ASSET_NAME = target === "cloudflare" ? "_fk/[name]-[hash].[ext]" : 
 
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
 // (split: by export, production's own, see src/build/split.ts; fk check builds without it: it finds nothing of the app's, 110 of 370 ms for the docs)
-const browserBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void, split = production, server?: string) =>
-  Bun.build({
+const browserBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void, split = production, server?: string) => {
+  const reads: RegExp[] = [];
+  return Bun.build({
     entrypoints: [client],
     outdir,
     // a file the code imports (import logo from "./logo.svg") by its URL from the site's
@@ -49,8 +50,9 @@ const browserBuild = async (client: string, production: boolean, outdir?: string
     metafile: true,
     // fk's, then the app's own (bunfig.toml's: Tailwind's)
     // (split by export in production: a page loads the exports it imports, see src/build/split.ts)
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, server: routesRoot !== null ? undefined : server, root, base: deployBase, split, warn }), ...(await appPlugins(root ?? process.cwd(), true))],
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, server: routesRoot !== null ? undefined : server, root, base: deployBase, split, warn, reads }), ...(await appPlugins(root ?? process.cwd(), true)).map((p) => noted(p, reads))],
   });
+};
 
 export const clientBuild = async (...args: Parameters<typeof browserBuild>) => noPrivateKey(await browserBuild(...args));
 

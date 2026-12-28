@@ -11,6 +11,7 @@ import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { compile } from "../compiler";
+import { dataByName, secretsIn } from "./data";
 import { forPage, keptSecrets } from "./kept";
 import { serverExports } from "./server-exports";
 import { withoutServerOnly } from "./server-only";
@@ -47,6 +48,8 @@ export interface FkPluginOptions {
    * with its file; default: written to the console (`fk check` collects them).
    */
   warn?: (file: string, message: string) => void;
+  /** The files the app's own plugins read (their filters, added as they are set up): a data file of theirs is imported as the app wrote it (see data.ts). */
+  reads?: RegExp[];
   /**
    * The app's `routes/` folder (file-based routing, fk/routes): in the
    * browser's build, its files lose their `load` export and what only it
@@ -522,11 +525,29 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       /** Warns of what a module still runs in the browser with a value that looks like a secret (see kept.ts). */
       const sayKept = (code: string, source: string, path: string, loader: "tsx" | "ts" | "js") => {
         if (!whose || path.startsWith(SRC + sep) || /[\\/]node_modules[\\/]/.test(path)) return;
-        for (const line of keptSecrets(code, source, loader, usedOf(path)!, (name) => sidesOf().ran(path, name))) {
-          const message = `a value that looks like a secret is in code that runs as the module loads, in the browser too: anyone can read it. fk expected it in what only the server uses (a constant that load or a server() function uses, or a module only they import), or read from process.env; for the browser only, inside if (typeof window !== "undefined")${line === undefined ? "" : ` (line ${line})`}`;
+        for (const { line, whole } of keptSecrets(code, source, loader, usedOf(path)!, (name) => sidesOf().ran(path, name))) {
+          const at = line === undefined ? "" : ` (line ${line})`;
+          const message = whole
+            ? `a URL with a password is in an object the page's code uses, which is sent whole: anyone can read it. fk expected it in a constant of its own, which only the server uses, or read from process.env${at}`
+            : `a value that looks like a secret is in code that runs as the module loads, in the browser too: anyone can read it. fk expected it in what only the server uses (a constant that load or a server() function uses, or a module only they import), or read from process.env; for the browser only, inside if (typeof window !== "undefined")${at}`;
           if (options.warn !== undefined) options.warn(path, message);
           else console.warn(`\x1b[33mfk\x1b[0m ${fileId(options.root ?? "", path)}: ${message}`);
         }
+      };
+      /** The data files a module of the browser's takes by name, imported so; a warning of one with what looks like a secret in what is taken (see data.ts). */
+      const withData = (code: string, path: string, loader: "tsx" | "ts" | "js") => {
+        if (!whose || path.startsWith(SRC + sep) || /[\\/]node_modules[\\/]/.test(path)) return code;
+        const { code: out, uses } = dataByName(code, loader, dirname(path), (file) => options.reads?.some((r) => new RegExp(r.source, r.flags.replace(/[gy]/g, "")).test(file)) === true);
+        for (const use of uses) {
+          const found = secretsIn(use);
+          if (found.length === 0) continue;
+          const by = fileId(root, path);
+          const what = found[0] === "" ? "" : ` (${found.slice(0, 3).join(", ")}${found.length > 3 ? ", …" : ""})`;
+          const message = `a value that looks like a secret${what} is in the browser's bundle, by ${by}: anyone can read it. ${use.names === null && typeof use.data !== "string" ? `The file is sent whole, as ${by} reads it other than by name (config.title): fk expected each value named, or the secret in a file only the server's code imports` : "fk expected it in a file only the server's code imports"}, or read from process.env`;
+          if (options.warn !== undefined) options.warn(use.path, message);
+          else console.warn(`\x1b[33mfk\x1b[0m ${fileId(root, use.path)}: ${message}`);
+        }
+        return out;
       };
       /** A .tsx/.jsx module, compiled. */
       const jsxModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
@@ -549,7 +570,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
         if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), sayKept(contents, source, path, "tsx");
-        if (whose && own) contents = forPage(contents, "tsx");
+        if (whose && own) contents = withData(forPage(contents, "tsx"), path, "tsx");
         if (bundle && own) contents = unsetPublicEnv(contents, true);
         if (options.hot && browser && own) contents = await cssModuleNames(contents, path);
         if (options.hot && browser && own) contents = namedSignals(contents, fileId(root, path), module);
@@ -597,7 +618,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path)), false, loader) : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader);
-        if (whose) contents = forPage(contents, loader);
+        if (whose) contents = withData(forPage(contents, loader), path, loader);
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);
         if (options.hot && browser) contents = namedSignals(contents, fileId(root, path), module, false);

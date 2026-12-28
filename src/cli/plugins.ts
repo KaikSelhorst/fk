@@ -57,6 +57,24 @@ export async function appPlugins(root: string, check = false): Promise<Bun.BunPl
   return plugins;
 }
 
+/** An app's plugin, the files it reads itself (its onLoad's filters) added to `reads`: fk leaves how those are imported (see FkPluginOptions.reads). */
+export const noted = (plugin: Bun.BunPlugin, reads: RegExp[]): Bun.BunPlugin => ({
+  ...plugin,
+  setup: (build) =>
+    plugin.setup(
+      new Proxy(build, {
+        get(on, key) {
+          const own = Reflect.get(on, key, on);
+          if (typeof own !== "function") return own;
+          return (...args: unknown[]) => {
+            if (key === "onLoad") reads.push((args[0] as { filter: RegExp }).filter);
+            return own.apply(on, args);
+          };
+        },
+      }),
+    ),
+});
+
 /** CSS importing Tailwind (v4's `@import "tailwindcss"`, v3's `@tailwind`). */
 const TAILWIND = /@import\s+(?:url\()?["']tailwindcss["']|@tailwind\s+(?:base|components|utilities)\b/;
 

@@ -46,6 +46,12 @@ export function looksSecret(text: string, name: string): boolean {
   return text.length >= 16 && /^[\w\-+/=.:]+$/.test(text) && /\d/.test(text) && /[a-z]/i.test(text);
 }
 
+/** A URL with a password in it, and nothing else: never the browser's to have, whoever uses it. */
+export const isURLWithPassword = (text: string) => /^[\w+.-]+:\/\/[^/\s:@]*:[^/\s@]+@\S+$/.test(text);
+
+/** Whether a data file's value looks like a secret: less does than in code (a file of texts has a `password`, "Password"; one of posts, ids). */
+export const dataSecret = (text: string, name: string) => isURLWithPassword(text) || (/passw|pwd|secret|credential|private|(?:^|_)pass$/i.test(name) && /\d/.test(text) && looksSecret(text, "password"));
+
 /** `code` as JavaScript, for what scan() cannot read (a namespace); undefined when Bun cannot either. */
 export function asJavaScript(code: string, loader: "tsx" | "ts" | "js"): string | undefined {
   try {
@@ -165,8 +171,11 @@ export function runsAtLoad({ m, items, exports, imports }: Scan, used: (name: st
  * The lines of `source` with such a value, in what `code` (the module as the browser gets it) runs as it loads:
  * its statements, the constants nothing uses, and the functions these call. `used`: whether the browser's code
  * imports an export; `ran`: whether what another module runs as it loads names it.
+ *
+ * And of a URL with a password in an object the page's code uses (`whole`): a component that reads `config.title`
+ * is sent all of `config`.
  */
-export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean): (number | undefined)[] {
+export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean): { line: number | undefined; whole: boolean }[] {
   // (most modules have no such text: not read)
   let some = false;
   for (const x of code.matchAll(/(["'`])([^"'`\s]{6,})\1/g))
@@ -187,6 +196,26 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   const mine = (n: string) => declared.has(n) || imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
   const seen = new Set<number>();
   const at = new Set<number>();
+  const objects = new Set<number>();
+  if (/:\/\/[^/\s:@"'`]*:[^/\s@"'`]+@/.test(code)) {
+    const live = new Set<number>();
+    const next = [...runs, ...[...exports].flatMap(([name, e]) => (e.kind === "local" && (name === "default" || used(name)) ? (declared.get(e.local) ?? []) : []))];
+    for (let k = next.pop(); k !== undefined; k = next.pop()) {
+      if (live.has(k)) continue;
+      live.add(k);
+      const { start, end, refs, names, decl } = items[k]!;
+      const text = m.slice(start, end);
+      const page = refs.size === 0 ? undefined : askWindow(decl === undefined ? code.slice(start, end) : `const ${code.slice(start, end)};`, loader, mine)?.page;
+      const left = page === undefined ? undefined : reached(page);
+      for (const r of refs) if (left === undefined || left.includes(r)) next.push(...(declared.get(r) ?? []));
+      // (a text in a function is what the function shows, or sends, itself)
+      if (names.length === 0 || /=>|\bfunction\b|\bclass\b/.test(text)) continue;
+      for (const x of text.matchAll(/[{,]\s*(?:[\w$]+|(["'])\s*\1)\s*:\s*(["'`])[^"'`]*?\2/g)) {
+        const from = start + x.index + x[0].lastIndexOf(x[2]!, x[0].length - 2);
+        if (isURLWithPassword(code.slice(from + 1, start + x.index + x[0].length - 1))) objects.add(from);
+      }
+    }
+  }
   for (let k = runs.pop(); k !== undefined; k = runs.pop()) {
     if (seen.has(k)) continue;
     seen.add(k);
@@ -216,9 +245,12 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   }
   // the file's lines are the code's, but where Bun wrote the module again: then the text itself, found in the file
   const same = code.split("\n").length === source.split("\n").length;
-  const lines = [...at].map((from) => {
+  const lineOf = (from: number) => {
     const i = same ? from : source.indexOf(code.slice(from + 1, mask(code, false).indexOf(code[from]!, from + 1)));
     return i === -1 ? undefined : (same ? code : source).slice(0, i).split("\n").length;
-  });
-  return [...new Set(lines)].sort((x, y) => (x ?? 0) - (y ?? 0));
+  };
+  const lines = new Map<number | undefined, boolean>();
+  for (const from of objects) lines.set(lineOf(from), true);
+  for (const from of at) lines.set(lineOf(from), false);
+  return [...lines].map(([line, whole]) => ({ line, whole })).sort((x, y) => (x.line ?? 0) - (y.line ?? 0));
 }
