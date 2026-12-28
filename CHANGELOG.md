@@ -174,6 +174,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the process, for every reader. (#489)
 - `fk dev`: an error saved twice and then corrected, while the error was tried in a
   new process, no longer starts the server again, its connections refused.
+- `fk build` that fails with no build there before removes what it wrote: the
+  `dist` left half done stopped the next build (#519)
 
 ### Changed
 
@@ -203,6 +205,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Sessions: `sqliteStore`'s file is made for its user only (0600), and every store
   keeps a session by the SHA-256 of its id, which only the cookie has: a copy of
   the store signs in as no one. Sessions kept by an earlier version end. (#479)
+- `fk build` leaves out of the browser's bundle what only the server uses in any
+  module of the app, not only in a file with `load` or `server()`: a constant
+  behind an exported helper (`export const inbox = () => mailer.posts()`) that only
+  a `load`, a server function or a middleware calls was sent with the key it was
+  given. A private key in the browser's code now stops `fk build` and `fk check`,
+  naming the file (#519)
 
 ### Added
 

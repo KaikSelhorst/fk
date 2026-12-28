@@ -11,6 +11,7 @@ import { scanRoutes } from "../build/routes-scan";
 import { deployBase, routesRoot, staticBuild, target } from "./args";
 import { guards } from "./generate";
 import { appPlugins } from "./plugins";
+import { stop } from "./report";
 
 const brotli = promisify(brotliCompress);
 
@@ -25,7 +26,7 @@ export const ASSET_NAME = target === "cloudflare" ? "_fk/[name]-[hash].[ext]" : 
 
 /** The client's bundle, named as renderToResponse refers to it (`/<name>.js`). */
 // (split: by export, production's own, see src/build/split.ts; fk check builds without it: it finds nothing of the app's, 110 of 370 ms for the docs)
-export const clientBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void, split = production) =>
+const browserBuild = async (client: string, production: boolean, outdir?: string, root?: string, warn?: (file: string, message: string) => void, split = production, server?: string) =>
   Bun.build({
     entrypoints: [client],
     outdir,
@@ -48,8 +49,32 @@ export const clientBuild = async (client: string, production: boolean, outdir?: 
     metafile: true,
     // fk's, then the app's own (bunfig.toml's: Tailwind's)
     // (split by export in production: a page loads the exports it imports, see src/build/split.ts)
-    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, root, base: deployBase, split, warn }), ...(await appPlugins(root ?? process.cwd(), true))],
+    plugins: [fk({ routes: routesRoot !== null ? join(routesRoot, "routes") : undefined, server: routesRoot !== null ? undefined : server, root, base: deployBase, split, warn }), ...(await appPlugins(root ?? process.cwd(), true))],
   });
+
+export const clientBuild = async (...args: Parameters<typeof browserBuild>) => noPrivateKey(await browserBuild(...args));
+
+/** A private key's text (PEM), its newlines as a string writes them or as they are; not the mention of one, with no key after it. */
+const PRIVATE_KEY = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:\\[nr]|\s)*([A-Za-z0-9+/=]{40})/;
+
+/**
+ * The browser's build, stopped when a private key is in it: whatever way it came (a file read as text, a
+ * string in the code) and whoever uses it, anyone could read it. Named: the file it is in, and who imports that.
+ */
+export async function noPrivateKey(built: Bun.BuildOutput): Promise<Bun.BuildOutput> {
+  for (const o of built.outputs) {
+    if (!o.path.endsWith(".js")) continue;
+    const key = PRIVATE_KEY.exec(await o.text())?.[1];
+    if (key === undefined) continue;
+    const inputs = Object.entries(built.metafile?.inputs ?? {}).map(([f, i]) => ({ file: f.replace(/\?fk-part=\d+$/, ""), imports: i.imports.map((x) => x.path.replace(/\?fk-part=\d+$/, "")) }));
+    const from = inputs.find(({ file }) => existsSync(file) && readFileSync(file, "utf8").includes(key))?.file;
+    const by = [...new Set(inputs.filter((i) => i.file !== from && i.imports.includes(from ?? "")).map((i) => relative(process.cwd(), resolve(i.file))))];
+    stop(
+      `${from === undefined ? "the browser's bundle" : relative(process.cwd(), resolve(from))}: a private key is in the browser's code${by.length > 0 ? `, by ${by.join(", ")}` : ""}: anyone could read it. fk expected it in code only the server uses: a load, a server() function, or a module that only they import.`,
+    );
+  }
+  return built;
+}
 
 /**
  * The client's CSS, as the page links it: the entry's CSS file, which Bun

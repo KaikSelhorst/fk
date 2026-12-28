@@ -75,9 +75,19 @@ const Security = () => (
       error: see <a href="/docs/environment">Environment variables</a>.
     </p>
     <p>
-      A constant that only <code>load</code> or a server function uses (<code>const mailer = connect(key)</code>) stays out of the bundle,
-      with what it is given. One the component uses too, or an export a page takes, is sent whole: keep what holds a key in a module that
-      only the server's code imports.
+      What only the server uses stays out of the browser's bundle: a constant (<code>const mailer = connect(key)</code>) that only{" "}
+      <code>load</code>, a server function or a middleware uses, in the page's file or in a module it imports, with what it is given.{" "}
+      <code>fk build</code> follows the app's modules export by export, so one module can have a query for <code>load</code> and a text for
+      the component. What the component uses too is sent whole.
+    </p>
+    <p>
+      <code>fk dev</code> does this within each file only: its bundle, served to your machine, can have more of the server's code than the
+      build's.
+    </p>
+    <p>
+      A private key (<code>-----BEGIN PRIVATE KEY-----</code> and its text) in the browser's code stops <code>fk build</code> and{" "}
+      <code>fk check</code>, which name the file and who imports it. Other secrets have no form fk can tell: never write one in code a
+      component uses.
     </p>
     <p>
       A file of <code>public/</code> whose name starts with a dot (<code>.env</code>, <code>.git/</code>, <code>.DS_Store</code>) is not

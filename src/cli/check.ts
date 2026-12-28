@@ -5,7 +5,7 @@ import { format as formatArgs } from "node:util";
 import { formatProblems, fromBuild, habits, type Problem, sorted } from "./problems";
 import { fk } from "../build/plugin";
 import { clientOf, deployBase, entry, flags, routesRoot, ssr } from "./args";
-import { clientBuild } from "./client";
+import { clientBuild, noPrivateKey } from "./client";
 import { generate } from "./generate";
 import { appPlugins } from "./plugins";
 import { setChecking, Stopped } from "./report";
@@ -64,14 +64,14 @@ export async function check(): Promise<never> {
       server = entry;
       client = clientOf(entry);
     }
-    if (client !== undefined) await build(() => clientBuild(client, true, undefined, root, warn, false));
+    if (client !== undefined) await build(() => clientBuild(client, true, undefined, root, warn, false, server));
     if (server !== undefined)
       await build(() =>
         Bun.build({ entrypoints: [server], target: "bun", define: { "process.env.NODE_ENV": '"production"' }, env: "PUBLIC_*", plugins: [fk({ ssr: true, root, base: deployBase, warn })] }),
       );
     if (!ssr)
       await build(async () =>
-        Bun.build({ entrypoints: [entry], target: "browser", splitting: true, define: { "process.env.NODE_ENV": '"production"', "process.env.FK_BROWSER": '"1"' }, env: "PUBLIC_*", plugins: [fk({ warn }), ...(await appPlugins(root, true))] }),
+        noPrivateKey(await Bun.build({ entrypoints: [entry], target: "browser", splitting: true, metafile: true, define: { "process.env.NODE_ENV": '"production"', "process.env.FK_BROWSER": '"1"' }, env: "PUBLIC_*", plugins: [fk({ warn }), ...(await appPlugins(root, true))] })),
       );
   } catch (e) {
     if (!(e instanceof Stopped)) throw e;

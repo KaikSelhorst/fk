@@ -7,7 +7,7 @@ import { fk } from "../build/plugin";
 import { appFile, scanRoutes } from "../build/routes-scan";
 import { serverFiles } from "../build/server-fns";
 import { appRoot, clientOf, compileBuild, deployBase, entry, flag, routesRoot, ssr, staticBuild, target } from "./args";
-import { absoluteUrls, ASSET_NAME, builtFonts, clientAssets, clientBuild, compress, entryCSS, fontPreloads, INLINE_CSS, sendAssets, serverAssets } from "./client";
+import { absoluteUrls, ASSET_NAME, builtFonts, clientAssets, clientBuild, compress, entryCSS, fontPreloads, INLINE_CSS, noPrivateKey, sendAssets, serverAssets } from "./client";
 import { workerBuild } from "./cloudflare";
 import { checkOutdir, hidden, markBuilt, scratch, setAside } from "./folders";
 import { generate, routesOrStop } from "./generate";
@@ -40,7 +40,7 @@ async function buildSSR(server: string, client: string, outdir: string, site?: s
   }
   // the client's files: Bun's server sends dist/client; for Workers, Cloudflare serves dist/assets (under the deploy base)
   const clientDir = target === "cloudflare" ? join(outdir, "assets", deployBase) : join(outdir, "client");
-  const built = await clientBuild(client, true, clientDir, appRoot(server));
+  const built = await clientBuild(client, true, clientDir, appRoot(server), undefined, true, server);
   if (!built.success) {
     for (const log of built.logs) console.error(log);
     process.exit(1);
@@ -296,6 +296,7 @@ export async function build(): Promise<void> {
     splitting: true,
     // none: a map beside the files would serve the build machine's paths and the code unminified (see clientBuild)
     sourcemap: "none",
+    metafile: true,
     define: { "process.env.NODE_ENV": '"production"', "process.env.FK_BROWSER": '"1"' },
     env: "PUBLIC_*",
     plugins: [fk(), ...(await appPlugins(dirname(resolve(entry)), true))],
@@ -304,6 +305,7 @@ export async function build(): Promise<void> {
     for (const log of result.logs) console.error(log);
     process.exit(1);
   }
+  await noPrivateKey(result);
   // the fonts its stylesheets carry, files beside it (any static host serves them)
   builtFonts(result.outputs, outdir, "");
   // what it wrote, for the next build to empty (and GitHub Pages runs no Jekyll)

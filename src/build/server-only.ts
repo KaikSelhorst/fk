@@ -18,7 +18,7 @@
 // A statement of the module's top level (`db.on("error", …)`) goes with the
 // declarations it names. One that names the browser's too belongs to neither
 // for certain: the build stops, and says which.
-import { importsOf, scan } from "./split";
+import { importsOf, scan, statements } from "./split";
 
 const PROBE = "fk:probe";
 
@@ -32,9 +32,11 @@ function named(code: string, names: string[], loader: "tsx" | "ts" | "js"): Set<
 /**
  * `code` (a module for the browser, `load` still in it when `route`) without
  * what only the server uses; `bodies`: the server functions' code, removed
- * from it already. Its lines are kept. As it came when fk cannot read it.
+ * from it already; `gone`: its exports only the server uses (see
+ * server-exports.ts), removed too. Its lines are kept. As it came when fk
+ * cannot read it.
  */
-export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string): string {
+export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set()): string {
   const a = scan(code);
   if (typeof a === "string") return code;
   const { items, declared, m } = a;
@@ -42,11 +44,16 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     const it = items[k]!;
     return it.decl === undefined ? code.slice(it.start, it.end) : `const ${code.slice(it.start, it.end)};`;
   };
-  const isLoad = (k: number) => route && items[k]!.names.some((n) => n === "load" || n === "paths");
+  /** the items of the exports that go */
+  const going = new Set([...gone].flatMap((n) => {
+    const e = a.exports.get(n);
+    return e?.kind === "local" ? (declared.get(e.local) ?? []) : [];
+  }));
+  const isLoad = (k: number) => going.has(k) || (route && items[k]!.names.some((n) => n === "load" || n === "paths"));
   const listed = new Set([...a.exports.values()].flatMap((e) => (e.kind === "local" ? [e.local] : [])));
   const exported = (k: number) => items[k]!.exported !== false || items[k]!.names.some((n) => listed.has(n));
   /** what the removed code may name: every declaration but load's own */
-  const names = [...declared.keys()].filter((n) => n !== "default" && /^[\w$\u0080-\uffff]+$/.test(n) && !declared.get(n)!.some(isLoad));
+  const names = [...declared.keys()].filter((n) => n !== "default" && /^[\w$\u0080-\uffff]+$/.test(n) && (gone.size > 0 || !declared.get(n)!.some(isLoad)));
   const known = new Map<number, number[]>();
   /** the items an item names */
   const out = (k: number): number[] => {
@@ -67,7 +74,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   try {
     // what the removed code names, and what that names
     removed = reach([...bodies.map((b) => `f(${b});`).flatMap((b) => [...named(b, names, loader)]).flatMap((n) => declared.get(n)!), ...all.filter(isLoad).flatMap(out)]);
-    if (removed.size === 0) return code;
+    if (removed.size === 0 && gone.size === 0) return code;
     // what the module gives the others, and what that names
     live = reach(all.filter((k) => exported(k) && !isLoad(k) && !(removed.has(k) && !items[k]!.pure)));
     // the statements: each stays, with what it names, unless it names what is the server's
@@ -98,6 +105,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   // what an exported declaration names stays with it, for the bundler to tell
   const kept = reach(all.filter((k) => exported(k) && !isLoad(k)), new Set(live));
   for (const k of removed) if (!kept.has(k) && !isLoad(k)) cut.add(k);
+  for (const k of going) cut.add(k);
   const edits: { start: number; end: number; text: string }[] = [];
   const blank = (start: number, end: number, by = "") => edits.push({ start, end, text: by + "\n".repeat(code.slice(start, end).split("\n").length - 1) });
   const own = new Set(["$fkServer", ...a.imports.filter((d) => d.spec === "fk").flatMap((d) => d.named.map(([, l]) => l))]);
@@ -125,6 +133,22 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       }
     }
   }
+  // the lists they are in (`export { a, b }`, `export { a } from "./b"`)
+  if (gone.size > 0)
+    for (const [start, end] of statements(m)) {
+      const x = /^\s*export\s*(?:\{([^}]*)\}|\*\s*as\s+([\w$]+))/.exec(m.slice(start, end));
+      if (x === null) continue;
+      if (x[2] !== undefined) {
+        if (gone.has(x[2])) blank(start, end);
+        continue;
+      }
+      const open = start + x[0].indexOf("{") + 1;
+      const list = code.slice(open, start + x[0].length - 1).split(",").filter((s) => s.trim() !== "");
+      const stay = list.filter((s) => !gone.has(s.trim().replace(/^[^]*\sas\s+/, "").replace(/^(["'])([^]*)\1$/, "$2")));
+      if (stay.length === list.length) continue;
+      if (stay.length === 0) blank(start, end);
+      else blank(open, start + x[0].length - 1, stay.join(",").replace(/\s*\n\s*/g, " "));
+    }
   let res = code;
   for (const e of edits.sort((x, y) => y.start - x.start || y.end - x.end)) res = res.slice(0, e.start) + e.text + res.slice(e.end);
   return res;

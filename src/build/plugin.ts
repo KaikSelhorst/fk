@@ -11,6 +11,7 @@ import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath } from "node:path";
 import { compile } from "../compiler";
+import { serverExports } from "./server-exports";
 import { withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
 import { analyze, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
@@ -51,6 +52,11 @@ export interface FkPluginOptions {
    * imports (it runs on the server).
    */
   routes?: string;
+  /**
+   * The app's own server (fk build server.tsx), without `routes`: in the
+   * browser's build, what it uses and the browser does not is left out.
+   */
+  server?: string;
   /**
    * Hot components (development: fk dev turns it on): each module registers
    * its components, and one that exports only components accepts its own
@@ -504,6 +510,12 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           contents: (await Bun.file(path).text()).replace(/process\.env\.(FK_[A-Z_]+)/g, (_, name: string) => defined[`process.env.${name}`] ?? (name === "FK_BROWSER" ? '"1"' : "undefined")),
           loader: "ts",
         }));
+      // the exports only the server uses, of a build's modules (not fk dev's: a save changes who uses what)
+      const entrypoints = (build as { config?: { entrypoints?: string[] } }).config?.entrypoints ?? [];
+      const whose = browser && !options.hot && options.root !== undefined && entrypoints.every((e) => /\.[jt]sx?$/.test(e));
+      let gone: ((path: string) => Set<string>) | undefined;
+      const NONE = new Set<string>();
+      const goneOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NONE : (gone ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC))(path));
       /** A .tsx/.jsx module, compiled. */
       const jsxModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
         const source = await Bun.file(path).text();
@@ -519,7 +531,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const fns = serverFns(contents, path);
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
-        if (route || fns.trim) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path)), route);
+        const servers = goneOf(path);
+        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers), route);
         if (fns.trim) contents = checked(contents, path, true);
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
@@ -567,7 +580,9 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const source = await Bun.file(path).text();
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
-        let contents = fns.trim ? checked(dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path)), false, loader), path, false) : fns.code;
+        const servers = goneOf(path);
+        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers), false, loader) : fns.code;
+        if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false);
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);
@@ -591,7 +606,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       };
       const routesDir = options.routes;
       // the build's entries are loaded whole (a page's module, the client's)
-      const entries = new Set(((build as { config?: { entrypoints?: string[] } }).config?.entrypoints ?? []).map((e) => resolvePath(e)));
+      const entries = new Set(entrypoints.map((e) => resolvePath(e)));
       /** A module fk may split: the app's own (not a package's, not fk's, not a route file: those are loaded whole). */
       const splittable = (path: string) =>
         path.startsWith(root + "/") &&

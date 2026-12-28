@@ -1,0 +1,275 @@
+// Which exports of the app's modules only the server uses (#519): for the browser's production build.
+//
+// A bundler keeps what a route file exports (it is loaded whole, with import()), and what a module runs as it
+// loads: `const mailer = connect(key)`, behind `export const inbox = () => mailer.posts()`, stayed with the key
+// though only a `load` calls inbox. One module does not tell: whose an export is depends on who imports it. So
+// the app's modules are read before the build, and walked twice, from an export to what its code names, in its
+// module and in those it imports:
+//
+//   - the server's side: from all of routes/ (or the app's own server), and from the server functions;
+//   - the browser's: from the build's entry and the routes' default exports, without `load`, `paths` and the
+//     server functions' code. What a module runs as it loads is the browser's too, unless the server's side
+//     uses it (`export const stop = analytics()`).
+//
+// An export the browser's side does not use goes, as `load` does (see withoutServerOnly). Names are read from
+// the text (see scan): one that is no reference only makes the browser's side bigger. An export removed by
+// mistake is a build error ("No matching export"), never a page that breaks.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
+import { serverName } from "./server-fns";
+import { scan, type Scan } from "./split";
+
+const APP_MODULE = /\.m?[jt]sx?$/;
+/** Modules a plugin of the app's compiles: fk cannot tell what they import. */
+const OTHER_MODULE = /\.(?:mdx|svelte|vue|astro|civet|marko|c[jt]s)$/;
+
+interface Module extends Scan {
+  /** the items that are server functions (`const save = server(…)`): their code is the server's */
+  fns: Set<number>;
+  /** a name imported → from where (`name` null: the whole module) */
+  from: Map<string, { path: string | null; name: string | null }>;
+  /** the modules it imports, in any way */
+  loads: string[];
+  /** fk cannot read it for certain: all it imports (its stars) is used */
+  opaque: boolean;
+  /** each item's import("…"): the module's path */
+  dynamic: Map<number, string[]>;
+  /** each item's uses of `import * as ns`: the names read (`ns.list`), or null (ns itself) */
+  members: Map<number, Map<string, string[] | null>>;
+}
+
+/** What one side uses: each module's items and names, and the modules it loads. */
+interface Side {
+  items: Map<string, Set<number>>;
+  names: Map<string, Set<string>>;
+  loaded: Set<string>;
+}
+
+/** The app's exports only the server uses, by module. `entries`: the browser build's; `routes`: the app's routes/, `own`: its server, if it has one; `skip`: fk's own source. */
+export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): (path: string) => Set<string> {
+  const modules = new Map<string, Module | null>();
+  /** names imported from a module fk cannot find (an alias of a plugin's): the browser's, whichever module they are of */
+  const unknown = new Set<string>();
+  let blind = false;
+  const isRoute = (path: string) => routes !== undefined && path.startsWith(routes + sep);
+  const ours = (path: string) => APP_MODULE.test(path) && !/[\\/]node_modules[\\/]/.test(path) && !path.startsWith(skip + sep);
+
+  /** A module as JavaScript without JSX. */
+  const transpilers = new Map<string, Bun.Transpiler>();
+  const plain = (loader: "tsx" | "ts" | "jsx") => {
+    let t = transpilers.get(loader);
+    if (t === undefined)
+      transpilers.set(
+        loader,
+        (t = new Bun.Transpiler({
+          loader,
+          // (one only a type names is not in the build)
+          trimUnusedImports: loader !== "jsx",
+          define: { "process.env.NODE_ENV": "process.env.NODE_ENV" },
+          tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } },
+        })),
+      );
+    return t;
+  };
+
+  /** A module read (null: not the app's, or one fk cannot read for certain: all it imports is used). */
+  const read = (path: string): Module | null => {
+    let mod = modules.get(path);
+    if (mod !== undefined) return mod;
+    modules.set(path, null);
+    if (OTHER_MODULE.test(path) && !/[\\/]node_modules[\\/]/.test(path)) blind = true;
+    if (!ours(path)) return null;
+    const dir = dirname(path);
+    const find = (spec: string, names: string[], whole: boolean): string | null => {
+      try {
+        return Bun.resolveSync(spec, dir);
+      } catch {
+        for (const n of names) unknown.add(n);
+        if (whole && !/\.\w+$/.test(spec)) blind = true;
+        return null;
+      }
+    };
+    let code: string;
+    let s: Scan | string;
+    try {
+      code = plain(/\.tsx$/.test(path) ? "tsx" : /\.m?ts$/.test(path) ? "ts" : "jsx").transformSync(readFileSync(path, "utf8"));
+      s = scan(code);
+    } catch {
+      // (its own error comes with the build)
+      return null;
+    }
+    if (typeof s === "string") {
+      // all of what it imports is used, by both sides
+      mod = { m: "", imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], opaque: true, dynamic: new Map(), members: new Map() };
+      for (const d of new Bun.Transpiler({ loader: "js" }).scanImports(code)) {
+        const at = find(d.path, [], true);
+        if (at !== null) mod.stars.push(at);
+      }
+      modules.set(path, mod);
+      return mod;
+    }
+    const local = serverName(code, s.m);
+    const fn = local === null ? null : new RegExp(`^\\s*${local.replace(/\$/g, "\\$")}\\s*[(<]`);
+    const from: Module["from"] = new Map();
+    const loads: string[] = [];
+    for (const d of s.imports) {
+      const at = find(d.spec, d.named.map(([n]) => n), d.ns !== undefined);
+      // (one with names is loaded by what uses them: what only load uses is not imported)
+      if (at !== null && d.named.length === 0 && d.ns === undefined) loads.push(at);
+      for (const [name, l] of d.named) from.set(l, { path: at, name });
+      if (d.ns !== undefined) from.set(d.ns, { path: at, name: null });
+    }
+    const exports: Scan["exports"] = new Map();
+    for (const [name, e] of s.exports) {
+      const at = e.kind === "local" ? "" : find(e.spec, e.kind === "re" ? [e.name] : [], e.kind === "ns");
+      if (at === null) continue;
+      if (e.kind !== "local") loads.push(at);
+      exports.set(name, e.kind === "local" ? e : { ...e, spec: at });
+    }
+    const stars = s.stars.flatMap((spec) => find(spec, [], true) ?? []);
+    const dynamic: Module["dynamic"] = new Map();
+    const members: Module["members"] = new Map();
+    const { m } = s;
+    s.items.forEach((it, k) => {
+      const text = m.slice(it.start, it.end);
+      for (const { ns } of (s as Scan).imports) {
+        if (ns === undefined || !it.refs.has(ns)) continue;
+        const uses = [...text.matchAll(new RegExp(`(?<![\\w$.])${ns.replace(/\$/g, "\\$")}(?![\\w$])(?:\\s*\\??\\.\\s*([\\w$]+))?`, "g"))].map((x) => x[1]);
+        const of = members.get(k) ?? new Map<string, string[] | null>();
+        members.set(k, of.set(ns, uses.includes(undefined) ? null : (uses as string[])));
+      }
+      for (const x of text.matchAll(/(?<![\w$.])import\s*\(\s*(["'])/g)) {
+        const q = it.start + x.index + x[0].length;
+        const at = find(code.slice(q, code.indexOf(x[1]!, q)), [], true);
+        if (at !== null) dynamic.set(k, [...(dynamic.get(k) ?? []), at]);
+      }
+    });
+    mod = { ...s, exports, stars, fns: new Set(s.items.flatMap((it, k) => (fn !== null && it.eq !== undefined && it.eq >= 0 && fn.test(m.slice(it.eq + 1, it.end)) ? [k] : []))), from, loads: [...loads, ...stars], opaque: false, dynamic, members };
+    modules.set(path, mod);
+    return mod;
+  };
+
+  const walk = (server?: Side): Side & { use: (path: string, name: string | null) => void; run: () => void } => {
+    const browser = server !== undefined;
+    const side: Side = { items: new Map(), names: new Map(), loaded: new Set() };
+    const next: (() => void)[] = [];
+    /** statements that name what the server's side uses: the browser's only if all of it is (see withoutServerOnly) */
+    const waiting: { path: string; k: number; on: number[] }[] = [];
+    const isLoad = (path: string, k: number) => isRoute(path) && read(path)!.items[k]!.names.some((n) => n === "load" || n === "paths");
+    const inside = (path: string, k: number) => {
+      const mod = read(path)!;
+      if (browser && mod.fns.has(k)) return;
+      for (const r of mod.items[k]!.refs) {
+        for (const j of mod.declared.get(r) ?? []) item(path, j);
+        const d = mod.from.get(r);
+        if (d === undefined || d.path === null) continue;
+        const members = d.name === null ? mod.members.get(k)?.get(r) : null;
+        if (members != null) for (const n of members) use(d.path, n);
+        else use(d.path, d.name);
+      }
+      // (the client fk writes loads a route for its default export; any other import() may read them all)
+      for (const at of mod.dynamic.get(k) ?? []) use(at, isRoute(at) && /[\\/]\.fk[\\/]/.test(path) ? "default" : null);
+    };
+    const item = (path: string, k: number) => {
+      let set = side.items.get(path);
+      if (set === undefined) side.items.set(path, (set = new Set()));
+      if (set.has(k) || (browser && isLoad(path, k))) return;
+      set.add(k);
+      next.push(() => inside(path, k));
+    };
+    /** A module loaded: what it runs, and the modules it imports. */
+    const load = (path: string) => {
+      if (side.loaded.has(path)) return;
+      side.loaded.add(path);
+      const mod = read(path);
+      if (mod === null) return;
+      if (mod.opaque) return use(path, null);
+      for (const at of mod.loads) load(at);
+      if (!browser) for (const { path: at } of mod.from.values()) if (at !== null) load(at);
+      const theirs = server?.items.get(path);
+      mod.items.forEach((it, k) => {
+        if (!browser) {
+          // (its server functions are called by their ids; what else it runs uses what it names, and is not used by that)
+          if (mod.fns.has(k)) item(path, k);
+          else if (!it.pure) next.push(() => inside(path, k));
+          return;
+        }
+        if (isLoad(path, k)) return;
+        if (it.names.length === 0) waiting.push({ path, k, on: [...it.refs].flatMap((r) => mod.declared.get(r) ?? []).filter((j) => theirs?.has(j)) });
+        else if (!theirs?.has(k) && !it.pure) item(path, k);
+      });
+      // an import no code of its names: left as it is, so what it names is there
+      if (browser) {
+        const used = new Set(mod.items.flatMap((it) => [...it.refs]));
+        for (const [l, d] of mod.from) if (!used.has(l) && d.path !== null && d.name !== null) use(d.path, d.name);
+      }
+    };
+    /** `name` of the module (null: all of it) used. */
+    const use = (path: string, name: string | null) => {
+      load(path);
+      const mod = read(path);
+      if (mod === null) return;
+      let set = side.names.get(path);
+      if (set === undefined) side.names.set(path, (set = new Set()));
+      const key = name ?? "*";
+      if (set.has(key)) return;
+      set.add(key);
+      if (name === null) {
+        for (const n of mod.exports.keys()) use(path, n);
+        for (const at of mod.stars) use(at, null);
+        return;
+      }
+      const e = mod.exports.get(name);
+      if (e === undefined) for (const at of mod.stars) use(at, name);
+      else if (e.kind === "local") for (const k of mod.declared.get(e.local) ?? []) item(path, k);
+      else use(e.spec, e.kind === "re" ? e.name : null);
+    };
+    const run = () => {
+      for (;;) {
+        for (let f = next.pop(); f !== undefined; f = next.pop()) f();
+        const ready = waiting.filter((w) => w.on.every((k) => side.items.get(w.path)?.has(k)));
+        if (ready.length === 0) return;
+        for (const w of ready) waiting.splice(waiting.indexOf(w), 1), next.push(() => inside(w.path, w.k));
+      }
+    };
+    return { ...side, use, run };
+  };
+
+  const server = walk();
+  const all = (dir: string) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) all(path);
+      else if (APP_MODULE.test(name) && !/\.(test|spec|d)\./.test(name)) server.use(path, null);
+    }
+  };
+  if (routes !== undefined) all(routes);
+  if (own !== undefined) server.use(resolve(own), null);
+  // (and the server functions of the modules only the browser imports)
+  const seen = new Set<string>();
+  const reach = (path: string) => {
+    if (seen.has(path)) return;
+    seen.add(path);
+    const mod = read(path);
+    if (mod === null) return;
+    if (mod.fns.size > 0) for (const [name, e] of mod.exports) if (e.kind === "local" && mod.declared.get(e.local)?.some((k) => mod.fns.has(k))) server.use(path, name);
+    for (const at of [...mod.loads, ...[...mod.from.values()].flatMap((d) => d.path ?? []), ...[...mod.dynamic.values()].flat()]) reach(at);
+  };
+  for (const e of entries) reach(resolve(e));
+  server.run();
+  const browser = walk(server);
+  for (const e of entries) browser.use(resolve(e), null);
+  browser.run();
+
+  return (path) => {
+    const gone = new Set<string>();
+    const mod = blind || !browser.loaded.has(path) ? null : read(path);
+    if (mod === null || browser.names.get(path)?.has("*")) return gone;
+    for (const [name, e] of mod.exports) {
+      if (name === "load" || name === "paths" ? isRoute(path) : unknown.has(name)) continue;
+      const ks = e.kind === "local" ? (mod.declared.get(e.local) ?? []) : [];
+      if (!browser.names.get(path)?.has(name) && !ks.some((k) => browser.items.get(path)?.has(k))) gone.add(name);
+    }
+    return gone;
+  };
+}

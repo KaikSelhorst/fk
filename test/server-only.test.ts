@@ -80,3 +80,92 @@ test("fk build: no key, password or host given to a call only the server uses is
     rmSync(top, { recursive: true, force: true });
   }
 }, 30_000);
+
+describe("an export only the server uses (#519)", () => {
+  /** The app built: the marks in the browser's files, and the server. */
+  const built = (files: Record<string, string>, args: string[] = []) => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-so-"));
+    try {
+      // (a package.json with a name: Bun reads fk's in place of one without, and that says its modules have no effects)
+      files = { "package.json": '{ "name": "app", "type": "module" }', "lib/connect.ts": "export const connect = (k: string) => ({ k, posts: () => [k.length], on: (_: string, f: () => void) => f });\n", ...files };
+      for (const [f, text] of Object.entries(files)) {
+        mkdirSync(join(top, f, ".."), { recursive: true });
+        writeFileSync(join(top, f), text);
+      }
+      const b = Bun.spawnSync([process.execPath, CLI, "build", ...args], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      const dir = join(top, "dist/client");
+      const client = b.exitCode === 0 ? readdirSync(dir).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(dir, f), "utf8")).join("\n") : "";
+      return { code: b.exitCode, err: b.stderr.toString(), left: existsSync(join(top, "dist")), marks: [...new Set(client.match(/(?:SECRET|KEEP)_\w+/g))].sort(), server: b.exitCode === 0 ? readFileSync(join(top, "dist/server.js"), "utf8") : "" };
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  };
+  const C = 'import { connect } from "../lib/connect";\n';
+  const L = 'import { connect } from "./connect";\n';
+  const S = 'import { server } from "fk/routes";\n';
+
+  test("from a route file, behind an exported helper, in a module with no server(), awaited, through a barrel, a namespace, an import(), a middleware: not in the browser's files", () => {
+    const b = built({
+      "routes/a.tsx": C + 'export const c = connect("SECRET_A");\nexport const load = () => c.posts().length;\nexport default () => <p>KEEP_A</p>;\n',
+      "routes/b.tsx": C + 'const c = connect("SECRET_B");\nexport const latest = () => c.posts();\nexport const load = () => latest().length;\nexport default () => <p>KEEP_B</p>;\n',
+      "routes/c.tsx": S + C + 'const c = connect("SECRET_C");\nexport const latest = () => c.posts();\nexport const go = server(async () => latest().length);\nexport default () => <button onClick={() => go()}>KEEP_C</button>;\n',
+      "lib/d.ts": L + 'const mailer = connect("SECRET_D");\nmailer.on("error", () => console.log("SECRET_D2"));\nexport const inbox = () => mailer.posts();\nexport const plural = (n: number) => (n === 1 ? "KEEP_D" : "KEEP_D2");\n',
+      "routes/d.tsx": 'import { inbox, plural } from "../lib/d";\nexport const load = () => inbox().length;\nexport default (p: { data: number }) => <p>{plural(p.data)}</p>;\n',
+      "lib/e.ts": S + L + 'const c = connect("SECRET_E");\nexport const getPosts = () => c.posts();\nexport const like = server(async () => 1);\nexport const lone = await connect("SECRET_E2");\nexport const all = server(async () => lone.posts().length);\n',
+      "routes/e.tsx": 'import { all, getPosts, like } from "../lib/e";\nexport const load = () => getPosts().length;\nexport default () => <button onClick={() => (like(), all())}>KEEP_E</button>;\n',
+      // two modules deep, a default export, through a barrel, its list's other names there
+      "lib/db.ts": L + 'const pool = connect("SECRET_F");\nexport default pool;\nexport const NAME = "KEEP_F";\n',
+      "lib/repo.ts": 'import db, { NAME } from "./db";\nconst cache = Object.assign({}, db, { x: "SECRET_F2" });\nconst rows = () => cache.posts();\nconst title = NAME + "KEEP_F2";\nexport { rows, title as heading };\n',
+      "lib/index.ts": 'export { rows, heading } from "./repo";\nexport * from "./fmt";\nexport * as adm from "./adm";\n',
+      "lib/fmt.ts": 'export const fmt = () => "KEEP_F3";\nexport const mask = () => "SECRET_F3";\n',
+      "lib/adm.ts": L + 'const c = connect("SECRET_F4");\nexport const list = () => c.posts();\n',
+      "routes/f.tsx": 'import { adm, fmt, heading, mask, rows } from "../lib";\nexport const load = () => rows().length + adm.list().length + mask().length;\nexport default () => <p>{heading}{fmt()}</p>;\n',
+      "lib/ns.ts": L + 'const c = connect("SECRET_G");\nexport const list = () => c.posts();\nexport const view = () => "KEEP_G";\n',
+      "lib/dyn.ts": L + 'const c = connect("SECRET_G2");\nexport const q = () => c.posts();\nexport const label = () => "KEEP_G2";\n',
+      "routes/g.tsx": 'import * as ns from "../lib/ns";\nimport { label } from "../lib/dyn";\nexport const load = async () => ns.list().length + (await import("../lib/dyn")).q().length;\nexport default () => <p>{ns.view()}{label()}</p>;\n',
+      "lib/auth.ts": L + 'const c = connect("SECRET_H");\nexport const who = () => c.posts();\nexport const role = () => "KEEP_H";\nexport const unused = () => c.posts();\n',
+      "routes/middleware.ts": 'import { who } from "../lib/auth";\nexport default () => ({ n: who().length });\n',
+      "routes/h.tsx": 'import { role } from "../lib/auth";\nexport default () => <p>{role()}</p>;\n',
+    });
+    expect(b.err).toBe("");
+    expect(b.marks.filter((m) => m.startsWith("SECRET"))).toEqual([]);
+    expect(b.marks).toEqual(["KEEP_A", "KEEP_B", "KEEP_C", "KEEP_D", "KEEP_D2", "KEEP_E", "KEEP_F", "KEEP_F2", "KEEP_F3", "KEEP_G", "KEEP_G2", "KEEP_H"]);
+    for (const m of ["A", "B", "C", "D", "D2", "E", "E2", "F", "F2", "F4", "G", "G2", "H"]) expect(b.server).toContain("SECRET_" + m);
+  }, 30_000);
+
+  test("what the browser uses stays: code that runs as a module loads, though nothing names what it declares; an import(); a route's export another page shows; a server function's own", () => {
+    const b = built({
+      "lib/analytics.ts": 'const start = (id: string) => ((globalThis as { on?: string }).on = id, () => {});\nexport const stop = start("KEEP_1");\nstart("KEEP_2");\n',
+      "lib/lazy.ts": 'export const one = () => "KEEP_3";\nexport const two = () => "KEEP_4";\n',
+      "lib/both.ts": L + 'const c = connect("KEEP_5");\nexport const size = () => c.posts().length;\n',
+      "lib/dead.ts": 'import { size } from "./both";\nimport { Card } from "../routes/index";\nexport const dead = () => [size(), Card];\nexport const alive = () => "KEEP_6";\n',
+      "routes/index.tsx":
+        'import "../lib/analytics";\nimport { size } from "../lib/both";\nimport { alive } from "../lib/dead";\nexport const Card = () => <b>KEEP_7</b>;\nexport const load = () => size();\nexport default () => <main onClick={async () => { const m = await import("../lib/lazy"); alert(m.one() + m.two()); }}>{size()}{alive()}</main>;\n',
+      "routes/other.tsx": 'import { Card } from "./index";\nexport default () => <Card />;\n',
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7"]]);
+  }, 30_000);
+
+  test("an app with a server of its own: what only server.tsx uses of a module the client imports", () => {
+    const b = built(
+      {
+        "lib/m.ts": L + 'const c = connect("SECRET_1");\nexport const rows = () => c.posts();\nexport const title = "KEEP_1";\n',
+        "App.tsx": 'import { title } from "./lib/m";\nexport const App = () => <h1>{title}</h1>;\n',
+        "client.tsx": 'import { hydrate } from "fk";\nimport { App } from "./App";\nhydrate(() => <App />);\n',
+        "server.tsx": 'import { renderToResponse } from "fk/server";\nimport { App } from "./App";\nimport { rows } from "./lib/m";\nexport default (request: Request) => (rows(), renderToResponse(() => <App />, { request }));\n',
+      },
+      ["server.tsx"],
+    );
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_1"]]);
+    expect(b.server).toContain("SECRET_1");
+  }, 30_000);
+
+  test("a private key the page's own code uses stops the build, naming the file and who imports it, and leaves nothing; its mention is no key", () => {
+    const pem = `-----BEGIN PRIVATE KEY-----\n${"A".repeat(64)}\n-----END PRIVATE KEY-----\n`;
+    const files = { "keys/a.pem": pem, "lib/k.ts": 'import key from "../keys/a.pem" with { type: "text" };\nexport const size = () => key.length;\n', "routes/index.tsx": 'import { size } from "../lib/k";\nexport default () => <p>{size()}</p>;\n' };
+    const b = built(files);
+    expect([b.code, b.left]).toEqual([1, false]);
+    expect(b.err).toContain("keys/a.pem: a private key is in the browser's code, by lib/k.ts: anyone could read it. fk expected it in code only the server uses");
+    expect(built({ ...files, "routes/index.tsx": 'import { size } from "../lib/k";\nexport const load = () => size();\nexport default () => <p>-----BEGIN PRIVATE KEY----- KEEP_1</p>;\n' }).marks).toEqual(["KEEP_1"]);
+  }, 30_000);
+});

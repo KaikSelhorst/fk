@@ -117,10 +117,17 @@ const PREVIOUS = ".fk-previous";
  * place when the build fails (a failing deploy step still has the last one to
  * serve), deleted when it succeeds. Inside the outdir, whose own folder is
  * never moved: it may be a link, or a volume mounted there (Docker, a CI).
+ * With none there before, what a failed build wrote goes.
  */
 export function setAside(outdir: string) {
-  if (!existsSync(outdir)) return;
   const out = resolve(outdir);
+  if (!existsSync(out)) {
+    process.on("exit", (code) => {
+      if (code !== 0) rmSync(out, { recursive: true, force: true });
+    });
+    for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(130));
+    return;
+  }
   const previous = join(out, PREVIOUS);
   const clear = () => {
     for (const n of readdirSync(out)) if (n !== PREVIOUS) rmSync(join(out, n), { recursive: true, force: true });
