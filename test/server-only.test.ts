@@ -294,6 +294,47 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect([b.err, b.marks.filter((m) => m !== "KEEP_X")]).toEqual(["", ["KEEP_A", "KEEP_C", "KEEP_O", "KEEP_V"]]);
   }, 30_000);
 
+  test("a secret Bun writes another way, and one another module holds, have their warning (#543)", () => {
+    const G = "\nexport const load = () => (globalThis as any).db.posts().length;\nexport default () => <p>KEEP_G</p>;\n";
+    const db = (key: string) => `(globalThis as any).db ??= connect(${key});`;
+    const I = 'import { KEY } from "../lib/config";\n';
+    const POOL = 'import { pool } from "../lib/pool";\n';
+    const lib = { "lib/connect.ts": "export const connect = (k: any) => ({ k, on: (n: string) => n, posts: () => [1] });\n" };
+    const warned = (files: Record<string, string>) => {
+      const b = built({ ...lib, ...files });
+      expect([b.code, b.marks]).toEqual([0, expect.arrayContaining(["KEEP_G"])]);
+      return [...b.err.matchAll(/((?:routes|lib)\/\w+)\.tsx?: a value that looks like a secret.*?(\(line \d+\))?$/gm)].map((m) => `${m[1]} ${m[2]}`).sort();
+    };
+    const HOST = 'const HOST = "db.internal", N = 42;\n';
+    expect(
+      warned({
+        "routes/a.tsx": C + HOST + db("`postgres://app:SECRET_K@${HOST}/app`") + G,
+        "routes/b.tsx": C + HOST + db("{ password: `SECRET_P-${N}` }") + G,
+        "routes/c.tsx": C + HOST + db('{ password: "SECRET_P🔑" }') + G,
+        "routes/d.tsx": C + HOST + db("{ password: `${N}-SECRET_P` }") + G,
+        // on the server only, or in the browser only: none
+        "routes/e.tsx": C + HOST + 'if (typeof window === "undefined") ' + db("`postgres://app:SECRET_K@${HOST}/app`") + G,
+        "routes/f.tsx": C + HOST + 'if (typeof window !== "undefined") ' + db("{ password: `SECRET_P-${N}` }") + G,
+        // what only the server's side calls
+        "routes/g.tsx": C + `function open() { ${db(`"${KEY}"`)} }\nif (typeof window === "undefined") open();` + G,
+        // a test for the browser beside it does not make it the browser's
+        "routes/h.tsx": C + `function go() {\n  if (typeof window !== "undefined") (globalThis as any).x = 1;\n  ${db(`"${KEY}"`)}\n}\ngo();` + G,
+        "routes/i.tsx": C + `if (typeof(navigator) === "undefined") ${db(`"${KEY}"`)}` + G,
+      }),
+    ).toEqual(["routes/a (line 3)", "routes/b (line 3)", "routes/c (line 3)", "routes/d (line 3)", "routes/h (line 4)", "routes/i (line 2)"]);
+
+    // another module's: named by what runs as the page loads, or by a function that calls
+    const config = { "lib/config.ts": `const K = "${KEY}";\nexport { K as KEY };\n` };
+    const pool = { "lib/pool.ts": `import { connect } from "./connect";\nexport const pool = connect("${KEY}");\n` };
+    expect(warned({ ...config, "routes/a.tsx": I + C + db("KEY") + G })).toEqual(["lib/config (line 1)"]);
+    expect(warned({ ...config, "routes/a.tsx": 'import * as config from "../lib/config";\n' + C + `const open = () => { ${db("config.KEY")} };\nopen();` + G })).toEqual(["lib/config (line 1)"]);
+    expect(warned({ ...pool, "routes/a.tsx": POOL + 'pool.on("x");' + G })).toEqual(["lib/pool (line 2)"]);
+    // a component's is the app's to send; the browser's has none
+    expect(warned({ ...config, "routes/a.tsx": I + "export default () => <p title={KEY}>KEEP_G</p>;\n" })).toEqual([]);
+    expect(warned({ ...config, "routes/a.tsx": I + C + 'if (typeof window !== "undefined") ' + db("KEY") + G })).toEqual([]);
+    expect(warned({ ...config, "routes/a.tsx": I + C + `(globalThis as any).a = typeof(window) === "undefined" ? null : connect(KEY);` + G })).toEqual([]);
+  }, 60_000);
+
   test("what looks like a secret: a URL with a password, a long random text, one called so; not a word, a path, a public key, a date", () => {
     for (const [text, name] of [[KEY, ""], ["sk_live_51H8abcdefGHIJ", ""], ["hunter2", "password"], ["abcdef", "apiKey"], ["hunter2", "pass"], ["hunter2", "SMTP_PASS"], ["hunter2", "dbPass"], ["hunter2", "key"], ["0123456789abcdef0123", "x"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, true]);
     for (const [text, name] of [["chat", ""], ["pt-BR", "locale"], ["https://acme.com/a1b2c3d4e5f6", "url"], ["./chunks/a1b2c3d4e5f6g7", "path"], ["pk_live_51H8abcdefGHIJ", "key"], ["2026-12-28T10:00:00Z", "at"], ["G-ABC1234567", "id"], ["two words 1234567890 here", "token"], ["north-east", "compass"], ["id", "key"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, false]);

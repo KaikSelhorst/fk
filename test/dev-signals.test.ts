@@ -16,7 +16,7 @@ mkdirSync(join(dir, "routes"), { recursive: true });
 async function compiled(source: string, name: string, options: { hot?: boolean; ssr?: boolean; target?: string } = {}): Promise<string> {
   const loads: [RegExp, any][] = [];
   const { target = "browser", ...rest } = options;
-  fk({ root: dir, routes: join(dir, "routes"), hot: true, ...rest }).setup({ onLoad: (o: any, f: any) => loads.push([o.filter, f]), onEnd() {}, onResolve() {}, config: { target } } as any);
+  fk({ root: dir, routes: join(dir, "routes"), hot: true, ...rest }).setup({ onLoad: (o: any, f: any) => loads.push([o.filter, f]), onResolve() {}, config: { target } } as any);
   const path = join(dir, "routes", name);
   writeFileSync(path, source);
   // (the hook a bundler would call for this file: a .tsx's, a .ts's)

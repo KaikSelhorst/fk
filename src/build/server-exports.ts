@@ -16,7 +16,7 @@
 // mistake is a build error ("No matching export"), never a page that breaks.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
-import { type Asked, askWindow, named, reached } from "./kept";
+import { type Asked, askWindow, eachSide, forBrowser, named, onBoth, reached, runsAtLoad } from "./kept";
 import { serverName } from "./server-fns";
 import { scan, type Scan } from "./split";
 
@@ -25,6 +25,7 @@ const APP_MODULE = /\.m?[jt]sx?$/;
 const OTHER_MODULE = /\.(?:mdx|svelte|vue|astro|civet|marko|c[jt]s)$/;
 
 interface Module extends Scan {
+  code: string;
   /** the items that are server functions (`const save = server(…)`): their code is the server's */
   fns: Set<number>;
   /** a name imported → from where (`name` null: the whole module) */
@@ -49,7 +50,7 @@ interface Side {
 }
 
 /** The app's exports only the server uses, by module. `entries`: the browser build's; `routes`: the app's routes/, `own`: its server, if it has one; `skip`: fk's own source. */
-export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): { gone: (path: string) => Set<string>; used: (path: string, name: string) => boolean } {
+export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): { gone: (path: string) => Set<string>; used: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean } {
   const modules = new Map<string, Module | null>();
   /** names imported from a module fk cannot find (an alias of a plugin's): the browser's, whichever module they are of */
   const unknown = new Set<string>();
@@ -106,7 +107,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     }
     if (typeof s === "string") {
       // all of what it imports is used, by both sides
-      mod = { m: "", imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], opaque: true, dynamic: new Map(), members: new Map(), inPage: new Map() };
+      mod = { code: "", m: "", imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], opaque: true, dynamic: new Map(), members: new Map(), inPage: new Map() };
       for (const d of new Bun.Transpiler({ loader: "js" }).scanImports(code)) {
         const at = find(d.path, [], true);
         if (at !== null) mod.stars.push(at);
@@ -162,7 +163,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
         if (at !== null) dynamic.set(k, [...(dynamic.get(k) ?? []), at]);
       }
     });
-    mod = { ...s, exports, stars, fns: new Set(s.items.flatMap((it, k) => (fn !== null && it.eq !== undefined && it.eq >= 0 && fn.test(m.slice(it.eq + 1, it.end)) ? [k] : []))), from, loads: [...loads, ...stars], opaque: false, dynamic, members, inPage: page };
+    mod = { ...s, code, exports, stars, fns: new Set(s.items.flatMap((it, k) => (fn !== null && it.eq !== undefined && it.eq >= 0 && fn.test(m.slice(it.eq + 1, it.end)) ? [k] : []))), from, loads: [...loads, ...stars], opaque: false, dynamic, members, inPage: page };
     modules.set(path, mod);
     return mod;
   };
@@ -291,5 +292,54 @@ export function serverExports(entries: string[], routes: string | undefined, own
     return gone;
   };
   const used = (path: string, name: string) => blind || unknown.has(name) || browser.names.get(path)?.has(name) === true || browser.names.get(path)?.has("*") === true;
-  return { gone: goneOf, used };
+
+  /** The exports that what another module runs as it loads names, or a function it calls. Asked for a module with what looks like a secret only (see kept.ts). */
+  const running = () => {
+    const names = new Map<string, Set<string>>();
+    const seen = new Map<string, Set<number>>();
+    const next: [path: string, k: number][] = [];
+    const name = (path: string | null, n: string) => {
+      const mod = path === null ? null : read(path);
+      if (path === null || mod === null || names.get(path)?.has(n)) return;
+      names.set(path, (names.get(path) ?? new Set()).add(n));
+      const e = mod.exports.get(n);
+      if (e === undefined) for (const at of mod.stars) name(at, n);
+      else if (e.kind === "re") name(e.spec, e.name);
+      else if (e.kind === "local") for (const k of mod.declared.get(e.local) ?? []) next.push([path, k]);
+    };
+    for (const path of browser.loaded) {
+      const mod = read(path);
+      // (the client fk writes names the whole app)
+      if (mod !== null && !/[\\/]\.fk[\\/]/.test(path)) for (const k of runsAtLoad(mod, (n) => used(path, n))) next.push([path, k]);
+    }
+    for (let x = next.pop(); x !== undefined; x = next.pop()) {
+      const [path, k] = x;
+      const mod = read(path)!;
+      const it = mod.items[k]!;
+      if (seen.get(path)?.has(k) || mod.fns.has(k) || !browser.items.get(path)?.has(k)) continue;
+      seen.set(path, (seen.get(path) ?? new Set()).add(k));
+      // (a component's code is the app's to send)
+      const text = mod.code.slice(it.start, it.end);
+      if (it.pure && it.names.some((n) => n === "default" || /^[A-Z]\w*[a-z]/.test(n)) && /=>|\bfunction\b|\bclass\b/.test(text)) continue;
+      const whole = it.decl === undefined ? text : `const ${text};`;
+      const own = (n: string) => mod.declared.has(n) || mod.from.has(n);
+      const sides = eachSide(whole, "js", own);
+      try {
+        if (forBrowser(sides?.server ?? whole, own, "js")) continue;
+      } catch {
+        // (not told: followed)
+      }
+      for (const r of it.refs) {
+        if (!onBoth(sides, r)) continue;
+        for (const j of mod.declared.get(r) ?? []) next.push([path, j]);
+        const d = mod.from.get(r);
+        if (d === undefined) continue;
+        for (const n of d.name === null ? (mod.members.get(k)?.get(r) ?? []) : [d.name]) name(d.path, n);
+      }
+    }
+    return names;
+  };
+  let run: Map<string, Set<string>> | undefined;
+  const ran = (path: string, name: string) => (run ??= running()).get(path)?.has(name) === true;
+  return { gone: goneOf, used, ran };
 }

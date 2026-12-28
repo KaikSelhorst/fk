@@ -5,7 +5,7 @@
 // It stays, and the build says so where a text in it looks like a key. One in code a component uses is the app's
 // to send, and one read from process.env is an error of its own.
 import { mask } from "./server-fns";
-import { importsOf, scan } from "./split";
+import { importsOf, scan, type Scan } from "./split";
 
 /** What only a browser has. */
 const BROWSER = ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "customElements", "matchMedia"];
@@ -21,15 +21,18 @@ export function named(code: string, names: string[], loader: "tsx" | "ts" | "js"
   return new Set(importsOf(out).flatMap((d) => (d.spec === PROBE ? d.named.map(([, l]) => l) : [])));
 }
 
-/** The test that says "on the server" (`typeof window === "undefined"`): it names the browser's, and is not for it. */
-const ON_SERVER = new RegExp(`(?<![\\w$.])typeof\\s+(?:${BROWSER.join("|")})\\s*===?\\s*(["'])undefined\\1|(["'])undefined\\2\\s*===?\\s*typeof\\s+(?:${BROWSER.join("|")})(?![\\w$])`, "g");
+/** The test that says "on the server" (`typeof window === "undefined"`), as Bun writes it: it names the browser's, and is not for it. */
+const ON_SERVER = new RegExp(`(?<![\\w$.])typeof (?:${BROWSER.join("|")}) ===? (["'\`])undefined\\1|(["'\`])undefined\\2 ===? typeof (?:${BROWSER.join("|")})(?![\\w$])`, "g");
 
 /** Whether the code is for the browser only: it names what only a browser has (`if (typeof window !== "undefined")`), and not a name of the module's own (`own`). */
 export function forBrowser(code: string, own: (name: string) => boolean, loader: "tsx" | "ts" | "js"): boolean {
-  code = code.replace(ON_SERVER, "true");
   // (its text first: most name none, and are not parsed)
-  return named(code, BROWSER.filter((n) => code.includes(n) && !own(n)), loader).size > 0;
+  const names = BROWSER.filter((n) => code.includes(n) && !own(n));
+  if (names.length === 0) return false;
+  if (/\btypeof\b/.test(code)) code = (asJavaScript(code, loader) ?? code).replace(ON_SERVER, "true");
+  return named(code, names, loader).size > 0;
 }
+
 /** What a secret is called (`key: "…"`, `const token = "…"`). */
 const NAMED = /secret|passw|pwd|token|credential|private|api_?key|access_?key|^key$|(?:^|_)pass$/i;
 const PASS = /[a-z]Pass$/;
@@ -115,29 +118,42 @@ export function forPage(code: string, loader: "tsx" | "ts" | "js"): string {
   return out + code.slice(last);
 }
 
-/** A value found by keptSecrets: its text, and its line in the file (undefined: not found there). */
-export interface Kept {
-  text: string;
-  line: number | undefined;
-}
-
-/** What is left of an item where there is no window (undefined: it does not ask). */
-function asOnServer(item: string, declares: boolean, loader: "tsx" | "ts" | "js"): string | undefined {
-  const asked = askWindow(declares ? `const ${item};` : item, loader);
+/** What is left of a statement in a page, and of it where there is no window (undefined: it does not ask). */
+export function eachSide(statement: string, loader: "tsx" | "ts" | "js", own: (name: string) => boolean): { page: string; server: string } | undefined {
+  const asked = askWindow(statement, loader, own);
   if (asked === undefined) return undefined;
   try {
-    return new Bun.Transpiler({ loader: "js", minify: { syntax: true } } as Bun.TranspilerOptions).transformSync(asked.server);
+    return { page: reached(asked.page), server: reached(asked.server) };
   } catch {
     return undefined;
   }
 }
 
+/** Whether both sides name it: one only the page does is for the browser, one only the server does is not sent. */
+export function onBoth(sides: { page: string; server: string } | undefined, name: string): boolean {
+  if (sides === undefined) return true;
+  const it = new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`);
+  return it.test(sides.page) && it.test(sides.server);
+}
+
+/** The items a module runs as it loads: its statements, and the constants with a call nothing uses (`used`: the browser's code imports the export). */
+export function runsAtLoad({ m, items, exports, imports }: Scan, used: (name: string) => boolean): number[] {
+  const own = new Set(["$fkServer", ...imports.filter((d) => /^fk(?:\/|$)/.test(d.spec)).flatMap((d) => d.named.map(([, l]) => l))]);
+  const taken = new Set([...exports].flatMap(([name, e]) => (e.kind === "local" && (name === "default" || used(name)) ? [e.local] : [])));
+  return items.flatMap((it, k) => {
+    if (it.names.length === 0) return [k];
+    if (it.pure || it.names.some((n) => taken.has(n) || items.some((o) => o.refs.has(n)))) return [];
+    // (a signal, a server function)
+    return it.eq !== undefined && it.eq >= 0 && own.has(/^\s*([\w$]*)/.exec(m.slice(it.eq + 1, it.end))![1]!) ? [] : [k];
+  });
+}
+
 /**
  * The lines of `source` with such a value, in what `code` (the module as the browser gets it) runs as it loads:
  * its statements, the constants nothing uses, and the functions these call. `used`: whether the browser's code
- * imports an export.
+ * imports an export; `ran`: whether what another module runs as it loads names it.
  */
-export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean): Kept[] {
+export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean): (number | undefined)[] {
   // (most modules have no such text: not read)
   let some = false;
   for (const x of code.matchAll(/(["'`])([^"'`\s]{6,})\1/g))
@@ -153,14 +169,8 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
     if (typeof a === "string") return [];
   }
   const { m, items, declared, exports, imports } = a;
-  const own = new Set(["$fkServer", ...imports.filter((d) => /^fk(?:\/|$)/.test(d.spec)).flatMap((d) => d.named.map(([, l]) => l))]);
-  const taken = new Set([...exports].flatMap(([name, e]) => (e.kind === "local" && (name === "default" || used(name)) ? [e.local] : [])));
-  const runs = items.flatMap((it, k) => {
-    if (it.names.length === 0) return [k];
-    if (it.pure || it.names.some((n) => taken.has(n) || items.some((o) => o.refs.has(n)))) return [];
-    // (a signal, a server function)
-    return it.eq !== undefined && it.eq >= 0 && own.has(/^\s*([\w$]*)/.exec(m.slice(it.eq + 1, it.end))![1]!) ? [] : [k];
-  });
+  const runs = runsAtLoad(a, used);
+  for (const [name, e] of exports) if (e.kind === "local" && ran(name)) runs.push(...(declared.get(e.local) ?? []));
   const mine = (n: string) => declared.has(n) || imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
   const seen = new Set<number>();
   const at = new Set<number>();
@@ -169,30 +179,33 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
     seen.add(k);
     const { start, end, refs } = items[k]!;
     const text = m.slice(start, end);
-    const whole = code.slice(start, end);
+    // (masked: a text's quotes, blank between them)
+    const texts = [...text.matchAll(/(["'`])[^"'`]*?\1/g)].flatMap((x) => {
+      const from = start + x.index;
+      const to = from + x[0].length;
+      const name = /(?:([\w$]+)|(["'])\s*\2)\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(text.slice(0, x.index));
+      const key = name === null ? "" : (name[1] ?? code.slice(start + name.index + 1, start + name.index + name[0].lastIndexOf(name[2]!)));
+      return looksSecret(code.slice(from + 1, to - 1), key) ? [{ from, to }] : [];
+    });
+    // (each text under a name of its own: Bun may write it another way, `${HOST}` as its value, an emoji as \u)
+    let whole = items[k]!.decl === undefined ? "" : "const ";
+    let last = start;
+    texts.forEach(({ from, to }, i) => ((whole += `${code.slice(last, from)}"fk_text_${i}"`), (last = to)));
+    whole += code.slice(last, end) + (items[k]!.decl === undefined ? "" : ";");
+    const sides = eachSide(whole, loader, mine);
     try {
-      if (forBrowser(items[k]!.decl === undefined ? whole : `const ${whole};`, mine, loader)) continue;
+      if (forBrowser(sides?.server ?? whole, mine, sides === undefined ? loader : "js")) continue;
     } catch {
       // (not told: said)
     }
-    for (const r of refs) runs.push(...(declared.get(r) ?? []));
-    // (`typeof window === "undefined" ? null : start(key)`: a text not there on the server is for the browser)
-    const onServer = asOnServer(whole, items[k]!.decl !== undefined, loader);
-    // (masked: a text's quotes, blank between them)
-    for (const x of text.matchAll(/(["'`])[^"'`]*?\1/g)) {
-      const from = start + x.index;
-      const name = /(?:([\w$]+)|(["'])\s*\2)\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(text.slice(0, x.index));
-      const key = name === null ? "" : (name[1] ?? code.slice(start + name.index + 1, start + name.index + name[0].lastIndexOf(name[2]!)));
-      const value = code.slice(from + 1, from + x[0].length - 1);
-      if (looksSecret(value, key) && (onServer === undefined || value.includes("\\") || onServer.includes(value))) at.add(from);
-    }
+    for (const r of refs) if (onBoth(sides, r)) runs.push(...(declared.get(r) ?? []));
+    texts.forEach(({ from }, i) => onBoth(sides, `fk_text_${i}`) && at.add(from));
   }
   // the file's lines are the code's, but where Bun wrote the module again: then the text itself, found in the file
   const same = code.split("\n").length === source.split("\n").length;
-  const found = [...at].map((from): Kept => {
-    const text = code.slice(from + 1, mask(code, false).indexOf(code[from]!, from + 1));
-    const i = same ? from : source.indexOf(text);
-    return { text, line: i === -1 ? undefined : (same ? code : source).slice(0, i).split("\n").length };
+  const lines = [...at].map((from) => {
+    const i = same ? from : source.indexOf(code.slice(from + 1, mask(code, false).indexOf(code[from]!, from + 1)));
+    return i === -1 ? undefined : (same ? code : source).slice(0, i).split("\n").length;
   });
-  return found.sort((x, y) => (x.line ?? 0) - (y.line ?? 0));
+  return [...new Set(lines)].sort((x, y) => (x ?? 0) - (y ?? 0));
 }

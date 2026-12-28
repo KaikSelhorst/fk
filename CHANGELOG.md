@@ -259,6 +259,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   with `&&`, `? :` or an early `return` too) is no longer in the browser's files:
   it was sent, a secret in it too, with no warning. A short secret set with `??=`
   or `||=` has its warning (#540)
+- `fk build` and `fk check` warn again of a secret in a template with a value in it
+  (`` `postgres://app:hunter2@${HOST}/app` ``) or beside an emoji, and now of one
+  another module holds, named by code that runs as the page loads (#543)
 
 ### Added
 

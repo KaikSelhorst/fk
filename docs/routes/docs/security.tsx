@@ -84,7 +84,8 @@ const Security = () => (
       <b>What it cannot tell stays</b>, as the page may count on it to run: an assignment to <code>globalThis</code> (
       <code>globalThis.db ??= connect(key)</code>), alone or in a module imported for its effect, a constant exported with a call that nothing
       imports, a function called at the top of a module that sets something of the page's too. If a text there looks like a secret, such as a URL with a
-      password, <code>fk build</code> and <code>fk check</code> warn with its file and line. Keep it in a constant that <code>load</code>{" "}
+      password, <code>fk build</code> and <code>fk check</code> warn with its file and line, in a constant that code takes from another module too. One that
+      only a component names is sent with no warning: it may be a public key. Keep a secret in a constant that <code>load</code>{" "}
       uses, or read it from <code>process.env</code>. What is inside <code>{'if (typeof window === "undefined")'}</code> is for the server, and is not sent. Code for the browser only goes inside <code>{'if (typeof window !== "undefined")'}</code>,
       and has no warning.
     </p>
