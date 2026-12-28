@@ -21,8 +21,12 @@ export function named(code: string, names: string[], loader: "tsx" | "ts" | "js"
   return new Set(importsOf(out).flatMap((d) => (d.spec === PROBE ? d.named.map(([, l]) => l) : [])));
 }
 
+/** The test that says "on the server" (`typeof window === "undefined"`): it names the browser's, and is not for it. */
+const ON_SERVER = new RegExp(`(?<![\\w$.])typeof\\s+(?:${BROWSER.join("|")})\\s*===?\\s*(["'])undefined\\1|(["'])undefined\\2\\s*===?\\s*typeof\\s+(?:${BROWSER.join("|")})(?![\\w$])`, "g");
+
 /** Whether the code is for the browser only: it names what only a browser has (`if (typeof window !== "undefined")`), and not a name of the module's own (`own`). */
 export function forBrowser(code: string, own: (name: string) => boolean, loader: "tsx" | "ts" | "js"): boolean {
+  code = code.replace(ON_SERVER, "true");
   // (its text first: most name none, and are not parsed)
   return named(code, BROWSER.filter((n) => code.includes(n) && !own(n)), loader).size > 0;
 }
@@ -48,16 +52,67 @@ export function asJavaScript(code: string, loader: "tsx" | "ts" | "js"): string 
   }
 }
 
+/** `typeof window`, alone: not of a member (`typeof window.fetch`). */
+const TYPEOF = /(?<![\w$.])typeof[ \t]+(window|document)(?![\w$]|\s*(?:\??\.|\[|\())/g;
+
+/** Of `window` and `document`, those whose `typeof` in the code is always the global's (by Bun's parser: a parameter or a local may have the name). */
+export function pageNames(code: string, loader: "tsx" | "ts" | "js"): string[] {
+  const names = ["window", "document"].filter((n) => new RegExp(`typeof[ \\t]+${n}(?![\\w$])`).test(code));
+  if (names.length === 0) return names;
+  try {
+    const define = Object.fromEntries(names.map((n) => [n, `$fk_${n}`]));
+    const out = new Bun.Transpiler({ loader, define, deadCodeElimination: false, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(code);
+    const m = mask(out, false);
+    return names.filter((n) => !new RegExp(`(?<![\\w$.])typeof ${n}(?![\\w$])`).test(m));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `code` with `typeof window` and `typeof document` (`names`, see pageNames) written as what they are in a page,
+ * "object": the minifier then drops what is for the server (`if (typeof window === "undefined") connect(key)`),
+ * and the secrets in it (#540).
+ */
+export function inPage(code: string, names: string[], jsx: boolean, is = "object"): string {
+  if (names.length === 0) return code;
+  let out = "";
+  let from = 0;
+  for (const x of mask(code, jsx).matchAll(TYPEOF)) {
+    if (!names.includes(x[1]!)) continue;
+    out += `${code.slice(from, x.index)}"${is}"`;
+    from = x.index + x[0].length;
+  }
+  return out + code.slice(from);
+}
+
+/** A value found by keptSecrets: its text, and its line in the file (undefined: not found there). */
+export interface Kept {
+  text: string;
+  line: number | undefined;
+}
+
+/** What is left of an item where there is no window (undefined: it does not ask). */
+function asOnServer(item: string, declares: boolean, loader: "tsx" | "ts" | "js"): string | undefined {
+  const names = pageNames(declares ? `const ${item};` : item, loader);
+  if (names.length === 0) return undefined;
+  try {
+    return new Bun.Transpiler({ loader, minify: { syntax: true }, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } } as Bun.TranspilerOptions).transformSync(inPage(declares ? `const ${item};` : item, names, loader === "tsx", "undefined"));
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The lines of `source` with such a value, in what `code` (the module as the browser gets it) runs as it loads:
  * its statements, the constants nothing uses, and the functions these call. `used`: whether the browser's code
  * imports an export.
  */
-export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean): (number | undefined)[] {
+export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean): Kept[] {
   // (most modules have no such text: not read)
   let some = false;
   for (const x of code.matchAll(/(["'`])([^"'`\s]{6,})\1/g))
-    if (looksSecret(x[2]!, /([\w$]+)["']?\s*[:=]\s*$/.exec(code.slice(Math.max(0, x.index - 60), x.index))?.[1] ?? "")) {
+    if (looksSecret(x[2]!, /([\w$]+)["']?\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(code.slice(Math.max(0, x.index - 60), x.index))?.[1] ?? "")) {
       some = true;
       break;
     }
@@ -92,20 +147,23 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
       // (not told: said)
     }
     for (const r of refs) runs.push(...(declared.get(r) ?? []));
+    // (`typeof window === "undefined" ? null : start(key)`: a text not there on the server is for the browser)
+    const onServer = asOnServer(whole, items[k]!.decl !== undefined, loader);
     // (masked: a text's quotes, blank between them)
     for (const x of text.matchAll(/(["'`])[^"'`]*?\1/g)) {
       const from = start + x.index;
       const name = /(?:([\w$]+)|(["'])\s*\2)\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(text.slice(0, x.index));
       const key = name === null ? "" : (name[1] ?? code.slice(start + name.index + 1, start + name.index + name[0].lastIndexOf(name[2]!)));
-      if (looksSecret(code.slice(from + 1, from + x[0].length - 1), key)) at.add(from);
+      const value = code.slice(from + 1, from + x[0].length - 1);
+      if (looksSecret(value, key) && (onServer === undefined || value.includes("\\") || onServer.includes(value))) at.add(from);
     }
   }
   // the file's lines are the code's, but where Bun wrote the module again: then the text itself, found in the file
   const same = code.split("\n").length === source.split("\n").length;
-  const lines = [...at].map((from) => {
+  const found = [...at].map((from): Kept => {
     const text = code.slice(from + 1, mask(code, false).indexOf(code[from]!, from + 1));
     const i = same ? from : source.indexOf(text);
-    return i === -1 ? undefined : (same ? code : source).slice(0, i).split("\n").length;
+    return { text, line: i === -1 ? undefined : (same ? code : source).slice(0, i).split("\n").length };
   });
-  return [...new Set(lines)].sort((x, y) => (x ?? 0) - (y ?? 0));
+  return found.sort((x, y) => (x.line ?? 0) - (y.line ?? 0));
 }

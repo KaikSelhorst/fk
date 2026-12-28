@@ -253,6 +253,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   "eu" })`) no longer makes the code the browser's: the secret stayed in the
   bundle, with no warning. A text called `pass` is one that looks like a secret,
   and a short one called `key` too (#536)
+- `fk build`: what is inside `if (typeof window === "undefined")` (or `document`;
+  with `&&`, `? :` or an early `return` too) is no longer in the browser's files:
+  it was sent, a secret in it too, with no warning. A short secret set with `??=`
+  or `||=` has its warning (#540)
 
 ### Added
 

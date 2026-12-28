@@ -16,6 +16,7 @@
 // mistake is a build error ("No matching export"), never a page that breaks.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
+import { inPage, named, pageNames } from "./kept";
 import { serverName } from "./server-fns";
 import { scan, type Scan } from "./split";
 
@@ -32,6 +33,8 @@ interface Module extends Scan {
   loads: string[];
   /** fk cannot read it for certain: all it imports (its stars) is used */
   opaque: boolean;
+  /** the names an item has in a page, where they are fewer: not what is inside `if (typeof window === "undefined")` */
+  inPage: Map<number, Set<string>>;
   /** each item's import("…"): the module's path */
   dynamic: Map<number, string[]>;
   /** each item's uses of `import * as ns`: the names read (`ns.list`), or null (ns itself) */
@@ -100,7 +103,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     }
     if (typeof s === "string") {
       // all of what it imports is used, by both sides
-      mod = { m: "", imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], opaque: true, dynamic: new Map(), members: new Map() };
+      mod = { m: "", imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], opaque: true, dynamic: new Map(), members: new Map(), inPage: new Map() };
       for (const d of new Bun.Transpiler({ loader: "js" }).scanImports(code)) {
         const at = find(d.path, [], true);
         if (at !== null) mod.stars.push(at);
@@ -130,7 +133,18 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const dynamic: Module["dynamic"] = new Map();
     const members: Module["members"] = new Map();
     const { m } = s;
+    const page: Module["inPage"] = new Map();
+    const names = pageNames(code, "js");
     s.items.forEach((it, k) => {
+      if (names.length > 0 && it.refs.size > 0) {
+        const own = code.slice(it.start, it.end);
+        const there = inPage(own, names, false);
+        try {
+          if (there !== own) page.set(k, named(it.decl === undefined ? there : `const ${there};`, [...it.refs].filter((n) => !it.names.includes(n) && /^[\w$]+$/.test(n)), "js"));
+        } catch {
+          // (all its names, then)
+        }
+      }
       const text = m.slice(it.start, it.end);
       for (const { ns } of (s as Scan).imports) {
         if (ns === undefined || !it.refs.has(ns)) continue;
@@ -144,7 +158,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
         if (at !== null) dynamic.set(k, [...(dynamic.get(k) ?? []), at]);
       }
     });
-    mod = { ...s, exports, stars, fns: new Set(s.items.flatMap((it, k) => (fn !== null && it.eq !== undefined && it.eq >= 0 && fn.test(m.slice(it.eq + 1, it.end)) ? [k] : []))), from, loads: [...loads, ...stars], opaque: false, dynamic, members };
+    mod = { ...s, exports, stars, fns: new Set(s.items.flatMap((it, k) => (fn !== null && it.eq !== undefined && it.eq >= 0 && fn.test(m.slice(it.eq + 1, it.end)) ? [k] : []))), from, loads: [...loads, ...stars], opaque: false, dynamic, members, inPage: page };
     modules.set(path, mod);
     return mod;
   };
@@ -159,7 +173,10 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const inside = (path: string, k: number) => {
       const mod = read(path)!;
       if (browser && mod.fns.has(k)) return;
-      for (const r of mod.items[k]!.refs) {
+      const there = browser ? mod.inPage.get(k) : undefined;
+      // (what only the server's branch names is not used, but its module is imported)
+      if (there !== undefined) for (const r of mod.items[k]!.refs) if (!there.has(r) && mod.from.get(r)?.path != null) load(mod.from.get(r)!.path!);
+      for (const r of there ?? mod.items[k]!.refs) {
         for (const j of mod.declared.get(r) ?? []) item(path, j);
         const d = mod.from.get(r);
         if (d === undefined || d.path === null) continue;

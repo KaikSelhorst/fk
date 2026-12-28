@@ -218,6 +218,42 @@ describe("an export only the server uses (#519)", () => {
     expect([...kept.err.matchAll(/routes\/(\w)\.tsx: a value that looks like a secret/g)].map((m) => m[1]).sort()).toEqual(["a", "b", "c"]);
   }, 30_000);
 
+  test("what is for the server only, by typeof window or document, is not sent; what else holds a secret there is a warning (#540)", () => {
+    const G = "\nexport const load = () => (globalThis as any).db.posts().length;\nexport default () => <p>KEEP_G</p>;\n";
+    const db = `(globalThis as any).db ??= connect("${KEY}");`;
+    const P = 'import { pool } from "../lib/pool";\n';
+    const lib = { "lib/connect.ts": "export const connect = (k: string, o?: object) => ({ k, o, posts: () => [k.length] });\n" };
+    const b = built({
+      ...lib,
+      "lib/pool.ts": `import { connect } from "./connect";\nexport const pool: any = connect("${KEY}");\n`,
+      "routes/a.tsx": C + `if (typeof window === "undefined") { ${db} }` + G,
+      "routes/b.tsx": C + `if ("undefined" == typeof document) ${db}` + G,
+      "routes/c.tsx": C + `typeof window === "undefined" && ((globalThis as any).db = connect("${KEY}"));` + G,
+      "routes/d.tsx": C + `(globalThis as any).db = typeof window === "undefined" ? connect("${KEY}") : null;` + G,
+      "routes/e.tsx": C + `let db: any;\nfunction setup() {\n  if (typeof window !== "undefined") return;\n  db = connect("${KEY}");\n}\nsetup();\n` + T,
+      // (the same name in the module, elsewhere)
+      "routes/f.tsx": C + `if (typeof window === "undefined") ${db}\n(globalThis as any).on?.(window, { document });` + G,
+      // (another module's, that only this names in the browser's build)
+      "routes/g.tsx": P + 'if (typeof window === "undefined") pool.on?.("x");\nexport const load = () => pool.posts();\nexport default () => <p>KEEP_G</p>;\n',
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_G", "KEEP_T"]]);
+
+    const kept = built({
+      ...lib,
+      "routes/a.tsx": C + `const isServer = typeof window === "undefined";\nif (isServer) ${db}` + G,
+      "routes/b.tsx": C + `if (typeof navigator === "undefined") ${db}` + G,
+      "routes/c.tsx": '(globalThis as any).password ??= "SECRET_P";' + G,
+      // for the browser: nothing said
+      "routes/d.tsx": C + `if (typeof window === "undefined") {} else ${db}` + G,
+      "routes/e.tsx": C + `(globalThis as any).db = typeof document === "undefined" ? null : connect("${KEY}");` + G,
+      "routes/f.tsx": C + `function go() {\n  if (typeof window === "undefined") return;\n  ${db}\n}\ngo();` + G,
+      // a parameter of that name is not the global
+      "routes/g.tsx": 'const f = (document?: string) => (typeof document === "undefined" ? "KEEP_U" : "KEEP_D");\n(globalThis as any).f = f;' + G,
+    });
+    expect([...kept.err.matchAll(/routes\/(\w)\.tsx: a value that looks like a secret/g)].map((m) => m[1]).sort()).toEqual(["a", "b", "c"]);
+    expect(kept.marks).toEqual(expect.arrayContaining(["KEEP_U", "KEEP_D"]));
+  }, 30_000);
+
   test("what looks like a secret: a URL with a password, a long random text, one called so; not a word, a path, a public key, a date", () => {
     for (const [text, name] of [[KEY, ""], ["sk_live_51H8abcdefGHIJ", ""], ["hunter2", "password"], ["abcdef", "apiKey"], ["hunter2", "pass"], ["hunter2", "SMTP_PASS"], ["hunter2", "dbPass"], ["hunter2", "key"], ["0123456789abcdef0123", "x"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, true]);
     for (const [text, name] of [["chat", ""], ["pt-BR", "locale"], ["https://acme.com/a1b2c3d4e5f6", "url"], ["./chunks/a1b2c3d4e5f6g7", "path"], ["pk_live_51H8abcdefGHIJ", "key"], ["2026-12-28T10:00:00Z", "at"], ["G-ABC1234567", "id"], ["two words 1234567890 here", "token"], ["north-east", "compass"], ["id", "key"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, false]);
