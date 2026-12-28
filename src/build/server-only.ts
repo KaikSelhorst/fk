@@ -22,17 +22,8 @@
 // and names the server's (`function setup() { db = connect(key) }`, then
 // `setup()`) is the server's too, with it, unless it also names something of
 // the browser's that does more than hold a value: then both stay.
-import { asJavaScript, BROWSER } from "./kept";
-import { importsOf, scan, statements } from "./split";
-
-const PROBE = "fk:probe";
-
-/** Which of `names` the code names, by Bun's parser: each an import, the ones it keeps are used. */
-function named(code: string, names: string[], loader: "tsx" | "ts" | "js"): Set<string> {
-  if (names.length === 0 || code.trim() === "") return new Set();
-  const out = new Bun.Transpiler({ loader, trimUnusedImports: true, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(`import { ${names.join(", ")} } from "${PROBE}";\n${code}`);
-  return new Set(importsOf(out).flatMap((d) => (d.spec === PROBE ? d.named.map(([, l]) => l) : [])));
-}
+import { asJavaScript, forBrowser, named } from "./kept";
+import { scan, statements } from "./split";
 
 /**
  * `code` (a module for the browser, `load` still in it when `route`) without
@@ -99,10 +90,13 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     const inert = (k: number) => items[k]!.pure && !items[k]!.mutable && !/=>|\bfunction\b|\bclass\b/.test(m.slice(items[k]!.start, items[k]!.end));
     /** the imports the browser's part names */
     const taken = () => new Set([...live].flatMap((k) => [...items[k]!.refs].filter((r) => !declared.has(r))));
+    const own = (n: string) => declared.has(n) || a.imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
+    const asked = new Map<number, boolean>();
+    const ofBrowser = (k: number) => asked.get(k) ?? (asked.set(k, forBrowser(text(k), own, loader)), asked.get(k)!);
     /** a declaration only statements use, that names the server's (see the top) */
     const theirs = (k: number, imported: Set<string>, path: number[] = []): boolean =>
       server(k) ||
-      (items[k]!.pure && !live.has(k) && !path.includes(k) && !BROWSER.test(m.slice(items[k]!.start, items[k]!.end)) && out(k).some((j) => theirs(j, imported, [...path, k])) && !out(k).some((j) => live.has(j) && !inert(j)) && ![...items[k]!.refs].some((r) => imported.has(r)));
+      (items[k]!.pure && !live.has(k) && !path.includes(k) && out(k).some((j) => theirs(j, imported, [...path, k])) && !out(k).some((j) => live.has(j) && !inert(j)) && ![...items[k]!.refs].some((r) => imported.has(r)) && !ofBrowser(k));
     // (a constant nothing exports or removes runs as a statement does)
     let left = all.filter((k) => items[k]!.names.length === 0 || (!items[k]!.pure && !exported(k) && !isLoad(k) && !removed.has(k)));
     for (let more = true; more; ) {

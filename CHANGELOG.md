@@ -248,6 +248,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   is stays (`globalThis.db ??= connect(key)`, an export nothing imports), and `fk
   build` and `fk check` warn, with the line, when a text there looks like a secret
   (#531)
+- `fk build` and `fk check`: an option, a local or a parameter called `location`,
+  `history`, `document` or `navigator` beside a secret (`connect({ key, location:
+  "eu" })`) no longer makes the code the browser's: the secret stayed in the
+  bundle, with no warning. A text called `pass` is one that looks like a secret,
+  and a short one called `key` too (#536)
 
 ### Added
 

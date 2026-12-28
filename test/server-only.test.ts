@@ -198,9 +198,29 @@ describe("an export only the server uses (#519)", () => {
     expect(b.marks).toEqual(["KEEP_A", "KEEP_B", "KEEP_D1", "KEEP_D2", "KEEP_D3", "KEEP_O", "SECRET_K"]);
   }, 30_000);
 
+  test("an option, a local or a parameter called as one of the browser's globals does not make the code the browser's; the global does (#536)", () => {
+    const at = { a: ['location: "eu"', ""], b: ['history: 10, document: "posts", navigator: true', ""], c: ["location", 'const location = "eu";'], d: ["location, history", "const { location, a: history } = { location: 1, a: 2 };"] };
+    const files: Record<string, string> = Object.fromEntries(Object.entries(at).map(([k, [option, before]]) => [`routes/${k}.tsx`, C + `let db: any;\nfunction setup() {\n  ${before}\n  db = connect("${KEY}", { ${option} });\n}\nsetup();\n` + T]));
+    files["lib/connect.ts"] = "export const connect = (k: string, o?: object) => ({ k, o, posts: () => [k.length] });\n";
+    files["routes/e.tsx"] = C + `let db: any;\nconst location = "eu";\nconst setup = (history: number) => { db = connect("${KEY}", { location, history }); };\nsetup(1);\n` + T;
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_T"]]);
+    const G = (k: string, code: string) => ({ [`routes/${k}.tsx`]: C + code + "\nexport const load = () => (globalThis as any).db.posts().length;\nexport default () => <p>KEEP_G</p>;\n" });
+    const kept = built({
+      "lib/connect.ts": files["lib/connect.ts"],
+      ...G("a", `(globalThis as any).db ??= connect("${KEY}", { location: "eu" });`),
+      ...G("b", '(globalThis as any).db ??= connect("db", { host: "db", pass: "SECRET_P" });'),
+      ...G("c", '(globalThis as any).db ??= connect("db", { "key": "SECRET_Q" });'),
+      ...G("d", `if (typeof window !== "undefined") (globalThis as any).db = connect("${KEY}");`),
+      ...G("e", `function go() { (globalThis as any).db = connect("${KEY}", { at: location.href }); }\ngo();`),
+      ...G("f", `(globalThis as any).db = connect("${KEY}", { location });`),
+    });
+    expect([...kept.err.matchAll(/routes\/(\w)\.tsx: a value that looks like a secret/g)].map((m) => m[1]).sort()).toEqual(["a", "b", "c"]);
+  }, 30_000);
+
   test("what looks like a secret: a URL with a password, a long random text, one called so; not a word, a path, a public key, a date", () => {
-    for (const [text, name] of [[KEY, ""], ["sk_live_51H8abcdefGHIJ", ""], ["hunter2", "password"], ["abcdef", "apiKey"], ["0123456789abcdef0123", "x"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, true]);
-    for (const [text, name] of [["chat", ""], ["pt-BR", "locale"], ["https://acme.com/a1b2c3d4e5f6", "url"], ["./chunks/a1b2c3d4e5f6g7", "path"], ["pk_live_51H8abcdefGHIJ", "key"], ["2026-12-28T10:00:00Z", "at"], ["G-ABC1234567", "id"], ["two words 1234567890 here", "token"], ["id", "key"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, false]);
+    for (const [text, name] of [[KEY, ""], ["sk_live_51H8abcdefGHIJ", ""], ["hunter2", "password"], ["abcdef", "apiKey"], ["hunter2", "pass"], ["hunter2", "SMTP_PASS"], ["hunter2", "dbPass"], ["hunter2", "key"], ["0123456789abcdef0123", "x"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, true]);
+    for (const [text, name] of [["chat", ""], ["pt-BR", "locale"], ["https://acme.com/a1b2c3d4e5f6", "url"], ["./chunks/a1b2c3d4e5f6g7", "path"], ["pk_live_51H8abcdefGHIJ", "key"], ["2026-12-28T10:00:00Z", "at"], ["G-ABC1234567", "id"], ["two words 1234567890 here", "token"], ["north-east", "compass"], ["id", "key"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, false]);
   });
 
   test("a private key the page's own code uses stops the build, naming the file and who imports it, and leaves nothing; its mention is no key", () => {

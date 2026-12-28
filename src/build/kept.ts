@@ -5,19 +5,37 @@
 // It stays, and the build says so where a text in it looks like a key. One in code a component uses is the app's
 // to send, and one read from process.env is an error of its own.
 import { mask } from "./server-fns";
-import { scan } from "./split";
+import { importsOf, scan } from "./split";
 
-/** What only a browser has: code that names it is the browser's (`if (typeof window !== "undefined")`). */
-export const BROWSER = /(?<![\w$.])(?:window|document|navigator|localStorage|sessionStorage|location|history|customElements|matchMedia)(?![\w$])/;
+/** What only a browser has. */
+const BROWSER = ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "customElements", "matchMedia"];
+const PROBE = "fk:probe";
+
+/**
+ * Which of `names` the code names, by Bun's parser: each an import, the ones it keeps are used. An option of that
+ * name (`{ location: "eu" }`), a local or a parameter is no use of it.
+ */
+export function named(code: string, names: string[], loader: "tsx" | "ts" | "js"): Set<string> {
+  if (names.length === 0 || code.trim() === "") return new Set();
+  const out = new Bun.Transpiler({ loader, trimUnusedImports: true, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(`import { ${names.join(", ")} } from "${PROBE}";\n${code}`);
+  return new Set(importsOf(out).flatMap((d) => (d.spec === PROBE ? d.named.map(([, l]) => l) : [])));
+}
+
+/** Whether the code is for the browser only: it names what only a browser has (`if (typeof window !== "undefined")`), and not a name of the module's own (`own`). */
+export function forBrowser(code: string, own: (name: string) => boolean, loader: "tsx" | "ts" | "js"): boolean {
+  // (its text first: most name none, and are not parsed)
+  return named(code, BROWSER.filter((n) => code.includes(n) && !own(n)), loader).size > 0;
+}
 /** What a secret is called (`key: "…"`, `const token = "…"`). */
-const NAMED = /secret|passw|pwd|token|credential|private|api_?key|access_?key|^key$/i;
+const NAMED = /secret|passw|pwd|token|credential|private|api_?key|access_?key|^key$|(?:^|_)pass$/i;
+const PASS = /[a-z]Pass$/;
 
 /** Whether `text`, given as `name`, looks like a secret: a URL with a password, a long random text, or one called so. */
 export function looksSecret(text: string, name: string): boolean {
   if (/:\/\/[^/\s:@]*:[^/\s@]+@/.test(text)) return true;
   // (a key made to be public says it: Stripe's, PostHog's)
   if (/\s/.test(text) || /^(?:https?:|[./#]|pk_|phc_|\d{4}-\d\d-\d\d)/.test(text)) return false;
-  if (NAMED.test(name)) return text.length >= 6;
+  if (NAMED.test(name) || PASS.test(name)) return text.length >= 6;
   return text.length >= 16 && /^[\w\-+/=.:]+$/.test(text) && /\d/.test(text) && /[a-z]/i.test(text);
 }
 
@@ -39,7 +57,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   // (most modules have no such text: not read)
   let some = false;
   for (const x of code.matchAll(/(["'`])([^"'`\s]{6,})\1/g))
-    if (looksSecret(x[2]!, "") || (NAMED.test(code.slice(Math.max(0, x.index - 40), x.index)) && looksSecret(x[2]!, "key"))) {
+    if (looksSecret(x[2]!, /([\w$]+)["']?\s*[:=]\s*$/.exec(code.slice(Math.max(0, x.index - 60), x.index))?.[1] ?? "")) {
       some = true;
       break;
     }
@@ -59,6 +77,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
     // (a signal, a server function)
     return it.eq !== undefined && it.eq >= 0 && own.has(/^\s*([\w$]*)/.exec(m.slice(it.eq + 1, it.end))![1]!) ? [] : [k];
   });
+  const mine = (n: string) => declared.has(n) || imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
   const seen = new Set<number>();
   const at = new Set<number>();
   for (let k = runs.pop(); k !== undefined; k = runs.pop()) {
@@ -66,7 +85,12 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
     seen.add(k);
     const { start, end, refs } = items[k]!;
     const text = m.slice(start, end);
-    if (BROWSER.test(text)) continue;
+    const whole = code.slice(start, end);
+    try {
+      if (forBrowser(items[k]!.decl === undefined ? whole : `const ${whole};`, mine, loader)) continue;
+    } catch {
+      // (not told: said)
+    }
     for (const r of refs) runs.push(...(declared.get(r) ?? []));
     // (masked: a text's quotes, blank between them)
     for (const x of text.matchAll(/(["'`])[^"'`]*?\1/g)) {
