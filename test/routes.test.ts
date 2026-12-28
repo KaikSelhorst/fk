@@ -2146,6 +2146,57 @@ describe("a session changed by two requests at once (#476)", () => {
       expect(made).toBeLessThanOrEqual(200 * each);
     });
 
+  test("a session written while the answer waits for the store, or as it goes: its cookie, never an empty one (#529)", async () => {
+    const kept = new Map<string, string>();
+    const io = async <T,>(f: () => T) => (await Bun.sleep(2), f());
+    configureSessions(sessions({ store: { get: (id) => io(() => kept.get(id)), set: (id, v) => io(() => void kept.set(id, v)), delete: (id) => io(() => void kept.delete(id)) }, secret: "s".repeat(32) }));
+    const S = session as unknown as () => { value: any; set(v: unknown): void; update(v: unknown): void };
+    let work: () => unknown = () => 1;
+    const routes = [["login", () => (S().set({ user: "ada" }), 1)], ["me", () => S().value ?? null], ["work", () => work()]].map(([id, GET]): RouteEntry => ({ id: id as string, kind: "endpoint", dir: [], seg: id as string, load: false, mod: { GET } as never }));
+    const ask = async (path: string, cookie: string) => {
+      const request = new Request("https://site.test/" + path, { headers: { cookie } });
+      await openSession(request);
+      return respond(request, (async () => (await endpointResponse(routes, request))!)());
+    };
+    const cookieOf = (r: Response) => r.headers.getSetCookie().map((c) => c.split(";")[0]!);
+    const errors: unknown[] = [];
+    try {
+      let cookie = cookieOf(await ask("login", ""))[0]!;
+      const signedIn = async (r: Response) => {
+        const [c, ...more] = cookieOf(r);
+        expect(more).toEqual([]);
+        // (none: what nothing waits for came after the answer)
+        if (c !== undefined) expect(c).not.toBe("session=");
+        return (await (await ask("me", c ?? cookie)).json()) as object;
+      };
+      // a write, then another while the first is waited for: both kept, one cookie
+      work = () => (S().update({ first: 1 }), void Bun.sleep(1).then(() => S().update({ second: 2 })), 1);
+      expect(await signedIn(await ask("work", cookie))).toEqual({ user: "ada", first: 1, second: 2 });
+      // requests at once, their writes in line
+      for (const r of await Promise.all(Array.from({ length: 10 }, () => ask("work", cookie)))) expect(await signedIn(r)).toEqual({ user: "ada", first: 1, second: 2 });
+      // one nothing waits for, at each moment about the answer's (past it, the error that says the headers are sent)
+      for (const write of [() => S().update({ third: 3 }), () => S().set({ user: "ada" })])
+        for (let ticks = 0; ticks < 30; ticks++) {
+          cookie = cookieOf(await ask("login", ""))[0]!;
+          work = () => {
+            void (async () => {
+              for (let i = 0; i < ticks; i++) await null;
+              write();
+            })().catch((e) => errors.push(e));
+            return 1;
+          };
+          const r = await ask("work", cookie);
+          // (its store's writes over: two of 2 ms)
+          await Bun.sleep(20);
+          expect(await signedIn(r)).toMatchObject({ user: "ada" });
+        }
+      expect(errors.length).toBeGreaterThan(0);
+      for (const e of errors) expect(String(e)).toContain("the answer's headers are sent");
+    } finally {
+      configureSessions();
+    }
+  });
+
   test("a store whose replace() never says true: an error that names it, not a request without an end (#522)", async () => {
     const { made, failed } = await crowd(1, () => undefined);
     expect(failed.length).toBe(1);

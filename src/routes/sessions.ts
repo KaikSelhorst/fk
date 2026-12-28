@@ -539,6 +539,8 @@ async function inLine(key: string, work: (left: string | null | undefined) => Pr
 
 function sessionApi(request: Request, c: Resolved, st: SessionState): Session<unknown> {
   const options = (maxAge: number) => ({ path: c.path, domain: c.domain, maxAge });
+  /** The cookie of a session the store has: its id. */
+  const cookieOf = (id: string) => (c.secrets.length > 0 ? seal(c, id) : id);
   /** Keeps `data` for `maxAge` seconds; `fresh`: a new session (a new id with a store, the old one deleted). */
   const write = (data: unknown, maxAge: number, fresh: boolean) => {
     const text = JSON.stringify({ d: data, e: Date.now() + maxAge * 1000, m: maxAge });
@@ -551,11 +553,12 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
     const jar = jarFor(request).api;
     if (store === undefined) jar.set(c.name, seal(c, text), options(maxAge));
     else {
-      // the cookie set now (an answer already sent is an error here, not lost later), its value once stored
-      jar.set(c.name, "", options(maxAge));
       const old = st.id;
       // a new session, a new id: a sign-in never keeps the id the request came with
       const id = fresh || old === undefined ? sessionId() : old;
+      // set now, whole: an answer already sent is an error here, not lost later, and one that goes before the store
+      // has the session has its cookie, never an empty one that signs the reader out (#529)
+      jar.set(c.name, cookieOf(id), options(maxAge));
       st.id = id;
       st.kept = undefined;
       st.fields = {};
@@ -568,7 +571,6 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
         if (write !== st.writes) return;
         await s.set(keyOf(id), text, new Date(Date.now() + maxAge * 1000));
         if (write === st.writes) st.kept = text;
-        jar.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
       });
     }
     st.value = data;
@@ -583,7 +585,7 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
    */
   const change = (fields: object, store: Promise<SessionStore>, id: string) => {
     const jar = jarFor(request);
-    jar.api.set(c.name, "", options(st.maxAge));
+    jar.api.set(c.name, cookieOf(id), options(st.maxAge));
     st.fields = { ...st.fields, ...fields };
     st.value = { ...(st.value as object), ...fields };
     const write = ++st.writes;
@@ -612,7 +614,6 @@ function sessionApi(request: Request, c: Resolved, st: SessionState): Session<un
             await wait(Math.random() * 2 ** Math.min(tries, 6));
             continue;
           }
-          jar.api.set(c.name, c.secrets.length > 0 ? seal(c, id) : id, options(maxAge));
           st.kept = text;
           if (write === st.writes) (st.value = data), (st.fields = {});
           return text;
@@ -677,8 +678,8 @@ export function session(): Session<SessionData> {
   return st.api as Session<SessionData>;
 }
 
-/** The writes the request's session waits for (its store's), done before its cookies are. */
+/** The writes the request's session waits for (its store's), done before its cookies are: those made meanwhile too (a load under a Suspense). */
 export async function sessionWrites(request: Request): Promise<void> {
   const st = loads.get(request)?.get("session") as SessionState | undefined;
-  if (st !== undefined && st.pending.length > 0) await Promise.all(st.pending.splice(0));
+  while (st !== undefined && st.pending.length > 0) await Promise.all(st.pending.splice(0));
 }

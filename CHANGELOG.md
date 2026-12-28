@@ -230,6 +230,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   behind one once an hour, one pass that the requests at once share, not once per
   path on each request (1,000 pages were 1,000 runs for whoever asks for
   `/sitemap.xml`) (#521)
+- Sessions with a store: a session written while the answer waits for an earlier
+  write (a load under a `Suspense` beside a middleware, a renewal), or as the
+  answer goes, no longer sends an empty cookie, which signed the reader out (two
+  requests at once were enough). The cookie is the session's from the start, and
+  the answer waits for the writes made meanwhile (#529)
 
 ### Added
 
