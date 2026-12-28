@@ -6,6 +6,7 @@
 //
 //     import config from "./config.json"            import { title as $fk_0_config_title } from "./config.json"
 //     config.title                             →    $fk_0_config_title
+//     const { title } = config                      const title = $fk_0_config_title
 //
 // One read in any other way (`config[key]`, `Object.keys(config)`) is sent whole, and the build says so where a
 // value in it looks like a secret. So is one another module takes whole (`whole`): it may write to it
@@ -13,7 +14,7 @@
 // has a file in one place, with all that any page takes of it.
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
-import { dataSecret, isURLWithPassword } from "./kept";
+import { dataSecret, isSecret } from "./kept";
 import { mask } from "./server-fns";
 import { type ImportDecl, importsOf, quoted, scan } from "./split";
 
@@ -24,7 +25,10 @@ interface Use {
   data: unknown;
 }
 
-const DATA = /\b(?:from|import|require)\s*\(?\s*["'][^"'\n]+(?:\.(?:jsonc?|json5|toml|ya?ml|txt)["']|["']\s*,?\s*\{?\s*(?:with|assert)\b)/;
+/** A file of data, by its path. */
+export const DATA_FILE = /\.(?:jsonc?|json5|toml|ya?ml|txt)$/;
+/** An import that says what its file is, whatever its name (`with { type: "text" }`). */
+export const TYPED = /\b(?:with|assert)\s*\{\s*["']?type["']?\s*:\s*["'](\w+)["']/;
 const PARSERS: Record<string, (text: string) => unknown> = {
   json: (t) => JSON.parse(t),
   jsonc: (t) => (Bun as any).JSONC.parse(t),
@@ -36,17 +40,31 @@ const PARSERS: Record<string, (text: string) => unknown> = {
   txt: (t) => t,
 };
 
+/** What is no data file by its name alone: not looked for. */
+const NO_DATA = /\.(?:[cm]?[jt]sx?|css)$|^(?:fk(?:\/|$)|node:|bun(?::|$))/;
+
+/** Whether an import of a module in `dir` is of a data file. */
+export function isDataFile(spec: string, dir: string): boolean {
+  if (NO_DATA.test(spec)) return false;
+  try {
+    return DATA_FILE.test(Bun.resolveSync(spec, dir));
+  } catch {
+    return false;
+  }
+}
+
 /** Each file read: parsed once, by however many modules it is imported. */
 const files = new Map<string, { text: string; parse: (text: string) => unknown; data: unknown }>();
 
 /** The file an import names, read, if it is one of data. `tail`: the statement after the module's name (`with { type: "json" }`). */
 function readData(spec: string, tail: string, dir: string, theirs: (path: string) => boolean): { path: string; data: unknown } | null {
-  const type = /\b(?:with|assert)\s*\{\s*["']?type["']?\s*:\s*["'](\w+)["']/.exec(tail)?.[1];
-  const parse = PARSERS[type ?? extname(spec).slice(1)];
-  if (parse === undefined) return null;
+  const type = TYPED.exec(tail)?.[1];
+  if (type === undefined && NO_DATA.test(spec)) return null;
   try {
+    // (the file's name, not the import's: "../lib/config" may be config.json)
     const path = Bun.resolveSync(spec, dir);
-    if (theirs(path)) return null;
+    const parse = PARSERS[type ?? extname(path).slice(1)];
+    if (parse === undefined || theirs(path)) return null;
     const text = readFileSync(path, "utf8");
     let file = files.get(path);
     if (file?.text !== text || file.parse !== parse) files.set(path, (file = { text, parse, data: parse(text) }));
@@ -62,12 +80,18 @@ const escaped = (n: string) => n.replace(/\$/g, "\\$&");
 /** `name` where it may be a reference: not a member (`x.config`), a spread's is (`...config.list`). */
 const REF = (name: string, then = "") => new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)${escaped(name)}(?![\\w$\\u0080-\\uffff])${then}`, "g");
 const MEMBER = "(?:\\s*!)?\\s*(?:\\?\\s*)?\\.\\s*([A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*)";
+const ID = "[A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*";
+const TAKEN = new RegExp(`(?<![\\w$.])(export\\s+)?(?:const|let|var)(\\s*\\{(\\s*${ID}(?:\\s*:\\s*${ID})?(?:\\s*,\\s*${ID}(?:\\s*:\\s*${ID})?)*)\\s*,?\\s*\\}\\s*(?::[^=;]*)?=\\s*)$`);
+
+/** `const { title, db: base } = `, before the file's name at `at`: from where, and each key with its local. Plain names only. */
+function takenAt(text: string, at: number): { start: number; exported: boolean; names: [string, string][] } | null {
+  const x = TAKEN.exec(text.slice(Math.max(0, at - 1000), at));
+  return x && { start: at - x[2]!.length, exported: x[1] !== undefined, names: x[3]!.split(",").map((n) => n.split(":").map((p) => p.trim())).map(([n, l]) => [n!, l ?? n!]) };
+}
 const ASSIGNED = /^\s*(?:=(?![=>])|\+\+|--|(?:[-+%&|^/]|\*\*?|<<|>>>?|&&|\|\||\?\?)=)/;
 
 /** A module of the browser's build (`code`, in `dir`), its data files imported by name, and what it takes of each. `theirs`: a file a plugin of the app's reads, which fk does not know the names of; `whole`: those left as imported. */
 export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: string, theirs: (path: string) => boolean = () => false, whole?: Set<string>): { code: string; uses: Use[] } {
-  const none = { code, uses: [] };
-  if (!DATA.test(code)) return none;
   const uses: Use[] = [];
   const read = (spec: string, tail: string) => readData(spec, tail, dir, theirs);
   const a = scan(code);
@@ -125,7 +149,13 @@ export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: strin
     const given = typeof a !== "string" && [...a.exports.values()].some((e) => (e.kind === "local" ? e.local === local : e.spec === d.spec && (e.kind === "ns" || e.name === "default")));
     // (for a type only, or not at all)
     if (at.length === 0 && !given) return;
-    const names = [...new Set(at.map((r) => r[1]))] as string[];
+    // (`const { title, url } = config`: what nothing names after it is left out)
+    const lists = at.map((r) => (r[1] === undefined && /^\s*[;,]/.test(seen.slice(r.index + r[0].length)) ? takenAt(seen, r.index) : null));
+    const idle = new Set(lists.flatMap((t) => (t === null || t.exported ? [] : t.names.map(([, l]) => l))));
+    for (const l of idle) if ([...seen.matchAll(REF(l))].some((o) => !lists.some((t, k) => t !== null && o.index >= t.start && o.index < at[k]!.index))) idle.delete(l);
+    for (const t of lists) if (t?.exported) for (const [, l] of t.names) idle.delete(l);
+    const kept = (names: [string, string][]) => names.filter(([, l]) => !idle.has(l));
+    const names = [...new Set(at.flatMap((r, k) => (lists[k] ? kept(lists[k].names).map(([n]) => n) : [r[1]])))] as string[];
     const byName =
       isObject(data) &&
       typeof a !== "string" &&
@@ -145,9 +175,15 @@ export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: strin
     const lead = code.slice(d.start, from);
     edits.push({ start: d.start, end: from, text: `${/^\s*/.exec(lead)![0]}import { ${[...others, ...names.map((n) => `${n} as ${as(n)}`)].join(", ")} } ${"\n".repeat(lead.trimStart().split("\n").length - 1)}` });
     const refs = [...m.matchAll(REF(local, `(?:${MEMBER})?`))].filter((r) => r.index < d.start || r.index >= d.end);
-    for (const r of refs) if (r[1] !== undefined) edits.push({ start: r.index, end: r.index + r[0].length, text: as(r[1]!) });
+    for (const r of refs) {
+      const end = r.index + r[0].length;
+      const list = r[1] === undefined ? takenAt(m, r.index) : null;
+      if (r[1] !== undefined) edits.push({ start: r.index, end, text: as(r[1]) });
+      else if (list === null) sure = false;
+      else edits.push({ start: list.start, end, text: ` ${kept(list.names).map(([n, l]) => `${l} = ${as(n)}`).join(", ") || `$fk_${i}_at${r.index} = 0`}${"\n".repeat(m.slice(list.start, end).split("\n").length - 1)}` });
+    }
     // (each the text has is one Bun saw: none is a type, or in a way the text does not show, `(config as any).title`)
-    if (refs.length !== at.length || refs.some((r) => r[1] === undefined)) sure = false;
+    if (refs.length !== at.length) sure = false;
   });
   if (named.length === 0) return { code, uses: [...uses, ...taken] };
   let out = "";
@@ -166,17 +202,20 @@ export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: strin
   return { code: out, uses: [...uses, ...taken] };
 }
 
+/** Where to connect: `{ "host": "db.internal", "port": 5432 }`, not a form's texts (`{ "host": "Host" }`). */
+const isLogin = (x: Record<string, unknown>) => Object.entries(x).some(([k, y]) => /^(?:host(?:name)?|port)$/i.test(k) && (typeof y === "number" || (typeof y === "string" && /^[a-z\d][\w.-]*(?::\d+)?$/.test(y))));
+
 /** Where what a module takes of a data file looks like a secret: `db.url`; "" for a text. */
 export function secretsIn({ data, names }: Use): string[] {
-  if (typeof data === "string") return data.split("\n").some((line) => isURLWithPassword(line.trim().replace(/^[\w. ]+=\s*["']?/, ""))) ? [""] : [];
+  if (typeof data === "string") return data.split("\n").some((line) => isSecret(line.trim().replace(/^[\w. ]+=\s*["']?|["']$/g, ""))) ? [""] : [];
   const out: string[] = [];
-  const walk = (x: unknown, name: string, path: string) => {
+  const walk = (x: unknown, name: string, path: string, login: boolean) => {
     if (typeof x === "string") {
-      if (dataSecret(x, name)) out.push(path);
-    } else if (Array.isArray(x)) x.forEach((y, i) => walk(y, name, `${path}[${i}]`));
-    else if (isObject(x)) for (const [k, y] of Object.entries(x)) walk(y, k, path === "" ? k : `${path}.${k}`);
+      if (dataSecret(x, name, login)) out.push(path);
+    } else if (Array.isArray(x)) x.forEach((y, i) => walk(y, name, `${path}[${i}]`, login));
+    else if (isObject(x)) for (const [k, y] of Object.entries(x)) walk(y, k, path === "" ? k : `${path}.${k}`, isLogin(x));
   };
-  if (names === null || !isObject(data)) walk(data, "", "");
-  else for (const n of names) walk(data[n], n, n);
+  if (names === null || !isObject(data)) walk(data, "", "", false);
+  else for (const n of names) walk(data[n], n, n, isLogin(data));
   return out;
 }

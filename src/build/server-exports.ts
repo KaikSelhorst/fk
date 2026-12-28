@@ -16,6 +16,7 @@
 // mistake is a build error ("No matching export"), never a page that breaks.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
+import { DATA_FILE, TYPED } from "./data";
 import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
 import { serverName } from "./server-fns";
 import { scan, type Scan } from "./split";
@@ -32,6 +33,8 @@ interface Module extends Scan {
   from: Map<string, { path: string | null; name: string | null }>;
   /** the modules it imports, in any way */
   loads: string[];
+  /** an import of its says what its file is (`with { type: "text" }`) */
+  typed: boolean;
   /** fk cannot read it for certain: all it imports (its stars) is used */
   opaque: boolean;
   /** the names an item has in a page, where they are fewer: not what is inside `if (typeof window === "undefined")` */
@@ -96,8 +99,11 @@ export function serverExports(entries: string[], routes: string | undefined, own
     let code: string;
     let s: Scan | string;
     let asked: Asked | undefined;
+    let typed: boolean;
     try {
-      code = plain(/\.tsx$/.test(path) ? "tsx" : /\.m?ts$/.test(path) ? "ts" : "jsx").transformSync(readFileSync(path, "utf8"));
+      const source = readFileSync(path, "utf8");
+      typed = TYPED.test(source);
+      code = plain(/\.tsx$/.test(path) ? "tsx" : /\.m?ts$/.test(path) ? "ts" : "jsx").transformSync(source);
       asked = askWindow(code, "js");
       if (asked !== undefined) code = asked.code;
       s = scan(code);
@@ -107,7 +113,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     }
     if (typeof s === "string") {
       // all of what it imports is used, by both sides
-      mod = { code: "", m: "", imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], opaque: true, dynamic: new Map(), members: new Map(), inPage: new Map() };
+      mod = { code: "", m: "", imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], typed, opaque: true, dynamic: new Map(), members: new Map(), inPage: new Map() };
       for (const d of new Bun.Transpiler({ loader: "js" }).scanImports(code)) {
         const at = find(d.path, [], true);
         if (at !== null) mod.stars.push(at);
@@ -163,7 +169,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
         if (at !== null) dynamic.set(k, [...(dynamic.get(k) ?? []), at]);
       }
     });
-    mod = { ...s, code, exports, stars, fns: new Set(s.items.flatMap((it, k) => (fn !== null && it.eq !== undefined && it.eq >= 0 && fn.test(m.slice(it.eq + 1, it.end)) ? [k] : []))), from, loads: [...loads, ...stars], opaque: false, dynamic, members, inPage: page };
+    mod = { ...s, code, exports, stars, fns: new Set(s.items.flatMap((it, k) => (fn !== null && it.eq !== undefined && it.eq >= 0 && fn.test(m.slice(it.eq + 1, it.end)) ? [k] : []))), from, loads: [...loads, ...stars], typed, opaque: false, dynamic, members, inPage: page };
     modules.set(path, mod);
     return mod;
   };
@@ -342,11 +348,11 @@ export function serverExports(entries: string[], routes: string | undefined, own
   let run: Map<string, Set<string>> | undefined;
   const ran = (path: string, name: string) => (run ??= running()).get(path)?.has(name) === true;
 
-  /** Whether a module imports a file that is no module nor a stylesheet (a data file, see data.ts). */
+  /** Whether a module imports a data file (see data.ts). */
   const readsData = (path: string) => {
     const mod = read(path);
-    const isOther = (at: string | null) => at !== null && !/\.(?:[cm]?[jt]sx?|css)$/.test(at);
-    return mod === null || [...mod.loads, ...mod.stars, ...[...mod.dynamic.values()].flat()].some(isOther) || [...mod.from.values()].some((d) => isOther(d.path));
+    const isData = (at: string | null) => at !== null && DATA_FILE.test(at);
+    return mod === null || mod.typed || [...mod.loads, ...mod.stars, ...[...mod.dynamic.values()].flat()].some(isData) || [...mod.from.values()].some((d) => isData(d.path));
   };
   /** The browser's modules that do. */
   const data = () => [...browser.loaded].filter((path) => read(path) !== null && readsData(path));

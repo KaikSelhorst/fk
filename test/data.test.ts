@@ -59,6 +59,12 @@ describe("a data file imported by name (#548)", () => {
       'import e from "./e.json";\nimport e_d from "./c_d.json";\nout(e.d_title, e_d.title);',
       'import e from "./e.json";\nout(e.título, e.t);',
       'import ação from "./e.json";\nout(ação.título, `${ação?.t}`);',
+      // taken apart by plain names; what nothing names after it is left out (#552)
+      I + "const { title, url } = c;\nout(title);",
+      I + "const { title: t, n, } = c as any, { name } = c.site;\nout(t, n, name, c.title);",
+      I + "const {\n  title, // c.url\n  n: m,\n}: any = c\nlet { n } = c\nn++;\nout(title, m, n);",
+      I + "export const { title } = c;\nconst f = () => { const { title: n } = c; return { n }; };\nout(f(), ((title: any) => title)(2));",
+      I + "const { url } = c;\n{ const { url } = c; }\nout(c.title);",
     ]) {
       const { code: named, uses } = dataByName(code, "ts", dir);
       const [before, after] = [await run(code), await run(named)];
@@ -71,7 +77,11 @@ describe("a data file imported by name (#548)", () => {
     for (const code of [
       I + "const f = (c: any) => c.title;\nout(f({ title: 9 }), c.title);",
       I + "{ const c = { title: 8 }; out(c.title); }\nout(c.title);",
-      I + "const { title } = c;\nout(title);",
+      I + "const { title, ...rest } = c;\nout(title);",
+      I + "const { site: { name } } = c;\nout(name);",
+      I + 'const { title = "x" } = c;\nout(title);',
+      I + "const { title } = c ?? {};\nout(title);",
+      I + "let title;\n({ title } = c);\nout(title);",
       I + "out(Object.keys(c).length);",
       I + 'const k = "title";\nout((c as any)[k]);',
       I + "out((c as any).title, c.title);",
@@ -110,15 +120,24 @@ describe("a data file imported by name (#548)", () => {
     expect(found({ password: "hunter2", smtp_pass: "hunter2", clientSecret: "a1b2c3" })).toEqual(["password", "smtp_pass", "clientSecret"]);
     // a file of texts, of posts, an app's public key
     expect(found({ password: "Password", secret: "Contraseña", key: "getting-started-2024-01", id: "a1b2c3d4e5f6a7b8c9d0", apiKey: "AIzaSy1234567890abcdef", help: "see postgres://user:pass1@host/db", private: true })).toEqual([]);
+    // a token says it by its start, whatever its name; a password beside a host needs no digit (#552)
+    const long = "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xYz1aB";
+    for (const token of ["sk_live_", "rk_live_", "sk_test_", "whsec_", "ghp_", "github_pat_", "glpat-", "xoxb-", "npm_", "sk-proj-"].map((t) => t + long).concat("AKIAIOSFODNN7EXAMPLE", `SG.${long}.${long}`, "-----BEGIN PRIVATE KEY-----\nMIIE")) expect([token, found({ a: token })]).toEqual([token, ["a"]]);
+    expect(found({ a: `pk_live_${long}`, b: `phc_${long}`, c: long, d: `see sk_live_${long}`, e: "sk_live_…", f: "npm_config_user_agent_and_more_of_it", g: "sk-loading-spinner-wrapper-element-large" })).toEqual([]);
+    expect(found({ db: { host: "db", password: "hunterhunter" }, smtp: { port: 25, pass: "hunterhunter" } })).toEqual(["db.password", "smtp.pass"]);
+    expect(found({ form: { host: "Host", password: "Password" }, login: { user: "User", password: "Your-password" }, lower: { host: "host", password: "password" } })).toEqual([]);
+    expect(found(`A=1\nTOKEN='ghp_${long}'\n`)).toEqual([""]);
     expect(found(url)).toEqual([""]);
     expect(found(`A=1\nDATABASE_URL="${url}"\n`)).toEqual([""]);
     expect(found("# Connect\n\nUse postgres://user:pass@host/db here.\n")).toEqual([]);
   });
 
   test("the compiler passes no object of a data file's: a store's text asks for it", () => {
-    const at = (from: string) => compile(`import config from "${from}";\nexport default () => <main>{config.title}</main>;`);
+    const at = (from: string, data?: (spec: string) => boolean) => compile(`import config from "${from}";\nexport default () => <main>{config.title}</main>;`, { data });
     expect(at("./config")).toContain("(config.title) : (config)");
     for (const f of ["./config.json", "./c.toml", "./c.yaml"]) expect(at(f)).toContain("=> (config.title)");
+    // one with no extension: as fk build finds it
+    expect(at("./config", (spec) => spec === "./config")).toContain("=> (config.title)");
   });
 });
 
@@ -138,7 +157,7 @@ test("fk build sends the values a page names of a data file, and warns of a secr
     const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: app, stdout: "pipe", stderr: "pipe" });
     const client = join(app, "dist/client");
     const js = b.exitCode === 0 ? readdirSync(client).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(client, f), "utf8")).join("\n") : "";
-    return { code: b.exitCode, marks: [...new Set(js.match(/(?:SECRET|KEEP)_\w/g))].sort(), warned: [...b.stderr.toString().matchAll(/(\w+\/[\w.]+): a (?:value|URL)[^\n]*?(?:by (\w+\/\w+)\.tsx?|\(line (\d+)\))/g)].map((m) => [m[1], m[2] ?? m[3]].join(" ")).sort() };
+    return { code: b.exitCode, marks: [...new Set(js.match(/(?:SECRET|KEEP)_\w/g))].sort(), warned: [...b.stderr.toString().matchAll(/(\w+\/[\w.]+): a (?:value|secret)[^\n]*?(?:by (\w+\/\w+)\.tsx?|\(line (\d+)\))/g)].map((m) => [m[1], m[2] ?? m[3]].join(" ")).sort() };
   };
   expect(
     build({
@@ -172,7 +191,7 @@ test("fk build sends the values a page names of a data file, and warns of a secr
   ).toEqual({ code: 0, marks: ["KEEP_T", "KEEP_Y"], warned: [] });
   expect(
     build({
-      "routes/a.tsx": C + "const { title } = config;\nexport default () => <main>{title}</main>;\n",
+      "routes/a.tsx": C + "const { title, ...rest } = config;\nexport default () => <main>{title}</main>;\n",
       "routes/b.tsx": C + "(globalThis as any).db ??= connect(config.url);\nexport default () => <main>b</main>;\n",
       "routes/c.tsx": 'import { config } from "../lib/config";\nexport default () => <main>{config.title}</main>;\n',
       "lib/config.ts": `export const config = {\n  title: "KEEP_C",\n  db: { url: "${URL_}" },\n};\n`,
@@ -180,4 +199,23 @@ test("fk build sends the values a page names of a data file, and warns of a secr
       "routes/d.tsx": 'const EXAMPLE = "postgres://user:pass@host/db";\nexport default () => <code title="postgres://user:pass@host/db">{EXAMPLE}</code>;\n',
     }),
   ).toEqual({ code: 0, marks: ["KEEP_C", "KEEP_O", "KEEP_T", "SECRET_K"], warned: ["lib/config.json routes/a", "lib/config.json routes/b", "lib/config.ts 3"] });
+  // taken apart, or imported with no extension: by name too; a token in what is sent has its warning (#552)
+  const token = "sk_live_SECRET_Tabcdef123456";
+  expect(
+    build({
+      "lib/keys.json": JSON.stringify({ title: "KEEP_J", stripe: token }),
+      "routes/a.tsx": C + "const { title, url } = config;\nconst db = connect(url);\nexport const load = () => db.posts().length;\nexport default () => <main>{title}</main>;\n",
+      "routes/b.tsx": 'import keys from "../lib/keys";\nexport default () => <main>{keys.title}</main>;\n',
+    }),
+  ).toEqual({ code: 0, marks: ["KEEP_J", "KEEP_T"], warned: [] });
+  expect(
+    build({
+      "lib/keys.json": JSON.stringify({ title: "KEEP_J", stripe: token }),
+      "routes/a.tsx": 'import keys from "../lib/keys";\nexport default () => <main>{Object.keys(keys).length}</main>;\n',
+      "routes/b.tsx": 'import { config } from "../lib/config";\nexport default () => <main>{config.title}</main>;\n',
+      "lib/config.ts": `export const config = {\n  title: "KEEP_C",\n  stripe: "${token}",\n};\n`,
+      "routes/c.tsx": 'import { account } from "../lib/account";\nexport default () => <main>{account.id}</main>;\n',
+      "lib/account.ts": 'export const account = {\n  id: "KEEP_I",\n  private_key: "-----BEGIN PRIVATE KEY-----\\nSECRET_P",\n};\n',
+    }),
+  ).toEqual({ code: 0, marks: ["KEEP_C", "KEEP_I", "KEEP_J", "SECRET_P", "SECRET_T"], warned: ["lib/account.ts 3", "lib/config.ts 3", "lib/keys.json routes/a"] });
 }, 30_000);

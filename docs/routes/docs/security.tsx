@@ -91,9 +91,12 @@ const Security = () => (
     </p>
     <p>
       <b>A data file</b> (<code>.json</code>, <code>.toml</code>, <code>.yaml</code>) is sent by the values the page names: with{" "}
-      <code>config.title</code> in the component and <code>config.url</code> in <code>load</code>, only <code>title</code> is. Read in any other way,
-      such as <code>config[key]</code> or <code>{"const { title } = config"}</code>, it is sent whole. An object in a module always is. If what is sent has a URL with a
-      password, or a data file's <code>password</code> or <code>secret</code>, <code>fk build</code> and <code>fk check</code> warn.
+      <code>config.title</code> (or <code>{"const { title } = config"}</code>) in the component and <code>config.url</code> in <code>load</code>, only <code>title</code> is.
+      Read in any other way, such as <code>config[key]</code> or <code>{"const { title, ...rest } = config"}</code>, it is sent whole. An object in a module always is, and so is
+      one inside a file: <code>config.db.host</code> sends all of <code>db</code>. If what is sent has a URL with a password, a private key or a token known by its start
+      (<code>sk_live_</code>, <code>ghp_</code>, <code>AKIA</code>), <code>fk build</code> and <code>fk check</code> warn; and in a data file, of a <code>password</code> or a{" "}
+      <code>secret</code> with a digit in it, or beside a <code>host</code> or a <code>port</code>. Any other value, such as an <code>apiKey</code>, has no warning: many are
+      made to be public.
     </p>
     <p>
       <code>fk dev</code> does this within each file only: its bundle, served to your machine, can have more of the server's code than the

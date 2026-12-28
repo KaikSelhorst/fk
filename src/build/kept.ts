@@ -37,20 +37,33 @@ export function forBrowser(code: string, own: (name: string) => boolean, loader:
 const NAMED = /secret|passw|pwd|token|credential|private|api_?key|access_?key|^key$|(?:^|_)pass$/i;
 const PASS = /[a-z]Pass$/;
 
-/** Whether `text`, given as `name`, looks like a secret: a URL with a password, a long random text, or one called so. */
+/**
+ * A token that says by its start that it is secret (Stripe's, GitHub's, GitLab's, Slack's, AWS's, SendGrid's, npm's,
+ * an AI provider's), and a private key. A key made to be public starts in none of these ways.
+ */
+const TOKEN =
+  "(?:(?:[rs]k_(?:live|test)_|whsec_|gh[oprsu]_|github_pat_|glpat-|xox[a-z]-|xapp-)[\\w-]{10,}|sk-(?=[\\w-]*\\d)(?=[\\w-]*[A-Z])[\\w-]{32,}|npm_[A-Za-z\\d]{30,}|A[KS]IA[A-Z\\d]{16}|SG\\.[\\w-]{16,}\\.[\\w-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*)";
+const SECRET = new RegExp(`^(?:[\\w+.-]+://[^/\\s:@]*:[^/\\s@]+@\\S+|${TOKEN})$`);
+const HAS_SECRET = new RegExp(`://[^/\\s:@"'\`]*:[^/\\s@"'\`]+@|${TOKEN}`);
+
+/** A URL with a password in it, a secret token or a private key, and nothing else: never the browser's to have, whoever uses it and whatever its name. */
+export const isSecret = (text: string) => SECRET.test(text);
+
+/** Whether `text`, given as `name`, looks like a secret: one by itself, a long random text, or one called so. */
 export function looksSecret(text: string, name: string): boolean {
-  if (/:\/\/[^/\s:@]*:[^/\s@]+@/.test(text)) return true;
+  if (/:\/\/[^/\s:@]*:[^/\s@]+@/.test(text) || isSecret(text)) return true;
   // (a key made to be public says it: Stripe's, PostHog's)
   if (/\s/.test(text) || /^(?:https?:|[./#]|pk_|phc_|\d{4}-\d\d-\d\d)/.test(text)) return false;
   if (NAMED.test(name) || PASS.test(name)) return text.length >= 6;
   return text.length >= 16 && /^[\w\-+/=.:]+$/.test(text) && /\d/.test(text) && /[a-z]/i.test(text);
 }
 
-/** A URL with a password in it, and nothing else: never the browser's to have, whoever uses it. */
-export const isURLWithPassword = (text: string) => /^[\w+.-]+:\/\/[^/\s:@]*:[^/\s@]+@\S+$/.test(text);
-
-/** Whether a data file's value looks like a secret: less does than in code (a file of texts has a `password`, "Password"; one of posts, ids). */
-export const dataSecret = (text: string, name: string) => isURLWithPassword(text) || (/passw|pwd|secret|credential|private|(?:^|_)pass$/i.test(name) && /\d/.test(text) && looksSecret(text, "password"));
+/**
+ * Whether a data file's value looks like a secret: less does than in code (a file of texts has a `password`,
+ * "Password"; one of posts, ids). `login`: it is beside a host or a port, where a password with no digit is one too.
+ */
+export const dataSecret = (text: string, name: string, login = false) =>
+  isSecret(text) || (/passw|pwd|secret|credential|private|(?:^|_)pass$/i.test(name) && (/\d/.test(text) || (login && text.toLowerCase() !== name.toLowerCase())) && looksSecret(text, "password"));
 
 /** `code` as JavaScript, for what scan() cannot read (a namespace); undefined when Bun cannot either. */
 export function asJavaScript(code: string, loader: "tsx" | "ts" | "js"): string | undefined {
@@ -184,8 +197,8 @@ export function runsAtLoad({ m, items, exports, imports }: Scan, used: (name: st
  * its statements, the constants nothing uses, and the functions these call. `used`: whether the browser's code
  * imports an export; `ran`: whether what another module runs as it loads names it.
  *
- * And of a URL with a password in an object the page's code uses (`whole`): a component that reads `config.title`
- * is sent all of `config`.
+ * And of a secret by itself (see isSecret) in an object the page's code uses (`whole`): a component that reads
+ * `config.title` is sent all of `config`.
  */
 export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean): { line: number | undefined; whole: boolean }[] {
   // (most modules have no such text: not read)
@@ -195,7 +208,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
       some = true;
       break;
     }
-  if (!some) return [];
+  if (!some && !/["'`]-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(code)) return [];
   let a = scan(code);
   if (typeof a === "string") {
     code = asJavaScript(code, loader) ?? "";
@@ -209,7 +222,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   const seen = new Set<number>();
   const at = new Set<number>();
   const objects = new Set<number>();
-  if (/:\/\/[^/\s:@"'`]*:[^/\s@"'`]+@/.test(code)) {
+  if (HAS_SECRET.test(code)) {
     const live = new Set<number>();
     const next = [...runs, ...[...exports].flatMap(([name, e]) => (e.kind === "local" && (name === "default" || used(name)) ? (declared.get(e.local) ?? []) : []))];
     for (let k = next.pop(); k !== undefined; k = next.pop()) {
@@ -224,7 +237,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
       if (names.length === 0 || /=>|\bfunction\b|\bclass\b/.test(text)) continue;
       for (const x of text.matchAll(/[{,]\s*(?:[\w$\u0080-\uffff]+|(["'])\s*\1)\s*:\s*(["'`])[^"'`]*?\2/g)) {
         const from = start + x.index + x[0].lastIndexOf(x[2]!, x[0].length - 2);
-        if (isURLWithPassword(code.slice(from + 1, start + x.index + x[0].length - 1))) objects.add(from);
+        if (isSecret(code.slice(from + 1, start + x.index + x[0].length - 1))) objects.add(from);
       }
     }
   }

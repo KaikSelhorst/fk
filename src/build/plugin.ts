@@ -11,7 +11,7 @@ import type { BunPlugin } from "bun";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { compile } from "../compiler";
-import { dataByName, secretsIn } from "./data";
+import { dataByName, isDataFile, secretsIn } from "./data";
 import { forPage, keptSecrets } from "./kept";
 import { serverExports } from "./server-exports";
 import { withoutServerOnly } from "./server-only";
@@ -534,7 +534,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         for (const { line, whole } of keptSecrets(code, source, loader, usedOf(path)!, (name) => sidesOf().ran(path, name))) {
           const at = line === undefined ? "" : ` (line ${line})`;
           const message = whole
-            ? `a URL with a password is in an object the page's code uses, which is sent whole: anyone can read it. fk expected it in a constant of its own, which only the server uses, or read from process.env${at}`
+            ? `a secret (a URL with a password, a token) is in an object the page's code uses, which is sent whole: anyone can read it. fk expected it in a constant of its own, which only the server uses, or read from process.env${at}`
             : `a value that looks like a secret is in code that runs as the module loads, in the browser too: anyone can read it. fk expected it in what only the server uses (a constant that load or a server() function uses, or a module only they import), or read from process.env; for the browser only, inside if (typeof window !== "undefined")${at}`;
           if (options.warn !== undefined) options.warn(path, message);
           else console.warn(`\x1b[33mfk\x1b[0m ${fileId(options.root ?? "", path)}: ${message}`);
@@ -549,7 +549,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           if (found.length === 0) continue;
           const by = fileId(root, path);
           const what = found[0] === "" ? "" : ` (${found.slice(0, 3).join(", ")}${found.length > 3 ? ", …" : ""})`;
-          const message = `a value that looks like a secret${what} is in the browser's bundle, by ${by}: anyone can read it. ${use.names === null && typeof use.data !== "string" ? `The file is sent whole, as ${by} reads it other than by name (config.title): fk expected each value named, or the secret in a file only the server's code imports` : "fk expected it in a file only the server's code imports"}, or read from process.env`;
+          const message = `a value that looks like a secret${what} is in the browser's bundle, by ${by}: anyone can read it. ${use.names === null && typeof use.data !== "string" ? `The file is sent whole, as ${by} reads it other than by name (config.title, const { title } = config): fk expected each value named, or the secret in a file only the server's code imports` : "fk expected it in a file only the server's code imports"}, or read from process.env`;
           if (options.warn !== undefined) options.warn(use.path, message);
           else console.warn(`\x1b[33mfk\x1b[0m ${fileId(root, use.path)}: ${message}`);
         }
@@ -587,7 +587,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           /[\\/]node_modules[\\/]/.test(path) ||
           (pragma !== null && pragma[1] !== module);
         const warn = (message: string) => (options.warn !== undefined ? options.warn(path, message) : console.warn(`${path}: ${message}`));
-        let contents = skip ? source : compiled(source, path, { module, warn, ssr, links, base: options.base });
+        let contents = skip ? source : compiled(source, path, { module, warn, ssr, links, base: options.base, data: whose ? (spec) => isDataFile(spec, dirname(path)) : undefined });
         const fns = serverFns(contents, path);
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);

@@ -178,8 +178,9 @@ export class Scanner {
     ssr = false,
     links = true,
     base = "",
+    data?: (spec: string) => boolean,
   ) {
-    this.codegen = new Codegen(src, module, ssr, links, base);
+    this.codegen = new Codegen(src, module, ssr, links, base, data);
     this.codegen.propsNames = this.propsNames;
     this.stores = storesOf(src);
     this.props = new PropsRewriter(src, skip, (from, to) => {

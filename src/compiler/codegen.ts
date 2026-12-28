@@ -176,14 +176,11 @@ function thunkComponents(src: string, module: string): Map<string, string> {
   return out;
 }
 
-/**
- * What a module imports from data files (`import config from "./config.json"`). A name found by mistake (in a
- * comment, or a parameter's too) only goes without the shorter way a store's text has.
- */
-function dataNames(src: string): Set<string> {
-  const out = new Set<string>();
-  for (const x of src.matchAll(/^[ \t]*import\s+([\w$\u0080-\uffff\s{},*]+?)\s+from\s*["'][^"'\n]*\.(?:jsonc?|json5|toml|ya?ml)["']/gm))
-    for (const n of x[1]!.matchAll(/([\w$\u0080-\uffff]+)\s*(?=[,}]|$)/g)) out.add(n[1]!);
+/** Each name a module imports, with the module it is from. One found by mistake (in a comment, or a parameter's too) only goes without the shorter way a store's text has. */
+function importedFrom(src: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const x of src.matchAll(/^[ \t]*import\s+([\w$\u0080-\uffff\s{},*]+?)\s+from\s*["']([^"'\n]*)["']/gm))
+    for (const n of x[1]!.matchAll(/([\w$\u0080-\uffff]+)\s*(?=[,}]|$)/g)) out.set(n[1]!, x[2]!);
   return out;
 }
 
@@ -201,8 +198,8 @@ export class Codegen {
   private waitId = 0;
   /** templates emitted so far (names them) */
   private id = 0;
-  /** the names imported from data files: never a store's, so a text's path passes no object (see instance) */
-  private data: Set<string>;
+  /** the module's imports, read when a text's path asks (see isData) */
+  private imported: Map<string, string> | undefined;
   /** whether a component call or a fragment was compiled (the file changed) */
   private compiled = false;
   /** delegated event types used in this module */
@@ -247,11 +244,18 @@ export class Codegen {
     private links = true,
     /** the deploy base, for the URL attributes written in a template (see CompileOptions.base) */
     private base = "",
+    /** which imports with no extension are of data files (see CompileOptions.data) */
+    private data?: (spec: string) => boolean,
   ) {
     this.thunked = thunkComponents(src, module);
-    this.data = dataNames(src);
     // (a source with the mark's character in it: a longer run of them, which it does not have)
     while (src.includes(this.mark_)) this.mark_ += MARK;
+  }
+
+  /** Whether a name is imported from a data file: never a store's, so a text's path passes no object (see instance). */
+  private isData(name: string): boolean {
+    const spec = (this.imported ??= importedFrom(this.src)).get(name);
+    return spec !== undefined && (/\.(?:jsonc?|json5|toml|ya?ml)$/.test(spec) || this.data?.(spec) === true);
   }
 
   /**
@@ -661,7 +665,7 @@ export class Codegen {
       if (!x.live) return { v: value(x.code), extra: "" };
       const i = values.push(x.code) - 1;
       // (process.env.NAME is written in by the build, by its whole name)
-      const path = text && x.path && !this.isProp(x.code) && !/^\s*process\./.test(x.code) && !this.data.has(/^\s*([\w$\u0080-\uffff]*)/.exec(x.code)![1]!);
+      const path = text && x.path && !this.isProp(x.code) && !/^\s*process\./.test(x.code) && !this.isData(/^\s*([\w$\u0080-\uffff]*)/.exec(x.code)![1]!);
       if (path) objects.set(i, x.code.trim().replace(/\.[^.]*$/, ""));
       return { v: "v", extra: `, ${x.deref ? 1 : path ? 2 : 0}, ${i}` };
     };

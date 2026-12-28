@@ -279,6 +279,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`config.title`) is sent that value, not the whole file with what `load` reads of
   it. Where a file is sent whole, or an object of a module is, with a URL with a
   password in it, there is a warning (#548)
+- `fk build` and `fk check` warn of a token known by its start (Stripe's
+  `sk_live_`, GitHub's `ghp_`, AWS's `AKIA`…) or a private key in a data file or an
+  object sent to the browser, whatever its name; of a data file's `password` with
+  no digit beside a `host` or a `port`; and of a file imported without its
+  extension (`"../lib/config"`). `const { title } = config` sends that value only,
+  as `config.title` does: it sent the whole file (#552)
 
 ### Added
 

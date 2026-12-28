@@ -37,6 +37,8 @@ export interface CompileOptions {
    * a URL attribute (`href="/style.css"`) gets it, at compile time.
    */
   base?: string;
+  /** Whether an import with no extension is of a data file (`"./config"`, for config.json): fk build's, which looks for it. */
+  data?: (spec: string) => boolean;
 }
 
 export function compile(source: string, options: CompileOptions = {}): string {
@@ -45,7 +47,7 @@ export function compile(source: string, options: CompileOptions = {}): string {
   const skip = new Set<number>();
   for (;;) {
     try {
-      const scanner = new Scanner(source, options.module ?? "fk", skip, options.ssr, options.links ?? true, options.base ?? "");
+      const scanner = new Scanner(source, options.module ?? "fk", skip, options.ssr, options.links ?? true, options.base ?? "", options.data);
       const out = scanner.run();
       for (const w of scanner.props.warnings) options.warn?.(w);
       if (!options.ssr) for (const w of scanner.warnings) options.warn?.(w);
