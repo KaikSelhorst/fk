@@ -1819,6 +1819,45 @@ describe("pages() and sitemap()", () => {
     expect(await pages()).toEqual(["/about"]);
   });
 
+  test("pages(): requests at once share one pass of the middleware; the built server keeps it an hour, but not one a middleware failed in (#521)", async () => {
+    const was = [process.env.NODE_ENV, Date.now] as const;
+    let ran = 0;
+    let answer: () => unknown = () => ({});
+    const tree: RouteEntry[] = [
+      { id: "m", kind: "middleware", dir: ["posts"], seg: "", load: false, mod: { default: (async () => (ran++, await Bun.sleep(1), answer())) as never } },
+      page("p", ["posts"], "[slug]", { default: () => null, paths: prerender(() => Array.from({ length: 20 }, (_, i) => ({ slug: "p" + i }))) } as RouteModule),
+      { id: "e", kind: "endpoint", dir: ["feed"], seg: "", load: false, mod: { GET: async () => (await pages()).length } as RouteModule },
+    ];
+    /** How many pages `n` requests at once got, and the middleware's runs. */
+    const ask = async (n: number) => {
+      ran = 0;
+      const got = await Promise.all(Array.from({ length: n }, async () => (await (await endpointResponse(tree, new Request("http://localhost/feed")))!.json()) as number));
+      return [[...new Set(got)], ran];
+    };
+    try {
+      expect(await ask(10)).toEqual([[20], 20]);
+      // in development, asked again
+      expect(await ask(1)).toEqual([[20], 20]);
+      process.env.NODE_ENV = "production";
+      // a middleware down: what it lets through, not kept
+      const real = answer;
+      answer = () => (ran % 2 ? new Response("", { status: 503 }) : {});
+      const [some, runs] = await ask(1);
+      expect([(some as number[])[0]! < 20, runs]).toEqual([true, 20]);
+      answer = real;
+      expect(await ask(10)).toEqual([[20], 20]);
+      expect(await ask(10)).toEqual([[20], 0]);
+      // the list is the caller's to change
+      (await pages()).length = 0;
+      expect((await pages()).length).toBe(20);
+      Date.now = () => was[1]() + 3601_000;
+      expect(await ask(3)).toEqual([[20], 20]);
+    } finally {
+      process.env.NODE_ENV = was[0];
+      Date.now = was[1];
+    }
+  });
+
   test("pages(): a page behind a middleware that answers a visitor with no cookie (a guard) is left out; one that only gives locals stays", async () => {
     const asked: string[] = [];
     const tree: RouteEntry[] = [

@@ -132,8 +132,8 @@ const StaticPages = () => (
       export const GET = () => sitemap("https://acme.com");
     `}</Code>
     <p>
-      With <code>fk build --static</code>, it is written as <code>sitemap.xml</code>. With a server, it is made on each request, so a new
-      page is in it at once. To write it once at the build instead, as an endpoint above, add <code>export const paths = prerender()</code>:
+      With <code>fk build --static</code>, it is written as <code>sitemap.xml</code>. With a server, it is made on each request, so what
+      you add to it is there at once. To write it once at the build instead, as an endpoint above, add <code>export const paths = prerender()</code>:
       it changes only with the next build.
     </p>
     <p>
@@ -162,6 +162,8 @@ const StaticPages = () => (
       <li>
         <b>Pages behind a guard are left out.</b> fk runs a page's middleware once per path, as a search engine would ask (a GET with no
         cookie). If it answers, with a redirect to the login or a 401, the page is not listed. A static build already refuses such a page.
+        The built server keeps the answers for an hour, whoever asks for the sitemap, so a guard that changes its mind shows there later.
+        Written at the build (<code>paths</code>, above), they are asked once, then.
       </li>
       <li>
         <b>What fk cannot read in the page's file is checked.</b> If the meta comes from a layout or a component, or the redirect depends on

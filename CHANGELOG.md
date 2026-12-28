@@ -222,6 +222,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   a limit (500 at once: 100,000 calls to the store; now 1,000). Between processes
   fk tries 10 times, then the request fails with an error that names the store's
   `replace()` (#522)
+- `pages()` and `sitemap()`: the built server runs the middleware of the pages
+  behind one once an hour, one pass that the requests at once share, not once per
+  path on each request (1,000 pages were 1,000 runs for whoever asks for
+  `/sitemap.xml`) (#521)
 
 ### Added
 

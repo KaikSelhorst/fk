@@ -5,6 +5,7 @@ import { esc, i18n, locales, prefixOf, underLocale } from "./locales";
 import { BASE, keyOf, known, patternOf } from "./paths";
 import { PAGE } from "./request";
 import { ONE, pathsOf, prerenderOf } from "./static";
+import type { RouteEntry } from "./types";
 
 /**
  * A sitemap a static build wrote (`<urlset>`), checked against the pages it
@@ -53,19 +54,48 @@ export const NOINDEX = /<meta\b(?=[^>]*\bname=["']?robots["'\s>])(?=[^>]*\bconte
  * (`load = () => redirect(…)`) is left out, read from its file: the same list
  * with a server and as a static site. A page behind a middleware is asked
  * for as a search engine would (a GET, no cookie), its middleware run once
- * per path: one that answers (a guard) leaves it out. Called while a
- * request is answered (a sitemap's GET, a load).
+ * per path: one that answers (a guard) leaves it out. The built server asks
+ * again an hour later, not on each call. Called while a request is answered
+ * (a sitemap's GET, a load).
  */
 export async function pages(): Promise<string[]> {
   if (known === undefined)
     throw new Error(process.env.NODE_ENV !== "production" ? "pages(): fk expected it called while a request is answered (an endpoint such as routes/sitemap.xml.ts, a load, a server function), and found none yet: it lists the routes fk serves" : "pages(): outside an endpoint");
+  const routes = known;
+  let pass = passes.get(routes);
+  if (pass === undefined || pass.until < Date.now()) {
+    // one at a time, which the requests that come meanwhile wait for (its middleware runs once per path: a thousand
+    // pages are a thousand runs, asked by anyone: #521). Its answer is the same whoever asks: the request is fk's own
+    const mine = { list: listPages(routes), until: Infinity };
+    passes.set(routes, (pass = mine));
+    mine.list.then(
+      ({ sure }) => {
+        // (fk dev: a middleware edited, a page added, show at once. One that failed for now, a 503: asked again)
+        if (process.env.NODE_ENV === "production" && sure) mine.until = Date.now() + PASS_KEPT;
+        else passes.delete(routes);
+      },
+      () => passes.delete(routes),
+    );
+  }
+  // (a copy: the app may sort it, or add to it)
+  return [...(await pass.list).paths];
+}
+
+/** pages()' last pass over the routes: its paths, and until when they are kept (while it runs, Infinity). */
+const passes = new WeakMap<RouteEntry[], { list: Promise<{ paths: string[]; sure: boolean }>; until: number }>();
+/** How long the built server keeps them: a sitemap's reader comes a few times a day. */
+const PASS_KEPT = 3600_000;
+
+/** The pages, each middleware asked; `sure`: no middleware answered a 5xx. */
+async function listPages(routes: RouteEntry[]): Promise<{ paths: string[]; sure: boolean }> {
   const out: string[] = [];
-  for (const e of known) {
+  let sure = true;
+  for (const e of routes) {
     if (e.kind !== "page") continue;
     const p = prerenderOf(e) ?? (keyOf(e).includes("[") ? null : ONE);
     if (p === null || e.noindex === true) continue;
     const paths = await pathsOf(e, p);
-    const mws = middlewareOf(known, e);
+    const mws = middlewareOf(routes, e);
     if (mws.length === 0) {
       out.push(...paths);
       continue;
@@ -75,10 +105,12 @@ export async function pages(): Promise<string[]> {
     for (const path of paths) {
       const url = new URL("http://localhost" + path);
       const params = matchPattern(patternOf(e), segments(url.pathname), false) ?? {};
-      if ((await stopped(mws, params, url, new Request(url, { headers: { host: "localhost", accept: "text/html" } }))) === null) out.push(path);
+      const stop = await stopped(mws, params, url, new Request(url, { headers: { host: "localhost", accept: "text/html" } }));
+      if (stop === null) out.push(path);
+      else if (stop.status >= 500) sure = false;
     }
   }
-  return out;
+  return { paths: out, sure };
 }
 
 /** A sitemap's entry: a page's path, or with the day it last changed (`lastmod`: a Date, or "2026-12-23"). */
