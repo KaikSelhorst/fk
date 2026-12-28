@@ -250,7 +250,6 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
   const update = async () => {
     regenerate?.();
     for (const key of Object.keys(require.cache)) if (ours(key)) known.add(key);
-    for (const key of known) delete require.cache[key];
     // their server functions too: those still there register again as the
     // modules load (a module only the browser imports, when it is called);
     // one deleted or renamed answers no more
@@ -259,11 +258,17 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       const files = new Set([...known].map((k) => fileId(root, k)));
       for (const id of fns.keys()) if (files.has(id.slice(0, id.lastIndexOf("#")))) fns.delete(id);
     }
-    try {
+    /** The modules out of Bun's loader, and loaded as they are now. */
+    const fresh = async () => {
+      for (const key of Object.keys(require.cache)) if (ours(key)) known.add(key);
+      for (const key of known) delete require.cache[key];
       handler = await load();
       seen();
       broken = null;
       tell("server");
+    };
+    try {
+      await fresh();
     } catch (e) {
       // the same error again, after one: a module whose first load failed as another's import
       // (a named import it does not export) stays failed in Bun's loader, whatever is saved and
@@ -272,6 +277,14 @@ async function serveSSR(server: string, client: string, regenerate?: () => void)
       const before = broken;
       const now = devErrorOf(e, "load", "a save (the last code that loaded still answers)", root, ours);
       if (before !== null && before.message === now.message && (await loadsAfresh())) {
+        // (or the error was corrected by a save made meanwhile, which that process read: this one loads it too,
+        // and is not started again, its connections refused)
+        try {
+          return await fresh();
+        } catch (x) {
+          // (another error: that save's own update, which waits for this one, says it)
+          if (devErrorOf(x, "load", "", root, ours).message !== now.message) return;
+        }
         console.error(`\x1b[36mfk\x1b[0m dev: the server's code loads in a new process, not in this one (Bun keeps a module whose first load failed as an import failed): starting it again`);
         process.exit(RESTART);
       }

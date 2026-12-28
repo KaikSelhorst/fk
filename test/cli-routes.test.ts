@@ -30,12 +30,15 @@ describe("file-based routing (a routes/ folder)", () => {
       // the client's code changes: Bun bundles it again, under a new version
       await Bun.write(file, original.replace("<h1>About</h1>", "<h1>About us</h1>"));
       let after = before;
-      for (let i = 0; i < 100 && after === before; i++) {
+      let now = "";
+      // (one save may be two versions, a few ms apart, one of them between the two requests: they come to agree)
+      for (let i = 0; i < 100 && (after === before || after !== now); i++) {
         await Bun.sleep(50);
         after = clientSrc(await (await fetch(`${base}/`)).text());
+        now = clientSrc(await (await fetch(`${base}/__fk/shell`)).text());
       }
       expect(after).not.toBe(before);
-      expect(after).toBe(clientSrc(await (await fetch(`${base}/__fk/shell`)).text()));
+      expect(after).toBe(now);
     } finally {
       proc.kill();
       await proc.exited;

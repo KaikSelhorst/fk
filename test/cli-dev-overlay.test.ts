@@ -61,6 +61,13 @@ describe("fk dev: the error overlay", () => {
     throw new Error(`fk dev: ${what} within 20 s`);
   };
 
+  /** `url`, asked again while nothing listens: a route file added starts the server again, once the old one may have served it. */
+  const answered = async (url: string) => {
+    let res: Response | null = null;
+    await until(async () => (res = await fetch(url).catch(() => null)) !== null, `${url} did not answer`);
+    return res!;
+  };
+
   test("a page whose load throws carries its error for the overlay: fk's message, the file and line, the code around it; a page that renders, none", async () => {
     await devApp(APP, async (base) => {
       const res = await fetch(`${base}/boom`);
@@ -97,8 +104,8 @@ describe("fk dev: the error overlay", () => {
       writeFileSync(join(top, "routes/api.ts"), "export const GET = () => ({ ok: true });\n");
       // (until the server that loaded it answers: during its restart, a 200 can still be a page)
       await until(async () => (await fetch(`${base}/api`).then((r) => (r.ok ? r.headers.get("content-type") : null), () => null))?.includes("json") === true, "/api did not answer with JSON");
-      expect(await (await fetch(`${base}/api`)).json()).toEqual({ ok: true });
-      expect(sent(await (await fetch(`${base}/`)).text())).toBeNull();
+      expect(await (await answered(`${base}/api`)).json()).toEqual({ ok: true });
+      expect(sent(await (await answered(`${base}/`)).text())).toBeNull();
     });
   }, 90000);
 
@@ -110,7 +117,7 @@ describe("fk dev: the error overlay", () => {
       await until(async () => (await fetch(`${base}/`).then((r) => r.status, () => 0)) === 500, "/ did not answer 500");
       writeFileSync(join(top, "lib/likes.ts"), "export const likes = () => String(3);\n");
       await until(async () => (await fetch(`${base}/likes`).then((r) => (r.ok ? r.text() : ""), () => "")).includes('<p id="likes">3</p>'), "/likes did not answer once fixed");
-      expect((await fetch(`${base}/`)).status).toBe(200);
+      expect((await answered(`${base}/`)).status).toBe(200);
     });
   }, 90000);
 

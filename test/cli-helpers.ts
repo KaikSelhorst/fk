@@ -8,11 +8,19 @@ export const CLI = resolve(import.meta.dir, "../bin/fk.ts");
 /** An app of one page (index.html), for fk dev and fk build without routes/. */
 export const EXAMPLE = resolve(import.meta.dir, "page-app");
 
-export const freePort = () => {
-  const s = Bun.serve({ port: 0, fetch: () => new Response() });
-  const port = s.port;
-  s.stop(true);
-  return port;
+/**
+ * A port nothing listens on, below those the system gives (port 0, a connection's own end: 32768 and up on
+ * Linux, 49152 on macOS). One of those, let go for the moment fk dev starts its server again, may be another
+ * test's by then: fk dev stops, "port N is in use".
+ */
+export const freePort = (): number => {
+  for (;;) {
+    const port = 10000 + Math.floor(Math.random() * 22000);
+    try {
+      Bun.serve({ port, fetch: () => new Response() }).stop(true);
+      return port;
+    } catch {}
+  }
 };
 
 /** A non-loopback IPv4 address of this machine, if it has one. */

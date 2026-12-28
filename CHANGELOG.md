@@ -172,6 +172,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A promise the app does not wait for (a mail sent without `await`) that fails is
   logged, and the server goes on, in `fk build`'s server and in `fk dev`. It ended
   the process, for every reader. (#489)
+- `fk dev`: an error saved twice and then corrected, while the error was tried in a
+  new process, no longer starts the server again, its connections refused.
 
 ### Changed
 

@@ -53,19 +53,21 @@ describe("fk dev: a save, with a server", () => {
       const from = app.messages.length;
       // a module slow to load (150 ms), saved every 20 ms: the four after the
       // first land while it loads
+      const began = performance.now();
       for (let v = 10; v <= 14; v++) {
         app.write("app/count.ts", `await Bun.sleep(150);\nexport const count = ${v};\n`);
         await Bun.sleep(20);
       }
+      const took = performance.now() - began;
       expect(await app.until(page("one", 14))).toBe(page("one", 14));
       for (let i = 0; i < 5; i++) expect(await app.h1()).toBe(page("one", 14));
       expect(app.statuses.every((s) => s === 200)).toBe(true);
-      // five saves: the first, then one for the four made while it loaded
-      // (one each: five, each 150 ms)
+      // five saves: the first, then one for the four made while it loaded (one each: five, each 150 ms)
+      // (a busy machine writes them further apart: one more for each 150 ms they took)
       await Bun.sleep(400);
       const reloads = app.messages.slice(from).filter((m) => m === "server").length;
       expect(reloads).toBeGreaterThanOrEqual(1);
-      expect(reloads).toBeLessThanOrEqual(2);
+      expect(reloads).toBeLessThanOrEqual(2 + Math.floor(took / 150));
     } finally {
       await app.stop();
     }
@@ -86,6 +88,29 @@ describe("fk dev: a save, with a server", () => {
       expect(await app.h1()).toBe(page("one", 3));
       app.write("app/extra.ts", "export const extra = 7;\n");
       expect(await app.until(page("one", 7))).toBe(page("one", 7));
+    } finally {
+      await app.stop();
+    }
+  }, 30000);
+
+  test("an error saved twice, then corrected while fk dev tries it in a new process: loaded here, no connection refused", async () => {
+    const app = await devApp(ROUTES_APP, "app");
+    try {
+      // (the new process reads the code some 10 to 40 ms after the second save)
+      for (const [i, gap] of [5, 15, 25, 35].entries()) {
+        for (const wait of [300, gap]) {
+          app.write("app/count.ts", "export const count = ;\n");
+          await Bun.sleep(wait);
+        }
+        app.write("app/count.ts", `export const count = ${i + 3};\n`);
+        // (h1 throws on a connection refused)
+        expect(await app.until(page("one", i + 3))).toBe(page("one", i + 3));
+        for (let n = 0; n < 15; n++) {
+          await app.h1();
+          await Bun.sleep(20);
+        }
+      }
+      expect(app.statuses.every((s) => s === 200)).toBe(true);
     } finally {
       await app.stop();
     }
