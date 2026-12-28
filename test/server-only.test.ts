@@ -283,8 +283,11 @@ export const d = 1;`,
       "ts",
     );
     // (make and K are named by what has a mark only: still imported)
-    for (const kept of ['import { make, K } from "./make";', 'from "./a.sql" with { type: "text" };', "const t = /* @__PURE__ */ make(1);", "/* @__PURE__ */ new K.Of(text)", "b = /* @__PURE__ */ (() => t)()", 'export const c = "object";\nexport const d = 1;']) expect(out).toContain(kept);
+    for (const kept of ['import { make, K } from "./make";', 'from "./a.sql" with { type: "text" };', "const t = /* @__PURE__ */ make(1);", "/*#__PURE__*/ new K.Of(text)", "b = /* @__PURE__ */ (() => t)()", 'export const c = "object";\nexport const d = 1;']) expect(out).toContain(kept);
     expect(out).not.toMatch(/start|fk_/);
+    // (an example of them in a text is the text's)
+    const texts = "'import t from \"./a.txt\" with { type: \"text\" };', \"new /*#__PURE__*/ foo(1)\", `/* @__PURE__ */\n  new  foo(2)`, \"/*@__PURE__*/  new  K\"";
+    expect(forPage(`export const a = [${texts}];\nif (typeof window === "undefined") start();`, "ts")).toContain(`export const a = [${texts}];`);
 
     const b = built({
       "tsconfig.json": '{ "extends": "../../tsconfig.json", "compilerOptions": { "verbatimModuleSyntax": true } }',

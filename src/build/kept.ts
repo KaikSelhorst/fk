@@ -127,13 +127,25 @@ const WITH = /(\bfrom\s*|\bimport\s*)(["'])([^"'\n]+)\2(\s*with\s*\{[^}]*\})/g;
  */
 export function forPage(code: string, loader: "tsx" | "ts" | "js"): string {
   if (!asksWindow(code)) return code;
-  // (as code Bun does write, the names in it still used: `$fk_pure_[signal](0)`)
+  // (as code Bun does write, the names in it still used: `$fk_pure_0_[signal](0)`; put back as each was, as an
+  // example in a text is the text's (#551))
   const withs: string[] = [];
-  const marked = code.replace(PURE, (_, made, name) => `${made ?? ""}$fk_pure_${name === undefined ? "" : `[${name}]`}`).replace(WITH, (_, from, q, spec, attributes) => `${from}${q}${spec}?fk_with_${withs.push(attributes) - 1}_${q}`);
+  const pures: string[] = [];
+  let m: string | undefined;
+  const marked = code
+    .replace(WITH, (all, from, q, spec, attributes, at: number) => ((m ??= mask(code, loader === "tsx"))[at] === code[at] ? `${from}${q}${spec}?fk_with_${withs.push(attributes) - 1}_${q}` : all))
+    .replace(PURE, (all: string, made, name = "") => {
+      const lead = all.slice(0, all.length - name.length);
+      // (a line break may end what is before it, a `return`)
+      return `${lead.includes("\n") ? "\n" : ""}${made ? "new " : ""}$fk_pure_${pures.push(lead) - 1}_${name && `[${name}]`}`;
+    });
   const asked = askWindow(marked, loader);
   if (asked === undefined) return code;
   return live(asked.page)
-    .replace(/(\bnew )?\$fk_pure_(?:\[([\w$\u0080-\uffff.]+)\])?/g, (_, made, name) => `/* @__PURE__ */ ${made ?? ""}${name ?? ""}`)
+    .replace(/(\n)?(\bnew )?\$fk_pure_(\d+)_(?:\[([\w$\u0080-\uffff.]+)\])?/g, (_, line = "", made = "", k, name = "") => {
+      const lead = pures[k]!;
+      return (lead.includes("\n") ? "" : line) + (lead.includes("new") ? "" : made) + lead + name;
+    })
     .replace(/\?fk_with_(\d+)_(["'])/g, (_, k, q) => q + withs[Number(k)]);
 }
 

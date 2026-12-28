@@ -31,6 +31,12 @@ function compiled(source: string, path: string, options: Parameters<typeof compi
   }
 }
 
+/** A module of the app's: its file's text, and its code without what is the server's. */
+interface Page {
+  source: string;
+  contents: string;
+}
+
 export interface FkPluginOptions {
   /** The deploy base (fk build --base: "/repo"): absolute URLs written in templates get it (see CompileOptions.base). */
   base?: string;
@@ -535,9 +541,9 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         }
       };
       /** The data files a module of the browser's takes by name, imported so; a warning of one with what looks like a secret in what is taken (see data.ts). */
-      const withData = (code: string, path: string, loader: "tsx" | "ts" | "js") => {
-        if (!whose || path.startsWith(SRC + sep) || /[\\/]node_modules[\\/]/.test(path)) return code;
-        const { code: out, uses } = dataByName(code, loader, dirname(path), (file) => options.reads?.some((r) => new RegExp(r.source, r.flags.replace(/[gy]/g, "")).test(file)) === true);
+      const withData = async (code: string, path: string) => {
+        if (!whose || path.startsWith(SRC + sep) || /[\\/]node_modules[\\/]/.test(path) || !sidesOf().readsData(path)) return code;
+        const { code: out, uses } = await takes(path);
         for (const use of uses) {
           const found = secretsIn(use);
           if (found.length === 0) continue;
@@ -547,12 +553,33 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
           if (options.warn !== undefined) options.warn(use.path, message);
           else console.warn(`\x1b[33mfk\x1b[0m ${fileId(root, use.path)}: ${message}`);
         }
-        return out;
+        if (out === code) return code;
+        // (a module that fails says so when it is its turn)
+        whole ??= Promise.all(sidesOf().data().map((at) => takes(at).catch(() => ({ uses: [] })))).then((all) => new Set(all.flatMap((t) => t.uses.flatMap((u) => (u.names === null ? [u.path] : [])))));
+        const files = await whole;
+        return uses.some((u) => files.has(u.path)) ? dataByName(code, loaderOf(path), dirname(path), theirs, files).code : out;
       };
-      /** A .tsx/.jsx module, compiled. */
-      const jsxModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
+      const loaderOf = (path: string) => (jsxFilter.test(path) ? "tsx" : /\.m?ts$/.test(path) ? "ts" : "js");
+      const theirs = (file: string) => options.reads?.some((r) => new RegExp(r.source, r.flags.replace(/[gy]/g, "")).test(file)) === true;
+      /** What each module takes of the data files, and the files one takes whole. */
+      const took = new Map<string, Promise<ReturnType<typeof dataByName>>>();
+      const takes = (path: string) => {
+        let t = took.get(path);
+        if (t === undefined) took.set(path, (t = pageOf(path).then(({ contents }) => dataByName(contents, loaderOf(path), dirname(path), theirs))));
+        return t;
+      };
+      let whole: Promise<Set<string>> | undefined;
+      /** A module's code for the page, its data files as it imports them: once a build, as what one takes of a file is asked by the others. */
+      const pages = new Map<string, Promise<Page>>();
+      const pageOf = (path: string) => {
+        let p = pages.get(path);
+        if (p !== undefined) return p;
+        p = jsxFilter.test(path) ? jsxPage(path) : plainPage(path);
+        if (whose) pages.set(path, p);
+        return p;
+      };
+      const jsxPage = async (path: string): Promise<Page> => {
         const source = await Bun.file(path).text();
-        const loader = path.endsWith(".tsx") ? "tsx" : "jsx";
         const pragma = PRAGMA.exec(source);
         const skip =
           process.env.FK_COMPILE === "0" ||
@@ -570,7 +597,15 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
         if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), sayKept(contents, source, path, "tsx");
-        if (whose && own) contents = withData(forPage(contents, "tsx"), path, "tsx");
+        return { source, contents: whose && own ? forPage(contents, "tsx") : contents };
+      };
+      /** A .tsx/.jsx module, compiled. */
+      const jsxModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
+        const { source, contents: page } = await pageOf(path);
+        const loader = path.endsWith(".tsx") ? "tsx" : "jsx";
+        const pragma = PRAGMA.exec(source);
+        const own = !/[\\/]node_modules[\\/]/.test(path);
+        let contents = await withData(page, path);
         if (bundle && own) contents = unsetPublicEnv(contents, true);
         if (options.hot && browser && own) contents = await cssModuleNames(contents, path);
         if (options.hot && browser && own) contents = namedSignals(contents, fileId(root, path), module);
@@ -609,8 +644,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       // server functions in modules without JSX (lib/posts.ts); the others as they are
       // (packages not, nor fk's own modules when it is not one: Bun loads
       // them as it does, each a call into JavaScript less)
-      /** A .ts/.js module of the app's. */
-      const plainModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
+      const plainPage = async (path: string): Promise<Page> => {
         const source = await Bun.file(path).text();
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
@@ -618,7 +652,12 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path)), false, loader) : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader);
-        if (whose) contents = withData(forPage(contents, loader), path, loader);
+        return { source, contents: whose ? forPage(contents, loader) : contents };
+      };
+      /** A .ts/.js module of the app's. */
+      const plainModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
+        const loader = /\.m?ts$/.test(path) ? "ts" : "js";
+        let contents = await withData((await pageOf(path)).contents, path);
         if (bundle) contents = unsetPublicEnv(contents, false);
         if (options.hot && browser) contents = await cssModuleNames(contents, path);
         if (options.hot && browser) contents = namedSignals(contents, fileId(root, path), module, false);

@@ -194,6 +194,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   from` names; a component given `({ ação })`, or called `Índice`, read its props
   once and did not update; and what only the server uses was sent where such a name
   was beside it (#551)
+- A page that reads a data file by name (`config.title`, #548) has the right value
+  where two files' names join the same way (`menu.en_title`, `menu_en.title`: it
+  showed the other file's), where a key has an accent (`config.título`: a
+  ReferenceError), and where another module writes to it (`config.theme = "dark"`:
+  it had the file's) (#551)
 
 ### Changed
 

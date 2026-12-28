@@ -50,7 +50,7 @@ interface Side {
 }
 
 /** The app's exports only the server uses, by module. `entries`: the browser build's; `routes`: the app's routes/, `own`: its server, if it has one; `skip`: fk's own source. */
-export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): { gone: (path: string) => Set<string>; used: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean } {
+export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): { gone: (path: string) => Set<string>; used: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean; readsData: (path: string) => boolean; data: () => string[] } {
   const modules = new Map<string, Module | null>();
   /** names imported from a module fk cannot find (an alias of a plugin's): the browser's, whichever module they are of */
   const unknown = new Set<string>();
@@ -341,5 +341,14 @@ export function serverExports(entries: string[], routes: string | undefined, own
   };
   let run: Map<string, Set<string>> | undefined;
   const ran = (path: string, name: string) => (run ??= running()).get(path)?.has(name) === true;
-  return { gone: goneOf, used, ran };
+
+  /** Whether a module imports a file that is no module nor a stylesheet (a data file, see data.ts). */
+  const readsData = (path: string) => {
+    const mod = read(path);
+    const isOther = (at: string | null) => at !== null && !/\.(?:[cm]?[jt]sx?|css)$/.test(at);
+    return mod === null || [...mod.loads, ...mod.stars, ...[...mod.dynamic.values()].flat()].some(isOther) || [...mod.from.values()].some((d) => isOther(d.path));
+  };
+  /** The browser's modules that do. */
+  const data = () => [...browser.loaded].filter((path) => read(path) !== null && readsData(path));
+  return { gone: goneOf, used, ran, readsData, data };
 }

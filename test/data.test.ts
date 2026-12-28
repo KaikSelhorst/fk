@@ -20,6 +20,8 @@ describe("a data file imported by name (#548)", () => {
   write(dir, {
     "c.json": '{ "title": "T", "url": "SECRET", "site": { "name": "N", "tags": ["a", "b"] }, "class": "C", "x-y": 1, "default": "D", "n": 3 }',
     "d.json": '{ "title": "D", "url": "SECRET" }',
+    "c_d.json": '{ "title": "CD", "url": "SECRET" }',
+    "e.json": '{ "título": "É", "t": "x", "d_title": "ED", "url": "SECRET" }',
     "l.json": '["SECRET", "b"]',
     "c.toml": 'title = "TOML"\nurl = "SECRET"\n[site]\nname = "N"\n',
     "c.yaml": "title: YAML\nurl: SECRET\n",
@@ -53,6 +55,10 @@ describe("a data file imported by name (#548)", () => {
       I + "const o = { c: { title: 5 } };\nout(o.c.title, c.title);",
       I + "function f() { return c.title; }\nclass A { v = c.n; get w() { return c.site; } }\nout(f(), new A().v, new A().w.name);",
       I + "out(c.n == 3, c.n === 3, c.n >= 3);",
+      // two names that join the same way, a letter outside ASCII (#551)
+      'import e from "./e.json";\nimport e_d from "./c_d.json";\nout(e.d_title, e_d.title);',
+      'import e from "./e.json";\nout(e.título, e.t);',
+      'import ação from "./e.json";\nout(ação.título, `${ação?.t}`);',
     ]) {
       const { code: named, uses } = dataByName(code, "ts", dir);
       const [before, after] = [await run(code), await run(named)];
@@ -87,6 +93,13 @@ describe("a data file imported by name (#548)", () => {
     expect(dataByName("export const a = 1;", "ts", dir)).toEqual({ code: "export const a = 1;", uses: [] });
     // for a type only: not read
     expect(dataByName(I + "export type C = typeof c;", "ts", dir).uses).toEqual([]);
+  });
+
+  test("a file another module takes whole is left as it was in all: it may write to it (#551)", () => {
+    const code = I + 'import d from "./d.json";\nout(c.title, d.title);';
+    const { code: named, uses } = dataByName(code, "ts", dir, () => false, new Set([join(dir, "c.json")]));
+    expect(named).toBe(code.replace("import d ", "import { title as $fk_0_d_title } ").replace("d.title", "$fk_0_d_title"));
+    expect(uses.map((u) => u.names)).toEqual([["title"]]);
   });
 
   test("what looks like a secret in a data file: less than in code", () => {
@@ -136,6 +149,18 @@ test("fk build sends the values a page names of a data file, and warns of a secr
       "routes/d.tsx": C + 'import { server } from "fk/routes";\nconst db = connect(config.url);\nconst posts = server(async () => db.posts());\nexport default () => <main onClick={() => posts()}>{config.title}</main>;\n',
     }),
   ).toEqual({ code: 0, marks: ["KEEP_T"], warned: [] });
+  // a value another module writes to: the page has the object, not the file's value (#551)
+  build({
+    "lib/theme.ts": 'import config from "./config.json";\nexport const dark = () => { config.title = "DARK"; };\n',
+    "lib/other.json": '{ "name": "KEEP_N", "rest": "REST" }',
+    "routes/a.tsx": 'import config from "../lib/config.json";\nimport other from "../lib/other.json";\nimport { dark } from "../lib/theme";\nexport default () => <main onClick={dark}>{config.title}{other.name}</main>;\n',
+    "routes/b.tsx": 'import config from "../lib/config.json";\nexport default () => <main>{config.other}</main>;\n',
+  });
+  const written = readdirSync(join(app, "dist/client")).filter((f) => f.endsWith(".js")).map((f) => readFileSync(join(app, "dist/client", f), "utf8")).join("\n");
+  const object = /([\w$]+)\.title="DARK"/.exec(written)?.[1];
+  expect(object).toBeDefined();
+  expect(written.split(`${object}.title`).length).toBe(3);
+  expect(written).not.toContain("REST");
   // a file a plugin of the app's reads is left to it
   expect(
     build({
