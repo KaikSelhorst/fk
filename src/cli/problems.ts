@@ -127,21 +127,21 @@ export function habits(code: string, file: string): Problem[] {
   const seen = new Set<string>();
   /** fk/routes' publish, by the names it has here */
   const publishes: string[] = [];
-  for (const m of masked.matchAll(/\b(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/g)) own.add(m[1]!);
-  for (const m of masked.matchAll(/\b(?:const|let|var)\s*[[{]([^\]}=]*)[\]}]\s*=/g)) for (const n of m[1]!.matchAll(/[A-Za-z_$][\w$]*/g)) own.add(n[0]);
+  for (const m of masked.matchAll(/\b(?:function\*?|class|const|let|var)\s+([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)/g)) own.add(m[1]!);
+  for (const m of masked.matchAll(/\b(?:const|let|var)\s*[[{]([^\]}=]*)[\]}]\s*=/g)) for (const n of m[1]!.matchAll(/[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/g)) own.add(n[0]);
   // a function's parameters (`function wrap(useState)`, `(useState) =>`, `useState =>`): its own names too
-  for (const m of masked.matchAll(/\bfunction\b[^(]*\(([^)]*)\)|\(([^()]*)\)\s*(?::[^=]*?)?=>|([A-Za-z_$][\w$]*)\s*=>/g))
-    for (const n of (m[1] ?? m[2] ?? m[3]!).matchAll(/(?<![\w$.:])[A-Za-z_$][\w$]*/g)) own.add(n[0]);
+  for (const m of masked.matchAll(/\bfunction\b[^(]*\(([^)]*)\)|\(([^()]*)\)\s*(?::[^=]*?)?=>|([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*=>/g))
+    for (const n of (m[1] ?? m[2] ?? m[3]!).matchAll(/(?<![\w$\u0080-\uffff.:])[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*/g)) own.add(n[0]);
   // imports and re-exports: `import … from "x"`, `export … from "x"`, `import "x"`, `import("x")`, `require("x")`
   // (the module's name is a string: kept in the code as its quotes, read from the source)
-  const IMPORT = /\b(?:(?:import|export)\s+(type\s+)?([\w$*\s{},]*?)\s*\bfrom\s*|import\s*|(?:import|require)\s*\(\s*)(["'])/g;
+  const IMPORT = /\b(?:(?:import|export)\s+(type\s+)?([\w$\u0080-\uffff*\s{},]*?)\s*\bfrom\s*|import\s*|(?:import|require)\s*\(\s*)(["'])/g;
   for (const m of masked.matchAll(IMPORT)) {
     const q = m.index! + m[0].length - 1;
     const end = code.indexOf(m[3]!, q + 1);
     if (end === -1) continue;
     const from = code.slice(q + 1, end);
     // (`* as R`: the namespace, R; `type X` in the braces: erased, nothing of it runs)
-    const all = [...(m[2] ?? "").replace(/\*\s*as\s+/, "").matchAll(/(type\s+)?(?:([\w$]+)\s+as\s+)?([\w$]+)/g)].filter((n) => n[0] !== "type");
+    const all = [...(m[2] ?? "").replace(/\*\s*as\s+/, "").matchAll(/(type\s+)?(?:([\w$\u0080-\uffff]+)\s+as\s+)?([\w$\u0080-\uffff]+)/g)].filter((n) => n[0] !== "type");
     const names = all.filter((n) => n[1] === undefined).map((n) => ({ imported: n[2] ?? n[3]!, local: n[3]! }));
     const framework = FRAMEWORKS.find(([re]) => re.test(from))?.[1];
     if (framework !== undefined && m[1] === undefined && (names.length > 0 || all.length === 0)) {
@@ -178,7 +178,7 @@ export function habits(code: string, file: string): Problem[] {
   }
   // publish() given a path with a value in it, not its socket's key: read again, a value is another room (#520)
   for (const n of publishes)
-    for (const m of masked.matchAll(new RegExp(`(?<![\\w$.])${n.replace(/\$/g, "\\$")}\\s*(?:<[^()]*>\\s*)?\\(\\s*(["'\`])`, "g"))) {
+    for (const m of masked.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${n.replace(/\$/g, "\\$")}\\s*(?:<[^()]*>\\s*)?\\(\\s*(["'\`])`, "g"))) {
       const q = m.index! + m[0].length - 1;
       // (the masked code has a string's quotes and a template's `${…}`, not their text)
       const text = m[1] === "`" ? /^`[^`]*?\$\{/ : /^(["'])[^"']*\1\s*\+/;
@@ -202,7 +202,7 @@ export function habits(code: string, file: string): Problem[] {
   }
   // a hook called that nothing declares (its type arguments too: `useState<number>(0)`); not a method
   // written with that name (`useState() {`, an object's or a class's)
-  for (const m of masked.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*(?:<[^()<>]*>\s*)?\(/g)) {
+  for (const m of masked.matchAll(/(?<![\w$\u0080-\uffff.])([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?:<[^()<>]*>\s*)?\(/g)) {
     const n = m[1]!;
     if (!HABITS.has(n) || own.has(n) || seen.has(n) || method(masked, m.index! + m[0].length)) continue;
     seen.add(n);

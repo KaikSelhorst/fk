@@ -110,7 +110,7 @@ const countNewlines = (s: string) => {
   return n;
 };
 
-const propKey = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name));
+const propKey = (name: string) => (/^[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*$/.test(name) ? name : JSON.stringify(name));
 
 /**
  * Props as objects in order: each spread is its own source (in the browser, one
@@ -161,13 +161,13 @@ interface ChildValue {
 }
 
 /** An expression's code that makes elements: JSX compiled in it, or a list or a condition of them. */
-const MAKES = /(?<![\w$])_\$(?:tpl|c|if)\(/;
+const MAKES = /(?<![\w$\u0080-\uffff])_\$(?:tpl|c|if)\(/;
 
 /** Local names of the THUNK_PROPS components imported from `module` (`import { For as Each } from "fk"`), each with its own name. */
 function thunkComponents(src: string, module: string): Map<string, string> {
   const out = new Map<string, string>();
   const from = module.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(`import\\s*(?:type\\s+)?(?:[\\w$]+\\s*,\\s*)?\\{([^}]*)\\}\\s*from\\s*["']${from}["']`, "g");
+  const re = new RegExp(`import\\s*(?:type\\s+)?(?:[\\w$\\u0080-\\uffff]+\\s*,\\s*)?\\{([^}]*)\\}\\s*from\\s*["']${from}["']`, "g");
   for (let m; (m = re.exec(src)) !== null; )
     for (const spec of m[1]!.split(",")) {
       const [name, local] = spec.trim().replace(/^type\s+/, "").split(/\s+as\s+/);
@@ -182,8 +182,8 @@ function thunkComponents(src: string, module: string): Map<string, string> {
  */
 function dataNames(src: string): Set<string> {
   const out = new Set<string>();
-  for (const x of src.matchAll(/^[ \t]*import\s+([\w$\s{},*]+?)\s+from\s*["'][^"'\n]*\.(?:jsonc?|json5|toml|ya?ml)["']/gm))
-    for (const n of x[1]!.matchAll(/([\w$]+)\s*(?=[,}]|$)/g)) out.add(n[1]!);
+  for (const x of src.matchAll(/^[ \t]*import\s+([\w$\u0080-\uffff\s{},*]+?)\s+from\s*["'][^"'\n]*\.(?:jsonc?|json5|toml|ya?ml)["']/gm))
+    for (const n of x[1]!.matchAll(/([\w$\u0080-\uffff]+)\s*(?=[,}]|$)/g)) out.add(n[1]!);
   return out;
 }
 
@@ -661,7 +661,7 @@ export class Codegen {
       if (!x.live) return { v: value(x.code), extra: "" };
       const i = values.push(x.code) - 1;
       // (process.env.NAME is written in by the build, by its whole name)
-      const path = text && x.path && !this.isProp(x.code) && !/^\s*process\./.test(x.code) && !this.data.has(/^\s*([\w$]*)/.exec(x.code)![1]!);
+      const path = text && x.path && !this.isProp(x.code) && !/^\s*process\./.test(x.code) && !this.data.has(/^\s*([\w$\u0080-\uffff]*)/.exec(x.code)![1]!);
       if (path) objects.set(i, x.code.trim().replace(/\.[^.]*$/, ""));
       return { v: "v", extra: `, ${x.deref ? 1 : path ? 2 : 0}, ${i}` };
     };

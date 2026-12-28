@@ -28,9 +28,9 @@ const isIdentPart = (c: string) => /[\w$\u0080-\uffff]/.test(c);
 
 const lineOf = (code: string, at: number) => code.slice(0, at).split("\n").length;
 /** A generic arrow function's type parameters in a .tsx module (`<T,>(x: T) =>`, `<T extends X>(…`), not markup. */
-const GENERIC = /^<\s*(?:const\s+)?[A-Za-z_$][\w$]*\s*(?:,|extends\b)/;
+const GENERIC = /^<\s*(?:const\s+)?[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:,|extends\b)/;
 /** One type parameter then a `(`: a function type's (`<T>(x: T) => T`, `<T = any>(…)`), or an element with text (see isType). */
-const TYPE_PARAMETER = /<\s*(?:const\s+)?([A-Za-z_$][\w$]*)\s*(=[^;()]*?)?>\s*(?=\()/y;
+const TYPE_PARAMETER = /<\s*(?:const\s+)?([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(=[^;()]*?)?>\s*(?=\()/y;
 /** Words whose `( … )` is followed by a statement, which may start with a regex. */
 const CONDITION_WORDS = new Set(["if", "while", "for", "with"]);
 
@@ -120,7 +120,7 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
   /** A JSX element or fragment at `<`: blanked but for its `{…}` expressions. */
   const markup = () => {
     let from = i++;
-    while (i < s.length && /[\w$.:-]/.test(s[i]!)) i++;
+    while (i < s.length && /[\w$\u0080-\uffff.:-]/.test(s[i]!)) i++;
     if (tags !== undefined && i > from + 1) tags.push({ name: s.slice(from + 1, i), at: from });
     // its type arguments: `<List<Item> each={…}>`
     if (s[i] === "<")
@@ -262,7 +262,7 @@ export function serverName(code: string, masked: string): string | null {
     if (m[1] !== undefined) continue;
     if (literal(code, m.index! + m[0].length - 1) !== "fk/routes") continue;
     for (const spec of m[2]!.split(",")) {
-      const as = /^server(?:\s+as\s+([A-Za-z_$][\w$]*))?$/.exec(spec.trim());
+      const as = /^server(?:\s+as\s+([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*))?$/.exec(spec.trim());
       if (as) return as[1] ?? "server";
     }
   }
@@ -275,9 +275,9 @@ export function serverName(code: string, masked: string): string | null {
  * ship to the browser).
  */
 export function checkNamespace(code: string, masked: string, file: string): void {
-  for (const m of masked.matchAll(/\bimport\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s*from\s*(["'])/g)) {
+  for (const m of masked.matchAll(/\bimport\s*\*\s*as\s+([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*from\s*(["'])/g)) {
     if (literal(code, m.index! + m[0].length - 1) !== "fk/routes") continue;
-    const use = new RegExp(`(?<![\\w$.])${m[1]!.replace(/\$/g, "\\$")}\\s*\\.\\s*server\\b`).exec(masked);
+    const use = new RegExp(`(?<![\\w$\\u0080-\\uffff.])${m[1]!.replace(/\$/g, "\\$")}\\s*\\.\\s*server\\b`).exec(masked);
     if (use !== null)
       throw new ServerFnError(
         `${file}:${lineOf(masked, use.index)}: server is used through \`import * as ${m[1]}\`: import it by name (\`import { server } from "fk/routes"\`), ` +
@@ -308,7 +308,7 @@ export class ServerFnError extends Error {}
 export function findServerCalls(masked: string, local: string, file: string): ServerCall[] {
   const s = masked;
   const calls: ServerCall[] = [];
-  const word = new RegExp(`(?<![\\w$.])${local.replace(/\$/g, "\\$")}(?![\\w$])`, "g");
+  const word = new RegExp(`(?<![\\w$\\u0080-\\uffff.])${local.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g");
   // the bracket depth at each position, counted once
   const depthAt = new Int32Array(s.length + 1);
   let d = 0;
@@ -348,7 +348,7 @@ export function findServerCalls(masked: string, local: string, file: string): Se
     // (what is in brackets left out: an annotation's `{ a: string; b: number }`)
     let before = "";
     if (depthAt[start] === 0) for (let k = Math.max(0, start - 4000); k < start; k++) before += depthAt[k] === 0 || (depthAt[k] === 1 && /[)\]}]/.test(s[k]!)) ? s[k] : s[k] === "\n" ? "\n" : " ";
-    const decl = depthAt[start] === 0 ? /(?:^|[\n;}])\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::(?:[^=;]|=>)*)?=\s*$/.exec(before) : null;
+    const decl = depthAt[start] === 0 ? /(?:^|[\n;}])\s*(?:export\s+)?const\s+([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?::(?:[^=;]|=>)*)?=\s*$/.exec(before) : null;
     if (decl === null)
       throw new ServerFnError(
         `${file}:${lineOf(s, start)}: server() is called here, not as \`const name = server(…)\` at the module's top level. ` +
@@ -470,7 +470,7 @@ export function browserSide(code: string, masked: string, local: string, file: s
  */
 export function checkLocals(code: string, masked: string, rel: string): void {
   const folder = rel.startsWith("routes/") ? "/" + rel.split("/").slice(1, -1).join("/") : null;
-  for (const m of masked.matchAll(/(?<![\w$.])locals\s*<\s*(["'`])/g)) {
+  for (const m of masked.matchAll(/(?<![\w$\u0080-\uffff.])locals\s*<\s*(["'`])/g)) {
     const key = literal(code, m.index! + m[0].length - 1);
     const k = key === "/" ? "/" : key.replace(/\/+$/, "");
     const ok = k === "/" || (folder !== null && (folder === k || folder.startsWith(k + "/")));

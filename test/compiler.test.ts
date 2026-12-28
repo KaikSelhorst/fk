@@ -90,7 +90,7 @@ describe("compiler", () => {
   test("names with letters past ASCII (a component, an attribute) compiled, not left as JSX for the runtime", () => {
     const out = compile(`const C = () => <div data-ü="1"><Ñandú título={1} /></div>;`);
     expect(out).toContain('_$template("<div data-ü=1>"');
-    expect(out).toContain('_$c(Ñandú, { "título": (1) })');
+    expect(out).toContain('_$c(Ñandú, { título: (1) })');
     expect(compile(`const C = () => <div data-ü="1"><Ñandú /></div>;`, { ssr: true })).not.toContain("<Ñandú");
   });
 

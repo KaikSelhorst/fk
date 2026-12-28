@@ -134,7 +134,7 @@ export class PropsRewriter {
     if (ch === "{" && scope !== undefined && !scope.block && this.brackets.length === scope.level && (!scope.arrow || /=>\s*\{$/.test(tail)))
       scope.block = true;
     // a class's or an enum's body: the first `{` at its depth after its name, a `>` or a `)` (`extends Base<{ a: 1 }>`'s `{` is a type's)
-    const members = ch === "{" && this.body === this.brackets.length && (this.prev === ">" || this.prev === ")" || /^[\w$]+$/.test(this.prev));
+    const members = ch === "{" && this.body === this.brackets.length && (this.prev === ">" || this.prev === ")" || /^[\w$\u0080-\uffff]+$/.test(this.prev));
     if (members) this.body = -1;
     this.brackets.push({ ch, used: false, before: this.prev, src: at, deferred: this.deferred(ch, tail, at), members });
     this.prev = ch;
@@ -171,7 +171,7 @@ export class PropsRewriter {
         if (after !== null && (after[1] === "=>" || !CONTROL.includes(b.before))) this.bail(scope, "redeclares as a parameter");
         // with a return type (`(name): string =>`, `function f(name): string {`): not a ternary's `a ? (name) : …`
         const before = this.src.slice(Math.max(0, b.src - 80), b.src - 1);
-        if (/\bfunction\b\s*\*?\s*[\w$]*\s*$/.test(before) || (/(?:[^=!<>]=|[(,]|\breturn|\basync)\s*$/.test(before) && /^\s*:[^?;]*?=>/.test(this.src.slice(next, next + 200))))
+        if (/\bfunction\b\s*\*?\s*[\w$\u0080-\uffff]*\s*$/.test(before) || (/(?:[^=!<>]=|[(,]|\breturn|\basync)\s*$/.test(before) && /^\s*:[^?;]*?=>/.test(this.src.slice(next, next + 200))))
           this.bail(scope, "redeclares as a parameter");
       }
       // a pattern with a type, first in a parenthesis or after a comma (`({ name }: Q)`): a parameter's
@@ -385,8 +385,8 @@ export class PropsRewriter {
     let j = at - 1;
     while (j >= 0 && /[^\S\n]/.test(this.src[j]!)) j--;
     if (this.src[j] !== "\n") return false;
-    if (this.prev === ">") return /(?:^|[{;,])\s*(?:readonly\s+)?[\w$]+\s*[?!]?\s*:[^?]*$/.test(this.src.slice(this.src.lastIndexOf("\n", j - 1) + 1, j));
-    return this.prev === ")" || this.prev === "lit" || (/^[\w$]/.test(this.prev) && !OPERATORS.includes(this.prev));
+    if (this.prev === ">") return /(?:^|[{;,])\s*(?:readonly\s+)?[\w$\u0080-\uffff]+\s*[?!]?\s*:[^?]*$/.test(this.src.slice(this.src.lastIndexOf("\n", j - 1) + 1, j));
+    return this.prev === ")" || this.prev === "lit" || (/^[\w$\u0080-\uffff]/.test(this.prev) && !OPERATORS.includes(this.prev));
   }
 
   /** Whether the `(` after a word ending at `end` opens a method's parameters: `) {` (or `): T {`) after them. */
@@ -512,8 +512,8 @@ export function matching(s: string, at: number): number | null {
 
 /** A header up to its name: `export default (function name)`, `function Name`, `const Name`. */
 const HEAD =
-  /export\s+default\s+(?:async\s+)?(?<dfn>function\b\s*(?<d>[\w$]*)\s*)?|(?:export\s+)?(?:async\s+)?function\s+(?<fn>[A-Z][\w$]*)\s*|(?:export\s+)?(?:const|let|var)\s+(?<v>[A-Z][\w$]*)\s*/y;
-const VALUE = /\s*(?:async\s+)?(function\b\s*[\w$]*\s*)?/y;
+  /export\s+default\s+(?:async\s+)?(?<dfn>function\b\s*(?<d>[\w$\u0080-\uffff]*)\s*)?|(?:export\s+)?(?:async\s+)?function\s+(?<fn>\p{Lu}[\w$\u0080-\uffff]*)\s*|(?:export\s+)?(?:const|let|var)\s+(?<v>\p{Lu}[\w$\u0080-\uffff]*)\s*/yu;
+const VALUE = /\s*(?:async\s+)?(function\b\s*[\w$\u0080-\uffff]*\s*)?/y;
 
 /**
  * A component's header at `start` (`const Gate = (p) =>`, `function Gate(p) {`, `export default (p) =>`: a
@@ -565,7 +565,7 @@ function angles(s: string, at: number, end: "=" | ">"): number | null {
 }
 
 /** A token before a type (`keyof T`, `| A`), one that is a type, and one after which it goes on (`A | B`, `() => T`, `A.B`). */
-const TYPE_BEFORE = /(?:keyof|typeof|readonly|new|import)(?![\w$])|[|&](?![|&=])/y;
+const TYPE_BEFORE = /(?:keyof|typeof|readonly|new|import)(?![\w$\u0080-\uffff])|[|&](?![|&=])/y;
 const TYPE_NAME = /-?[\w$\u0080-\uffff]+|"[^"\n]*"|'[^'\n]*'|`[^`]*`/y;
 const TYPE_ON = /=>|[|&](?![|&=])|\./y;
 
@@ -640,14 +640,14 @@ function parsePattern(body: string, param: string, slots: string, compile: (from
     const part = raw.trim();
     if (part === "") continue;
     // `...rest`, last: the other props, as an object that keeps their getters
-    const r = /^\.\.\.\s*([A-Za-z_$][\w$]*)$/.exec(part);
+    const r = /^\.\.\.\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)$/.exec(part);
     if (r !== null) {
       if (rest !== null) return null;
       rest = r[1]!;
       continue;
     }
     if (rest !== null) return null;
-    const m = /^([A-Za-z_$][\w$]*)\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?(?:=([\s\S]+))?$/.exec(part);
+    const m = /^([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?::\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*)?(?:=([\s\S]+))?$/.exec(part);
     if (m === null) return null;
     const key = m[1]!;
     keys.push(key);

@@ -152,7 +152,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       if (cut.has(k)) blank(eq + 1, end, " undefined");
       else if (removed.has(k) && !pure && !isLoad(k) && !/\bawait\b/.test(m.slice(eq, end))) {
         // (a server function's call, a signal: no effect, and fk dev reads `const n = signal(` to name it)
-        if (own.has(/^\s*([\w$]*)/.exec(m.slice(eq + 1, end))![1]!)) continue;
+        if (own.has(/^\s*([\w$\u0080-\uffff]*)/.exec(m.slice(eq + 1, end))![1]!)) continue;
         const from = eq + 1;
         const to = from + m.slice(from, end).trimEnd().length;
         edits.push({ start: from, end: from, text: " /* @__PURE__ */ (() => (" }, { start: to, end: to, text: "))()" });
@@ -163,7 +163,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   // the lists they are in (`export { a, b }`, `export { a } from "./b"`)
   if (gone.size > 0)
     for (const [start, end] of statements(m)) {
-      const x = /^\s*export\s*(?:\{([^}]*)\}|\*\s*as\s+([\w$]+))/.exec(m.slice(start, end));
+      const x = /^\s*export\s*(?:\{([^}]*)\}|\*\s*as\s+([\w$\u0080-\uffff]+))/.exec(m.slice(start, end));
       if (x === null) continue;
       if (x[2] !== undefined) {
         if (gone.has(x[2])) blank(start, end);

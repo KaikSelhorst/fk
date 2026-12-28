@@ -86,9 +86,9 @@ const newSplit = (): Split => ({ ops: [], jsx: [], unsafe: false });
 function storesOf(src: string): string[] {
   const names: string[] = [];
   for (const [, list] of src.matchAll(/\bimport\s*\{([^}]*)\}\s*from\s*["']fk["']/g)) {
-    const as = /(?:^|,)\s*store(?:\s+as\s+([\w$]+))?\s*(?:,|$)/.exec(list!);
+    const as = /(?:^|,)\s*store(?:\s+as\s+([\w$\u0080-\uffff]+))?\s*(?:,|$)/.exec(list!);
     if (as === null) continue;
-    const made = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=;\\n]*)?=\\s*${(as[1] ?? "store").replace(/\$/g, "\\$")}\\s*[<(]`, "g");
+    const made = new RegExp(`\\b(?:const|let|var)\\s+([A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*)\\s*(?::[^=;\\n]*)?=\\s*${(as[1] ?? "store").replace(/\$/g, "\\$")}\\s*[<(]`, "g");
     for (const m of src.matchAll(made)) names.push(m[1]!);
   }
   return names;
@@ -249,7 +249,7 @@ export class Scanner {
       const code = !sp.unsafe && sp.jsx.length > 0 && this.waits === f.waits && (f.kind !== "paren" || this.isWhole(pairs)) ? this.branches(out, sp, f.start, out.length) : null;
       if (code !== null) {
         // after a word (`return`), a space keeps them apart
-        out = out.slice(0, f.start) + (/[\w$]$/.test(out.slice(0, f.start)) ? " " : "") + code;
+        out = out.slice(0, f.start) + (/[\w$\u0080-\uffff]$/.test(out.slice(0, f.start)) ? " " : "") + code;
         this.codegen.uses();
         // (its test and its branches run again as they change: no prop in it is read once)
         props.unsay(f.said);
@@ -491,12 +491,12 @@ export class Scanner {
     const from = uncomment(list);
     const made = uncomment(fn);
     // something live: a signal read, or the props (`props`, `_$p`, or the component's own name for them, `p`)
-    const root = /^\s*([A-Za-z_$][\w$]*)\s*[.?]/.exec(from)?.[1];
+    const root = /^\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*[.?]/.exec(from)?.[1];
     // (a store may be the list itself: `const rows = store([…])`)
-    const held = this.stores.includes(/^\s*([A-Za-z_$][\w$]*)\s*(?:[.?[]|$)/.exec(from)?.[1] ?? "");
+    const held = this.stores.includes(/^\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?:[.?[]|$)/.exec(from)?.[1] ?? "");
     if (!held && !/\.value\b/.test(from) && !(root !== undefined && (PARAM.test(root) || root === "props" || this.propsNames.includes(root)))) return null;
     // one parameter: `t =>`, `(t) =>`, `({ id, text }) =>`, `(t: Todo) =>`
-    const head = /^\s*(?:async\s+)?(?:[A-Za-z_$][\w$]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(made);
+    const head = /^\s*(?:async\s+)?(?:[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*|\((.*?)\))\s*(?::[^=]*)?=>/s.exec(made);
     if (head === null || (head[1] !== undefined && (head[1].trim() === "" || topLevelComma(head[1])))) return null;
     // a row runs once per item: a signal or a prop it reads outside its JSX (a template, a component,
     // a branch, whose expressions stay live), as `x + suffix.value` does, would never update it: kept a .map
@@ -508,11 +508,11 @@ export class Scanner {
     }
     const named = (n: string) => n.replace(/\$/g, "\\$");
     const reads = [...[...this.propsNames, ...this.stores, "props"].map(named), "_\\$p\\d*"].join("|");
-    if (/\.value\b/.test(row) || new RegExp(`(?<![\\w$.])(?:${reads})\\s*[.?[]`).test(row)) return null;
+    if (/\.value\b/.test(row) || new RegExp(`(?<![\\w$\\u0080-\\uffff.])(?:${reads})\\s*[.?[]`).test(row)) return null;
     // a store's item is live itself: read outside the row's JSX, or taken apart in its parameter, it would be read once
     if (held) {
-      const item = /^\s*(?:async\s+)?\(?\s*([A-Za-z_$][\w$]*)/.exec(made)?.[1];
-      if (item === undefined || new RegExp(`(?<![\\w$.])${named(item)}(?![\\w$])`).test(row)) return null;
+      const item = /^\s*(?:async\s+)?\(?\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)/.exec(made)?.[1];
+      if (item === undefined || new RegExp(`(?<![\\w$\\u0080-\\uffff.])${named(item)}(?![\\w$\\u0080-\\uffff])`).test(row)) return null;
     }
     this.codegen.uses();
     // `items?.map(…)`: the `?` of its `?.` left out, no list rendering nothing
@@ -549,9 +549,9 @@ export class Scanner {
     }
     let k = open - 1;
     while (k >= 0 && /\s/.test(s[k]!)) k--;
-    if (s.slice(k - 1, k + 1) !== "if" || /[\w$]/.test(s[k - 2] ?? "")) return;
+    if (s.slice(k - 1, k + 1) !== "if" || /[\w$\u0080-\uffff]/.test(s[k - 2] ?? "")) return;
     const test = s.slice(open + 1, j);
-    const props = b.props !== null && !PARAM.test(b.props) && b.who !== "a row's function" ? new RegExp(`(?<![\\w$.])${b.props.replace(/\$/g, "\\$")}\\s*(?:\\.|\\?\\.|\\[)`) : null;
+    const props = b.props !== null && !PARAM.test(b.props) && b.who !== "a row's function" ? new RegExp(`(?<![\\w$\\u0080-\\uffff.])${b.props.replace(/\$/g, "\\$")}\\s*(?:\\.|\\?\\.|\\[)`) : null;
     if (!/\.value\b/.test(test) && !props?.test(test)) return;
     b.warned = true;
     const line = s.slice(0, at).split("\n").length;
@@ -565,7 +565,7 @@ export class Scanner {
   private hasParams(end: number): boolean {
     let j = end - 1;
     while (j >= 0 && /\s/.test(this.src[j]!)) j--;
-    if (this.src[j] !== ")") return /[\w$]/.test(this.src[j] ?? "");
+    if (this.src[j] !== ")") return /[\w$\u0080-\uffff]/.test(this.src[j] ?? "");
     let k = j - 1;
     while (k >= 0 && /\s/.test(this.src[k]!)) k--;
     return this.src[k] !== "(";
@@ -581,7 +581,7 @@ export class Scanner {
     // an arrow's `=>` after its parameters (a return type before it): `const MAX = (1 + 2)` is no component
     if (arrow && !/^\s*(?::[^=]*)?=>/.test(this.src.slice(close + 1, close + 200))) return null;
     const params = uncomment(this.src.slice(open + 1, close)).trim();
-    const props = /^[{[]/.test(params) ? "_$p" : (/^([A-Za-z_$][\w$]*)\s*(?:[:=]|$)/.exec(params)?.[1] ?? null);
+    const props = /^[{[]/.test(params) ? "_$p" : (/^([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?:[:=]|$)/.exec(params)?.[1] ?? null);
     return { arrow, props, who: h.name ?? "The default export" };
   }
 
@@ -629,7 +629,7 @@ export class Scanner {
       }
       if (k >= s.length || ";,:)]}".includes(s[k]!)) return true;
       if (s.slice(end, k).includes("\n") && this.startsStatement(k)) return true;
-      const cast = /^(?:as|satisfies)(?![\w$])/.exec(s.slice(k, k + 10));
+      const cast = /^(?:as|satisfies)(?![\w$\u0080-\uffff])/.exec(s.slice(k, k + 10));
       if (cast !== null) end = pastType(s, k + cast[0].length);
       else if (s[k] === "!" && s[k + 1] !== "=") end = k + 1;
       else return false;

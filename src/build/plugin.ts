@@ -153,11 +153,11 @@ function usesRouter(root: string): boolean {
 }
 
 /** A module's top-level components: capitalized functions, classes and constants. */
-const COMPONENT = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+|const\s+|let\s+|var\s+|class\s+)([A-Z][\w$]*)/gm;
+const COMPONENT = /^(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+|const\s+|let\s+|var\s+|class\s+)(\p{Lu}[\w$\u0080-\uffff]*)/gmu;
 /** Exports that are not components (a store, a signal, a helper): the module cannot take its update alone. */
 const OTHER_EXPORT = /^export\s+(?:async\s+)?(?:const|let|var|function\*?|class)\s+(?!(?:load|paths)\b)[a-z_$]|^export\s*(?:\{|\*)/m;
 /** `export default` of an expression (an anonymous component), at a line's start or after a `;` (the compiler writes its templates on line 1, before it, so every other line stays: #143). */
-const DEFAULT_EXPR = /(?:^|;)[ \t]*export\s+default\s+(?!(?:async\s+)?function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])/m;
+const DEFAULT_EXPR = /(?:^|;)[ \t]*export\s+default\s+(?!(?:async\s+)?function\s*\*?\s*[A-Za-z_$\u0080-\uffff]|class\s+[A-Za-z_$\u0080-\uffff])/m;
 
 /** A module's code with its components registered for hot updates (see the hot option). */
 function hotModule(source: string, code: string, path: string, module: string, ssr: boolean): string {
@@ -336,7 +336,7 @@ function namedSignals(code: string, file: string, module: string, jsx = true): s
 }
 
 /** `const name = fn(` (`let`, `var`; a type annotation, type arguments, nested ones too): name, fn. */
-const NAMED_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]+?)?=\s*([A-Za-z_$][\w$]*)\s*(?:<[^;]*?>)?\s*\(/g;
+const NAMED_DECL = /\b(?:const|let|var)\s+([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?::[^=;]+?)?=\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*(?:<[^;]*?>)?\s*\(/g;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -375,7 +375,7 @@ async function cssModuleNames(code: string, path: string): Promise<string> {
   for (let i = decls.length - 1; i >= 0; i--) {
     const d = decls[i]!;
     const js = await cssModule(Bun.resolveSync(d.spec, dirname(path)));
-    const m = /=\s*(\{[^]*?\});?\s*export\s*\{\s*[\w$]+\s+as\s+default\s*\}/.exec(js);
+    const m = /=\s*(\{[^]*?\});?\s*export\s*\{\s*[\w$\u0080-\uffff]+\s+as\s+default\s*\}/.exec(js);
     if (m === null) throw new Error(`${relative(process.cwd(), path)}: the names of ${d.spec} were not found in Bun's output`);
     const names = new Function(`return ${m[1]}`)() as Record<string, string>;
     const first = Object.keys(names)[0];
@@ -392,7 +392,7 @@ async function cssModuleNames(code: string, path: string): Promise<string> {
 const PRAGMA = /@jsxImportSource\s+(\S+)/;
 
 /** A read of the environment: `process.env`, `import.meta.env` or `Bun.env`, and the name read (`.NAME` or `["NAME"]`), if any. */
-const ENV_READ = /(?<![\w$.])(process\s*\.\s*env|import\s*\.\s*meta\s*\.\s*env|Bun\s*\.\s*env)\b(?:\s*\.\s*([A-Za-z_$][\w$]*)|\s*(\[))?/g;
+const ENV_READ = /(?<![\w$\u0080-\uffff.])(process\s*\.\s*env|import\s*\.\s*meta\s*\.\s*env|Bun\s*\.\s*env)\b(?:\s*\.\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)|\s*(\[))?/g;
 
 /**
  * `process.env.PUBLIC_NAME` of a variable that is not set, as `undefined`
@@ -402,7 +402,7 @@ const ENV_READ = /(?<![\w$.])(process\s*\.\s*env|import\s*\.\s*meta\s*\.\s*env|B
  */
 function unsetPublicEnv(code: string, jsx: boolean): string {
   if (!/\bPUBLIC_/.test(code)) return code;
-  const reads = [...mask(code, jsx).matchAll(/(?<![\w$.])process\s*\.\s*env\s*\.\s*(PUBLIC_[\w$]*)/g)].filter((m) => process.env[m[1]!] === undefined);
+  const reads = [...mask(code, jsx).matchAll(/(?<![\w$\u0080-\uffff.])process\s*\.\s*env\s*\.\s*(PUBLIC_[\w$\u0080-\uffff]*)/g)].filter((m) => process.env[m[1]!] === undefined);
   for (let i = reads.length - 1; i >= 0; i--) {
     const m = reads[i]!;
     code = code.slice(0, m.index) + "undefined" + code.slice(m.index + m[0].length);

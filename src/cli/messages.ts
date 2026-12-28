@@ -137,8 +137,8 @@ function declaredMessages(file: string): Map<string, Declared> {
   const ESCAPE_OR_HOLE = /\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|\r\n|[\s\S])|\$\{/g;
   const out = new Map<string, Declared>();
   const code = readFileSync(file, "utf8");
-  for (const m of code.matchAll(/^export const ([A-Za-z_$][\w$]*)\s*=\s*(.*)$/gm)) out.set(m[1]!, { params: "", names: [], text: undefined });
-  const simple = /^export const ([A-Za-z_$][\w$]*)\s*=\s*\(([^)]*)\)\s*(?::\s*string\s*)?=>\s*(`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*;?\s*$/gm;
+  for (const m of code.matchAll(/^export const ([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*=\s*(.*)$/gm)) out.set(m[1]!, { params: "", names: [], text: undefined });
+  const simple = /^export const ([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*=\s*\(([^)]*)\)\s*(?::\s*string\s*)?=>\s*(`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*;?\s*$/gm;
   for (const m of code.matchAll(simple)) {
     const params = m[2]!.trim();
     const names = params === "" ? [] : params.split(",").map((p) => p.split(":")[0]!.trim());
@@ -147,7 +147,7 @@ function declaredMessages(file: string): Map<string, Declared> {
     if (lit.startsWith("`")) {
       lit = lit.slice(1, -1);
       // only its parameters put in: any other expression is logic
-      const rest = lit.replace(/\$\{\s*([A-Za-z_$][\w$]*)\s*\}/g, (all, n: string) => (names.includes(n) ? `{${n}}` : all));
+      const rest = lit.replace(/\$\{\s*([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*\}/g, (all, n: string) => (names.includes(n) ? `{${n}}` : all));
       let logic = false;
       // escapes read back in one pass: an escaped `\${` is text, one not escaped is logic
       const read = rest.replace(ESCAPE_OR_HOLE, (all, e: string | undefined) => (e === undefined ? ((logic = true), all) : unescaped(e)));
@@ -172,7 +172,7 @@ function unescaped(e: string): string {
  */
 function asTemplate(text: string, names: string[]): string {
   const escaped = text.replace(/[\\`\n\r\u2028\u2029]|\$\{/g, (c) => (c === "\n" ? "\\n" : c === "\r" ? "\\r" : c === "\u2028" ? "\\u2028" : c === "\u2029" ? "\\u2029" : "\\" + c));
-  return "`" + escaped.replace(/\{([A-Za-z_$][\w$]*)\}/g, (all, n: string) => (names.includes(n) ? "${" + n + "}" : all)) + "`";
+  return "`" + escaped.replace(/\{([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\}/g, (all, n: string) => (names.includes(n) ? "${" + n + "}" : all)) + "`";
 }
 
 /**
@@ -229,7 +229,7 @@ export function messagesCommand(a: string[]) {
         console.warn(`\x1b[33mfk\x1b[0m ${file}: \`${k}\` has logic (a plural, JSX): edit it in ${relative(root, target)}`);
         continue;
       }
-      const unknown = [...text.matchAll(/\{([A-Za-z_$][\w$]*)\}/g)].map((m) => m[1]!).filter((n) => !d.names.includes(n));
+      const unknown = [...text.matchAll(/\{([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\}/g)].map((m) => m[1]!).filter((n) => !d.names.includes(n));
       if (unknown.length > 0) {
         console.warn(`\x1b[33mfk\x1b[0m ${file}: \`${k}\` names {${unknown.join("}, {")}}, which \`${k}\` does not take (${d.names.join(", ") || "none"}): left as text`);
       }
@@ -268,7 +268,7 @@ export function routeMessages(file: string, names: string[], root: string, skip:
       continue;
     }
     // what messages() gives, read by a computed key or spread: every message
-    const vars = [...code.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*messages\(\)/g)].map((m) => m[1]!);
+    const vars = [...code.matchAll(/(?:const|let|var)\s+([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*=\s*messages\(\)/g)].map((m) => m[1]!);
     if (/messages\(\)\s*\[/.test(code) || vars.some((v) => new RegExp(`(?:\\b${v}\\s*\\[|\\.\\.\\.${v}\\b)`).test(code))) return names;
     for (const n of names) if (!found.has(n) && new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(code)) found.add(n);
     const loader = f.endsWith(".tsx") ? "tsx" : f.endsWith(".jsx") ? "jsx" : f.endsWith(".js") ? "js" : "ts";

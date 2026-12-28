@@ -145,7 +145,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
       if (own !== undefined && it.refs.size > 0) {
         const text = asked!.page.slice(own.start, own.end);
         try {
-          if (text !== code.slice(it.start, it.end)) page.set(k, named(live(it.decl === undefined ? text : `const ${text};`), [...it.refs].filter((n) => !it.names.includes(n) && /^[\w$]+$/.test(n)), "js"));
+          if (text !== code.slice(it.start, it.end)) page.set(k, named(live(it.decl === undefined ? text : `const ${text};`), [...it.refs].filter((n) => !it.names.includes(n) && /^[\w$\u0080-\uffff]+$/.test(n)), "js"));
         } catch {
           // (all its names, then)
         }
@@ -153,11 +153,11 @@ export function serverExports(entries: string[], routes: string | undefined, own
       const text = m.slice(it.start, it.end);
       for (const { ns } of (s as Scan).imports) {
         if (ns === undefined || !it.refs.has(ns)) continue;
-        const uses = [...text.matchAll(new RegExp(`(?<![\\w$.])${ns.replace(/\$/g, "\\$")}(?![\\w$])(?:\\s*\\??\\.\\s*([\\w$]+))?`, "g"))].map((x) => x[1]);
+        const uses = [...text.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${ns.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])(?:\\s*\\??\\.\\s*([\\w$\\u0080-\\uffff]+))?`, "g"))].map((x) => x[1]);
         const of = members.get(k) ?? new Map<string, string[] | null>();
         members.set(k, of.set(ns, uses.includes(undefined) ? null : (uses as string[])));
       }
-      for (const x of text.matchAll(/(?<![\w$.])import\s*\(\s*(["'])/g)) {
+      for (const x of text.matchAll(/(?<![\w$\u0080-\uffff.])import\s*\(\s*(["'])/g)) {
         const q = it.start + x.index + x[0].length;
         const at = find(code.slice(q, code.indexOf(x[1]!, q)), [], true);
         if (at !== null) dynamic.set(k, [...(dynamic.get(k) ?? []), at]);
@@ -320,7 +320,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
       seen.set(path, (seen.get(path) ?? new Set()).add(k));
       // (a component's code is the app's to send)
       const text = mod.code.slice(it.start, it.end);
-      if (it.pure && it.names.some((n) => n === "default" || /^[A-Z]\w*[a-z]/.test(n)) && /=>|\bfunction\b|\bclass\b/.test(text)) continue;
+      if (it.pure && it.names.some((n) => n === "default" || /^\p{Lu}.*\p{Ll}/u.test(n)) && /=>|\bfunction\b|\bclass\b/.test(text)) continue;
       const whole = it.decl === undefined ? text : `const ${text};`;
       const own = (n: string) => mod.declared.has(n) || mod.from.has(n);
       const sides = eachSide(whole, "js", own);

@@ -88,7 +88,7 @@ export interface Analysis {
 }
 
 const KEYWORD_START =
-  /^(?:import\b(?!\s*[.(])|export\b|const\b|let\b(?=\s*[\w$[{])|var\b|function\b|async\s+function\b|class\b|abstract\s+class\b|interface\b|type\s+[\w$]+\s*[=<]|declare\b|enum\b|@)/;
+  /^(?:import\b(?!\s*[.(])|export\b|const\b|let\b(?=\s*[\w$\u0080-\uffff[{])|var\b|function\b|async\s+function\b|class\b|abstract\s+class\b|interface\b|type\s+[\w$\u0080-\uffff]+\s*[=<]|declare\b|enum\b|@)/;
 /** A part with fewer characters of code than this goes in the base (see analyze). */
 const SMALL = 800;
 const IDENT = /[A-Za-z_$\u0080-￿][\w$\u0080-￿]*/g;
@@ -103,7 +103,7 @@ const RESERVED = new Set(
  * the base.
  */
 export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), small = SMALL): Analysis | string {
-  if (/(?<![\w$.])import\s*\.\s*meta\b/.test(mask(code, false))) return "import.meta (a part's URL is not the file's)";
+  if (/(?<![\w$\u0080-\uffff.])import\s*\.\s*meta\b/.test(mask(code, false))) return "import.meta (a part's URL is not the file's)";
   const read = scan(code, pureCalls);
   if (typeof read === "string") return read;
   const { m, imports, exports, stars, specs, items, declared } = read;
@@ -208,7 +208,7 @@ export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<
 /** Whether the masked code writes to `name` (`name = …`, `name += …`, `name++`): a local of that name too (a bigger part, never a broken one). */
 function assigned(m: string, name: string): boolean {
   const n = name.replace(/\$/g, "\\$");
-  return new RegExp(`(?<![\\w$.])${n}\\s*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])|(?:\\+\\+|--)\\s*${n}(?![\\w$])|(?<![\\w$.])${n}\\s*(?:\\+\\+|--)`).test(m);
+  return new RegExp(`(?<![\\w$\\u0080-\\uffff.])${n}\\s*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])|(?:\\+\\+|--)\\s*${n}(?![\\w$\\u0080-\\uffff])|(?<![\\w$\\u0080-\\uffff.])${n}\\s*(?:\\+\\+|--)`).test(m);
 }
 
 /** A module read (see analyze): its imports, exports and top-level items, each item's references filled. */
@@ -231,7 +231,7 @@ export interface Scan {
  */
 export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set()): Scan | string {
   const m = mask(code, false);
-  if (/(?<![\w$.])(?:eval|require)\s*\(|(?<![\w$.])with\s*\(|(?<![\w$.])(?:module\.exports|exports\.)|\bexport\s*=|\bimport\s+[\w$]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
+  if (/(?<![\w$\u0080-\uffff.])(?:eval|require)\s*\(|(?<![\w$\u0080-\uffff.])with\s*\(|(?<![\w$\u0080-\uffff.])(?:module\.exports|exports\.)|\bexport\s*=|\bimport\s+[\w$\u0080-\uffff]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
   const stmts = statements(m);
   const imports: ImportDecl[] = [];
   const exports = new Map<string, Export>();
@@ -276,7 +276,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
       } else if (!typeOnly) for (const [a, b] of list) lists.push([a, b]);
       continue;
     }
-    if ((x = /^export\s*\*\s*(?:as\s+([\w$]+)\s*)?from\s*["']/.exec(head))) {
+    if ((x = /^export\s*\*\s*(?:as\s+([\w$\u0080-\uffff]+)\s*)?from\s*["']/.exec(head))) {
       const spec = str(s + x[0].length - 1);
       specs.push(spec);
       if (x[1]) exports.set(x[1], { kind: "ns", spec });
@@ -284,14 +284,14 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
       continue;
     }
     // types and declarations of types: nothing at runtime
-    if (/^(?:export\s+)?(?:declare\b|interface\b|type\s+[\w$]+\s*[=<])/.test(head)) continue;
+    if (/^(?:export\s+)?(?:declare\b|interface\b|type\s+[\w$\u0080-\uffff]+\s*[=<])/.test(head)) continue;
     const exported = /^export\b/.test(head);
     const body = exported ? head.replace(/^export\s+/, "") : head;
     const off = s + (head.length - body.length);
     // export default …
     if ((x = /^default\b\s*/.exec(body))) {
       const rest = body.slice(x[0].length);
-      const fn = /^(?:async\s+)?function\b\s*\*?\s*([\w$]+)?/.exec(rest) ?? /^class\b\s*([\w$]+)?/.exec(rest);
+      const fn = /^(?:async\s+)?function\b\s*\*?\s*([\w$\u0080-\uffff]+)?/.exec(rest) ?? /^class\b\s*([\w$\u0080-\uffff]+)?/.exec(rest);
       const local = fn?.[1];
       const cls = fn !== null && /^class\b/.test(rest);
       const pure = fn !== null ? !cls || pureClass(m, off + x[0].length, end) : pureExpr(code, m, off + x[0].length, end, new Set());
@@ -300,19 +300,19 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
       continue;
     }
     // a namespace's code (TypeScript's, `namespace Util {}`): a value of its own, kept whole
-    if (/^(?:namespace|module)\s+[\w$]/.test(body)) return "a namespace";
-    if ((x = /^(?:async\s+)?function\b\s*\*?\s*([\w$]+)/.exec(body))) {
+    if (/^(?:namespace|module)\s+[\w$\u0080-\uffff]/.test(body)) return "a namespace";
+    if ((x = /^(?:async\s+)?function\b\s*\*?\s*([\w$\u0080-\uffff]+)/.exec(body))) {
       // written to (`handler = f`, here or in a function): as a let, one part with what writes it (an import is read-only)
       items.push({ start: s, end, names: [x[1]!], pure: true, mutable: assigned(m, x[1]!), refs: new Set(), exported: exported && "named" });
       if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
       continue;
     }
-    if ((x = /^(?:abstract\s+)?class\s+([\w$]+)/.exec(body))) {
+    if ((x = /^(?:abstract\s+)?class\s+([\w$\u0080-\uffff]+)/.exec(body))) {
       items.push({ start: s, end, names: [x[1]!], pure: pureClass(m, off, end), mutable: assigned(m, x[1]!), refs: new Set(), exported: exported && "named" });
       if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
       continue;
     }
-    if ((x = /^(?:const\s+)?enum\s+([\w$]+)/.exec(body))) {
+    if ((x = /^(?:const\s+)?enum\s+([\w$\u0080-\uffff]+)/.exec(body))) {
       items.push({ start: s, end, names: [x[1]!], pure: true, mutable: false, refs: new Set(), exported: exported && "named" });
       if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
       continue;
@@ -479,9 +479,9 @@ function parseImport(code: string, m: string, head: string, s: number, end: numb
   const clause = head.slice(6, fromAt < 0 ? q : fromAt).trim();
   const d: ImportDecl = { spec, named: [], start: s, end };
   if (clause === "") return d;
-  const def = /^([\w$]+)\s*(?:,|$)/.exec(clause);
+  const def = /^([\w$\u0080-\uffff]+)\s*(?:,|$)/.exec(clause);
   if (def) d.named.push(["default", def[1]!]);
-  const ns = /\*\s*as\s+([\w$]+)/.exec(clause);
+  const ns = /\*\s*as\s+([\w$\u0080-\uffff]+)/.exec(clause);
   if (ns) d.ns = ns[1]!;
   const braces = /\{([^}]*)\}/.exec(clause);
   // (from the file's text, as above)
@@ -510,7 +510,7 @@ function named(list: string): [string, string][] {
   for (const raw of list.split(",")) {
     const p = raw.trim();
     if (p === "" || /^type\s/.test(p)) continue;
-    const x = /^([\w$]+|"[^"]*"|'[^']*')(?:\s+as\s+([\w$]+|"[^"]*"|'[^']*'))?$/.exec(p);
+    const x = /^([\w$\u0080-\uffff]+|"[^"]*"|'[^']*')(?:\s+as\s+([\w$\u0080-\uffff]+|"[^"]*"|'[^']*'))?$/.exec(p);
     if (!x) continue;
     const unq = (s: string) => s.replace(/^["']|["']$/g, "");
     out.push([unq(x[1]!), unq(x[2] ?? x[1]!)]);
@@ -551,8 +551,8 @@ export function statements(m: string): [number, number][] {
       if (depth === 0 && c === "}" && declares && body) close(i + 1);
     } else if (depth === 0 && c === ";") {
       // (`if (a) b(); else c();`, `do b(); while (a)`: one statement)
-      const next = /^\s*(else|while)(?![\w$])/.exec(m.slice(i + 1, i + 1 + 400))?.[1];
-      if (next !== "else" && !(next === "while" && /(?<![\w$.])do(?![\w$])/.test(m.slice(start, i)))) close(i + 1);
+      const next = /^\s*(else|while)(?![\w$\u0080-\uffff])/.exec(m.slice(i + 1, i + 1 + 400))?.[1];
+      if (next !== "else" && !(next === "while" && /(?<![\w$\u0080-\uffff.])do(?![\w$\u0080-\uffff])/.test(m.slice(start, i)))) close(i + 1);
     } else if (depth === 0 && c === "\n" && seen) {
       // a new statement on the next line: it starts with a declaration's keyword, and this one cannot go on
       let j = i + 1;
@@ -584,7 +584,7 @@ function declarators(m: string, from: number, to: number): { name: string; start
       else if (depth === 0 && c === "=" && eq < 0 && m[j + 1] !== "=" && m[j + 1] !== ">" && !"=!<>".includes(m[j - 1]!)) eq = j;
       else if (depth === 0 && c === ",") {
         // another declarator only if a name and `=`, `,`, `;`, `:` or the end follow (not a type's `Record<a, b>`)
-        if (/^\s*[A-Za-z_$][\w$]*\s*(?:[=,;:]|$)/.test(m.slice(j + 1, to))) {
+        if (/^\s*[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:[=,;:]|$)/.test(m.slice(j + 1, to))) {
           end = j;
           break;
         }
@@ -720,8 +720,8 @@ export function pureExpr(code: string, m: string, from: number, to: number, pure
   };
   for (let i = 0; i < t.length; i++) {
     // function (…) { … }, function name(…) { … }
-    const fn = (t[i] === "f" || t[i] === "a") && (i === 0 || !/[\w$]/.test(t[i - 1]!)) ? /^(?:async\s+)?function\b\s*\*?\s*[\w$]*\s*/.exec(t.slice(i, i + 200)) : null;
-    if (fn && (i === 0 || !/[\w$]/.test(t[i - 1]!))) {
+    const fn = (t[i] === "f" || t[i] === "a") && (i === 0 || !/[\w$\u0080-\uffff]/.test(t[i - 1]!)) ? /^(?:async\s+)?function\b\s*\*?\s*[\w$\u0080-\uffff]*\s*/.exec(t.slice(i, i + 200)) : null;
+    if (fn && (i === 0 || !/[\w$\u0080-\uffff]/.test(t[i - 1]!))) {
       const p = i + fn[0].length;
       if (t[p] !== "(") return false;
       const pe = match(p);
@@ -746,7 +746,7 @@ export function pureExpr(code: string, m: string, from: number, to: number, pure
             if (d === 0) break;
           }
         }
-      } else while (ps > 0 && /[\w$]/.test(t[ps - 1]!)) ps--;
+      } else while (ps > 0 && /[\w$\u0080-\uffff]/.test(t[ps - 1]!)) ps--;
       if (ps < 0) return false;
       // a generic's or `async`'s head before it is part of the function
       let bs = i + 2;
@@ -780,7 +780,7 @@ export function pureExpr(code: string, m: string, from: number, to: number, pure
     // a method in an object literal: name(…) { … }
     if (t[i] === "(" && !skip[i]) {
       const pe = match(i);
-      if (pe > 0 && /^\s*\{/.test(t.slice(pe + 1)) && /[\w$]\s*$/.test(t.slice(0, i))) {
+      if (pe > 0 && /^\s*\{/.test(t.slice(pe + 1)) && /[\w$\u0080-\uffff]\s*$/.test(t.slice(0, i))) {
         const bo = t.indexOf("{", pe);
         const be = match(bo);
         if (be < 0) return false;
@@ -791,24 +791,24 @@ export function pureExpr(code: string, m: string, from: number, to: number, pure
   }
   let rest = "";
   for (let i = 0; i < t.length; i++) rest += skip[i] ? " " : t[i];
-  if (/(?<![\w$])(?:new|delete|await|yield|class|import|instanceof|in|this|super)(?![\w$])/.test(rest)) return false;
-  if (/\+\+|--|\.\.\.|\$\{|[\w$)\]]\s*`/.test(rest)) return false;
+  if (/(?<![\w$\u0080-\uffff])(?:new|delete|await|yield|class|import|instanceof|in|this|super)(?![\w$\u0080-\uffff])/.test(rest)) return false;
+  if (/\+\+|--|\.\.\.|\$\{|[\w$\u0080-\uffff)\]]\s*`/.test(rest)) return false;
   if (/(?<![=!<>])=(?![=>])/.test(rest)) return false;
   // a member read (not a number's point, not a spread)
-  if (/(?<![\d.])\.(?=\s*[A-Za-z_$])|\?\.|[\w$)\]]\s*\[/.test(rest)) return false;
+  if (/(?<![\d.])\.(?=\s*[A-Za-z_$\u0080-\uffff])|\?\.|[\w$\u0080-\uffff)\]]\s*\[/.test(rest)) return false;
   // calls: only /* @__PURE__ */ ones and the known pure functions
   for (let p = rest.indexOf("("); p >= 0; p = rest.indexOf("(", p + 1)) {
     // the word just before the parenthesis, if any (spaces between allowed)
     let e = p;
     while (e > 0 && /\s/.test(rest[e - 1]!)) e--;
     let b0 = e;
-    while (b0 > 0 && /[\w$]/.test(rest[b0 - 1]!)) b0--;
+    while (b0 > 0 && /[\w$\u0080-\uffff]/.test(rest[b0 - 1]!)) b0--;
     const at = b0;
     const callee = b0 < e ? rest.slice(b0, e) : undefined;
     const before = rest.slice(Math.max(0, e - 200), e).trimEnd();
     if (callee === undefined) {
       // a group `(a + b)`, unless it follows a value (a call of a call's result)
-      if (/[\w$)\]]$/.test(before)) return false;
+      if (/[\w$\u0080-\uffff)\]]$/.test(before)) return false;
       continue;
     }
     // `typeof (x)`, `void (0)`: not calls

@@ -22,7 +22,7 @@ export function named(code: string, names: string[], loader: "tsx" | "ts" | "js"
 }
 
 /** The test that says "on the server" (`typeof window === "undefined"`), as Bun writes it: it names the browser's, and is not for it. */
-const ON_SERVER = new RegExp(`(?<![\\w$.])typeof (?:${BROWSER.join("|")}) ===? (["'\`])undefined\\1|(["'\`])undefined\\2 ===? typeof (?:${BROWSER.join("|")})(?![\\w$])`, "g");
+const ON_SERVER = new RegExp(`(?<![\\w$\\u0080-\\uffff.])typeof (?:${BROWSER.join("|")}) ===? (["'\`])undefined\\1|(["'\`])undefined\\2 ===? typeof (?:${BROWSER.join("|")})(?![\\w$\\u0080-\\uffff])`, "g");
 
 /** Whether the code is for the browser only: it names what only a browser has (`if (typeof window !== "undefined")`), and not a name of the module's own (`own`). */
 export function forBrowser(code: string, own: (name: string) => boolean, loader: "tsx" | "ts" | "js"): boolean {
@@ -62,8 +62,8 @@ export function asJavaScript(code: string, loader: "tsx" | "ts" | "js"): string 
 }
 
 /** A name of the page's, where the code means the global: Bun's parser puts it there, in place of `window`. */
-const GLOBAL = /\$fk_(window|document)(?![\w$])/g;
-const TYPEOF = /typeof \$fk_(?:window|document)(?![\w$]|\s*(?:\??\.|\[|\())/g;
+const GLOBAL = /\$fk_(window|document)(?![\w$\u0080-\uffff])/g;
+const TYPEOF = /typeof \$fk_(?:window|document)(?![\w$\u0080-\uffff]|\s*(?:\??\.|\[|\())/g;
 
 /** A module that asks `typeof window` or `typeof document`: as Bun writes it, and with the answer given. */
 export interface Asked {
@@ -117,7 +117,7 @@ export function live(code: string): string {
 }
 
 /** What Bun does not write again: a call's `@__PURE__`, by which the bundler drops what is unused, and an import's `with { type: "text" }`. */
-const PURE = /\/\*\s*[@#]__PURE__\s*\*\/\s*(new\s+)?(?:(?!(?:async|await|class|function|import|new|yield)\b)([A-Za-z_$][\w$]*(?:\.[\w$]+)*)|(?=\())/g;
+const PURE = /\/\*\s*[@#]__PURE__\s*\*\/\s*(new\s+)?(?:(?!(?:async|await|class|function|import|new|yield)\b)([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*(?:\.[\w$\u0080-\uffff]+)*)|(?=\())/g;
 const WITH = /(\bfrom\s*|\bimport\s*)(["'])([^"'\n]+)\2(\s*with\s*\{[^}]*\})/g;
 
 /**
@@ -133,7 +133,7 @@ export function forPage(code: string, loader: "tsx" | "ts" | "js"): string {
   const asked = askWindow(marked, loader);
   if (asked === undefined) return code;
   return live(asked.page)
-    .replace(/(\bnew )?\$fk_pure_(?:\[([\w$.]+)\])?/g, (_, made, name) => `/* @__PURE__ */ ${made ?? ""}${name ?? ""}`)
+    .replace(/(\bnew )?\$fk_pure_(?:\[([\w$\u0080-\uffff.]+)\])?/g, (_, made, name) => `/* @__PURE__ */ ${made ?? ""}${name ?? ""}`)
     .replace(/\?fk_with_(\d+)_(["'])/g, (_, k, q) => q + withs[Number(k)]);
 }
 
@@ -151,7 +151,7 @@ export function eachSide(statement: string, loader: "tsx" | "ts" | "js", own: (n
 /** Whether both sides name it: one only the page does is for the browser, one only the server does is not sent. */
 export function onBoth(sides: { page: string; server: string } | undefined, name: string): boolean {
   if (sides === undefined) return true;
-  const it = new RegExp(`(?<![\\w$])${name.replace(/\$/g, "\\$")}(?![\\w$])`);
+  const it = new RegExp(`(?<![\\w$\\u0080-\\uffff])${name.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`);
   return it.test(sides.page) && it.test(sides.server);
 }
 
@@ -163,7 +163,7 @@ export function runsAtLoad({ m, items, exports, imports }: Scan, used: (name: st
     if (it.names.length === 0) return [k];
     if (it.pure || it.names.some((n) => taken.has(n) || items.some((o) => o.refs.has(n)))) return [];
     // (a signal, a server function)
-    return it.eq !== undefined && it.eq >= 0 && own.has(/^\s*([\w$]*)/.exec(m.slice(it.eq + 1, it.end))![1]!) ? [] : [k];
+    return it.eq !== undefined && it.eq >= 0 && own.has(/^\s*([\w$\u0080-\uffff]*)/.exec(m.slice(it.eq + 1, it.end))![1]!) ? [] : [k];
   });
 }
 
@@ -179,7 +179,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   // (most modules have no such text: not read)
   let some = false;
   for (const x of code.matchAll(/(["'`])([^"'`\s]{6,})\1/g))
-    if (looksSecret(x[2]!, /([\w$]+)["']?\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(code.slice(Math.max(0, x.index - 60), x.index))?.[1] ?? "")) {
+    if (looksSecret(x[2]!, /([\w$\u0080-\uffff]+)["']?\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(code.slice(Math.max(0, x.index - 60), x.index))?.[1] ?? "")) {
       some = true;
       break;
     }
@@ -210,7 +210,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
       for (const r of refs) if (left === undefined || left.includes(r)) next.push(...(declared.get(r) ?? []));
       // (a text in a function is what the function shows, or sends, itself)
       if (names.length === 0 || /=>|\bfunction\b|\bclass\b/.test(text)) continue;
-      for (const x of text.matchAll(/[{,]\s*(?:[\w$]+|(["'])\s*\1)\s*:\s*(["'`])[^"'`]*?\2/g)) {
+      for (const x of text.matchAll(/[{,]\s*(?:[\w$\u0080-\uffff]+|(["'])\s*\1)\s*:\s*(["'`])[^"'`]*?\2/g)) {
         const from = start + x.index + x[0].lastIndexOf(x[2]!, x[0].length - 2);
         if (isURLWithPassword(code.slice(from + 1, start + x.index + x[0].length - 1))) objects.add(from);
       }
@@ -225,7 +225,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
     const texts = [...text.matchAll(/(["'`])[^"'`]*?\1/g)].flatMap((x) => {
       const from = start + x.index;
       const to = from + x[0].length;
-      const name = /(?:([\w$]+)|(["'])\s*\2)\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(text.slice(0, x.index));
+      const name = /(?:([\w$\u0080-\uffff]+)|(["'])\s*\2)\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(text.slice(0, x.index));
       const key = name === null ? "" : (name[1] ?? code.slice(start + name.index + 1, start + name.index + name[0].lastIndexOf(name[2]!)));
       return looksSecret(code.slice(from + 1, to - 1), key) ? [{ from, to }] : [];
     });

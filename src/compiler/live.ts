@@ -21,12 +21,12 @@ export function classify(code: string): Expr {
   const c = code.trim();
   const plain = { code, live: false, deref: false };
   // a name, a number, a keyword (`true`, `null`…) or a string
-  if (/^(?:[\w$]+|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')$/.test(c)) return plain;
+  if (/^(?:[\w$\u0080-\uffff]+|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')$/.test(c)) return plain;
   // a function: `() => …`, `(e) => …`, `x => …`, `function …`
-  if (/^(?:async\s+)?(?:function\b|(?:\([^()]*\)|[\w$]+)\s*=>)/.test(c)) return plain;
+  if (/^(?:async\s+)?(?:function\b|(?:\([^()]*\)|[\w$\u0080-\uffff]+)\s*=>)/.test(c)) return plain;
   // `a.b.value`
-  const m = /^([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\.value$/.exec(c);
+  const m = /^([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*(?:\.[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)*)\.value$/.exec(c);
   if (m !== null) return { code: m[1]!, live: true, deref: true };
-  if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(c)) return { code, live: true, deref: false, path: true };
+  if (/^[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*(?:\.[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)+$/.test(c)) return { code, live: true, deref: false, path: true };
   return { code, live: true, deref: false };
 }
