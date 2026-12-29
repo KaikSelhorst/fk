@@ -110,6 +110,8 @@ export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<
   if (/(?<![\w$\u0080-\uffff.])import\s*\.\s*meta\b/.test(mask(code, false))) return "import.meta (a part's URL is not the file's)";
   const read = scan(code, pureCalls);
   if (typeof read === "string") return read;
+  // (a name an eval's text has is not renamed, nor is it known in another part)
+  if (HIDING.test(read.m)) return "eval, with or CommonJS";
   const { m, imports, exports, stars, specs, items, declared } = read;
 
   // parts: union-find over the items
@@ -228,6 +230,13 @@ export interface Scan {
   declared: Map<string, number[]>;
 }
 
+/** What is CommonJS's, or runs a text as code. */
+const HIDING = /(?<![\w$\u0080-\uffff.])(?:(?:eval|require|with)\s*\(|module\.exports|exports\.)/;
+/** A statement only a module has. */
+const MODULE = /^\s*(?:export(?![\w$\u0080-\uffff])|import(?![\w$\u0080-\uffff])(?!\s*[.(]))/;
+/** `eval("…")`, which reads the names around it (`window.eval` and `(0, eval)(…)` do not). */
+export const EVAL = /(?<![\w$\u0080-\uffff.])eval\s*\(/;
+
 /**
  * A module's imports, exports and top-level statements, or why fk cannot
  * read it for certain (a string): analyze's reading, without its parts. Its
@@ -236,8 +245,12 @@ export interface Scan {
  */
 export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), jsx = false): Scan | string {
   const m = mask(code, jsx);
-  if (/(?<![\w$\u0080-\uffff.])(?:eval|require)\s*\(|(?<![\w$\u0080-\uffff.])with\s*\(|(?<![\w$\u0080-\uffff.])(?:module\.exports|exports\.)|(?<![\w$\u0080-\uffff])export\s*=|(?<![\w$\u0080-\uffff])import\s+[\w$\u0080-\uffff]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
   const stmts = statements(code, m);
+  // (`import x = require("./x")`, `export = x`: TypeScript's, read as the JavaScript they are)
+  if (/(?<![\w$\u0080-\uffff])(?:export\s*=|import\s+[\w$\u0080-\uffff]+\s*=\s*require)/.test(m)) return "CommonJS written as TypeScript has it";
+  // in a module, `require("./x")` and `module.exports` hide no name, and `with (x)` is an error; what has no import and
+  // no export is CommonJS when it has one of them, and says nothing for certain of what it gives the others
+  if (HIDING.test(m) && !stmts.some(([s, e]) => MODULE.test(m.slice(s, e)))) return "eval, with or CommonJS";
   const imports: ImportDecl[] = [];
   const exports = new Map<string, Export>();
   const stars: string[] = [];
@@ -377,7 +390,8 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
     } else exports.set(b, { kind: "local", local: a });
   }
   for (const it of items) {
-    const text = m.slice(it.start, it.end);
+    // (what an eval's text names, it names: its text is read as code)
+    const text = (EVAL.test(m.slice(it.start, it.end)) ? code : m).slice(it.start, it.end);
     for (const id of idents(text)) if ((declared.has(id) || imported.has(id)) && !it.names.includes(id)) it.refs.add(id);
   }
   return { m, imports, exports, stars, specs, items, declared };
@@ -514,7 +528,7 @@ export const listText = (list: string): string =>
   list.replace(/(["'])(?:[^\\\n]|\\.)*?\1|\/\*[^]*?\*\/|\/\/[^\n]*/g, (x) => (x[0] === "/" ? x.replace(/[^\n]/g, " ") : x));
 
 /** `a, b as c, type d` → [["a","a"], ["b","c"]] (types left out). */
-export function named(list: string): [string, string][] {
+function named(list: string): [string, string][] {
   const out: [string, string][] = [];
   for (const raw of listText(list).split(",")) {
     const p = raw.trim();

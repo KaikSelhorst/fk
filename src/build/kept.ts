@@ -5,7 +5,7 @@
 // It stays, and the build says so where a text in it looks like a key. One in code a component uses is the app's
 // to send, and one read from process.env is an error of its own.
 import { mask } from "./server-fns";
-import { importsOf, scan, type Scan } from "./split";
+import { EVAL, importsOf, scan, type Scan } from "./split";
 
 /** What only a browser has. */
 const BROWSER = ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "customElements", "matchMedia"];
@@ -13,12 +13,15 @@ const PROBE = "fk:probe";
 
 /**
  * Which of `names` the code names, by Bun's parser: each an import, the ones it keeps are used. An option of that
- * name (`{ location: "eu" }`), a local or a parameter is no use of it.
+ * name (`{ location: "eu" }`), a local or a parameter is no use of it. A name in an `eval`'s text is.
  */
 export function named(code: string, names: string[], loader: "tsx" | "ts" | "js"): Set<string> {
   if (names.length === 0 || code.trim() === "") return new Set();
   const out = new Bun.Transpiler({ loader, trimUnusedImports: true, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(`import { ${names.join(", ")} } from "${PROBE}";\n${code}`);
-  return new Set(importsOf(out).flatMap((d) => (d.spec === PROBE ? d.named.map(([, l]) => l) : [])));
+  const found = new Set(importsOf(out).flatMap((d) => (d.spec === PROBE ? d.named.map(([, l]) => l) : [])));
+  // (an eval's text is code: what has one names what is in its texts too. Bun's output has no comments)
+  if (EVAL.test(out)) for (const n of names) if (new RegExp(`(?<![\\w$\\u0080-\\uffff.])${n.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`).test(out)) found.add(n);
+  return found;
 }
 
 /** The test that says "on the server" (`typeof window === "undefined"`), as Bun writes it: it names the browser's, and is not for it. */
@@ -329,7 +332,8 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   if (!some && !inUse) return [];
   let a = scan(code);
   if (typeof a === "string") {
-    code = asJavaScript(code, loader) ?? "";
+    // (CommonJS, sent whole: read as a module that exports nothing)
+    code = `${asJavaScript(code, loader) ?? ""}\nexport {};`;
     a = scan(code);
     if (typeof a === "string") return [];
   }
