@@ -346,10 +346,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`if (typeof window === "undefined") client.on(…)`, or `if (isServer)`) (#566)
 - A `load` or `paths` exported in a list (`export { load }`, `export { getData as load }`)
   is no longer sent to the browser. It was, with what is written in it, and with no
-  warning; and one that used `bun:sqlite` or `process.env` stopped the build. In a
-  file fk cannot read (with `eval` or CommonJS), it stops the build (#564)
+  warning; and one that used `bun:sqlite` or `process.env` stopped the build (#564)
 - `export { /* server */ db, title }` in a module, with `db` for `load` only: `db` and
   its URL are no longer sent to the browser for the comment beside it (#572)
+- In a file with `require(…)`, `eval(…)`, `module.exports` or a method called `with`,
+  what only `load` or a `server()` function uses is no longer sent to the browser: one
+  of them, in any function, sent all of the file's, a `db` and its password too, with no
+  warning. And a secret in a CommonJS file the browser's code imports is a warning, as
+  in any other (#573)
 
 ### Added
 

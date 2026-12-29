@@ -28,24 +28,20 @@
 // that asks it another way (`if (isServer) db.on(…); else start()`, see
 // side.ts). Any other question (`if (config.verbose)`) goes with its arms.
 import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
-import { mask } from "./server-fns";
 import { type Imported, sidesOf } from "./side";
-import { codeOf, doing, type Goes, importsOf, listText, LOADS, loadsOf, named as listNames, neverRun, type Part, pureExpr, scan, serverArms, statements, without } from "./split";
+import { codeOf, doing, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, statements, without } from "./split";
 
 /** What the build writes the value of. */
 const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 
 /**
- * A route fk cannot read, with its `load` in a list: Bun takes the name out of the list, and leaves the code, which
- * would be sent with nothing said (#564). An import goes with the name.
+ * Stops the build for a module fk cannot read that has code for the server: Bun takes `load` out, or fk a server()'s
+ * code, and what only that used would be sent, with nothing said (#573).
  */
-function listedLoad(code: string, loader: "tsx" | "ts" | "js", file: string, why: string): void {
-  const m = mask(code, loader === "tsx");
-  for (const x of m.matchAll(/(?<![\w$\u0080-\uffff.])export\s*\{([^}]*)\}(?!\s*from(?![\w$\u0080-\uffff]))/g)) {
-    const name = listNames(code.slice(x.index + x[0].indexOf("{") + 1, x.index + x[0].length - 1)).find(([own, as]) => LOADS.includes(as) && !importsOf(code).some((d) => d.ns === own || d.named.some(([, l]) => l === own)))?.[1];
-    if (name !== undefined)
-      throw new Error(`${file}:${code.slice(0, x.index).split("\n").length}: ${name} is exported in a list, and fk cannot take its code out of what the browser gets: the file has ${why}. fk expected \`export const ${name} = …\` or \`export function ${name}\` here.`);
-  }
+function unread(js: string, bodies: string[], route: boolean, file: string, why: string): void {
+  const load = route ? new Bun.Transpiler({ loader: "js" }).scan(js).exports.find((n) => LOADS.includes(n)) : undefined;
+  if (load === undefined && bodies.length === 0) return;
+  throw new Error(`${file}: fk cannot read this file for certain (${why}), nor tell what only ${load ?? "a server() function"} uses in it, which is not for the browser. fk expected that code in a module of its own, which ${load === undefined ? "the server() function" : load} imports.`);
 }
 
 /**
@@ -55,15 +51,16 @@ function listedLoad(code: string, loader: "tsx" | "ts" | "js", file: string, why
  * server-exports.ts), removed too; `used`: whether the browser's code
  * imports an export: one with an effect that nothing imports runs as a
  * statement does; `worth`: what the exports it imports are worth on each
- * side (see side.ts). Its lines are kept. As it came when fk cannot read it.
+ * side (see side.ts). Its lines are kept. As it came when Bun cannot read it.
  */
 export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true, worth: Imported = () => undefined): string {
   let a = scan(code, undefined, loader === "tsx");
   if (typeof a === "string") {
     // (a namespace: read as the JavaScript it is, or the whole module would keep what only the server uses)
     const js = asJavaScript(code, loader);
-    if (js === undefined || typeof (a = scan(js)) === "string") {
-      if (route) listedLoad(code, loader, file, a as string);
+    if (js === undefined) return code;
+    if (typeof (a = scan(js)) === "string") {
+      unread(js, bodies, route, file, a);
       return code;
     }
     code = js;

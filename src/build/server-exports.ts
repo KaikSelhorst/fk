@@ -20,7 +20,7 @@ import { DATA_FILE, TYPED } from "./data";
 import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
 import { importedBy, sidesOf } from "./side";
 import { serverName } from "./server-fns";
-import { codeOf, doing, LOADS, loadsOf, scan, serverArms, type Scan } from "./split";
+import { codeOf, doing, listText, LOADS, loadsOf, scan, serverArms, type Scan } from "./split";
 
 const APP_MODULE = /\.m?[jt]sx?$/;
 /** Modules a plugin of the app's compiles: fk cannot tell what they import. */
@@ -40,7 +40,7 @@ interface Module extends Scan {
   opaque: boolean;
   /** the names an item has in a page, where they are fewer: not what is inside `if (typeof window === "undefined")` */
   inPage: Map<number, Set<string>>;
-  /** each item's import("…"): the module's path */
+  /** each item's import("…") and require("…"): the module's path */
   dynamic: Map<number, string[]>;
   /** each item's uses of `import * as ns`: the names read (`ns.list`), or null (ns itself) */
   members: Map<number, Map<string, string[] | null>>;
@@ -164,9 +164,10 @@ export function serverExports(entries: string[], routes: string | undefined, own
         const of = members.get(k) ?? new Map<string, string[] | null>();
         members.set(k, of.set(ns, uses.includes(undefined) ? null : (uses as string[])));
       }
-      for (const x of text.matchAll(/(?<![\w$\u0080-\uffff.])import\s*\(\s*(["'])/g)) {
-        const q = it.start + x.index + x[0].length;
-        const at = find(code.slice(q, code.indexOf(x[1]!, q)), [], true);
+      // (a `require` of its own is a function as any other)
+      for (const x of text.matchAll(/(?<![\w$\u0080-\uffff.])(import|require)\s*\(/g)) {
+        const spec = /^\s*(["'`])([^"'`$\n]+)\1/.exec(listText(code.slice(it.start + x.index + x[0].length, it.end)))?.[2];
+        const at = spec === undefined || (x[1] === "require" && (s as Scan).declared.has("require")) ? null : find(spec, [], true);
         if (at !== null) dynamic.set(k, [...(dynamic.get(k) ?? []), at]);
       }
     });
