@@ -177,6 +177,54 @@ describe("an export only the server uses (#519)", () => {
     expect([c.err, c.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7"]]);
   }, 30_000);
 
+  test("one of a declaration's names, beside a pattern: what only the server uses is not sent, by either (#560)", () => {
+    const site = 'const site: any = { title: "KEEP_S", other: "KEEP_O" };\n';
+    const page = (declared: string, used: string, shown = "title") => `${C}${site}${declared}\nexport const load = () => String(${used}).length;\nexport default () => <main>{String(${shown})}</main>;\n`;
+    const b = built({
+      "routes/a.tsx": page('const { title } = site, db = connect("SECRET_1");', "db.posts()"),
+      "routes/b.tsx": page('const db = connect("SECRET_2"), { title } = site;', "db.posts()"),
+      "routes/c.tsx": page('const title = "KEEP_1", { posts, k: key } = connect("SECRET_3") as any;', "posts() + key"),
+      "routes/d.tsx": page('const [db] = [connect("SECRET_4")], title = "KEEP_2";', "db.posts()"),
+      "routes/e.tsx": page('const{title,...rest}=site,{posts,...more}=connect("SECRET_5") as any;', "[posts(), more]", "[title, rest]"),
+      "routes/f.tsx": page('let { title }: Record<string, string> = site, { posts }: Map<string, any> | any = connect("SECRET_6")', "posts()"),
+      "routes/g.tsx": page('const title = "KEEP_3", { key = "SECRET_7" } = site;', "key"),
+      "routes/h.tsx": page('const { title } = site, { posts } = connect("SECRET_8") as any;\nexport { title, posts };', "posts()"),
+      "routes/i.tsx": `${S}${C}${site}const { title } = site, db = connect("SECRET_9");\nexport const go = server(async () => db.posts().length);\nexport default () => <main onClick={() => go()}>{title}</main>;\n`,
+      // one the page's code uses too stays
+      "routes/j.tsx": page('const title = "KEEP_4", { k } = connect("KEEP_5") as any;', "k", "[title, k]"),
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_O", "KEEP_S"]]);
+    // load itself in one: it goes with what it is given, the page's stay
+    const own = (declared: string, k: number) => ({ [`routes/${k}.tsx`]: `import { blog } from "../lib/blog";\n${declared}\nexport default () => <main>{String(size)}</main>;\n` });
+    const c = built({
+      "lib/blog.ts": "export const blog = (url: string): any => ({ load: () => [url.length], paths: () => [] });\n",
+      ...own('export const { load } = blog("SECRET_1"), size = "KEEP_1";', 1),
+      ...own('export const size = "KEEP_2", { load } = blog("SECRET_2");', 2),
+      ...own('export let [load] = [blog("SECRET_3").load], size = "KEEP_3";', 3),
+      ...own('export const { load } = blog("SECRET_4"), { size } = { size: "KEEP_4" };', 4),
+      ...own('const q = { load: () => ["SECRET_5"] };\nexport const { load } = q, size = "KEEP_5";', 5),
+      ...own('const { size } = { size: "KEEP_6" }, { load: read } = blog("SECRET_6");\nexport const { load } = { load: () => read() };', 6),
+      ...own('export const size = "KEEP_7", { load: read } = blog("SECRET_7");\nexport const load = () => read();', 7),
+      // (a member by the name of an import that goes)
+      "lib/db.ts": "export const db = (k: string) => k.length;\n",
+      ...own('import { db } from "../lib/db";\nconst size = { db: "KEEP_8" }.db;\nexport const { load } = blog("SECRET_8");\nexport const paths = () => [db("SECRET_9")];', 8),
+    });
+    expect([c.err, c.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7", "KEEP_8"]]);
+    // a module only that load names is not the browser's: what it reads there does not stop the build
+    const from = (lib: string, declared: string) => `import { make } from "../lib/${lib}";\nexport const ${declared};\nexport default () => <main>{String(size)}</main>;\n`;
+    const make = "export const make = (t: string): any => ({ load: () => [t, String(it).length] });\n";
+    const d = built({
+      "lib/env.ts": `const it = process.env.DATABASE_URL ?? "";\n${make}`,
+      "lib/sqlite.ts": `import { Database } from "bun:sqlite";\nconst it = new Database(":memory:");\n${make}`,
+      "lib/fs.ts": `import { existsSync } from "node:fs";\nconst it = existsSync("SECRET_1");\n${make}`,
+      ...Object.fromEntries(["env", "sqlite", "fs"].flatMap((lib, k) => [
+        [`routes/${lib}-a.tsx`, from(lib, `{ load } = make("SECRET_2"), size = "KEEP_${k}"`)],
+        [`routes/${lib}-b.tsx`, from(lib, `{ load } = make("SECRET_3");\nconst size = "KEEP_${k}"`)],
+      ])),
+    });
+    expect([d.err, d.marks]).toEqual(["", ["KEEP_0", "KEEP_1", "KEEP_2"]]);
+  }, 30_000);
+
   test("with no semicolons: what the server's code only uses, after a line that ends in a regex, a type's > or a!, is not sent; an export there is found (#561)", () => {
     const page = (above: string, shown: string) => `import { connect } from "../lib/connect"\n${above}\nexport const load = () => db.posts().length\nexport default () => <main>{String(${shown})}</main>\n`;
     const exported = (above: string) => `${above}\nexport const b = "KEEP_B"\n`;

@@ -57,6 +57,71 @@ describe("a route file in the browser keeps its lines (#138)", () => {
     expect(out).toContain('import { onMount, signal } from "fk"');
   });
 
+  test("a pattern beside what only load uses keeps its lines (#560)", async () => {
+    const source = [
+      'import { connect, site } from "../lib/c";',
+      "",
+      "const { title } = site,",
+      "  {",
+      "    posts,",
+      "    key,",
+      '  } = connect("SECRET");',
+      "",
+      "export const load = () => posts(key);",
+      "",
+      "export default () => <b>{title}</b>;",
+      "",
+    ].join("\n");
+    const out = await browser(source, "pattern.tsx");
+    expect(out).not.toContain("SECRET");
+    expect(lineOf(out, "const { title } = site")).toBe(3);
+    expect(lineOf(out, "const $$default = () =>")).toBe(11);
+  });
+
+  test("load in a list of declarators, in a pattern too: it goes, with what it is given; the others stay, on their lines (#560)", async () => {
+    const F = 'blog("SECRET")';
+    for (const declared of [
+      `const { load } = ${F}, size = 10;`,
+      `const size = 10, { load } = ${F};`,
+      `let [load] = [${F}.load], size = 10;`,
+      `const { load, paths } = ${F}, size = 10;`,
+      `const { load } = ${F}, size = 10, { paths = ${F}.paths } = site;`,
+      `const { load } = ${F}, { title: size } = site;`,
+      `const{load}=${F},size=10`,
+      `const /* a, b */ { load } = ${F}, // c, d\n  size = 10`,
+      `const size = 10 // a, b\n  , { load } = ${F} /* c */;`,
+      `const load = ${F}.load, size = 10;`,
+      `const { title: size } = site, load = () => [${F}];`,
+    ]) {
+      const source = `import { blog, site } from "../lib/b";\nexport ${declared}\n\nexport const shown = () => size;\n`;
+      const out = await browser(source, "list.tsx");
+      const read = new Bun.Transpiler({ loader: "tsx" }).scan(out);
+      // (nor is the import only load names left: its module may read process.env, which stops the build)
+      expect([declared, /SECRET|\bblog\b/.test(out), read.exports.sort(), lineOf(out, "export const shown")]).toEqual([declared, false, ["shown", "size"], lineOf(source, "export const shown")]);
+    }
+  });
+
+  test("an import only load used, by the name of a member or a key of the page's code: it goes, and the lines stay (#560)", async () => {
+    for (const shown of ["site.db", "site?.db", "[{ db: 1 }]", "((db: number) => db)(1)", '"db"']) {
+      const out = await browser(`import { blog, db, site } from "../lib/b";\n\nexport const { load } = blog("SECRET");\nexport const paths = () => db("SECRET");\nexport const shown = () => [site, ${shown}];\n`, "member.tsx");
+      expect([shown, out.includes("SECRET"), /import \{[^}]*\bdb\b/.test(out), lineOf(out, "export const shown")]).toEqual([shown, false, false, 5]);
+    }
+  });
+
+  test("an import a load in a pattern names stays when the page's code names it too (#560)", async () => {
+    for (const shown of ["export const shown = () => blog(1);", "export const shown = () => <blog.A />;", "export { blog as shown };", "export default blog;"]) {
+      const out = await browser(`import { blog, db } from "../lib/b";\nexport const { load } = blog("SECRET", db), size = 1;\n\n${shown}\n`, "shared.tsx");
+      expect([shown, /import \{ blog \} from "..\/lib\/b"/.test(out), /SECRET|\bdb\b/.test(out)]).toEqual([shown, true, false]);
+    }
+  });
+
+  test("a default and a namespace imported together: the one the page uses stays, on its line (#560)", async () => {
+    for (const [shown, given, stays] of [["ns.a", "d", 'import * as ns from "../lib/b";'], ["d", "ns.a", 'import d from "../lib/b";'], ["[d, ns]", "1", 'import d, * as ns from "../lib/b";']]) {
+      const out = await browser(`import d, * as ns from "../lib/b";\n\nexport const load = () => ${given};\n\nexport const shown = () => ${shown};\n`, "both.tsx");
+      expect([out.split("\n")[0]!.includes(stays!), lineOf(out, "export const shown")]).toEqual([true, 5]);
+    }
+  });
+
   test("an import some of whose names only load used keeps the others, on its line", async () => {
     const source = [
       'import { signal, untrack } from "fk";',

@@ -210,6 +210,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   declaration on the next one: an import of it stopped with "No matching export".
   And a line that starts with a name such as `importância` or `import$` is not read
   as an `import` (#561)
+- `export const { load } = blog(url), size = 10`, with `size` on the page: the page
+  has it. It was taken out with `load`, and the page's script failed with "size is
+  not defined" (#560)
+- A page's lines are the file's in the browser's code (DevTools, a stack) when its
+  `load` is in a list (`load = () => 1, size = 10`) too, or it imports a default and
+  a namespace together (`import d, * as ns`). And a page with
+  `export const { load } = blog(url)` that reads a member by the name of an import
+  only the server uses (`site.db`), or whose `blog` is of a module that reads
+  `process.env`, builds: it stopped with "No matching export", or with the
+  variable's name (#560)
 
 ### Changed
 
@@ -309,6 +319,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, what only `load` uses is no longer sent to the browser
   when it is beside a line that ends in a regex, a type's `>`, `a!` or `a++`: a
   secret in it was, with no warning (#561)
+- `const { title } = site, db = connect(url)`, with `db` for `load` only: `db` and its
+  URL are no longer sent to the browser. A declaration with a destructured name in it
+  was sent whole, with no warning (#560)
 
 ### Added
 

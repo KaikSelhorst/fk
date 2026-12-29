@@ -62,7 +62,7 @@ interface Item {
   refs: Set<string>;
   /** what its own text exports: its names (`export const`), "default" (`export default`), or nothing */
   exported: "named" | "default" | false;
-  /** a declarator's `=` (below 0: none) */
+  /** a declarator's `=` (below 0: none); not of a pattern (`{ a = 1 } = b`), whose defaults are its code too */
   eq?: number;
   /** part of a `const a = 1, b = 2`: the keyword's range and the statement's end */
   decl?: { kw: [number, number]; stmtEnd: number; last: boolean };
@@ -323,7 +323,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
       const kw: [number, number] = [s, off + x[1]!.length];
       const ds = declarators(code, m, off + x[0].length, end);
       if (ds === null) {
-        // destructuring (a getter may run), or declarators fk cannot tell apart: one item, with effects
+        // a pattern alone (a getter may run), or declarators fk cannot tell apart: one item, with effects
         const names = patternNames(m.slice(off + x[0].length, end));
         items.push({ start: s, end, names, pure: false, mutable, refs: new Set(), exported: exported && "named" });
         if (exported) for (const n of names) exports.set(n, { kind: "local", local: n });
@@ -331,19 +331,19 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
       }
       const pc = pureCalls(imports);
       ds.forEach((d, k) => {
-        const init = d.eq < 0 ? true : pureExpr(code, m, d.eq + 1, d.end, pc);
         items.push({
           start: d.start,
           end: d.end,
-          names: [d.name],
-          pure: init,
+          names: d.names,
+          // (a pattern: a getter may run)
+          pure: d.eq === undefined ? false : d.eq < 0 || pureExpr(code, m, d.eq + 1, d.end, pc),
           mutable,
           refs: new Set(),
           exported: exported && "named",
           eq: d.eq,
           decl: { kw, stmtEnd: end, last: k === ds.length - 1 },
         });
-        if (exported) exports.set(d.name, { kind: "local", local: d.name });
+        if (exported) for (const n of d.names) exports.set(n, { kind: "local", local: n });
       });
       continue;
     }
@@ -641,16 +641,23 @@ function textEnd(code: string, m: string, start: number, end: number): number {
   return regexIn(code, i, end) ?? i + code.slice(i, end).replace(/[\s;]+$/, "").length;
 }
 
-/** A declaration's declarators (`a = 1, b`), or null when one is a pattern or the list cannot be told apart for sure. */
-function declarators(code: string, m: string, from: number, to: number): { name: string; start: number; eq: number; end: number }[] | null {
-  const out: { name: string; start: number; eq: number; end: number }[] = [];
+/** What follows a declarator's comma: another one, a name and what comes after it (`=`, `,`, `;`, `:`, `!` or the end), or a pattern. */
+const DECLARATOR = /^\s*(?:[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:[=,;:!]|$)|[{[])/;
+
+/**
+ * A declaration's declarators (`a = 1, { b } = c`), or null when the list cannot be told apart for sure. Null for a
+ * pattern alone too, whose statement is all its own, and for one with no name (`{} = f()`), which nothing would name.
+ */
+function declarators(code: string, m: string, from: number, to: number): { names: string[]; start: number; eq: number | undefined; end: number }[] | null {
+  const out: { names: string[]; start: number; eq: number | undefined; end: number }[] = [];
   let i = from;
   for (;;) {
     while (i < to && /\s/.test(m[i]!)) i++;
-    const name = /^[A-Za-z_$\u0080-￿][\w$\u0080-￿]*/.exec(m.slice(i, to));
-    if (!name) return null;
+    const pattern = m[i] === "{" || m[i] === "[";
+    const name = pattern ? null : /^[A-Za-z_$\u0080-￿][\w$\u0080-￿]*/.exec(m.slice(i, to));
+    if (!pattern && name === null) return null;
     const start = i;
-    i += name[0].length;
+    i += name === null ? 0 : name[0].length;
     let eq = -1;
     let depth = 0;
     let end = to;
@@ -662,17 +669,17 @@ function declarators(code: string, m: string, from: number, to: number): { name:
       // (its first: after `Map<string, number>=` too)
       else if (depth === 0 && c === "=" && eq < 0 && m[j + 1] !== "=" && m[j + 1] !== ">") eq = j;
       else if (depth === 0 && c === ",") {
-        // another declarator only if a name and `=`, `,`, `;`, `:`, `!` or the end follow
-        if (/^\s*[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:[=,;:!]|$)/.test(m.slice(j + 1, to))) {
+        if (DECLARATOR.test(m.slice(j + 1, to))) {
           end = j;
           break;
         }
-        // (or a pattern: `a = 1, { b } = c`)
-        if (eq < 0 || /^\s*[{[]/.test(m.slice(j + 1, to))) return null;
+        if (eq < 0) return null;
       }
     }
-    out.push({ name: name[0], start, eq, end: textEnd(code, m, start, end) });
-    if (end === to) return out;
+    const names = name === null ? patternNames(m.slice(start, end)) : [name[0]];
+    if (names.length === 0 || (pattern && eq < 0)) return null;
+    out.push({ names, start, eq: pattern ? undefined : eq, end: textEnd(code, m, start, end) });
+    if (end === to) return pattern && out.length === 1 ? null : out;
     i = end + 1;
   }
 }

@@ -147,7 +147,9 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       continue;
     }
     for (const k of ks) {
-      const { eq, end, pure } = items[k]!;
+      const { start: at, eq, end, pure, names } = items[k]!;
+      // (a pattern: its names, as there is nothing to take apart)
+      if (eq === undefined && cut.has(k)) blank(at, end, `${/[\w$]/.test(code[at - 1] ?? "") ? " " : ""}${names.map((n) => `${n} = undefined`).join(", ")}`);
       if (eq === undefined || eq < 0) continue;
       if (cut.has(k)) blank(eq + 1, end, " undefined");
       else if (removed.has(k) && !pure && !isLoad(k) && !/\bawait\b/.test(m.slice(eq, end))) {
