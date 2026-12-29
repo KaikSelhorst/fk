@@ -224,11 +224,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   then `db.on("error", …)`), or on a route's `load`, goes with it. It stayed, and the
   page's script stopped in the browser with "db is not defined". One that names what
   the page uses too stops the build, as it does for a name that is not exported; but
-  not for a constant's value (`db.on(String(pageSize), …)`), which is no side's (#566)
+  not for a text's or a number's (`db.on(String(pageSize), …)`), which is no side's (#566)
 - `if (isServer) db.on(…); else start()` keeps its `else` in the browser when only the
-  server uses `db`, however it asks (`typeof window`, a constant, a function), in a
-  ternary too: the statement was taken out, or stopped the build. And one after a
-  block (`if (dev) { … }`, then `start()`) is no longer taken out with it (#566)
+  server uses `db`, in a ternary too, and however it asks which side it is on:
+  `typeof window`, a constant, a function, an import of the app's. The statement was
+  taken out, or stopped the build. With another question (`if (config.verbose)`) it
+  goes whole. And a statement after a block (`if (dev) { … }`, then `start()`) is no
+  longer taken out with it (#566)
 
 ### Changed
 
@@ -334,7 +336,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `export let db`, given its value on a line of its own (`db = connect(url)`), with `db`
   for `load` only: the value is no longer sent to the browser. Nor is a connection
   that the module names where there is no window only
-  (`if (typeof window === "undefined") client.on(…)`) (#566)
+  (`if (typeof window === "undefined") client.on(…)`, or `if (isServer)`) (#566)
 
 ### Added
 

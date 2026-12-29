@@ -16,6 +16,7 @@ import { forPage, keptSecrets, named } from "./kept";
 import { serverExports } from "./server-exports";
 import { withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
+import { importedBy } from "./side";
 import { analyze, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
 
 /** fk's own source, src/: its modules are not an app's. */
@@ -615,7 +616,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
         const servers = goneOf(path);
-        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path)), route);
+        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), importedBy(path)), route);
         if (fns.trim) contents = checked(contents, path, true);
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
@@ -672,7 +673,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
         const servers = goneOf(path);
-        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path)), false, loader) : fns.code;
+        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), importedBy(path)), false, loader) : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader);
         return { source, contents: whose ? forPage(contents, loader) : contents };

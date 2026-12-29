@@ -50,7 +50,7 @@ describe("a declaration only the server's code uses (#488)", () => {
   });
   test("a statement is read as a page runs it: what it does with no window is not the page's, and its else stays (#566)", () => {
     for (const ex of ["export ", ""]) {
-      const read = (on: string) => withoutServerOnly(`${ex}const db = connect("k");\n${on}\nexport const n = 1;\nexport const all = () => db.all();\n`, [], false, "ts", "lib/db.ts", new Set(["db", "all"]), (x) => x === "n");
+      const read = (on: string) => withoutServerOnly(`${ex}const db = connect("k");\n${on}\nexport const n = 1;\nexport const all = () => db.all();\n`, [], false, "ts", "lib/db.ts", new Set(["db", "all"]), (x) => /^n\d?$/.test(x));
       for (const on of [
         'if (typeof window === "undefined") db.on("x", () => n);\nelse start(n);',
         'if (typeof window === "undefined") {\n  db.on("x", () => 1);\n} else {\n  start();\n}',
@@ -58,24 +58,35 @@ describe("a declaration only the server's code uses (#488)", () => {
         'typeof window === "undefined" ? db.on("x") : start(n);',
       ]) {
         const out = read(on);
-        expect([on, out.includes(on), out.includes("connect(")]).toEqual([on, true, false]);
+        expect([on, /\bdb\.(?:on|max)|connect\(/.test(out), out.includes("start(")]).toEqual([on, false, true]);
       }
-      // the question asked another way: the arm that names the server's goes, the page's stays
-      const L = "const isServer = typeof window === \"undefined\", dev = process.env.NODE_ENV !== \"production\";\nconst onServer = () => isServer;\n";
-      for (const [q, not] of [["isServer", "!isServer"], ["onServer()", "!onServer()"], ["env.server", "!env.server"], ['!("window" in globalThis)', '"window" in globalThis'], ["dev", "!dev"]])
+      // the question asked another way: the arm that names the server's goes, the page's stays, with the answer for it
+      const L = 'const isServer = typeof window === "undefined", env = { url: "x", server: isServer };\nconst onServer = () => isServer;\n';
+      for (const [q, not] of [["isServer", "!isServer"], ["onServer()", "!onServer()"], ["env.server", "!env.server"], ['!("window" in globalThis)', '"window" in globalThis'], ["isServer && config.verbose", "!(isServer && config.verbose)"]])
         for (const [on, stays] of [
-          [`if (${q}) db.on("x", () => 1);\nelse start(n);`, `if (${q}) {}\nelse start(n);`],
-          [`if (${not}) {\n  start(n);\n} else {\n  db.on("x", () => 1);\n}`, `if (${not}) {\n  start(n);\n} else {}`],
-          [`if (${q}) db.max = n;\nelse if (n) start();\nelse db.max = 2;`, `if (${q}) {}\nelse if (n) start();\nelse {}`],
-          [`${q} ? db.on("x") : start(n);`, `${q} ? undefined : start(n);`],
-          [`const off = ${q} ? db.on("x") : start(n);`, `const off = ${q} ? undefined : start(n);`],
-          [`${q} && db.on("x");\n${not} && start(n);`, `${not} && start(n);`],
+          [`if (${q}) db.on("x", () => 1);\nelse start(n);`, "if (false) {}\nelse start(n);"],
+          [`if (${not}) {\n  start(n);\n} else {\n  db.on("x", () => 1);\n}`, "if (true) {\n  start(n);\n} else {"],
+          [`if (${q}) db.max = n;\nelse if (n) start();\nelse db.max = 2;`, "if (false) {}\nelse if (n) start();\nelse {}"],
+          [`${q} ? db.on("x") : start(n);`, "false ? undefined : start(n);"],
+          [`const off = ${q} ? db.on("x") : start(n);`, "const off = false ? undefined : start(n);"],
+          [`await (${q} ? db.on("x") : start(n));`, "await ( false ? undefined : start(n));"],
+          [`${q} && db.on("x");\n(${not}) && start(n);`, `(${not}) && start(n);`],
         ]) {
           const out = read(L + on);
-          expect([on, out.replace(/undefined +:/, "undefined :").includes(stays!), /\bdb\.(?:on|max)|connect\(/.test(out)]).toEqual([on, true, false]);
+          expect([on, out.replace(/ +(?=false \?|undefined|:)/g, " ").includes(stays!), /\bdb\.(?:on|max)|connect\(/.test(out)]).toEqual([on, true, false]);
         }
-      // (a question of the server's environment is the server's, whatever its else does)
-      expect(read('if (process.env.REDIS) db.on("x");\nelse console.warn("none");')).not.toContain("process.env");
+      // another question says nothing of whose its arms are: it goes with them, and what it names is not sent
+      for (const q of ["config.verbose", 'existsSync("x")', "dev", "process.env.REDIS"])
+        for (const on of [`if (${q}) db.on("x");\nelse console.log("none");`, `if (${q}) db.on("x");\nelse throw new Error("none");`, `const off = ${q} ? db.on("x") : null;`, `${q} && db.on("x");`]) expect([on, read(on).trim()]).toEqual([on, "export const n = 1;"]);
+      // but where the page's is told inside it, or in what the page runs
+      expect(read(`${L}if (dev) {\n  if (isServer) db.on("x");\n  else start();\n}`)).toContain("if (dev) {\n  if (false) {}\n  else start();\n}");
+      expect(read(`${L}if (isServer) db.on("x");\nelse if (dev) start();\nelse db.on("y");`)).toContain("if (false) {}\nelse if (dev) start();\nelse {}");
+      // (an else that only throws: the page has nothing of it to stop for)
+      expect(read(`${L}if (isServer) db.on("x");\nelse {\n  throw new Error("the server's");\n}`)).not.toContain("throw");
+      // a list or an object is written to: the page would have it empty
+      for (const [has, on] of [["[]", "list.push(...db.all());"], ["[]", "for (const x of db.all()) list.push(x);"], ["{ n: 0 }", "list.n = db.all().length;"], ["new Map()", "list.set(1, db.all());"], ["other", "list.push(...db.all());"]])
+        expect(() => read(`const other: any = [];\nexport const list: any = ${has};\n${on}`.replace("export const list", "const list") + "\nexport { list as n2 };")).toThrow("this statement uses db");
+      expect(read('const size = 20, same = size;\nexport { size as n2, same as n3 };\ndb.on(String(same), size);')).not.toContain("db.on");
       // (what the page does with the server's goes)
       expect(read('if (typeof window !== "undefined") window.db = db;')).not.toContain("window");
     }
@@ -289,6 +300,22 @@ describe("an export only the server uses (#519)", () => {
     app["lib/env.ts"] = 'export const isServer = typeof window === "undefined";\nexport const start = () => ((globalThis as any).started = "KEEP_START");\n';
     app["lib/both.ts"] = `import { isServer, start } from "./env";\nexport { isServer, start };\n${C}const db = connect("SECRET_BOTH");\nif (isServer) db.on("SECRET_ON", () => {});\nelse start();\nexport const posts = () => db.posts();\nexport const title = "KEEP_T";\n`;
     app["routes/both.tsx"] = 'import { isServer, posts, start, title } from "../lib/both";\nexport const load = () => [posts(), isServer, start].length;\nexport default () => <main>{title}</main>;\n';
+    // what another question names is not the page's (its password, a module of node's), nor what a server's arm does
+    app["lib/config.ts"] = `export const config = { url: "${U}", verbose: true, from: process.env.DATABASE_URL };\n`;
+    for (const [n, rest] of [
+      'if (config.verbose) db.on("SECRET_Q", () => {});\nelse console.log("SECRET_ELSE");',
+      'const sub = config.verbose ? db.on("SECRET_Q", () => {}) : null;',
+      'if (existsSync("SECRET_FILE")) db.on("SECRET_Q", () => {});\nelse console.log("SECRET_ELSE");',
+      'if (isServer && config.verbose) db.on("SECRET_Q", () => {});\nelse start();',
+      'if (existsSync("SECRET_FILE") && isServer) db.on("SECRET_Q", () => {});\nelse start();',
+      'let ready: any;\nif (isServer) ready = db.posts();\nexport const first = async () => (await ready)[0];',
+    ].entries())
+      for (const ex of ["", "export "]) {
+        const name = `q${n}${ex === "" ? "" : "e"}`;
+        const imports = [["config", "./config"], ["existsSync", "node:fs"], ["isServer", "./env"], ["start", "./env"]].flatMap(([x, from]) => (x === "config" || rest.includes(x!) ? [`import { ${x} } from "${from}";\n`] : [])).join("");
+        app[`lib/${name}.ts`] = `${imports}${C}${ex}const db = connect(config.url);\n${rest}\n${ex === "" ? "export const posts = () => db.posts();\n" : ""}export const title = "KEEP_T";\n`;
+        app[`routes/${name}.tsx`] = ex === "" ? page(name) : `import { db, title } from "../lib/${name}";\nexport const load = () => db.posts();\nexport default () => <main>{title}</main>;\n`;
+      }
     const b = built(app);
     expect([b.err, b.marks]).toEqual(["", ["KEEP_ELSE", "KEEP_START", "KEEP_T"]]);
   }, 30_000);

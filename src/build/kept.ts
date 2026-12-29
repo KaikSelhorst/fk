@@ -176,12 +176,6 @@ export function forPage(code: string, loader: "tsx" | "ts" | "js"): string {
     .replace(/\?fk_with_(\d+)_(["'])/g, (_, k, q) => q + withs[Number(k)]);
 }
 
-/** Whether a page never has `test` as `is`: a question of `typeof window`, whose answer there is known. */
-export function neverInPage(test: string, is: boolean, loader: "tsx" | "ts" | "js", own: (name: string) => boolean): boolean {
-  const page = askWindow(`if (${is ? "" : "!"}(${test}\n)) $fk_arm();`, loader, own)?.page;
-  return page !== undefined && !live(page).includes("$fk_arm");
-}
-
 /** What is left of a statement in a page, and of it where there is no window (undefined: it does not ask). */
 export function eachSide(statement: string, loader: "tsx" | "ts" | "js", own: (name: string) => boolean): { page: string; server: string } | undefined {
   const asked = askWindow(statement, loader, own);

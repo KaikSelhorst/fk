@@ -17,7 +17,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { DATA_FILE, TYPED } from "./data";
-import { type Asked, askWindow, eachSide, forBrowser, live, named, neverInPage, onBoth, runsAtLoad } from "./kept";
+import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
+import { importedBy, sidesOf } from "./side";
 import { serverName } from "./server-fns";
 import { codeOf, doing, scan, serverArms, type Scan } from "./split";
 
@@ -264,11 +265,11 @@ export function serverExports(entries: string[], routes: string | undefined, own
         const shown = (part: string) => named(live(askWindow(part, "js", own)?.page ?? part), names, "js");
         const part = doing(items[w.k]!);
         try {
-          const arms = serverArms(m, part, {
-            server: (p) => [...shown(codeOf(code, p))].some((n) => declared.get(n)?.some((j) => w.on.includes(j) && !side.items.get(w.path)?.has(j))),
-            never: (test, is) => neverInPage(code.slice(...test.range), is, "js", own),
+          const { cut } = serverArms(m, part, {
+            names: (p, page) => [...(page ? shown(codeOf(code, p)) : named(codeOf(code, p), names, "js"))].some((n) => declared.get(n)?.some((j) => w.on.includes(j) && !side.items.get(w.path)?.has(j))),
+            answer: sidesOf(code, read(w.path)!, "js", importedBy(w.path)).inPage,
           });
-          if (arms !== true) inside(w.path, w.k, shown(codeOf(code, part, arms)));
+          if (cut !== true) inside(w.path, w.k, shown(codeOf(code, part, cut)));
         } catch {
           // (not told: it goes)
         }

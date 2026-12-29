@@ -606,7 +606,12 @@ export function statements(code: string, m: string): [number, number][] {
 export interface Part {
   range: [number, number];
   value: boolean;
+  /** what is written for it when it goes (a question's answer) */
+  by?: string;
 }
+
+/** What is written for a part that goes. */
+export const without = ({ value, by }: Part) => by ?? (value ? " undefined " : "{}");
 
 /** The part of an item that does something: the statement, a constant's value. */
 export function doing({ start, end, eq, names }: Item): Part {
@@ -616,7 +621,7 @@ export function doing({ start, end, eq, names }: Item): Part {
 /** A part's code as a statement of its own, without the arms `cut` (in their order). */
 export function codeOf(code: string, { range: [at, end], value }: Part, cut: Part[] = []): string {
   let r = "";
-  for (const { range, value } of cut) (r += code.slice(at, range[0]) + (value ? " undefined " : "{}")), (at = range[1]);
+  for (const x of cut) (r += code.slice(at, x.range[0]) + without(x)), (at = x.range[1]);
   r += code.slice(at, end);
   return value ? `(${r}\n);` : r;
 }
@@ -624,41 +629,78 @@ export function codeOf(code: string, { range: [at, end], value }: Part, cut: Par
 /** A read of a variable of the environment that is not the browser's to have. */
 const SERVER_ENV = /(?<![\w$\u0080-\uffff.])(?:process\s*\.\s*env(?!\s*\.\s*(?:NODE_ENV(?![\w$])|PUBLIC_))|Bun\s*\.\s*env)(?![\w$])/;
 
-/** What is asked of a statement's parts: whether one names the server's, and whether a page never has the question `test` as `is`. */
+/** What is asked of a statement's parts. */
 export interface Asks {
-  server: (part: Part) => boolean;
-  never: (test: Part, is: boolean) => boolean;
+  /** whether one names the server's (`page`: in a page, `typeof window` answered) */
+  names: (part: Part, page: boolean) => boolean;
+  /** what a question answers in a page, when it is one of the side (see side.ts) */
+  answer: (from: number, to: number) => boolean | undefined;
+}
+
+/** What goes of a statement. */
+export interface Goes {
+  /** all of it, or these parts (none: it stays) */
+  cut: true | Part[];
+  /** those that go for what they name, and not for a question's answer: each a list of the code that goes as one */
+  named: Part[][];
 }
 
 /**
- * What goes of a statement: all of it, the arms that name the server's (`if (isServer) db.on(…); else start()`: one
- * is for each side), or nothing (an empty list).
+ * What goes of a statement: `if (isServer) db.on(…); else start()` keeps what it does in a page. With another
+ * question (`if (config.verbose)`) nothing says that its `else` is the page's, and all of it goes; but not where
+ * the page's is told in an arm of it. `page`: it is in an arm that a page runs, where any question is the page's.
  */
-export function serverArms(m: string, part: Part, asks: Asks): true | Part[] {
-  if (!asks.server(part)) return [];
+export function serverArms(m: string, part: Part, asks: Asks, page = false): Goes {
+  if (!asks.names(part, false)) return { cut: [], named: [] };
+  const all: Goes = { cut: true, named: [[part]] };
   const x = armsOf(m, ...part.range);
-  const test = x && { range: x.test, value: true };
-  if (test === null || x === null || asks.server(test)) return true;
-  const of = x.arms.map((range, i) => asks.never(test, x.when[i]!) || serverArms(m, { range, value: x.values }, asks));
-  if (of.every((o) => o === true)) return true;
+  if (x === null) return asks.names(part, true) ? all : { cut: [], named: [] };
+  const test: Part = { range: x.test, value: true };
+  const says = asks.answer(...x.test);
+  if (says === undefined && asks.names(test, true)) return all;
+  const arms = x.arms.map((range): Part => ({ range, value: x.values }));
+  /** (null: it names nothing of the server's) */
+  const of = arms.map((arm, i): Goes | null => (says !== undefined && x.when[i] !== says ? { cut: true, named: [] } : asks.names(arm, false) ? serverArms(m, arm, asks, page || says !== undefined) : null));
+  if (says === undefined && !page && !of.some((o) => o !== null && o.cut !== true)) return { cut: true, named: [arms.flatMap((arm) => asked(m, arm, asks.answer))] };
+  const named = of.flatMap((o) => o?.named ?? []);
+  // (an `else` that says it is the server's module: the page has nothing of it to stop for)
+  if (arms.every((arm, i) => of[i]?.cut === true || throws(m, ...arm.range))) return { cut: true, named };
+  const cut = of.flatMap((o, i) => (o === null ? [] : o.cut === true ? [arms[i]!] : o.cut));
+  if (says !== undefined) cut.unshift(answered(x, says));
   // (what asks the server's environment is not the page's)
-  const stays = [x.test, ...x.arms.filter((_, i) => of[i] !== true)].map((r) => m.slice(...r)).join("\n");
-  return SERVER_ENV.test(stays) ? true : of.flatMap((o, i) => (o === true ? [{ range: x.arms[i]!, value: x.values }] : o));
+  return { cut: SERVER_ENV.test(codeOf(m, part, cut)) ? true : cut, named };
 }
 
-/** The parts of a statement that are the server's, its questions aside: `db.on(…)` of `if (isServer()) db.on(…)`. */
-export function serverParts(m: string, part: Part, asks: Asks): Part[] {
-  if (!asks.server(part)) return [];
+/** The arms of a statement that a page never runs, by what its questions answer there. */
+export function neverRun(m: string, part: Part, answer: Asks["answer"]): Part[] {
   const x = armsOf(m, ...part.range);
-  const test = x && { range: x.test, value: true };
-  if (test === null || x === null || asks.server(test)) return [part];
-  return x.arms.flatMap((range, i) => (asks.never(test, x.when[i]!) ? [] : serverParts(m, { range, value: x.values }, asks)));
+  if (x === null) return [];
+  const says = answer(...x.test);
+  return x.arms.flatMap((range, i) => (says !== undefined && x.when[i] !== says ? [{ range, value: x.values }] : neverRun(m, { range, value: x.values }, answer)));
+}
+
+/** What a page may run of a statement, its questions aside. */
+function asked(m: string, part: Part, answer: Asks["answer"]): Part[] {
+  const x = armsOf(m, ...part.range);
+  if (x === null) return [part];
+  const says = answer(...x.test);
+  return x.arms.flatMap((range, i) => (says !== undefined && x.when[i] !== says ? [] : asked(m, { range, value: x.values }, answer)));
+}
+
+/** A question that goes, and its answer in its place. */
+const answered = ({ test, values }: NonNullable<ReturnType<typeof armsOf>>, says: boolean): Part => ({ range: test, value: true, by: values ? ` ${says} ` : `(${says})` });
+
+/** Whether a statement throws, and does nothing else. */
+function throws(m: string, from: number, to: number): boolean {
+  if (/^[\s{]*throw(?![\w$\u0080-\uffff])[^;]*;?[\s}]*$/.test(m.slice(from, to))) return true;
+  const x = armsOf(m, from, to);
+  return x !== null && !x.values && x.arms.every((arm) => throws(m, ...arm));
 }
 
 /**
  * What a statement, or a value, does one of: its question, and its answers' code (`if (a) b(); else c();`,
- * `a ? b() : c()`, `a && b()`), each with the answer it is for (`when`), in the masked code `m` from `from` to `to`. Null when it is no such one, or they cannot be told
- * for sure. A block with an `if` alone in it is that `if`.
+ * `a ? b() : c()`, `a && b()`), each with the answer it is for (`when`), in the masked code `m` from `from` to `to`.
+ * Null when it is no such one, or they cannot be told for sure. A block with an `if` alone in it is that `if`.
  */
 export function armsOf(m: string, from: number, to: number): { test: [number, number]; arms: [number, number][]; when: boolean[]; values: boolean } | null {
   const past = (i: number) => {
@@ -702,6 +744,12 @@ export function armsOf(m: string, from: number, to: number): { test: [number, nu
   if (m[from] === "{") {
     const close = closed(from);
     return close !== -1 && past(close) === to ? armsOf(m, from + 1, close - 1) : null;
+  }
+  // (`await (a ? b : c)`, `void (…)`)
+  const open = past(from + (/^(?:await|void)(?![\w$\u0080-\uffff])/.exec(m.slice(from, from + 6))?.[0].length ?? 0));
+  if (m[open] === "(") {
+    const close = closed(open);
+    if (close !== -1 && /^\s*;?\s*$/.test(m.slice(close, to))) return armsOf(m, open + 1, close - 1);
   }
   if (word(from) === "if") {
     const open = past(from + 2);

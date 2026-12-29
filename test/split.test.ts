@@ -160,8 +160,9 @@ export const sum = () => a + bee + deep;
     expect(read("a?.b ?? c ? { d: 1 } : /[?:]/")).toEqual(["a?.b ?? c", "yes: { d: 1 }", "no: /[?:]/"]);
     expect(read("a && b && c();")).toEqual(["a && b", "yes: c()"]);
     expect(read("a && b || c()")).toEqual(["a && b", "no: c()"]);
+    for (const code of ["(a ? b : c);", "await (a ? b : c)", "void (a ? b : c);", "((a ? b : c))"]) expect([code, read(code)]).toEqual([code, ["a", "yes: b", "no: c"]]);
     // (the comma's second runs either way; a `:` may be a type's; a loop, a try or a label is not read)
-    for (const code of ["a ? b : c, d();", "a ? (): T => b : c", "x = a ? b : c;", "a();", "if (a) for (;;) b(); else c();", "if (a) x: b(); else c();", "try { a(); } catch {}", "{ if (a) b(); c(); }"]) expect([code, read(code)]).toEqual([code, null]);
+    for (const code of ["a ? b : c, d();", "a ? (): T => b : c", "x = a ? b : c;", "(a ? b : c).d();", "(a)(b);", "a();", "if (a) for (;;) b(); else c();", "if (a) x: b(); else c();", "try { a(); } catch {}", "{ if (a) b(); c(); }"]) expect([code, read(code)]).toEqual([code, null]);
   });
 
   test("a pattern beside other declarators is one of its own, with the names it declares; alone, its statement is (#560)", async () => {
