@@ -91,6 +91,41 @@ describe("a declaration only the server's code uses (#488)", () => {
       expect(read('if (typeof window !== "undefined") window.db = db;')).not.toContain("window");
     }
   });
+
+  test("what a server's arm names is the page's too where the page's own code names it (#566)", () => {
+    const T = 'typeof window === "undefined"', I = `const isServer = ${T};\n`, LOG = "const log = (s: string) => console.log(s);\n";
+    for (const ex of [false, true]) {
+      const read = (on: string) => withoutServerOnly(`${ex ? "export " : ""}const db = connect("k");\n${on}\n${ex ? "" : "export const load = () => db.all();\n"}`, [], !ex, "ts", "routes/index.tsx", new Set(ex ? ["db", "ready"] : ["load", "ready"]), (x) => !["db", "load", "ready"].includes(x));
+      for (const [on, ...stays] of [
+        [`${LOG}if (${T}) log("up");\nlog("page");`, "const log =", 'log("page")'],
+        [`${I}${LOG}if (isServer) log("up");\nif (!isServer) log("page");`, "const log =", 'if (!isServer) log("page")'],
+        [`${I}${LOG}if (isServer) log("up");\nelse log("page");`, "const log =", 'else log("page")'],
+        [`const NAME = "posts";\nif (${T}) console.log(NAME);\nstart(NAME);`, 'const NAME = "posts"', "start(NAME)"],
+        [`const bus = make();\nfunction boot() { bus.on("b"); }\nif (${T}) bus.on("a");\nboot();`, "const bus =", "boot();"],
+        [`const bus = make();\nif (${T}) bus.on("a");\nconst off = bus.on("c");`, "const bus =", 'bus.on("c")'],
+        [`export const bus = make();\nif (${T}) bus.on("a");`, "export const bus ="],
+        [`const dev = flag();\nif (${T} && dev) db.on("x");\nif (dev) start();`, "const dev =", "if (dev) start()"],
+      ]) {
+        const out = read(on!);
+        expect([on, ...stays.filter((x) => !out.includes(x)), out.includes("connect(")]).toEqual([on, false]);
+      }
+      // (named there only: the server's, with what it is made from)
+      const out = read(`const url = open("SECRET");\nconst client = connect(url);\nlet it: any;\nif (${T}) it = client.all();\nexport const ready = () => it;`);
+      expect(out.trim().replace(/export \{\s*\};?/, "")).toBe("");
+      // an arm that only a question of the side takes out: the others are the page's, whatever they are asked by
+      for (const [on, stays] of [
+        [`${LOG}if (dev) start();\nelse if (${T}) log("up");`, "if (dev) start();"],
+        [`${I}if (dev) start();\nelse if (isServer) db.on("x");`, "if (dev) start();"],
+        [`${I}if (!dev) { if (isServer) db.on("x"); } else start();`, "else start();"],
+        [`${I}dev ? start() : isServer ? db.on("x") : null;`, "dev ? start() :"],
+      ]) {
+        const out = read(on!);
+        expect([on, out.includes(stays!), /db\.on|connect\(/.test(out)]).toEqual([on, true, false]);
+      }
+      expect(read(`${I}if (dev) { if (isServer) db.on("x"); }`)).not.toContain("dev");
+      expect(read('if (dev) start();\nelse db.on("x");')).not.toContain("start");
+    }
+  });
 });
 
 test("fk build: no key, password or host given to a call only the server uses is in the browser's bundle (#488)", () => {
@@ -297,7 +332,7 @@ describe("an export only the server uses (#519)", () => {
         app[`routes/${name}.tsx`] = page(name);
       }
     // the question from another module, which load asks too: it is still there for the page
-    app["lib/env.ts"] = 'export const isServer = typeof window === "undefined";\nexport const start = () => ((globalThis as any).started = "KEEP_START");\n';
+    app["lib/env.ts"] = 'export const isServer = typeof window === "undefined";\nexport const start = () => ((globalThis as any).started = "KEEP_START");\nexport const say = (s: string) => console.log(s);\nexport const canUse = !!(typeof window !== "undefined" && window.document && window.document.createElement);\n';
     app["lib/both.ts"] = `import { isServer, start } from "./env";\nexport { isServer, start };\n${C}const db = connect("SECRET_BOTH");\nif (isServer) db.on("SECRET_ON", () => {});\nelse start();\nexport const posts = () => db.posts();\nexport const title = "KEEP_T";\n`;
     app["routes/both.tsx"] = 'import { isServer, posts, start, title } from "../lib/both";\nexport const load = () => [posts(), isServer, start].length;\nexport default () => <main>{title}</main>;\n';
     // what another question names is not the page's (its password, a module of node's), nor what a server's arm does
@@ -309,15 +344,17 @@ describe("an export only the server uses (#519)", () => {
       'if (isServer && config.verbose) db.on("SECRET_Q", () => {});\nelse start();',
       'if (existsSync("SECRET_FILE") && isServer) db.on("SECRET_Q", () => {});\nelse start();',
       'let ready: any;\nif (isServer) ready = db.posts();\nexport const first = async () => (await ready)[0];',
+      'if (isServer) say("up");\nsay("KEEP_PAGE");',
+      'if (canUse) say("KEEP_DOM");\nelse db.on("SECRET_Q", () => {});',
     ].entries())
       for (const ex of ["", "export "]) {
         const name = `q${n}${ex === "" ? "" : "e"}`;
-        const imports = [["config", "./config"], ["existsSync", "node:fs"], ["isServer", "./env"], ["start", "./env"]].flatMap(([x, from]) => (x === "config" || rest.includes(x!) ? [`import { ${x} } from "${from}";\n`] : [])).join("");
+        const imports = [["config", "./config"], ["existsSync", "node:fs"], ["isServer", "./env"], ["start", "./env"], ["say", "./env"], ["canUse", "./env"]].flatMap(([x, from]) => (x === "config" || rest.includes(x!) ? [`import { ${x} } from "${from}";\n`] : [])).join("");
         app[`lib/${name}.ts`] = `${imports}${C}${ex}const db = connect(config.url);\n${rest}\n${ex === "" ? "export const posts = () => db.posts();\n" : ""}export const title = "KEEP_T";\n`;
         app[`routes/${name}.tsx`] = ex === "" ? page(name) : `import { db, title } from "../lib/${name}";\nexport const load = () => db.posts();\nexport default () => <main>{title}</main>;\n`;
       }
     const b = built(app);
-    expect([b.err, b.marks]).toEqual(["", ["KEEP_ELSE", "KEEP_START", "KEEP_T"]]);
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_DOM", "KEEP_ELSE", "KEEP_PAGE", "KEEP_START", "KEEP_T"]]);
   }, 30_000);
 
   test("a statement on an export only the server uses is not sent without it: the page's script runs (#566)", () => {

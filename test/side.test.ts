@@ -24,13 +24,14 @@ export function onPage() {
 const where = isServer ? "server" : "browser";
 const env = { url: "postgres://a:b@c/d", server: isServer, on: { page: onPage() } } as const;
 const verbose = false, dev = process.env.NODE_ENV !== "production";
+const canUseDOM = !!(typeof window !== "undefined" && window.document && window.document.createElement), hasDOM = Boolean(typeof window !== "undefined" && window?.document);
 const spread = { server: isServer, ...env }, itself: boolean = itself || isServer;
 const reads = () => { log(); return isServer; }, given = (x: boolean) => isServer;
 let later = isServer;`;
 
 test("a question of the side, asked in any way, has its answer in a page", () => {
   const is = asked(HEAD);
-  for (const q of ["isServer", "(isServer)", "!isBrowser", "onServer()", "inBlock()", "!onPage()", 'where === "server"', 'where !== "browser"', "env.server", "env?.server", 'typeof window === "undefined"', "typeof document == 'undefined'", 'typeof globalThis.window === "undefined"', '!("document" in globalThis)', "!globalThis.window", "globalThis.window === undefined", "globalThis.document == null", 'typeof Bun !== "undefined"'])
+  for (const q of ["isServer", "(isServer)", "!isBrowser", "onServer()", "inBlock()", "!onPage()", "!canUseDOM", "!hasDOM", 'where === "server"', 'where !== "browser"', "env.server", "env?.server", 'typeof window === "undefined"', "typeof document == 'undefined'", 'typeof globalThis.window === "undefined"', '!("document" in globalThis)', "!globalThis.window", "globalThis.window === undefined", "globalThis.document == null", 'typeof Bun !== "undefined"'])
     expect([q, is(q), is(`!(${q})`)]).toEqual([q, false, true]);
   // with another beside it, only where it does not count: a setting's value changes nothing
   for (const q of ["isServer && verbose", "verbose && isServer", "isServer && dev", 'existsSync("x") && isServer', "isServer && existsSync(env.url)", "isServer && !verbose"]) expect([q, is(q)]).toEqual([q, false]);
@@ -54,15 +55,20 @@ test("one through the app's modules: a name, another's, a star's, a namespace's"
       "env.ts": 'export const isServer: boolean = typeof window === "undefined";\nexport function onPage(): boolean { return !isServer; }\nexport const env = { server: isServer, url: "x" };\nexport const verbose = true;\n',
       "names.tsx": 'import { onPage } from "./env";\nexport { isServer as srv, env } from "./env";\nexport const View = () => <p>{String(onPage())}</p>;\nexport const inPage = onPage();\nexport * as all from "./env";\n',
       "star.ts": 'export * from "./names";\n',
+      "value.ts": 'import { isServer } from "./env";\nexport default isServer;\n',
+      "fn.ts": 'export default function () {\n  return typeof window === "undefined";\n}\n',
+      "named.ts": 'export default function onServer() { return typeof window === "undefined"; }\n',
+      "arrow.ts": 'export default () => typeof window === "undefined";\n',
+      "cls.ts": "export default class {}\n",
       "a.ts": 'export { x } from "./b";\n',
       "b.ts": 'export { x } from "./a";\n',
       "node_modules/pkg/package.json": '{ "name": "pkg", "main": "index.js" }',
       "node_modules/pkg/index.js": 'export const isServer = typeof window === "undefined";\n',
     };
     for (const [f, text] of Object.entries(files)) writeFileSync(join(dir, f), text);
-    const is = asked('import { srv, env, inPage, all } from "./star";\nimport { onPage as on, verbose } from "./env";\nimport * as ns from "./env";\nimport { x } from "./a";\nimport { none } from "./none";\nimport { isServer } from "pkg";', join(dir, "db.ts"));
-    for (const q of ["srv", "env.server", "!inPage", "!on()", "ns.isServer", "!ns.onPage()", "all.isServer"]) expect([q, is(q)]).toEqual([q, false]);
-    for (const q of ["verbose", "env.url", "ns", "ns.verbose", "x", "none", "isServer"]) expect([q, is(q)]).toEqual([q, undefined]);
+    const is = asked('import { srv, env, inPage, all } from "./star";\nimport { onPage as on, verbose } from "./env";\nimport * as ns from "./env";\nimport { x } from "./a";\nimport { none } from "./none";\nimport { isServer } from "pkg";\nimport value from "./value";\nimport fn from "./fn";\nimport named from "./named";\nimport arrow from "./arrow";\nimport cls, { default as same } from "./cls";', join(dir, "db.ts"));
+    for (const q of ["srv", "env.server", "!inPage", "!on()", "ns.isServer", "!ns.onPage()", "all.isServer", "value", "fn()", "named()", "arrow()"]) expect([q, is(q)]).toEqual([q, false]);
+    for (const q of ["verbose", "env.url", "ns", "ns.verbose", "x", "none", "isServer", "cls", "same", "fn"]) expect([q, is(q)]).toEqual([q, undefined]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

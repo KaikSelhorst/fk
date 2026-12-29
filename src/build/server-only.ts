@@ -99,6 +99,11 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     }
     return r;
   };
+  /** those it names in a page, but for what its questions of the side do: their answer is written in their place */
+  const asPage = (k: number): number[] => {
+    const cuts = out(k).length === 0 ? [] : neverRun(m, doing(items[k]!), sides.inPage, true);
+    return cuts.length === 0 ? inPage(k) : shownBy(k, codeOf(code, doing(items[k]!), cuts));
+  };
   const reach = (from: Iterable<number>, into = new Set<number>(), of = out) => {
     const next = [...from];
     for (let k = next.pop(); k !== undefined; k = next.pop()) if (!into.has(k)) into.add(k), next.push(...of(k));
@@ -112,7 +117,16 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   const armsCut: Part[] = [];
   try {
     // what the removed code names, and what that names
-    removed = reach([...bodies.map((b) => `f(${b});`).flatMap((b) => [...named(b, names, loader)]).flatMap((n) => declared.get(n)!), ...all.filter(isLoad).flatMap(out), ...all.flatMap((k) => (inPage(k) === out(k) ? [] : out(k).filter((j) => !inPage(k).includes(j))))]);
+    removed = reach([...bodies.map((b) => `f(${b});`).flatMap((b) => [...named(b, names, loader)]).flatMap((n) => declared.get(n)!), ...all.filter(isLoad).flatMap(out)]);
+    // and what is named where there is no window only, unless the page's own code names it: an export, a statement, a
+    // constant with an effect (but `const client = connect(url)`, named there only, is the server's, and so is `url`)
+    const onServer = reach(all.flatMap((k) => (inPage(k) === out(k) ? [] : out(k).filter((j) => !inPage(k).includes(j)))));
+    if (onServer.size > 0) {
+      const own = all.filter((k) => !isLoad(k) && !removed.has(k));
+      const does = own.filter((k) => items[k]!.names.length === 0 || (!items[k]!.pure && !onServer.has(k))).map(asPage);
+      const pages = reach([...own.filter(exported), ...does.filter((of) => !of.some((j) => removed.has(j) || isLoad(j))).flat()], undefined, inPage);
+      for (const j of onServer) if (!pages.has(j)) removed.add(j);
+    }
     // (a statement on load itself, `load.max = 3`, goes with it)
     const runs = (k: number) => items[k]!.names.length === 0 || !items[k]!.pure;
     if (removed.size === 0 && gone.size === 0 && !all.some((k) => !isLoad(k) && runs(k) && inPage(k).some(isLoad))) return code;

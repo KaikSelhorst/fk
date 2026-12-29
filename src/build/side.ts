@@ -23,7 +23,7 @@ export type Imported = (spec: string, name: string, member?: string) => Worth | 
 const NAME = "[A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*";
 const USES = new RegExp(`(?<![\\w$\\u0080-\\uffff.])(${NAME})(?:\\s*(?:\\?\\.|\\.)\\s*(${NAME}))?`, "g");
 /** A function that takes nothing, up to what it returns. */
-const RETURNS = new RegExp(`^\\s*(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>(?!\\s*\\{)|(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>|(?:export\\s+)?function\\s+${NAME}\\s*\\(\\s*\\)(?:\\s*:\\s*\\w+)?)\\s*(\\{)\\s*return(?![\\w$\\u0080-\\uffff]))`);
+const RETURNS = new RegExp(`^\\s*(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>(?!\\s*\\{)|(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>|(?:export\\s+(?:default\\s+)?)?function(?:\\s+${NAME})?\\s*\\(\\s*\\)(?:\\s*:\\s*\\w+)?)\\s*(\\{)\\s*return(?![\\w$\\u0080-\\uffff]))`);
 const LITERAL = /^\$fk_is\((!0|!1|true|false|void 0|-?[\d.]+|"(?:[^"\\]|\\.)*")\);?\s*$/;
 
 /** Where a key's value is in the object `m` has from `from` to `to`, masked; undefined when it has a `...` or no such key. */
@@ -71,6 +71,9 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     return (side: "page" | "server") => {
       const there = side === "page";
       return js
+        .replace(/(?<![\w$\u0080-\uffff.])Boolean\(/g, (all) => (own("Boolean") ? all : "!!("))
+        .replace(/\$fk_window\??\.document(?![\w$\u0080-\uffff])/g, "$fk_document")
+        .replace(/\$fk_document\??\.(?:createElement|documentElement)(?![\w$\u0080-\uffff.[(?])/g, (all) => (there ? '"window"' : all))
         .replace(/typeof (?:\(0, \$fk_(?:window|document)\)|\$fk_(?:window|document)(?![\w$\u0080-\uffff.[(?]))/g, there ? '"object"' : '"undefined"')
         .replace(/typeof Bun(?![\w$\u0080-\uffff.[(?])/g, (all) => (own("Bun") ? all : there ? '"undefined"' : '"object"'))
         .replace(/(["'])(?:window|document)\1 in globalThis(?![\w$\u0080-\uffff.[(?])/g, (all) => (own("globalThis") ? all : String(there)))
@@ -100,13 +103,15 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
       const it = declared.get(name)?.length === 1 ? items[declared.get(name)![0]!]! : undefined;
       if (it === undefined || it.mutable || it.names.length !== 1 || (it.eq ?? 0) < 0) return undefined;
       let from = it.eq === undefined ? it.start : it.eq + 1;
+      const value = it.eq === undefined && /^\s*export\s+default\s+(?!(?:async|function|class)(?![\w$\u0080-\uffff]))/.exec(m.slice(from, it.end));
+      if (value) from += value[0].length;
       let end = from + m.slice(from, it.end).replace(/[\s;]+$/, "").length;
       const fn = RETURNS.exec(m.slice(from, end));
       if (fn !== null) {
         if (member !== undefined) return undefined;
         from += fn[0].length;
         if (fn[1] !== undefined) end = from + (/^([^;{}]*);?\s*\}$/.exec(m.slice(from, end))?.[1]?.length ?? -1);
-      } else if (it.eq === undefined) return undefined;
+      } else if (it.eq === undefined && !value) return undefined;
       else if (member !== undefined) {
         const at = keyOf(m, from, end, member);
         if (at === undefined) return undefined;
