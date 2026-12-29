@@ -309,6 +309,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, what only `load` uses is no longer sent to the browser
   when it is beside a line that ends in a regex, a type's `>`, `a!` or `a++`: a
   secret in it was, with no warning (#561)
+- `const { title } = site, db = connect(url)`, with `db` for `load` only: `db` and its
+  URL are no longer sent to the browser. A declaration with a destructured name in it
+  was sent whole, with no warning (#560)
 
 ### Added
 

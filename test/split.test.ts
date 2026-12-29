@@ -137,6 +137,27 @@ export const sum = () => a + bee + deep;
     expect([...a.exports.keys()].sort()).toEqual(["a", "bee", "deep", "more", "r", "rest", "sum", "x", "y"]);
   });
 
+  test("a pattern beside other declarators is one of its own, with the names it declares; alone, its statement is (#560)", async () => {
+    const read = (code: string) => {
+      const s = scan(code);
+      return typeof s === "string" ? s : s.items.map((it) => `${it.names.join()}: ${code.slice(it.start, it.end)}`);
+    };
+    expect(read("const { title } = site, db = f();")).toEqual(["title: { title } = site", "db: db = f()"]);
+    expect(read("let a, { b: c = 1, ...d }: Of<A, { e: 1 }> = f<A, [B]>(1), [g, , [h]] = i;")).toEqual(["a: a", "c,d: { b: c = 1, ...d }: Of<A, { e: 1 }> = f<A, [B]>(1)", "g,h: [g, , [h]] = i"]);
+    expect(read("const a = x < y, [b] = c, d = e > (1);")).toEqual(["a: a = x < y", "b: [b] = c", "d: d = e > (1)"]);
+    expect(read("const { a, b } = c;")).toEqual(["a,b: const { a, b } = c;"]);
+    // one that names nothing still runs: with the others, as nothing would ask for it alone
+    expect(read("const {} = f(), a = 1;")).toEqual(["a: const {} = f(), a = 1;"]);
+    // each part has what it uses, and the values are the same
+    const a = await sameRun(`const site = { title: "Shop", at: { x: 1, y: 2 }, other: 3 } as any;
+export const { title, at: { x, y: up = 5 } } = site, twice = (n: number) => n * 2 + up, [first, ...rest] = [title, x, up];
+export let count = 1, { other = 4 } = site;
+export const sum = () => twice(x) + rest.length + count + other;
+export const long = (n: number) => { let s = ""; for (let i = 0; i < n; i++) s += "a text long enough for a part of its own, " + i + title; return s + "and some more of it, so that it is not left in the base with the rest"; };
+`);
+    expect([...a.exports.keys()].sort()).toEqual(["count", "first", "long", "other", "rest", "sum", "title", "twice", "up", "x"]);
+  });
+
   test("a comma in a type, before a declaration's = or in its value, is no declarator's; one after a comparison is (#558)", async () => {
     const types = ["Map<string, number>", "Foo<A, B, C>", "Map<A, Map<A, B>>", "(x: Map<A, B>, y: A) => Map<A, B>", "<T, U = Map<T, A>>(x: T) => U", "Map<A, () => void>", "A extends Map<A, B> ? Foo<A, B, C> : A"];
     const values = ["new Foo<A, B, C>(1, 2)", "f<A, B, C>(1)", "<T, U, V = Foo<A, B, C>>(x: T) => x", "async <T, U, V>(x: T) => x", "(x: A): Foo<A, B, C> => x", "n as Foo<A, B, C>", "<Foo<A, B, C>>n", "function <T, U, V = 1>(x: T) { return x < 1; }", "class<T, U, V> {}", "n < 4", "n > 2", "n << 2", "n >>> 1", "p < q && r > s", "[n < 1, n > 2]"];
@@ -149,8 +170,8 @@ export const sum = () => a + bee + deep;
       for (const v of values)
         for (const eq of [" = ", "="]) {
           for (const code of [`export const a: ${t}${eq}${v}, b = ${v}, c: ${t}${eq}${v};`, `export let a = ${v}, b: ${t}, c${eq}${v};`]) expect([code, read(code)]).toEqual([code, { names: bun.scan(code).exports.sort(), items: 3 }]);
-          // (with a pattern, one item)
-          for (const code of [`export const { a, k: b }: ${t}${eq}${v}, c = ${v};`, `export const a = ${v}, [b, { c }]: ${t}${eq}${v};`]) expect([code, read(code)]).toEqual([code, { names: bun.scan(code).exports.sort(), items: 1 }]);
+          // (a pattern is a declarator too: #560)
+          for (const code of [`export const { a, k: b }: ${t}${eq}${v}, c = ${v};`, `export const a = ${v}, [b, { c }]: ${t}${eq}${v};`]) expect([code, read(code)]).toEqual([code, { names: bun.scan(code).exports.sort(), items: 2 }]);
         }
     // a regex at a declarator's end is its own; a comment is not
     const code = "const a = /x,y/, b: Map<A, B> = /[/]\\//gi /* /z/ */, c = () => /x/ // it's /y/\n, d = 1 /* /x/ */, e = n / 2 / 3;\n";

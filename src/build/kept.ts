@@ -268,7 +268,8 @@ function textsOf(code: string, m: string, start: number, end: number, typed: boo
     } else if (c === "{" || c === "(" || c === "[") {
       const fn = f.fn || f.arrow;
       // (a body comes after its `)`, its type or its name; an object, where a value does)
-      const object = c === "{" && (before === "" || "=([,:?&|.".includes(before) || (before === ">" ? CAST : /\bdefault\s*$/).test(m.slice(Math.max(start, at - 200), at)));
+      // (nor is a declarator's pattern one: `{ a = "x" } = b`, at the start and with no `=` before it)
+      const object = c === "{" && (before === "" ? !typed : "=([,:?&|.".includes(before) || (before === ">" ? CAST : /\bdefault\s*$/).test(m.slice(Math.max(start, at - 200), at)));
       if (object) stack.push({ kind: "object", fn, arrow: false, object: { login: false }, key: "", at: i });
       else if (c === "{") stack.push({ kind: "block", fn: true, arrow: false, object: undefined, key: "", at: undefined });
       else stack.push({ kind: c, fn, arrow: false, object: f.object, key: c === "[" ? f.key : "", at: undefined });

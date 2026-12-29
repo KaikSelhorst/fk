@@ -177,6 +177,25 @@ describe("an export only the server uses (#519)", () => {
     expect([c.err, c.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7"]]);
   }, 30_000);
 
+  test("one of a declaration's names, beside a pattern: what only the server uses is not sent, by either (#560)", () => {
+    const site = 'const site: any = { title: "KEEP_S", other: "KEEP_O" };\n';
+    const page = (declared: string, used: string, shown = "title") => `${C}${site}${declared}\nexport const load = () => String(${used}).length;\nexport default () => <main>{String(${shown})}</main>;\n`;
+    const b = built({
+      "routes/a.tsx": page('const { title } = site, db = connect("SECRET_1");', "db.posts()"),
+      "routes/b.tsx": page('const db = connect("SECRET_2"), { title } = site;', "db.posts()"),
+      "routes/c.tsx": page('const title = "KEEP_1", { posts, k: key } = connect("SECRET_3") as any;', "posts() + key"),
+      "routes/d.tsx": page('const [db] = [connect("SECRET_4")], title = "KEEP_2";', "db.posts()"),
+      "routes/e.tsx": page('const{title,...rest}=site,{posts,...more}=connect("SECRET_5") as any;', "[posts(), more]", "[title, rest]"),
+      "routes/f.tsx": page('let { title }: Record<string, string> = site, { posts }: Map<string, any> | any = connect("SECRET_6")', "posts()"),
+      "routes/g.tsx": page('const title = "KEEP_3", { key = "SECRET_7" } = site;', "key"),
+      "routes/h.tsx": page('const { title } = site, { posts } = connect("SECRET_8") as any;\nexport { title, posts };', "posts()"),
+      "routes/i.tsx": `${S}${C}${site}const { title } = site, db = connect("SECRET_9");\nexport const go = server(async () => db.posts().length);\nexport default () => <main onClick={() => go()}>{title}</main>;\n`,
+      // one the page's code uses too stays
+      "routes/j.tsx": page('const title = "KEEP_4", { k } = connect("KEEP_5") as any;', "k", "[title, k]"),
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_O", "KEEP_S"]]);
+  }, 30_000);
+
   test("with no semicolons: what the server's code only uses, after a line that ends in a regex, a type's > or a!, is not sent; an export there is found (#561)", () => {
     const page = (above: string, shown: string) => `import { connect } from "../lib/connect"\n${above}\nexport const load = () => db.posts().length\nexport default () => <main>{String(${shown})}</main>\n`;
     const exported = (above: string) => `${above}\nexport const b = "KEEP_B"\n`;

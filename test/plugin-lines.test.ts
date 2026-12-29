@@ -57,6 +57,27 @@ describe("a route file in the browser keeps its lines (#138)", () => {
     expect(out).toContain('import { onMount, signal } from "fk"');
   });
 
+  test("a pattern beside what only load uses keeps its lines (#560)", async () => {
+    const source = [
+      'import { connect, site } from "../lib/c";',
+      "",
+      "const { title } = site,",
+      "  {",
+      "    posts,",
+      "    key,",
+      '  } = connect("SECRET");',
+      "",
+      "export const load = () => posts(key);",
+      "",
+      "export default () => <b>{title}</b>;",
+      "",
+    ].join("\n");
+    const out = await browser(source, "pattern.tsx");
+    expect(out).not.toContain("SECRET");
+    expect(lineOf(out, "const { title } = site")).toBe(3);
+    expect(lineOf(out, "const $$default = () =>")).toBe(11);
+  });
+
   test("an import some of whose names only load used keeps the others, on its line", async () => {
     const source = [
       'import { signal, untrack } from "fk";',
