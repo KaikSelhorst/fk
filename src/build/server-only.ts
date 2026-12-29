@@ -28,11 +28,25 @@
 // that asks it another way (`if (isServer) db.on(…); else start()`, see
 // side.ts). Any other question (`if (config.verbose)`) goes with its arms.
 import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
+import { mask } from "./server-fns";
 import { type Imported, sidesOf } from "./side";
-import { codeOf, doing, type Goes, neverRun, type Part, pureExpr, scan, serverArms, statements, without } from "./split";
+import { codeOf, doing, type Goes, importsOf, listText, LOADS, loadsOf, named as listNames, neverRun, type Part, pureExpr, scan, serverArms, statements, without } from "./split";
 
 /** What the build writes the value of. */
 const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
+
+/**
+ * A route fk cannot read, with its `load` in a list: Bun takes the name out of the list, and leaves the code, which
+ * would be sent with nothing said (#564). An import goes with the name.
+ */
+function listedLoad(code: string, loader: "tsx" | "ts" | "js", file: string, why: string): void {
+  const m = mask(code, loader === "tsx");
+  for (const x of m.matchAll(/(?<![\w$\u0080-\uffff.])export\s*\{([^}]*)\}(?!\s*from(?![\w$\u0080-\uffff]))/g)) {
+    const name = listNames(code.slice(x.index + x[0].indexOf("{") + 1, x.index + x[0].length - 1)).find(([own, as]) => LOADS.includes(as) && !importsOf(code).some((d) => d.ns === own || d.named.some(([, l]) => l === own)))?.[1];
+    if (name !== undefined)
+      throw new Error(`${file}:${code.slice(0, x.index).split("\n").length}: ${name} is exported in a list, and fk cannot take its code out of what the browser gets: the file has ${why}. fk expected \`export const ${name} = …\` or \`export function ${name}\` here.`);
+  }
+}
 
 /**
  * `code` (a module for the browser, `load` still in it when `route`) without
@@ -44,11 +58,14 @@ const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*
  * side (see side.ts). Its lines are kept. As it came when fk cannot read it.
  */
 export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true, worth: Imported = () => undefined): string {
-  let a = scan(code);
+  let a = scan(code, undefined, loader === "tsx");
   if (typeof a === "string") {
     // (a namespace: read as the JavaScript it is, or the whole module would keep what only the server uses)
     const js = asJavaScript(code, loader);
-    if (js === undefined || typeof (a = scan(js)) === "string") return code;
+    if (js === undefined || typeof (a = scan(js)) === "string") {
+      if (route) listedLoad(code, loader, file, a as string);
+      return code;
+    }
     code = js;
   }
   const { items, declared, m } = a;
@@ -61,7 +78,8 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     const e = a.exports.get(n);
     return e?.kind === "local" ? (declared.get(e.local) ?? []) : [];
   }));
-  const isLoad = (k: number) => going.has(k) || (route && items[k]!.names.some((n) => n === "load" || n === "paths"));
+  const loads = route ? loadsOf(a) : new Set<number>();
+  const isLoad = (k: number) => going.has(k) || loads.has(k);
   const listed = new Map<string, string[]>();
   for (const [name, e] of a.exports) if (e.kind === "local") listed.set(e.local, [...(listed.get(e.local) ?? []), name]);
   const exported = (k: number) => {
@@ -116,6 +134,16 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   /** the arms that go of a statement that stays */
   const armsCut: Part[] = [];
   try {
+    // a `load` in a list (`export { load }`, `export { getData as load }`) goes as an export only the server uses does
+    // (one written `export const load` is left for the step after this, see dropLoad); but not one the page's own code
+    // names, or takes by another name
+    const inList = [...loads].filter((k) => items[k]!.exported !== "named");
+    if (inList.length > 0) {
+      const page = reach(all.filter((k) => !isLoad(k) && exported(k)), undefined, inPage);
+      const other = (k: number) => items[k]!.names.some((n) => listed.get(n)?.some((as) => !LOADS.includes(as) && !gone.has(as) && used(as)));
+      for (const k of inList) page.has(k) || other(k) ? loads.delete(k) : going.add(k);
+    }
+    if (route) gone = new Set([...gone, ...LOADS.filter((n) => a.exports.has(n) && !items.some((it) => it.exported === "named" && it.names.includes(n)))]);
     // what the removed code names, and what that names
     removed = reach([...bodies.map((b) => `f(${b});`).flatMap((b) => [...named(b, names, loader)]).flatMap((n) => declared.get(n)!), ...all.filter(isLoad).flatMap(out)]);
     // and what is named where there is no window only, unless the page's own code names it: an export, a statement, a
@@ -253,7 +281,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
         continue;
       }
       const open = start + x[0].indexOf("{") + 1;
-      const list = code.slice(open, start + x[0].length - 1).split(",").filter((s) => s.trim() !== "");
+      const list = listText(code.slice(open, start + x[0].length - 1)).split(",").filter((s) => s.trim() !== "");
       const stay = list.filter((s) => !gone.has(s.trim().replace(/^[^]*\sas\s+/, "").replace(/^(["'])([^]*)\1$/, "$2")));
       if (stay.length === list.length) continue;
       if (stay.length === 0) blank(start, end);

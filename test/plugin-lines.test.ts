@@ -101,6 +101,20 @@ describe("a route file in the browser keeps its lines (#138)", () => {
     }
   });
 
+  test("load exported in a list: it goes, and the page's lines stay the file's (#564)", async () => {
+    for (const [on, exports] of [
+      ['const load = () => [\n  blog("SECRET"),\n];\nexport {\n  load,\n  shown,\n};', ""],
+      ['async function getData() {\n  return blog("SECRET");\n}\nexport { getData as load, shown };', ""],
+      ['export { load } from "../lib/b";\nexport { shown };', ""],
+      ['export { shown };\nconst { load: l } = blog("SECRET");\nexport { l as load };', ""],
+    ]) {
+      const source = `import { blog, site } from "../lib/b";\n${on}\n\nconst shown = () => site.title;\n${exports}`;
+      const out = await browser(source, "listed.tsx");
+      const read = new Bun.Transpiler({ loader: "tsx" }).scan(out);
+      expect([on, /SECRET|\bblog\b/.test(out), read.exports, lineOf(out, "const shown")]).toEqual([on, false, ["shown"], lineOf(source, "const shown")]);
+    }
+  });
+
   test("an import only load used, by the name of a member or a key of the page's code: it goes, and the lines stay (#560)", async () => {
     for (const shown of ["site.db", "site?.db", "[{ db: 1 }]", "((db: number) => db)(1)", '"db"']) {
       const out = await browser(`import { blog, db, site } from "../lib/b";\n\nexport const { load } = blog("SECRET");\nexport const paths = () => db("SECRET");\nexport const shown = () => [site, ${shown}];\n`, "member.tsx");
