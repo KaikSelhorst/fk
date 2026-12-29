@@ -210,6 +210,19 @@ describe("an export only the server uses (#519)", () => {
       ...own('import { db } from "../lib/db";\nconst size = { db: "KEEP_8" }.db;\nexport const { load } = blog("SECRET_8");\nexport const paths = () => [db("SECRET_9")];', 8),
     });
     expect([c.err, c.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7", "KEEP_8"]]);
+    // a module only that load names is not the browser's: what it reads there does not stop the build
+    const from = (lib: string, declared: string) => `import { make } from "../lib/${lib}";\nexport const ${declared};\nexport default () => <main>{String(size)}</main>;\n`;
+    const make = "export const make = (t: string): any => ({ load: () => [t, String(it).length] });\n";
+    const d = built({
+      "lib/env.ts": `const it = process.env.DATABASE_URL ?? "";\n${make}`,
+      "lib/sqlite.ts": `import { Database } from "bun:sqlite";\nconst it = new Database(":memory:");\n${make}`,
+      "lib/fs.ts": `import { existsSync } from "node:fs";\nconst it = existsSync("SECRET_1");\n${make}`,
+      ...Object.fromEntries(["env", "sqlite", "fs"].flatMap((lib, k) => [
+        [`routes/${lib}-a.tsx`, from(lib, `{ load } = make("SECRET_2"), size = "KEEP_${k}"`)],
+        [`routes/${lib}-b.tsx`, from(lib, `{ load } = make("SECRET_3");\nconst size = "KEEP_${k}"`)],
+      ])),
+    });
+    expect([d.err, d.marks]).toEqual(["", ["KEEP_0", "KEEP_1", "KEEP_2"]]);
   }, 30_000);
 
   test("with no semicolons: what the server's code only uses, after a line that ends in a regex, a type's > or a!, is not sent; an export there is found (#561)", () => {

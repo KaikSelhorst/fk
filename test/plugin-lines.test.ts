@@ -96,7 +96,8 @@ describe("a route file in the browser keeps its lines (#138)", () => {
       const source = `import { blog, site } from "../lib/b";\nexport ${declared}\n\nexport const shown = () => size;\n`;
       const out = await browser(source, "list.tsx");
       const read = new Bun.Transpiler({ loader: "tsx" }).scan(out);
-      expect([declared, out.includes("SECRET"), read.exports.sort(), lineOf(out, "export const shown")]).toEqual([declared, false, ["shown", "size"], lineOf(source, "export const shown")]);
+      // (nor is the import only load names left: its module may read process.env, which stops the build)
+      expect([declared, /SECRET|\bblog\b/.test(out), read.exports.sort(), lineOf(out, "export const shown")]).toEqual([declared, false, ["shown", "size"], lineOf(source, "export const shown")]);
     }
   });
 
@@ -104,6 +105,13 @@ describe("a route file in the browser keeps its lines (#138)", () => {
     for (const shown of ["site.db", "site?.db", "[{ db: 1 }]", "((db: number) => db)(1)", '"db"']) {
       const out = await browser(`import { blog, db, site } from "../lib/b";\n\nexport const { load } = blog("SECRET");\nexport const paths = () => db("SECRET");\nexport const shown = () => [site, ${shown}];\n`, "member.tsx");
       expect([shown, out.includes("SECRET"), /import \{[^}]*\bdb\b/.test(out), lineOf(out, "export const shown")]).toEqual([shown, false, false, 5]);
+    }
+  });
+
+  test("an import a load in a pattern names stays when the page's code names it too (#560)", async () => {
+    for (const shown of ["export const shown = () => blog(1);", "export const shown = () => <blog.A />;", "export { blog as shown };", "export default blog;"]) {
+      const out = await browser(`import { blog, db } from "../lib/b";\nexport const { load } = blog("SECRET", db), size = 1;\n\n${shown}\n`, "shared.tsx");
+      expect([shown, /import \{ blog \} from "..\/lib\/b"/.test(out), /SECRET|\bdb\b/.test(out)]).toEqual([shown, true, false]);
     }
   });
 

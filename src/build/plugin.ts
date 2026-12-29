@@ -236,21 +236,6 @@ function inPlace(code: string, out: string, load: boolean, loader: "tsx" | "ts" 
     const lines = code.slice(start, end).split("\n").length - 1;
     cuts.push({ start, end, text: text + "\n".repeat(Math.max(0, lines - (text.split("\n").length - 1))) });
   };
-  const dropped = new Set<string>();
-  for (const d of a.imports) {
-    const locals = [...d.named.map((n) => n[1]), ...(d.ns !== undefined ? [d.ns] : [])];
-    const stay = d.named.filter((n) => keptLocal.has(n[1]));
-    for (const l of locals) if (!keptLocal.has(l)) dropped.add(l);
-    if (locals.length === 0) {
-      if (!keptSpec.has(d.spec)) cut(d.start, d.end);
-    } else if (stay.length === 0 && (d.ns === undefined || !keptLocal.has(d.ns))) cut(d.start, d.end);
-    else if (stay.length < d.named.length || (d.ns !== undefined && !keptLocal.has(d.ns))) {
-      const def = stay.find((n) => n[0] === "default");
-      const named = stay.filter((n) => n[0] !== "default").map((n) => (n[0] === n[1] ? n[1] : `${quoted(n[0])} as ${n[1]}`));
-      const rest = d.ns !== undefined && keptLocal.has(d.ns) ? `* as ${d.ns}` : named.length > 0 ? `{ ${named.join(", ")} }` : "";
-      cut(d.start, d.end, `import ${[def?.[1] ?? "", rest].filter((x) => x !== "").join(", ")} from ${JSON.stringify(d.spec)};`);
-    }
-  }
   const gone = (it: (typeof a.items)[number]) => it.names.length > 0 && ((load && it.exported === "named" && it.names.some((n) => n === "load" || n === "paths")) || it.names.every((n) => !used.has(n)));
   // a `const`/`let`/`var`: its declarators all gone (the statement cut, `export` and all), or those that are, each with a comma
   const decls = new Map<number, (typeof a.items)[number][]>();
@@ -271,17 +256,47 @@ function inPlace(code: string, out: string, load: boolean, loader: "tsx" | "ts" 
       }
     }
   }
+  /** `code` with the cuts made; null when two are one over the other */
+  const edited = (cuts: { start: number; end: number; text: string }[]): string | null => {
+    let res = "";
+    let at = 0;
+    for (const c of cuts.sort((x, y) => x.start - y.start)) {
+      if (c.start < at) return null;
+      res += code.slice(at, c.start) + c.text;
+      at = c.end;
+    }
+    return res + code.slice(at);
+  };
+  // `out` still has a `load` in a pattern (`{ load } = blog(url)`), and the imports it names: they stay if what is left names them
+  if (a.items.some((it) => gone(it) && it.names.some((n) => used.has(n)))) {
+    const rest = edited([...cuts, ...a.imports.map(({ start, end }) => ({ start, end, text: "" }))]);
+    if (rest === null) return null;
+    try {
+      const still = named(rest, [...keptLocal], loader);
+      for (const l of keptLocal) if (!still.has(l)) keptLocal.delete(l);
+    } catch {
+      return null;
+    }
+  }
+  const dropped = new Set<string>();
+  for (const d of a.imports) {
+    const locals = [...d.named.map((n) => n[1]), ...(d.ns !== undefined ? [d.ns] : [])];
+    const stay = d.named.filter((n) => keptLocal.has(n[1]));
+    for (const l of locals) if (!keptLocal.has(l)) dropped.add(l);
+    if (locals.length === 0) {
+      if (!keptSpec.has(d.spec)) cut(d.start, d.end);
+    } else if (stay.length === 0 && (d.ns === undefined || !keptLocal.has(d.ns))) cut(d.start, d.end);
+    else if (stay.length < d.named.length || (d.ns !== undefined && !keptLocal.has(d.ns))) {
+      const def = stay.find((n) => n[0] === "default");
+      const named = stay.filter((n) => n[0] !== "default").map((n) => (n[0] === n[1] ? n[1] : `${quoted(n[0])} as ${n[1]}`));
+      const rest = d.ns !== undefined && keptLocal.has(d.ns) ? `* as ${d.ns}` : named.length > 0 ? `{ ${named.join(", ")} }` : "";
+      cut(d.start, d.end, `import ${[def?.[1] ?? "", rest].filter((x) => x !== "").join(", ")} from ${JSON.stringify(d.spec)};`);
+    }
+  }
   // `export { load }`: a list fk does not cut
   if (load && (a.exports.has("load") || a.exports.has("paths")) && !used.has("load") && !used.has("paths") && a.items.every((it) => it.exported !== "named" || !it.names.some((n) => n === "load" || n === "paths"))) return null;
-  cuts.sort((x, y) => x.start - y.start);
-  let res = "";
-  let at = 0;
-  for (const c of cuts) {
-    if (c.start < at) return null;
-    res += code.slice(at, c.start) + c.text;
-    at = c.end;
-  }
-  res += code.slice(at);
+  const res = edited(cuts);
+  if (res === null) return null;
   // a dropped import still named by kept code (a reference the transpiler saw go with what it
   // dropped), its types aside (a name imported for a type only is no reference)
   try {

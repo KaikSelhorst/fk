@@ -217,7 +217,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `load` is in a list (`load = () => 1, size = 10`) too, or it imports a default and
   a namespace together (`import d, * as ns`). And a page with
   `export const { load } = blog(url)` that reads a member by the name of an import
-  only the server uses (`site.db`) builds: it stopped with "No matching export" (#560)
+  only the server uses (`site.db`), or whose `blog` is of a module that reads
+  `process.env`, builds: it stopped with "No matching export", or with the
+  variable's name (#560)
 
 ### Changed
 
