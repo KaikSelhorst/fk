@@ -48,6 +48,9 @@ export type Export =
   | { kind: "re"; spec: string; name: string }
   | { kind: "ns"; spec: string };
 
+/** What a route exports for the server. */
+export const LOADS = ["load", "paths"];
+
 /** A top-level statement (or one declarator of a `const`/`let`/`var` with several). */
 interface Item {
   start: number;
@@ -228,10 +231,11 @@ export interface Scan {
 /**
  * A module's imports, exports and top-level statements, or why fk cannot
  * read it for certain (a string): analyze's reading, without its parts. Its
- * items keep the file's positions.
+ * items keep the file's positions. `jsx`: it may have some, as the compiler
+ * leaves a `<head>` (the `/` of a `</p>;` starts no regex there).
  */
-export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set()): Scan | string {
-  const m = mask(code, false);
+export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), jsx = false): Scan | string {
+  const m = mask(code, jsx);
   if (/(?<![\w$\u0080-\uffff.])(?:eval|require)\s*\(|(?<![\w$\u0080-\uffff.])with\s*\(|(?<![\w$\u0080-\uffff.])(?:module\.exports|exports\.)|(?<![\w$\u0080-\uffff])export\s*=|(?<![\w$\u0080-\uffff])import\s+[\w$\u0080-\uffff]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
   const stmts = statements(code, m);
   const imports: ImportDecl[] = [];
@@ -601,6 +605,16 @@ export function statements(code: string, m: string): [number, number][] {
   close(m.length);
   return out;
 }
+
+/**
+ * The items a route's `load` and `paths` are, by the names they are exported as: `export { getData as load }` is one,
+ * and a function of the page's own called `load` is not (#564).
+ */
+export const loadsOf = ({ exports, declared }: Pick<Scan, "exports" | "declared">): Set<number> =>
+  new Set(LOADS.flatMap((n) => {
+    const e = exports.get(n);
+    return e?.kind === "local" ? (declared.get(e.local) ?? []) : [];
+  }));
 
 /** A part of a module's code: a statement, or a value. */
 export interface Part {

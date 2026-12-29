@@ -48,6 +48,39 @@ describe("a declaration only the server's code uses (#488)", () => {
     // (the next one is not a part of it)
     expect(gone("if (dev) { db.max = 3; }\nstart();")).toBe("start();\nexport const n = 1;");
   });
+  test("a route's load is what it exports as load, in a list too; a function of the page's own called load is not (#564)", () => {
+    const D = "export default () => <p>{n}</p>;";
+    const read = (code: string, used = (x: string): boolean => x === "default") => withoutServerOnly(code, [], true, "tsx", "routes/index.tsx", new Set(), used).replace(/\n+/g, "\n").trim();
+    for (const on of [
+      "const load = () => connect(1);\nexport { load };",
+      "export { load };\nasync function load() { return connect(1); }",
+      "const db = connect(1);\nconst get = () => db.x, paths = () => [db.y];\nexport { get as load, paths };",
+      'function get() { return connect(1); }\nget.max = 3;\nexport { get as "load" };',
+      "const { load: l } = page(1);\nexport { l as load };",
+      "let load: any;\nload = () => connect(1);\nexport { load };",
+      'export { load } from "./data";',
+      'export { get as load, paths } from "./data";',
+      'export * as load from "./data";',
+    ])
+      expect([on, read(`${on}\n${D}`)]).toEqual([on, D]);
+    expect(read(`const load = () => connect(1);\nconst Page = () => 1;\nexport { load, Page as default };`)).toBe("const Page = () => 1;\nexport { Page as default };");
+    // (a tag the compiler leaves, as a `<head>`: the `/` of its end is no regex's, which hid the list)
+    expect(read(`const db = connect(1);\nconst load = () => db.x;\nconst Page = () => <main>{other}</main>;\nexport { load, Page as default };`)).toBe("const Page = () => <main>{other}</main>;\nexport { Page as default };");
+    // the page's own by that name, called where it loads too; one the page's code names, or takes by another name, is the page's too
+    for (const on of [
+      "const load = () => more();\nload();",
+      "const load = () => more();\nconst get = () => 1;\nload();",
+      "const paths = [more()];\nstart(paths);",
+    ])
+      expect([on, read(`${on}\n${D}`)]).toEqual([on, `${on}\n${D}`]);
+    expect(read(`const load = () => more();\nconst get = () => connect(1);\nload();\nexport { get as load };\n${D}`)).toBe(`const load = () => more();\nload();\n${D}`);
+    expect(read(`const get = () => more(1);\nexport { get as load };\nexport default () => <b onClick={() => get()} />;`)).toBe("const get = () => more(1);\nexport default () => <b onClick={() => get()} />;");
+    expect(read(`const get = () => more(1);\nexport { get as load, get as again };\n${D}`, () => true)).toContain("const get = () => more(1);");
+    // a file fk cannot read: its load in a list would be sent
+    expect(() => read(`const load = () => eval("1");\n\nexport { load };\n${D}`)).toThrow("routes/index.tsx:3: load is exported in a list, and fk cannot take its code out of what the browser gets: the file has eval, with or CommonJS. fk expected `export const load = …` or `export function load` here.");
+    for (const on of ['export const load = () => eval("1");', 'const x = () => eval("1");\nexport { x, x as reload, type load };\nexport { load } from "./data";']) expect([on, read(on)]).toEqual([on, on]);
+  });
+
   test("a statement is read as a page runs it: what it does with no window is not the page's, and its else stays (#566)", () => {
     for (const ex of ["export ", ""]) {
       const read = (on: string) => withoutServerOnly(`${ex}const db = connect("k");\n${on}\nexport const n = 1;\nexport const all = () => db.all();\n`, [], false, "ts", "lib/db.ts", new Set(["db", "all"]), (x) => /^n\d?$/.test(x));
@@ -375,6 +408,26 @@ describe("an export only the server uses (#519)", () => {
     };
     const b = built(Object.fromEntries(Object.entries(app).flatMap(([name, [lib, names, used]]) => [[`lib/${name}.ts`, lib], [`routes/${name}.tsx`, page(names, used).replace("NAME", name)]])));
     expect([b.err, b.marks]).toEqual(["", ["KEEP_AFTER", "KEEP_ELSE", "KEEP_T"]]);
+  }, 30_000);
+
+  test("load in a list is not sent, whatever it is called, nor what only it uses of another module; the page's own load has what it uses (#564)", () => {
+    const D = "export default () => <main>{other}</main>;\n", I = 'import { connect } from "../lib/connect";\nimport { more, only, other } from "../lib/api";\n';
+    const b = built({
+      "lib/api.ts": 'export const more = (s: string) => ((globalThis as any).more = s + "KEEP_MORE");\nexport const only = () => "SECRET_ONLY";\nexport const other = "KEEP_OTHER";\n',
+      "lib/env.ts": 'export const url = process.env.DB_URL! + "SECRET_URL";\n',
+      "routes/a.tsx": `${I}const load = () => connect("SECRET_1").posts() + only();\nexport { load };\n${D}`,
+      "routes/b.tsx": `${I}const db = connect("SECRET_2");\nconst load = () => db.posts(), Page = () => <main>{other}</main>;\nexport { load, Page as default };\n`,
+      "routes/c.tsx": `${I}import { url } from "../lib/env";\nasync function getData() { return connect(url).posts() + only(); }\nexport { getData as load };\n${D}`,
+      "routes/d.tsx": `${I}import { Database } from "bun:sqlite";\nconst load = () => new Database("SECRET_4").filename;\nexport { load };\n${D}`,
+      "routes/e/layout.tsx": `${I.replaceAll("../lib", "../../lib")}const load = () => connect("SECRET_5").posts();\nexport { load };\nexport default ({ children }: any) => <main>{other}{children}</main>;\n`,
+      "routes/e/index.tsx": "export default () => <p>KEEP_E</p>;\n",
+      "routes/f.tsx": `import { only as load, other } from "../lib/api";\nexport { load };\n${D}`,
+      // (the build stopped with "No matching export": what load uses was taken for the server's)
+      "routes/g.tsx": `${I}import { signal } from "fk";\nconst load = () => more("KEEP_G");\nexport default () => { const n = signal(0); return <main onClick={() => { n.value++; load(); }}>{other}{n.value}</main>; };\n`,
+      "routes/h.tsx": `${I}const load = () => more("KEEP_H");\nconst getData = () => connect("SECRET_8").posts();\nif (typeof window !== "undefined") load();\nexport { getData as load };\n${D}`,
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_E", "KEEP_G", "KEEP_H", "KEEP_MORE", "KEEP_OTHER"]]);
+    expect(b.server).toContain("SECRET_1");
   }, 30_000);
 
   test("with no semicolons: what the server's code only uses, after a line that ends in a regex, a type's > or a!, is not sent; an export there is found (#561)", () => {

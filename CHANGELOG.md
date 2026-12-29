@@ -231,6 +231,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   taken out, or stopped the build. With another question (`if (config.verbose)`) it
   goes whole. And a statement after a block (`if (dev) { … }`, then `start()`) is no
   longer taken out with it (#566)
+- A page's own function called `load` or `paths`, not exported by that name, is the
+  page's: what it uses of a module the page has too stopped the build ("No matching
+  export"), and one exported by another name (`export { load as again }`) was not there
+  in the browser (#564)
 
 ### Changed
 
@@ -337,6 +341,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   for `load` only: the value is no longer sent to the browser. Nor is a connection
   that the module names where there is no window only
   (`if (typeof window === "undefined") client.on(…)`, or `if (isServer)`) (#566)
+- A `load` or `paths` exported in a list (`export { load }`, `export { getData as load }`)
+  is no longer sent to the browser. It was, with what is written in it, and with no
+  warning; and one that used `bun:sqlite` or `process.env` stopped the build. In a
+  file fk cannot read (with `eval` or CommonJS), it stops the build (#564)
 
 ### Added
 

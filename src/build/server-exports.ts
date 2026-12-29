@@ -20,7 +20,7 @@ import { DATA_FILE, TYPED } from "./data";
 import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
 import { importedBy, sidesOf } from "./side";
 import { serverName } from "./server-fns";
-import { codeOf, doing, scan, serverArms, type Scan } from "./split";
+import { codeOf, doing, LOADS, loadsOf, scan, serverArms, type Scan } from "./split";
 
 const APP_MODULE = /\.m?[jt]sx?$/;
 /** Modules a plugin of the app's compiles: fk cannot tell what they import. */
@@ -181,7 +181,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const next: (() => void)[] = [];
     /** statements that name what the server's side uses: the browser's only if all of it is (see withoutServerOnly) */
     const waiting: { path: string; k: number; on: number[]; asked?: boolean }[] = [];
-    const isLoad = (path: string, k: number) => isRoute(path) && read(path)!.items[k]!.names.some((n) => n === "load" || n === "paths");
+    const isLoad = (path: string, k: number) => isRoute(path) && loadsOf(read(path)!).has(k);
     const inside = (path: string, k: number, there = browser ? read(path)!.inPage.get(k) : undefined) => {
       const mod = read(path)!;
       if (browser && mod.fns.has(k)) return;
@@ -199,7 +199,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const item = (path: string, k: number) => {
       let set = side.items.get(path);
       if (set === undefined) side.items.set(path, (set = new Set()));
-      if (set.has(k) || (browser && isLoad(path, k))) return;
+      if (set.has(k)) return;
       set.add(k);
       next.push(() => inside(path, k));
     };
@@ -226,14 +226,17 @@ export function serverExports(entries: string[], routes: string | undefined, own
       // an import no code of its names: left as it is, so what it names is there
       if (browser) {
         const used = new Set(mod.items.flatMap((it) => [...it.refs]));
-        for (const [l, d] of mod.from) if (!used.has(l) && d.path !== null && d.name !== null) use(d.path, d.name);
+        // (but one it only exports as its `load`)
+        const its = isRoute(path) ? LOADS.map((n) => mod.exports.get(n)) : [];
+        for (const [l, d] of mod.from) if (!used.has(l) && d.path !== null && d.name !== null && !its.some((e) => e?.kind === "re" && e.spec === d.path && e.name === d.name)) use(d.path, d.name);
       }
     };
     /** `name` of the module (null: all of it) used. */
     const use = (path: string, name: string | null) => {
       load(path);
       const mod = read(path);
-      if (mod === null) return;
+      // (a route's `load` is not there: what the page's own code names of it is reached from that)
+      if (mod === null || (browser && name !== null && LOADS.includes(name) && isRoute(path))) return;
       let set = side.names.get(path);
       if (set === undefined) side.names.set(path, (set = new Set()));
       const key = name ?? "*";
@@ -309,7 +312,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const mod = blind || !browser.loaded.has(path) ? null : read(path);
     if (mod === null || browser.names.get(path)?.has("*")) return gone;
     for (const [name, e] of mod.exports) {
-      if (name === "load" || name === "paths" ? isRoute(path) : unknown.has(name)) continue;
+      if (LOADS.includes(name) ? isRoute(path) : unknown.has(name)) continue;
       const ks = e.kind === "local" ? (mod.declared.get(e.local) ?? []) : [];
       if (!browser.names.get(path)?.has(name) && !ks.some((k) => browser.items.get(path)?.has(k))) gone.add(name);
     }

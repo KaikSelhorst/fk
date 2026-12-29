@@ -225,7 +225,7 @@ const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx"
  * import.
  */
 function inPlace(code: string, out: string, load: boolean, loader: "tsx" | "ts" | "js"): string | null {
-  const a = scan(code);
+  const a = scan(code, undefined, loader === "tsx");
   if (typeof a === "string") return null;
   const used = new Set(mask(out, false).match(IDENTS) ?? []);
   const kept = importsOf(out);
