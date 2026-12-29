@@ -100,6 +100,7 @@ describe("a declaration only the server's code uses (#488)", () => {
         [`${LOG}if (${T}) log("up");\nlog("page");`, "const log =", 'log("page")'],
         [`${I}${LOG}if (isServer) log("up");\nif (!isServer) log("page");`, "const log =", 'if (!isServer) log("page")'],
         [`${I}${LOG}if (isServer) log("up");\nelse log("page");`, "const log =", 'else log("page")'],
+        [`${LOG}const boot = () => log("page");\nif (typeof window !== "undefined" && typeof document.createElement !== "function") console.log("old");\nelse boot();`, "const log =", "const boot =", "else boot()"],
         [`const NAME = "posts";\nif (${T}) console.log(NAME);\nstart(NAME);`, 'const NAME = "posts"', "start(NAME)"],
         [`const bus = make();\nfunction boot() { bus.on("b"); }\nif (${T}) bus.on("a");\nboot();`, "const bus =", "boot();"],
         [`const bus = make();\nif (${T}) bus.on("a");\nconst off = bus.on("c");`, "const bus =", 'bus.on("c")'],
@@ -118,6 +119,8 @@ describe("a declaration only the server's code uses (#488)", () => {
         [`${I}if (dev) start();\nelse if (isServer) db.on("x");`, "if (dev) start();"],
         [`${I}if (!dev) { if (isServer) db.on("x"); } else start();`, "else start();"],
         [`${I}dev ? start() : isServer ? db.on("x") : null;`, "dev ? start() :"],
+        [`if (typeof document !== "undefined" && typeof document.createElement === "function") start();\nelse db.on("x");`, "if (true) start();"],
+        [`const root = typeof window === "undefined" ? null : document.documentElement;\nif (typeof root === "object" && root !== null) start();\nelse db.on("x");`, "if (true) start();"],
       ]) {
         const out = read(on!);
         expect([on, out.includes(stays!), /db\.on|connect\(/.test(out)]).toEqual([on, true, false]);

@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { importedBy, sidesOf } from "../src/build/side";
 import { scan } from "../src/build/split";
 
+const T = 'typeof window !== "undefined"';
+
 /** What `question` answers in a page, in a module that starts with `head`. */
 const asked = (head: string, path = "/none.ts") => (question: string) => {
   const code = `${head}\n${question}`;
@@ -36,6 +38,17 @@ test("a question of the side, asked in any way, has its answer in a page", () =>
   // with another beside it, only where it does not count: a setting's value changes nothing
   for (const q of ["isServer && verbose", "verbose && isServer", "isServer && dev", 'existsSync("x") && isServer', "isServer && existsSync(env.url)", "isServer && !verbose"]) expect([q, is(q)]).toEqual([q, false]);
   for (const q of ["isBrowser || verbose", "dev || onPage()"]) expect([q, is(q)]).toEqual([q, true]);
+});
+
+test("what a browser has is an object or a function there, not a text, through a constant too", () => {
+  const is = asked(`${HEAD}
+const doc = typeof window !== "undefined" ? window.document : undefined, none = isServer ? null : globalThis.document;
+const make = isBrowser && document.createElement, root = isBrowser ? document.documentElement : null;`);
+  for (const q of ['typeof document.createElement === "function"', 'typeof window.document?.createElement === "function"', 'typeof document.documentElement === "object"', 'typeof globalThis.window === "object"', 'typeof doc === "object"', "doc !== undefined", "doc != null", "none !== null", "!!none && !!root", 'typeof make === "function"', 'typeof root == "object" && root !== null'])
+    expect([q, is(`${T} && (${q})`), is(`isServer || !(${q})`)]).toEqual([q, true, false]);
+  for (const q of ['typeof document.createElement === "string"', 'typeof document.documentElement === "function"', 'typeof doc === "string"', "doc === null", "make == undefined"]) expect([q, is(`${T} && ${q}`)]).toEqual([q, undefined]);
+  // (two of them, what one has, or a part of a question it cannot work out: not told)
+  for (const q of ["window !== document", "doc === none", "make == doc", "doc.length > 3", 'doc == "x"', 'typeof document.body === "object"']) expect([q, is(`${T} && ${q}`)]).toEqual([q, undefined]);
 });
 
 test("one that is not of the side, or not certain, has none", () => {

@@ -24,7 +24,23 @@ const NAME = "[A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*";
 const USES = new RegExp(`(?<![\\w$\\u0080-\\uffff.])(${NAME})(?:\\s*(?:\\?\\.|\\.)\\s*(${NAME}))?`, "g");
 /** A function that takes nothing, up to what it returns. */
 const RETURNS = new RegExp(`^\\s*(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>(?!\\s*\\{)|(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>|(?:export\\s+(?:default\\s+)?)?function(?:\\s+${NAME})?\\s*\\(\\s*\\)(?:\\s*:\\s*\\w+)?)\\s*(\\{)\\s*return(?![\\w$\\u0080-\\uffff]))`);
-const LITERAL = /^\$fk_is\((!0|!1|true|false|void 0|-?[\d.]+|"(?:[^"\\]|\\.)*")\);?\s*$/;
+const LITERAL = /^\$fk_is\((!0|!1|true|false|void 0|\{\}|\(\) => \{\}|-?[\d.]+|"(?:[^"\\]|\\.)*")\);?$/;
+
+/**
+ * `js` with what is known in it worked out. `window` and the others are a `{}` there, a function `() => {}`: Bun
+ * does not say what they are compared to nothing, nor what `{}` is, and a text in their place would be a wrong
+ * answer (`typeof document.createElement`). Two of them compared are not told.
+ */
+function folded(js: string): string {
+  for (;;) {
+    const out = reached(js).trim();
+    js = out
+      .replace(/typeof \{\}(?![.[(?])/g, '"object"')
+      .replace(/(?:\{\}|\(\(\) => \{\}\)) ([!=])==? (?:void 0|null)(?![\w$.[(?])/g, (_, is) => String(is === "!"))
+      .replace(/(?<=\(|&& |\|\| |\? |: )(?:\{\}|\(\(\) => \{\}\)) && /g, "");
+    if (js === out) return out;
+  }
+}
 
 /** Where a key's value is in the object `m` has from `from` to `to`, masked; undefined when it has a `...` or no such key. */
 function keyOf(m: string, from: number, to: number, key: string): [number, number] | undefined {
@@ -73,11 +89,10 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
       return js
         .replace(/(?<![\w$\u0080-\uffff.])Boolean\(/g, (all) => (own("Boolean") ? all : "!!("))
         .replace(/\$fk_window\??\.document(?![\w$\u0080-\uffff])/g, "$fk_document")
-        .replace(/\$fk_document\??\.(?:createElement|documentElement)(?![\w$\u0080-\uffff.[(?])/g, (all) => (there ? '"window"' : all))
-        .replace(/typeof (?:\(0, \$fk_(?:window|document)\)|\$fk_(?:window|document)(?![\w$\u0080-\uffff.[(?]))/g, there ? '"object"' : '"undefined"')
+        .replace(/\$fk_document\??\.(createElement|documentElement)(?![\w$\u0080-\uffff.[(?])/g, (all, key) => (!there ? all : key === "createElement" ? "(() => {})" : "({})"))
         .replace(/typeof Bun(?![\w$\u0080-\uffff.[(?])/g, (all) => (own("Bun") ? all : there ? '"undefined"' : '"object"'))
         .replace(/(["'])(?:window|document)\1 in globalThis(?![\w$\u0080-\uffff.[(?])/g, (all) => (own("globalThis") ? all : String(there)))
-        .replace(/\$fk_(?:window|document)(?![\w$\u0080-\uffff.[(])/g, there ? '"window"' : "(void 0)")
+        .replace(/\$fk_(?:window|document)(?![\w$\u0080-\uffff.[(])/g, there ? "({})" : "(void 0)")
         .replace(/\$fk_v(\d+)_(\(\))?/g, (all, i, call) => {
           const w = worth[i]!;
           return w[side] === undefined || w.call !== (call !== undefined) ? all : `(${w[side]})`;
@@ -86,7 +101,7 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
   };
   const worthOf = (text: string, masked: string): { page?: string; server?: string } => {
     const of = written(text, masked, (e) => `$fk_is((${e}));`);
-    const value = (side: "page" | "server") => LITERAL.exec(reached(of(side)).trim())?.[1];
+    const value = (side: "page" | "server") => LITERAL.exec(folded(of(side)))?.[1];
     return { page: value("page"), server: value("server") };
   };
 
@@ -136,7 +151,7 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     inPage(from: number, to: number): boolean | undefined {
       try {
         const [yes, no] = ["", "!"].map((not) => written(code.slice(from, to), m.slice(from, to), (e) => `if (${not}(${e})) $fk_arm();`));
-        const answer = (side: "page" | "server") => (!reached(yes!(side)).includes("$fk_arm") ? false : !reached(no!(side)).includes("$fk_arm") ? true : undefined);
+        const answer = (side: "page" | "server") => (!folded(yes!(side)).includes("$fk_arm") ? false : !folded(no!(side)).includes("$fk_arm") ? true : undefined);
         const page = answer("page");
         return page === undefined || page === answer("server") ? undefined : page;
       } catch {
