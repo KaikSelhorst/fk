@@ -81,6 +81,13 @@ describe("a declaration only the server's code uses (#488)", () => {
     expect(read(`const get = () => more(1);\nexport { get as load, get as again };\n${D}`, () => true)).toContain("const get = () => more(1);");
   });
 
+  test("a type guard whose types are on the next line is one function: it goes, with what it names, and stays whole (#568)", () => {
+    const read = (code: string) => withoutServerOnly(code, [], true, "tsx", "routes/index.tsx", new Set(), (n) => n === "default").replace(/\n+/g, "\n").trim();
+    const D = "export default () => <main>Shop</main>;", guard = "function isPost(\n  value: unknown,\n): value is\n  Published | Archived {\n  return db.has(value);\n}";
+    expect(read(`const db = connect("SECRET");\n${guard}\nexport const load = () => isPost(1);\n${D}`)).toBe(`export const load = () => isPost(1);\n${D}`);
+    expect(read(`const db = connect(1);\n${guard}\nexport const load = () => 1;\nexport default () => isPost(1);`)).toContain(guard);
+  });
+
   test("a shift with no spaces in a .tsx is no tag, and hides nothing below it (#568)", () => {
     for (const x of ["1<<n", "a[0]<<b.c", "(1<<n)>>>0"])
       expect(withoutServerOnly(`const flag = ${x};\nconst db = connect("SECRET");\nconst load = () => db.x;\nexport { load };\nexport default () => flag;`, [], true, "tsx", "routes/index.tsx", new Set(), (n) => n === "default").replace(/\n+/g, "\n")).toBe(`const flag = ${x};\nexport default () => flag;`);

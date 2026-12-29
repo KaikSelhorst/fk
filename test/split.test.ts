@@ -160,9 +160,19 @@ export const sum = () => a + bee + deep;
         for (const gap of ["\n", " // c\n\n  /* d */\n"]) expect(read(`${one}${gap}${next}`).map((x) => x.replace(/ \/\/ c|\/\* d \*\//g, "").trim())).toEqual([one, next]);
     // a `(` or a `[` goes on with a value, and not with what is none
     for (const one of ["let a", "let a: () => void", 'import a from "a"', "export { a }"]) for (const next of ["(b)()", "[b].c()", "`b`.c()"].slice(0, one === "export { a }" ? 3 : 2)) expect(read(`${one}\n${next}`)).toEqual([one, next]);
-    for (const code of ["const a = b\n(c)", "const a = b\n[c]", "const a = b\n`c`", "const a = b\n/ c /\nd", "const a = b\n+ c", "const a = b >\nc", "const a = b < c && d >\ne", "const a = b\nin c", "const a = b\ninstanceof C", "const a = b\nas C", "const a = b as\nC", "const a = typeof\nb", "const a = !\nb", "const a = void\nb", "if (a)\nb()", "if (a) b()\nelse\nc()", "else_\n? a\n: b", "for (;;)\na()", "while (a)\nb()", "do\na()\nwhile (b)", "try\n{ a() }\ncatch\n{ b() }", "if (a)\n{ b() }", "function f()\n{ a() }", "function f(): { a: 1 }\n{ a() }", "class A\nextends B\n{ }", "const f = function ()\n{ a() }", "const A = class\n{ }", "interface A\n{ a: 1 }", 'import a\nfrom "a"', "import a,\n{ b }\nfrom\n'a'", "export type\n{ A }", 'import a from "a"\nwith { type: "json" }', "export\n{ a }", "@a\nclass A {}", "type A =\n| B\n| C", "type A<\nB,\nC> = B"])
+    for (const code of ["const a = b\n(c)", "const a = b\n[c]", "const a = b\n`c`", "const a = b\n/ c /\nd", "const a = b\n+ c", "const a = b >\nc", "const a = b < c && d >\ne", "const a = b\nin c", "const a = b\ninstanceof C", "const a = b\nas C", "const a = b as\nC", "function f(a: any): a is\nB | C { }", "const f = (a: any): a is\nB | C => d", "function f(a: any): asserts a is\nB { }", "const a = typeof\nb", "const a = !\nb", "const a = void\nb", "if (a)\nb()", "if (a) b()\nelse\nc()", "else_\n? a\n: b", "for (;;)\na()", "while (a)\nb()", "do\na()\nwhile (b)", "try\n{ a() }\ncatch\n{ b() }", "if (a)\n{ b() }", "function f()\n{ a() }", "function f(): { a: 1 }\n{ a() }", "class A\nextends B\n{ }", "const f = function ()\n{ a() }", "const A = class\n{ }", "interface A\n{ a: 1 }", 'import a\nfrom "a"', "import a,\n{ b }\nfrom\n'a'", "export type\n{ A }", 'import a from "a"\nwith { type: "json" }', "export\n{ a }", "@a\nclass A {}", "type A =\n| B\n| C", "type A<\nB,\nC> = B"])
       expect([code, read(code).length]).toEqual([code, 1]);
     expect(read("function f(a: string): void\nfunction f(a: any) {}\nb()")).toEqual(["function f(a: string): void", "function f(a: any) {}", "b()"]);
+    expect(read("do a(); while (b);\nwhile (c) d();\ndo { a(); } while (b)\nwhile (c) d()")).toEqual(["do a(); while (b);", "while (c) d();", "do { a(); } while (b)", "while (c) d()"]);
+    // (`is`, a name)
+    expect(read("const a = is\nb()")).toEqual(["const a = is", "b()"]);
+    // each line of a long value is read once, not the value again at each line's end
+    for (const [first, last] of [["+ ", ""], ["", " +"]]) {
+      const long = `const a = "b"${last}\n${Array.from({ length: 20_000 }, (_, k) => `  ${first}"c${k}"${k < 19_999 ? last : ""}\n`).join("")}`;
+      const t = performance.now();
+      expect(lines(`${long}b()\n`).length).toBe(2);
+      expect(performance.now() - t).toBeLessThan(2000);
+    }
     // an element's lines are its own; a shift is none
     expect(read("const a = 1<<b\nconst c = d<<b<<1\nb()", true)).toEqual(["const a = 1<<b", "const c = d<<b<<1", "b()"]);
     for (const el of ["<b\n  a\n  c={d}\n>\n  e\n  {f}\n  {g}\n  h()\n</b>", "<>\n  a\n  b\n</>", "<b\n/>"]) expect(read(`const a = () => ${el}\nb()`, true)).toEqual([`const a = () => ${el}`, "b()"]);

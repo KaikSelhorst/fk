@@ -556,11 +556,10 @@ const IN_VALUE = /^(?:(?:(?:async\s+)?function|class)(?![\w$\u0080-\uffff])|decl
 /** Half a declaration (`export default`), a statement with none yet (`else`), half a cast (`as`, then `const`), half a member (`a.`) or a list (`<A,`, then `const B>`). */
 const HALF = /^\s*(?:(?:export|default|declare|abstract)\s*)+$|(?<![\w$\u0080-\uffff.])(?:else|do|as)$|[.,<]$/;
 /** An end the next line goes on after: an operator, but for a type's `>` (see typeEnds), `a!`, `a++`; a keyword, but for a member of its name (`a.in`) and `as const`. */
-const GOES_ON = /(?:[=,.(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])(?:\s*!)+|[=,?:&|>(]\s*(?:\+\+|--)|(?<![\w$\u0080-\uffff.])(?:extends|implements|return|new|typeof|instanceof|in|await|yield|else|do|delete|throw|import|export|default|let|var|(?<!\bas\s+)const|function|class|enum|interface|(?<=[\w$\u0080-\uffff)\]}"']\s+)(?:as|satisfies)|(?<=(?:^|[;?,=]|&&|\|\|)\s*)void))$/;
+const GOES_ON = /(?:[=,.(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])(?:\s*!)+|[=,?:&|>(]\s*(?:\+\+|--)|(?<![\w$\u0080-\uffff.])(?:extends|implements|return|new|typeof|instanceof|in|await|yield|else|do|delete|throw|import|export|default|let|var|(?<!\bas\s+)const|function|class|enum|interface|(?<=[\w$\u0080-\uffff)\]}"']\s+)(?:as|satisfies|is)|(?<=(?:^|[;?,=]|&&|\|\|)\s*)void))$/;
 /** A line that starts a statement when what is before it is whole: by a name, a text, a number, `!a`, `~a`, `++a` or a decorator, but not a word that goes on with it. */
 const STARTS = /^(?:(?!(?:in|instanceof|as|satisfies|extends|implements|else|catch|finally)(?![\w$\u0080-\uffff])(?!\s*(?:=(?!=)|\.)))[\w$\u0080-\uffff"'@#~]|!(?!=)|\+\+|--)/;
-/** A `let a`, given no value: a `(` on the next line is no call of it. */
-const UNSET = /^\s*(?:export\s+)?(?:declare\s+)?(?:let|var|const)(?![\w$\u0080-\uffff])(?:[^=]|=>)*$/;
+const DECLARES = /^\s*(?:export\s+)?(?:declare\s+)?(?:let|var|const)(?![\w$\u0080-\uffff])/;
 /** An import, or an export from a module or of a list: a `(` or a `[` on the next line is not its own. */
 const FROM = /^\s*(?:import(?![\w$\u0080-\uffff])(?!\s*[.(]|\s+(?:type\s+)?[\w$\u0080-\uffff]+\s*=)|export\s*(?:type\s*)?[*{])/;
 
@@ -575,6 +574,19 @@ function typeEnds(text: string): boolean {
   return false;
 }
 
+/** Whether `text` is a `let a`, given no value: a `(` on the next line is no call of it. (It stops at the `=`: `text` may have thousands of lines, and is read at each one's end.) */
+function unset(text: string): boolean {
+  if (!DECLARES.test(text)) return false;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (depth === 0 && c === "=" && text[i + 1] !== ">") return false;
+  }
+  return true;
+}
+
 /** `text` with what is in its brackets left out: `if (a) { b() }` → `if () {}`. */
 function flat(text: string): string {
   let r = "";
@@ -587,20 +599,23 @@ function flat(text: string): string {
   return r;
 }
 
+/** Whether `text`, a `do`'s, has its `while (…)`: one after it is another statement. */
+const looped = (text: string) => /[;}\n]\s*while\s*\(\)$/.test(flat(text));
+
 /** Whether a statement of `m` ends with `text`, its code so far, at a line's end, with no `;` there: `next` is what the lines below start with (#568). `head`: `text` ends with an `if`'s `( … )`, or a loop's. */
 function endsAtLine(text: string, next: string, head: boolean): boolean {
   // (a decorator, then its class)
   if (/^\s*@/.test(text) && !/(?<![\w$\u0080-\uffff.])class(?![\w$\u0080-\uffff])/.test(flat(text))) return false;
   // (a declaration's keyword starts one whatever is before it, but for what may be in a value)
-  if (KEYWORD_START.test(next) && !HALF.test(text) && !(IN_VALUE.test(next) && GOES_ON.test(text.slice(-80)))) return true;
+  if (KEYWORD_START.test(next) && !HALF.test(text.slice(-80)) && !(IN_VALUE.test(next) && GOES_ON.test(text.slice(-80)))) return true;
   if (FROM.test(text)) return text.endsWith("}") ? !/^from\s*["']/.test(next) : /["']$/.test(text) && !/^with\s*\{/.test(next);
   // (`do a()`, then `while (b)`: its own; the line after that is not)
   const loop = /^\s*do(?![\w$\u0080-\uffff])/.test(text);
-  if (head && !(loop && /[;}\n]\s*while\s*\(\)$/.test(flat(text)))) return false;
-  if (loop && /^while(?![\w$\u0080-\uffff])/.test(next) && !/[;}\n]\s*while\s*\(\)$/.test(flat(text))) return false;
-  if (/^[([+-]/.test(next) && UNSET.test(flat(text))) return !GOES_ON.test(text.slice(-80)) && (!text.endsWith(">") || typeEnds(text));
+  if (head && !(loop && looped(text))) return false;
+  if (loop && /^while(?![\w$\u0080-\uffff])/.test(next) && !looped(text)) return false;
+  if (/^[([+-]/.test(next) && unset(text)) return !GOES_ON.test(text.slice(-80)) && (!text.endsWith(">") || typeEnds(text));
   if (next[0] === "{" ? /^\s*(?:import|export)\s+type$/.test(text) || BLOCK_WORD.test(text) || /(?<![\w$\u0080-\uffff.])(?:function|class|interface|enum|namespace|module|global)(?![\w$\u0080-\uffff])(?:[^{]|(?<=(?:[:|&<,=?]|=>|(?<![\w$\u0080-\uffff])(?:extends|implements|is|keyof|typeof|readonly|infer))\s*)\{)*$/.test(flat(text)) : !STARTS.test(next)) return false;
-  return text.endsWith(">") ? !text.endsWith("=>") && typeEnds(text) : !HALF.test(text) && !GOES_ON.test(text.slice(-80));
+  return text.endsWith(">") ? !text.endsWith("=>") && typeEnds(text) : !HALF.test(text.slice(-80)) && !GOES_ON.test(text.slice(-80));
 }
 
 /** A statement with a block of its own, which ends it with no `;` (`if (a) { … }`, `try { … }`, `{ … }`). */
@@ -667,11 +682,13 @@ export function statements(m: string, values: [number, number][]): [number, numb
     } else if (depth === 0 && c === ";") {
       // (`if (a) b(); else c();`, `do b(); while (a)`: one statement)
       const next = /^\s*(else|while)(?![\w$\u0080-\uffff])/.exec(m.slice(i + 1, i + 1 + 400))?.[1];
-      if (next !== "else" && !(next === "while" && /(?<![\w$\u0080-\uffff.])do(?![\w$\u0080-\uffff])/.test(m.slice(start, i)))) close(i + 1);
+      if (next !== "else" && !(next === "while" && /(?<![\w$\u0080-\uffff.])do(?![\w$\u0080-\uffff])/.test(m.slice(start, i)) && !looped(m.slice(start, i).trimEnd()))) close(i + 1);
     } else if (depth === 0 && c === "\n" && seen) {
       let j = i + 1;
       while (j < m.length && /\s/.test(m[j]!)) j++;
       if (j < m.length && endsAtLine(m.slice(start, last + 1), m.slice(j, j + 200), blocks && last === headEnd)) close(i + 1);
+      // (the blank lines after it are read)
+      else i = j - 1;
     }
   }
   close(m.length);
