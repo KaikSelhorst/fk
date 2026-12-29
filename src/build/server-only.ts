@@ -154,15 +154,14 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
         // (a server function's call, a signal: no effect, and fk dev reads `const n = signal(` to name it)
         if (own.has(/^\s*([\w$\u0080-\uffff]*)/.exec(m.slice(eq + 1, end))![1]!)) continue;
         const from = eq + 1;
-        const to = from + m.slice(from, end).trimEnd().length;
-        edits.push({ start: from, end: from, text: " /* @__PURE__ */ (() => (" }, { start: to, end: to, text: "))()" });
+        edits.push({ start: from, end: from, text: " /* @__PURE__ */ (() => (" }, { start: end, end, text: "))()" });
       }
     }
   }
   for (const k of cut) for (const n of items[k]!.names) for (const as of listed.get(n) ?? []) if (!isLoad(k)) gone = new Set([...gone, as]);
   // the lists they are in (`export { a, b }`, `export { a } from "./b"`)
   if (gone.size > 0)
-    for (const [start, end] of statements(m)) {
+    for (const [start, end] of statements(code, m)) {
       const x = /^\s*export\s*(?:\{([^}]*)\}|\*\s*as\s+([\w$\u0080-\uffff]+))/.exec(m.slice(start, end));
       if (x === null) continue;
       if (x[2] !== undefined) {

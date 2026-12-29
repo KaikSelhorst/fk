@@ -232,7 +232,7 @@ export interface Scan {
 export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set()): Scan | string {
   const m = mask(code, false);
   if (/(?<![\w$\u0080-\uffff.])(?:eval|require)\s*\(|(?<![\w$\u0080-\uffff.])with\s*\(|(?<![\w$\u0080-\uffff.])(?:module\.exports|exports\.)|\bexport\s*=|\bimport\s+[\w$\u0080-\uffff]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
-  const stmts = statements(m);
+  const stmts = statements(code, m);
   const imports: ImportDecl[] = [];
   const exports = new Map<string, Export>();
   const stars: string[] = [];
@@ -493,7 +493,7 @@ function parseImport(code: string, m: string, head: string, s: number, end: numb
 export function importsOf(code: string): ImportDecl[] {
   const m = mask(code, false);
   const out: ImportDecl[] = [];
-  for (const [start, end] of statements(m)) {
+  for (const [start, end] of statements(code, m)) {
     const lead = m.slice(start, end).length - m.slice(start, end).trimStart().length;
     const s = start + lead;
     const head = m.slice(s, end);
@@ -518,8 +518,15 @@ function named(list: string): [string, string][] {
   return out;
 }
 
-/** The module's top-level statements in masked code: [start, end) each. */
-export function statements(m: string): [number, number][] {
+/** Of the keywords that start a declaration, those that may be in a value too (`a =`, then `function () {}` on the next line); no other goes on with one (#561). */
+const IN_VALUE = /^(?:(?:async\s+)?function\b|class\b|declare\b(?!\s+[\w$\u0080-\uffff])|@)/;
+/** Half a declaration (`export default`), a statement with none yet (`else`), half a member (`a.`) or a list (`<A,`, then `const B>`). */
+const HALF = /^\s*(?:(?:export|default|declare|abstract)\s*)+$|(?<![\w$\u0080-\uffff.])(?:else|do)$|[.,<]$/;
+/** An end a value goes on after: an operator, but for a type's `>`, `a!`, `a++`; a keyword, but for a member of its name (`a.in`). */
+const GOES_ON = /(?:[=,(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])\s*!+|(?<![\w$\u0080-\uffff.])(?:extends|return|new|typeof|in|of|await|yield|as|else|do))$/;
+
+/** The module's top-level statements, in its masked code (`m`): [start, end) each. */
+export function statements(code: string, m: string): [number, number][] {
   const out: [number, number][] = [];
   let depth = 0;
   let start = 0;
@@ -557,7 +564,13 @@ export function statements(m: string): [number, number][] {
       // a new statement on the next line: it starts with a declaration's keyword, and this one cannot go on
       let j = i + 1;
       while (j < m.length && /\s/.test(m[j]!)) j++;
-      if (KEYWORD_START.test(m.slice(j, j + 40)) && !/(?:[=,(\[{:?+\-*/%&|^!<>~.]|\b(?:export|default|extends|return|new|typeof|in|of|await|yield|as|else|do))$/.test(m.slice(Math.max(start, last - 12), last + 1))) close(i + 1);
+      const next = m.slice(j, j + 40);
+      if (!KEYWORD_START.test(next)) continue;
+      // (blank in the masked code, as a comment is: a regex on a line after this one, the end is there; on this one, it is what ends it)
+      const at = pastComments(code, last + 1, j);
+      if (at > i && at < j) continue;
+      const before = m.slice(start, last + 1);
+      if ((at < i && regexIn(code, at, i) !== null) || (!HALF.test(before) && !(IN_VALUE.test(next) && GOES_ON.test(before.slice(-40))))) close(i + 1);
     }
   }
   close(m.length);
@@ -596,27 +609,35 @@ function typesEnd(t: string, at: number, to: number, type: boolean): number {
 
 const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\\/[\n])+\/[\w$]*/y;
 
-/**
- * Where the text of a declarator in `[start, end)` ends: the statement's `;` is not its own, nor a comment after it.
- * A regex is (`re = /x/`), and is as blank as a comment in the masked code.
- */
-function textEnd(code: string, m: string, start: number, end: number): number {
-  let e = end;
-  while (e > start && /[\s;]/.test(m[e - 1]!)) e--;
-  let i = e;
-  while (i < end) {
+/** Where the first text of `code` in `[from, to)` starts that is no space, `;` or comment; `to` when there is none. */
+function pastComments(code: string, from: number, to: number): number {
+  let i = from;
+  while (i < to) {
     const comment = code.startsWith("//", i) ? "\n" : code.startsWith("/*", i) ? "*/" : null;
     if (comment !== null) {
       const close = code.indexOf(comment, i + 2);
-      i = close < 0 ? end : close + comment.length;
+      i = close < 0 ? to : close + comment.length;
     } else if (/[\s;]/.test(code[i]!)) i++;
-    else break;
+    else return i;
   }
-  if (i >= end) return e;
-  REGEX.lastIndex = i;
-  const regex = REGEX.exec(code);
+  return to;
+}
+
+/** The end of the regex in `[from, to)`, which is blank in the masked code; null when what is there is a comment. A regex is as blank as one. */
+function regexIn(code: string, from: number, to: number): number | null {
+  REGEX.lastIndex = pastComments(code, from, to);
+  const regex = REGEX.lastIndex >= to ? null : REGEX.exec(code);
+  return regex === null ? null : Math.min(to, regex.index + regex[0].length);
+}
+
+/** Where the text of a declarator in `[start, end)` ends: the statement's `;` is not its own, nor a comment after it. A regex is (`re = /x/`). */
+function textEnd(code: string, m: string, start: number, end: number): number {
+  let e = end;
+  while (e > start && /[\s;]/.test(m[e - 1]!)) e--;
+  const i = pastComments(code, e, end);
+  if (i === end) return e;
   // (or what the mask takes for one, a tag's `/>`: all of it)
-  return regex === null ? i + code.slice(i, end).replace(/[\s;]+$/, "").length : Math.min(end, i + regex[0].length);
+  return regexIn(code, i, end) ?? i + code.slice(i, end).replace(/[\s;]+$/, "").length;
 }
 
 /** A declaration's declarators (`a = 1, b`), or null when one is a pattern or the list cannot be told apart for sure. */
