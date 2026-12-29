@@ -218,8 +218,8 @@ interface Text {
 /** A cast before a value (`<Config>{ … }`), not a function's type before its body (`): Promise<void> {`). */
 const CAST = /(?:^|[=([,:?&|])\s*<[^()=;]*>\s*$/;
 
-/** The texts of `code` from `start` to `end`. `m`: it masked (see mask), each text's quotes with blanks between. */
-function textsOf(code: string, m: string, start: number, end: number): Text[] {
+/** The texts of `code` from `start` to `end`. `m`: it masked (see mask), each text's quotes with blanks between. `typed`: a declaration's type may be before its value. */
+function textsOf(code: string, m: string, start: number, end: number, typed: boolean): Text[] {
   interface Frame {
     /** what opened it: `{` of an object, `(`, `[`, or a block, a function's body, a template's `${` */
     kind: "object" | "(" | "[" | "block" | "$";
@@ -278,6 +278,9 @@ function textsOf(code: string, m: string, start: number, end: number): Text[] {
     } else if (c === "=" && m[i] === ">") {
       f.arrow = true;
       i++;
+    } else if (typed && stack.length === 1 && c === "=" && m[i] !== "=" && !"=!<>".includes(m[at - 1]!)) {
+      // (`const config: Config<string, () => void> = { … }`: the `=>` is the type's)
+      f.arrow = typed = false;
     } else if (c === "," || c === ";") {
       f.arrow = false;
       if (f.kind === "object") (f.key = ""), (f.at = i);
@@ -349,11 +352,11 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
       const page = askWindow(decl === undefined ? code.slice(start, end) : `const ${code.slice(start, end)};`, loader, mine)?.page;
       const left = page === undefined ? undefined : reached(page);
       for (const r of refs) if (left === undefined || left.includes(r)) next.push(...(declared.get(r) ?? []));
-      // (from its value: a type before it may have a `=>`)
-      for (const { from, to, key, object } of textsOf(code, masked, eq !== undefined && eq >= 0 ? eq + 1 : start, end)) {
+      const valued = eq !== undefined && eq >= 0;
+      for (const { from, to, key, object } of textsOf(code, masked, valued ? eq + 1 : start, end, !valued)) {
         const text = code.slice(from + 1, to - 1);
         // (one for the server only is not sent. Asked by its start, up to what Bun may write another way)
-        if (left !== undefined && !left.includes(/^[^"'`\\$\n\u0080-\uffff]*/.exec(text)![0])) continue;
+        if (left !== undefined && !left.includes(/^[^"'`\\$<\x00-\x1f\x7f-\uffff]*/.exec(text)![0])) continue;
         if (object !== undefined && names.length > 0 && (object.login ? dataSecret(text, key, true) : isSecret(text))) objects.add(from);
         else if (tokensIn(text).some((t) => left === undefined || left.includes(t))) tokens.add(from);
       }

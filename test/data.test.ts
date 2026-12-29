@@ -250,10 +250,13 @@ test("fk build sends the values a page names of a data file, and warns of a secr
       "lib/noted.ts": 'export const config = {\n  title: "KEEP_G",\n  db: {\n    user: "app", // read only\n    host: "db.internal",\n    password: "hunter2",\n  },\n};\n',
       "lib/vault.ts": 'export const config = {\n  title: "KEEP_H",\n  host: "db.internal",\n  // password: in the vault\n  label: "shop-front-2",\n};\n',
       "lib/cast.ts": `export const config = <any>{\n  title: "KEEP_I",\n  url: "${URL_}",\n};\n`,
-      ...Object.fromEntries(["noted", "vault", "cast"].map((n) => [`routes/${n}.tsx`, shows(n)])),
+      "lib/typed.ts": `type Of<A, B> = any;\nexport const config: Of<string, () => void> = {\n  title: "KEEP_J",\n  url: "${URL_}",\n};\n`,
+      ...Object.fromEntries(["noted", "vault", "cast", "typed"].map((n) => [`routes/${n}.tsx`, shows(n)])),
       "routes/tag.tsx": `const THEME = "x";\nexport default () => <main><script innerHTML={THEME} /><button onClick={() => fetch("/x", { headers: { Authorization: "Bearer ${token}" } })}>go</button></main>;\n`,
       "lib/get.ts": "export const get = (p: string) => {\n  if (typeof window === \"undefined\") return fetch(`https://api.example.com/${p}?key=" + token + "`, { headers: { a: `Basic ${btoa(\"" + token + ":\")}` } });\n  return fetch(\"/api/\" + p);\n};\n",
       "routes/get.tsx": 'import { get } from "../lib/get";\nexport default () => <button onClick={() => get("a")}>x</button>;\n',
+      // (what Bun writes another way: a tab as \\t, </script as <\\/script)
+      ...Object.fromEntries([["tab", "\t"], ["end", "</script>"]].map(([n, x]) => [`routes/${n}.tsx`, `const send = (p: string) =>\n  fetch(typeof window === "undefined" ? "https://api.example.com" + p : "/api" + p, {\n    body: \`key:${x} ${token}\`,\n  });\nexport default () => <button onClick={() => send("a")}>x</button>;\n`])),
     }),
-  ).toEqual({ code: 0, marks: ["KEEP_G", "KEEP_H", "KEEP_I", "SECRET_K", "SECRET_T"], warned: ["lib/cast.ts 3", "lib/noted.ts 6", "routes/tag.tsx 2"] });
+  ).toEqual({ code: 0, marks: ["KEEP_G", "KEEP_H", "KEEP_I", "KEEP_J", "SECRET_K", "SECRET_T"], warned: ["lib/cast.ts 3", "lib/noted.ts 6", "lib/typed.ts 4", "routes/end.tsx 3", "routes/tab.tsx 3", "routes/tag.tsx 2"] });
 }, 60_000);
