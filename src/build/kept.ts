@@ -41,13 +41,24 @@ const PASS = /[a-z]Pass$/;
  * A token that says by its start that it is secret (Stripe's, GitHub's, GitLab's, Slack's, AWS's, SendGrid's, npm's,
  * an AI provider's), and a private key. A key made to be public starts in none of these ways.
  */
-const TOKEN =
-  "(?:(?:[rs]k_(?:live|test)_|whsec_|gh[oprsu]_|github_pat_|glpat-|xox[a-z]-|xapp-)[\\w-]{10,}|sk-(?=[\\w-]*\\d)(?=[\\w-]*[A-Z])[\\w-]{32,}|npm_[A-Za-z\\d]{30,}|A[KS]IA[A-Z\\d]{16}|SG\\.[\\w-]{16,}\\.[\\w-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*)";
+const STARTS =
+  "(?:[rs]k_(?:live|test)_|whsec_|gh[oprsu]_|github_pat_|glpat-|xox[a-z]-|xapp-)[\\w-]{10,}|sk-(?=[\\w-]*\\d)(?=[\\w-]*[A-Z])[\\w-]{32,}|npm_[A-Za-z\\d]{30,}|A[KS]IA[A-Z\\d]{16}|SG\\.[\\w-]{16,}\\.[\\w-]{16,}";
+const TOKEN = `(?:${STARTS}|-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*)`;
 const SECRET = new RegExp(`^(?:[\\w+.-]+://[^/\\s:@]*:[^/\\s@]+@\\S+|${TOKEN})$`);
 const HAS_SECRET = new RegExp(`://[^/\\s:@"'\`]*:[^/\\s@"'\`]+@|${TOKEN}`);
 
+const IN_TEXT = new RegExp(`(?:(?<![\\w-])|(?<=\\\\[nrt]))(?:${STARTS})(?![\\w-])`, "g");
+/** Whether a token is one, not written to show its form (`sk_live_xxxxxxxxxxxx`, `sk_live_your_key_here`), as a field's placeholder is. */
+const isReal = (token: string) => {
+  const body = token.replace(/^(?:[rs]k_(?:live|test)|whsec|gh[oprsu]|github_pat|glpat|xox[a-z]|xapp|npm)[_-]/, "");
+  // (AWS's are capitals, and one in thirty has no digit)
+  return !/(.)\1{4}/.test(body) && /\d|^A[KS]IA|[a-z][^]*[A-Z]|[A-Z][^]*[a-z]/.test(body);
+};
+/** The tokens anywhere in `text`, as the code writes it (`Bearer sk_live_…`). Not a private key: the build stops at one by itself. */
+const tokensIn = (text: string) => (text.match(IN_TEXT) ?? []).filter(isReal);
+
 /** A URL with a password in it, a secret token or a private key, and nothing else: never the browser's to have, whoever uses it and whatever its name. */
-export const isSecret = (text: string) => SECRET.test(text);
+export const isSecret = (text: string) => SECRET.test(text) && (/:\/\/|^-----/.test(text) || isReal(text));
 
 /** Whether `text`, given as `name`, looks like a secret: one by itself, a long random text, or one called so. */
 export function looksSecret(text: string, name: string): boolean {
@@ -64,6 +75,9 @@ export function looksSecret(text: string, name: string): boolean {
  */
 export const dataSecret = (text: string, name: string, login = false) =>
   isSecret(text) || (/passw|pwd|secret|credential|private|(?:^|_)pass$/i.test(name) && (/\d/.test(text) || (login && text.toLowerCase() !== name.toLowerCase())) && looksSecret(text, "password"));
+
+/** Where to connect: a `host` or a `port` with a value of one, not a form's text (`host: "Host"`). */
+export const isHost = (name: string, value: string | number) => /^(?:host(?:name)?|port)$/i.test(name) && (typeof value === "number" || /^[a-z\d][\w.-]*(?::\d+)?$/.test(value));
 
 /** `code` as JavaScript, for what scan() cannot read (a namespace); undefined when Bun cannot either. */
 export function asJavaScript(code: string, loader: "tsx" | "ts" | "js"): string | undefined {
@@ -192,15 +206,117 @@ export function runsAtLoad({ m, items, exports, imports }: Scan, used: (name: st
   });
 }
 
+/** A text of the code: where its quotes are, and the object it is a value in (undefined: in none, or in a function). */
+interface Text {
+  from: number;
+  to: number;
+  /** its key there, a list's for what is in the list; "" for what a call is given */
+  key: string;
+  object: { login: boolean } | undefined;
+}
+
+/** A cast before a value (`<Config>{ … }`), not a function's type before its body (`): Promise<void> {`). */
+const CAST = /(?:^|[=([,:?&|])\s*<[^()=;]*>\s*$/;
+
+/** The texts of `code` from `start` to `end`. `m`: it masked (see mask), each text's quotes with blanks between. `typed`: a declaration's type may be before its value. */
+function textsOf(code: string, m: string, start: number, end: number, typed: boolean): Text[] {
+  interface Frame {
+    /** what opened it: `{` of an object, `(`, `[`, or a block, a function's body, a template's `${` */
+    kind: "object" | "(" | "[" | "block" | "$";
+    /** in a function's code */
+    fn: boolean;
+    /** past a `=>`, up to the next comma */
+    arrow: boolean;
+    object: { login: boolean } | undefined;
+    key: string;
+    /** where what is after the last comma starts; undefined past its key */
+    at: number | undefined;
+  }
+  const texts: Text[] = [];
+  const stack: Frame[] = [{ kind: "block", fn: false, arrow: false, object: undefined, key: "", at: undefined }];
+  const templates: number[] = [];
+  const text = (from: number, to: number) => {
+    const f = stack.at(-1)!;
+    texts.push({ from, to, key: f.key, object: f.fn || f.arrow ? undefined : f.object });
+  };
+  /** Past a template's text, from `i`: to its `${`, or its end. */
+  const template = (i: number): number => {
+    while (i < end && m[i] !== "`" && !(m[i] === "$" && m[i + 1] === "{")) i++;
+    const from = templates.at(-1)!;
+    if (m[i] !== "$") {
+      templates.pop();
+      if (i < end) text(from, i + 1);
+      return i + 1;
+    }
+    const f = stack.at(-1)!;
+    stack.push({ ...f, kind: "$", fn: f.fn || f.arrow, arrow: false, key: "", at: undefined });
+    return i + 2;
+  };
+  let before = "";
+  for (let i = start; i < end; ) {
+    const c = m[i]!;
+    const f = stack.at(-1)!;
+    const at = i++;
+    if (/\s/.test(c)) continue;
+    if (c === '"' || c === "'") {
+      const close = m.indexOf(c, i);
+      if (close === -1 || close >= end) break;
+      text(at, (i = close + 1));
+    } else if (c === "`") {
+      templates.push(at);
+      i = template(i);
+    } else if (c === "{" || c === "(" || c === "[") {
+      const fn = f.fn || f.arrow;
+      // (a body comes after its `)`, its type or its name; an object, where a value does)
+      const object = c === "{" && (before === "" || "=([,:?&|.".includes(before) || (before === ">" ? CAST : /\bdefault\s*$/).test(m.slice(Math.max(start, at - 200), at)));
+      if (object) stack.push({ kind: "object", fn, arrow: false, object: { login: false }, key: "", at: i });
+      else if (c === "{") stack.push({ kind: "block", fn: true, arrow: false, object: undefined, key: "", at: undefined });
+      else stack.push({ kind: c, fn, arrow: false, object: f.object, key: c === "[" ? f.key : "", at: undefined });
+    } else if (c === "}" || c === ")" || c === "]") {
+      if (stack.length > 1) stack.pop();
+      if (f.kind === "$") i = template(i);
+    } else if (c === "=" && m[i] === ">") {
+      f.arrow = true;
+      i++;
+    } else if (typed && stack.length === 1 && c === "=" && m[i] !== "=" && !"=!<>".includes(m[at - 1]!)) {
+      // (`const config: Config<string, () => void> = { … }`: the `=>` is the type's)
+      f.arrow = typed = false;
+    } else if (c === "," || c === ";") {
+      f.arrow = false;
+      if (f.kind === "object") (f.key = ""), (f.at = i);
+    } else if (c === ":" && f.at !== undefined) {
+      // (where they are is asked of the masked text: a comment may be beside them)
+      const key = /(?:[\w$\u0080-\uffff]+|(["'])\s*\1)\s*$/.exec(m.slice(f.at, at));
+      f.key = key === null ? "" : code.slice(f.at + key.index, f.at + key.index + key[0].trimEnd().length).replace(/^(["'])(.*)\1$/, "$2");
+      f.at = undefined;
+      const value = /^(\s*)(?:(\d+)|(["'`])\s*\3)/.exec(m.slice(i, Math.min(end, i + 300)));
+      if (value !== null && isHost(f.key, value[2] !== undefined ? Number(value[2]) : code.slice(i + value[1]!.length + 1, i + value[0].length - 1))) f.object!.login = true;
+    }
+    before = m[i - 1]!;
+  }
+  return texts;
+}
+
+/** A line with a secret: in code that runs as the module loads, in an object sent whole, or a token anywhere in what the page uses. */
+export interface Kept {
+  line: number | undefined;
+  as: "runs" | "object" | "used";
+}
+
+/** A name of a password, and of a host: most modules do not have both. */
+const PASSWORD_KEY = /pass|pwd|secret|credential|private/i;
+const HOST_KEY = /\b(?:host(?:name)?|port)\b/i;
+
 /**
  * The lines of `source` with such a value, in what `code` (the module as the browser gets it) runs as it loads:
  * its statements, the constants nothing uses, and the functions these call. `used`: whether the browser's code
  * imports an export; `ran`: whether what another module runs as it loads names it.
  *
- * And of a secret by itself (see isSecret) in an object the page's code uses (`whole`): a component that reads
- * `config.title` is sent all of `config`.
+ * And, in what the page's code uses, those of a token by its start, in any text, a function's too (`used`); and of a
+ * URL with a password, a private key or a login's password in an object (`object`): a component that reads
+ * `config.title` is sent all of `config`. Such a URL in a function, or alone, may be an example the page shows.
  */
-export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean): { line: number | undefined; whole: boolean }[] {
+export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean): Kept[] {
   // (most modules have no such text: not read)
   let some = false;
   for (const x of code.matchAll(/(["'`])([^"'`\s]{6,})\1/g))
@@ -208,7 +324,8 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
       some = true;
       break;
     }
-  if (!some && !/["'`]-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(code)) return [];
+  const inUse = HAS_SECRET.test(code) || (PASSWORD_KEY.test(code) && HOST_KEY.test(code));
+  if (!some && !inUse) return [];
   let a = scan(code);
   if (typeof a === "string") {
     code = asJavaScript(code, loader) ?? "";
@@ -222,22 +339,26 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   const seen = new Set<number>();
   const at = new Set<number>();
   const objects = new Set<number>();
-  if (HAS_SECRET.test(code)) {
+  const tokens = new Set<number>();
+  if (inUse) {
+    // (a tag the compiler leaves as JSX: scan reads the `/` of its `/>` as a regex's)
+    const masked = loader === "tsx" ? mask(code, true, undefined, true) : m;
     const live = new Set<number>();
     const next = [...runs, ...[...exports].flatMap(([name, e]) => (e.kind === "local" && (name === "default" || used(name)) ? (declared.get(e.local) ?? []) : []))];
     for (let k = next.pop(); k !== undefined; k = next.pop()) {
       if (live.has(k)) continue;
       live.add(k);
-      const { start, end, refs, names, decl } = items[k]!;
-      const text = m.slice(start, end);
-      const page = refs.size === 0 ? undefined : askWindow(decl === undefined ? code.slice(start, end) : `const ${code.slice(start, end)};`, loader, mine)?.page;
+      const { start, end, refs, names, decl, eq } = items[k]!;
+      const page = askWindow(decl === undefined ? code.slice(start, end) : `const ${code.slice(start, end)};`, loader, mine)?.page;
       const left = page === undefined ? undefined : reached(page);
       for (const r of refs) if (left === undefined || left.includes(r)) next.push(...(declared.get(r) ?? []));
-      // (a text in a function is what the function shows, or sends, itself)
-      if (names.length === 0 || /=>|\bfunction\b|\bclass\b/.test(text)) continue;
-      for (const x of text.matchAll(/[{,]\s*(?:[\w$\u0080-\uffff]+|(["'])\s*\1)\s*:\s*(["'`])[^"'`]*?\2/g)) {
-        const from = start + x.index + x[0].lastIndexOf(x[2]!, x[0].length - 2);
-        if (isSecret(code.slice(from + 1, start + x.index + x[0].length - 1))) objects.add(from);
+      const valued = eq !== undefined && eq >= 0;
+      for (const { from, to, key, object } of textsOf(code, masked, valued ? eq + 1 : start, end, !valued)) {
+        const text = code.slice(from + 1, to - 1);
+        // (one for the server only is not sent. Asked by its start, up to what Bun may write another way)
+        if (left !== undefined && !left.includes(/^[^"'`\\$<\x00-\x1f\x7f-\uffff]*/.exec(text)![0])) continue;
+        if (object !== undefined && names.length > 0 && (object.login ? dataSecret(text, key, true) : isSecret(text))) objects.add(from);
+        else if (tokensIn(text).some((t) => left === undefined || left.includes(t))) tokens.add(from);
       }
     }
   }
@@ -274,8 +395,9 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
     const i = same ? from : source.indexOf(code.slice(from + 1, mask(code, false).indexOf(code[from]!, from + 1)));
     return i === -1 ? undefined : (same ? code : source).slice(0, i).split("\n").length;
   };
-  const lines = new Map<number | undefined, boolean>();
-  for (const from of objects) lines.set(lineOf(from), true);
-  for (const from of at) lines.set(lineOf(from), false);
-  return [...lines].map(([line, whole]) => ({ line, whole })).sort((x, y) => (x.line ?? 0) - (y.line ?? 0));
+  const lines = new Map<number | undefined, Kept["as"]>();
+  for (const from of tokens) lines.set(lineOf(from), "used");
+  for (const from of objects) lines.set(lineOf(from), "object");
+  for (const from of at) lines.set(lineOf(from), "runs");
+  return [...lines].map(([line, as]) => ({ line, as })).sort((x, y) => (x.line ?? 0) - (y.line ?? 0));
 }

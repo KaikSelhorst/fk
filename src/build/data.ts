@@ -14,7 +14,7 @@
 // has a file in one place, with all that any page takes of it.
 import { readFileSync } from "node:fs";
 import { extname } from "node:path";
-import { dataSecret, isSecret } from "./kept";
+import { dataSecret, isHost, isSecret } from "./kept";
 import { mask } from "./server-fns";
 import { type ImportDecl, importsOf, quoted, scan } from "./split";
 
@@ -90,8 +90,8 @@ function takenAt(text: string, at: number): { start: number; exported: boolean; 
 }
 const ASSIGNED = /^\s*(?:=(?![=>])|\+\+|--|(?:[-+%&|^/]|\*\*?|<<|>>>?|&&|\|\||\?\?)=)/;
 
-/** A module of the browser's build (`code`, in `dir`), its data files imported by name, and what it takes of each. `theirs`: a file a plugin of the app's reads, which fk does not know the names of; `whole`: those left as imported. */
-export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: string, theirs: (path: string) => boolean = () => false, whole?: Set<string>): { code: string; uses: Use[] } {
+/** A module of the browser's build (`code`, in `dir`), its data files imported by name, and what it takes of each. `theirs`: a file a plugin of the app's reads, which fk does not know the names of; `whole`: those left as imported; `used`: whether the browser's code imports an export. */
+export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: string, theirs: (path: string) => boolean = () => false, whole?: Set<string>, used: (name: string) => boolean = () => true): { code: string; uses: Use[] } {
   const uses: Use[] = [];
   const read = (spec: string, tail: string) => readData(spec, tail, dir, theirs);
   const a = scan(code);
@@ -151,9 +151,9 @@ export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: strin
     if (at.length === 0 && !given) return;
     // (`const { title, url } = config`: what nothing names after it is left out)
     const lists = at.map((r) => (r[1] === undefined && /^\s*[;,]/.test(seen.slice(r.index + r[0].length)) ? takenAt(seen, r.index) : null));
-    const idle = new Set(lists.flatMap((t) => (t === null || t.exported ? [] : t.names.map(([, l]) => l))));
+    const idle = new Set(lists.flatMap((t) => (t === null ? [] : t.names.map(([, l]) => l))));
     for (const l of idle) if ([...seen.matchAll(REF(l))].some((o) => !lists.some((t, k) => t !== null && o.index >= t.start && o.index < at[k]!.index))) idle.delete(l);
-    for (const t of lists) if (t?.exported) for (const [, l] of t.names) idle.delete(l);
+    for (const t of lists) if (t?.exported) for (const [, l] of t.names) if (used(l)) idle.delete(l);
     const kept = (names: [string, string][]) => names.filter(([, l]) => !idle.has(l));
     const names = [...new Set(at.flatMap((r, k) => (lists[k] ? kept(lists[k].names).map(([n]) => n) : [r[1]])))] as string[];
     const byName =
@@ -202,8 +202,7 @@ export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: strin
   return { code: out, uses: [...uses, ...taken] };
 }
 
-/** Where to connect: `{ "host": "db.internal", "port": 5432 }`, not a form's texts (`{ "host": "Host" }`). */
-const isLogin = (x: Record<string, unknown>) => Object.entries(x).some(([k, y]) => /^(?:host(?:name)?|port)$/i.test(k) && (typeof y === "number" || (typeof y === "string" && /^[a-z\d][\w.-]*(?::\d+)?$/.test(y))));
+const isLogin = (x: Record<string, unknown>) => Object.entries(x).some(([k, y]) => (typeof y === "number" || typeof y === "string") && isHost(k, y));
 
 /** Where what a module takes of a data file looks like a secret: `db.url`; "" for a text. */
 export function secretsIn({ data, names }: Use): string[] {

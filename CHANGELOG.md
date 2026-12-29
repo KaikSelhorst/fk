@@ -285,6 +285,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   no digit beside a `host` or a `port`; and of a file imported without its
   extension (`"../lib/config"`). `const { title } = config` sends that value only,
   as `config.title` does: it sent the whole file (#552)
+- `fk build` and `fk check` warn of a token known by its start wherever it is in
+  what the page's code uses: in an object with a function, a list, a constant the
+  object names, a longer text (`"Bearer sk_live_…"`), a component or a function it
+  calls; and of a `password` or a `secret` beside a `host` or a `port` in a
+  module's object, as in a data file. `export const { title, url } = config` of a
+  data file sends what the browser's code imports only, with no warning of the
+  rest (#556)
 
 ### Added
 
