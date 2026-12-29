@@ -178,6 +178,23 @@ export const sum = () => a + bee + deep;
     for (const el of ["<b\n  a\n  c={d}\n>\n  e\n  {f}\n  {g}\n  h()\n</b>", "<>\n  a\n  b\n</>", "<b\n/>"]) expect(read(`const a = () => ${el}\nb()`, true)).toEqual([`const a = () => ${el}`, "b()"]);
   });
 
+  test("a `(` or a `[` on the line below goes on with a value, and not with a `() => { … }`, a type or a `do … while` (#576)", () => {
+    const read = (code: string) => lines(code).map(([start, end]) => code.slice(start, end).trim());
+    for (const one of ["const a = () => {}", "const a = async (b = {}) => {\n  c()\n}", "const a = (b: any): b is C => { d }", "const a = b ? c : () => {}", "a = b = () => {}", "const a = 1, b = () => {}", "export default () => {}", "type A = B", "type A = { b: 1 }", "type A = () => {}", "type A<T> = T[]", "do a()\nwhile (b)", "do { a() } while (b)"])
+      for (const next of ["(b)()", "[b].c()", "`b`.c()", "/b/.c()", "+b", "-b", "// c\n(b)()"]) expect(read(`${one}\n${next}\nz()`)).toEqual([one, next, "z()"]);
+    for (const code of ["const a = function () {}\n(b)", "const a = class {}\n[b]", "const a = {}\n[b]", "const a = () => ({})\n[b]", "const a = () => b\n(c)", "a(() => {})\n(b)", "type A =\n(B)", "type A = B |\n(C)", "type A\n<B> = C", "do a\n(b)\nwhile (c)"]) expect([code, read(code).length]).toEqual([code, 1]);
+  });
+
+  test("a part's statement does not go on with the one above it there, which had another between them in the file (#576)", async () => {
+    const seen = "((globalThis as any).fk576 ??= [])";
+    for (const next of ['["a", "b"].forEach((x) => ran(x));', '(() => ran("c"))();', '`d`.split("").forEach((x) => ran(x));', '+ran("e");', '// (f\n  /* [ */ ["g"].forEach((x) => ran(x));'])
+      for (const between of ["export function big() { return 1; }\n", "export const big = () => { return 1; }\n", "export const big = 1\n;", 'import "node:path"\n', "function ran(x: any) { return SEEN.push(x), 1; }\n"].map((x) => x.replace("SEEN", seen))) {
+        const code = `${between.includes("ran(") ? "" : `const ran = (x: any) => (${seen}.push(x), 1);\n`}ran("start")\n${between}${next}\nexport const seen = ${seen}.splice(0).join();\nexport const other = () => 2;\n`;
+        const a = await sameRun(code.replace("ran(\"start\")", between.includes("ran(") ? "" : "ran(\"start\")"));
+        expect(a.parts).toBeGreaterThan(1);
+      }
+  });
+
   test("the arms of an if, a ternary, && and ||: each answer's code; none where they cannot be told (#566)", () => {
     const read = (code: string) => {
       const x = armsOf(mask(code, false), 0, code.length);

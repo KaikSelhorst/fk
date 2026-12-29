@@ -240,6 +240,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   in the browser (`site is not defined`), or the build did (#572)
 - In code with no semicolons, the statement on the line after `load`, or after a constant
   only `load` uses (`start()`), is no longer taken out of the page with it (#568)
+- In code with no semicolons, a line that starts with a bracket (`;["scroll"].forEach(on)`,
+  `(() => start())()`) below something only `load` uses, or below `load`: the line above
+  took it as its own once that was out (`"Posts"["scroll"]`), so the page's script stopped
+  in the browser. After a `load` that ends with `}`, the line itself was taken out (#576)
 
 ### Changed
 
@@ -353,6 +357,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   was not read: a `db` only `load` uses was sent to the browser (#568)
 - In code with no semicolons, `db.on("error", …)` on the line after a constant the page
   uses no longer keeps `db` and its URL in what is sent to the browser (#568)
+- In code with no semicolons, `export const { load } = blog(url)` above a line that starts
+  with a regex (`;/^#/.test(location.hash) && open()`) is no longer sent to the browser,
+  `url` with it (#576)
 - `export { /* server */ db, title }` in a module, with `db` for `load` only: `db` and
   its URL are no longer sent to the browser for the comment beside it (#572)
 - In a file with `require(…)`, `eval(…)`, `module.exports` or a method called `with`,
