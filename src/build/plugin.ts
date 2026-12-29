@@ -531,11 +531,14 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       /** Warns of what a module still runs in the browser with a value that looks like a secret (see kept.ts). */
       const sayKept = (code: string, source: string, path: string, loader: "tsx" | "ts" | "js") => {
         if (!whose || path.startsWith(SRC + sep) || /[\\/]node_modules[\\/]/.test(path)) return;
-        for (const { line, whole } of keptSecrets(code, source, loader, usedOf(path)!, (name) => sidesOf().ran(path, name))) {
+        for (const { line, as } of keptSecrets(code, source, loader, usedOf(path)!, (name) => sidesOf().ran(path, name))) {
           const at = line === undefined ? "" : ` (line ${line})`;
-          const message = whole
-            ? `a secret (a URL with a password, a token) is in an object the page's code uses, which is sent whole: anyone can read it. fk expected it in a constant of its own, which only the server uses, or read from process.env${at}`
-            : `a value that looks like a secret is in code that runs as the module loads, in the browser too: anyone can read it. fk expected it in what only the server uses (a constant that load or a server() function uses, or a module only they import), or read from process.env; for the browser only, inside if (typeof window !== "undefined")${at}`;
+          const message =
+            as === "object"
+              ? `a secret (a password, a URL with one, a token) is in an object the page's code uses, which is sent whole: anyone can read it. fk expected it in a constant of its own, which only the server uses, or read from process.env${at}`
+              : as === "used"
+                ? `a secret token is in what the page's code uses, sent to the browser: anyone can read it. fk expected the call that needs it in load or a server() function, and the token in a constant only they use, or read from process.env${at}`
+                : `a value that looks like a secret is in code that runs as the module loads, in the browser too: anyone can read it. fk expected it in what only the server uses (a constant that load or a server() function uses, or a module only they import), or read from process.env; for the browser only, inside if (typeof window !== "undefined")${at}`;
           if (options.warn !== undefined) options.warn(path, message);
           else console.warn(`\x1b[33mfk\x1b[0m ${fileId(options.root ?? "", path)}: ${message}`);
         }
@@ -557,7 +560,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // (a module that fails says so when it is its turn)
         whole ??= Promise.all(sidesOf().data().map((at) => takes(at).catch(() => ({ uses: [] })))).then((all) => new Set(all.flatMap((t) => t.uses.flatMap((u) => (u.names === null ? [u.path] : [])))));
         const files = await whole;
-        return uses.some((u) => files.has(u.path)) ? dataByName(code, loaderOf(path), dirname(path), theirs, files).code : out;
+        return uses.some((u) => files.has(u.path)) ? dataByName(code, loaderOf(path), dirname(path), theirs, files, usedOf(path)).code : out;
       };
       const loaderOf = (path: string) => (jsxFilter.test(path) ? "tsx" : /\.m?ts$/.test(path) ? "ts" : "js");
       const theirs = (file: string) => options.reads?.some((r) => new RegExp(r.source, r.flags.replace(/[gy]/g, "")).test(file)) === true;
@@ -565,7 +568,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       const took = new Map<string, Promise<ReturnType<typeof dataByName>>>();
       const takes = (path: string) => {
         let t = took.get(path);
-        if (t === undefined) took.set(path, (t = pageOf(path).then(({ contents }) => dataByName(contents, loaderOf(path), dirname(path), theirs))));
+        if (t === undefined) took.set(path, (t = pageOf(path).then(({ contents }) => dataByName(contents, loaderOf(path), dirname(path), theirs, undefined, usedOf(path)))));
         return t;
       };
       let whole: Promise<Set<string>> | undefined;

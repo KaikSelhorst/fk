@@ -85,17 +85,18 @@ const Security = () => (
       <code>globalThis.db ??= connect(key)</code>), alone or in a module imported for its effect, a constant exported with a call that nothing
       imports, a function called at the top of a module that sets something of the page's too. If a text there looks like a secret, such as a URL with a
       password, <code>fk build</code> and <code>fk check</code> warn with its file and line, in a constant that code takes from another module too. One that
-      only a component names is sent with no warning: it may be a public key. Keep a secret in a constant that <code>load</code>{" "}
+      only a component names is sent with no warning, as it may be a public key, unless it is a token known by its start (below). Keep a secret in a constant that <code>load</code>{" "}
       uses, or read it from <code>process.env</code>. What is inside <code>{'if (typeof window === "undefined")'}</code> is for the server, and is not sent. Code for the browser only goes inside <code>{'if (typeof window !== "undefined")'}</code>,
-      and has no warning.
+      and has no warning but for such a token.
     </p>
     <p>
       <b>A data file</b> (<code>.json</code>, <code>.toml</code>, <code>.yaml</code>) is sent by the values the page names: with{" "}
       <code>config.title</code> (or <code>{"const { title } = config"}</code>) in the component and <code>config.url</code> in <code>load</code>, only <code>title</code> is.
       Read in any other way, such as <code>config[key]</code> or <code>{"const { title, ...rest } = config"}</code>, it is sent whole. An object in a module always is, and so is
       one inside a file: <code>config.db.host</code> sends all of <code>db</code>. If what is sent has a URL with a password, a private key or a token known by its start
-      (<code>sk_live_</code>, <code>ghp_</code>, <code>AKIA</code>), <code>fk build</code> and <code>fk check</code> warn; and in a data file, of a <code>password</code> or a{" "}
-      <code>secret</code> with a digit in it, or beside a <code>host</code> or a <code>port</code>. Any other value, such as an <code>apiKey</code>, has no warning: many are
+      (<code>sk_live_</code>, <code>ghp_</code>, <code>AKIA</code>), <code>fk build</code> and <code>fk check</code> warn; and of a <code>password</code> or a <code>secret</code> beside a{" "}
+      <code>host</code> or a <code>port</code>, or, in a data file, with a digit in it. Such a token has the warning anywhere in what the page's code uses, a function or a
+      longer text too (<code>{'"Bearer sk_live_…"'}</code>). Any other value, such as an <code>apiKey</code>, has no warning: many are
       made to be public.
     </p>
     <p>

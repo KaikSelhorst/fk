@@ -218,4 +218,30 @@ test("fk build sends the values a page names of a data file, and warns of a secr
       "lib/account.ts": 'export const account = {\n  id: "KEEP_I",\n  private_key: "-----BEGIN PRIVATE KEY-----\\nSECRET_P",\n};\n',
     }),
   ).toEqual({ code: 0, marks: ["KEEP_C", "KEEP_I", "KEEP_J", "SECRET_P", "SECRET_T"], warned: ["lib/account.ts 3", "lib/config.ts 3", "lib/keys.json routes/a"] });
-}, 30_000);
+  // a token wherever the page's code has it, a login's password in a module, and an exported list's unused names (#556)
+  const main = "export default () => <main>{config.title}</main>;\n";
+  const shows = (name: string) => `import { config } from "../lib/${name}";\n${main}`;
+  expect(
+    build({
+      "lib/fn.ts": `export const config = {\n  title: "KEEP_A",\n  price: (n: number) => \`$\${n}\`,\n  stripe: "${token}",\n};\n`,
+      "lib/list.ts": `export const config = {\n  title: "KEEP_B",\n  keys: ["${token}"],\n};\n`,
+      "lib/named.ts": `const KEY = "${token}";\nexport const config = { title: "KEEP_C", stripe: KEY };\n`,
+      "lib/bearer.ts": `export const config = {\n  title: "KEEP_D",\n  auth: "Bearer ${token}",\n};\n`,
+      "lib/login.ts": 'export const config = {\n  title: "KEEP_E",\n  db: {\n    password: "hunter",\n    host: "db.internal",\n  },\n  on() {},\n};\n',
+      "lib/pay.ts": `export const pay = () =>\n  fetch("/x", { headers: { Authorization: "Bearer ${token}" } });\n`,
+      ...Object.fromEntries(["fn", "list", "named", "bearer", "login"].map((n) => [`routes/${n}.tsx`, shows(n)])),
+      "routes/click.tsx": `const KEY = "${token}";\nexport default () => <button onClick={() => fetch("/x", { headers: { Authorization: KEY } })}>x</button>;\n`,
+      "routes/call.tsx": 'import { pay } from "../lib/pay";\nexport default () => <button onClick={() => pay()}>x</button>;\n',
+    }),
+  ).toEqual({ code: 0, marks: ["KEEP_A", "KEEP_B", "KEEP_C", "KEEP_D", "KEEP_E", "SECRET_T"], warned: ["lib/bearer.ts 3", "lib/fn.ts 4", "lib/list.ts 3", "lib/login.ts 4", "lib/named.ts 1", "lib/pay.ts 2", "routes/click.tsx 1"] });
+  expect(
+    build({
+      // public keys, a form's texts and rules, a token's form, an example of a URL, a token of the server's
+      "lib/form.ts": 'export const config = {\n  title: "KEEP_F",\n  pk: "pk_live_abcdef1234567890",\n  ph: "phc_abcdef1234567890",\n  texts: { host: "Host", password: "Password" },\n  rules: { password: "min:8|max:64" },\n  hint: "sk_live_...",\n  show: () => "postgres://user:pass@host/db",\n};\n',
+      "routes/form.tsx": shows("form").replace("<main>", '<main title="sk_live_xxxxxxxxxxxxxxxx" id="sk_live_your_key_here">'),
+      "routes/load.tsx": `import { connect } from "../lib/connect";\nconst db = connect("Bearer ${token}");\nexport const load = () => db.posts().length;\nexport default () => <main>x</main>;\n`,
+      "lib/taken.ts": 'import config from "./config.json";\nexport const { title, url } = config;\n',
+      "routes/taken.tsx": 'import { title, url } from "../lib/taken";\nexport const load = () => url.length;\nexport default () => <main>{title}</main>;\n',
+    }),
+  ).toEqual({ code: 0, marks: ["KEEP_F", "KEEP_T"], warned: [] });
+}, 60_000);
