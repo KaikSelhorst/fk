@@ -199,6 +199,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   showed the other file's), where a key has an accent (`config.título`: a
   ReferenceError), and where another module writes to it (`config.theme = "dark"`:
   it had the file's) (#551)
+- `fk build`: a type with a comma in it no longer hides a declaration's names. With
+  `export const a = 1, b: Map<string, number> = new Map()` and only `b` imported, it
+  stopped with "No matching export"; with a type in the value
+  (`new Foo<string, number, boolean>()`) or a pattern (`a = 1, { b } = c`) too (#558)
 
 ### Changed
 

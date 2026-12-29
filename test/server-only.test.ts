@@ -147,6 +147,22 @@ describe("an export only the server uses (#519)", () => {
     expect([b.err, b.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7"]]);
   }, 30_000);
 
+  test("one of a declaration's names, beside a type with a comma: the others are there, and the server's is not sent (#558)", () => {
+    const shows = (from: string, names: string) => `import { ${names} } from "../lib/${from}";\nexport default () => <main>{String([${names}])}</main>;\n`;
+    const b = built({
+      "lib/a.ts": 'export const a = 1, b: Map<string, string> = new Map([["x", "KEEP_1"]]);\n',
+      "lib/b.ts": 'export let a = 1, b: Map<string, string> = new Map([["x", "KEEP_2"]]);\n',
+      "lib/c.ts": 'export const a: Record<string, number> = { x: 1 }, b: Record<string, string>= { y: "KEEP_3" };\n',
+      "lib/d.ts": 'class Foo<A, B, C> { a?: A; b?: B; c?: C }\nexport const a = new Foo<string, number, boolean>(), b = "KEEP_4";\n',
+      "lib/e.ts": 'export const a = <A, B, C = A>(x: A) => x, b = "KEEP_5";\n',
+      "lib/f.ts": 'export const a = 1, { b }: Record<string, string> = { b: "KEEP_6" };\n',
+      ...Object.fromEntries([..."abcdef"].map((n) => [`routes/${n}.tsx`, shows(n, "b")])),
+      "lib/keys.ts": 'export const title = "KEEP_7", keys: Record<string, string> = { stripe: "SECRET_1" };\n',
+      "routes/keys.tsx": 'import { keys, title } from "../lib/keys";\nexport const load = () => keys.stripe!.length;\nexport default () => <main>{title}</main>;\n',
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7"]]);
+  }, 30_000);
+
   test("an app with a server of its own: what only server.tsx uses of a module the client imports", () => {
     const b = built(
       {

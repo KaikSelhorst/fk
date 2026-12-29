@@ -564,6 +564,36 @@ export function statements(m: string): [number, number][] {
   return out;
 }
 
+/** Where a `<` can only open types: a value starts there (`<A, B>(x: A) => x`, a cast), or it is a function's or a class's own. */
+const OPENS_TYPES = /(?:^|[=(,:?&|>]|(?<![\w$\u0080-\uffff.])(?:async|(?:function\b\s*\*?|class)(?:\s*[\w$\u0080-\uffff]+)?))$/;
+
+/**
+ * The `>` that closes the types opened by the `<` at `at` (masked code, up to `to`): `Map<string, number>`, whose
+ * comma is no declarator's (#558). -1 for a comparison (`a = n < 4, b = n > 2`): what is between has a `=`, or it
+ * has no end. `type`: it is in a type, not in a value, where types may have a `=` too (`<T = string>(x: T) => T`).
+ */
+function typesEnd(t: string, at: number, to: number, type: boolean): number {
+  // (past a comment, blank here)
+  let before = at;
+  while (before > 0 && /\s/.test(t[before - 1]!)) before--;
+  const defaults = type || OPENS_TYPES.test(t.slice(Math.max(0, before - 80), before));
+  let depth = 0;
+  let open = 0;
+  for (let i = at; i < to; i++) {
+    const c = t[i]!;
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (--depth < 0) return -1;
+    } else if (depth > 0) continue;
+    else if (c === "<") open++;
+    else if (c === "=" && t[i + 1] === ">") i++;
+    else if (c === ">") {
+      if (--open === 0) return i;
+    } else if (c === ";" || (c === "=" && !defaults)) return -1;
+  }
+  return -1;
+}
+
 /** A declaration's declarators (`a = 1, b`), or null when one is a pattern or the list cannot be told apart for sure. */
 function declarators(m: string, from: number, to: number): { name: string; start: number; eq: number; end: number }[] | null {
   const out: { name: string; start: number; eq: number; end: number }[] = [];
@@ -581,14 +611,17 @@ function declarators(m: string, from: number, to: number): { name: string; start
       const c = m[j]!;
       if (c === "(" || c === "[" || c === "{") depth++;
       else if (c === ")" || c === "]" || c === "}") depth--;
-      else if (depth === 0 && c === "=" && eq < 0 && m[j + 1] !== "=" && m[j + 1] !== ">" && !"=!<>".includes(m[j - 1]!)) eq = j;
+      else if (depth === 0 && c === "<") j = Math.max(j, typesEnd(m, j, to, eq < 0));
+      // (its first: after `Map<string, number>=` too)
+      else if (depth === 0 && c === "=" && eq < 0 && m[j + 1] !== "=" && m[j + 1] !== ">") eq = j;
       else if (depth === 0 && c === ",") {
-        // another declarator only if a name and `=`, `,`, `;`, `:` or the end follow (not a type's `Record<a, b>`)
-        if (/^\s*[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:[=,;:]|$)/.test(m.slice(j + 1, to))) {
+        // another declarator only if a name and `=`, `,`, `;`, `:`, `!` or the end follow
+        if (/^\s*[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:[=,;:!]|$)/.test(m.slice(j + 1, to))) {
           end = j;
           break;
         }
-        if (eq < 0) return null;
+        // (or a pattern: `a = 1, { b } = c`)
+        if (eq < 0 || /^\s*[{[]/.test(m.slice(j + 1, to))) return null;
       }
     }
     // the statement's `;` is not the declarator's
@@ -612,14 +645,22 @@ function patternNames(t: string): string[] {
     const parts: string[] = [];
     let depth = 0;
     let from = 0;
+    // past the part's `=`: in a value, not in a type
+    let valued = false;
     for (let i = 0; i < s.length; i++) {
       const c = s[i]!;
       if (c === "(" || c === "[" || c === "{") depth++;
       else if (c === ")" || c === "]" || c === "}") depth--;
-      // (not `==`, `=>`, `<=`…: a default's `=` stands alone)
-      else if (depth === 0 && c === sep && (sep !== "=" || (s[i + 1] !== "=" && s[i + 1] !== ">" && !/[=!<>]/.test(s[i - 1] ?? "")))) {
+      else if (depth > 0) continue;
+      else if (c === "<") i = Math.max(i, typesEnd(s, i, s.length, !valued));
+      // (its first, not a `=>`: a type's)
+      else if (c === "=" && !valued && s[i + 1] !== ">") {
+        valued = true;
+        if (sep === "=") return [s.slice(0, i), s.slice(i + 1)];
+      } else if (c === sep) {
         parts.push(s.slice(from, i));
         from = i + 1;
+        valued = false;
         if (once) break;
       }
     }

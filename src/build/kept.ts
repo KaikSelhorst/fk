@@ -278,8 +278,8 @@ function textsOf(code: string, m: string, start: number, end: number, typed: boo
     } else if (c === "=" && m[i] === ">") {
       f.arrow = true;
       i++;
-    } else if (typed && stack.length === 1 && c === "=" && m[i] !== "=" && !"=!<>".includes(m[at - 1]!)) {
-      // (`const config: Config<string, () => void> = { … }`: the `=>` is the type's)
+    } else if (typed && stack.length === 1 && c === "=" && m[i] !== "=") {
+      // (`const { db }: Config<string, () => void> = { … }`: the `=>` is the type's)
       f.arrow = typed = false;
     } else if (c === "," || c === ";") {
       f.arrow = false;
