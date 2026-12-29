@@ -194,6 +194,22 @@ describe("an export only the server uses (#519)", () => {
       "routes/j.tsx": page('const title = "KEEP_4", { k } = connect("KEEP_5") as any;', "k", "[title, k]"),
     });
     expect([b.err, b.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_O", "KEEP_S"]]);
+    // load itself in one: it goes with what it is given, the page's stay
+    const own = (declared: string, k: number) => ({ [`routes/${k}.tsx`]: `import { blog } from "../lib/blog";\n${declared}\nexport default () => <main>{String(size)}</main>;\n` });
+    const c = built({
+      "lib/blog.ts": "export const blog = (url: string): any => ({ load: () => [url.length], paths: () => [] });\n",
+      ...own('export const { load } = blog("SECRET_1"), size = "KEEP_1";', 1),
+      ...own('export const size = "KEEP_2", { load } = blog("SECRET_2");', 2),
+      ...own('export let [load] = [blog("SECRET_3").load], size = "KEEP_3";', 3),
+      ...own('export const { load } = blog("SECRET_4"), { size } = { size: "KEEP_4" };', 4),
+      ...own('const q = { load: () => ["SECRET_5"] };\nexport const { load } = q, size = "KEEP_5";', 5),
+      ...own('const { size } = { size: "KEEP_6" }, { load: read } = blog("SECRET_6");\nexport const { load } = { load: () => read() };', 6),
+      ...own('export const size = "KEEP_7", { load: read } = blog("SECRET_7");\nexport const load = () => read();', 7),
+      // (a member by the name of an import that goes)
+      "lib/db.ts": "export const db = (k: string) => k.length;\n",
+      ...own('import { db } from "../lib/db";\nconst size = { db: "KEEP_8" }.db;\nexport const { load } = blog("SECRET_8");\nexport const paths = () => [db("SECRET_9")];', 8),
+    });
+    expect([c.err, c.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7", "KEEP_8"]]);
   }, 30_000);
 
   test("with no semicolons: what the server's code only uses, after a line that ends in a regex, a type's > or a!, is not sent; an export there is found (#561)", () => {

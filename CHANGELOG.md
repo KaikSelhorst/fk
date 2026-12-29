@@ -210,6 +210,14 @@ and the project uses [Semantic Versioning](https://semver.org/).
   declaration on the next one: an import of it stopped with "No matching export".
   And a line that starts with a name such as `importância` or `import$` is not read
   as an `import` (#561)
+- `export const { load } = blog(url), size = 10`, with `size` on the page: the page
+  has it. It was taken out with `load`, and the page's script failed with "size is
+  not defined" (#560)
+- A page's lines are the file's in the browser's code (DevTools, a stack) when its
+  `load` is in a list (`load = () => 1, size = 10`) too, or it imports a default and
+  a namespace together (`import d, * as ns`). And a page with
+  `export const { load } = blog(url)` that reads a member by the name of an import
+  only the server uses (`site.db`) builds: it stopped with "No matching export" (#560)
 
 ### Changed
 
