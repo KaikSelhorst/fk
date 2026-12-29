@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk } from "../src/build/plugin";
-import { analyze, facadeCode, partCode, pureExpr, scan, statements, type Analysis } from "../src/build/split";
+import { type Analysis, analyze, armsOf, facadeCode, partCode, pureExpr, scan, statements } from "../src/build/split";
 import { mask } from "../src/build/server-fns";
 
 const parts = (code: string, pure: string[] = []) => {
@@ -135,6 +135,34 @@ export const [x, y = other === 9 ? 1 : 2, , ...rest] = arr;
 export const sum = () => a + bee + deep;
 `);
     expect([...a.exports.keys()].sort()).toEqual(["a", "bee", "deep", "more", "r", "rest", "sum", "x", "y"]);
+  });
+
+  test("a statement with a block ends at its brace, with no semicolon; its else, catch and while are its own (#566)", () => {
+    const read = (code: string) => statements(code, mask(code, false)).map(([start, end]) => code.slice(start, end).trim());
+    const after = ["b();", "(b)();", "[b].c();", "`b`;", "if (b) { c(); }", "elsewhere();"];
+    for (const block of ["if (a) { b(); }", "if (a) b(); else { c(); }", "if (a) {} else if (b) {} else {}", "for (const x of y) { b(); }", "for await (const x of y) { b(); }", "while (a) { b(); }", "switch (a) { case 1: b(); }", "try { a(); } catch { b(); }", "try { a(); } catch (e) { b(); } finally { c(); }", "{ a(); }", "a: { b(); }", "a: for (;;) { break a; }", "if (a) for (;;) { b(); } else { c(); }"])
+      for (const next of after) for (const gap of ["\n", " ", " // else\n", ` /* ${"x".repeat(500)} */\n`]) expect(read(`${block}${gap}${next}`).map((s) => s.replace(/^\/[/*].*\n/, ""))).toEqual([block, next]);
+    for (const code of ["if (a) b = function () { c(); }.bind(d);", "if (a) b = () => { c(); }, d();", "if (a) b = c ? d : { x: 1 }.y;", "do { a(); } while (b);", `if (a) { b(); } /* ${"x".repeat(500)} */\nelse c();`, "if$(a) || { b: 1 }.c;", "iffy(a, { b: 1 }).c();"]) expect(read(code)).toEqual([code]);
+  });
+
+  test("the arms of an if, a ternary, && and ||: each answer's code; none where they cannot be told (#566)", () => {
+    const read = (code: string) => {
+      const x = armsOf(mask(code, false), 0, code.length);
+      return x && [code.slice(...x.test).trim(), ...x.arms.map((r, i) => `${x.when[i] ? "yes" : "no"}: ${code.slice(...r).trim()}`)];
+    };
+    expect(read("if (a) b(); else c();")).toEqual(["(a)", "yes: b();", "no: c();"]);
+    expect(read("if (a) {\n  b();\n} else if (c) d();\nelse { e(); }")).toEqual(["(a)", "yes: {\n  b();\n}", "no: if (c) d();\nelse { e(); }"]);
+    expect(read("if (a) if (b) c(); else d();")).toEqual(["(a)", "yes: if (b) c(); else d();"]);
+    expect(read("if (a) b()\nelse c()")).toEqual(["(a)", "yes: b()", "no: c()"]);
+    expect(read("{ if (a) b(); }")).toEqual(["(a)", "yes: b();"]);
+    expect(read("a ? b : c ? d : e;")).toEqual(["a", "yes: b", "no: c ? d : e"]);
+    expect(read("a ? b ? c : d : e")).toEqual(["a", "yes: b ? c : d", "no: e"]);
+    expect(read("a?.b ?? c ? { d: 1 } : /[?:]/")).toEqual(["a?.b ?? c", "yes: { d: 1 }", "no: /[?:]/"]);
+    expect(read("a && b && c();")).toEqual(["a && b", "yes: c()"]);
+    expect(read("a && b || c()")).toEqual(["a && b", "no: c()"]);
+    for (const code of ["(a ? b : c);", "await (a ? b : c)", "void (a ? b : c);", "((a ? b : c))"]) expect([code, read(code)]).toEqual([code, ["a", "yes: b", "no: c"]]);
+    // (the comma's second runs either way; a `:` may be a type's; a loop, a try or a label is not read)
+    for (const code of ["a ? b : c, d();", "a ? (): T => b : c", "x = a ? b : c;", "(a ? b : c).d();", "(a)(b);", "a();", "if (a) for (;;) b(); else c();", "if (a) x: b(); else c();", "try { a(); } catch {}", "{ if (a) b(); c(); }"]) expect([code, read(code)]).toEqual([code, null]);
   });
 
   test("a pattern beside other declarators is one of its own, with the names it declares; alone, its statement is (#560)", async () => {

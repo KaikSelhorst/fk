@@ -21,9 +21,18 @@
 // certain: the build stops, and says which. What only such a statement uses
 // and names the server's (`function setup() { db = connect(key) }`, then
 // `setup()`) is the server's too, with it, unless it also names something of
-// the browser's that does more than hold a value: then both stay.
-import { asJavaScript, forBrowser, named } from "./kept";
-import { scan, statements } from "./split";
+// the browser's that does more than hold a value: then both stay. A statement
+// is read as a page runs it: `if (typeof window === "undefined") db.on(…)` has
+// nothing of the server's there, and what its `else` does stays (#566). What it
+// names for the server only is the server's, as what `load` names is. So is one
+// that asks it another way (`if (isServer) db.on(…); else start()`, see
+// side.ts). Any other question (`if (config.verbose)`) goes with its arms.
+import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
+import { type Imported, sidesOf } from "./side";
+import { codeOf, doing, type Goes, neverRun, type Part, pureExpr, scan, serverArms, statements, without } from "./split";
+
+/** What the build writes the value of. */
+const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 
 /**
  * `code` (a module for the browser, `load` still in it when `route`) without
@@ -31,10 +40,10 @@ import { scan, statements } from "./split";
  * from it already; `gone`: its exports only the server uses (see
  * server-exports.ts), removed too; `used`: whether the browser's code
  * imports an export: one with an effect that nothing imports runs as a
- * statement does. Its lines are kept. As it came when fk
- * cannot read it.
+ * statement does; `worth`: what the exports it imports are worth on each
+ * side (see side.ts). Its lines are kept. As it came when fk cannot read it.
  */
-export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true): string {
+export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true, worth: Imported = () => undefined): string {
   let a = scan(code);
   if (typeof a === "string") {
     // (a namespace: read as the JavaScript it is, or the whole module would keep what only the server uses)
@@ -59,69 +68,141 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     const as = items[k]!.names.flatMap((n) => listed.get(n) ?? []);
     return as.length > 0 && (items[k]!.pure || as.some((n) => n === "default" || used(n)));
   };
-  /** what the removed code may name: every declaration but load's own */
-  const names = [...declared.keys()].filter((n) => n !== "default" && /^[\w$\u0080-\uffff]+$/.test(n) && (gone.size > 0 || !declared.get(n)!.some(isLoad)));
+  const names = [...declared.keys()].filter((n) => n !== "default" && /^[\w$\u0080-\uffff]+$/.test(n));
+  /** a name of the module's */
+  const ours = (n: string) => declared.has(n) || a.imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
+  /** the items the code of the item `k` names */
+  const namesOf = (k: number, code: string, as: typeof loader) => [...named(code, names.filter((n) => !items[k]!.names.includes(n)), as)].flatMap((n) => declared.get(n)!);
+  /** those a part of it names in a page: not what it asks `typeof window` to do on the server only */
+  const shownBy = (k: number, code: string) => {
+    const page = askWindow(code, loader, ours)?.page;
+    return page === undefined ? namesOf(k, code, loader) : namesOf(k, reached(page), "js");
+  };
+  const sides = sidesOf(code, a, loader, worth);
   const known = new Map<number, number[]>();
   /** the items an item names */
   const out = (k: number): number[] => {
     let r = known.get(k);
     // (its own text first: most name none, and are not parsed)
-    if (r === undefined) known.set(k, (r = [...items[k]!.refs].some((n) => declared.has(n)) ? [...named(text(k), names.filter((n) => !items[k]!.names.includes(n)), loader)].flatMap((n) => declared.get(n)!) : []));
+    if (r === undefined) known.set(k, (r = [...items[k]!.refs].some((n) => declared.has(n)) ? namesOf(k, text(k), loader) : []));
     return r;
   };
-  const reach = (from: Iterable<number>, into = new Set<number>()) => {
+  const shown = new Map<number, number[]>();
+  /** the items an item names in a page */
+  const inPage = (k: number): number[] => {
+    let r = shown.get(k);
+    if (r === undefined) {
+      // (a statement's `if (isServer) …`: its arm goes, see below)
+      const never = out(k).length === 0 || items[k]!.names.length > 0 ? [] : neverRun(m, doing(items[k]!), sides.inPage);
+      const page = out(k).length === 0 || never.length > 0 ? undefined : askWindow(text(k), loader, ours)?.page;
+      shown.set(k, (r = never.length > 0 ? shownBy(k, codeOf(code, doing(items[k]!), never)) : page === undefined ? out(k) : namesOf(k, reached(page), "js")));
+    }
+    return r;
+  };
+  /** those it names in a page, but for what its questions of the side do: their answer is written in their place */
+  const asPage = (k: number): number[] => {
+    const cuts = out(k).length === 0 ? [] : neverRun(m, doing(items[k]!), sides.inPage, true);
+    return cuts.length === 0 ? inPage(k) : shownBy(k, codeOf(code, doing(items[k]!), cuts));
+  };
+  const reach = (from: Iterable<number>, into = new Set<number>(), of = out) => {
     const next = [...from];
-    for (let k = next.pop(); k !== undefined; k = next.pop()) if (!into.has(k)) into.add(k), next.push(...out(k));
+    for (let k = next.pop(); k !== undefined; k = next.pop()) if (!into.has(k)) into.add(k), next.push(...of(k));
     return into;
   };
   const all = items.map((_, k) => k);
   let removed: Set<number>;
   let live: Set<number>;
   const cut = new Set<number>();
+  /** the arms that go of a statement that stays */
+  const armsCut: Part[] = [];
   try {
     // what the removed code names, and what that names
     removed = reach([...bodies.map((b) => `f(${b});`).flatMap((b) => [...named(b, names, loader)]).flatMap((n) => declared.get(n)!), ...all.filter(isLoad).flatMap(out)]);
-    if (removed.size === 0 && gone.size === 0) return code;
+    // and what is named where there is no window only, unless the page's own code names it: an export, a statement, a
+    // constant with an effect (but `const client = connect(url)`, named there only, is the server's, and so is `url`)
+    const onServer = reach(all.flatMap((k) => (inPage(k) === out(k) ? [] : out(k).filter((j) => !inPage(k).includes(j)))));
+    if (onServer.size > 0) {
+      const own = all.filter((k) => !isLoad(k) && !removed.has(k));
+      const does = own.filter((k) => items[k]!.names.length === 0 || (!items[k]!.pure && !onServer.has(k))).map(asPage);
+      const pages = reach([...own.filter(exported), ...does.filter((of) => !of.some((j) => removed.has(j) || isLoad(j))).flat()], undefined, inPage);
+      for (const j of onServer) if (!pages.has(j)) removed.add(j);
+    }
+    // (a statement on load itself, `load.max = 3`, goes with it)
+    const runs = (k: number) => items[k]!.names.length === 0 || !items[k]!.pure;
+    if (removed.size === 0 && gone.size === 0 && !all.some((k) => !isLoad(k) && runs(k) && inPage(k).some(isLoad))) return code;
     // what the module gives the others, and what that names
-    live = reach(all.filter((k) => exported(k) && !isLoad(k) && !(removed.has(k) && !items[k]!.pure)));
+    live = reach(all.filter((k) => exported(k) && !isLoad(k) && !(removed.has(k) && !items[k]!.pure)), undefined, inPage);
     // the statements: each stays, with what it names, unless it names what is the server's
-    const server = (k: number) => removed.has(k) && !live.has(k);
+    const server = (k: number) => (removed.has(k) || isLoad(k)) && !live.has(k);
     /** holds a value only: named by both sides, it says nothing of whose what names it is */
-    const inert = (k: number) => items[k]!.pure && !items[k]!.mutable && !/=>|\bfunction\b|\bclass\b/.test(m.slice(items[k]!.start, items[k]!.end));
+    const inert = (k: number) => {
+      const { start, end, eq, pure, mutable } = items[k]!;
+      if (mutable || /=>|\bfunction\b|\bclass\b/.test(m.slice(start, end))) return false;
+      // (`process.env.NODE_ENV === "production"`: written out by the build)
+      const [text, masked] = [code, m].map((t) => t.slice((eq ?? 0) + 1, end).replace(WRITTEN, (x) => "0".padEnd(x.length)));
+      return pure || (eq !== undefined && eq >= 0 && pureExpr(text!, masked!, 0, masked!.length, new Set()));
+    };
     /** the imports the browser's part names */
     const taken = () => new Set([...live].flatMap((k) => [...items[k]!.refs].filter((r) => !declared.has(r))));
-    const own = (n: string) => declared.has(n) || a.imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
     const asked = new Map<number, boolean>();
-    const ofBrowser = (k: number) => asked.get(k) ?? (asked.set(k, forBrowser(text(k), own, loader)), asked.get(k)!);
+    const ofBrowser = (k: number) => asked.get(k) ?? (asked.set(k, forBrowser(text(k), ours, loader)), asked.get(k)!);
     /** a declaration only statements use, that names the server's (see the top) */
     const theirs = (k: number, imported: Set<string>, path: number[] = []): boolean =>
       server(k) ||
-      (items[k]!.pure && !live.has(k) && !path.includes(k) && out(k).some((j) => theirs(j, imported, [...path, k])) && !out(k).some((j) => live.has(j) && !inert(j)) && ![...items[k]!.refs].some((r) => imported.has(r)) && !ofBrowser(k));
+      (items[k]!.pure && !live.has(k) && !path.includes(k) && inPage(k).some((j) => theirs(j, imported, [...path, k])) && !inPage(k).some((j) => live.has(j) && !inert(j)) && ![...items[k]!.refs].some((r) => imported.has(r)) && !ofBrowser(k));
+    /** what goes of an item that names the server's: all of it, or the parts that do */
+    const goes = (k: number, imported: Set<string>): Goes => {
+      const names = (part: Part, page: boolean) => (page ? shownBy(k, codeOf(code, part)) : namesOf(k, codeOf(code, part), loader)).some((j) => theirs(j, imported));
+      return serverArms(m, doing(items[k]!), { names, answer: sides.inPage });
+    };
     // (a constant nothing exports or removes runs as a statement does)
+    const split = new Set<number>();
     let left = all.filter((k) => items[k]!.names.length === 0 || (!items[k]!.pure && !exported(k) && !isLoad(k) && !removed.has(k)));
     for (let more = true; more; ) {
       const imported = taken();
       left = left.filter((k) => !live.has(k) || items[k]!.names.length === 0);
       const stay = left.filter((k) => {
-        const of = out(k);
-        return !of.some((j) => theirs(j, imported)) || (!of.some(server) && of.some((j) => live.has(j) && !inert(j)));
+        const of = inPage(k);
+        // (what it names where there is no window only: see its arms)
+        if (!of.some((j) => theirs(j, imported))) return !out(k).some((j) => theirs(j, imported));
+        return !of.some(server) && of.some((j) => live.has(j) && !inert(j));
       });
       more = stay.length > 0;
       left = left.filter((k) => !stay.includes(k));
-      reach(stay, live);
+      reach(stay, live, inPage);
+      if (more) continue;
+      // one with an arm for each side: what the page's names is the page's
+      for (const k of left.filter((k) => !split.has(k))) {
+        const { cut } = goes(k, imported);
+        if (cut === true) continue;
+        split.add(k);
+        const before = live.size;
+        reach(shownBy(k, codeOf(code, doing(items[k]!), cut)), live, inPage);
+        if ((more = live.size > before)) break;
+      }
     }
     const imported = taken();
     for (const k of all) if (!removed.has(k) && !isLoad(k) && theirs(k, imported)) cut.add(k);
-    for (const k of left) {
-      const of = out(k);
-      const shared = of.some(server) ? of.find((j) => live.has(j)) : undefined;
+    /** a text, a number, a yes or no: read, and never written to (`plans.push(…)`), it says nothing of whose what names it is */
+    const value = (k: number, path: number[] = []): boolean => {
+      const { start, end, eq, refs } = items[k]!;
+      const its = m.slice(eq === undefined || eq < 0 ? start : eq + 1, end);
+      return inert(k) && !path.includes(k) && !/\[|(?<!\$)\{|\bnew\b/.test(its) && ![...refs].some((r) => !declared.has(r) && ours(r)) && out(k).every((j) => value(j, [...path, k]));
+    };
+    const both = (k: number, of: number[]) => {
+      const shared = of.some(server) ? of.find((j) => live.has(j) && (!value(j) || ofBrowser(k))) : undefined;
       if (shared !== undefined) {
         const [mine, theirs] = [of.find(server)!, shared].map((j) => items[j]!.names[0]);
         throw new Error(
           `${file}:${code.slice(0, items[k]!.start).split("\n").length}: this statement uses ${mine}, which only the server's code uses (load, or a server function), and ${theirs}, which the browser's does: fk cannot tell which of the two it is for, and does not send ${mine} to the browser. fk expected the server's part in a module of its own, that load or the server function imports.`,
         );
       }
-      cut.add(k);
+    };
+    for (const k of left) {
+      const { cut: parts, named } = goes(k, imported);
+      for (const of of named) both(k, of.flatMap((part) => shownBy(k, codeOf(code, part))));
+      if (parts === true || !split.has(k)) cut.add(k);
+      else armsCut.push(...parts);
     }
   } catch (e) {
     // (code Bun cannot parse: its own error comes with the build)
@@ -134,6 +215,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   for (const k of going) cut.add(k);
   const edits: { start: number; end: number; text: string }[] = [];
   const blank = (start: number, end: number, by = "") => edits.push({ start, end, text: by + "\n".repeat(code.slice(start, end).split("\n").length - 1) });
+  for (const part of armsCut) blank(...part.range, without(part));
   const own = new Set(["$fkServer", ...a.imports.filter((d) => d.spec === "fk").flatMap((d) => d.named.map(([, l]) => l))]);
   const lists = new Map<number, number[]>();
   for (const k of all) {

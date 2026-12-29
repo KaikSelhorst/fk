@@ -18,8 +18,9 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { DATA_FILE, TYPED } from "./data";
 import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
+import { importedBy, sidesOf } from "./side";
 import { serverName } from "./server-fns";
-import { scan, type Scan } from "./split";
+import { codeOf, doing, scan, serverArms, type Scan } from "./split";
 
 const APP_MODULE = /\.m?[jt]sx?$/;
 /** Modules a plugin of the app's compiles: fk cannot tell what they import. */
@@ -179,12 +180,11 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const side: Side = { items: new Map(), names: new Map(), loaded: new Set() };
     const next: (() => void)[] = [];
     /** statements that name what the server's side uses: the browser's only if all of it is (see withoutServerOnly) */
-    const waiting: { path: string; k: number; on: number[] }[] = [];
+    const waiting: { path: string; k: number; on: number[]; asked?: boolean }[] = [];
     const isLoad = (path: string, k: number) => isRoute(path) && read(path)!.items[k]!.names.some((n) => n === "load" || n === "paths");
-    const inside = (path: string, k: number) => {
+    const inside = (path: string, k: number, there = browser ? read(path)!.inPage.get(k) : undefined) => {
       const mod = read(path)!;
       if (browser && mod.fns.has(k)) return;
-      const there = browser ? mod.inPage.get(k) : undefined;
       for (const r of there ?? mod.items[k]!.refs) {
         for (const j of mod.declared.get(r) ?? []) item(path, j);
         const d = mod.from.get(r);
@@ -253,8 +253,26 @@ export function serverExports(entries: string[], routes: string | undefined, own
       for (;;) {
         for (let f = next.pop(); f !== undefined; f = next.pop()) f();
         const ready = waiting.filter((w) => w.on.every((k) => side.items.get(w.path)?.has(k)));
-        if (ready.length === 0) return;
         for (const w of ready) waiting.splice(waiting.indexOf(w), 1), item(w.path, w.k);
+        if (ready.length > 0) continue;
+        // one with an arm for each side: the page's names are there, the others are not (see serverArms)
+        const w = waiting.find((w) => !w.asked);
+        if (w === undefined) return;
+        w.asked = true;
+        const { code, m, items, declared } = read(w.path)!;
+        const names = [...items[w.k]!.refs].filter((n) => !items[w.k]!.names.includes(n) && /^[\w$\u0080-\uffff]+$/.test(n));
+        const own = (n: string) => declared.has(n) || read(w.path)!.from.has(n);
+        const shown = (part: string) => named(live(askWindow(part, "js", own)?.page ?? part), names, "js");
+        const part = doing(items[w.k]!);
+        try {
+          const { cut } = serverArms(m, part, {
+            names: (p, page) => [...(page ? shown(codeOf(code, p)) : named(codeOf(code, p), names, "js"))].some((n) => declared.get(n)?.some((j) => w.on.includes(j) && !side.items.get(w.path)?.has(j))),
+            answer: sidesOf(code, read(w.path)!, "js", importedBy(w.path)).inPage,
+          });
+          if (cut !== true) inside(w.path, w.k, shown(codeOf(code, part, cut)));
+        } catch {
+          // (not told: it goes)
+        }
       }
     };
     return { ...side, use, run };

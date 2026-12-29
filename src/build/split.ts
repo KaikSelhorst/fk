@@ -526,6 +526,12 @@ const HALF = /^\s*(?:(?:export|default|declare|abstract)\s*)+$|(?<![\w$\u0080-\u
 /** An end a value goes on after: an operator, but for a type's `>`, `a!`, `a++`; a keyword, but for a member of its name (`a.in`). */
 const GOES_ON = /(?:[=,(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])\s*!+|(?<![\w$\u0080-\uffff.])(?:extends|return|new|typeof|in|of|await|yield|as|else|do))$/;
 
+/** A statement with a block of its own, which ends it with no `;` (`if (a) { … }`, `try { … }`, `{ … }`). */
+const BLOCK_START = /^(?:(?:if|for|while|switch|try|do|with)(?![\w$\u0080-\uffff])|\{|[A-Za-z_$][\w$]*\s*:)/;
+/** What its block's parentheses, or the block, come after. */
+const BLOCK_HEAD = /(?<![\w$\u0080-\uffff.])(?:if|while|switch|catch|with|for(?:\s+await)?)\s*$/;
+const BLOCK_WORD = /(?<![\w$\u0080-\uffff.])(?:else|try|catch|finally|do)$|^\s*[A-Za-z_$][\w$]*\s*:$/;
+
 /** The module's top-level statements, in its masked code (`m`): [start, end) each. */
 export function statements(code: string, m: string): [number, number][] {
   const out: [number, number][] = [];
@@ -538,6 +544,11 @@ export function statements(code: string, m: string): [number, number][] {
   // `class A<T extends { a: 1 }> {`): what follows the body is another statement, a call's `(` or `[` too (#352)
   let body = false;
   let last = -1;
+  // the statement is one with a block (BLOCK_START); where its last `if (…)` closes; the open brace is its block's
+  let blocks = false;
+  let head = false;
+  let headEnd = -1;
+  let block = false;
   const close = (end: number) => {
     if (seen) out.push([start, end]);
     start = end;
@@ -550,13 +561,26 @@ export function statements(code: string, m: string): [number, number][] {
     if (depth === 0 && !space && !seen) {
       seen = true;
       declares = /^(?:export\s+(?:default\s+)?)?(?:(?:async\s+)?function|(?:abstract\s+)?class|(?:const\s+)?enum|interface|declare)(?![\w$\u0080-\uffff])/.test(m.slice(i, i + 40));
+      blocks = !declares && BLOCK_START.test(m.slice(i, i + 80));
+      block = blocks && c === "{";
+    } else if (depth === 0 && blocks) {
+      if (c === "(") head = BLOCK_HEAD.test(m.slice(Math.max(start, i - 40), i));
+      else if (c === "{") block = last === headEnd || BLOCK_WORD.test(m.slice(start, last + 1));
     }
     if (depth === 0 && c === "{" && declares) body = !/(?:[:|&<,=?]|=>|(?<![\w$\u0080-\uffff])(?:extends|implements|is|keyof|typeof|readonly|infer))\s*$/.test(m.slice(Math.max(start, last - 12), last + 1));
     if (!space) last = i;
     if (c === "(" || c === "[" || c === "{") depth++;
     else if (c === ")" || c === "]" || c === "}") {
       depth--;
+      if (depth === 0 && c === ")" && head) headEnd = i;
       if (depth === 0 && c === "}" && declares && body) close(i + 1);
+      else if (depth === 0 && c === "}" && blocks && block) {
+        // (its `else`, a `try`'s `catch`, a `do`'s `while` are its own)
+        let j = i + 1;
+        while (j < m.length && /\s/.test(m[j]!)) j++;
+        const next = /^(else|catch|finally|while)(?![\w$\u0080-\uffff])/.exec(m.slice(j, j + 10))?.[1];
+        if (next === undefined || (next === "while" && !/(?<![\w$\u0080-\uffff.])do(?![\w$\u0080-\uffff])/.test(m.slice(start, i)))) close(i + 1);
+      }
     } else if (depth === 0 && c === ";") {
       // (`if (a) b(); else c();`, `do b(); while (a)`: one statement)
       const next = /^\s*(else|while)(?![\w$\u0080-\uffff])/.exec(m.slice(i + 1, i + 1 + 400))?.[1];
@@ -576,6 +600,199 @@ export function statements(code: string, m: string): [number, number][] {
   }
   close(m.length);
   return out;
+}
+
+/** A part of a module's code: a statement, or a value. */
+export interface Part {
+  range: [number, number];
+  value: boolean;
+  /** what is written for it when it goes (a question's answer) */
+  by?: string;
+}
+
+/** What is written for a part that goes. */
+export const without = ({ value, by }: Part) => by ?? (value ? " undefined " : "{}");
+
+/** The part of an item that does something: the statement, a constant's value. */
+export function doing({ start, end, eq, names }: Item): Part {
+  return names.length === 0 ? { range: [start, end], value: false } : { range: [(eq ?? -1) < 0 ? end : eq! + 1, end], value: true };
+}
+
+/** A part's code as a statement of its own, without the arms `cut` (in their order). */
+export function codeOf(code: string, { range: [at, end], value }: Part, cut: Part[] = []): string {
+  let r = "";
+  for (const x of cut) (r += code.slice(at, x.range[0]) + without(x)), (at = x.range[1]);
+  r += code.slice(at, end);
+  return value ? `(${r}\n);` : r;
+}
+
+/** A read of a variable of the environment that is not the browser's to have. */
+const SERVER_ENV = /(?<![\w$\u0080-\uffff.])(?:process\s*\.\s*env(?!\s*\.\s*(?:NODE_ENV(?![\w$])|PUBLIC_))|Bun\s*\.\s*env)(?![\w$])/;
+
+/** What is asked of a statement's parts. */
+export interface Asks {
+  /** whether one names the server's (`page`: in a page, `typeof window` answered) */
+  names: (part: Part, page: boolean) => boolean;
+  /** what a question answers in a page, when it is one of the side (see side.ts) */
+  answer: (from: number, to: number) => boolean | undefined;
+}
+
+/** What goes of a statement. */
+export interface Goes {
+  /** all of it, or these parts (none: it stays) */
+  cut: true | Part[];
+  /** those that go for what they name, and not for a question's answer: each a list of the code that goes as one */
+  named: Part[][];
+}
+
+/**
+ * What goes of a statement: `if (isServer) db.on(…); else start()` keeps what it does in a page. With another
+ * question (`if (config.verbose)`) nothing says that its `else` is the page's, and all of it goes with an arm that
+ * names the server's in a page; but not where the page's is told in an arm of it. `page`: it is in an arm that a page
+ * runs, where any question is the page's.
+ */
+export function serverArms(m: string, part: Part, asks: Asks, page = false): Goes {
+  if (!asks.names(part, false)) return { cut: [], named: [] };
+  const all: Goes = { cut: true, named: [[part]] };
+  const x = armsOf(m, ...part.range);
+  if (x === null) return asks.names(part, true) ? all : { cut: [], named: [] };
+  const test: Part = { range: x.test, value: true };
+  const says = asks.answer(...x.test);
+  if (says === undefined && asks.names(test, true)) return all;
+  const arms = x.arms.map((range): Part => ({ range, value: x.values }));
+  /** (null: it names nothing of the server's) */
+  const of = arms.map((arm, i): Goes | null => (says !== undefined && x.when[i] !== says ? { cut: true, named: [] } : asks.names(arm, false) ? serverArms(m, arm, asks, page || says !== undefined) : null));
+  if (says === undefined && !page && of.some((o) => o !== null && o.named.length > 0) && !of.some((o) => o !== null && o.cut !== true)) return { cut: true, named: [arms.flatMap((arm) => asked(m, arm, asks.answer))] };
+  const named = of.flatMap((o) => o?.named ?? []);
+  // (an `else` that says it is the server's module: the page has nothing of it to stop for)
+  if (arms.every((arm, i) => of[i]?.cut === true || throws(m, ...arm.range))) return { cut: true, named };
+  const cut = of.flatMap((o, i) => (o === null ? [] : o.cut === true ? [arms[i]!] : o.cut));
+  if (says !== undefined) cut.unshift(answered(x, says));
+  // (what asks the server's environment is not the page's)
+  return { cut: SERVER_ENV.test(codeOf(m, part, cut)) ? true : cut, named };
+}
+
+/** The arms of a statement that a page never runs, by what its questions answer there; with those `questions` too. */
+export function neverRun(m: string, part: Part, answer: Asks["answer"], questions = false): Part[] {
+  const x = armsOf(m, ...part.range);
+  if (x === null) return [];
+  const says = answer(...x.test);
+  const arms = x.arms.flatMap((range, i) => (says !== undefined && x.when[i] !== says ? [{ range, value: x.values }] : neverRun(m, { range, value: x.values }, answer, questions)));
+  return questions && says !== undefined ? [answered(x, says), ...arms] : arms;
+}
+
+/** What a page may run of a statement, its questions aside. */
+function asked(m: string, part: Part, answer: Asks["answer"]): Part[] {
+  const x = armsOf(m, ...part.range);
+  if (x === null) return [part];
+  const says = answer(...x.test);
+  return x.arms.flatMap((range, i) => (says !== undefined && x.when[i] !== says ? [] : asked(m, { range, value: x.values }, answer)));
+}
+
+/** A question that goes, and its answer in its place. */
+const answered = ({ test, values }: NonNullable<ReturnType<typeof armsOf>>, says: boolean): Part => ({ range: test, value: true, by: values ? ` ${says} ` : `(${says})` });
+
+/** Whether a statement throws, and does nothing else. */
+function throws(m: string, from: number, to: number): boolean {
+  if (/^[\s{]*throw(?![\w$\u0080-\uffff])[^;]*;?[\s}]*$/.test(m.slice(from, to))) return true;
+  const x = armsOf(m, from, to);
+  return x !== null && !x.values && x.arms.every((arm) => throws(m, ...arm));
+}
+
+/**
+ * What a statement, or a value, does one of: its question, and its answers' code (`if (a) b(); else c();`,
+ * `a ? b() : c()`, `a && b()`), each with the answer it is for (`when`), in the masked code `m` from `from` to `to`.
+ * Null when it is no such one, or they cannot be told for sure. A block with an `if` alone in it is that `if`.
+ */
+export function armsOf(m: string, from: number, to: number): { test: [number, number]; arms: [number, number][]; when: boolean[]; values: boolean } | null {
+  const past = (i: number) => {
+    while (i < to && /\s/.test(m[i]!)) i++;
+    return i;
+  };
+  /** past the bracket's own, from the one at `i` */
+  const closed = (i: number) => {
+    let depth = 0;
+    for (; i < to; i++) {
+      if ("([{".includes(m[i]!)) depth++;
+      else if (")]}".includes(m[i]!) && --depth === 0) return i + 1;
+    }
+    return -1;
+  };
+  const word = (i: number) => /^[A-Za-z_$][\w$]*/.exec(m.slice(i, i + 20))?.[0];
+  /** where the statement at `i` ends; -1 for one not read here */
+  const end = (i: number): number => {
+    i = past(i);
+    if (m[i] === "{") return closed(i);
+    const w = word(i);
+    if (w === "if") {
+      const body = end(closed(past(i + 2)));
+      if (body === -1) return -1;
+      const next = past(body);
+      return word(next) === "else" ? end(next + 4) : body;
+    }
+    if (w !== undefined && /^(?:for|while|do|switch|try|with|function|class|async|const|let|var)$/.test(w)) return -1;
+    // (a label)
+    if (w !== undefined && m[past(i + w.length)] === ":") return -1;
+    for (let depth = 0; i < to; i++) {
+      const c = m[i]!;
+      if ("([{".includes(c)) depth++;
+      else if (")]}".includes(c)) depth--;
+      else if (depth === 0 && c === ";") return i + 1;
+      else if (depth === 0 && /\s/.test(c) && word(past(i)) === "else") return i;
+    }
+    return to;
+  };
+  from = past(from);
+  if (m[from] === "{") {
+    const close = closed(from);
+    return close !== -1 && past(close) === to ? armsOf(m, from + 1, close - 1) : null;
+  }
+  // (`await (a ? b : c)`, `void (…)`)
+  const open = past(from + (/^(?:await|void)(?![\w$\u0080-\uffff])/.exec(m.slice(from, from + 6))?.[0].length ?? 0));
+  if (m[open] === "(") {
+    const close = closed(open);
+    if (close !== -1 && /^\s*;?\s*$/.test(m.slice(close, to))) return armsOf(m, open + 1, close - 1);
+  }
+  if (word(from) === "if") {
+    const open = past(from + 2);
+    const test = m[open] === "(" ? closed(open) : -1;
+    const body = test === -1 ? -1 : end(test);
+    if (body === -1) return null;
+    const next = past(body);
+    const arms: [number, number][] = [[past(test), body]];
+    if (word(next) === "else") arms.push([past(next + 4), end(next + 4)]);
+    return arms.at(-1)![1] === -1 || past(arms.at(-1)![1]) !== to ? null : { test: [open, test], arms, when: [true, false], values: false };
+  }
+  // `a ? b : c`: the first `?` (no `?.`, `??`, nor a type's `b?: c`), and its `:`
+  // (blank at its end: a comment, or a regex, which is the last answer's)
+  let last = to - 1;
+  while (last > from && /\s/.test(m[last]!)) last--;
+  if (m[last] === ";") to = last;
+  let at = -1;
+  let colon = -1;
+  // (with none: its last `||`, or `&&`)
+  let or = -1;
+  let and = -1;
+  for (let i = from, depth = 0, open = 0; i < to; i++) {
+    const c = m[i]!;
+    if ("([{".includes(c)) depth++;
+    else if (")]}".includes(c)) depth--;
+    else if (depth > 0) continue;
+    else if (c === ";" || c === "," || (c === "=" && m[i + 1] !== "=" && !"=!<>".includes(m[i - 1]!) && at === -1)) return null;
+    else if ((c === "|" || c === "&") && m[i + 1] === c) c === "|" ? (or = i++) : (and = i++);
+    else if (c === "?" && (m[i + 1] === "?" || (m[i + 1] === "." && !/\d/.test(m[i + 2] ?? "")))) i++;
+    else if (c === "?") {
+      if (at === -1) at = i;
+      open++;
+    } else if (c === ":") {
+      // (one too many: a function's type is among them, `a ? (): T => b : c`)
+      if (--open < 0) return null;
+      if (open === 0 && colon === -1) colon = i;
+    }
+  }
+  if (colon !== -1) return { test: [from, at], arms: [[at + 1, colon], [colon + 1, to]], when: [true, false], values: true };
+  const by = or === -1 ? and : or;
+  return at !== -1 || by === -1 ? null : { test: [from, by], arms: [[by + 2, to]], when: [or === -1], values: true };
 }
 
 /** Where a `<` can only open types: a value starts there (`<A, B>(x: A) => x`, a cast), or it is a function's or a class's own. */
