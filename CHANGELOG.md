@@ -202,7 +202,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build`: a type with a comma in it no longer hides a declaration's names. With
   `export const a = 1, b: Map<string, number> = new Map()` and only `b` imported, it
   stopped with "No matching export"; with a type in the value
-  (`new Foo<string, number, boolean>()`) or a pattern (`a = 1, { b } = c`) too (#558)
+  (`new Foo<string, number, boolean>()`) or a pattern (`a = 1, { b } = c`) too. And
+  `const title = "Shop", re = /x/`, with `re` for `load` only, builds: the regex was
+  left in the page's code without its name (#558)
 
 ### Changed
 
@@ -296,6 +298,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   module's object, as in a data file. `export const { title, url } = config` of a
   data file sends what the browser's code imports only, with no warning of the
   rest (#556)
+- `const title = "Shop", db: Map<string, Post> = connect(url)`, with `db` for `load`
+  only: `db` and its URL are no longer sent to the browser. With a comma in the type
+  they were, with no warning (#558)
 
 ### Added
 

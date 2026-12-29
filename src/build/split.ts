@@ -320,7 +320,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
     if ((x = /^(const|let|var)\b\s*/.exec(body))) {
       const mutable = x[1] !== "const";
       const kw: [number, number] = [s, off + x[1]!.length];
-      const ds = declarators(m, off + x[0].length, end);
+      const ds = declarators(code, m, off + x[0].length, end);
       if (ds === null) {
         // destructuring (a getter may run), or declarators fk cannot tell apart: one item, with effects
         const names = patternNames(m.slice(off + x[0].length, end));
@@ -594,8 +594,33 @@ function typesEnd(t: string, at: number, to: number, type: boolean): number {
   return -1;
 }
 
+const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\\/[\n])+\/[\w$]*/y;
+
+/**
+ * Where the text of a declarator in `[start, end)` ends: the statement's `;` is not its own, nor a comment after it.
+ * A regex is (`re = /x/`), and is as blank as a comment in the masked code.
+ */
+function textEnd(code: string, m: string, start: number, end: number): number {
+  let e = end;
+  while (e > start && /[\s;]/.test(m[e - 1]!)) e--;
+  let i = e;
+  while (i < end) {
+    const comment = code.startsWith("//", i) ? "\n" : code.startsWith("/*", i) ? "*/" : null;
+    if (comment !== null) {
+      const close = code.indexOf(comment, i + 2);
+      i = close < 0 ? end : close + comment.length;
+    } else if (/[\s;]/.test(code[i]!)) i++;
+    else break;
+  }
+  if (i >= end) return e;
+  REGEX.lastIndex = i;
+  const regex = REGEX.exec(code);
+  // (or what the mask takes for one, a tag's `/>`: all of it)
+  return regex === null ? i + code.slice(i, end).replace(/[\s;]+$/, "").length : Math.min(end, i + regex[0].length);
+}
+
 /** A declaration's declarators (`a = 1, b`), or null when one is a pattern or the list cannot be told apart for sure. */
-function declarators(m: string, from: number, to: number): { name: string; start: number; eq: number; end: number }[] | null {
+function declarators(code: string, m: string, from: number, to: number): { name: string; start: number; eq: number; end: number }[] | null {
   const out: { name: string; start: number; eq: number; end: number }[] = [];
   let i = from;
   for (;;) {
@@ -624,10 +649,7 @@ function declarators(m: string, from: number, to: number): { name: string; start
         if (eq < 0 || /^\s*[{[]/.test(m.slice(j + 1, to))) return null;
       }
     }
-    // the statement's `;` is not the declarator's
-    let e = end;
-    while (e > start && /[\s;]/.test(m[e - 1]!)) e--;
-    out.push({ name: name[0], start, eq, end: e });
+    out.push({ name: name[0], start, eq, end: textEnd(code, m, start, end) });
     if (end === to) return out;
     i = end + 1;
   }

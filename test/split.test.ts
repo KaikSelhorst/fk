@@ -152,6 +152,10 @@ export const sum = () => a + bee + deep;
           // (with a pattern, one item)
           for (const code of [`export const { a, k: b }: ${t}${eq}${v}, c = ${v};`, `export const a = ${v}, [b, { c }]: ${t}${eq}${v};`]) expect([code, read(code)]).toEqual([code, { names: bun.scan(code).exports.sort(), items: 1 }]);
         }
+    // a regex at a declarator's end is its own; a comment is not
+    const code = "const a = /x,y/, b: Map<A, B> = /[/]\\//gi /* /z/ */, c = () => /x/ // it's /y/\n, d = 1 /* /x/ */, e = n / 2 / 3;\n";
+    const s = scan(code);
+    expect(typeof s === "string" ? s : s.items.map((it) => code.slice(it.start, it.end))).toEqual(["a = /x,y/", "b: Map<A, B> = /[/]\\//gi", "c = () => /x/", "d = 1", "e = n / 2 / 3"]);
     const a = await sameRun(`type Foo<A, B, C> = { a?: A; b?: B; c?: C };
 const n = 3;
 export const a = 1, b: Record<string, number> = { x: 2 };
