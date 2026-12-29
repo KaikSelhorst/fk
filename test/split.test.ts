@@ -137,6 +137,14 @@ export const sum = () => a + bee + deep;
     expect([...a.exports.keys()].sort()).toEqual(["a", "bee", "deep", "more", "r", "rest", "sum", "x", "y"]);
   });
 
+  test("a statement with a block ends at its brace, with no semicolon; its else, catch and while are its own (#566)", () => {
+    const read = (code: string) => statements(code, mask(code, false)).map(([start, end]) => code.slice(start, end).trim());
+    const after = ["b();", "(b)();", "[b].c();", "`b`;", "if (b) { c(); }", "elsewhere();"];
+    for (const block of ["if (a) { b(); }", "if (a) b(); else { c(); }", "if (a) {} else if (b) {} else {}", "for (const x of y) { b(); }", "for await (const x of y) { b(); }", "while (a) { b(); }", "switch (a) { case 1: b(); }", "try { a(); } catch { b(); }", "try { a(); } catch (e) { b(); } finally { c(); }", "{ a(); }", "a: { b(); }", "a: for (;;) { break a; }", "if (a) for (;;) { b(); } else { c(); }"])
+      for (const next of after) for (const gap of ["\n", " ", " // else\n", ` /* ${"x".repeat(500)} */\n`]) expect(read(`${block}${gap}${next}`).map((s) => s.replace(/^\/[/*].*\n/, ""))).toEqual([block, next]);
+    for (const code of ["if (a) b = function () { c(); }.bind(d);", "if (a) b = () => { c(); }, d();", "if (a) b = c ? d : { x: 1 }.y;", "do { a(); } while (b);", `if (a) { b(); } /* ${"x".repeat(500)} */\nelse c();`, "if$(a) || { b: 1 }.c;", "iffy(a, { b: 1 }).c();"]) expect(read(code)).toEqual([code]);
+  });
+
   test("a pattern beside other declarators is one of its own, with the names it declares; alone, its statement is (#560)", async () => {
     const read = (code: string) => {
       const s = scan(code);

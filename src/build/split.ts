@@ -526,6 +526,12 @@ const HALF = /^\s*(?:(?:export|default|declare|abstract)\s*)+$|(?<![\w$\u0080-\u
 /** An end a value goes on after: an operator, but for a type's `>`, `a!`, `a++`; a keyword, but for a member of its name (`a.in`). */
 const GOES_ON = /(?:[=,(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])\s*!+|(?<![\w$\u0080-\uffff.])(?:extends|return|new|typeof|in|of|await|yield|as|else|do))$/;
 
+/** A statement with a block of its own, which ends it with no `;` (`if (a) { … }`, `try { … }`, `{ … }`). */
+const BLOCK_START = /^(?:(?:if|for|while|switch|try|do|with)(?![\w$\u0080-\uffff])|\{|[A-Za-z_$][\w$]*\s*:)/;
+/** What its block's parentheses, or the block, come after. */
+const BLOCK_HEAD = /(?<![\w$\u0080-\uffff.])(?:if|while|switch|catch|with|for(?:\s+await)?)\s*$/;
+const BLOCK_WORD = /(?<![\w$\u0080-\uffff.])(?:else|try|catch|finally|do)$|^\s*[A-Za-z_$][\w$]*\s*:$/;
+
 /** The module's top-level statements, in its masked code (`m`): [start, end) each. */
 export function statements(code: string, m: string): [number, number][] {
   const out: [number, number][] = [];
@@ -538,6 +544,11 @@ export function statements(code: string, m: string): [number, number][] {
   // `class A<T extends { a: 1 }> {`): what follows the body is another statement, a call's `(` or `[` too (#352)
   let body = false;
   let last = -1;
+  // the statement is one with a block (BLOCK_START); where its last `if (…)` closes; the open brace is its block's
+  let blocks = false;
+  let head = false;
+  let headEnd = -1;
+  let block = false;
   const close = (end: number) => {
     if (seen) out.push([start, end]);
     start = end;
@@ -550,13 +561,26 @@ export function statements(code: string, m: string): [number, number][] {
     if (depth === 0 && !space && !seen) {
       seen = true;
       declares = /^(?:export\s+(?:default\s+)?)?(?:(?:async\s+)?function|(?:abstract\s+)?class|(?:const\s+)?enum|interface|declare)(?![\w$\u0080-\uffff])/.test(m.slice(i, i + 40));
+      blocks = !declares && BLOCK_START.test(m.slice(i, i + 80));
+      block = blocks && c === "{";
+    } else if (depth === 0 && blocks) {
+      if (c === "(") head = BLOCK_HEAD.test(m.slice(Math.max(start, i - 40), i));
+      else if (c === "{") block = last === headEnd || BLOCK_WORD.test(m.slice(start, last + 1));
     }
     if (depth === 0 && c === "{" && declares) body = !/(?:[:|&<,=?]|=>|(?<![\w$\u0080-\uffff])(?:extends|implements|is|keyof|typeof|readonly|infer))\s*$/.test(m.slice(Math.max(start, last - 12), last + 1));
     if (!space) last = i;
     if (c === "(" || c === "[" || c === "{") depth++;
     else if (c === ")" || c === "]" || c === "}") {
       depth--;
+      if (depth === 0 && c === ")" && head) headEnd = i;
       if (depth === 0 && c === "}" && declares && body) close(i + 1);
+      else if (depth === 0 && c === "}" && blocks && block) {
+        // (its `else`, a `try`'s `catch`, a `do`'s `while` are its own)
+        let j = i + 1;
+        while (j < m.length && /\s/.test(m[j]!)) j++;
+        const next = /^(else|catch|finally|while)(?![\w$\u0080-\uffff])/.exec(m.slice(j, j + 10))?.[1];
+        if (next === undefined || (next === "while" && !/(?<![\w$\u0080-\uffff.])do(?![\w$\u0080-\uffff])/.test(m.slice(start, i)))) close(i + 1);
+      }
     } else if (depth === 0 && c === ";") {
       // (`if (a) b(); else c();`, `do b(); while (a)`: one statement)
       const next = /^\s*(else|while)(?![\w$\u0080-\uffff])/.exec(m.slice(i + 1, i + 1 + 400))?.[1];

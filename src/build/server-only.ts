@@ -21,8 +21,10 @@
 // certain: the build stops, and says which. What only such a statement uses
 // and names the server's (`function setup() { db = connect(key) }`, then
 // `setup()`) is the server's too, with it, unless it also names something of
-// the browser's that does more than hold a value: then both stay.
-import { asJavaScript, forBrowser, named } from "./kept";
+// the browser's that does more than hold a value: then both stay. A statement
+// is read as a page runs it: `if (typeof window === "undefined") db.on(…)` has
+// nothing of the server's there, and what its `else` does stays (#566).
+import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
 import { scan, statements } from "./split";
 
 /**
@@ -59,19 +61,32 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     const as = items[k]!.names.flatMap((n) => listed.get(n) ?? []);
     return as.length > 0 && (items[k]!.pure || as.some((n) => n === "default" || used(n)));
   };
-  /** what the removed code may name: every declaration but load's own */
-  const names = [...declared.keys()].filter((n) => n !== "default" && /^[\w$\u0080-\uffff]+$/.test(n) && (gone.size > 0 || !declared.get(n)!.some(isLoad)));
+  const names = [...declared.keys()].filter((n) => n !== "default" && /^[\w$\u0080-\uffff]+$/.test(n));
+  /** a name of the module's */
+  const ours = (n: string) => declared.has(n) || a.imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
+  /** the items the code of the item `k` names */
+  const namesOf = (k: number, code: string, as: typeof loader) => [...named(code, names.filter((n) => !items[k]!.names.includes(n)), as)].flatMap((n) => declared.get(n)!);
   const known = new Map<number, number[]>();
   /** the items an item names */
   const out = (k: number): number[] => {
     let r = known.get(k);
     // (its own text first: most name none, and are not parsed)
-    if (r === undefined) known.set(k, (r = [...items[k]!.refs].some((n) => declared.has(n)) ? [...named(text(k), names.filter((n) => !items[k]!.names.includes(n)), loader)].flatMap((n) => declared.get(n)!) : []));
+    if (r === undefined) known.set(k, (r = [...items[k]!.refs].some((n) => declared.has(n)) ? namesOf(k, text(k), loader) : []));
     return r;
   };
-  const reach = (from: Iterable<number>, into = new Set<number>()) => {
+  const shown = new Map<number, number[]>();
+  /** those it names in a page: not what it asks `typeof window` to do on the server only */
+  const inPage = (k: number): number[] => {
+    let r = shown.get(k);
+    if (r === undefined) {
+      const page = out(k).length === 0 ? undefined : askWindow(text(k), loader, ours)?.page;
+      shown.set(k, (r = page === undefined ? out(k) : namesOf(k, reached(page), "js")));
+    }
+    return r;
+  };
+  const reach = (from: Iterable<number>, into = new Set<number>(), of = out) => {
     const next = [...from];
-    for (let k = next.pop(); k !== undefined; k = next.pop()) if (!into.has(k)) into.add(k), next.push(...out(k));
+    for (let k = next.pop(); k !== undefined; k = next.pop()) if (!into.has(k)) into.add(k), next.push(...of(k));
     return into;
   };
   const all = items.map((_, k) => k);
@@ -81,39 +96,40 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   try {
     // what the removed code names, and what that names
     removed = reach([...bodies.map((b) => `f(${b});`).flatMap((b) => [...named(b, names, loader)]).flatMap((n) => declared.get(n)!), ...all.filter(isLoad).flatMap(out)]);
-    if (removed.size === 0 && gone.size === 0) return code;
+    // (a statement on load itself, `load.max = 3`, goes with it)
+    const runs = (k: number) => items[k]!.names.length === 0 || !items[k]!.pure;
+    if (removed.size === 0 && gone.size === 0 && !all.some((k) => !isLoad(k) && runs(k) && inPage(k).some(isLoad))) return code;
     // what the module gives the others, and what that names
-    live = reach(all.filter((k) => exported(k) && !isLoad(k) && !(removed.has(k) && !items[k]!.pure)));
+    live = reach(all.filter((k) => exported(k) && !isLoad(k) && !(removed.has(k) && !items[k]!.pure)), undefined, inPage);
     // the statements: each stays, with what it names, unless it names what is the server's
-    const server = (k: number) => removed.has(k) && !live.has(k);
+    const server = (k: number) => (removed.has(k) || isLoad(k)) && !live.has(k);
     /** holds a value only: named by both sides, it says nothing of whose what names it is */
     const inert = (k: number) => items[k]!.pure && !items[k]!.mutable && !/=>|\bfunction\b|\bclass\b/.test(m.slice(items[k]!.start, items[k]!.end));
     /** the imports the browser's part names */
     const taken = () => new Set([...live].flatMap((k) => [...items[k]!.refs].filter((r) => !declared.has(r))));
-    const own = (n: string) => declared.has(n) || a.imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
     const asked = new Map<number, boolean>();
-    const ofBrowser = (k: number) => asked.get(k) ?? (asked.set(k, forBrowser(text(k), own, loader)), asked.get(k)!);
+    const ofBrowser = (k: number) => asked.get(k) ?? (asked.set(k, forBrowser(text(k), ours, loader)), asked.get(k)!);
     /** a declaration only statements use, that names the server's (see the top) */
     const theirs = (k: number, imported: Set<string>, path: number[] = []): boolean =>
       server(k) ||
-      (items[k]!.pure && !live.has(k) && !path.includes(k) && out(k).some((j) => theirs(j, imported, [...path, k])) && !out(k).some((j) => live.has(j) && !inert(j)) && ![...items[k]!.refs].some((r) => imported.has(r)) && !ofBrowser(k));
+      (items[k]!.pure && !live.has(k) && !path.includes(k) && inPage(k).some((j) => theirs(j, imported, [...path, k])) && !inPage(k).some((j) => live.has(j) && !inert(j)) && ![...items[k]!.refs].some((r) => imported.has(r)) && !ofBrowser(k));
     // (a constant nothing exports or removes runs as a statement does)
     let left = all.filter((k) => items[k]!.names.length === 0 || (!items[k]!.pure && !exported(k) && !isLoad(k) && !removed.has(k)));
     for (let more = true; more; ) {
       const imported = taken();
       left = left.filter((k) => !live.has(k) || items[k]!.names.length === 0);
       const stay = left.filter((k) => {
-        const of = out(k);
+        const of = inPage(k);
         return !of.some((j) => theirs(j, imported)) || (!of.some(server) && of.some((j) => live.has(j) && !inert(j)));
       });
       more = stay.length > 0;
       left = left.filter((k) => !stay.includes(k));
-      reach(stay, live);
+      reach(stay, live, inPage);
     }
     const imported = taken();
     for (const k of all) if (!removed.has(k) && !isLoad(k) && theirs(k, imported)) cut.add(k);
     for (const k of left) {
-      const of = out(k);
+      const of = inPage(k);
       const shared = of.some(server) ? of.find((j) => live.has(j)) : undefined;
       if (shared !== undefined) {
         const [mine, theirs] = [of.find(server)!, shared].map((j) => items[j]!.names[0]);
