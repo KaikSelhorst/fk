@@ -207,7 +207,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   left in the page's code without its name (#558)
 - `fk build`: in code with no semicolons, a line that ends in a regex (`re = /x/`), a
   type's `>` (`let seen: Map<string, number>`), `a!` or `a++` no longer hides the
-  declaration on the next one: an import of it stopped with "No matching export" (#561)
+  declaration on the next one: an import of it stopped with "No matching export".
+  And a line that starts with a name such as `importância` or `import$` is not read
+  as an `import` (#561)
 
 ### Changed
 

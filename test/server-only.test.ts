@@ -190,6 +190,14 @@ describe("an export only the server uses (#519)", () => {
     };
     const b = built(files);
     expect([b.err, b.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_B"]]);
+    // a value on a line of its own, by a name that starts as a keyword does
+    const c = built({
+      "lib/names.ts": 'export const importância = (k: string) => k.length;\nexport const export$ = (k: string) => k.length;\nexport const enum$1 = { a: (k: string) => k.length };\n',
+      ...Object.fromEntries(['importância("SECRET_1")', 'export$("SECRET_2")', 'enum$1.a("SECRET_3")', 'constância + "SECRET_4"', 'importância > 1 && export$("SECRET_5")', '["SECRET_6"] as\n  const'].flatMap((value, k) =>
+        [";", ""].map((end) => [`routes/${end === "" ? "n" : "s"}${k}.tsx`, `import { importância, export$, enum$1 } from "../lib/names"${end}\nconst constância = 2${end}\nconst title = "KEEP_${k}"${end}\nconst key =\n  ${value}${end}\nexport const load = () => [key, importância, export$, enum$1, constância].length${end}\nexport default () => <main>{title}</main>${end}\n`]),
+      )),
+    });
+    expect([c.err, c.marks]).toEqual(["", ["KEEP_0", "KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5"]]);
   }, 30_000);
 
   test("an app with a server of its own: what only server.tsx uses of a module the client imports", () => {

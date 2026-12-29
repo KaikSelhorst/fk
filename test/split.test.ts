@@ -180,7 +180,20 @@ export const sum = () => a + b.x! + d.x! + g! + foo().b!;
         for (const it of typeof s === "string" ? [] : s.items) bun.transformSync(it.decl === undefined ? code.slice(it.start, it.end) : `let ${code.slice(it.start, it.end)}\n;`);
       }
     // one statement, over the line's end
-    for (const code of ["export default\nfunction f() {}", "export default\nclass A {}", "export\nconst a = 1", "declare\nconst a: 1", "export abstract\nclass A {}", "if (a) b()\nelse\nvar c = 1", "export function f<\nconst A,\nconst B>(a: A, b: B) {}", 'const a =\nimport("x")', "const a =\ndeclare(1)"]) expect([code, statements(code, mask(code, false)).length]).toEqual([code, 1]);
+    for (const code of ["export default\nfunction f() {}", "export default\nclass A {}", "export\nconst a = 1", "declare\nconst a: 1", "export abstract\nclass A {}", "if (a) b()\nelse\nvar c = 1", "export function f<\nconst A,\nconst B>(a: A, b: B) {}", 'const a =\nimport("x")', "const a =\ndeclare(1)", 'const a = ["b"] as\nconst']) expect([code, statements(code, mask(code, false)).length]).toEqual([code, 1]);
+    // a name that starts as a keyword does is a name
+    for (const word of ["import", "export", "const", "let", "var", "function", "class", "enum", "interface", "declare", "default", "async", "type"])
+      for (const n of [`${word}ância`, `${word}$`, `${word}$1`, `${word}_a`]) {
+        const read = (code: string) => {
+          const s = scan(code);
+          return [code, typeof s === "string" ? s : s.items.map((it) => it.names.join()), typeof s === "string" ? [] : [...s.exports.keys()]];
+        };
+        for (const value of [`${n} + "x"`, `${n}("x")`, `${n}.a("x")`, `b ||\n  ${n}("x")`]) {
+          const code = `const a =\n  ${value}\nexport const z = 1`;
+          expect(read(code)).toEqual([code, ["a", "z"], ["z"]]);
+        }
+        for (const code of [`${n}("x");\nexport const z = 1;`, `${n} = 1;\nexport const z = 1;`]) expect(read(code)).toEqual([code, ["", "z"], ["z"]]);
+      }
     const a = await sameRun(`const n = 3
 export const re = /x,y/
 export let map: Map<string, number>
