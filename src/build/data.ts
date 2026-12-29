@@ -94,7 +94,7 @@ const ASSIGNED = /^\s*(?:=(?![=>])|\+\+|--|(?:[-+%&|^/]|\*\*?|<<|>>>?|&&|\|\||\?
 export function dataByName(code: string, loader: "tsx" | "ts" | "js", dir: string, theirs: (path: string) => boolean = () => false, whole?: Set<string>, used: (name: string) => boolean = () => true): { code: string; uses: Use[] } {
   const uses: Use[] = [];
   const read = (spec: string, tail: string) => readData(spec, tail, dir, theirs);
-  const a = scan(code);
+  const a = scan(code, undefined, loader === "tsx");
   const m = mask(code, loader === "tsx");
   const decls = (typeof a === "string" ? importsOf(code) : a.imports).flatMap((d) => {
     const file = read(d.spec, code.slice(d.start, d.end).split(d.spec).at(-1)!);

@@ -29,7 +29,7 @@
 // side.ts). Any other question (`if (config.verbose)`) goes with its arms.
 import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
 import { type Imported, sidesOf } from "./side";
-import { codeOf, doing, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, statements, without } from "./split";
+import { codeOf, doing, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, without } from "./split";
 
 /** What the build writes the value of. */
 const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
@@ -270,7 +270,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   for (const k of cut) for (const n of items[k]!.names) for (const as of listed.get(n) ?? []) if (!isLoad(k)) gone = new Set([...gone, as]);
   // the lists they are in (`export { a, b }`, `export { a } from "./b"`)
   if (gone.size > 0)
-    for (const [start, end] of statements(code, m)) {
+    for (const [start, end] of a.stmts) {
       const x = /^\s*export\s*(?:\{([^}]*)\}|\*\s*as\s+([\w$\u0080-\uffff]+))/.exec(m.slice(start, end));
       if (x === null) continue;
       if (x[2] !== undefined) {

@@ -20,11 +20,14 @@ import { DATA_FILE, TYPED } from "./data";
 import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
 import { importedBy, sidesOf } from "./side";
 import { serverName } from "./server-fns";
-import { codeOf, doing, listText, LOADS, loadsOf, scan, serverArms, type Scan } from "./split";
+import { codeOf, doing, LOADS, loadsOf, scan, serverArms, type Scan } from "./split";
 
 const APP_MODULE = /\.m?[jt]sx?$/;
 /** Modules a plugin of the app's compiles: fk cannot tell what they import. */
 const OTHER_MODULE = /\.(?:mdx|svelte|vue|astro|civet|marko|c[jt]s)$/;
+
+/** What an `import(` or a `require(` is given, a text, from there on. */
+const GIVEN = /(?:\s|\/\*[^]*?\*\/|\/\/[^\n]*)*(["'`])([^"'`$\n]+)\1/y;
 
 interface Module extends Scan {
   code: string;
@@ -114,7 +117,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     }
     if (typeof s === "string") {
       // all of what it imports is used, by both sides
-      mod = { code: "", m: "", imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], typed, opaque: true, dynamic: new Map(), members: new Map(), inPage: new Map() };
+      mod = { code: "", m: "", stmts: [], imports: [], exports: new Map(), stars: [], specs: [], items: [], declared: new Map(), fns: new Set(), from: new Map(), loads: [], typed, opaque: true, dynamic: new Map(), members: new Map(), inPage: new Map() };
       for (const d of new Bun.Transpiler({ loader: "js" }).scanImports(code)) {
         const at = find(d.path, [], true);
         if (at !== null) mod.stars.push(at);
@@ -166,7 +169,8 @@ export function serverExports(entries: string[], routes: string | undefined, own
       }
       // (a `require` of its own is a function as any other)
       for (const x of text.matchAll(/(?<![\w$\u0080-\uffff.])(import|require)\s*\(/g)) {
-        const spec = /^\s*(["'`])([^"'`$\n]+)\1/.exec(listText(code.slice(it.start + x.index + x[0].length, it.end)))?.[2];
+        GIVEN.lastIndex = it.start + x.index + x[0].length;
+        const spec = GIVEN.exec(code)?.[2];
         const at = spec === undefined || (x[1] === "require" && (s as Scan).declared.has("require")) ? null : find(spec, [], true);
         if (at !== null) dynamic.set(k, [...(dynamic.get(k) ?? []), at]);
       }

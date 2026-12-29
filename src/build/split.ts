@@ -104,11 +104,11 @@ const RESERVED = new Set(
  * The module's parts, or why it stays whole (a string). `code` is what the
  * browser's build compiled (no JSX left); `pureCalls`: the local names whose
  * call has no effect (fk's `signal`); `small`: a part with less code goes in
- * the base.
+ * the base. `jsx`: see scan.
  */
-export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), small = SMALL): Analysis | string {
+export function analyze(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), small = SMALL, jsx = false): Analysis | string {
   if (/(?<![\w$\u0080-\uffff.])import\s*\.\s*meta\b/.test(mask(code, false))) return "import.meta (a part's URL is not the file's)";
-  const read = scan(code, pureCalls);
+  const read = scan(code, pureCalls, jsx);
   if (typeof read === "string") return read;
   // (a name an eval's text has is not renamed, nor is it known in another part)
   if (HIDING.test(read.m)) return "eval, with or CommonJS";
@@ -221,6 +221,8 @@ function assigned(m: string, name: string): boolean {
 export interface Scan {
   /** the code masked */
   m: string;
+  /** its top-level statements (see statements) */
+  stmts: [number, number][];
   imports: ImportDecl[];
   exports: Map<string, Export>;
   stars: string[];
@@ -244,8 +246,10 @@ export const EVAL = /(?<![\w$\u0080-\uffff.])eval\s*\(/;
  * leaves a `<head>` (the `/` of a `</p>;` starts no regex there).
  */
 export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), jsx = false): Scan | string {
-  const m = mask(code, jsx);
-  const stmts = statements(code, m);
+  const values: [number, number][] = [];
+  const tags: { name: string; at: number }[] = [];
+  const m = mask(code, jsx, tags, false, values);
+  const stmts = statements(m, values);
   // (`import x = require("./x")`, `export = x`: TypeScript's, read as the JavaScript they are)
   if (/(?<![\w$\u0080-\uffff])(?:export\s*=|import\s+[\w$\u0080-\uffff]+\s*=\s*require)/.test(m)) return "CommonJS written as TypeScript has it";
   // in a module, `require("./x")` and `module.exports` hide no name, and `with (x)` is an error; what has no import and
@@ -393,8 +397,13 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
     // (what an eval's text names, it names: its text is read as code)
     const text = (EVAL.test(m.slice(it.start, it.end)) ? code : m).slice(it.start, it.end);
     for (const id of idents(text)) if ((declared.has(id) || imported.has(id)) && !it.names.includes(id)) it.refs.add(id);
+    // (`<Row />`, `<ui.Row />`: blank in the masked code)
+    for (const { name, at } of tags) {
+      const id = name.split(".")[0]!;
+      if (at >= it.start && at < it.end && (declared.has(id) || imported.has(id)) && !it.names.includes(id)) it.refs.add(id);
+    }
   }
-  return { m, imports, exports, stars, specs, items, declared };
+  return { m, stmts, imports, exports, stars, specs, items, declared };
 }
 
 /**
@@ -510,9 +519,10 @@ function parseImport(code: string, m: string, head: string, s: number, end: numb
 
 /** A module's import statements (not those of types only), for its imports to be pointed at parts. */
 export function importsOf(code: string): ImportDecl[] {
-  const m = mask(code, false);
+  const values: [number, number][] = [];
+  const m = mask(code, false, undefined, false, values);
   const out: ImportDecl[] = [];
-  for (const [start, end] of statements(code, m)) {
+  for (const [start, end] of statements(m, values)) {
     const lead = m.slice(start, end).length - m.slice(start, end).trimStart().length;
     const s = start + lead;
     const head = m.slice(s, end);
@@ -545,8 +555,68 @@ function named(list: string): [string, string][] {
 const IN_VALUE = /^(?:(?:(?:async\s+)?function|class)(?![\w$\u0080-\uffff])|declare(?![\w$\u0080-\uffff])(?!\s+[\w$\u0080-\uffff])|@)/;
 /** Half a declaration (`export default`), a statement with none yet (`else`), half a cast (`as`, then `const`), half a member (`a.`) or a list (`<A,`, then `const B>`). */
 const HALF = /^\s*(?:(?:export|default|declare|abstract)\s*)+$|(?<![\w$\u0080-\uffff.])(?:else|do|as)$|[.,<]$/;
-/** An end a value goes on after: an operator, but for a type's `>`, `a!`, `a++`; a keyword, but for a member of its name (`a.in`). */
-const GOES_ON = /(?:[=,(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])\s*!+|(?<![\w$\u0080-\uffff.])(?:extends|return|new|typeof|in|of|await|yield|as|else|do))$/;
+/** An end the next line goes on after: an operator, but for a type's `>` (see typeEnds), `a!`, `a++`; a keyword, but for a member of its name (`a.in`) and `as const`. */
+const GOES_ON = /(?:[=,.(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])(?:\s*!)+|[=,?:&|>(]\s*(?:\+\+|--)|(?<![\w$\u0080-\uffff.])(?:extends|implements|return|new|typeof|instanceof|in|await|yield|else|do|delete|throw|import|export|default|let|var|(?<!\bas\s+)const|function|class|enum|interface|(?<=[\w$\u0080-\uffff)\]}"']\s+)(?:as|satisfies|is)|(?<=(?:^|[;?,=]|&&|\|\|)\s*)void))$/;
+/** A line that starts a statement when what is before it is whole: by a name, a text, a number, `!a`, `~a`, `++a` or a decorator, but not a word that goes on with it. */
+const STARTS = /^(?:(?!(?:in|instanceof|as|satisfies|extends|implements|else|catch|finally)(?![\w$\u0080-\uffff])(?!\s*(?:=(?!=)|\.)))[\w$\u0080-\uffff"'@#~]|!(?!=)|\+\+|--)/;
+const DECLARES = /^\s*(?:export\s+)?(?:declare\s+)?(?:let|var|const)(?![\w$\u0080-\uffff])/;
+/** An import, or an export from a module or of a list: a `(` or a `[` on the next line is not its own. */
+const FROM = /^\s*(?:import(?![\w$\u0080-\uffff])(?!\s*[.(]|\s+(?:type\s+)?[\w$\u0080-\uffff]+\s*=)|export\s*(?:type\s*)?[*{])/;
+
+/** Whether the `>` that ends `text` closes a type's arguments (`Map<string, number>`), and is no operator (`a >`). */
+function typeEnds(text: string): boolean {
+  let depth = 0;
+  for (let i = text.length - 1; i >= 0; i--) {
+    const c = text[i]!;
+    if (c === ">" && text[i - 1] !== "=") depth++;
+    else if (c === "<" && --depth === 0) return /[\w$\u0080-\uffff]$/.test(text.slice(0, i)) && !/&&|\|\||[+*/%^~]|(?<!=)=(?![=>])/.test(text.slice(i));
+  }
+  return false;
+}
+
+/** Whether `text` is a `let a`, given no value: a `(` on the next line is no call of it. (It stops at the `=`: `text` may have thousands of lines, and is read at each one's end.) */
+function unset(text: string): boolean {
+  if (!DECLARES.test(text)) return false;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (depth === 0 && c === "=" && text[i + 1] !== ">") return false;
+  }
+  return true;
+}
+
+/** `text` with what is in its brackets left out: `if (a) { b() }` → `if () {}`. */
+function flat(text: string): string {
+  let r = "";
+  let depth = 0;
+  for (const c of text) {
+    if (/[)\]}]/.test(c)) depth--;
+    if (depth === 0) r += c;
+    if (/[([{]/.test(c)) depth++;
+  }
+  return r;
+}
+
+/** Whether `text`, a `do`'s, has its `while (…)`: one after it is another statement. */
+const looped = (text: string) => /[;}\n]\s*while\s*\(\)$/.test(flat(text));
+
+/** Whether a statement of `m` ends with `text`, its code so far, at a line's end, with no `;` there: `next` is what the lines below start with (#568). `head`: `text` ends with an `if`'s `( … )`, or a loop's. */
+function endsAtLine(text: string, next: string, head: boolean): boolean {
+  // (a decorator, then its class)
+  if (/^\s*@/.test(text) && !/(?<![\w$\u0080-\uffff.])class(?![\w$\u0080-\uffff])/.test(flat(text))) return false;
+  // (a declaration's keyword starts one whatever is before it, but for what may be in a value)
+  if (KEYWORD_START.test(next) && !HALF.test(text.slice(-80)) && !(IN_VALUE.test(next) && GOES_ON.test(text.slice(-80)))) return true;
+  if (FROM.test(text)) return text.endsWith("}") ? !/^from\s*["']/.test(next) : /["']$/.test(text) && !/^with\s*\{/.test(next);
+  // (`do a()`, then `while (b)`: its own; the line after that is not)
+  const loop = /^\s*do(?![\w$\u0080-\uffff])/.test(text);
+  if (head && !(loop && looped(text))) return false;
+  if (loop && /^while(?![\w$\u0080-\uffff])/.test(next) && !looped(text)) return false;
+  if (/^[([+-]/.test(next) && unset(text)) return !GOES_ON.test(text.slice(-80)) && (!text.endsWith(">") || typeEnds(text));
+  if (next[0] === "{" ? /^\s*(?:import|export)\s+type$/.test(text) || BLOCK_WORD.test(text) || /(?<![\w$\u0080-\uffff.])(?:function|class|interface|enum|namespace|module|global)(?![\w$\u0080-\uffff])(?:[^{]|(?<=(?:[:|&<,=?]|=>|(?<![\w$\u0080-\uffff])(?:extends|implements|is|keyof|typeof|readonly|infer))\s*)\{)*$/.test(flat(text)) : !STARTS.test(next)) return false;
+  return text.endsWith(">") ? !text.endsWith("=>") && typeEnds(text) : !HALF.test(text.slice(-80)) && !GOES_ON.test(text.slice(-80));
+}
 
 /** A statement with a block of its own, which ends it with no `;` (`if (a) { … }`, `try { … }`, `{ … }`). */
 const BLOCK_START = /^(?:(?:if|for|while|switch|try|do|with)(?![\w$\u0080-\uffff])|\{|[A-Za-z_$][\w$]*\s*:)/;
@@ -554,8 +624,14 @@ const BLOCK_START = /^(?:(?:if|for|while|switch|try|do|with)(?![\w$\u0080-\uffff
 const BLOCK_HEAD = /(?<![\w$\u0080-\uffff.])(?:if|while|switch|catch|with|for(?:\s+await)?)\s*$/;
 const BLOCK_WORD = /(?<![\w$\u0080-\uffff.])(?:else|try|catch|finally|do)$|^\s*[A-Za-z_$][\w$]*\s*:$/;
 
-/** The module's top-level statements, in its masked code (`m`): [start, end) each. */
-export function statements(code: string, m: string): [number, number][] {
+/** The module's top-level statements, in its masked code (`m`): [start, end) each. `values`: what the mask has blank and is a value (see mask). */
+export function statements(m: string, values: [number, number][]): [number, number][] {
+  if (values.length > 0) {
+    // (each read as `( … )`: a value, which goes on with the line above it, and has no statement's end in it)
+    const marked = m.split("");
+    for (const [from, to] of values) if (to <= m.length) (marked[from] = "("), (marked[to - 1] = ")");
+    m = marked.join("");
+  }
   const out: [number, number][] = [];
   let depth = 0;
   let start = 0;
@@ -606,18 +682,13 @@ export function statements(code: string, m: string): [number, number][] {
     } else if (depth === 0 && c === ";") {
       // (`if (a) b(); else c();`, `do b(); while (a)`: one statement)
       const next = /^\s*(else|while)(?![\w$\u0080-\uffff])/.exec(m.slice(i + 1, i + 1 + 400))?.[1];
-      if (next !== "else" && !(next === "while" && /(?<![\w$\u0080-\uffff.])do(?![\w$\u0080-\uffff])/.test(m.slice(start, i)))) close(i + 1);
+      if (next !== "else" && !(next === "while" && /(?<![\w$\u0080-\uffff.])do(?![\w$\u0080-\uffff])/.test(m.slice(start, i)) && !looped(m.slice(start, i).trimEnd()))) close(i + 1);
     } else if (depth === 0 && c === "\n" && seen) {
-      // a new statement on the next line: it starts with a declaration's keyword, and this one cannot go on
       let j = i + 1;
       while (j < m.length && /\s/.test(m[j]!)) j++;
-      const next = m.slice(j, j + 200);
-      if (!KEYWORD_START.test(next)) continue;
-      // (blank in the masked code, as a comment is: a regex on a line after this one, the end is there; on this one, it is what ends it)
-      const at = pastComments(code, last + 1, j);
-      if (at > i && at < j) continue;
-      const before = m.slice(start, last + 1);
-      if ((at < i && regexIn(code, at, i) !== null) || (!HALF.test(before) && !(IN_VALUE.test(next) && GOES_ON.test(before.slice(-40))))) close(i + 1);
+      if (j < m.length && endsAtLine(m.slice(start, last + 1), m.slice(j, j + 200), blocks && last === headEnd)) close(i + 1);
+      // (the blank lines after it are read)
+      else i = j - 1;
     }
   }
   close(m.length);

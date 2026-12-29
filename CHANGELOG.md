@@ -238,6 +238,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A comment between the names of an `import { … }` or an `export { … }`
   (`posts, // for load`): the name after it was not known, so the page's script stopped
   in the browser (`site is not defined`), or the build did (#572)
+- In code with no semicolons, the statement on the line after `load`, or after a constant
+  only `load` uses (`start()`), is no longer taken out of the page with it (#568)
 
 ### Changed
 
@@ -347,6 +349,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A `load` or `paths` exported in a list (`export { load }`, `export { getData as load }`)
   is no longer sent to the browser. It was, with what is written in it, and with no
   warning; and one that used `bun:sqlite` or `process.env` stopped the build (#564)
+- In a `.tsx`, a shift with no spaces (`1<<n`) was read as a tag, and what was below it
+  was not read: a `db` only `load` uses was sent to the browser (#568)
+- In code with no semicolons, `db.on("error", …)` on the line after a constant the page
+  uses no longer keeps `db` and its URL in what is sent to the browser (#568)
 - `export { /* server */ db, title }` in a module, with `db` for `load` only: `db` and
   its URL are no longer sent to the browser for the comment beside it (#572)
 - In a file with `require(…)`, `eval(…)`, `module.exports` or a method called `with`,
