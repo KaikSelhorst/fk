@@ -205,6 +205,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`new Foo<string, number, boolean>()`) or a pattern (`a = 1, { b } = c`) too. And
   `const title = "Shop", re = /x/`, with `re` for `load` only, builds: the regex was
   left in the page's code without its name (#558)
+- `fk build`: in code with no semicolons, a line that ends in a regex (`re = /x/`), a
+  type's `>` (`let seen: Map<string, number>`), `a!` or `a++` no longer hides the
+  declaration on the next one: an import of it stopped with "No matching export".
+  And a line that starts with a name such as `importância` or `import$` is not read
+  as an `import` (#561)
 
 ### Changed
 
@@ -301,6 +306,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `const title = "Shop", db: Map<string, Post> = connect(url)`, with `db` for `load`
   only: `db` and its URL are no longer sent to the browser. With a comma in the type
   they were, with no warning (#558)
+- In code with no semicolons, what only `load` uses is no longer sent to the browser
+  when it is beside a line that ends in a regex, a type's `>`, `a!` or `a++`: a
+  secret in it was, with no warning (#561)
 
 ### Added
 

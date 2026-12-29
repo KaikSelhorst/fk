@@ -27,6 +27,8 @@ describe("a declaration only the server's code uses (#488)", () => {
     expect(left(`const jwt = signer("k") as J; export const all = () => jwt.all(); export const like = $fkServer("u");`, ["async () => jwt.b"])).toBe(
       `const jwt = /* @__PURE__ */ (() => ( signer("k") as J))(); export const all = () => jwt.all(); export const like = $fkServer("u");`,
     );
+    // (a regex at its end is its own: #561)
+    expect(left(`const jwt = signer("k") || /x/g /* c */; export const all = () => jwt.all();`, ["async () => jwt.b"])).toBe(`const jwt = /* @__PURE__ */ (() => ( signer("k") || /x/g))() /* c */; export const all = () => jwt.all();`);
     const code = `import { signal } from "fk"; const jwt = signal(0); export const load = () => jwt.value; export default () => jwt;`;
     expect(left(code)).toBe(code);
   });
@@ -173,6 +175,29 @@ describe("an export only the server uses (#519)", () => {
       "routes/g.tsx": S + 'const title: Record<string, string> = { a: "KEEP_7" }, re = () => /SECRET_7/;\nexport const go = server(async () => re().test("a"));\nexport default () => <main onClick={() => go()}>{title.a}</main>;\n',
     });
     expect([c.err, c.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_6", "KEEP_7"]]);
+  }, 30_000);
+
+  test("with no semicolons: what the server's code only uses, after a line that ends in a regex, a type's > or a!, is not sent; an export there is found (#561)", () => {
+    const page = (above: string, shown: string) => `import { connect } from "../lib/connect"\n${above}\nexport const load = () => db.posts().length\nexport default () => <main>{String(${shown})}</main>\n`;
+    const exported = (above: string) => `${above}\nexport const b = "KEEP_B"\n`;
+    const files = {
+      "routes/a.tsx": page('const re = /KEEP_1/\nconst db = connect("SECRET_1")', "re"),
+      "routes/b.tsx": page('const db = connect("SECRET_2")\nconst re = /KEEP_2/gi', "re"),
+      "routes/c.tsx": page('let seen: Map<string, number>\nconst title = "KEEP_3" as string | Partial<string>\nconst db = connect("SECRET_3")', "[title, seen]"),
+      "routes/d.tsx": page('const title = ["KEEP_4"][0]!\nconst db = connect("SECRET_4")', "title"),
+      "routes/e.tsx": page('const title = "KEEP_5"\nconst db = connect("SECRET_5") || /SECRET_6/', "title"),
+      ...Object.fromEntries(["export const re = /x/", "export let seen: Map<string, number>", "export type T = Map<string, number>", "let n = 1\nexport const m = n++"].flatMap((above, k) => [[`lib/m${k}.ts`, exported(above)], [`routes/m${k}.tsx`, `import { b } from "../lib/m${k}"\nexport default () => <main>{b}</main>\n`]])),
+    };
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5", "KEEP_B"]]);
+    // a value on a line of its own, by a name that starts as a keyword does
+    const c = built({
+      "lib/names.ts": 'export const importância = (k: string) => k.length;\nexport const export$ = (k: string) => k.length;\nexport const enum$1 = { a: (k: string) => k.length };\n',
+      ...Object.fromEntries(['importância("SECRET_1")', 'export$("SECRET_2")', 'enum$1.a("SECRET_3")', 'constância + "SECRET_4"', 'importância > 1 && export$("SECRET_5")', '["SECRET_6"] as\n  const'].flatMap((value, k) =>
+        [";", ""].map((end) => [`routes/${end === "" ? "n" : "s"}${k}.tsx`, `import { importância, export$, enum$1 } from "../lib/names"${end}\nconst constância = 2${end}\nconst title = "KEEP_${k}"${end}\nconst key =\n  ${value}${end}\nexport const load = () => [key, importância, export$, enum$1, constância].length${end}\nexport default () => <main>{title}</main>${end}\n`]),
+      )),
+    });
+    expect([c.err, c.marks]).toEqual(["", ["KEEP_0", "KEEP_1", "KEEP_2", "KEEP_3", "KEEP_4", "KEEP_5"]]);
   }, 30_000);
 
   test("an app with a server of its own: what only server.tsx uses of a module the client imports", () => {

@@ -87,8 +87,9 @@ export interface Analysis {
   base: boolean;
 }
 
+/** A declaration's keyword, whole: `importância` and `import$` are names. */
 const KEYWORD_START =
-  /^(?:import\b(?!\s*[.(])|export\b|const\b|let\b(?=\s*[\w$\u0080-\uffff[{])|var\b|function\b|async\s+function\b|class\b|abstract\s+class\b|interface\b|type\s+[\w$\u0080-\uffff]+\s*[=<]|declare\b|enum\b|@)/;
+  /^(?:(?:export|const|var|(?:async\s+)?function|(?:abstract\s+)?class|interface|declare|enum)(?![\w$\u0080-\uffff])|import(?![\w$\u0080-\uffff])(?!\s*[.(])|let(?![\w$\u0080-\uffff])(?=\s*[\w$\u0080-\uffff[{])|type\s+[\w$\u0080-\uffff]+\s*[=<]|@)/;
 /** A part with fewer characters of code than this goes in the base (see analyze). */
 const SMALL = 800;
 const IDENT = /[A-Za-z_$\u0080-￿][\w$\u0080-￿]*/g;
@@ -231,8 +232,8 @@ export interface Scan {
  */
 export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set()): Scan | string {
   const m = mask(code, false);
-  if (/(?<![\w$\u0080-\uffff.])(?:eval|require)\s*\(|(?<![\w$\u0080-\uffff.])with\s*\(|(?<![\w$\u0080-\uffff.])(?:module\.exports|exports\.)|\bexport\s*=|\bimport\s+[\w$\u0080-\uffff]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
-  const stmts = statements(m);
+  if (/(?<![\w$\u0080-\uffff.])(?:eval|require)\s*\(|(?<![\w$\u0080-\uffff.])with\s*\(|(?<![\w$\u0080-\uffff.])(?:module\.exports|exports\.)|(?<![\w$\u0080-\uffff])export\s*=|(?<![\w$\u0080-\uffff])import\s+[\w$\u0080-\uffff]+\s*=\s*require/.test(m)) return "eval, with or CommonJS";
+  const stmts = statements(code, m);
   const imports: ImportDecl[] = [];
   const exports = new Map<string, Export>();
   const stars: string[] = [];
@@ -252,7 +253,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
     const head = m.slice(s, end);
     let x: RegExpExecArray | null;
     // import …
-    if (/^import\b(?!\s*[.(])/.test(head)) {
+    if (/^import(?![\w$\u0080-\uffff])(?!\s*[.(])/.test(head)) {
       const d = parseImport(code, m, head, s, end);
       if (d === "type") continue;
       if (d === null) return "an import fk cannot read";
@@ -263,7 +264,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
     if ((x = /^export\s+(?:type\s+)?\{/.exec(head))) {
       const close = head.indexOf("}");
       const rest = head.slice(close + 1);
-      const typeOnly = /^export\s+type\b/.test(head);
+      const typeOnly = /^export\s+type(?![\w$\u0080-\uffff])/.test(head);
       // (from the file's text: a name may be a string, `"a-b"`, blank in the masked one)
       const list = named(code.slice(s + x[0].length, s + close));
       const from = /^\s*from\s*["']/.exec(rest);
@@ -284,16 +285,16 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
       continue;
     }
     // types and declarations of types: nothing at runtime
-    if (/^(?:export\s+)?(?:declare\b|interface\b|type\s+[\w$\u0080-\uffff]+\s*[=<])/.test(head)) continue;
-    const exported = /^export\b/.test(head);
+    if (/^(?:export\s+)?(?:(?:declare|interface)(?![\w$\u0080-\uffff])|type\s+[\w$\u0080-\uffff]+\s*[=<])/.test(head)) continue;
+    const exported = /^export(?![\w$\u0080-\uffff])/.test(head);
     const body = exported ? head.replace(/^export\s+/, "") : head;
     const off = s + (head.length - body.length);
     // export default …
-    if ((x = /^default\b\s*/.exec(body))) {
+    if ((x = /^default(?![\w$\u0080-\uffff])\s*/.exec(body))) {
       const rest = body.slice(x[0].length);
-      const fn = /^(?:async\s+)?function\b\s*\*?\s*([\w$\u0080-\uffff]+)?/.exec(rest) ?? /^class\b\s*([\w$\u0080-\uffff]+)?/.exec(rest);
+      const fn = /^(?:async\s+)?function(?![\w$\u0080-\uffff])\s*\*?\s*([\w$\u0080-\uffff]+)?/.exec(rest) ?? /^class(?![\w$\u0080-\uffff])\s*([\w$\u0080-\uffff]+)?/.exec(rest);
       const local = fn?.[1];
-      const cls = fn !== null && /^class\b/.test(rest);
+      const cls = fn !== null && /^class(?![\w$\u0080-\uffff])/.test(rest);
       const pure = fn !== null ? !cls || pureClass(m, off + x[0].length, end) : pureExpr(code, m, off + x[0].length, end, new Set());
       items.push({ start: s, end, names: [local ?? "default"], pure, mutable: false, refs: new Set(), exported: "default" });
       exports.set("default", { kind: "local", local: local ?? "default" });
@@ -301,7 +302,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
     }
     // a namespace's code (TypeScript's, `namespace Util {}`): a value of its own, kept whole
     if (/^(?:namespace|module)\s+[\w$\u0080-\uffff]/.test(body)) return "a namespace";
-    if ((x = /^(?:async\s+)?function\b\s*\*?\s*([\w$\u0080-\uffff]+)/.exec(body))) {
+    if ((x = /^(?:async\s+)?function(?![\w$\u0080-\uffff])\s*\*?\s*([\w$\u0080-\uffff]+)/.exec(body))) {
       // written to (`handler = f`, here or in a function): as a let, one part with what writes it (an import is read-only)
       items.push({ start: s, end, names: [x[1]!], pure: true, mutable: assigned(m, x[1]!), refs: new Set(), exported: exported && "named" });
       if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
@@ -317,7 +318,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
       if (exported) exports.set(x[1]!, { kind: "local", local: x[1]! });
       continue;
     }
-    if ((x = /^(const|let|var)\b\s*/.exec(body))) {
+    if ((x = /^(const|let|var)(?![\w$\u0080-\uffff])\s*/.exec(body))) {
       const mutable = x[1] !== "const";
       const kw: [number, number] = [s, off + x[1]!.length];
       const ds = declarators(code, m, off + x[0].length, end);
@@ -468,9 +469,9 @@ export function local(a: Analysis, name: string, localName: string): { part: num
 
 /** An import statement at `s` (`head`: its masked text from there), "type" for one of types only, or null. */
 function parseImport(code: string, m: string, head: string, s: number, end: number): ImportDecl | "type" | null {
-  if (/^import\s+type\b/.test(head) && !/^import\s+type\s*(?:,|from\b)/.test(head)) return "type";
+  if (/^import\s+type(?![\w$\u0080-\uffff])/.test(head) && !/^import\s+type\s*(?:,|from(?![\w$\u0080-\uffff]))/.test(head)) return "type";
   // the module's string: after `from` (a name before it may be a string too, `{ "a-b" as ab }`), or the only one
-  const from = /\bfrom\s*["']/.exec(head);
+  const from = /(?<![\w$\u0080-\uffff])from\s*["']/.exec(head);
   const q = from !== null ? from.index + from[0].length - 1 : head.search(/["']/);
   if (q < 0) return null;
   const quote = m[s + q]!;
@@ -493,11 +494,11 @@ function parseImport(code: string, m: string, head: string, s: number, end: numb
 export function importsOf(code: string): ImportDecl[] {
   const m = mask(code, false);
   const out: ImportDecl[] = [];
-  for (const [start, end] of statements(m)) {
+  for (const [start, end] of statements(code, m)) {
     const lead = m.slice(start, end).length - m.slice(start, end).trimStart().length;
     const s = start + lead;
     const head = m.slice(s, end);
-    if (!/^import\b(?!\s*[.(])/.test(head)) continue;
+    if (!/^import(?![\w$\u0080-\uffff])(?!\s*[.(])/.test(head)) continue;
     const d = parseImport(code, m, head, s, end);
     if (d !== null && d !== "type") out.push(d);
   }
@@ -518,8 +519,15 @@ function named(list: string): [string, string][] {
   return out;
 }
 
-/** The module's top-level statements in masked code: [start, end) each. */
-export function statements(m: string): [number, number][] {
+/** Of the keywords that start a declaration, those that may be in a value too (`a =`, then `function () {}` on the next line); no other goes on with one (#561). */
+const IN_VALUE = /^(?:(?:(?:async\s+)?function|class)(?![\w$\u0080-\uffff])|declare(?![\w$\u0080-\uffff])(?!\s+[\w$\u0080-\uffff])|@)/;
+/** Half a declaration (`export default`), a statement with none yet (`else`), half a cast (`as`, then `const`), half a member (`a.`) or a list (`<A,`, then `const B>`). */
+const HALF = /^\s*(?:(?:export|default|declare|abstract)\s*)+$|(?<![\w$\u0080-\uffff.])(?:else|do|as)$|[.,<]$/;
+/** An end a value goes on after: an operator, but for a type's `>`, `a!`, `a++`; a keyword, but for a member of its name (`a.in`). */
+const GOES_ON = /(?:[=,(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])\s*!+|(?<![\w$\u0080-\uffff.])(?:extends|return|new|typeof|in|of|await|yield|as|else|do))$/;
+
+/** The module's top-level statements, in its masked code (`m`): [start, end) each. */
+export function statements(code: string, m: string): [number, number][] {
   const out: [number, number][] = [];
   let depth = 0;
   let start = 0;
@@ -541,9 +549,9 @@ export function statements(m: string): [number, number][] {
     const space = c === " " || c === "\n" || c === "\t" || c === "\r";
     if (depth === 0 && !space && !seen) {
       seen = true;
-      declares = /^(?:export\s+(?:default\s+)?)?(?:async\s+function\b|function\b|(?:abstract\s+)?class\b|(?:const\s+)?enum\b|interface\b|declare\b)/.test(m.slice(i, i + 40));
+      declares = /^(?:export\s+(?:default\s+)?)?(?:(?:async\s+)?function|(?:abstract\s+)?class|(?:const\s+)?enum|interface|declare)(?![\w$\u0080-\uffff])/.test(m.slice(i, i + 40));
     }
-    if (depth === 0 && c === "{" && declares) body = !/(?:[:|&<,=?]|=>|\b(?:extends|implements|is|keyof|typeof|readonly|infer))\s*$/.test(m.slice(Math.max(start, last - 12), last + 1));
+    if (depth === 0 && c === "{" && declares) body = !/(?:[:|&<,=?]|=>|(?<![\w$\u0080-\uffff])(?:extends|implements|is|keyof|typeof|readonly|infer))\s*$/.test(m.slice(Math.max(start, last - 12), last + 1));
     if (!space) last = i;
     if (c === "(" || c === "[" || c === "{") depth++;
     else if (c === ")" || c === "]" || c === "}") {
@@ -557,7 +565,13 @@ export function statements(m: string): [number, number][] {
       // a new statement on the next line: it starts with a declaration's keyword, and this one cannot go on
       let j = i + 1;
       while (j < m.length && /\s/.test(m[j]!)) j++;
-      if (KEYWORD_START.test(m.slice(j, j + 40)) && !/(?:[=,(\[{:?+\-*/%&|^!<>~.]|\b(?:export|default|extends|return|new|typeof|in|of|await|yield|as|else|do))$/.test(m.slice(Math.max(start, last - 12), last + 1))) close(i + 1);
+      const next = m.slice(j, j + 200);
+      if (!KEYWORD_START.test(next)) continue;
+      // (blank in the masked code, as a comment is: a regex on a line after this one, the end is there; on this one, it is what ends it)
+      const at = pastComments(code, last + 1, j);
+      if (at > i && at < j) continue;
+      const before = m.slice(start, last + 1);
+      if ((at < i && regexIn(code, at, i) !== null) || (!HALF.test(before) && !(IN_VALUE.test(next) && GOES_ON.test(before.slice(-40))))) close(i + 1);
     }
   }
   close(m.length);
@@ -565,7 +579,7 @@ export function statements(m: string): [number, number][] {
 }
 
 /** Where a `<` can only open types: a value starts there (`<A, B>(x: A) => x`, a cast), or it is a function's or a class's own. */
-const OPENS_TYPES = /(?:^|[=(,:?&|>]|(?<![\w$\u0080-\uffff.])(?:async|(?:function\b\s*\*?|class)(?:\s*[\w$\u0080-\uffff]+)?))$/;
+const OPENS_TYPES = /(?:^|[=(,:?&|>]|(?<![\w$\u0080-\uffff.])(?:async|(?:function(?![\w$\u0080-\uffff])\s*\*?|class)(?:\s*[\w$\u0080-\uffff]+)?))$/;
 
 /**
  * The `>` that closes the types opened by the `<` at `at` (masked code, up to `to`): `Map<string, number>`, whose
@@ -596,27 +610,35 @@ function typesEnd(t: string, at: number, to: number, type: boolean): number {
 
 const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\\/[\n])+\/[\w$]*/y;
 
-/**
- * Where the text of a declarator in `[start, end)` ends: the statement's `;` is not its own, nor a comment after it.
- * A regex is (`re = /x/`), and is as blank as a comment in the masked code.
- */
-function textEnd(code: string, m: string, start: number, end: number): number {
-  let e = end;
-  while (e > start && /[\s;]/.test(m[e - 1]!)) e--;
-  let i = e;
-  while (i < end) {
+/** Where the first text of `code` in `[from, to)` starts that is no space, `;` or comment; `to` when there is none. */
+function pastComments(code: string, from: number, to: number): number {
+  let i = from;
+  while (i < to) {
     const comment = code.startsWith("//", i) ? "\n" : code.startsWith("/*", i) ? "*/" : null;
     if (comment !== null) {
       const close = code.indexOf(comment, i + 2);
-      i = close < 0 ? end : close + comment.length;
+      i = close < 0 ? to : close + comment.length;
     } else if (/[\s;]/.test(code[i]!)) i++;
-    else break;
+    else return i;
   }
-  if (i >= end) return e;
-  REGEX.lastIndex = i;
-  const regex = REGEX.exec(code);
+  return to;
+}
+
+/** The end of the regex in `[from, to)`, which is blank in the masked code; null when what is there is a comment. A regex is as blank as one. */
+function regexIn(code: string, from: number, to: number): number | null {
+  REGEX.lastIndex = pastComments(code, from, to);
+  const regex = REGEX.lastIndex >= to ? null : REGEX.exec(code);
+  return regex === null ? null : Math.min(to, regex.index + regex[0].length);
+}
+
+/** Where the text of a declarator in `[start, end)` ends: the statement's `;` is not its own, nor a comment after it. A regex is (`re = /x/`). */
+function textEnd(code: string, m: string, start: number, end: number): number {
+  let e = end;
+  while (e > start && /[\s;]/.test(m[e - 1]!)) e--;
+  const i = pastComments(code, e, end);
+  if (i === end) return e;
   // (or what the mask takes for one, a tag's `/>`: all of it)
-  return regex === null ? i + code.slice(i, end).replace(/[\s;]+$/, "").length : Math.min(end, i + regex[0].length);
+  return regexIn(code, i, end) ?? i + code.slice(i, end).replace(/[\s;]+$/, "").length;
 }
 
 /** A declaration's declarators (`a = 1, b`), or null when one is a pattern or the list cannot be told apart for sure. */
@@ -783,7 +805,7 @@ export function pureExpr(code: string, m: string, from: number, to: number, pure
   };
   for (let i = 0; i < t.length; i++) {
     // function (…) { … }, function name(…) { … }
-    const fn = (t[i] === "f" || t[i] === "a") && (i === 0 || !/[\w$\u0080-\uffff]/.test(t[i - 1]!)) ? /^(?:async\s+)?function\b\s*\*?\s*[\w$\u0080-\uffff]*\s*/.exec(t.slice(i, i + 200)) : null;
+    const fn = (t[i] === "f" || t[i] === "a") && (i === 0 || !/[\w$\u0080-\uffff]/.test(t[i - 1]!)) ? /^(?:async\s+)?function(?![\w$\u0080-\uffff])\s*\*?\s*[\w$\u0080-\uffff]*\s*/.exec(t.slice(i, i + 200)) : null;
     if (fn && (i === 0 || !/[\w$\u0080-\uffff]/.test(t[i - 1]!))) {
       const p = i + fn[0].length;
       if (t[p] !== "(") return false;

@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk } from "../src/build/plugin";
-import { analyze, facadeCode, partCode, pureExpr, scan, type Analysis } from "../src/build/split";
+import { analyze, facadeCode, partCode, pureExpr, scan, statements, type Analysis } from "../src/build/split";
 import { mask } from "../src/build/server-fns";
 
 const parts = (code: string, pure: string[] = []) => {
@@ -165,6 +165,46 @@ export const foo = (): Foo<string, number, boolean> => ({ b: n }), less = n < 4,
 export const sum = () => a + b.x! + d.x! + g! + foo().b!;
 `);
     expect([...a.exports.keys()].sort()).toEqual(["a", "b", "c", "d", "foo", "g", "less", "more", "pick", "sum"]);
+  });
+
+  test("with no semicolons, a line's end is told by what is on it: a regex, a type's >, a! and a++ end a value; an operator does not (#561)", async () => {
+    const ends = ["/x/", "/[/]/gi", "/x/ // it's /y/", "/x/ /* a\n b */", "b || /x/", "b ||\n  /x/", "b ? /x/ : /y/", "() => /x/", 'f("x")!', "b++", "b as Map<A, B>", "b.in", "b.default", "b", "1 // =", "`${b}`"];
+    const goesOn = ["function () {}", "async function () {}", "class {}"].flatMap((v) => ["", "b ||", "() =>", "!", "b ? c :", "typeof", "// /x/", "/* /x/ */", "b ||\n  // c =\n "].map((x) => `${x}\n  ${v}`));
+    const bun = new Bun.Transpiler({ loader: "ts" });
+    const nexts = ["export const z = 1", "export function z() {}", "export class z {}", "type T = Map<A, B>\nexport let z: Map<A, B>\nconst y = 1"];
+    for (const v of [...ends, ...goesOn])
+      for (const next of nexts) {
+        const code = `export const a = ${v}\n${next}\n`;
+        const s = scan(code);
+        expect([code, typeof s === "string" ? s : [...s.exports.keys()].sort()]).toEqual([code, bun.scan(code).exports.sort()]);
+        for (const it of typeof s === "string" ? [] : s.items) bun.transformSync(it.decl === undefined ? code.slice(it.start, it.end) : `let ${code.slice(it.start, it.end)}\n;`);
+      }
+    // one statement, over the line's end
+    for (const code of ["export default\nfunction f() {}", "export default\nclass A {}", "export\nconst a = 1", "declare\nconst a: 1", "export abstract\nclass A {}", "if (a) b()\nelse\nvar c = 1", "export function f<\nconst A,\nconst B>(a: A, b: B) {}", 'const a =\nimport("x")', "const a =\ndeclare(1)", 'const a = ["b"] as\nconst']) expect([code, statements(code, mask(code, false)).length]).toEqual([code, 1]);
+    // a name that starts as a keyword does is a name
+    for (const word of ["import", "export", "const", "let", "var", "function", "class", "enum", "interface", "declare", "default", "async", "type"])
+      for (const n of [`${word}ância`, `${word}$`, `${word}$1`, `${word}_a`]) {
+        const read = (code: string) => {
+          const s = scan(code);
+          return [code, typeof s === "string" ? s : s.items.map((it) => it.names.join()), typeof s === "string" ? [] : [...s.exports.keys()]];
+        };
+        for (const value of [`${n} + "x"`, `${n}("x")`, `${n}.a("x")`, `b ||\n  ${n}("x")`]) {
+          const code = `const a =\n  ${value}\nexport const z = 1`;
+          expect(read(code)).toEqual([code, ["a", "z"], ["z"]]);
+        }
+        for (const code of [`${n}("x");\nexport const z = 1;`, `${n} = 1;\nexport const z = 1;`]) expect(read(code)).toEqual([code, ["", "z"], ["z"]]);
+      }
+    const a = await sameRun(`const n = 3
+export const re = /x,y/
+export let map: Map<string, number>
+export const word = /[/]/gi, last = [n]![0]!
+type T = Map<string, number>
+export const pick = () => /z/
+export function sum() { return re.source + word.flags + last + pick().source }
+export default /q/
+export const end = n as Partial<number>
+`);
+    expect([...a.exports.keys()].sort()).toEqual(["default", "end", "last", "map", "pick", "re", "sum", "word"]);
   });
 
   test("names that are strings (ES2022's), exported and imported: split, the same values", async () => {
