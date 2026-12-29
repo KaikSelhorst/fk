@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk } from "../src/build/plugin";
-import { analyze, facadeCode, partCode, pureExpr, type Analysis } from "../src/build/split";
+import { analyze, facadeCode, partCode, pureExpr, scan, type Analysis } from "../src/build/split";
 import { mask } from "../src/build/server-fns";
 
 const parts = (code: string, pure: string[] = []) => {
@@ -135,6 +135,36 @@ export const [x, y = other === 9 ? 1 : 2, , ...rest] = arr;
 export const sum = () => a + bee + deep;
 `);
     expect([...a.exports.keys()].sort()).toEqual(["a", "bee", "deep", "more", "r", "rest", "sum", "x", "y"]);
+  });
+
+  test("a comma in a type, before a declaration's = or in its value, is no declarator's; one after a comparison is (#558)", async () => {
+    const types = ["Map<string, number>", "Foo<A, B, C>", "Map<A, Map<A, B>>", "(x: Map<A, B>, y: A) => Map<A, B>", "<T, U = Map<T, A>>(x: T) => U", "Map<A, () => void>", "A extends Map<A, B> ? Foo<A, B, C> : A"];
+    const values = ["new Foo<A, B, C>(1, 2)", "f<A, B, C>(1)", "<T, U, V = Foo<A, B, C>>(x: T) => x", "async <T, U, V>(x: T) => x", "(x: A): Foo<A, B, C> => x", "n as Foo<A, B, C>", "<Foo<A, B, C>>n", "function <T, U, V = 1>(x: T) { return x < 1; }", "class<T, U, V> {}", "n < 4", "n > 2", "n << 2", "n >>> 1", "p < q && r > s", "[n < 1, n > 2]"];
+    const read = (code: string) => {
+      const s = scan(code);
+      return typeof s === "string" ? s : { names: [...s.exports.keys()].sort(), items: s.items.length };
+    };
+    const bun = new Bun.Transpiler({ loader: "ts" });
+    for (const t of types)
+      for (const v of values)
+        for (const eq of [" = ", "="]) {
+          for (const code of [`export const a: ${t}${eq}${v}, b = ${v}, c: ${t}${eq}${v};`, `export let a = ${v}, b: ${t}, c${eq}${v};`]) expect([code, read(code)]).toEqual([code, { names: bun.scan(code).exports.sort(), items: 3 }]);
+          // (with a pattern, one item)
+          for (const code of [`export const { a, k: b }: ${t}${eq}${v}, c = ${v};`, `export const a = ${v}, [b, { c }]: ${t}${eq}${v};`]) expect([code, read(code)]).toEqual([code, { names: bun.scan(code).exports.sort(), items: 1 }]);
+        }
+    // a regex at a declarator's end is its own; a comment is not
+    const code = "const a = /x,y/, b: Map<A, B> = /[/]\\//gi /* /z/ */, c = () => /x/ // it's /y/\n, d = 1 /* /x/ */, e = n / 2 / 3;\n";
+    const s = scan(code);
+    expect(typeof s === "string" ? s : s.items.map((it) => code.slice(it.start, it.end))).toEqual(["a = /x,y/", "b: Map<A, B> = /[/]\\//gi", "c = () => /x/", "d = 1", "e = n / 2 / 3"]);
+    const a = await sameRun(`type Foo<A, B, C> = { a?: A; b?: B; c?: C };
+const n = 3;
+export const a = 1, b: Record<string, number> = { x: 2 };
+export let c: Map<string, number>, d: Record<string, number>= { x: 4 };
+export const pick = <T, U = string, V = U>(x: T) => x, { x: g }: Record<string, number> = { x: 5 };
+export const foo = (): Foo<string, number, boolean> => ({ b: n }), less = n < 4, more = n > 2;
+export const sum = () => a + b.x! + d.x! + g! + foo().b!;
+`);
+    expect([...a.exports.keys()].sort()).toEqual(["a", "b", "c", "d", "foo", "g", "less", "more", "pick", "sum"]);
   });
 
   test("names that are strings (ES2022's), exported and imported: split, the same values", async () => {
