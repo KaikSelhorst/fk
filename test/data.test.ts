@@ -244,4 +244,16 @@ test("fk build sends the values a page names of a data file, and warns of a secr
       "routes/taken.tsx": 'import { title, url } from "../lib/taken";\nexport const load = () => url.length;\nexport default () => <main>{title}</main>;\n',
     }),
   ).toEqual({ code: 0, marks: ["KEEP_F", "KEEP_T"], warned: [] });
+  // beside a comment, after a tag left as JSX, after a cast; not one in the server's branch
+  expect(
+    build({
+      "lib/noted.ts": 'export const config = {\n  title: "KEEP_G",\n  db: {\n    user: "app", // read only\n    host: "db.internal",\n    password: "hunter2",\n  },\n};\n',
+      "lib/vault.ts": 'export const config = {\n  title: "KEEP_H",\n  host: "db.internal",\n  // password: in the vault\n  label: "shop-front-2",\n};\n',
+      "lib/cast.ts": `export const config = <any>{\n  title: "KEEP_I",\n  url: "${URL_}",\n};\n`,
+      ...Object.fromEntries(["noted", "vault", "cast"].map((n) => [`routes/${n}.tsx`, shows(n)])),
+      "routes/tag.tsx": `const THEME = "x";\nexport default () => <main><script innerHTML={THEME} /><button onClick={() => fetch("/x", { headers: { Authorization: "Bearer ${token}" } })}>go</button></main>;\n`,
+      "lib/get.ts": "export const get = (p: string) => {\n  if (typeof window === \"undefined\") return fetch(`https://api.example.com/${p}?key=" + token + "`, { headers: { a: `Basic ${btoa(\"" + token + ":\")}` } });\n  return fetch(\"/api/\" + p);\n};\n",
+      "routes/get.tsx": 'import { get } from "../lib/get";\nexport default () => <button onClick={() => get("a")}>x</button>;\n',
+    }),
+  ).toEqual({ code: 0, marks: ["KEEP_G", "KEEP_H", "KEEP_I", "SECRET_K", "SECRET_T"], warned: ["lib/cast.ts 3", "lib/noted.ts 6", "routes/tag.tsx 2"] });
 }, 60_000);

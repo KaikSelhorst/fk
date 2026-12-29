@@ -48,8 +48,9 @@ export const serverFiles = (): Map<string, string> => ((globalThis as any)[Symbo
  * quotes; a template's `${…}` and JSX's `{…}` stay code. `jsx`: false for a
  * .ts or .js module, where `<T>x` is a cast, not markup. `tags`, given: each
  * JSX element's name and where it starts (its `<`), pushed as they are met.
+ * `attributes`: the quotes of JSX's attributes are kept too, as a string's.
  */
-export function mask(code: string, jsx = true, tags?: { name: string; at: number }[]): string {
+export function mask(code: string, jsx = true, tags?: { name: string; at: number }[], attributes = false): string {
   const s = code;
   const out = s.split("");
   let i = 0;
@@ -154,9 +155,10 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
         break;
       }
       if (c === '"' || c === "'") {
-        i++;
+        const quote = i++;
         while (i < s.length && s[i] !== c) i++;
         i++;
+        if (attributes) blank(from, quote), blank(quote + 1, i - 1), (from = i);
       } else if (c === "{") {
         blank(from, i);
         i++;
