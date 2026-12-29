@@ -509,10 +509,14 @@ export function importsOf(code: string): ImportDecl[] {
   return out;
 }
 
+/** The text of a list (`{ a, b as c }`), its comments blank: what is between two commas is a name (#572). A name may be a string. */
+export const listText = (list: string): string =>
+  list.replace(/(["'])(?:[^\\\n]|\\.)*?\1|\/\*[^]*?\*\/|\/\/[^\n]*/g, (x) => (x[0] === "/" ? x.replace(/[^\n]/g, " ") : x));
+
 /** `a, b as c, type d` → [["a","a"], ["b","c"]] (types left out). */
-function named(list: string): [string, string][] {
+export function named(list: string): [string, string][] {
   const out: [string, string][] = [];
-  for (const raw of list.split(",")) {
+  for (const raw of listText(list).split(",")) {
     const p = raw.trim();
     if (p === "" || /^type\s/.test(p)) continue;
     const x = /^([\w$\u0080-\uffff]+|"[^"]*"|'[^']*')(?:\s+as\s+([\w$\u0080-\uffff]+|"[^"]*"|'[^']*'))?$/.exec(p);

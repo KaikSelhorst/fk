@@ -66,6 +66,9 @@ describe("a declaration only the server's code uses (#488)", () => {
     expect(read(`const load = () => connect(1);\nconst Page = () => 1;\nexport { load, Page as default };`)).toBe("const Page = () => 1;\nexport { Page as default };");
     // (a tag the compiler leaves, as a `<head>`: the `/` of its end is no regex's, which hid the list)
     expect(read(`const db = connect(1);\nconst load = () => db.x;\nconst Page = () => <main>{other}</main>;\nexport { load, Page as default };`)).toBe("const Page = () => <main>{other}</main>;\nexport { Page as default };");
+    // a comment in the list is no name's (#572)
+    for (const list of ["\n  load, // the server's\n  Page as default,\n", "\n  // the server's\n  load,\n  Page as default\n", " Page as default, // the page's, { and }\n  load ", " /* a, b */ load, /* } */ Page as default /* load */ ", " load /* as x */ as /* y */ load, // z\n Page as default"])
+      expect([list, read(`const load = () => connect(1);\nconst Page = () => 1;\nexport {${list}};`).replace(/\s+/g, " ")]).toEqual([list, "const Page = () => 1; export { Page as default };"]);
     // the page's own by that name, called where it loads too; one the page's code names, or takes by another name, is the page's too
     for (const on of [
       "const load = () => more();\nload();",
@@ -78,7 +81,9 @@ describe("a declaration only the server's code uses (#488)", () => {
     expect(read(`const get = () => more(1);\nexport { get as load, get as again };\n${D}`, () => true)).toContain("const get = () => more(1);");
     // a file fk cannot read: its load in a list would be sent
     expect(() => read(`const load = () => eval("1");\n\nexport { load };\n${D}`)).toThrow("routes/index.tsx:3: load is exported in a list, and fk cannot take its code out of what the browser gets: the file has eval, with or CommonJS. fk expected `export const load = …` or `export function load` here.");
-    for (const on of ['export const load = () => eval("1");', 'const x = () => eval("1");\nexport { x, x as reload, type load };\nexport { load } from "./data";']) expect([on, read(on)]).toEqual([on, on]);
+    expect(() => read(`const get = () => eval("1");\nexport { get as /* load */ load, // the server's\n};\n${D}`)).toThrow("routes/index.tsx:2: load is exported in a list");
+    // (an import goes with the name)
+    for (const on of ['import { load } from "./data";\nconst v = () => require("./x");\nexport { load, v };', 'import * as load from "./data";\nimport { get as paths } from "./data";\nconst v = () => require("./x");\nexport { load, paths, v };', 'export const load = () => eval("1");', 'const x = () => eval("1");\nexport { x, x as reload, type load };\nexport { load } from "./data";']) expect([on, read(on)]).toEqual([on, on]);
   });
 
   test("a statement is read as a page runs it: what it does with no window is not the page's, and its else stays (#566)", () => {
@@ -428,6 +433,30 @@ describe("an export only the server uses (#519)", () => {
     });
     expect([b.err, b.marks]).toEqual(["", ["KEEP_E", "KEEP_G", "KEEP_H", "KEEP_MORE", "KEEP_OTHER"]]);
     expect(b.server).toContain("SECRET_1");
+  }, 30_000);
+
+  test("a comment in a list, of imports or of exports: its names are known, and what only the server uses is not sent (#572)", () => {
+    const I = 'import { connect } from "../lib/connect";\n', A = '} from "../lib/api";\n', D = "export const load = () => [only(), connect('SECRET_L')];\nexport default () => <main>{other}</main>;\n";
+    // (a mark for each page: a name lost by one is a mark that is not there)
+    const lib = (k: string) => `import { connect } from "./connect";\nconst db = connect("SECRET_${k}");\nconst title = "KEEP_${k}";\n`;
+    const uses = (k: string) => `import { db, title } from "../lib/${k}";\nexport const load = () => db.posts();\nexport default () => <main>{title}</main>;\n`;
+    const b = built({
+      "lib/api.ts": 'export const only = () => "SECRET_ONLY";\nexport const d = "KEEP_D", e = "KEEP_E", f = "KEEP_F", g = "KEEP_G";\n',
+      "lib/a.ts": `${lib("A")}export {\n  db, // the server's\n  title,\n};\n`,
+      "lib/b.ts": `${lib("B")}export { /* the server's */ db, title };\n`,
+      "lib/deep.ts": `${lib("C")}export { db, title };\n`,
+      "lib/c.ts": 'export {\n  title, // the page\'s\n  db,\n} from "./deep";\n',
+      "routes/a.tsx": uses("a"),
+      "routes/b.tsx": uses("b"),
+      "routes/c.tsx": uses("c"),
+      "routes/d.tsx": `${I}import {\n  only, // for load\n  d as other,\n${A}${D}`,
+      "routes/e.tsx": `${I}import {\n  only,\n  // the page's\n  e as other,\n${A}${D}`,
+      "routes/f.tsx": `${I}import { /* for load */ only, /* a, b */ f as other ${A}${D}`,
+      "routes/g.tsx": `${I}import { server } from "fk/routes";\nimport {\n  only, // for go\n  g as other,\n${A}export const go = server(async () => only());\nexport default () => <main onClick={() => go()}>{other}</main>;\n`,
+      "routes/h/layout.tsx": `${I}const load = () => connect("SECRET_H").posts();\nconst Page = ({ children }: any) => <main>{"KEEP_H"}{children}</main>;\nexport {\n  load, // the server's\n  Page as default,\n};\n`.replace("../lib", "../../lib"),
+      "routes/h/index.tsx": "export default () => <p>KEEP_P</p>;\n",
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_A", "KEEP_B", "KEEP_C", "KEEP_D", "KEEP_E", "KEEP_F", "KEEP_G", "KEEP_H", "KEEP_P"]]);
   }, 30_000);
 
   test("with no semicolons: what the server's code only uses, after a line that ends in a regex, a type's > or a!, is not sent; an export there is found (#561)", () => {

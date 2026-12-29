@@ -30,19 +30,19 @@
 import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
 import { mask } from "./server-fns";
 import { type Imported, sidesOf } from "./side";
-import { codeOf, doing, type Goes, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, statements, without } from "./split";
+import { codeOf, doing, type Goes, importsOf, listText, LOADS, loadsOf, named as listNames, neverRun, type Part, pureExpr, scan, serverArms, statements, without } from "./split";
 
 /** What the build writes the value of. */
 const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 
 /**
  * A route fk cannot read, with its `load` in a list: Bun takes the name out of the list, and leaves the code, which
- * would be sent with nothing said (#564).
+ * would be sent with nothing said (#564). An import goes with the name.
  */
 function listedLoad(code: string, loader: "tsx" | "ts" | "js", file: string, why: string): void {
   const m = mask(code, loader === "tsx");
   for (const x of m.matchAll(/(?<![\w$\u0080-\uffff.])export\s*\{([^}]*)\}(?!\s*from(?![\w$\u0080-\uffff]))/g)) {
-    const name = code.slice(x.index, x.index + x[0].length).match(/(?<![\w$\u0080-\uffff]|(?<![\w$\u0080-\uffff])type\s+)(load|paths)["']?\s*(?=[,}])/)?.[1];
+    const name = listNames(code.slice(x.index + x[0].indexOf("{") + 1, x.index + x[0].length - 1)).find(([own, as]) => LOADS.includes(as) && !importsOf(code).some((d) => d.ns === own || d.named.some(([, l]) => l === own)))?.[1];
     if (name !== undefined)
       throw new Error(`${file}:${code.slice(0, x.index).split("\n").length}: ${name} is exported in a list, and fk cannot take its code out of what the browser gets: the file has ${why}. fk expected \`export const ${name} = …\` or \`export function ${name}\` here.`);
   }
@@ -281,7 +281,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
         continue;
       }
       const open = start + x[0].indexOf("{") + 1;
-      const list = code.slice(open, start + x[0].length - 1).split(",").filter((s) => s.trim() !== "");
+      const list = listText(code.slice(open, start + x[0].length - 1)).split(",").filter((s) => s.trim() !== "");
       const stay = list.filter((s) => !gone.has(s.trim().replace(/^[^]*\sas\s+/, "").replace(/^(["'])([^]*)\1$/, "$2")));
       if (stay.length === list.length) continue;
       if (stay.length === 0) blank(start, end);
