@@ -725,7 +725,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
             (a = (async () => {
               if (!splittable(path)) return null;
               const { contents, loader } = await load(path);
-              const r = analyze(contents, pureCalls);
+              const r = analyze(contents, pureCalls, undefined, loader === "tsx" || loader === "jsx");
               if (typeof r === "string") return null;
               const t = new Bun.Transpiler({ loader });
               try {

@@ -330,7 +330,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
     }
   const inUse = HAS_SECRET.test(code) || (PASSWORD_KEY.test(code) && HOST_KEY.test(code));
   if (!some && !inUse) return [];
-  let a = scan(code);
+  let a = scan(code, undefined, loader === "tsx");
   if (typeof a === "string") {
     // (CommonJS, sent whole: read as a module that exports nothing)
     code = `${asJavaScript(code, loader) ?? ""}\nexport {};`;
@@ -346,7 +346,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   const objects = new Set<number>();
   const tokens = new Set<number>();
   if (inUse) {
-    // (a tag the compiler leaves as JSX: scan reads the `/` of its `/>` as a regex's)
+    // (a tag the compiler leaves as JSX: its attributes' texts are texts here)
     const masked = loader === "tsx" ? mask(code, true, undefined, true) : m;
     const live = new Set<number>();
     const next = [...runs, ...[...exports].flatMap(([name, e]) => (e.kind === "local" && (name === "default" || used(name)) ? (declared.get(e.local) ?? []) : []))];

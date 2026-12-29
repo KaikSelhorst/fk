@@ -81,6 +81,17 @@ describe("a declaration only the server's code uses (#488)", () => {
     expect(read(`const get = () => more(1);\nexport { get as load, get as again };\n${D}`, () => true)).toContain("const get = () => more(1);");
   });
 
+  test("a shift with no spaces in a .tsx is no tag, and hides nothing below it (#568)", () => {
+    for (const x of ["1<<n", "a[0]<<b.c", "(1<<n)>>>0"])
+      expect(withoutServerOnly(`const flag = ${x};\nconst db = connect("SECRET");\nconst load = () => db.x;\nexport { load };\nexport default () => flag;`, [], true, "tsx", "routes/index.tsx", new Set(), (n) => n === "default").replace(/\n+/g, "\n")).toBe(`const flag = ${x};\nexport default () => flag;`);
+  });
+
+  test("a component only a tag names is the page's: one the compiler leaves, in a page with a <head> (#568)", () => {
+    const D = "export default () => <html><head><title>x</title></head><body><Row /><ui.Box /></body></html>;";
+    for (const [on, kept] of [["const Row = () => 1;", "const Row = "], ["const Row = make(1);", "make(1)"], ["const ui = { Box: () => 1 };", "const ui = "], ["function Row() { return 1; }", "function Row()"]] as const)
+      expect(withoutServerOnly(`${on}\nexport const load = () => [Row.name, ui.Box.name];\n${D}`, [], true, "tsx", "routes/layout.tsx", new Set(), (x) => x === "default")).toContain(kept);
+  });
+
   test("a module with require, eval or module.exports is read as any other; an eval's text names what it names (#573)", () => {
     const D = "export default () => <p>{n}</p>;";
     const read = (code: string, bodies: string[] = [], route = true) => withoutServerOnly(code, bodies, route, "tsx", "routes/index.tsx", new Set(), (x) => x === "default").replace(/\n+/g, "\n").trim();
@@ -471,6 +482,24 @@ describe("an export only the server uses (#519)", () => {
       "routes/h/index.tsx": "export default () => <p>KEEP_P</p>;\n",
     });
     expect([b.err, b.marks]).toEqual(["", ["KEEP_A", "KEEP_B", "KEEP_C", "KEEP_D", "KEEP_E", "KEEP_F", "KEEP_G", "KEEP_H", "KEEP_P"]]);
+  }, 30_000);
+
+  test("with no semicolons: the statement on the line after load, or after what only load uses, stays, and what only load uses goes (#568)", () => {
+    const I = 'import { connect } from "../lib/connect"\nimport { start } from "../lib/start"\n', D = "export const load = () => db.posts()\n";
+    const page = (k: string) => `export default () => <main>{"KEEP_${k}"}</main>\n`;
+    const b = built({
+      "lib/start.ts": "export const start = (k: string) => ((globalThis as any)[k] = 1)\n",
+      "lib/g.ts": 'import { connect } from "./connect"\nimport { start } from "./start"\nexport const db = connect("SECRET_G")\nstart("KEEP_G1")\nexport const title = "KEEP_G2"\ndb.on("x", () => console.log("SECRET_G2"))\n',
+      "routes/a.tsx": `${I}export const load = () => connect("SECRET_A").posts()\nstart("KEEP_A1")\n${page("A")}`,
+      "routes/b.tsx": `${I}const db = connect("SECRET_B")\n\n// it starts\nstart("KEEP_B1")\n${D}if (globalThis.document) start("KEEP_B2")\n${page("B")}`,
+      "routes/c.tsx": `${I}export const load = async () => {\n  return connect("SECRET_C").posts()\n}\nglobalThis.name = "KEEP_C1"\n${page("C")}start("KEEP_C2")\n`,
+      "routes/d.tsx": `${I}const db = connect("SECRET_D")\nexport const size = 20\ndb.on("error", () => console.log("SECRET_D2"))\n${D}${page("D")}`,
+      "routes/e.tsx": `${I}let db: ReturnType<typeof connect>\ndb = connect("SECRET_E")\nstart("KEEP_E1")\nconst load = () => db.posts()\nexport { load }\n${page("E")}`,
+      "routes/f/layout.tsx": `${I.replaceAll("../lib", "../../lib")}const Row = () => <b>{"KEEP_F1"}</b>\nexport const load = () => connect(Row.name + "SECRET_F").posts()\nexport default ({ children }: any) => <html>\n  <head>\n    <title>KEEP_F2</title>\n  </head>\n  <body>\n    <Row />\n    {children}\n  </body>\n</html>\nstart("KEEP_F3")\n`,
+      "routes/f/index.tsx": page("F"),
+      "routes/g.tsx": `import { db, title } from "../lib/g"\n${D}export default () => <main>{title}</main>\n`,
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_A", "KEEP_A1", "KEEP_B", "KEEP_B1", "KEEP_B2", "KEEP_C", "KEEP_C1", "KEEP_C2", "KEEP_D", "KEEP_E", "KEEP_E1", "KEEP_F", "KEEP_F1", "KEEP_F2", "KEEP_F3", "KEEP_G1", "KEEP_G2"]]);
   }, 30_000);
 
   test("a route or a module with require, eval or module.exports: what only the server uses is not sent; what the page requires is there (#573)", () => {

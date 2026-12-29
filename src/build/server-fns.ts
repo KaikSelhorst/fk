@@ -49,8 +49,10 @@ export const serverFiles = (): Map<string, string> => ((globalThis as any)[Symbo
  * .ts or .js module, where `<T>x` is a cast, not markup. `tags`, given: each
  * JSX element's name and where it starts (its `<`), pushed as they are met.
  * `attributes`: the quotes of JSX's attributes are kept too, as a string's.
+ * `values`, given: where each value blanked is, a template, a regex, an
+ * element, or a string over two lines (see statements).
  */
-export function mask(code: string, jsx = true, tags?: { name: string; at: number }[], attributes = false): string {
+export function mask(code: string, jsx = true, tags?: { name: string; at: number }[], attributes = false, values?: [number, number][]): string {
   const s = code;
   const out = s.split("");
   let i = 0;
@@ -67,9 +69,10 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
     }
     blank(from, i);
     i++;
+    if (values !== undefined && s.slice(from, i).includes("\n")) values.push([from - 1, i]);
   };
   const template = () => {
-    i++;
+    const start = i++;
     let from = i;
     while (i < s.length && s[i] !== "`") {
       if (s[i] === "\\") i += 2;
@@ -82,6 +85,7 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
     }
     blank(from, i);
     i++;
+    values?.push([start, i]);
   };
   const regex = () => {
     const from = i++;
@@ -97,6 +101,7 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
     i++;
     while (i < s.length && isIdentPart(s[i]!)) i++;
     blank(from, i);
+    values?.push([from, i]);
   };
   /**
    * Whether the `<` at `i` starts a function type's parameter, not an element:
@@ -214,8 +219,14 @@ export function mask(code: string, jsx = true, tags?: { name: string; at: number
       } else if (c === "/" && exprStart) {
         regex();
         exprStart = false;
+      } else if (c === "<" && next === "<") {
+        // (a shift: `1<<n` has no tag `<n`)
+        i += 2;
+        exprStart = true;
       } else if (jsx && c === "<" && exprStart && next !== undefined && (next === ">" || isIdentStart(next)) && !isType()) {
+        const from = i;
         markup();
+        values?.push([from, i]);
         exprStart = false;
       } else if (c === "(" || c === "[" || c === "{") {
         i++;

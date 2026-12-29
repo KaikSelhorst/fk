@@ -22,6 +22,13 @@ const parse = (code: string, a: Analysis) => {
   for (let k = 0; k < a.parts; k++) new Bun.Transpiler({ loader: "ts" }).transformSync(partCode(code, a, k, (j) => `/m.ts?fk-part=${j}`));
 };
 
+/** The statements of a module (see statements). */
+const lines = (code: string, jsx = false) => {
+  const values: [number, number][] = [];
+  const m = mask(code, jsx, undefined, false, values);
+  return statements(m, values);
+};
+
 describe("a module's parts", () => {
   test("a call right after a function, a class or an enum is a statement of its own: the base's (#352)", () => {
     for (const call of ["(async () => { start(); })();", "[1, 2].forEach((x) => start(x));", "(() => start())();"])
@@ -138,11 +145,27 @@ export const sum = () => a + bee + deep;
   });
 
   test("a statement with a block ends at its brace, with no semicolon; its else, catch and while are its own (#566)", () => {
-    const read = (code: string) => statements(code, mask(code, false)).map(([start, end]) => code.slice(start, end).trim());
+    const read = (code: string) => lines(code).map(([start, end]) => code.slice(start, end).trim());
     const after = ["b();", "(b)();", "[b].c();", "`b`;", "if (b) { c(); }", "elsewhere();"];
     for (const block of ["if (a) { b(); }", "if (a) b(); else { c(); }", "if (a) {} else if (b) {} else {}", "for (const x of y) { b(); }", "for await (const x of y) { b(); }", "while (a) { b(); }", "switch (a) { case 1: b(); }", "try { a(); } catch { b(); }", "try { a(); } catch (e) { b(); } finally { c(); }", "{ a(); }", "a: { b(); }", "a: for (;;) { break a; }", "if (a) for (;;) { b(); } else { c(); }"])
       for (const next of after) for (const gap of ["\n", " ", " // else\n", ` /* ${"x".repeat(500)} */\n`]) expect(read(`${block}${gap}${next}`).map((s) => s.replace(/^\/[/*].*\n/, ""))).toEqual([block, next]);
     for (const code of ["if (a) b = function () { c(); }.bind(d);", "if (a) b = () => { c(); }, d();", "if (a) b = c ? d : { x: 1 }.y;", "do { a(); } while (b);", `if (a) { b(); } /* ${"x".repeat(500)} */\nelse c();`, "if$(a) || { b: 1 }.c;", "iffy(a, { b: 1 }).c();"]) expect(read(code)).toEqual([code]);
+  });
+
+  test("with no semicolon, a statement ends at the line's end where the next line cannot go on with it (#568)", () => {
+    const read = (code: string, jsx = false) => lines(code, jsx).map(([start, end]) => code.slice(start, end).trim());
+    const whole = ["const a = b", "let a", "let a: Map<string, () => void>", "let a: () => void", "a.b(c)", "a = [1]", "const a = { b }", 'import "a"', 'import a from "a"', 'export * from "a"', "export { a }", 'import a = require("a")', "import a = b.c", "const a = b++", "const a = b!", "const a = /b/g", "const a = `b\n${c}\nd`", 'const a = "b\\\nc"', 'const a = ["b"] as const', "const a = b.in", "const a = readonly", "if (a) b()", "if (a) b()\nelse c()", "do a()\nwhile (b)", "for (const a of b) c()", "const a = b\n  ? c\n  : d", "const a = b\n  .c()\n  .d()", "const a =\n  b", "const a = () =>\n  b", "const a = async () => {\n  b()\n}", "const a = (b\nc)", "type A = B", "@a()\nclass A {}", "export default a", "export default () => {}"];
+    for (const one of whole)
+      for (const next of ["b()", "if (b) c()", "await b()", "new B()", "void b()", '"b"', "1", "!b", "~b", "++b", "{\n  b()\n}", "throw b", "b: c()", "asB()", "input()", "elsewhere = 1", "as = 1", "assert(b)", "from(b)", "const b = 1", "type B = 1", 'import b from "b"'])
+        for (const gap of ["\n", " // c\n\n  /* d */\n"]) expect(read(`${one}${gap}${next}`).map((x) => x.replace(/ \/\/ c|\/\* d \*\//g, "").trim())).toEqual([one, next]);
+    // a `(` or a `[` goes on with a value, and not with what is none
+    for (const one of ["let a", "let a: () => void", 'import a from "a"', "export { a }"]) for (const next of ["(b)()", "[b].c()", "`b`.c()"].slice(0, one === "export { a }" ? 3 : 2)) expect(read(`${one}\n${next}`)).toEqual([one, next]);
+    for (const code of ["const a = b\n(c)", "const a = b\n[c]", "const a = b\n`c`", "const a = b\n/ c /\nd", "const a = b\n+ c", "const a = b >\nc", "const a = b < c && d >\ne", "const a = b\nin c", "const a = b\ninstanceof C", "const a = b\nas C", "const a = b as\nC", "const a = typeof\nb", "const a = !\nb", "const a = void\nb", "if (a)\nb()", "if (a) b()\nelse\nc()", "else_\n? a\n: b", "for (;;)\na()", "while (a)\nb()", "do\na()\nwhile (b)", "try\n{ a() }\ncatch\n{ b() }", "if (a)\n{ b() }", "function f()\n{ a() }", "function f(): { a: 1 }\n{ a() }", "class A\nextends B\n{ }", "const f = function ()\n{ a() }", "const A = class\n{ }", "interface A\n{ a: 1 }", 'import a\nfrom "a"', "import a,\n{ b }\nfrom\n'a'", "export type\n{ A }", 'import a from "a"\nwith { type: "json" }', "export\n{ a }", "@a\nclass A {}", "type A =\n| B\n| C", "type A<\nB,\nC> = B"])
+      expect([code, read(code).length]).toEqual([code, 1]);
+    expect(read("function f(a: string): void\nfunction f(a: any) {}\nb()")).toEqual(["function f(a: string): void", "function f(a: any) {}", "b()"]);
+    // an element's lines are its own; a shift is none
+    expect(read("const a = 1<<b\nconst c = d<<b<<1\nb()", true)).toEqual(["const a = 1<<b", "const c = d<<b<<1", "b()"]);
+    for (const el of ["<b\n  a\n  c={d}\n>\n  e\n  {f}\n  {g}\n  h()\n</b>", "<>\n  a\n  b\n</>", "<b\n/>"]) expect(read(`const a = () => ${el}\nb()`, true)).toEqual([`const a = () => ${el}`, "b()"]);
   });
 
   test("the arms of an if, a ternary, && and ||: each answer's code; none where they cannot be told (#566)", () => {
@@ -229,7 +252,7 @@ export const sum = () => a + b.x! + d.x! + g! + foo().b!;
         for (const it of typeof s === "string" ? [] : s.items) bun.transformSync(it.decl === undefined ? code.slice(it.start, it.end) : `let ${code.slice(it.start, it.end)}\n;`);
       }
     // one statement, over the line's end
-    for (const code of ["export default\nfunction f() {}", "export default\nclass A {}", "export\nconst a = 1", "declare\nconst a: 1", "export abstract\nclass A {}", "if (a) b()\nelse\nvar c = 1", "export function f<\nconst A,\nconst B>(a: A, b: B) {}", 'const a =\nimport("x")', "const a =\ndeclare(1)", 'const a = ["b"] as\nconst']) expect([code, statements(code, mask(code, false)).length]).toEqual([code, 1]);
+    for (const code of ["export default\nfunction f() {}", "export default\nclass A {}", "export\nconst a = 1", "declare\nconst a: 1", "export abstract\nclass A {}", "if (a) b()\nelse\nvar c = 1", "export function f<\nconst A,\nconst B>(a: A, b: B) {}", 'const a =\nimport("x")', "const a =\ndeclare(1)", 'const a = ["b"] as\nconst']) expect([code, lines(code).length]).toEqual([code, 1]);
     // a name that starts as a keyword does is a name
     for (const word of ["import", "export", "const", "let", "var", "function", "class", "enum", "interface", "declare", "default", "async", "type"])
       for (const n of [`${word}ância`, `${word}$`, `${word}$1`, `${word}_a`]) {
