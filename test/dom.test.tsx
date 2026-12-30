@@ -64,6 +64,28 @@ describe("dom", () => {
       max.value = 300;
     });
     expect([a.value, b.value]).toEqual(["180", "180"]);
+    // the reader stops at the end, where the value was cut to: their number, not what is left of the app's
+    max.value = 100;
+    expect([a.value, b.value]).toEqual(["100", "100"]);
+    for (const at of ["60", "100"]) (b.value = at), fire(b, "input");
+    max.value = 200;
+    expect([a.value, b.value]).toEqual(["180", "100"]);
+    // until the app gives another
+    value.value = 190;
+    max.value = 100;
+    max.value = 200;
+    expect([a.value, b.value]).toEqual(["190", "190"]);
+    stop();
+  });
+  test("an onInput that gives a range its value back keeps what it gave, cut or not (#623)", () => {
+    const value = signal(150), max = signal(100);
+    const root = container();
+    const stop = render(<input type="range" value={value} max={max} onInput={(e) => (value.value = Number(e.currentTarget.value) + 80)} />, root);
+    const el = root.querySelector("input") as HTMLInputElement;
+    (el.value = "90"), fire(el, "input");
+    expect([value.value, el.value]).toEqual([170, "100"]);
+    max.value = 200;
+    expect(el.value).toBe("170");
     stop();
   });
   test("an <input>'s props are read in the order written, its value too (#623)", () => {

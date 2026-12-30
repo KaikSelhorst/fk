@@ -1693,11 +1693,19 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
     if (!("$$value" in el)) (el as unknown as Element).addEventListener("change", picked);
     el.$$value = value === "" ? undefined : value;
   }
-  // an <input>'s: what it was given, and what the browser made of it (see setAttribute)
-  else if (key === "value" && el.nodeName === "INPUT") {
-    el.$$value = value;
-    el.$$held = el.value;
-  }
+  else if (key === "value" && el.nodeName === "INPUT") hold(el, value);
+}
+
+/** Keeps what an <input> was given, and what the browser made of it (see setAttribute). */
+function hold(el: Bag, value: unknown) {
+  el.$$value = value;
+  el.$$held = el.value;
+  // cut to 100, and the reader stops at 100: it is what they chose now (before the app's own handler, which may give another)
+  if (el.type === "range" && el.$$held !== String(value)) (el as unknown as Element).addEventListener("input", chosen, true);
+}
+
+function chosen(this: Bag) {
+  this.$$held = undefined;
 }
 
 /**
@@ -1752,7 +1760,7 @@ function setAttribute(el: Element, key: string, value: unknown) {
   else el.setAttribute(key, (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(key) && value !== true ? baseUrl(process.env.FK_BASE!, key, v) : v);
   if (again && (el as HTMLInputElement).type === "range") {
     (el as unknown as Bag).value = (el as unknown as Bag).$$value;
-    (el as unknown as Bag).$$held = (el as HTMLInputElement).value;
+    hold(el as unknown as Bag, (el as unknown as Bag).$$value);
   }
 }
 
