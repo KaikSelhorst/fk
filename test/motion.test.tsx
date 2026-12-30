@@ -267,6 +267,29 @@ describe.skipIf(!compiled)("leave", () => {
       else expect(said[0]).toStartWith("fk: <p leave> does not animate: leave came in an object spread on it");
     });
 
+  test("a component that takes the `ref` out and gives it itself, before the spread or after: tied all the same (#643)", async () => {
+    const calls: string[] = [];
+    const [enter, leave, given] = ["enter", "leave", "ref"].map((what) => () => void calls.push(what)) as [() => void, () => void, () => void];
+    const n = signal(0);
+    const Card = (p: any) => <p {...p} />;
+    const ways: Record<string, (p: any) => any> = {
+      before: ({ ref, ...rest }) => <p ref={ref} {...rest} />,
+      after: ({ ref, ...rest }) => <p {...rest} ref={ref} />,
+      "before, called by its own": ({ ref, ...rest }) => <p ref={(el: Element) => ref(el)} {...rest} />,
+      "before a live spread": ({ ref, ...rest }) => <p ref={ref} {...(n.value > -1 ? rest : {})} />,
+      "to a component": ({ ref, ...rest }) => <Card ref={ref} {...rest} />,
+      "to Dynamic": ({ ref, ...rest }) => <Dynamic component="p" ref={ref} {...rest} />,
+    };
+    for (const [name, Way] of Object.entries(ways)) {
+      const show = signal(true);
+      mount(() => <div>{show.value && <Way enter={enter} leave={leave} ref={given} />}</div>);
+      await tick();
+      show.value = false;
+      await tick();
+      expect([name, calls.splice(0)]).toEqual([name, ["ref", "enter", "leave"]]);
+    }
+  });
+
   test("a component's own `enter` and `leave`, with another meaning: given to it as they are, through a spread and Dynamic too, on the server and as it hydrates; its own callbacks not called as an animation (#643)", async () => {
     const calls: string[] = [];
     const [enter, leave] = ["enter", "leave"].map((what) => () => void calls.push(what)) as [() => void, () => void];
