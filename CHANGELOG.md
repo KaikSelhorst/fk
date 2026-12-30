@@ -30,6 +30,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `modal`: a dialog opened from a submenu, a context menu, an item's `onClick` or a dialog
   that it takes the place of gives the focus back to what that was opened from; it was left
   on `<body>`. (#606)
+- Components: a menu, a dialog, a popover, a context menu, a toast or a tab in a list's
+  row goes with its row. Each was kept in memory, the menu's and the dialog's elements
+  with it, for as long as the page was open: 5000 rows with a menu left 40,000 nodes. (#603)
 - Server: a carriage return in a text or an attribute (a `<textarea>`'s line
   breaks, sent as CRLF) is in the page as `&#13;`: the HTML parser dropped it,
   and hydration warned of a mismatch in `fk dev`. (#420)
