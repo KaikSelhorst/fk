@@ -198,7 +198,8 @@ export default () => {
       <ul class="points">
         <li>
           Each toast is read out by a screen reader: its text goes into a live region (<code>role="status"</code>) fk puts in the page
-          once, before the first toast, as a live region must be. Its buttons' text is left out.
+          once, before the first toast, as a live region must be. Its buttons' text is left out. With a modal dialog open, which makes the
+          page around it inert, the region is in the dialog.
         </li>
         <li>Toasts that come together are each read, one after the other.</li>
         <li>
@@ -234,7 +235,7 @@ export default () => {
           [<code>closes</code>, "a button in it", "the same signal", "takes it out now"],
         ]}
       />
-      <Cost bytes="783" />
+      <Cost bytes="1,041" />
     </ComponentPage>
   );
 };
