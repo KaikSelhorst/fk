@@ -577,8 +577,11 @@ class MElement extends MNode {
     // fixup leaves an element no longer shown as the page is drawn (a popover around it hidden meanwhile,
     // its parent menu, still gives the focus back where it was before: its own, #124)
     const f = focused;
-    if (f && deepContains(this, f))
-      focusBack && back ? back.focus() : queueMicrotask(() => focused === f && !this.popoverShowing && f.blur());
+    if (f && deepContains(this, f)) {
+      if (focusBack) back?.focus();
+      // (what had it is in the popover too, shown again for its exit with the focus in it: nowhere to go either)
+      if (focused === f) queueMicrotask(() => focused === f && !this.popoverShowing && f.blur());
+    }
     if (events) toggled(this, "open", "closed");
   }
 
@@ -1271,19 +1274,22 @@ export async function tap(el: any) {
   const init = { composed: true, button: 0, pointerType: "mouse", detail: 1 };
   const down = await user(el, "pointerdown", init);
   const mouse = await user(el, "mousedown", init);
-  if (!down.defaultPrevented && !mouse.defaultPrevented) {
-    let f: any = el;
-    while (f && !(f instanceof MElement && focusable(f))) f = f.parentNode ?? f.host;
-    if (f) setFocus(f);
-    else (setFocus(null), (start = el instanceof MElement ? el : null));
-    await settle();
-  }
+  if (!down.defaultPrevented && !mouse.defaultPrevented) await pressed(el);
   await user(el, "pointerup", init);
   await user(el, "mouseup", init);
   hideAbove(keptBy(el), false);
   await settle();
   if (m && el === m && m.closedBy === "any") m.requestClose(), await settle();
   else await userClick(el, init);
+}
+
+/** A button of the mouse pressed on `el`: the focus on it, or on what it is in that takes it, else on nothing. */
+async function pressed(el: any) {
+  let f: any = el;
+  while (f && !(f instanceof MElement && focusable(f))) f = f.parentNode ?? f.host;
+  if (f) setFocus(f);
+  else (setFocus(null), (start = el instanceof MElement ? el : null));
+  await settle();
 }
 
 /**
@@ -1297,7 +1303,7 @@ export async function rightClick(el: any, at: { clientX: number; clientY: number
   let menu: any;
   const open = async () => ((menu = await user(el, "contextmenu", init)), await settle());
   await user(el, "pointerdown", init);
-  await user(el, "mousedown", init);
+  if (!(await user(el, "mousedown", init)).defaultPrevented) await pressed(el);
   if (fires === "down") await open();
   await user(el, "pointerup", { ...init, buttons: 0 });
   await user(el, "mouseup", { ...init, buttons: 0 });
