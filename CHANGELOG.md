@@ -353,6 +353,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   longer shows its tip. The tip showed at once, and stayed while one typed. (#651)
 - `shows`: an `aria-describedby` that the app writes (a field's error) stays, with the tip's id
   after it. The first hover or focus put the tip in its place. (#607)
+- `toast`: with a modal dialog open, a toast is read out by a screen reader (the page around the
+  dialog is inert, and the live region was in it). One made as the dialog closes is read out once
+  it is closed. (#615)
 - `fk build`: a side asked through an object of names, `env.isServer` with `env = { isServer }`, is
   read as `{ isServer: isServer }` is: what only the server uses of it is not sent. So are a key
   written as a text, and an object in `Object.freeze()`, `as Env` or `satisfies Env`. (#675)
