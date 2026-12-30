@@ -227,7 +227,8 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   (el as Moving).$p = () => put(st, value);
   el.addEventListener("beforetoggle", (e) => {
     // closing with the focus in it: back where it was. The platform does it for the first one open alone, not
-    // for one in another (a select in a panel, #683) nor a manual one, and does not scroll to it either
+    // for one in another (a select in a panel, #683; a submenu, #124) nor a manual one, and does not scroll to it
+    // either. Not at Esc's keydown: what it closes may be another, with the focus not in it (a tip, #666)
     if ((e as ToggleEvent).newState === "closed" && el.contains((el.getRootNode() as Document).activeElement)) backOf(el)?.focus({ preventScroll: true });
     // shown again by fk for its exit, or hidden during it: fk's own, not the platform's
     if (gone || el.hasAttribute("data-closing")) return;
