@@ -109,6 +109,69 @@ describe("dom", () => {
     expect(read).toEqual(["x1/x2", "x3/x4", "x5/x6", "150/200"]);
     stop();
   });
+  test("a form's reset goes back to what its fields came with, made in the browser too (#624)", () => {
+    const name = signal("Ada"), city = signal("b"), options = signal<string[]>([]);
+    const props: Record<string, unknown> = { value: "spread" };
+    const root = container();
+    const stop = render(
+      <form>
+        <input value={name.value} />
+        <input value={name} />
+        <input type="checkbox" checked={name.peek() === "Ada"} />
+        <input type="checkbox" />
+        <input {...props} />
+        <input value="Ada" defaultValue="its own" />
+        <textarea value={name.value} />
+        <select value={city.value}><option value="a">A</option><option value="b">B</option></select>
+        <select><option value="a">A</option><option value="b" selected={city.peek() === "b"}>B</option></select>
+        <select value={city.value}>{() => options.value.map((o) => <option value={o}>{o}</option>)}</select>
+      </form>,
+      root,
+    );
+    const form = root.querySelector("form")! as HTMLFormElement;
+    const fields = () => [...form.querySelectorAll<HTMLInputElement>("input, textarea, select")];
+    const values = () => fields().map((el) => (el.getAttribute("type") === "checkbox" ? el.checked : el.value)).join(" ");
+    // (the last one's options come after it)
+    options.value = ["a", "b"];
+    expect(values()).toBe("Ada Ada true false spread Ada Ada b b b");
+    // changed by the app, then by the reader
+    name.value = "Bob";
+    city.value = "a";
+    for (const el of fields()) el.getAttribute("type") === "checkbox" ? (el.checked = !el.checked) : (el.value = el.nodeName === "SELECT" ? "a" : "typed");
+    form.reset();
+    expect(values()).toBe("Ada Ada true false spread its own Ada b b b");
+    stop();
+  });
+  test("a reset goes back to a default written with the value, an empty one too, and to nothing that came later (#624)", () => {
+    const on = signal(false);
+    const Field = (p: Record<string, unknown>) => <input {...p} />;
+    const root = container();
+    document.body.appendChild(root as never);
+    const stop = render(
+      <form>
+        <input defaultValue="" value="q" />
+        <input value="q" defaultValue="" />
+        <Field defaultValue="" value="q" />
+        <textarea defaultValue="" value="q" />
+        <input type="checkbox" defaultChecked={false} checked={!on.peek()} />
+        <Field type="checkbox" defaultChecked={false} checked />
+        <input type="checkbox" defaultValue="" value="v" checked={!on.peek()} />
+        <input {...(on.value ? { value: "later" } : {})} />
+        <input type="checkbox" {...(on.value ? { checked: true } : {})} />
+        <select {...(on.value ? { value: "b" } : {})}><option value="a">A</option><option value="b">B</option></select>
+      </form>,
+      root,
+    );
+    const form = root.querySelector("form")! as HTMLFormElement;
+    const values = () => [...form.querySelectorAll<HTMLInputElement>("input, textarea, select")].map((el) => (el.getAttribute("type") === "checkbox" ? el.checked : el.value));
+    expect(values()).toEqual(["q", "q", "q", "q", true, true, true, "", false, "a"]);
+    on.value = true;
+    if (process.env.FK_COMPILE !== "0") expect(values().slice(7)).toEqual(["later", true, "b"]);
+    form.reset();
+    expect(values()).toEqual(["", "", "", "", false, false, true, "", false, "a"]);
+    stop();
+    root.remove();
+  });
   test("a server function given as a value is never called: a form's action is its URL (#490)", () => {
     let calls = 0;
     const fn = Object.assign(async () => void calls++, { url: "/__fk/fn/lib%2Ff.ts%23wipe" });

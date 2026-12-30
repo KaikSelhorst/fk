@@ -315,6 +315,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `<input type="range" value={150} max={200}>` made in the browser shows 150, as when the page
   is loaded; it showed 100. So does one whose `max`, `min` or `step` changes after its value,
   unless the reader has moved it (#623)
+- A form's reset goes back to the values its fields came with when the page was reached by a
+  link too; it emptied them. A field made in the browser has its first `value`, `checked` or
+  `selected` as its default (the attribute), as the server's HTML does (#624)
+- `<select value={city}>{() => options.value.map(…)}</select>` shows the option of its value
+  when the options change; it showed the first one (#624)
 - Components: a dialog, a popover, a menu or an element with `leave` that has a spinner in
   it (or a paused animation, or one that follows the scroll) closes: it waited for an end
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
