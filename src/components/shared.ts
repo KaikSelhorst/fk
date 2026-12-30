@@ -1,6 +1,6 @@
 // What fk's components share (src/components/*, see GUIDELINES.md, "Components"):
 // a signal the app owns, and the value an element stands for in it.
-import { $delegate } from "../dom";
+import { $below, $delegate, $hear, $listenIn, type Crossing, type Root } from "../dom";
 import type { Signal } from "../reactive";
 
 /** The signal a component is tied to: any value (which tab, which dialog), or a boolean. */
@@ -24,27 +24,33 @@ export const off = (s: State, value: unknown) => {
   s.value = Array.isArray(v) ? v.filter((x) => x !== value) : value === undefined && typeof v === "boolean" ? false : null;
 };
 
-let ids = 0;
+/** The last id given, the page's: another copy of fk on it (a widget built apart) goes on from there. */
+const page = () => document as Document & { $ids?: number };
 /** The element's id, given one if it has none (for aria-controls, aria-labelledby, aria-activedescendant): `fk-<n>`, never the server's (`fk-s…`). */
 export const idOf = (el: Element) => {
   let id = el.getAttribute("id");
-  if (!id) el.setAttribute("id", (id = `fk-${++ids}`));
+  if (!id) el.setAttribute("id", (id = `fk-${(page().$ids = (page().$ids ?? 0) + 1)}`));
   return id;
 };
 
-type Acting = EventTarget & { $act?: (e: MouseEvent) => void };
-/** The roots listened on: the document, and the shadow roots fk's components are in. */
-const roots = new WeakSet<object>();
+type Acting = Root & { $act?: (e: MouseEvent) => void };
+/** The key of the components' clicks at a root (see Root in src/dom.ts), and whether they are listened to. */
+const ACT = "$click";
+let acting = false;
 
-/** Each element's click, the innermost first, once per click (`$fk`: acted on), unless the app called `preventDefault()`. */
-const act = (e: Event & { $fk?: true }) => {
-  if (e.$fk || e.defaultPrevented) return;
-  e.$fk = true;
-  for (const n of e.composedPath() as Acting[]) n.$act?.(e as MouseEvent);
-};
-
-/** Listens on `root` for clicks, after fk's own delegated listener there (installed first). */
-const listen = (root: Node) => roots.has(root) || (roots.add(root), $delegate("click"), root.addEventListener("click", act));
+/**
+ * Each element's click, the innermost first, unless the app called `preventDefault()`. A shadow root's listener leaves
+ * what is in its slots to the root that one is in, whose handlers are still to run; not when the event stops there.
+ */
+function act(this: Node, e: Crossing) {
+  if (e.defaultPrevented) return;
+  for (const n of $below(this, e) as Acting[]) {
+    const root = e.$by?.get(n);
+    if (root === null || (root !== this && this.nodeType === 11 && !e.cancelBubble)) continue;
+    e.$by?.set(n, null);
+    n.$act?.(e as MouseEvent);
+  }
+}
 
 /**
  * `fn` on a click on `el` or inside it, after the app's own handlers: a delegated `onClick` runs from
@@ -52,19 +58,16 @@ const listen = (root: Node) => roots.has(root) || (roots.add(root), $delegate("c
  * already changed (#96). The document's listener, added after fk's (a page's module loaded later
  * delegates its clicks first), runs after them, even past one that stopped the event going up (both
  * are on the document). One that calls `preventDefault()` keeps the state, as the platform's
- * invokers do. In a shadow root its root listens too, as fk's delegation does (`listenIn`): seen
- * from the document, a closed one's nodes are not in the event's path (#101).
+ * invokers do. In a shadow root or another document its root listens too, as fk's delegation does
+ * (`$listenIn`): seen from the document, a closed one's nodes are not in the event's path (#101).
  */
 export const click = (el: Element, fn: (e: MouseEvent) => void) => {
   const a = el as Acting;
   const prev = a.$act;
   a.$act = prev ? (e) => (prev(e), fn(e)) : fn;
-  listen(document);
+  if (!acting) (acting = true), $delegate("click"), $hear(ACT, "click", act);
   // its root once it is in it (a template's element is put in after it is tied)
-  later(() => {
-    const r = el.getRootNode() as Node & { host?: Element };
-    if (r.host !== undefined) listen(r);
-  });
+  later(() => $listenIn(el));
 };
 
 /** What runs once the change that made the elements is done: one microtask for all (a list of a thousand rows, not a thousand). */

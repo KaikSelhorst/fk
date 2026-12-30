@@ -1,5 +1,9 @@
 import { container, document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fk } from "../src/build/plugin";
 import { batch, context, effect, For, render, signal, onCleanup, untrack } from "fk";
 
 describe("dom", () => {
@@ -441,6 +445,80 @@ describe("dom", () => {
     render(<div class={{ a: on }} style={{ color: () => (on.value ? "red" : undefined) }} />, root);
     on.value = true;
     expect(root.innerHTML).toBe('<div class="a" style="color: red;"></div>');
+  });
+
+  test("two copies of fk on a page (a widget built apart): each handler runs once, in its own batch, and no id is given twice (#659)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fk-copies-"));
+    try {
+      const copies = [];
+      for (const naming of ["a.js", "b.js"]) {
+        const r = await Bun.build({ entrypoints: [join(import.meta.dir, "copies/app.tsx")], outdir: dir, target: "browser", naming, plugins: [fk()] });
+        expect(r.success).toBe(true);
+        const root = container();
+        document.body.appendChild(root as never);
+        copies.push({ root, ...((await import(join(dir, naming))) as typeof import("./copies/app")).start(root) });
+      }
+      await Bun.sleep(1);
+      for (const { root } of copies) for (const button of root.querySelectorAll("button")) fire(button, "click");
+      expect(copies.map(({ n, seen }) => [n.value, seen])).toEqual([[1, ["00", "11"]], [1, ["00", "11"]]]);
+      // (the components are the compiler's)
+      if (process.env.FK_COMPILE !== "0") {
+        const lists = copies.map(({ root }) => root.querySelector("ul")!);
+        for (const list of lists) list.focus(), fire(list, "keydown", { key: "ArrowDown" });
+        const active = lists.map((l) => l.getAttribute("aria-activedescendant"));
+        expect(active.map((id, i) => lists[i]!.contains(document.getElementById(id!) as never))).toEqual([true, true]);
+        expect(new Set(active).size).toBe(2);
+      }
+      for (const { root, stop } of copies) stop(), root.remove();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("what is in a shadow root's slot: its handlers run once, then those around the slot, then the page's (#677)", () => {
+    for (const inner of ["open", "closed"] as const)
+      for (const outer of ["open", "closed"] as const) {
+        const seen: string[] = [];
+        const host = (mode: "open" | "closed", content: () => unknown) => (el: Element) => void render(content, el.attachShadow({ mode }) as unknown as Element);
+        const root = container();
+        document.body.appendChild(root as never);
+        // a card in the shadow root of another, its slot in that one's
+        const card = host(inner, () => <section onClick={() => seen.push("inner")} onChange={() => seen.push("changed")}><slot /></section>);
+        const stop = render(
+          () => (
+            <main onClick={() => seen.push("page")}>
+              <div ref={host(outer, () => <article onClick={() => seen.push("outer")}><div ref={card}><slot /></div></article>)}>
+                <button onClick={() => seen.push("button")}>B</button>
+                <i onClick={(e) => (e.stopPropagation(), seen.push("stopped"))} />
+                <input onChange={() => seen.push("input")} />
+              </div>
+            </main>
+          ),
+          root,
+        );
+        const [button, i, input] = ["button", "i", "input"].map((t) => root.querySelector(t)!);
+        const click = new Event("click", { bubbles: true, composed: true });
+        const sent = (el: Element, e: Event) => ((seen.length = 0), el.dispatchEvent(e), seen.join());
+        // the same event, twice
+        expect([sent(button!, click), sent(button!, click)]).toEqual(Array(2).fill("button,inner,outer,page"));
+        expect([sent(i!, click), sent(input!, new Event("change", { bubbles: true }))]).toEqual(["stopped", "input,changed"]);
+        // what the slot is in, clicked itself
+        expect(sent(root.querySelector("div")!, click)).toBe("page");
+        stop();
+        root.remove();
+      }
+  });
+
+  test("an event sent again runs the handlers each time, at another element too (a script that fills in a form)", () => {
+    const seen: string[] = [];
+    const root = container();
+    document.body.appendChild(root as never);
+    const stop = render(() => <form><input id="a" onInput={(e) => seen.push(e.currentTarget.id)} /><input id="b" onInput={(e) => seen.push(e.currentTarget.id)} /></form>, root);
+    const input = new Event("input", { bubbles: true });
+    for (const field of [...root.querySelectorAll("input"), ...root.querySelectorAll("input")]) field.dispatchEvent(input);
+    expect(seen).toEqual(["a", "b", "a", "b"]);
+    stop();
+    root.remove();
   });
 
   test("after a delegated click, a window listener sees the window as currentTarget (#189)", () => {
