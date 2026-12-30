@@ -325,6 +325,19 @@ describe("dom", () => {
       rmSync(dir, { recursive: true });
     }
   });
+
+  test("an event sent again runs the handlers each time, at another element too (a script that fills in a form)", () => {
+    const seen: string[] = [];
+    const root = container();
+    document.body.appendChild(root as never);
+    const stop = render(() => <form><input id="a" onInput={(e) => seen.push(e.currentTarget.id)} /><input id="b" onInput={(e) => seen.push(e.currentTarget.id)} /></form>, root);
+    const input = new Event("input", { bubbles: true });
+    for (const field of [...root.querySelectorAll("input"), ...root.querySelectorAll("input")]) field.dispatchEvent(input);
+    expect(seen).toEqual(["a", "b", "a", "b"]);
+    stop();
+    root.remove();
+  });
+
   test("after a delegated click, a window listener sees the window as currentTarget (#189)", () => {
     const root = container();
     let seen: unknown = null;

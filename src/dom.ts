@@ -1228,10 +1228,19 @@ const installed = new Set<string>();
 const shadows = new Set<Node>();
 
 /**
- * What the copies of fk on a page share: two apps built apart, a widget in a page made with fk. Each listens on the
- * document, and the first one there calls the handlers of all (they are on the elements), in the batch of each.
+ * What the copies of fk on a page share: two apps built apart, a widget in a page made with fk. A root has one
+ * listener for each event (`$on`: their names), whichever copy adds it, and it calls the handlers of all (they are
+ * on the elements), in the batch of each (`$fk`).
  */
+type Root = Node & { $on?: Set<string> };
 type Page = Document & { $fk?: typeof batchCall };
+
+function listen(root: Root, name: string) {
+  const on = (root.$on ??= new Set());
+  if (on.has(name)) return;
+  on.add(name);
+  root.addEventListener(name, dispatch);
+}
 
 function delegate(name: string) {
   if (installed.has(name)) return;
@@ -1240,8 +1249,8 @@ function delegate(name: string) {
     (document as Page).$fk = others === undefined ? batchCall : (fn, self, arg) => others(() => batchCall(fn, self, arg), null, null);
   }
   installed.add(name);
-  document.addEventListener(name, dispatch);
-  for (const r of shadows) r.addEventListener(name, dispatch);
+  listen(document, name);
+  for (const r of shadows) listen(r, name);
 }
 
 /** `n`'s shadow root, if it is in one: its events delegated there too (a web component's content). */
@@ -1249,13 +1258,10 @@ function listenIn(n: Node) {
   const r = n.getRootNode?.() as (Node & { host?: Element }) | undefined;
   if (r?.host === undefined || shadows.has(r)) return;
   shadows.add(r);
-  for (const name of installed) r.addEventListener(name, dispatch);
+  for (const name of installed) listen(r, name);
 }
 
-function dispatch(this: Node, e: Event & { $at?: Node }) {
-  // (another copy of fk was first here, and has called every handler)
-  if (e.$at === this) return;
-  e.$at = this;
+function dispatch(this: Node, e: Event) {
   (document as Page).$fk!(bubble, this, e);
 }
 
