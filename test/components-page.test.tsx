@@ -271,6 +271,33 @@ describe.skipIf(!compiled)("components in the page", () => {
       }
     });
 
+  test("a list's row that something else took out of the page, or put elsewhere, then moved: put back, and the list goes on (#602)", async () => {
+    const rows = signal<string[]>([]);
+    const lists: Record<string, () => any> = {
+      elements: () => <ul id="list">{rows.value.map((r) => <li>{r}</li>)}</ul>,
+      texts: () => <ul id="list">{rows.value.map((r) => r)}</ul>,
+      For: () => <ul id="list"><For each={rows.value}>{(r) => <li>{r}</li>}</For></ul>,
+    };
+    for (const [kind, made] of Object.entries(lists))
+      for (const how of ["removed", "in a <font>, translated", "elsewhere"]) {
+        rows.value = ["a", "b", "c"];
+        await page(() => <main>{made()}<p id="other" /></main>);
+        const list = $("list");
+        const first = [...list.childNodes].find((n: any) => n.textContent === "a") as any;
+        // what the translation leaves in its place
+        const font = document.createElement("font") as any;
+        if (how === "in a <font>, translated") list.insertBefore(font, first);
+        how === "elsewhere" ? $("other").appendChild(first) : list.removeChild(first);
+        const read = () => [...list.childNodes].filter((n) => n !== font).map((n: any) => (n.nodeType === 8 ? "" : n.textContent)).join("");
+        for (const [next, text] of [[["b", "c", "a"], "bca"], [["b", "c", "a", "d"], "bcad"], [["c", "a", "d"], "cad"]] as const) {
+          rows.value = [...next];
+          expect([kind, how, read()]).toEqual([kind, how, text]);
+        }
+        stop!();
+        host.remove();
+      }
+  });
+
   test("a menu with two buttons: closed, the focus goes back to the one that opened it (#605)", async () => {
     const open = signal(false);
     await page(() => (

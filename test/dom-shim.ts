@@ -165,9 +165,9 @@ class MNode {
   }
   /** moved within its tree, never out of the page meanwhile: the top layer, a popover and the focus stay (#602) */
   moveBefore(n: MNode, ref: MNode | null) {
-    if (n.getRootNode({ composed: true }) !== this.getRootNode({ composed: true })) throw new Error("moveBefore: from another tree");
+    if (n.getRootNode({ composed: true }) !== this.getRootNode({ composed: true })) throw new DOMException("moveBefore: from another tree", "HierarchyRequestError");
     if (ref === n) ref = n.nextSibling;
-    if (ref !== null && ref.parentNode !== this) throw new Error("moveBefore: ref is not a child");
+    if (ref !== null && ref.parentNode !== this) throw new DOMException("moveBefore: ref is not a child", "NotFoundError");
     const from = n.parentNode!;
     from.childNodes.splice(from.childNodes.indexOf(n), 1);
     this.childNodes.splice(ref === null ? this.childNodes.length : this.childNodes.indexOf(ref), 0, n);
