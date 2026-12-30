@@ -469,6 +469,8 @@ class MElement extends MNode {
 
   // reflected attributes
   get id(): string {
+    // a form's fields are its properties by name, before its own (all of them are, in the browser)
+    if (this.localName === "form") for (const f of this.querySelectorAll("input")) if (f.getAttribute("name") === "id") return f as never;
     return this.getAttribute("id") ?? "";
   }
   set id(v: string) {
@@ -907,6 +909,9 @@ class MDocument extends MNode {
   }
   hasFocus() {
     return true;
+  }
+  get defaultView(): any {
+    return (this as unknown) === document ? window : null;
   }
 }
 
