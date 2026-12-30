@@ -25,7 +25,7 @@
 //
 // It is its own entry point: apps that do not import it pay nothing for it.
 import { $attr, $child, $el, $ref, FkElement, For, onMount } from "./dom";
-import { access, memo, onCleanup, signal, untrack, type Reactive, type ReadonlySignal } from "./reactive";
+import { access, memo, onCleanup, renderEffect, signal, untrack, type Reactive, type ReadonlySignal } from "./reactive";
 
 export interface VirtualListProps<T> {
   /** the items: an array, a signal or a store array */
@@ -74,17 +74,16 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   const size = memo(() => Math.min(total.value, Math.ceil(viewport.value / h) + 1 + 2 * (props.overscan ?? 3)));
   // the window's first index, kept inside the list
   const start = memo(() => Math.max(0, Math.min(Math.floor(offset.value / h) - (props.overscan ?? 3), total.value - size.value)));
+  // what has the focus in the list, as its rows change
+  let focused: HTMLElement | null = null;
   // the pool, in the list's order, and the index that each row shows
   const pool = memo<Map<Row, number>>((rows = new Map()) => {
     const s = start.value;
     const n = size.value;
     const count = total.value;
-    // what has the focus, if it is in the list (which may be in a shadow root); not asked as the list is made
-    const active = () => (outer.getRootNode() as Document).activeElement as HTMLElement | null;
-    const a = typeof document !== "undefined" && rows.size > 0 ? active() : null;
-    const focused = a != null && a !== outer && outer.contains(a) ? a : null;
-    // its row moved in a browser with no moveBefore(), which takes the focus off it: given back
-    if (focused !== null) queueMicrotask(() => focused.isConnected && active() !== focused && focused.focus({ preventScroll: true }));
+    // (which may be in a shadow root; not asked as the list is made)
+    const a = typeof document !== "undefined" && rows.size > 0 ? ((outer.getRootNode() as Document).activeElement as HTMLElement | null) : null;
+    focused = a != null && a !== outer && outer.contains(a) ? a : null;
     const kept: Row[] = [];
     const free: Row[] = [];
     const next = new Map<Row, number>();
@@ -111,8 +110,8 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
       return i < l.length ? (last = l[i]!) : last;
     });
     const el = (r.el = $el("div"));
-    // (the row with the focus, far below in a list past MAX: at the content's end, not making it taller)
-    $attr(el, "style", () => `position:absolute;top:0;left:0;right:0;height:${h}px;transform:translateY(${Math.min(index.value * h - shift.value, height.value)}px)`);
+    // (the row with the focus, far below in a list past MAX: the content's last, not making it taller)
+    $attr(el, "style", () => `position:absolute;top:0;left:0;right:0;height:${h}px;transform:translateY(${Math.min(index.value * h - shift.value, height.value - h)}px)`);
     $child(el, props.children(item, index), false);
     return el;
   };
@@ -144,6 +143,15 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   }
   outer.addEventListener("scroll", () => (top.value = outer.scrollTop), { passive: true });
   $child(outer, new FkElement(Inner, {}), false);
+  // the rows moved (the For is done with this change), in a browser with no moveBefore(): it took the focus off
+  // the row that had it, given back at once, so what the app does with the focus next is what stays
+  renderEffect(() => {
+    pool.value;
+    const a = focused;
+    focused = null;
+    // (nothing has it: asked of the page, as a shadow root says nothing of what has it outside)
+    if (a?.isConnected && (document.activeElement ?? document.body) === document.body) untrack(() => a.focus({ preventScroll: true }));
+  });
 
   let ro: ResizeObserver | undefined;
   onMount(() => {

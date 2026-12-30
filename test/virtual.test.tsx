@@ -149,31 +149,92 @@ describe("VirtualList", () => {
     expect(texts()).toEqual(range(15, 2));
   });
 
-  test("scrolled away and back in a browser with no moveBefore(), which takes the focus off a row it moves: the focus is given back (#639)", async () => {
-    const proto = Object.getPrototypeOf(Object.getPrototypeOf(document.createElement("p")));
-    const { moveBefore } = proto;
-    delete proto.moveBefore;
-    try {
-      const root = mountInPage(() => (
-        <VirtualList each={range(1000)} rowHeight={10} height={100} overscan={2}>
-          {(item: any) => <button>{item}</button>}
-        </VirtualList>
-      ));
-      const button = parts(root).rows[3].firstChild;
-      button.focus();
-      for (const px of [250, 0, 5000, 20, 9900, 60]) {
-        scrollTo(root, px);
+  for (const where of ["the page", "a shadow root"])
+    test(`scrolled away and back in a browser with no moveBefore(), which takes the focus off a row it moves: the focus is given back, in ${where} (#639)`, async () => {
+      const proto = Object.getPrototypeOf(Object.getPrototypeOf(document.createElement("p")));
+      const { moveBefore } = proto;
+      delete proto.moveBefore;
+      try {
+        const root = mountInPage(() => (
+          <VirtualList each={range(1000)} rowHeight={10} height={100} overscan={2}>
+            {(item: any) => <button>{item}</button>}
+          </VirtualList>
+        ));
+        const host = document.createElement("div") as any;
+        document.body.append(host);
+        if (where !== "the page") host.attachShadow({ mode: "open" }).append(root);
+        const active = () => (root as any).getRootNode().activeElement;
+        const button = parts(root).rows[3].firstChild;
+        button.focus();
+        for (const px of [250, 0, 5000, 20, 9900, 60]) {
+          scrollTo(root, px);
+          await tick();
+          expect([px, active() === button, button.textContent]).toEqual([px, true, "row 3"]);
+        }
+        // the reader's own move of the focus is left alone
+        parts(root).rows.at(-1).firstChild.focus();
+        scrollTo(root, 3000);
         await tick();
-        expect([px, (document as any).activeElement === button, button.textContent]).toEqual([px, true, "row 3"]);
+        expect(active().textContent).toBe("row 18");
+        host.remove();
+      } finally {
+        proto.moveBefore = moveBefore;
       }
-      // the reader's own move of the focus is left alone
-      parts(root).rows.at(-1).firstChild.focus();
-      scrollTo(root, 3000);
-      await tick();
-      expect((document as any).activeElement.textContent).toBe("row 18");
-    } finally {
-      proto.moveBefore = moveBefore;
-    }
+    });
+
+  for (const how of ["moveBefore", "insertBefore, where a browser has no moveBefore"])
+    test(`the focus the app gives elsewhere as the list changes stays there, with ${how} (#639)`, async () => {
+      const proto = Object.getPrototypeOf(Object.getPrototypeOf(document.createElement("p")));
+      const { moveBefore } = proto;
+      if (how !== "moveBefore") delete proto.moveBefore;
+      try {
+        const items = signal(range(200));
+        const field = signal(false);
+        const focus = (el: any) => queueMicrotask(() => el.focus());
+        const root = mountInPage(() => (
+          <main>
+            <VirtualList each={items} rowHeight={10} height={100} overscan={2}>
+              {(item: any) => <button>{item}</button>}
+            </VirtualList>
+            <button id="undo">Undo</button>
+            {() => field.value && <input id="field" ref={focus} />}
+          </main>
+        ));
+        const outer = { firstChild: (root as any).firstChild.firstChild } as any;
+        const active = () => (document as any).activeElement;
+        const undo = root.querySelector("#undo") as any;
+        const drop = () => (items.value = items.value.filter((x) => x !== active().textContent));
+        const ways: [string, () => unknown, () => unknown][] = [
+          ["focused after", () => (drop(), undo.focus()), () => undo],
+          ["a field that takes it in a microtask", () => ((items.value = ["new", ...items.value]), (field.value = true)), () => root.querySelector("#field")],
+          ["taken off", () => (drop(), active().blur()), () => document.body],
+          // (nothing done with it: on the item that took its place)
+          ["left", drop, () => parts(outer).rows[3].firstChild],
+        ];
+        for (const [name, change, want] of ways) {
+          parts(outer).rows[3].firstChild.focus();
+          change();
+          await tick();
+          expect([name, active() === want()]).toEqual([name, true]);
+        }
+      } finally {
+        proto.moveBefore = moveBefore;
+      }
+    });
+
+  test("the row with the focus, far below in a list past the tallest an element is made: the content no taller (#639)", () => {
+    const items = signal(Array.from({ length: 600_000 }, (_, i) => i));
+    const root = mountInPage(() => (
+      <VirtualList each={items} rowHeight={40} height={200} overscan={2}>
+        {(item: any) => <button>{item}</button>}
+      </VirtualList>
+    ));
+    scrollTo(root, 14_000_000);
+    const row = parts(root).rows.at(-1);
+    row.firstChild.focus();
+    scrollTo(root, 0);
+    const y = Math.max(...parts(root).rows.map((r: any) => Number(/translateY\((-?[\d.]+)px\)/.exec(r.attributes.get("style"))![1])));
+    expect([row.isConnected, y]).toEqual([true, 15_000_000 - 40]);
   });
 
   test("the row with the focus, its item gone from the list: gone too", () => {
