@@ -52,7 +52,7 @@ export type Export =
 export const LOADS = ["load", "paths"];
 
 /** A top-level statement (or one declarator of a `const`/`let`/`var` with several). */
-interface Item {
+export interface Item {
   start: number;
   end: number;
   /** the runtime names it declares */

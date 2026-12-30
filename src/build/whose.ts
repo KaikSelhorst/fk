@@ -13,13 +13,10 @@
 //     (`track(API)` is as `createTable(API)`), `fetch`, which each visitor would call, or a list, an object or a
 //     secret, which would be sent. The build stops.
 //
-// A function that names what only the server has where a page never runs it (`function setup() { if (isServer)
-// db.on(…); else start(); }`, then `setup()`) is asked what the page runs of it: when that does something, and names
-// none of it, the build stops, as the page's part would go with the server's (#582).
-//
-// One that stays goes without its arm for the server (`if (isServer) db.on(…); else start(API)`). Such a part inside
-// the page's own, or in a function it calls, is not taken out, and Bun reads the imports it names before it drops it:
-// the build stops, unless `typeof window` is written there, which Bun answers first.
+// An arm for the server (`if (isServer) db.on(…); else start(API)`) is not the page's, and goes, in a function too:
+// `isServer` is read as the `typeof window` it stands for (see side.ts, #585), which Bun answers before it reads the
+// imports. One asked in a way that is read at the top of a file only (`if (!globalThis.window)`, in a function) stays
+// there: the build stops for what it names, and for a function with a part for the page too (#582).
 import { isBuiltin } from "node:module";
 import { askWindow, BROWSER, holdsSecret, named, reached } from "./kept";
 import type { sidesOf } from "./side";
@@ -225,6 +222,13 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
   /** only the server has it, when only its code uses it */
   const alone = (k: number) => changes(k) || !(items[k]!.pure || isValue(k) || isFunction(k)) || written(k);
 
+  /** whether a page does something in an item, by itself and in what it calls: `function setup() { if (isServer) db.on(…); }`, then `setup()`, does nothing there, and nor does one that only throws */
+  const does = (k: number, live: (k: number) => boolean) => {
+    const its = [k];
+    for (const i of its) for (const n of runOf(i).names) for (const j of declared.get(n) ?? []) if (!live(j) && !its.includes(j)) its.push(j);
+    return acts(its);
+  };
+
   /** the imports the page's code is known to name: what it uses only grows */
   const theirs = new Set<string>();
   const is = (k: number, { server, sure = server, live, load, used }: Known): Whose => {
@@ -279,5 +283,5 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     const sent = both.mine.find((j) => !(isFunction(j) || isValue(j)) || holdsSecret(statementOf(code, items[j]!), nameOf(j)));
     return sent !== undefined ? { is: "either", name: nameOf(sent) } : { is: "page", name: "" };
   };
-  return { is, inPage: (k: number) => namesOf(k).page };
+  return { is, does, inPage: (k: number) => namesOf(k).page };
 }

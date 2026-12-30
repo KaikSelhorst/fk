@@ -32,8 +32,8 @@
 // One that names no more of the server's than a text or a function is not told
 // by it: see whose.ts (#569).
 import { askWindow, asJavaScript, eachSide, forBrowser, live as reached, named } from "./kept";
-import { type Imported, sidesOf } from "./side";
-import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, statementOf, without } from "./split";
+import { askingWindow, type Imported, sidesOf } from "./side";
+import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, type Scan, scan, serverArms, statementOf, without } from "./split";
 import { DOES, type Whose, whoseOf, WRITTEN } from "./whose";
 
 /**
@@ -61,7 +61,8 @@ function unread(js: string, bodies: string[], route: boolean, file: string, why:
  * Its lines are kept. As it came when Bun cannot read it.
  */
 export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true, worth: Imported = () => undefined, shared: (() => string[])[] = [], needed: (name: string) => boolean = () => true): string {
-  let a = scan(code, undefined, loader === "tsx");
+  let a: Scan | string;
+  ({ code, read: a } = askingWindow(code, loader, worth));
   if (typeof a === "string") {
     // (a namespace: read as the JavaScript it is, or the whole module would keep what only the server uses)
     const js = asJavaScript(code, loader);
@@ -257,7 +258,16 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       whose.is(k, { server: (j) => (removed.has(j) || isLoad(j)) && !pages.has(j), sure: (j) => its.has(j) || isLoad(j), live: (j) => pages.has(j), load: (j) => loads.has(j), used: staying });
     /** it names what another statement of the page's does, and is not told to be the page's too */
     const notIts = (k: number) => isLent(k) && whoseIs(k).is !== "page";
+    /** statements that name the server's where a page never runs it, in a function: with nothing else for the page, they go */
+    const asking = items.some(({ start, end, names, pure }) => (names.length === 0 || pure) && /(?<![\w$\u0080-\uffff.])typeof[\s(]+(?:window|document)(?![\w$\u0080-\uffff])/.test(m.slice(start, end)));
+    const empty = (k: number) => {
+      if (!asking || items[k]!.names.length > 0) return false;
+      const all = reach([k], undefined, (j) => (live.has(j) ? [] : out(j)));
+      return [...all].some(server) && !whose.does(k, (j) => live.has(j));
+    };
     let left = all.filter((k) => items[k]!.names.length === 0 || runsAs(k));
+    for (const k of left) if (empty(k)) cut.add(k);
+    left = left.filter((k) => !cut.has(k));
     for (let more = true; more; ) {
       left = left.filter((k) => !live.has(k) || items[k]!.names.length === 0);
       const stay = left.filter((k) => {
