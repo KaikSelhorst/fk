@@ -344,6 +344,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Two copies of fk on a page (two apps built apart, a widget in a page made with fk): each
   delegated handler runs once (it ran once per copy: a message sent twice, a toggle that did
   nothing), and their components' ids are not the same. (#659)
+- `<Portal mount={popup.document.body}>`, `render()` in an iframe's document: `onClick`,
+  `onInput`, `onSubmit` and the others run there, and so do the components' clicks. They
+  did nothing. The components act too in a Portal whose `mount` goes to a closed shadow root
+  after it is made. (#657)
+- What is in the `<slot>` of a shadow root fk renders in: its handlers run once (they ran once for
+  each shadow root on the way), then those around the slot, which did not run. (#677)
 - `renderToString()` or `renderToStream()` in a route's `load`, before its first `await`: the
   page answers when it is loaded, as by a link. It was a 500, `null is not an object
   (evaluating 'data[k] = v')`. (#663)

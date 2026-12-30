@@ -358,6 +358,82 @@ describe.skipIf(!compiled)("components", () => {
     }
   });
 
+  test("a click's event sent again acts again; one in a shadow root acts there and on what the host is in, once each", async () => {
+    const { render } = await import("fk");
+    for (const mode of ["open", "closed"] as const) {
+      const [inner, outer] = [signal(false), signal(false)];
+      const root = await mount(() => <button toggle={outer}><i id="host" /></button>);
+      const shadow = byId(root, "host").attachShadow({ mode });
+      const stop = render(() => <button toggle={inner}>T</button>, shadow);
+      await tick();
+      const click = new Event("click", { bubbles: true, composed: true });
+      const seen = [1, 2, 3].map(() => (shadow.firstChild.dispatchEvent(click), [inner.value, outer.value]));
+      expect(seen).toEqual([[true, true], [false, false], [true, true]]);
+      stop();
+      root.remove();
+    }
+  });
+
+  test("a toggle in a shadow root's slot acts once, after the page's handlers: taken out by its own, or stopped there, too (#677)", async () => {
+    const { render } = await import("fk");
+    for (const mode of ["open", "closed"] as const) {
+      const on = { a: signal(false), gone: signal(false), stop: signal(false), kept: signal(false) };
+      const seen: unknown[] = [];
+      const root = await mount(() => (
+        <main onClick={(e) => (seen.push(on.a.value), (e.target as Element).id === "kept" && e.preventDefault())}>
+          <div id="host">
+            <button id="a" toggle={on.a}>A</button>
+            <button id="gone" toggle={on.gone} onClick={(e) => e.currentTarget.remove()}>B</button>
+            <button id="stop" toggle={on.stop} onClick={(e) => e.stopPropagation()}>C</button>
+            <button id="kept" toggle={on.kept}>D</button>
+          </div>
+        </main>
+      ));
+      document.body.appendChild(root as never);
+      const stop = render(() => <section onClick={() => seen.push("card")}><slot /></section>, byId(root, "host").attachShadow({ mode }));
+      await tick();
+      for (const id of ["a", "gone", "stop", "kept"]) byId(root, id).click();
+      expect([mode, ...Object.values(on).map((s) => s.value)]).toEqual([mode, true, true, true, false]);
+      expect(seen).toEqual(["card", false, "card", true, "card", true]);
+      stop();
+      root.remove();
+    }
+  });
+
+  test("in another document, a window's that the app opened or an iframe's: handlers and components act there, once (#657)", async () => {
+    const { Portal, render } = await import("fk");
+    const other = () => new (document.constructor as unknown as new () => Document)();
+    const [popup, second] = [other(), other()];
+    const on = signal(false);
+    const place = signal<Node | null>(null);
+    const seen: unknown[] = [];
+    const Panel = () => <button toggle={on} onClick={() => seen.push(on.value)}>T</button>;
+    const button = (d: { body: unknown }) => (d.body as HTMLElement).querySelector("button")!;
+    const root = await mount(() => (
+      <main>
+        <Portal mount={popup.body}><Panel /><input onInput={(e) => seen.push(e.currentTarget.value)} /></Portal>
+        <Portal mount={place}><Panel /></Portal>
+      </main>
+    ));
+    await tick();
+    button(popup).click();
+    expect([on.value, seen]).toEqual([true, [false]]);
+    fire(Object.assign(popup.body.querySelector("input")!, { value: "typed" }), "input");
+    expect(seen).toEqual([false, "typed"]);
+    // one whose mount goes to it later
+    button(document).click();
+    place.value = second.body;
+    await tick();
+    button(second).click();
+    expect([on.value, seen]).toEqual([true, [false, "typed", true, false]]);
+    // rendered in it
+    const stop = render(() => <Panel />, second.body);
+    (second.body.lastElementChild as HTMLButtonElement).click();
+    expect([on.value, seen.length]).toEqual([false, 5]);
+    stop();
+    root.remove();
+  });
+
   test("an onClick that calls preventDefault() keeps the state; one that stops the event still lets it change (#96)", async () => {
     const open = signal(true);
     const other = signal(true);
