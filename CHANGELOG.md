@@ -283,6 +283,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A module's `if (env.server) start(); else track()` no longer loses the arm that runs when
   the app's code changes that key: in a function given the object (`setup(env)`), by
   `Object.assign(env, { server: true })`, `env.set("server", true)` or a pattern (#591)
+- `globalThis.window || db.a || db.b`, or `start(globalThis.window || db.a)`, no longer sends
+  `db`'s connection: a page has a window, and never reads it. The same in a call, an object, a
+  template, a function and an assignment, with `??`, and with a constant that says the side
+  (`NAME || db.a`) (#626)
 - `if (track("open")) { if (isServer) log.info("up") }` calls `track` in the page again: with
   nothing but the server's in its arms, the test went with them, and nothing said so (#596)
 - `import { close } from "./db.js"` left in a `.js` or `.jsx` module that nothing there
