@@ -374,7 +374,8 @@ let keyboard = true;
 let unseen: MElement | null = null;
 export const scrolledTo: MElement[] = [];
 const layout = () => {
-  if (unseen && !(parseFloat(unseen.style.scale) > 1e3)) scrolledTo.push(unseen);
+  // (Firefox, with no scrollIntoViewIfNeeded(), the other way round: its scroll anchoring follows what is that large)
+  if (unseen && parseFloat(unseen.style.scale) > 1e3 !== "scrollIntoViewIfNeeded" in unseen) scrolledTo.push(unseen);
   unseen = null;
 };
 /** where Tab goes from, with nothing focused: the last element tapped */
@@ -746,6 +747,8 @@ class MElement extends MNode {
     (globalThis as any).window.scrolledTo = this;
     (globalThis as any).window.scrollBehavior = options?.behavior;
   }
+  /** (Chrome and Edge have it, Firefox does not) */
+  scrollIntoViewIfNeeded() {}
   /** `<template>` contents (a fragment), like the real DOM */
   content: MNode | null = this.nodeName === "TEMPLATE" ? Object.assign(new MNode(11, "#document-fragment"), { inert: true }) : null;
   get innerHTML(): string {
