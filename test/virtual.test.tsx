@@ -1,4 +1,4 @@
-import { container, fire } from "./dom-shim";
+import { container, document, fire } from "./dom-shim";
 import { afterEach, describe, expect, test } from "bun:test";
 import { render, signal, store } from "fk";
 import { VirtualList } from "fk/virtual";
@@ -7,6 +7,14 @@ let unmount: (() => void) | null = null;
 const mount = (code: () => any) => {
   const root = container();
   unmount = render(code, root);
+  return root;
+};
+/** In the page: only there can something have the focus. */
+const mountInPage = (code: () => any) => {
+  const root = mount(code);
+  document.body.append(root as any);
+  const stop = unmount!;
+  unmount = () => (stop(), root.remove());
   return root;
 };
 afterEach(() => {
@@ -69,15 +77,92 @@ describe("VirtualList", () => {
     ));
     const before = parts(root).rows;
     const texts = before.map((r) => r.textContent);
+    /** the rows in the document now: those of `before`, in `order` when it is given */
+    const same = (all: any[], order?: any[]) => {
+      const now = parts(root).rows;
+      return now.length === all.length && (order ? now.every((r, i) => r === order[i]) : now.every((r) => all.includes(r)));
+    };
     // one row down: the window starts at 0 still (overscan), then at 1
     scrollTo(root, 30);
     expect(shown(root)[0]).toEqual(["1:row 1", 10]);
-    expect(parts(root).rows).toEqual(before);
+    // the same rows, the one that left at the top now last
+    expect(same(before, [...before.slice(1), before[0]])).toBe(true);
     // only the row that left the window changed
     expect(before.filter((r, k) => r.textContent !== texts[k]).length).toBe(1);
     scrollTo(root, 5000);
     expect(shown(root)).toEqual(range(15, 498).map((t, i) => [`${498 + i}:${t}`, (498 + i) * 10] as const));
-    expect(parts(root).rows).toEqual(before);
+    expect(same(before)).toBe(true);
+  });
+
+  test("the rows are in the document in the list's order, scrolled anywhere: Tab, a screen reader and a copy follow it (#638)", () => {
+    const root = mount(() => (
+      <VirtualList each={range(1000)} rowHeight={10} height={100} overscan={2}>
+        {(item: any) => <p>{item}</p>}
+      </VirtualList>
+    ));
+    const { scroller } = parts(root);
+    for (const px of [30, 40, 90, 60, 5000, 5050, 9900, 4990, 0]) {
+      scrollTo(root, px);
+      const first = Math.max(0, Math.min(px / 10 - 2, 985));
+      expect([px, parts(root).rows.map((r) => r.textContent)]).toEqual([px, range(15, first)]);
+      expect(scroller.scrollTop).toBe(px);
+    }
+  });
+
+  test("the row with the focus keeps its item as the list scrolls, and what was typed in it; left, it goes (#639)", () => {
+    const seen: string[] = [];
+    const root = mountInPage(() => (
+      <VirtualList each={range(1000)} rowHeight={10} height={100} overscan={2}>
+        {(item: any) => (
+          <p>
+            <button onClick={() => seen.push(item.value)}>{item}</button>
+            <input />
+          </p>
+        )}
+      </VirtualList>
+    ));
+    const doc = document as any;
+    const texts = () => parts(root).rows.map((r) => r.textContent);
+    const field = parts(root).rows[3].querySelector("input");
+    field.focus();
+    field.value = "call";
+    // out of the window, further, back past it, and at the end: one more row, in the list's order
+    for (const [px, first] of [[250, 23], [5000, 498], [10, 0], [300, 28]] as const) {
+      scrollTo(root, px);
+      const window = range(15, first);
+      expect([px, texts()]).toEqual([px, first > 3 ? ["row 3", ...window] : window]);
+      const mine = parts(root).rows.find((r) => r.textContent === "row 3");
+      expect([px, doc.activeElement === field, field.value, mine.contains(field)]).toEqual([px, true, "call", true]);
+      expect(/translateY\(30px\)/.test(mine.getAttribute("style"))).toBe(true);
+      fire(mine.querySelector("button"), "click");
+    }
+    expect(seen).toEqual(["row 3", "row 3", "row 3", "row 3"]);
+    // the focus on another row: that one is kept from then on, and row 3 is the pool's again
+    const last = parts(root).rows.at(-1).querySelector("button");
+    last.focus();
+    scrollTo(root, 0);
+    expect(texts()).toEqual([...range(15), "row 42"]);
+    expect(doc.activeElement === last).toBe(true);
+    last.blur();
+    scrollTo(root, 10);
+    scrollTo(root, 40);
+    expect(texts()).toEqual(range(15, 2));
+  });
+
+  test("the row with the focus, its item gone from the list: gone too", () => {
+    const items = signal(range(1000));
+    const root = mountInPage(() => (
+      <VirtualList each={items} rowHeight={10} height={100} overscan={2}>
+        {(item: any) => <button>{item}</button>}
+      </VirtualList>
+    ));
+    scrollTo(root, 5000);
+    parts(root).rows[4].firstChild.focus();
+    scrollTo(root, 0);
+    expect(parts(root).rows.length).toBe(16);
+    items.value = range(100);
+    expect(parts(root).rows.map((r) => r.textContent)).toEqual(range(15));
+    expect((document as any).activeElement === document.body).toBe(true);
   });
 
   test("the window stays inside the list at its end", () => {
