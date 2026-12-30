@@ -716,12 +716,10 @@ export class Codegen {
           ops.push(this.binding(ref(path), a.name, v, svg, svgMode === 2, extra));
         }
       }
-      let held = -1;
       for (const a of attrs) {
         if (spread || a.kind === "spread") break;
         const name = a.name;
         if (name === "key") continue;
-        if (name === "value" && el.name === "input") held = ops.length;
         if (name === "ref") {
           refCode = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
           continue;
@@ -735,8 +733,6 @@ export class Codegen {
         }
         html += a.kind === "bool" && enumerated(name, true) !== null ? ` ${name}=${enumerated(name, true)}` : a.kind === "bool" || a.value === "" ? ` ${name}` : ` ${name}=${attrValue(this.url(name, a.value))}`;
       }
-      // an <input>'s value is set last: it is held to the type, min, max and step it has then
-      if (held >= 0) ops.push(...ops.splice(held, 1));
       // a link: the router marks the one to the current page (aria-current)
       // (`, 1`: its href may change while it is on the page, so it is watched)
       if (this.links && el.name === "a") {
