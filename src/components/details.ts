@@ -1,14 +1,23 @@
 // open on a <details> (compiled, see GUIDELINES.md, "Components"): given a signal, open while it holds the
 // element's `value` (a list: has it; truthy, with none), and opened or closed by its summary, the signal
 // follows. One value for several: an accordion, one open; a list: any open. Any other value: the attribute.
+import { hydrating } from "../dom";
 import { effect, untrack } from "../reactive";
 import { off, on, put, tied, type State } from "./shared";
 
 /** `open={signal}` on a <details> (compiled; `get` reads what is written). */
 export function $open(d: HTMLDetailsElement, get: () => unknown, value?: unknown) {
   const s = untrack(get) as State | null;
-  if ((s as { peek?: unknown } | null)?.peek === undefined) return void effect(() => (d.open = !!get()));
+  const signal = (s as { peek?: unknown } | null)?.peek !== undefined;
+  // opened or closed by the reader before the script ran (the server marks those it writes open): it stays so,
+  // unless the app has since said otherwise, and the `toggle` they missed is sent once the page is hydrated
+  const sent = d.hasAttribute("data-fk");
+  d.removeAttribute("data-fk");
+  let stays = hydrating() && d.open !== sent && (signal ? on(s!, value, false) : !!s) === sent;
+  if (stays) queueMicrotask(() => d.dispatchEvent(new ToggleEvent("toggle", { oldState: sent ? "open" : "closed", newState: sent ? "closed" : "open" })));
+  const set = (open: boolean) => (stays ? (stays = false) : (d.open = open));
+  if (!signal) return void effect(() => void set(!!get()));
   if (tied(d, "open")) return;
   d.addEventListener("toggle", () => (d.open ? on(s!, value, false) || put(s!, value) : on(s!, value, false) && off(s!, value)));
-  effect(() => (d.open = on(s!, value)));
+  effect(() => void set(on(s!, value)));
 }

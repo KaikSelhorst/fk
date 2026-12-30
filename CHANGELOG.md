@@ -317,6 +317,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `selected` as its default (the attribute), as the server's HTML does (#624)
 - `<select value={city}>{() => options.value.map(…)}</select>` shows the option of its value
   when the options change; it showed the first one (#624)
+- What the reader does before the page's script runs stays: a text typed, a box checked, an
+  option chosen, a `<details>` opened or closed. Hydration put back what the server wrote.
+  Once the page is hydrated the app's handlers get the `input` and the `change` they missed
+  (a `<details>`'s, `toggle`), so the signals follow (#625)
 
 ### Changed
 

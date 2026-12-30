@@ -1016,6 +1016,7 @@ export function $sui(name: string, s: unknown, value: unknown, typed: boolean, i
   if (name === "listbox") return ` role="listbox"${tabbed ? "" : ' tabindex="0"'}`;
   if (name === "menu") return ` role="menu" popover="${manual ? "manual" : ""}"`;
   if (name === "tooltip") return ' role="tooltip" popover="hint"';
-  if (name === "open") return on ? " open" : "";
+  // (marked: the reader may close it before the script runs, see $open)
+  if (name === "open") return on ? " open data-fk" : "";
   return name === "opens" || name === "closes" ? type : "";
 }
