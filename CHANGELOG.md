@@ -276,6 +276,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `Object.assign(env, { server: true })`, `env.set("server", true)` or a pattern (#591)
 - `if (track("open")) { if (isServer) log.info("up") }` calls `track` in the page again: with
   nothing but the server's in its arms, the test went with them, and nothing said so (#596)
+- `import { close } from "./db.js"` left in a `.js` or `.jsx` module that nothing there
+  names no longer sends the connection `close` uses to the browser: `db.js` loads, and
+  what is forgotten of it is not there (#590)
 - A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
   && log.info("up")` as its last statement, no longer stops the build ("a statement of it
   is not whole as fk reads it") (#585)
