@@ -15,7 +15,7 @@ import { dataByName, isDataFile, secretsIn } from "./data";
 import { newFiles } from "./files";
 import { forPage, keptSecrets, named } from "./kept";
 import { serverExports } from "./server-exports";
-import { withoutServerOnly } from "./server-only";
+import { withoutIdle, withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
 import { askingWindow, importedBy } from "./side";
 import { analyze, type Edit, ended, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
@@ -547,8 +547,10 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       const whose = browser && !options.hot && options.root !== undefined && entrypoints.every((e) => /\.[jt]sx?$/.test(e));
       let sides: ReturnType<typeof serverExports> | undefined;
       const NONE = new Set<string>();
+      const NOTHING = new Map<string, boolean>();
       const sidesOf = () => (sides ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC, files));
       const goneOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NONE : sidesOf().gone(path));
+      const idleOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NOTHING : sidesOf().idle(path));
       const usedOf = (path: string) => (whose ? (name: string) => sidesOf().used(path, name) : undefined);
       const files = newFiles();
       /** what the exports a module imports are worth on each side (a build's files are read once; fk dev's change) */
@@ -628,7 +630,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
         if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), sayKept(contents, source, path, "tsx", shared);
-        return { source, contents: whose && own ? forPage(contents, "tsx") : contents };
+        return { source, contents: whose && own ? withoutIdle(forPage(contents, "tsx"), idleOf(path), "tsx") : contents };
       };
       /** A .tsx/.jsx module, compiled. */
       const jsxModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
@@ -684,7 +686,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path)), false, loader) : whose && sidesOf().asks(path) ? askingWindow(fns.code, loader, worthOf(path)).code : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader, shared);
-        return { source, contents: whose ? forPage(contents, loader) : contents };
+        return { source, contents: whose ? withoutIdle(forPage(contents, loader), idleOf(path), loader) : contents };
       };
       /** A .ts/.js module of the app's. */
       const plainModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
