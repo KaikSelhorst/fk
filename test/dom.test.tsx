@@ -27,6 +27,155 @@ describe("dom", () => {
     expect(root.textContent).toBe("ab");
     stopList();
   });
+  test("a range's value is held to its own min, max and step, not to those it had as it was set (#623)", () => {
+    const at = signal({ value: 150, max: 200, min: -50, low: -20, half: 1.5, step: 0.5, type: "range" });
+    const given = { value: 150, max: 200, type: "range" };
+    let seen = "";
+    const Slider = (p: Record<string, unknown>) => <input type="range" {...p} />;
+    const root = container();
+    const stop = render(
+      <main>
+        <input type="range" value={at.value.value} max={at.value.max} ref={(el) => void (seen = el.value)} />
+        <input type="range" value={at.value.low} min={at.value.min} />
+        <input type="range" value={at.value.half} step={at.value.step} />
+        <input value={at.value.value} max={at.value.max} type={at.value.type as "range"} />
+        <input type="range" value="150" max={at.value.max} />
+        <input {...given} />
+        <Slider value={at.value.value} max={at.value.max} />
+      </main>,
+      root,
+    );
+    const values = () => [...root.querySelectorAll("input")].map((el) => el.value).join(" ");
+    expect(values()).toBe("150 -20 1.5 150 150 150 150");
+    expect(seen).toBe("150");
+    // all of them changed at once (with no compiler, `at.value.max` is read once)
+    at.value = { ...at.value, value: 350, max: 400, low: -90, min: -100, half: 0.25, step: 0.25 };
+    if (process.env.FK_COMPILE !== "0") expect(values()).toBe("350 -90 0.25 350 150 150 350");
+    stop();
+  });
+  test("a range's max that comes after its value gives back what was cut, not what the reader chose (#623)", () => {
+    const value = signal(150), max = signal(100);
+    const root = container();
+    const stop = render(<p><input type="range" value={value} max={max} /><input type="range" value={value} max={max} /></p>, root);
+    const [a, b] = [...root.querySelectorAll("input")] as [HTMLInputElement, HTMLInputElement];
+    expect(a.value).toBe("100");
+    b.value = "70";
+    max.value = 200;
+    expect([a.value, b.value]).toEqual(["150", "70"]);
+    max.value = 100;
+    batch(() => {
+      value.value = 180;
+      max.value = 300;
+    });
+    expect([a.value, b.value]).toEqual(["180", "180"]);
+    // the reader stops at the end, where the value was cut to: their number, not what is left of the app's
+    max.value = 100;
+    expect([a.value, b.value]).toEqual(["100", "100"]);
+    for (const at of ["60", "100"]) (b.value = at), fire(b, "input");
+    max.value = 200;
+    expect([a.value, b.value]).toEqual(["180", "100"]);
+    // until the app gives another
+    value.value = 190;
+    max.value = 100;
+    max.value = 200;
+    expect([a.value, b.value]).toEqual(["190", "190"]);
+    stop();
+  });
+  test("an onInput that gives a range its value back keeps what it gave, cut or not (#623)", () => {
+    const value = signal(150), max = signal(100);
+    const root = container();
+    const stop = render(<input type="range" value={value} max={max} onInput={(e) => (value.value = Number(e.currentTarget.value) + 80)} />, root);
+    const el = root.querySelector("input") as HTMLInputElement;
+    (el.value = "90"), fire(el, "input");
+    expect([value.value, el.value]).toEqual([170, "100"]);
+    max.value = 200;
+    expect(el.value).toBe("170");
+    stop();
+  });
+  test("an <input>'s props are read in the order written, its value too (#623)", () => {
+    const Fields = () => {
+      let n = 0;
+      const next = () => "x" + ++n;
+      const q = [150, 200];
+      const Dyn = (p: Record<string, unknown>) => <input {...p} />;
+      return (
+        <main>
+          <input value={next()} placeholder={next()} />
+          <input {...{}} value={next()} placeholder={next()} />
+          <Dyn value={next()} placeholder={next()} />
+          <input type="range" value={q.shift()} max={q.shift()} />
+        </main>
+      );
+    };
+    const root = container();
+    const stop = render(<Fields />, root);
+    const read = [...root.querySelectorAll("input")].map((el) => el.value + "/" + (el.getAttribute("placeholder") ?? el.getAttribute("max")));
+    expect(read).toEqual(["x1/x2", "x3/x4", "x5/x6", "150/200"]);
+    stop();
+  });
+  test("a form's reset goes back to what its fields came with, made in the browser too (#624)", () => {
+    const name = signal("Ada"), city = signal("b"), options = signal<string[]>([]);
+    const props: Record<string, unknown> = { value: "spread" };
+    const root = container();
+    const stop = render(
+      <form>
+        <input value={name.value} />
+        <input value={name} />
+        <input type="checkbox" checked={name.peek() === "Ada"} />
+        <input type="checkbox" />
+        <input {...props} />
+        <input value="Ada" defaultValue="its own" />
+        <textarea value={name.value} />
+        <select value={city.value}><option value="a">A</option><option value="b">B</option></select>
+        <select><option value="a">A</option><option value="b" selected={city.peek() === "b"}>B</option></select>
+        <select value={city.value}>{() => options.value.map((o) => <option value={o}>{o}</option>)}</select>
+      </form>,
+      root,
+    );
+    const form = root.querySelector("form")! as HTMLFormElement;
+    const fields = () => [...form.querySelectorAll<HTMLInputElement>("input, textarea, select")];
+    const values = () => fields().map((el) => (el.getAttribute("type") === "checkbox" ? el.checked : el.value)).join(" ");
+    // (the last one's options come after it)
+    options.value = ["a", "b"];
+    expect(values()).toBe("Ada Ada true false spread Ada Ada b b b");
+    // changed by the app, then by the reader
+    name.value = "Bob";
+    city.value = "a";
+    for (const el of fields()) el.getAttribute("type") === "checkbox" ? (el.checked = !el.checked) : (el.value = el.nodeName === "SELECT" ? "a" : "typed");
+    form.reset();
+    expect(values()).toBe("Ada Ada true false spread its own Ada b b b");
+    stop();
+  });
+  test("a reset goes back to a default written with the value, an empty one too, and to nothing that came later (#624)", () => {
+    const on = signal(false);
+    const Field = (p: Record<string, unknown>) => <input {...p} />;
+    const root = container();
+    document.body.appendChild(root as never);
+    const stop = render(
+      <form>
+        <input defaultValue="" value="q" />
+        <input value="q" defaultValue="" />
+        <Field defaultValue="" value="q" />
+        <textarea defaultValue="" value="q" />
+        <input type="checkbox" defaultChecked={false} checked={!on.peek()} />
+        <Field type="checkbox" defaultChecked={false} checked />
+        <input type="checkbox" defaultValue="" value="v" checked={!on.peek()} />
+        <input {...(on.value ? { value: "later" } : {})} />
+        <input type="checkbox" {...(on.value ? { checked: true } : {})} />
+        <select {...(on.value ? { value: "b" } : {})}><option value="a">A</option><option value="b">B</option></select>
+      </form>,
+      root,
+    );
+    const form = root.querySelector("form")! as HTMLFormElement;
+    const values = () => [...form.querySelectorAll<HTMLInputElement>("input, textarea, select")].map((el) => (el.getAttribute("type") === "checkbox" ? el.checked : el.value));
+    expect(values()).toEqual(["q", "q", "q", "q", true, true, true, "", false, "a"]);
+    on.value = true;
+    if (process.env.FK_COMPILE !== "0") expect(values().slice(7)).toEqual(["later", true, "b"]);
+    form.reset();
+    expect(values()).toEqual(["", "", "", "", false, false, true, "", false, "a"]);
+    stop();
+    root.remove();
+  });
   test("a server function given as a value is never called: a form's action is its URL (#490)", () => {
     let calls = 0;
     const fn = Object.assign(async () => void calls++, { url: "/__fk/fn/lib%2Ff.ts%23wipe" });

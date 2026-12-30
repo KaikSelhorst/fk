@@ -800,8 +800,6 @@ export interface Part {
   value: boolean;
   /** what is written for it when it goes (a question's answer) */
   by?: string;
-  /** the `b` of an `a || b` that is `a` in a page (see isTest): the question is not answered in its place */
-  spare?: boolean;
 }
 
 /** What is written for a part that goes. */
@@ -881,14 +879,13 @@ export function serverArms(m: string, part: Part, asks: Asks, page = false): Goe
  */
 const isTest = (part: Part, x: NonNullable<ReturnType<typeof armsOf>>, says: boolean | undefined) => part.value && x.values && x.arms.length === 1 && says !== undefined && x.when[0] !== says;
 
-/** The arms of a statement that a page never runs, by what its questions answer there; with those `questions` too. */
+/** The arms of a statement that a page never runs, by what its questions answer there; with those `questions` too, but for one that is the value (see isTest). */
 export function neverRun(m: string, part: Part, answer: Asks["answer"], questions = false): Part[] {
   const x = armsOf(m, ...part.range);
   if (x === null) return [];
   const says = answer(...x.test);
-  const spare = isTest(part, x, says);
-  const arms = x.arms.flatMap((range, i) => (says !== undefined && x.when[i] !== says ? [{ range, value: x.values, ...(spare && { spare }) }] : neverRun(m, { range, value: x.values }, answer, questions)));
-  return questions && says !== undefined && !spare ? [answered(x, says), ...arms] : arms;
+  const arms = x.arms.flatMap((range, i) => (says !== undefined && x.when[i] !== says ? [{ range, value: x.values }] : neverRun(m, { range, value: x.values }, answer, questions)));
+  return questions && says !== undefined && !isTest(part, x, says) ? [answered(x, says), ...arms] : arms;
 }
 
 /** What a page may run of a statement, its questions aside. */
@@ -1008,6 +1005,81 @@ export function armsOf(m: string, from: number, to: number): { test: [number, nu
   if (colon !== -1) return { test: [from, at], arms: [[at + 1, colon], [colon + 1, to]], when: [true, false], values: true };
   const by = or === -1 ? and : or;
   return at !== -1 || by === -1 ? null : { test: [from, by], arms: [[by + 2, to]], when: [or === -1], values: true };
+}
+
+/** What goes on with the value before it, and is no name of another statement. */
+const INFIX = /^(?:in|instanceof|as|satisfies|of|is|extends)$/;
+/** What a value comes after, and is no part of it. */
+const BEFORE = /^(?:return|throw|case|else|do|yield|default|const|let|var|export)$/;
+/** What goes with the value after it. */
+const PREFIX = /^(?:typeof|void|delete|await|new|async)$/;
+/**
+ * A value that is one of two, `a || b`, `a ?? b` or `a && b`: where `a` and `b` are, the answer of `a` that `when`
+ * runs `b`, and whether a statement may start at `a`, with the line before it having no `;`.
+ */
+export interface Either {
+  a: [number, number];
+  b: [number, number];
+  when: boolean;
+  starts: boolean;
+}
+/**
+ * Every one in the masked code `m`, at any depth: in a call, an object, a function's body. In `a || b || c` there are
+ * two: `a` and `b`, `a || b` and `c`. It reads no more than the operators, so the parser is to say that they are right.
+ */
+export function eithersOf(m: string): Either[] {
+  const all: Either[] = [];
+  const fresh = (at: number, starts = false) => ({ or: at, and: at, starts, waits: [] as Omit<Either, "b">[], from: [] as number[] });
+  let now = fresh(0);
+  const around: (typeof now)[] = [];
+  /** a value ended just before: a name there is another statement's */
+  let ended = false;
+  let last = "";
+  let past = 0;
+  /** the `b`s that end here: all, or only those of an `&&` */
+  const end = (at: number, ands = false) => {
+    while (now.waits.length > 0 && (!ands || now.waits.at(-1)!.when)) all.push({ ...now.waits.pop()!, b: [now.from.pop()!, at] });
+  };
+  for (const { 0: x, index: i } of m.matchAll(/\$\{|[\w$\u0080-\uffff]+|\?\.(?!\d)|=>|[=!]==?|[<>]=|(?:\*\*|<<|>>>?|\|\||&&|\?\?|[-+*/%&|^])=|\|\||&&|\?\?|\+\+|--|\S/g)) {
+    const word = /[\w$\u0080-\uffff]/.test(x[0]!) && x !== "${";
+    const key = last === "." || last === "?.";
+    if (ended && !key && ((word && !INFIX.test(x)) || (x === "!" && m.slice(past, i).includes("\n")))) {
+      end(i);
+      now = fresh(i, true);
+      ended = false;
+    }
+    if (word) {
+      // (`for (const x of a || b)`)
+      if (!key && (BEFORE.test(x) || (ended && x === "of"))) (now = fresh(i + x.length)), (ended = false);
+      else ended = key || !(PREFIX.test(x) || INFIX.test(x));
+    } else if (x === "${" || "([{".includes(x)) {
+      around.push(now);
+      now = fresh(i + x.length);
+      ended = false;
+    } else if (")]}".includes(x)) {
+      end(i);
+      now = around.pop() ?? fresh(i + 1);
+      ended = true;
+    } else if (x === "||" || x === "??") {
+      end(i);
+      now.waits.push({ a: [now.or, i], when: false, starts: now.starts });
+      now.from.push((now.and = i + 2));
+      ended = false;
+    } else if (x === "&&") {
+      end(i, true);
+      now.waits.push({ a: [now.and, i], when: true, starts: now.starts && now.and === now.or });
+      now.from.push(i + 2);
+      ended = false;
+    } else if (/^[,;:?]$|^=>?$|^(?![=!<>]=)[^=]+=$/.test(x)) {
+      end(i);
+      now = fresh(i + x.length, x === ";");
+      ended = false;
+    } else if (!(ended && /^(?:!|\+\+|--)$/.test(x))) ended = /["'`#]/.test(x) && !/[\w$]/.test(m[i + 1] ?? "");
+    last = x;
+    past = i + x.length;
+  }
+  end(m.length);
+  return all;
 }
 
 /** Where a `<` can only open types: a value starts there (`<A, B>(x: A) => x`, a cast), or it is a function's or a class's own. */

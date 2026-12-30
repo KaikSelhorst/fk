@@ -82,6 +82,11 @@ const Server = () => (
       On the server <code>effect()</code> and <code>onMount()</code> do not run, and a <code>Portal</code> renders when hydrated: code that
       needs the browser goes in them.
     </p>
+    <p>
+      The page is there before its script. What the reader does meanwhile stays (a text typed, a box checked, a{" "}
+      <code>&lt;details&gt;</code> opened), and once the page is hydrated your handlers get the <code>input</code> and the{" "}
+      <code>change</code> they missed, so the signals follow.
+    </p>
     <h2 id="shared">One module, every reader</h2>
     <p>
       In the browser a module is one page's. On the server it is loaded once, for every request: a signal or a store at its top level, given

@@ -10,7 +10,7 @@
 // used (see asWindow), by both of a build's readings of a module.
 import { type Changed, changedIn, doesChange, fileOf, type Files, isChanged, mayChange, newFiles, originOf } from "./files";
 import { reached } from "./kept";
-import { armsOf, doing, type Item, neverRun, type Scan, scan, statementOf } from "./split";
+import { armsOf, doing, type Either, eithersOf, type Item, neverRun, type Scan, scan, statementOf } from "./split";
 import { ACTS, ofServer, SERVER } from "./whose";
 
 type Loader = "tsx" | "ts" | "js";
@@ -391,6 +391,60 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     }
   };
 
+  /**
+   * The `b` of each `a || b`, `a ?? b` and `a && b` that is `a` in a page, wherever it is in an item: it is asked for
+   * where there is no window. `const w = globalThis.window || db.x`: `w` is the window, and not a yes or no, so no
+   * question can be written in its place (`its`: those that are).
+   */
+  const spares = (it: Item, its: Edit[]): Edit[] => {
+    const [text, masked] = [statementOf(code, it), statementOf(m, it)];
+    if (!/\|\||\?\?|&&/.test(masked) || !asks(masked)) return [];
+    const lead = leadOf(it, text);
+    const trimmed = ([from, to]: [number, number]): [number, number] => [from + /^\s*/.exec(masked.slice(from, to))![0].length, from + masked.slice(from, to).trimEnd().length];
+    const found = eithersOf(masked).filter(({ a, b, when }) => {
+      const [test, [from, to]] = [masked.slice(...a), trimmed(a)];
+      if (!asks(test) || ![...masked.slice(...b).matchAll(USES)].some(([, n]) => own(n!))) return false;
+      // (Bun answers it by itself)
+      if (ASKS.test(test) || its.some((e) => e.from <= lead + from && lead + to <= e.to && /^\(?!?\(typeof window [^?]*$/.test(e.by))) return false;
+      const says = inPage(lead + a[0], lead + a[1]);
+      return says !== undefined && says !== when && !changing(test);
+    });
+    if (found.length === 0) return [];
+    /** whether they are the two of it: the parser reads the same with each in parentheses */
+    const same = (some: Either[], open: string) => {
+      const marks = some.flatMap(({ a, b, starts }) => [trimmed(a), trimmed(b)].flatMap(([from, to], i) => [{ at: from, by: i === 0 && starts ? open : "(" }, { at: to, by: ")" }]));
+      let [r, at] = ["", 0];
+      for (const x of marks.sort((a, b) => a.at - b.at)) (r += text.slice(at, x.at) + x.by), (at = x.at);
+      try {
+        return writes(loader, {}).transformSync(`${r}${text.slice(at)}\n`) === as;
+      } catch {
+        return false;
+      }
+    };
+    /** whether what `a` names is the module's, or the page's: not a parameter's, or a local's */
+    const free = ({ a }: Either) => {
+      const names = [...masked.slice(...a).matchAll(USES)].filter(([, n]) => own(n!) || /^(?:window|document|globalThis|Bun)$/.test(n!));
+      const define = Object.fromEntries(names.map(([, n]) => [n!, "$fk_free"]));
+      const count = (text: string) => writes(loader, define).transformSync(`${text}\n`).split("$fk_free").length;
+      const without = names.reduceRight((t, { index, 1: n }) => `${t.slice(0, a[0] + index)}$fk_one${t.slice(a[0] + index + n!.length)}`, text);
+      return count(text) - count(without) === names.length;
+    };
+    let as: string;
+    try {
+      as = writes(loader, {}).transformSync(`${text}\n`);
+      const right = (same(found, ";(") ? found : found.filter((x) => same([x], ";(") || same([x], "("))).filter(free);
+      return right
+        .filter(({ b }) => !right.some((o) => o.b !== b && o.b[0] <= b[0] && b[1] <= o.b[1]))
+        .map(({ b: [from, end] }) => {
+          const to = trimmed([from, end])[1];
+          return { from: lead + from, to: lead + to, by: ` (typeof window === "undefined" ? (${text.slice(from, to).trim()}) : undefined)` };
+        });
+    } catch {
+      // (its own error comes with the build)
+      return [];
+    }
+  };
+
   /** Those of an item's edits whose `window` is the page's: not a parameter's, or a local's. */
   const itsWindow = (it: Item, edits: Edit[]): Edit[] => {
     const text = statementOf(code, it);
@@ -417,18 +471,14 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     asWindow(): string {
       if (own("window") || /(?<![\w$\u0080-\uffff.])var\s+window(?![\w$\u0080-\uffff])/.test(m)) return code;
       const edits = items.flatMap((it) => {
-        const parts = neverRun(m, doing(it), inPage, true);
-        // (`const w = globalThis.window || db.x`: `w` is the window, and `db.x` is asked for)
-        const spare = parts.filter((part) => part.spare).map(({ range: [from, end] }) => {
-          const to = from + m.slice(from, end).trimEnd().length;
-          return { from, to, by: ` (typeof window === "undefined" ? (${code.slice(from, to).trim()}) : undefined)` };
-        });
-        const tests = parts
+        const tests = neverRun(m, doing(it), inPage, true)
           .filter(({ by, range }) => by !== undefined && !ASKS.test(m.slice(...range)) && !does(...range) && !changing(m.slice(...range)))
           // (an `if`'s has its parentheses in it)
           .map(({ range: [from, to], by }) => ({ from, to, by: by!.startsWith("(") ? `(typeof window ${by!.includes("true") ? "!==" : "==="} "undefined")` : asked(by!.includes("true")) }));
-        const its = [...tests, ...spare];
-        return itsWindow(it, [...its, ...uses(it).filter((u) => !its.some((t) => t.from <= u.from && u.to <= t.to))]);
+        const used = uses(it).filter((u) => !tests.some((t) => t.from <= u.from && u.to <= t.to));
+        const its = [...tests, ...used];
+        const spare = spares(it, its);
+        return itsWindow(it, [...spare, ...its.filter((u) => !spare.some((t) => t.from <= u.from && u.to <= t.to))]);
       });
       return edited(code, edits);
     },
