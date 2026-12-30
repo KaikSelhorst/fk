@@ -11,14 +11,16 @@ const tips = new WeakMap<object, Map<unknown, Tip>>();
 let source: HTMLElement | undefined;
 let seen = 0;
 let esc: (() => void) | undefined;
-/** Whether the reader's last act was a pointer's: a focus that comes of it (a tap's on a field, on its label, one the app gives) shows no tip. */
-let pointed = false;
+/** Whether the reader's last act was a pointer's: a focus that comes of it (a tap's on a field, on its label, one the app gives) shows no tip. An element: the one it gave the focus to, as the window was left for another, which gives it back. */
+let pointed: boolean | Element = false;
 /** The documents listened to for it, and for Esc. */
 const heard = new WeakSet<Document>();
 function hear(d: Document) {
   if (heard.has(d)) return;
   heard.add(d);
   d.addEventListener("pointerdown", () => (pointed = true), true);
+  // (to an iframe too: what is done in it is not heard here, and a Tab may come out of it)
+  d.defaultView?.addEventListener("blur", () => pointed === true && (pointed = false));
   d.addEventListener("keydown", (e) => {
     pointed = false;
     // anywhere, hides the tip seen (a hint's own Esc, where hint is unknown)
@@ -107,8 +109,12 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
   b.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && open(true));
   b.addEventListener("pointerleave", () => close(100));
   // (:focus-visible: a field of text is, however its focus came)
-  b.addEventListener("focus", () => !pointed && b.matches(":focus-visible") && open());
-  b.addEventListener("blur", () => close(0));
+  b.addEventListener("focus", () => pointed !== true && pointed !== b && b.matches(":focus-visible") && open());
+  b.addEventListener("blur", () => {
+    // (still the root's: the window is left, before its own blur)
+    if (pointed === true && (b.getRootNode() as Document).activeElement === b) pointed = b;
+    close(0);
+  });
   b.addEventListener("pointerdown", () => close(0));
   later(() => (hear(b.ownerDocument), describe()));
   // gone while its tip is shown (or about to be): no pointerleave or blur will come, so the tip closes (#103)

@@ -1,6 +1,6 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, key, rightClick, tab, tap } from "./dom-shim";
+import { document, fire, key, rightClick, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { For, signal } from "fk";
 
@@ -660,6 +660,40 @@ describe.skipIf(!compiled)("components in the page", () => {
     await key("Escape");
     await tick();
     expect([active(), shown("tip")]).toEqual(["t", false]);
+  });
+
+  test("tooltip: the window left for an iframe, a Tab out of it shows the tip; for another window, the field it gives the focus back to does not (#651)", async () => {
+    const tip = signal(false);
+    await page(() => (
+      <main>
+        <button id="go">Before</button>
+        <input id="t" shows={tip} />
+        <span id="tip" tooltip={tip}>Lower-case letters</span>
+      </main>
+    ));
+    const leave = () => fire(window, "blur");
+    // what is done in the iframe is not heard in the page
+    await tap($("go"));
+    $("go").blur();
+    leave();
+    $("t").focus();
+    await tick();
+    expect(shown("tip")).toBe(true);
+    // the focus stays the field's as the window is left
+    $("t").blur();
+    await tap($("t"));
+    for (let i = 0; i < 2; i++) {
+      fire($("t"), "blur");
+      leave();
+      fire($("t"), "focus");
+      await tick();
+      expect([active(), shown("tip")]).toEqual(["t", false]);
+    }
+    await tab();
+    $("t").blur();
+    $("t").focus();
+    await tick();
+    expect(shown("tip")).toBe(true);
   });
 
   test("tooltip: its id goes after those of the app's aria-describedby, a field's error, and comes back when it changes (#607)", async () => {
