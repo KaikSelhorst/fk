@@ -24,11 +24,12 @@ export const off = (s: State, value: unknown) => {
   s.value = Array.isArray(v) ? v.filter((x) => x !== value) : value === undefined && typeof v === "boolean" ? false : null;
 };
 
-let ids = 0;
+/** The last id given, the page's: another copy of fk on it (a widget built apart) goes on from there. */
+const page = () => document as Document & { $ids?: number };
 /** The element's id, given one if it has none (for aria-controls, aria-labelledby, aria-activedescendant): `fk-<n>`, never the server's (`fk-s…`). */
 export const idOf = (el: Element) => {
   let id = el.getAttribute("id");
-  if (!id) el.setAttribute("id", (id = `fk-${++ids}`));
+  if (!id) el.setAttribute("id", (id = `fk-${(page().$ids = (page().$ids ?? 0) + 1)}`));
   return id;
 };
 

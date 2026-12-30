@@ -50,7 +50,9 @@ class MNode {
   }
   /** an Event made with `new Event()`/`new CustomEvent()`: dispatched as fire() does; false once cancelled */
   dispatchEvent(ev: Event): boolean {
-    const e = fire(this, ev.type, { bubbles: ev.bubbles, cancelable: ev.cancelable, composed: ev.composed, detail: (ev as CustomEvent).detail, original: ev });
+    const e = fire(this, ev.type, { ...ev, bubbles: ev.bubbles, cancelable: ev.cancelable, composed: ev.composed, detail: (ev as CustomEvent).detail, original: ev });
+    // what a listener wrote on it stays, for when it is sent again
+    for (const k of Object.keys(e)) if (k.startsWith("$")) (ev as any)[k] = e[k];
     if (e.defaultPrevented) ev.preventDefault();
     return !e.defaultPrevented;
   }
