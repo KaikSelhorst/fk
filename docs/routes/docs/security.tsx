@@ -78,7 +78,8 @@ const Security = () => (
       What only the server uses stays out of the browser's bundle: a constant (<code>const mailer = connect(key)</code>) that only{" "}
       <code>load</code>, a server function or a middleware uses, in the page's file or in a module it imports, with what it is given.{" "}
       <code>fk build</code> follows the app's modules export by export, so one module can have a query for <code>load</code> and a text for
-      the component. What the component uses too is sent whole.
+      the component. What the component uses too is sent whole, but for <code>load</code> itself: where the page calls it, or uses a name declared with it (
+      <code>{'export const { load, title } = blog("news")'}</code>), <code>fk build</code> stops, with its line.
     </p>
     <p>
       <b>A statement at the top of a file</b> goes with the server's when it uses what only the server has: a connection only <code>load</code>{" "}
