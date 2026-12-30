@@ -175,6 +175,12 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     removed = reach([...byBodies, ...all.filter(isLoad).flatMap(out)]);
     /** the same, but for what only an export that nobody uses names (`export const pause = () => keys.pause()`, not imported yet) */
     const its = reach([...byBodies, ...all.filter((k) => isLoad(k) && (loads.has(k) || items[k]!.names.some((n) => listed.get(n)?.some((as) => gone.has(as) && needed(as))))).flatMap(out)]);
+    // (that says nothing of whose it is: when a statement of the page's names it, `keys.on("k", open)`, both stay, as
+    // they do with no such export (#587); when none does, it goes with the export)
+    if (removed.size > its.size) {
+      const own = all.filter((k) => !isLoad(k) && !removed.has(k) && (items[k]!.names.length === 0 || !items[k]!.pure)).map((k) => reach([k], undefined, inPage));
+      for (const of of own) if (![...of].some((j) => its.has(j) || isLoad(j))) for (const j of of) removed.delete(j);
+    }
     // and what is named where there is no window only, unless the page's own code names it: an export, a statement, a
     // constant with an effect (but `const client = connect(url)`, named there only, is the server's, and so is `url`)
     const onServer = reach(all.flatMap((k) => (inPage(k) === out(k) ? [] : out(k).filter((j) => !inPage(k).includes(j)))));

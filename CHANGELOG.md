@@ -260,6 +260,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   a function, a class or a component (#585)
 - A function that nothing calls yet no longer stops the build with "No matching export"
   for what it imports, when the page uses another export of that module (#584)
+- An export that nothing imports yet no longer takes the page's own code with it: with
+  `export const pause = () => keys.pause()`, `keys.on("k", open)` was not in the
+  browser's code, with nothing said, or stopped the build. A connection that only such
+  an export and a statement name is sent then, as it is without the export (#587)
 - A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
   && log.info("up")` as its last statement, no longer stops the build ("a statement of it
   is not whole as fk reads it") (#585)

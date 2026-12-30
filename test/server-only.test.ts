@@ -1244,6 +1244,32 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     for (const total of ["withTax(cart.n)", "withTax(20)"]) expect([total, app(total, "start(total());", "withTax(100)").err.includes("lib/cart.ts:5: this statement uses")]).toEqual([total, true]);
   });
 
+  test("an export nothing imports takes no statement of the page's with it, in a module or in a route (#587)", () => {
+    const K = 'import { keysOf } from "./keys";\n';
+    const files: Record<string, string> = { "lib/keys.ts": 'export const keysOf = (k: string): any => ({ k: k + Math.random(), on: (e: string) => void ((globalThis as any).heard = e), pause() {}, group: (g: string) => keysOf(k + g) });\n' };
+    const forms: Record<string, string> = {
+      a: 'const keys = keysOf("KEEP_A");\nkeys.on("KEEP_ON_A");\nexport const pause = () => keys.pause();',
+      b: 'const keys = keysOf("KEEP_B");\nconst setup = () => keys.on("KEEP_ON_B");\nsetup();\nexport const pause = () => keys.pause();',
+      c: 'const keys = keysOf("KEEP_C");\nif (typeof window !== "undefined") keys.on("KEEP_ON_C");\nexport function pause() { keys.pause(); }',
+      d: 'const keys = keysOf("KEEP_D"), menu = keys.group("m");\nmenu.on("KEEP_ON_D");\nexport const pause = () => keys.pause(), stop = () => menu.pause();',
+      // no statement names it: it goes with the export, as before
+      e: 'const keys = keysOf("SECRET_E");\nexport const pause = () => keys.pause();\nconsole.log("KEEP_ON_E");',
+      // the server's: `load` uses it too, or a page never runs what names it
+      f: 'const db = keysOf("SECRET_F");\ndb.on("SECRET_ON");\nexport const pause = () => db.pause();\nexport const LOAD = () => String(db.k);\nconsole.log("KEEP_ON_F");',
+      g: 'const db = keysOf("SECRET_G"), posts = db.group("p");\nposts.on("SECRET_ON2");\nexport const pause = () => posts.pause();\nexport const LOAD = () => String(db.k);\nconsole.log("KEEP_ON_G");',
+      h: 'const db = keysOf("SECRET_H");\nif (typeof window === "undefined") db.on("SECRET_ON3");\nexport const pause = () => db.pause();\nconsole.log("KEEP_ON_H");',
+    };
+    for (const [k, on] of Object.entries(forms)) {
+      const load = on.includes("LOAD");
+      files[`routes/${k}.tsx`] = `${K.replace("./", "../lib/")}${on.replace("LOAD", "load")}\nexport default () => <p>x</p>;\n`;
+      files[`lib/m_${k}.ts`] = `${K}${on.replace("LOAD", "rows").replace(/(KEEP|SECRET)_/g, "$1_M")}\nexport const title = "x";\n`;
+      files[`routes/m_${k}.tsx`] = `import { ${load ? "rows, " : ""}title } from "../lib/m_${k}";\n${load ? "export const load = () => rows();\n" : ""}export default () => <p>{title}</p>;\n`;
+    }
+    const b = built(files);
+    const keeps = Object.values(forms).flatMap((on) => on.match(/KEEP_\w+/g)!);
+    expect([b.err, b.marks]).toEqual(["", [...keeps, ...keeps.map((k) => k.replace("KEEP_", "KEEP_M"))].sort()]);
+  }, 30_000);
+
   test("what is made from what only an unused export names is the page's (#582)", () => {
     const menu = (k: string, on: string, more = "") => ({
       [`lib/${k}.ts`]: `import { connect } from "./connect";\nimport { start } from "./start";\nconst keys = connect("KEEP_${k}");\n${on}\nexport const pause = () => keys.posts();\n${more}export const label = "Ctrl K";\n`,
