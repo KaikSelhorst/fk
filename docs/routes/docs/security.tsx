@@ -81,6 +81,14 @@ const Security = () => (
       the component. What the component uses too is sent whole.
     </p>
     <p>
+      <b>A statement at the top of a file</b> goes with the server's when it uses what only the server has: a connection only <code>load</code>{" "}
+      uses (<code>db.on("error", report)</code>), a list or a <code>let</code> that is written to, <code>process</code>. A text, a number or a function is no side's, though{" "}
+      <code>load</code> uses it too: with <code>const EVERY = 30</code>, <code>{'if (typeof window !== "undefined") setInterval(refresh, EVERY)'}</code> is in the page. So is a statement that has nothing
+      else in it (<code>console.log(EVERY)</code>). One that gives it to an import that nothing else of the page's uses, as <code>start(API)</code> or{" "}
+      <code>createTable(TABLE)</code>, may be for either, and so may one with a list, an object or what looks like a secret: <code>fk build</code> stops, with its line. Say which it is,
+      with <code>{'if (typeof window !== "undefined")'}</code> or <code>{'if (typeof window === "undefined")'}</code>. The build stops too where code for the browser only uses what only the server has.
+    </p>
+    <p>
       <b>What it cannot tell stays</b>, as the page may count on it to run: an assignment to <code>globalThis</code> (
       <code>globalThis.db ??= connect(key)</code>), alone or in a module imported for its effect, a constant exported with a call that nothing
       imports, a function called at the top of a module that sets something of the page's too. If a text there looks like a secret, such as a URL with a

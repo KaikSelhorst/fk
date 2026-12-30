@@ -21,6 +21,7 @@ import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsA
 import { importedBy, sidesOf } from "./side";
 import { serverName } from "./server-fns";
 import { codeOf, doing, LOADS, loadsOf, scan, serverArms, type Scan, statementOf } from "./split";
+import { whoseOf } from "./whose";
 
 const APP_MODULE = /\.m?[jt]sx?$/;
 /** Modules a plugin of the app's compiles: fk cannot tell what they import. */
@@ -180,18 +181,46 @@ export function serverExports(entries: string[], routes: string | undefined, own
     return mod;
   };
 
-  const walk = (server?: Side): Side & { use: (path: string, name: string | null) => void; run: () => void } => {
+  const walk = (server?: Side): Side & { lent: Map<string, Set<number>>; use: (path: string, name: string | null) => void; run: () => void } => {
     const browser = server !== undefined;
     const side: Side = { items: new Map(), names: new Map(), loaded: new Set() };
     const next: (() => void)[] = [];
     /** statements that name what the server's side uses: the browser's only if all of it is (see withoutServerOnly) */
     const waiting: { path: string; k: number; on: number[]; asked?: boolean }[] = [];
+    const tells = new Map<string, ReturnType<typeof whoseOf>>();
+    /** (a server function's code is not the page's) */
+    const codes = function* (path: string, used: Set<number>, fns: Set<number>) {
+      for (const j of used) if (!fns.has(j)) yield j;
+      yield* split.get(path) ?? [];
+    };
+    /** the statements that stay without an arm */
+    const split = new Map<string, number[]>();
+    /** Whether one that names a text or a function of the server's side is the page's (see whose.ts). */
+    const isPages = ({ path, k }: { path: string; k: number }, known: Map<string, Set<number>>) => {
+      const mod = read(path)!;
+      let whose = tells.get(path);
+      if (whose === undefined) tells.set(path, (whose = whoseOf(mod.code, mod, "js", sidesOf(mod.code, mod, "js", importedBy(path)).inPage)));
+      const used = side.items.get(path) ?? new Set<number>();
+      let its = known.get(path);
+      if (its === undefined) known.set(path, (its = new Set([...used].filter((j) => !lent.get(path)?.has(j)))));
+      const live = its;
+      try {
+        return whose.is(k, { server: (j) => server!.items.get(path)?.has(j) === true && !live.has(j), live: (j) => live.has(j), load: (j) => isLoad(path, j), used: codes(path, used, mod.fns) }).is === "page";
+      } catch {
+        // (not told: it goes)
+        return false;
+      }
+    };
     const isLoad = (path: string, k: number) => isRoute(path) && loadsOf(read(path)!).has(k);
-    const inside = (path: string, k: number, there = browser ? read(path)!.inPage.get(k) : undefined) => {
+    /** what a statement of the page's names of the server's side: it tells nothing of another one that names it (see withoutServerOnly) */
+    const lent = new Map<string, Set<number>>();
+    /** how many items were found, and how many when the statements were asked whose they are */
+    let [found, told] = [0, -1];
+    const inside = (path: string, k: number, there = browser ? read(path)!.inPage.get(k) : undefined, lend = false) => {
       const mod = read(path)!;
       if (browser && mod.fns.has(k)) return;
       for (const r of there ?? mod.items[k]!.refs) {
-        for (const j of mod.declared.get(r) ?? []) item(path, j);
+        for (const j of mod.declared.get(r) ?? []) item(path, j, lend);
         const d = mod.from.get(r);
         if (d === undefined || d.path === null) continue;
         const members = d.name === null ? mod.members.get(k)?.get(r) : null;
@@ -201,12 +230,15 @@ export function serverExports(entries: string[], routes: string | undefined, own
       // (the client fk writes loads a route for its default export; any other import() may read them all)
       for (const at of mod.dynamic.get(k) ?? []) use(at, isRoute(at) && /[\\/]\.fk[\\/]/.test(path) ? "default" : null);
     };
-    const item = (path: string, k: number) => {
+    const item = (path: string, k: number, lend = false) => {
       let set = side.items.get(path);
       if (set === undefined) side.items.set(path, (set = new Set()));
-      if (set.has(k)) return;
+      if (set.has(k) && (lend || !lent.get(path)?.has(k))) return;
       set.add(k);
-      next.push(() => inside(path, k));
+      found++;
+      if (lend) lent.set(path, (lent.get(path) ?? new Set()).add(k));
+      else lent.get(path)?.delete(k);
+      next.push(() => inside(path, k, undefined, lend));
     };
     /** A module loaded: what it runs, and the modules it imports. */
     const load = (path: string) => {
@@ -260,13 +292,26 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const run = () => {
       for (;;) {
         for (let f = next.pop(); f !== undefined; f = next.pop()) f();
-        const ready = waiting.filter((w) => w.on.every((k) => side.items.get(w.path)?.has(k)));
+        const lends = (w: { path: string; on: number[] }) => w.on.some((k) => lent.get(w.path)?.has(k));
+        const ready = waiting.filter((w) => w.on.every((k) => side.items.get(w.path)?.has(k)) && !lends(w));
         for (const w of ready) waiting.splice(waiting.indexOf(w), 1), item(w.path, w.k);
         if (ready.length > 0) continue;
+        // (each is asked again only when more is known to be the page's)
+        const known = new Map<string, Set<number>>();
+        const pages = told === found ? [] : waiting.filter((w) => isPages(w, known));
+        told = found;
+        for (const w of pages) {
+          waiting.splice(waiting.indexOf(w), 1);
+          side.items.set(w.path, (side.items.get(w.path) ?? new Set()).add(w.k));
+          found++;
+          inside(w.path, w.k, new Set(tells.get(w.path)!.inPage(w.k)), true);
+        }
+        if (pages.length > 0) continue;
         // one with an arm for each side: the page's names are there, the others are not (see serverArms)
         const w = waiting.find((w) => !w.asked);
         if (w === undefined) return;
         w.asked = true;
+        if (lends(w)) continue;
         const { code, m, items, declared } = read(w.path)!;
         const names = [...items[w.k]!.refs].filter((n) => !items[w.k]!.names.includes(n) && /^[\w$\u0080-\uffff]+$/.test(n));
         const own = (n: string) => declared.has(n) || read(w.path)!.from.has(n);
@@ -277,13 +322,16 @@ export function serverExports(entries: string[], routes: string | undefined, own
             names: (p, page) => [...(page ? shown(codeOf(code, p)) : named(codeOf(code, p), names, "js"))].some((n) => declared.get(n)?.some((j) => w.on.includes(j) && !side.items.get(w.path)?.has(j))),
             answer: sidesOf(code, read(w.path)!, "js", importedBy(w.path)).inPage,
           });
-          if (cut !== true) inside(w.path, w.k, shown(codeOf(code, part, cut)));
+          if (cut === true) continue;
+          inside(w.path, w.k, shown(codeOf(code, part, cut)));
+          split.set(w.path, [...(split.get(w.path) ?? []), w.k]);
+          found++;
         } catch {
           // (not told: it goes)
         }
       }
     };
-    return { ...side, use, run };
+    return { ...side, lent, use, run };
   };
 
   const server = walk();
@@ -319,7 +367,8 @@ export function serverExports(entries: string[], routes: string | undefined, own
     for (const [name, e] of mod.exports) {
       if (LOADS.includes(name) ? isRoute(path) : unknown.has(name)) continue;
       const ks = e.kind === "local" ? (mod.declared.get(e.local) ?? []) : [];
-      if (!browser.names.get(path)?.has(name) && !ks.some((k) => browser.items.get(path)?.has(k))) gone.add(name);
+      // (one a statement of its own module names only is that module's to keep: see withoutServerOnly)
+      if (!browser.names.get(path)?.has(name) && !ks.some((k) => browser.items.get(path)?.has(k) && !(browser.lent.get(path)?.has(k) && server.items.get(path)?.has(k)))) gone.add(name);
     }
     return gone;
   };

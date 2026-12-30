@@ -1,0 +1,179 @@
+// Whose a statement is that names what the server's code uses (#569).
+//
+// `const db = connect(key)` is the server's when only `load` names it, and `db.on("error", …)` goes with it. A
+// text, a number or a function is no side's: `const EVERY = 30`, which `load` names, says nothing of
+// `if (typeof window !== "undefined") setInterval(refresh, EVERY)`. That statement was taken out with it, and
+// nothing said so. What a statement names, by itself and through the functions it calls, tells whose it is:
+//
+//   - what only the server has (a call's result, a `let`, a list that is written to, `process`, `load`), where it
+//     runs on both sides: the server's, and it goes; in code for the browser only, the build stops;
+//   - all of the server's code's inside `if (typeof window !== "undefined")`, or beside what only a browser has: the
+//     page's, and it stays with all it names;
+//   - else it runs on both sides, and stays, but for what fk cannot tell: an import that nothing of the page's names
+//     (`track(API)` is as `createTable(API)`), or a list, an object or a secret, which would be sent. The build stops.
+import { isBuiltin } from "node:module";
+import { askWindow, BROWSER, holdsSecret, named, reached } from "./kept";
+import type { sidesOf } from "./side";
+import { assigned, codeOf, doing, neverRun, type Part, type Scan, statementOf } from "./split";
+
+/** What the build writes the value of. */
+export const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
+/** What only a server has. */
+const SERVER = ["process", "Bun", "__dirname", "__filename"];
+/** What gives a module, whichever it is of: as an import nothing of the page's names. */
+const GIVEN = ["require", "$fkimp"];
+const NAME = /^[\w$\u0080-\uffff]+$/;
+/** Calls that give a value, and do nothing else. */
+const GIVES = /(?<![\w$\u0080-\uffff.])(?:Number|String|Boolean|BigInt|parseInt|parseFloat|Math\s*\.\s*\w+)\s*(?=\()/g;
+/** What a text, a number or a yes or no is not made with: an object, a list, a function, a call, a member, a write. */
+const MORE = /[[{]|=>|(?<![\w$\u0080-\uffff.])(?:new|function|class|await|yield|import|delete|this)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]"'`]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\.\s*[A-Za-z_$\u0080-\uffff#]|\+\+|--|(?<![=!<>])=(?!=)/;
+const MEMBERS = "(?:\\s*(?:\\?\\.|\\.)\\s*[\\w$\\u0080-\\uffff]+|\\s*(?:\\?\\.\\s*)?\\[[^\\]]*\\])";
+const WRITES = "push|unshift|splice|pop|shift|sort|reverse|fill|copyWithin|set|add|delete|clear|append";
+
+export interface Whose {
+  /**
+   * `page`: it stays, with what it names. `server`: it goes. `lost`: for the browser only, and it names what only the
+   * server has. `either`: fk cannot tell.
+   */
+  is: "page" | "server" | "lost" | "either";
+  /** what it names of the server's code, that tells it (`only`: a server has it, whoever names it: `process`, a `node:` import) */
+  name: string;
+  only?: boolean;
+  /** the import nothing of the page's names (`either`) */
+  by?: string;
+}
+
+/** What one side uses, as far as it is known. */
+export interface Known {
+  /** an item only the server's code uses */
+  server: (k: number) => boolean;
+  /** one the page's code uses */
+  live: (k: number) => boolean;
+  /** a route's `load` */
+  load: (k: number) => boolean;
+  /** the items a page has */
+  used: Iterable<number>;
+}
+
+/** What an item names in a page (`page`), and what it names on both sides, whichever runs it (`both`). */
+interface Names {
+  page: string[];
+  both: string[];
+}
+
+/** Tells whose the statements of a module (`code`, read by scan) are; `answer`: what its questions of the side answer in a page (see side.ts). */
+export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan, "m" | "items" | "declared" | "imports">, loader: "tsx" | "ts" | "js", answer: ReturnType<typeof sidesOf>["inPage"]) {
+  const from = new Map(imports.flatMap((d) => [...d.named.map(([, l]) => l), ...(d.ns === undefined ? [] : [d.ns])].map((l) => [l, d.spec] as const)));
+  const spaces = new Set(imports.flatMap((d) => d.ns ?? []));
+  const own = (n: string) => declared.has(n) || from.has(n);
+  const globals = [...SERVER, ...BROWSER, ...GIVEN].filter((n) => !own(n));
+  // (each a name, told by the parser as any other)
+  code = code.replace(WRITTEN, (x) => "$fk_env".padEnd(x.length)).replace(/(?<![\w$\u0080-\uffff.])import(?=\s*\()/g, (x, at: number) => (m[at] === "i" ? "$fkimp" : x));
+  /** (`typeof process === "undefined" ? … : …` is for both) */
+  const asks = (text: string, n: string) => SERVER.includes(n) && new RegExp(`(?<![\\w$\\u0080-\\uffff.])typeof\\s*\\(?\\s*${n}(?![\\w$\\u0080-\\uffff]|\\s*[.(?[])`).test(text);
+  const known = new Map<number, Names>();
+  const namesOf = (k: number): Names => {
+    let r = known.get(k);
+    if (r !== undefined) return r;
+    const it = items[k]!;
+    const text = statementOf(code, it);
+    const names = [...[...it.refs].filter((n) => !it.names.includes(n) && NAME.test(n) && own(n)), ...globals.filter((n) => text.includes(n) && !asks(text, n))];
+    if (names.length === 0) known.set(k, (r = { page: [], both: [] }));
+    else {
+      const part = doing(it);
+      const arms = part.range[0] === part.range[1] ? [[], []] : [neverRun(m, part, answer), neverRun(m, part, (a, b) => (answer(a, b) === undefined ? undefined : !answer(a, b)))];
+      const read = (cut: Part[], side: "page" | "server") => {
+        const left = cut.length === 0 ? text : codeOf(code, part, cut);
+        const asked = askWindow(left, loader, own)?.[side];
+        return asked === undefined ? named(left, names, loader) : named(reached(asked), names, "js");
+      };
+      const page = read(arms[0]!, "page");
+      const server = read(arms[1]!, "server");
+      // (an arm for each side may name the same)
+      const each = arms.flat().sort((a, b) => a.range[0] - b.range[0] || b.range[1] - a.range[1]);
+      const common = each.length === 0 ? page : read(each.filter((x, i) => !each.slice(0, i).some((y) => y.range[1] >= x.range[1])), "page");
+      known.set(k, (r = { page: [...page], both: [...page].filter((n) => server.has(n) && common.has(n)) }));
+    }
+    return r;
+  };
+
+  /** the code of an item's value, masked */
+  const valueOf = (k: number) => {
+    const { start, end, eq } = items[k]!;
+    return m.slice(eq === undefined || eq < 0 ? start : eq + 1, end);
+  };
+  const isFunction = (k: number) => {
+    // (a class: its fields are made with each of it)
+    if (items[k]!.eq === undefined) return items[k]!.pure || /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class(?![\w$\u0080-\uffff])(?![^{]*[(@[])(?![^]*(?:\bstatic\b|[@[]))/.test(valueOf(k));
+    const t = valueOf(k).replace(/^\s*(?:async(?![\w$\u0080-\uffff]))?\s*/, "");
+    if (/^(?:(?:function|class)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff]+\s*=>)/.test(t)) return true;
+    let depth = 0;
+    for (let i = t.indexOf("("); i !== -1 && i < t.length; i++) {
+      if ("([{".includes(t[i]!)) depth++;
+      else if (")]}".includes(t[i]!) && --depth === 0) return /^(?:\(|<[^()]*>\s*\()/.test(t) && /^\s*(?:=>|:)/.test(t.slice(i + 1));
+    }
+    return false;
+  };
+  /** a text, a number, a yes or no, by its own code */
+  const isValue = (k: number) => {
+    const t = valueOf(k).replace(WRITTEN, (x) => "0".padEnd(x.length)).replace(GIVES, (x) => " ".repeat(x.length)).replace(/\$\{/g, "  ").replace(/\bas\s+(?:const|string|number|boolean)\b/g, "");
+    return (items[k]!.eq ?? -1) >= 0 && !MORE.test(t);
+  };
+  const writes = new Map<number, boolean>();
+  /** something writes to it: `plans.push(…)`, `config.key = …` */
+  const written = (k: number) => {
+    let r = writes.get(k);
+    if (r === undefined) {
+      const name = `(?<![\\w$\\u0080-\\uffff.])(?:${items[k]!.names.map((n) => n.replace(/\$/g, "\\$")).join("|")})(?![\\w$\\u0080-\\uffff])`;
+      const at = `${name}(?:\\s*as\\s+any\\s*\\))?`;
+      writes.set(k, (r = new RegExp(`${at}${MEMBERS}+\\s*(?:=(?![=>])|\\+\\+|--|(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)=)|${at}${MEMBERS}*\\s*\\??\\.\\s*(?:${WRITES})\\s*\\(|(?:\\+\\+|--|(?<![\\w$\\u0080-\\uffff.])delete)\\s*\\(*${name}|(?<![\\w$\\u0080-\\uffff.])(?:Object|Reflect)\\s*\\.\\s*(?:assign|definePropert(?:y|ies)|setPrototypeOf|set)\\s*\\(\\s*\\(*${name}`).test(m)));
+    }
+    return r;
+  };
+  /** a `let` that nothing writes to is as a `const` */
+  const changes = (k: number) => {
+    const { mutable, eq, start, names } = items[k]!;
+    return mutable && (eq === undefined || eq < 0 || names.some((n) => assigned(`${m.slice(0, start)};${m.slice(eq + 1)}`, n)));
+  };
+  /** only the server has it, when only its code uses it */
+  const alone = (k: number) => changes(k) || !(items[k]!.pure || isValue(k) || isFunction(k)) || written(k);
+
+  /** the imports the page's code is known to name: what it uses only grows */
+  const theirs = new Set<string>();
+  const is = (k: number, { server, live, load, used }: Known): Whose => {
+    /** what it names, by itself and through what the page's code does not use */
+    const reach = (of: keyof Names) => {
+      const [its, others] = [new Set<number>(), new Set<string>()];
+      const next = [k];
+      for (let i = next.pop(); i !== undefined; i = next.pop())
+        for (const n of namesOf(i)[of]) {
+          const js = declared.get(n);
+          if (js === undefined) others.add(n);
+          else for (const j of js) if (j !== k && !its.has(j)) its.add(j), live(j) || load(j) || next.push(j);
+        }
+      return { mine: [...its].filter(server), others: [...others] };
+    };
+    const nameOf = (j: number) => items[j]!.names[0]!;
+    const onlyServer = ({ mine, others }: ReturnType<typeof reach>): string | undefined => {
+      const j = mine.find((j) => load(j) || alone(j));
+      return j !== undefined ? nameOf(j) : others.find((n) => (from.has(n) ? /^bun(?::|$)/.test(from.get(n)!) || isBuiltin(from.get(n)!) : SERVER.includes(n)));
+    };
+    const [page, both] = [reach("page"), reach("both")];
+    const [there, here] = [onlyServer(both), onlyServer(page)];
+    if (there !== undefined) return { is: "server", name: there };
+    if (here !== undefined) return { is: "lost", name: here, only: !declared.has(here) };
+    if (both.mine.length === 0 || both.others.some((n) => BROWSER.includes(n) && !from.has(n))) return { is: "page", name: "" };
+    /** an import the page's code names (not where there is no window only) */
+    const taken = (n: string) => {
+      if (theirs.has(n)) return true;
+      for (const j of used) if (items[j]!.refs.has(n) && namesOf(j).page.includes(n)) return theirs.add(n), true;
+      return false;
+    };
+    // (of a namespace, the page may name another of its)
+    const by = both.others.find((n) => (!taken(n) || spaces.has(n)) && from.get(n) !== "fk");
+    if (by !== undefined) return { is: "either", name: nameOf(both.mine[0]!), by: by === "$fkimp" ? "import()" : by };
+    const sent = both.mine.find((j) => !(isFunction(j) || isValue(j)) || holdsSecret(statementOf(code, items[j]!), nameOf(j)));
+    return sent !== undefined ? { is: "either", name: nameOf(sent) } : { is: "page", name: "" };
+  };
+  return { is, inPage: (k: number) => namesOf(k).page };
+}

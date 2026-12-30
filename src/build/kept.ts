@@ -8,7 +8,7 @@ import { mask } from "./server-fns";
 import { EVAL, importsOf, scan, type Scan, statementOf } from "./split";
 
 /** What only a browser has. */
-const BROWSER = ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "customElements", "matchMedia"];
+export const BROWSER = ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "customElements", "matchMedia"];
 const PROBE = "fk:probe";
 
 /**
@@ -71,6 +71,11 @@ export function looksSecret(text: string, name: string): boolean {
   if (NAMED.test(name) || PASS.test(name)) return text.length >= 6;
   return text.length >= 16 && /^[\w\-+/=.:]+$/.test(text) && /\d/.test(text) && /[a-z]/i.test(text);
 }
+
+const TEXTS = /(["'`])([^"'`\s]{6,})\1/g;
+/** Whether the code has a text that looks like a secret, by itself or under the name it is given (`name`: of what it declares). */
+export const holdsSecret = (code: string, name = "") =>
+  HAS_SECRET.test(code) || [...code.matchAll(TEXTS)].some((x) => looksSecret(x[2]!, name) || looksSecret(x[2]!, /([\w$\u0080-\uffff]+)["']?\s*(?:\?\?=|\|\|=|[:=])\s*$/.exec(code.slice(Math.max(0, x.index - 60), x.index))?.[1] ?? ""));
 
 /**
  * Whether a data file's value looks like a secret: less does than in code (a file of texts has a `password`,

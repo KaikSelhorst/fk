@@ -244,6 +244,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `(() => start())()`) below something only `load` uses, or below `load`: the line above
   took it as its own once that was out (`"Posts"["scroll"]`), so the page's script stopped
   in the browser. After a `load` that ends with `}`, the line itself was taken out (#576)
+- A statement at the top of a page or a module is no longer taken out of the browser's
+  code for a text, a number or a function that `load` uses too: `if (typeof window !==
+  "undefined") setInterval(refresh, EVERY)` was, with nothing said (#569)
 - In code with no semicolons, a comment that starts on a statement's line and ends on
   another (`const db = connect(url) /* the pool:`, `one for all */`) no longer stops the
   build, below an `import` too (#580)
