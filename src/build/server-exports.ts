@@ -31,6 +31,13 @@ const OTHER_MODULE = /\.(?:mdx|svelte|vue|astro|civet|marko|c[jt]s)$/;
 /** What an `import(` or a `require(` is given, a text, from there on. */
 const GIVEN = /(?:\s|\/\*[^]*?\*\/|\/\/[^\n]*)*(["'`])([^"'`$\n]+)\1/y;
 
+/**
+ * Whether a file is a page's or a layout's: in routes/, no part of its name with a `_` or a `.` first (see
+ * routes-scan.ts). Its `load` is the server's; one beside them (`routes/_data.ts`) has a `load` as any other function.
+ */
+export const inRoutes = (path: string, routes: string | undefined): boolean =>
+  routes !== undefined && path.startsWith(routes + sep) && !path.slice(routes.length).split(sep).some((n) => /^[_.]/.test(n));
+
 interface Module extends Scan {
   code: string;
   /** the items that are server functions (`const save = server(…)`): their code is the server's */
@@ -66,7 +73,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
   /** names imported from a module fk cannot find (an alias of a plugin's): the browser's, whichever module they are of */
   const unknown = new Set<string>();
   let blind = false;
-  const isRoute = (path: string) => routes !== undefined && path.startsWith(routes + sep);
+  const isRoute = (path: string) => inRoutes(path, routes);
   const ours = (path: string) => APP_MODULE.test(path) && !/[\\/]node_modules[\\/]/.test(path) && !path.startsWith(skip + sep);
 
   /** A module read (null: not the app's, or one fk cannot read for certain: all it imports is used). */
