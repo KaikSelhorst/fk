@@ -64,7 +64,7 @@ interface Side {
 }
 
 /** The app's exports only the server uses, by module. `entries`: the browser build's; `routes`: the app's routes/, `own`: its server, if it has one; `skip`: fk's own source; `files`: the modules read. */
-export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string, files: Files = newFiles()): { gone: (path: string) => Set<string>; idle: (path: string) => Map<string, boolean>; used: (path: string, name: string) => boolean; needed: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean; readsData: (path: string) => boolean; asks: (path: string) => boolean; data: () => string[] } {
+export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string, files: Files = newFiles()): { gone: (path: string) => Set<string>; idle: (path: string) => Map<string, boolean>; imports: (path: string, local: string) => boolean; used: (path: string, name: string) => boolean; needed: (path: string, name: string) => boolean; loads: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean; readsData: (path: string) => boolean; asks: (path: string) => boolean; data: () => string[] } {
   const modules = new Map<string, Module | null>();
   /** names imported from a module fk cannot find (an alias of a plugin's): the browser's, whichever module they are of */
   const unknown = new Set<string>();
@@ -162,6 +162,8 @@ export function serverExports(entries: string[], routes: string | undefined, own
     return mod;
   };
 
+  /** names of a module that imports which nothing names ask for (see listed) */
+  const bare = new Map<string, Set<string>>();
   const walk = (server?: Side): Side & { lent: Map<string, Set<number>>; use: (path: string, name: string | null) => void; load: (path: string) => void; run: () => void } => {
     const browser = server !== undefined;
     const side: Side = { items: new Map(), names: new Map(), loaded: new Set() };
@@ -267,12 +269,25 @@ export function serverExports(entries: string[], routes: string | undefined, own
         if (isLoad(path, k)) return;
         if (!it.pure && !theirs?.has(k)) waiting.push({ path, k, on: [...it.refs].flatMap((r) => mod.declared.get(r) ?? []).filter((j) => j !== k) });
       });
-      // an import no code of its names: left as it is, so what it names is there
+      // an import no code of its names: its module loads, and what it names is not used (it goes from the code, see
+      // withoutIdle and plugin.ts's loadingUnnamed): `close`, forgotten, would have the browser get `db`, which it names
       if (browser) {
         const used = new Set(mod.items.flatMap((it) => [...it.refs]));
         // (but one it only exports as its `load`)
         const its = isRoute(path) ? LOADS.map((n) => mod.exports.get(n)) : [];
-        for (const [l, d] of mod.from) if (!used.has(l) && d.path !== null && d.name !== null && !its.some((e) => e?.kind === "re" && e.spec === d.path && e.name === d.name)) use(d.path, d.name);
+        for (const [l, d] of mod.from) if (!used.has(l) && d.path !== null && !its.some((e) => e?.kind === "re" && e.spec === d.path && e.name === d.name)) load(d.path), listed(d.path, d.name);
+      }
+    };
+    /** `name` of a module that only lists it (`export { define } from "./el"`), asked by an import nothing names: `./el` loads. */
+    const listed = (path: string, name: string | null) => {
+      const mod = read(path);
+      if (mod === null) return;
+      for (const n of name === null ? mod.exports.keys() : [name]) {
+        const e = mod.exports.get(n);
+        if (e?.kind === "local" || bare.get(path)?.has(n)) continue;
+        bare.set(path, (bare.get(path) ?? new Set()).add(n));
+        if (e === undefined) for (const at of mod.stars) listed(at, n);
+        else listed(e.spec, e.kind === "re" ? e.name : null);
       }
     };
     /** `name` of the module (null: all of it) used. */
@@ -444,11 +459,21 @@ export function serverExports(entries: string[], routes: string | undefined, own
     return names;
   };
 
+  /** Whether the server's code uses what a module imports by a name (`import { db } from "./db"`), there or anywhere (of a namespace: anything). */
+  const imports = (path: string, local: string) => {
+    const d = blind ? undefined : read(path)?.from.get(local);
+    const names = d === undefined || d.path === null ? undefined : server.names.get(d.path);
+    return names !== undefined && (d!.name === null || names.has(d!.name) || names.has("*"));
+  };
+
   /** Whether the server's code uses an export: one that goes may be there for nobody (a helper not used yet). */
   const needed = (path: string, name: string) => {
     const [names, e] = [server.names.get(path), read(path)?.exports.get(name)];
     return names?.has(name) === true || names?.has("*") === true || (e?.kind === "local" && read(path)!.declared.get(e.local)?.some((k) => server.items.get(path)?.has(k)) === true);
   };
+
+  /** Whether what a module lists of another (`export { define } from "./el"`) goes, and that one loads all the same. */
+  const loads = (path: string, name: string) => bare.get(path)?.has(name) === true && !needed(path, name);
 
   /** The exports that what another module runs as it loads names, or a function it calls. Asked for a module with what looks like a secret only (see kept.ts). */
   const running = () => {
@@ -509,5 +534,5 @@ export function serverExports(entries: string[], routes: string | undefined, own
   };
   /** The browser's modules that do. */
   const data = () => [...browser.loaded].filter((path) => read(path) !== null && readsData(path));
-  return { gone: goneOf, idle, used, needed, ran, readsData, asks, data };
+  return { gone: goneOf, idle, imports, used, needed, loads, ran, readsData, asks, data };
 }

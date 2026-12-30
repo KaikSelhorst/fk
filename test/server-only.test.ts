@@ -1244,6 +1244,72 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     for (const total of ["withTax(cart.n)", "withTax(20)"]) expect([total, app(total, "start(total());", "withTax(100)").err.includes("lib/cart.ts:5: this statement uses")]).toEqual([total, true]);
   });
 
+  test("what a .js module imports and names nowhere still loads, beside an export only load uses (#590)", () => {
+    const V = 'export const all = () => db.all();\nexport const view = () => "x";\n', DB = 'import { db } from "./db.js";\n';
+    /** a module's code, and whether what it imports is in the page (`E`), and the connection (`S`) */
+    const forms: Record<string, [string, string]> = {
+      a: [`${DB}import { define } from "./EL.js";\n${V}`, "E"], b: [`${DB}import define from "./EL.js";\n${V}`, "E"], c: [`${DB}import * as el from "./EL.js";\n${V}`, "E"], d: [`${DB}${V}import { define, other } from "./EL.js";\n`, "E"], e: [`${DB}import { define } from "./EL.js";\n${V}export { define };\n`, "E"],
+      // only `load` names it, or the server's code does elsewhere; what only a server has
+      f: [`${DB}import { define } from "./EL.js";\nexport const all = () => (define(), db.all());\nexport const view = () => "x";\n`, ""], g: [`${DB}import { define } from "./EL.js";\nimport { again } from "./again.js";\nexport const all = () => again();\nexport const view = () => "x";\n`, "E"], h: [`${DB}import { readFileSync } from "node:fs";\nimport { define } from "./EL.js";\n${V}`, "E"],
+    };
+    const files: Record<string, string> = { "lib/db.js": 'export const db = { all: () => ["SECRET_1"], n: ((globalThis).got = "SECRET_2") };\n', "lib/again.js": `${DB}export const again = () => db.all();\n` };
+    const want: string[] = [];
+    for (const [k, [on, is]] of Object.entries(forms))
+      for (const ext of ["js", "jsx", "ts"]) {
+        const n = `${k}_${ext}`;
+        files[`lib/el_${n}.js`] = `globalThis.el_${n} = "KEEP_${n}";\nexport const define = () => 1;\nexport const other = 2;\nexport default define;\n`;
+        files[`lib/m_${n}.${ext}`] = on.replace("EL", `el_${n}`);
+        files[`routes/${n}.tsx`] = `import { all, view } from "../lib/m_${n}.${ext}";\nexport const load = () => all();\nexport default () => <p>{view()}</p>;\n`;
+        // (TypeScript drops an import that nothing names)
+        if (is === "E" && (ext !== "ts" || k === "e")) want.push(`KEEP_${n}`);
+      }
+    // (and in one with nothing of `load`'s that asks which side it is on)
+    for (const [k, on] of [["w", 'if (typeof window === "undefined") db.all();'], ["v", 'const isServer = typeof window === "undefined";\nif (isServer) db.all();']]) {
+      files[`lib/el_${k}.js`] = `globalThis.el_${k} = "KEEP_${k}";\nexport const define = () => 1;\n`;
+      files[`lib/m_${k}.js`] = `${DB}import { define } from "./el_${k}.js";\n${on}\nexport const view = () => "x";\n`;
+      files[`routes/${k}.tsx`] = `import { view } from "../lib/m_${k}.js";\nexport default () => <p>{view()}</p>;\n`;
+      want.push(`KEEP_${k}`);
+    }
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", want.sort()]);
+  }, 30_000);
+
+  test("a forgotten import loads its module, and no more: not the connection what it names uses (#590)", () => {
+    const T = 'export const title = "Posts";\n', ALL = "export const all = () => again();\n", AG = 'import { again } from "./again.js";\n';
+    /** a module's code, and whether the module it imports for nothing loads (`E`) and has the connection (`S`), in JavaScript; in TypeScript */
+    const forms: Record<string, [string, string, string]> = {
+      a: [`${AG}import { close } from "./DB.js";\n${ALL}${T}`, "E", ""],
+      b: [`import { db } from "./DB.js";\nimport { close } from "./DB.js";\nexport const all = () => db.all();\n${T}`, "E", ""],
+      c: [`${AG}import { close as end } from "./index_DB.js";\n${ALL}${T}`, "E", ""],
+      d: [`${AG}import { close } from "./star_DB.js";\n${ALL}${T}`, "E", ""],
+      e: [`${AG}import { close, tag } from "./DB.js";\n${ALL}export const title = "Posts" + tag;\n`, "E", "E"],
+      f: [`${AG}import { close } from "./DB.js";\n${ALL}${T}export { close };\n`, "E", "E"],
+      // in a module with nothing of the server's
+      g: [`import { close } from "./DB.js";\nexport const all = () => [title];\n${T}`, "E", ""],
+      h: [`import * as all_ from "./DB.js";\nexport const all = () => [];\n${T}`, "E", ""],
+      i: [`import { close } from "./index_DB.js";\nexport const all = () => [];\n${T}`, "E", ""],
+      // the page names it
+      j: [`${AG}import { close } from "./DB.js";\n${ALL}export const title = "Posts" + close.name;\n`, "ES", "ES"],
+    };
+    const files: Record<string, string> = { "lib/driver.js": "export const connect = (u) => ({ u, all: () => [u], end() {} });\n" };
+    const want: string[] = [];
+    for (const [k, [on, js, ts]] of Object.entries(forms))
+      for (const ext of ["js", "jsx", "ts"]) {
+        const n = `${k}_${ext}`;
+        files[`lib/db_${n}.js`] = `import { connect } from "./driver.js";\nglobalThis.db_${n} = "KEEP_${n}";\nexport const db = connect("SECRET_${n}");\nexport const close = () => db.end();\nexport const tag = "tag";\n`;
+        files[`lib/index_db_${n}.js`] = `export { close, tag } from "./db_${n}.js";\n`;
+        files[`lib/star_db_${n}.js`] = `export * from "./db_${n}.js";\n`;
+        files[`lib/again_${n}.js`] = `import { db } from "./db_${n}.js";\nexport const again = () => db.all();\n`;
+        files[`lib/m_${n}.${ext}`] = on.replaceAll("again.js", `again_${n}.js`).replaceAll("DB", `db_${n}`);
+        files[`routes/${n}.tsx`] = `import { all, title } from "../lib/m_${n}.${ext}";\nexport const load = () => all();\nexport default () => <p>{title}</p>;\n`;
+        const is = ext === "ts" ? ts : js;
+        if (is.includes("E")) want.push(`KEEP_${n}`);
+        if (is.includes("S")) want.push(`SECRET_${n}`);
+      }
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", want.sort()]);
+  }, 30_000);
+
   test("an export nothing imports takes no statement of the page's with it, in a module or in a route (#587)", () => {
     const K = 'import { keysOf } from "./keys";\n';
     const files: Record<string, string> = { "lib/keys.ts": 'export const keysOf = (k: string): any => ({ k: k + Math.random(), on: (e: string) => void ((globalThis as any).heard = e), pause() {}, group: (g: string) => keysOf(k + g) });\n' };
