@@ -356,6 +356,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   (`env["isServer"]`), of one that is a function or a getter (`env.onServer()`), and of an object with
   any type after it, or with a `...` before the key. A key given again by a name that is worked out
   (`[name]: true`) no longer leaves out what the page asks for. (#678)
+- And of one with a type, a `!` or parentheses on it: `(env as any).isServer`, `env!.side!.isServer`.
+  `fk build` stopped at them with `No matching export in "lib/env.ts" for import "env"`. (#690)
 
 ### Changed
 

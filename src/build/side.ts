@@ -485,6 +485,13 @@ export function sidesOf(source: string, { m: masks, items, declared, imports }: 
     }
   };
 
+  /** An edit up to the end of the parentheses it starts in: `(env as any)` is read as `env`, at its start. */
+  const whole = ({ from, to, by }: Edit): Edit => {
+    const open = (text: string) => text.split("(").length - text.split(")").length;
+    let left = open(masks.slice(from, to));
+    for (; left > 0 && to < masks.length; to++) left -= +(masks[to] === ")") - +(masks[to] === "(");
+    return { from, to, by };
+  };
   /** Those of an item's edits whose `window` is the page's: not a parameter's, or a local's. */
   const itsWindow = (it: Item, edits: Edit[]): Edit[] => {
     const text = statementOf(code, it);
@@ -520,7 +527,7 @@ export function sidesOf(source: string, { m: masks, items, declared, imports }: 
         const spare = spares(it, its);
         return itsWindow(it, [...spare, ...its.filter((u) => !spare.some((t) => t.from <= u.from && u.to <= t.to))]);
       });
-      return edited(source, edits);
+      return edited(source, edits.map(whole));
     },
     asks,
     does,

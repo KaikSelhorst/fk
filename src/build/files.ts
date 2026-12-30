@@ -59,20 +59,41 @@ const pathIn = (text: string) => text.replace(/[\s?]/g, "");
 /** A name whose keys, one or more, are texts (blank in the masked code): `config["side"].server`. */
 const TEXT_KEYS = new RegExp(`(?<![\\w$\\u0080-\\uffff.])(${NAME})((?:\\s*\\??\\.\\s*${NAME})*(?:\\s*(?:\\?\\.\\s*)?\\[\\s*(["'\`]) *\\3\\s*\\](?:\\s*\\??\\.\\s*${NAME})*)+)`, "g");
 const IS_NAME = new RegExp(`^${NAME}$`);
-/** A code, and it masked, with `config["side"]` written `config.side` for the names that `own` tells: all stays at its place, and the key's last letter is where the `]` was. */
+/** `config!`, `config.side!`: TypeScript's. */
+const SURE = new RegExp(`(?<![\\w$\\u0080-\\uffff.]|\\.\\s)(${PATH})!(?!=)`, "g");
+/** `(config as any)`, `(<any>config)`, `(config.side)`, with a key after it, called, or in others; and what may go before one that is no call's, nor an `if`'s. */
+const CAST = new RegExp(`\\(\\s*(?:<([^()]*)>\\s*)?(${PATH})\\s*((?:as|satisfies)(?![\\w$\\u0080-\\uffff])[^()]*)?\\)(?=\\s*(?:\\?\\.|[.[(!)]|(?:as|satisfies)(?![\\w$\\u0080-\\uffff])))`, "g");
+const BEFORE_CAST = /(?:^|=>|[=([{,;:?&|+\-*%^~]|(?<![\w$\u0080-\uffff)\]])!|(?<![\w$\u0080-\uffff.])(?:return|typeof|await|void|delete|case|in|else|do|yield|throw|default|new))\s*$/;
+/** Whether what comes after an `as` is a type, and nothing but: `any`, `Record<string, boolean>`, not `any || other`. */
+const isType = (text: string): boolean => {
+  for (let was = ""; was !== text; ) (was = text), (text = text.replace(/<[^<>{}[\]]*>|\{[^<>{}[\]]*\}|\[[^<>{}[\]]*\]/g, " "));
+  return /^[\w$\u0080-\uffff\s.|&"'`]*$/.test(text) && !/\|\||&&/.test(text);
+};
+/**
+ * A code, and it masked, with the keys of the names that `own` tells written one way: `config["side"]`, `config!.side`
+ * and `(config as any).side` as `config.side`. All else stays at its place, and each starts and ends where it did.
+ */
 export function withKeys(code: string, m: string, own: (name: string) => boolean): [code: string, m: string] {
-  let [as, masked] = [code, m];
-  for (const x of m.matchAll(TEXT_KEYS)) {
-    if (!own(x[1]!)) continue;
-    const start = x.index + x[1]!.length;
-    const keys = x[2]!.replace(/(\?\.\s*)?\[\s*(["'`]) *\2\s*\]/g, (all, dot: string | undefined, quote: string, at: number) => {
-      const text = code.slice(start + at, start + at + all.length);
-      const key = text.slice(text.indexOf(quote) + 1, text.lastIndexOf(quote));
-      return IS_NAME.test(key) ? `${dot === undefined ? "." : "?."}${key}`.padStart(all.length) : all;
-    });
-    [as, masked] = [as, masked].map((t) => t.slice(0, start) + keys + t.slice(start + keys.length)) as [string, string];
+  const ours = (path: string) => own(/^[\w$\u0080-\uffff]+/.exec(path)![0]);
+  const put = (at: number, text: string) => ([code, m] = [code, m].map((t) => t.slice(0, at) + text + t.slice(at + text.length)) as [string, string]);
+  for (let was = ""; was !== m; ) {
+    was = m;
+    for (const x of m.matchAll(SURE)) if (ours(x[1]!)) put(x.index + x[1]!.length, " ");
+    for (const x of m.matchAll(TEXT_KEYS)) {
+      if (!own(x[1]!)) continue;
+      const start = x.index + x[1]!.length;
+      const keys = x[2]!.replace(/(\?\.\s*)?\[\s*(["'`]) *\2\s*\]/g, (all, dot: string | undefined, quote: string, at: number) => {
+        const text = code.slice(start + at, start + at + all.length);
+        const key = text.slice(text.indexOf(quote) + 1, text.lastIndexOf(quote));
+        // (its last letter where the `]` was)
+        return IS_NAME.test(key) ? `${dot === undefined ? "." : "?."}${key}`.padStart(all.length) : all;
+      });
+      put(start, keys);
+    }
+    for (const [all, before = "", path, after = "", at] of [...m.matchAll(CAST)].map((x) => [...x, x.index] as unknown as [string, string | undefined, string, string | undefined, number]))
+      if (ours(path) && isType(before) && isType(after) && BEFORE_CAST.test(m.slice(0, at).trimEnd().slice(-40))) put(at, path.padEnd(all.length));
   }
-  return [as, masked];
+  return [code, m];
 }
 /** The object a key is of, up to its `.`. */
 const OBJECT = new RegExp(`(?<![\\w$\\u0080-\\uffff.]|\\.\\s)(${PATH})\\s*$`);
@@ -163,17 +184,21 @@ export function changedIn(source: string, { m: masks, items, imports }: Pick<Sca
 }
 
 const transpilers = new Map<string, Bun.Transpiler>();
-/** A module of the app's from its file. */
-export function fileOf(path: string, { read }: Files): File | null {
-  let file = read.get(path);
-  if (file !== undefined) return file;
+/** A module's source as JavaScript, with no types and no JSX. */
+export function plain(source: string, path: string): string {
   const loader = /\.tsx$/.test(path) ? "tsx" : /\.m?ts$/.test(path) ? "ts" : "jsx";
   let t = transpilers.get(loader);
   // (`trimUnusedImports`: one only a type names is not in the build)
   if (t === undefined) transpilers.set(loader, (t = new Bun.Transpiler({ loader, trimUnusedImports: loader !== "jsx", define: { "process.env.NODE_ENV": "process.env.NODE_ENV" }, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } })));
+  return t.transformSync(source);
+}
+/** A module of the app's from its file. */
+export function fileOf(path: string, { read }: Files): File | null {
+  let file = read.get(path);
+  if (file !== undefined) return file;
   try {
     const source = readFileSync(path, "utf8");
-    const code = t.transformSync(source);
+    const code = plain(source, path);
     file = { source, code, read: scan(code) };
   } catch {
     // (its own error comes with the build)

@@ -1147,6 +1147,45 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect(b.marks.filter((k) => k.startsWith("KEEP_")).length).toBe(2 * all.length);
   }, 30_000);
 
+  test("a side asked of an object with a type, a `!` or parentheses on it: the page builds, and is as with none; a call stays one (#690)", () => {
+    type Row = [env: string, asks: string, before?: string];
+    const [flat, deep, fn] = ["{ isServer }", "{ side: { isServer } }", "{ onServer: () => isServer }"];
+    const gone: Row[] = [
+      [flat, "(env as any).isServer"], [flat, "env!.isServer"], [flat, "(env).isServer"], [flat, "(env satisfies object).isServer"], [flat, "((env as any)).isServer"], [flat, "((env as unknown) as Record<string, boolean>)?.isServer"], [flat, '(env as any)["isServer"]'], [flat, "((env as any).isServer as boolean)"], [flat, "!!(env as { isServer: boolean; n?: [string, any] }).isServer!"],
+      [deep, "(env as any).side.isServer"], [deep, "(env.side as any).isServer"], [deep, "((env as any).side as any).isServer"], [deep, "env!.side!.isServer"], [deep, "(env).side.isServer"], [deep, '(env as any)["side"]!.isServer'],
+      [fn, "(env as any).onServer()"], [fn, "(env.onServer as any)()"], [fn, "env!.onServer!()"], ["() => isServer", "(env as any)()"], ["isServer", "(env as boolean)"], ["isServer", "env!"],
+      // (of a .ts module only)
+      [flat, "(<any>env).isServer"], [deep, "(<any>env.side).isServer"], ["isServer", "(<boolean>env)"],
+    ];
+    const pick = "const pick = (x: any): any => ({ isServer: !!x });";
+    const stay: Row[] = [
+      // a call, however far its name is; and what is not read: it builds
+      [flat, "pick(env).isServer", pick], [flat, `pick /* ${"far ".repeat(20)}*/ (env).isServer`, pick], [flat, "of(env).isServer", pick.replace("pick", "of")], [flat, "pick!(env).isServer", pick],
+      [flat, "(env as any || pick).isServer", pick], [flat, "(env as { isServer: boolean; f(x: any): any }).isServer"], [fn, "env.onServer?.()"],
+      [flat, "(env as any).isServer", "(env as any).isServer = true;"], [deep, "env.side.isServer", "(env!.side as any).isServer = true;"],
+    ];
+    const all = [...gone, ...stay];
+    const files: Record<string, string> = { "lib/track.ts": "export const track = (...a: any[]) => void ((globalThis as any).seen ??= []).push(a);\n" };
+    const asked: string[] = [];
+    all.forEach(([env, asks, before = ""], i) => {
+      const own = (text: string) => text.replace(/\b(isServer|onServer|side)\b/g, `$1${i}`);
+      files[`lib/env${i}.ts`] = own(`const isServer = typeof window === "undefined";\nexport const env = ${env};\n`);
+      for (const at of asks.includes("(<") ? ["T"] : ["T", "P"]) {
+        const k = `${at}${i}_`;
+        asked.push(k);
+        const code = (up: string) => `import { env } from "${up}/env${i}";\nimport { db } from "${up}/db_${k}";\nimport { track } from "${up}/track";\n${own(`${before}\nif (${asks})`)} db.on("x", track);\nelse track("KEEP_${k}");\n${own(`track(${asks});`)}\n`;
+        files[`lib/db_${k}.ts`] = `${L}export const db = connect("SECRET_${k}");\n`;
+        if (at === "T") files[`lib/m${i}.ts`] = `${code(".")}export const count = () => db.posts().length;\nexport const title = "KEEP_T${i}";\n`;
+        files[`routes/${k}.tsx`] = at === "T" ? `import { count, title } from "../lib/m${i}";\nexport const load = () => count();\nexport default () => <p>{title}</p>;\n` : `${code("../lib")}export const load = () => db.posts().length;\nexport default () => <p>x</p>;\n`;
+      }
+    });
+    const b = built(files);
+    const isSent = (k: string) => +k.slice(1, -1) >= gone.length;
+    expect([b.err, asked.filter((k) => b.marks.includes(`SECRET_${k}`) !== isSent(k)).map((k) => [k, all[+k.slice(1, -1)]])]).toEqual(["", []]);
+    // (one that is sent only may ask in the page: the others have its answer)
+    expect(asked.filter((k) => !b.marks.includes(`KEEP_${k}`))).toEqual([]);
+  }, 30_000);
+
   test("a name is read as the side's only where it is that one: not a parameter, a key, or one that is written to (#585)", () => {
     const b = built({
       "lib/side.ts": 'export const isServer = typeof window === "undefined";\n',
