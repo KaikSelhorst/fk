@@ -612,6 +612,9 @@ class MElement extends MNode {
               ? Object.entries(t).map(([a, b]) => `${a}: ${b};`).join(" ")
               : t[k as string],
       set: (t, k, v) => {
+        // (as in the browser: they are the style's own, and only read)
+        if (/^(\d+|length|parentRule)$/.test(k as string)) throw new TypeError(`Cannot set property ${k as string} of #<CSSStyleDeclaration> which has only a getter`);
+        if (k === "setProperty" || k === "removeProperty") throw new TypeError(`${k} replaced: the browser's style would no longer have it`);
         if (k === "cssText") {
           for (const key in t) delete t[key];
           for (const decl of String(v).split(";")) {
@@ -670,6 +673,7 @@ class MElement extends MNode {
     };
   }
   setAttribute(k: string, v: string) {
+    document.createAttribute(k);
     const old = this.attributes.get(k) ?? null;
     this.attributes.set(k, String(v));
     this.attributeChanged(k, old);
@@ -809,6 +813,10 @@ class MDocument extends MNode {
   }
   createElementNS(ns: string, tag: string) {
     return new MElement(tag, ns);
+  }
+  /** throws for a name setAttribute refuses, as in the browser */
+  createAttribute(k: string) {
+    if (k === "" || /[\s=/>\0]/.test(k)) throw new DOMException(`'${k}' is not a valid attribute name.`, "InvalidCharacterError");
   }
   createTextNode(v: string) {
     return new MText(v);

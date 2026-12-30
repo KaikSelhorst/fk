@@ -27,7 +27,7 @@ import {
   type ReadonlySignal,
   type Reactive,
 } from "../reactive";
-import { dynamicScript, LF_TAGS, isMarkup, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "../elements";
+import { dynamicScript, LF_TAGS, isMarkup, NO_ATTRIBUTE, VOID, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "../elements";
 import { plainChildren, prop, readThrough } from "../flow";
 import { attrs as headAttrs, htmlOnly, keyOf, read, text } from "../head";
 import { boundary, shared, SuspenseContext } from "../resource";
@@ -203,18 +203,6 @@ const SKIP = new Set(["children", "ref", "key", "innerHTML", "textContent", "inn
 /** The components' attributes (src/components/): their state's HTML, not themselves (see $sui). */
 const UI = new Set(["modal", "opens", "closes", "toggle", "tab", "tabpanel", "combobox", "listbox", "option", "menu", "tooltip", "shows", "toast", "contextmenu"]);
 
-/**
- * A name HTML reads as one attribute: no space, quote, `>`, `/`, `=` or
- * control character. A spread's keys may come from data, and a key such as
- * `x" onfocus="…` would write attributes (or tags) of its own.
- */
-const NAME = /^[^\s"'>/=\x00-\x1f\x7f]+$/;
-const named = (k: string) => {
-  if (NAME.test(k)) return true;
-  if (process.env.NODE_ENV !== "production") console.warn(`fk: ${JSON.stringify(k)} is not an attribute name: left out of the HTML`);
-  return false;
-};
-
 /** The attributes of a props object (a spread, an element descriptor) of a `tag`. */
 function attrs(props: Record<string, unknown> | null | undefined, tag: string): string {
   if (props == null) return "";
@@ -310,12 +298,12 @@ function ownValue(value: string, custom: boolean): boolean {
  * A property's CSS name: a camelCase key as the browser's `style[key]` reads
  * it (`fontSize` is font-size, `WebkitLineClamp` and `webkitLineClamp` -webkit-line-clamp,
  * `msFlex` -ms-flex, `cssFloat` float); one with a `-` (`--x`, `font-size`) as written.
- * "" for a key that is no name (from data: `color:red;position`).
+ * "" for a key that is no name (from data: `color:red;position`), or no property (see cssKey).
  */
 function cssName(k: string): string {
   let name = cssNames.get(k);
   if (name === undefined) {
-    name = !/^[-\w\x80-\uffff]+$/.test(k)
+    name = !cssKey(k) || !/^[-\w\x80-\uffff]+$/.test(k)
       ? ""
       : k.includes("-")
         ? k
@@ -934,7 +922,6 @@ function headTag(tag: string, props: Record<string, unknown>): null {
     // its key, for a streamed boundary's script to find it in the head (none: empty, for the browser to know it as fk's)
     s = key !== null ? `<${tag} data-fk="${escAttr(key)}"` : `<${tag} data-fk`;
     for (const k of headAttrs(props)) {
-      if (!named(k)) continue;
       let v = read(props[k]);
       if (typeof v === "boolean") v = enumerated(k, v) ?? v;
       if (v == null || v === false || (v !== true && scriptUrl(k, String(v)))) continue;
@@ -952,7 +939,6 @@ export function $Html(props: Record<string, unknown>): null {
   const h = collected.html;
   if (h === null) return null;
   for (const k of headAttrs(props)) {
-    if (!named(k)) continue;
     let v = read(props[k]);
     if (typeof v === "boolean") v = enumerated(k, v) ?? v;
     h.set(k, v == null || v === false ? null : v === true ? "" : String(v));

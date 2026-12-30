@@ -1,5 +1,5 @@
 // Untrusted values rendered on the server, for test/security.test.tsx.
-import { Dynamic, resource, Suspense } from "fk";
+import { Dynamic, resource, signal, Suspense } from "fk";
 
 /** An object from data (a CMS, JSON) spread on an element. */
 export const Spread = (p: { props: Record<string, unknown> }) => <div {...p.props}>x</div>;
@@ -125,3 +125,24 @@ export const NotStrings = (p: { url: unknown }) => (
 
 /** Spread data whose __proto__ (kept as an own key by JSON.parse) holds markup (#255). */
 export const ProtoSpread = (p: { data: Record<string, unknown> }) => <div {...p.data} />;
+
+/** Whether Keys' live spread and live style give their objects. */
+export const shown = signal(true);
+type FromData = Record<string, string>;
+/** Objects from data in each place that takes one: a key may be no attribute's name, or no CSS property's. */
+export const Keys = (p: { attrs: FromData; css: FromData }) => (
+  <main>
+    <meta name="keys" {...p.attrs} />
+    <link rel="keys" {...p.attrs} />
+    <p {...p.attrs}>spread</p>
+    <p {...(shown.value ? p.attrs : {})}>live</p>
+    <Dynamic component="p" {...p.attrs} />
+    <svg {...p.attrs}>
+      <title {...p.attrs}>svg</title>
+    </svg>
+    <p style={p.css}>style</p>
+    <p style={{ ...p.css }}>its own</p>
+    <p {...{ style: p.css }}>in a spread</p>
+    <p style={() => (shown.value ? p.css : {})}>live</p>
+  </main>
+);

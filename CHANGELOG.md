@@ -399,6 +399,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   of them, in any function, sent all of the file's, a `db` and its password too, with no
   warning. And a secret in a CommonJS file the browser's code imports is a warning, as
   in any other (#573)
+- `<p {...attrs}>`, a `<meta>` or a `<link>` with a key from data that is no attribute's
+  name (`"seat height"`) no longer stops the page in the browser: the key is left out, as
+  the server does, with its warning in development (#619)
+- `style={theme}` from data: a `cssText` key no longer writes any property it likes, and
+  `length`, `0`, `setProperty` and the other members of `style` that are no CSS property no
+  longer stop the page. They are left out, on both sides, with a warning in development
+  (#620)
 
 ### Added
 
