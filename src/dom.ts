@@ -3003,9 +3003,11 @@ export function Index<T>(props: {
 /**
  * Moved in the page, not taken out and put back, where the browser can (`moveBefore`): a dialog or a
  * popover open in it stays so (out of the page, it leaves the top layer, #602), and the focus stays in it.
+ * One that something else took out of the list (its `remove()`, the browser's translation) is put back:
+ * `moveBefore` throws for a node that comes from out of the page.
  */
 function moveNode(parent: Node & { moveBefore?: (node: Node, before: Node) => void }, node: Node, before: Node) {
-  if (parent.moveBefore !== undefined) parent.moveBefore(node, before);
+  if (parent.moveBefore !== undefined && node.parentNode === parent) parent.moveBefore(node, before);
   else parent.insertBefore(node, before);
 }
 
