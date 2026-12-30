@@ -48,7 +48,9 @@ export function $toast(el: HTMLElement, s: State, value?: unknown) {
     else (start = Date.now()), (t = setTimeout(() => on(s, value, false) && off(s, value), left));
   };
   // this toast holds the stack while the pointer or the focus is on it
+  // (not once it is gone: its exit playing, it is still in the page, and it was counted out)
   const hold = (set: () => void) => {
+    if (gone) return;
     const was = over || inside;
     set();
     if ((over || inside) === was) return;

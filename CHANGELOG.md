@@ -259,6 +259,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
+- `toast`: once a toast with `leave` was dismissed and the pointer moved off it while its
+  exit played, the pointer held no toast of that signal any more; one that the pointer
+  came onto as it left kept the next ones for good. A toast that leaves counts no more. (#622)
 
 ### Changed
 
