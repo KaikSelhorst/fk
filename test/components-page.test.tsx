@@ -2,7 +2,8 @@
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
 import { document, fire, key, rightClick, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { For, signal } from "fk";
+import { Dynamic, For, signal } from "fk";
+import { VirtualList } from "fk/virtual";
 
 const tick = () => new Promise((r) => setTimeout(r));
 /** a few turns: an exit waited for (a promise), then a dialog's close event (a task) */
@@ -1788,6 +1789,21 @@ describe.skipIf(!compiled)("components in the page", () => {
     const Panel = (p: any) => <div {...p} id={`panel-${p.value}`} />;
     const Help = (p: any) => <div {...p} data-popover="manual" />;
     const Box = (p: any) => <dialog {...p} ref={ref} />;
+    // each way a component gives its props on: a live spread, Dynamic, VirtualList
+    const n = signal(0);
+    const made: string[] = [];
+    const its = (el: Element) => void made.push(el.localName);
+    const ways: Record<string, (p: any) => any> = {
+      liveAfter: (p) => <button {...(n.value > -1 ? p : {})} ref={its} />,
+      liveBefore: (p) => <button ref={its} {...(n.value > -1 ? p : {})} />,
+      tagAfter: (p) => <Dynamic component="button" {...p} ref={its} />,
+      tagBefore: (p) => <Dynamic component="button" ref={its} {...p} />,
+    };
+    const lists: Record<string, (p: any) => any> = {
+      listAfter: (p) => <VirtualList each={[1]} rowHeight={10} height={10} {...p} ref={its}>{(i: any) => <i>{i}</i>}</VirtualList>,
+      listBefore: (p) => <VirtualList each={[1]} rowHeight={10} height={10} ref={its} {...p}>{(i: any) => <i>{i}</i>}</VirtualList>,
+    };
+    const pressed = signal<string[]>([]);
     await page(() => (
       <main>
         <Chip id="bold" toggle={bold}>Bold</Chip>
@@ -1802,8 +1818,19 @@ describe.skipIf(!compiled)("components in the page", () => {
         <Help id="help" popover={help}>…</Help>
         <Box id="box" modal={dialog}>…</Box>
         <p id="out">out</p>
+        {Object.entries(ways).map(([id, Way]) => <Way id={id} toggle={pressed} value={id}>{id}</Way>)}
+        {Object.entries(lists).map(([id, List]) => <List id={id} tabpanel={view} value={id} />)}
       </main>
     ));
+    expect(made).toEqual(["button", "button", "button", "button", "div", "div"]);
+    for (const id of Object.keys(ways)) await tap($(id));
+    n.value++;
+    await settle();
+    expect([pressed.value, Object.keys(ways).map((id) => $(id).getAttribute("aria-pressed"))]).toEqual([Object.keys(ways), ["true", "true", "true", "true"]]);
+    expect(Object.keys(lists).map((id) => [$(id).getAttribute("role"), $(id).hidden])).toEqual([["tabpanel", true], ["tabpanel", true]]);
+    view.value = "listAfter";
+    expect(Object.keys(lists).map((id) => $(id).hidden)).toEqual([false, true]);
+    view.value = "code";
     // (each where it is written: the one before the spread, with no id yet)
     expect(own).toEqual(["bold", "", "t", "box"]);
     await tap($("bold"));

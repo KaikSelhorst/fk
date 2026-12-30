@@ -275,10 +275,14 @@ describe.skipIf(!compiled)("leave", () => {
     const n = signal(0);
     const After = (p: any) => <p {...p} ref={own} />;
     const Before = (p: any) => <p ref={own} {...p} />;
-    const Live = (p: any) => <p {...(n.value > -1 ? p : {})} ref={own} />;
-    const Tag = (p: any) => <Dynamic component="p" {...p} ref={own} />;
-    const List = (p: any) => <VirtualList each={[1]} rowHeight={10} height={10} {...p} ref={own}>{(i: any) => <i>{i}</i>}</VirtualList>;
-    for (const [C, name] of [[After, "after"], [Before, "before"], [Live, "after a live spread"], [Tag, "Dynamic"], [List, "VirtualList"]] as const)
+    const LiveAfter = (p: any) => <p {...(n.value > -1 ? p : {})} ref={own} />;
+    const LiveBefore = (p: any) => <p ref={own} {...(n.value > -1 ? p : {})} />;
+    const TagAfter = (p: any) => <Dynamic component="p" {...p} ref={own} />;
+    const TagBefore = (p: any) => <Dynamic component="p" ref={own} {...p} />;
+    const ListAfter = (p: any) => <VirtualList each={[1]} rowHeight={10} height={10} {...p} ref={own}>{(i: any) => <i>{i}</i>}</VirtualList>;
+    const ListBefore = (p: any) => <VirtualList each={[1]} rowHeight={10} height={10} ref={own} {...p}>{(i: any) => <i>{i}</i>}</VirtualList>;
+    const all = { After, Before, LiveAfter, LiveBefore, TagAfter, TagBefore, ListAfter, ListBefore };
+    for (const [name, C] of Object.entries(all))
       for (const given of [undefined, say("given")]) {
         const show = signal(true);
         mount(() => <div>{show.value && (given ? <C enter={say("enter")} leave={say("leave")} ref={given} /> : <C enter={say("enter")} leave={say("leave")} />)}</div>);
@@ -286,7 +290,7 @@ describe.skipIf(!compiled)("leave", () => {
         show.value = false;
         await tick();
         // (of two refs on one element, the last wins, as any prop)
-        expect([name, given !== undefined, calls.splice(0)]).toEqual([name, given !== undefined, [C === Before && given ? "given" : "own", "enter", "leave"]]);
+        expect([name, given !== undefined, calls.splice(0)]).toEqual([name, given !== undefined, [name.endsWith("Before") && given ? "given" : "own", "enter", "leave"]]);
       }
   });
 

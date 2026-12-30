@@ -516,8 +516,9 @@ export class Codegen {
   /**
    * A component given a component's attribute (`<Button tab={view} value="a">`), in the browser:
    * a `$tie` that ties it to the element the component spreads its props on, when its value is a signal
-   * (a prop of its own, not a `ref`: the component's own `ref` there would win, #698); the prop itself kept for the component to read, not enumerable,
-   * so a spread does not write it as an attribute (`<OptionCard option={o}>` is the component's own).
+   * (not a `ref`: the component's own there would win, #698); the prop itself kept for the component to
+   * read, not enumerable, so a spread does not write it as an attribute (`<OptionCard option={o}>` is the
+   * component's own).
    * Its `enter` and `leave` (`<Card leave={fade}>`) stay props as any other, as they may be the component's
    * own (a class, an hour): tied only to an element that was given them, which setProp notes on it (#643).
    * $spread knows nothing of them but to call it, last; the server's reads them as written.
