@@ -388,6 +388,23 @@ check("listbox", "a select: Space picks too", async (c) => {
   c.ok("closed", !(await c.q(`Q.demo(0).querySelector("ul").matches(":popover-open")`)));
   c.ok("picked another", (await c.state(0)) !== before, await c.state(0));
 });
+check("listbox", "a select with an exit, closed by a click in a field: the field has the focus and what is typed (#611)", async (c) => {
+  // (the demo's list has no exit of its own, and its page no field)
+  await c.q(`(document.head.append(Object.assign(document.createElement("style"), { textContent: ".select-list { transition: opacity .4s, display .4s allow-discrete, overlay .4s allow-discrete } .select-list[data-closing] { opacity: 0 }" })), Q.demo(0).prepend(Object.assign(document.createElement("input"), { placeholder: "A field" })), true)`);
+  await c.click(0, "Pick a fruit");
+  await wait(300);
+  await c.click(0, "A field");
+  await wait(100);
+  const list = `Q.demo(0).querySelector("ul")`;
+  c.ok("its exit playing", await c.q(`${list}.matches("[data-closing]:popover-open")`));
+  c.is("focus", await c.focused(), "A field");
+  const before = await c.state(0);
+  await c.key("b");
+  await wait(600);
+  c.ok("closed", !(await c.q(`${list}.matches(":popover-open")`)));
+  c.is("typed", await c.q(`document.activeElement.value`), "b");
+  c.is("signal", await c.state(0), before);
+});
 check("listbox", "a list: the arrows select", async (c) => {
   await c.click(1, "Small");
   await c.key("ArrowDown");
@@ -514,6 +531,24 @@ check("toast", "it leaves by itself after its time, its leave played; the pointe
   await wait(5000);
   c.ok("gone", !(await c.q(`$t.isConnected`)));
   await c.played("its leave played", `$t`);
+});
+check("toast", "dismissed, the pointer off it while its exit plays: the next one is still held while hovered, and goes after (#622)", async (c) => {
+  await c.click(0, "Save");
+  await wait(400);
+  await c.click(0, "Dismiss");
+  await wait(50);
+  c.ok("its exit playing", await c.q(`!!Q.demo(0).querySelector("li[data-leaving]")`));
+  await c.d.move(5, 5);
+  await wait(600);
+  await c.click(0, "Save");
+  await wait(300);
+  await c.q(`(window.$t = Q.demo(0).querySelector("li"), true)`);
+  await c.hover(0, "Saved");
+  await wait(5000);
+  c.ok("held while the pointer is on it", await c.q(`$t.isConnected`));
+  await c.d.move(5, 5);
+  await wait(5000);
+  c.ok("gone", !(await c.q(`$t.isConnected`)));
 });
 check("toast", "Undo dismisses it; one without a time stays", async (c) => {
   await c.click(0, "Delete");

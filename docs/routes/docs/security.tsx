@@ -25,8 +25,8 @@ const Security = () => (
         <b>Data sent with the page</b> (loads, resources) cannot close its script tag: <code>&lt;</code> and line separators are escaped.
       </li>
       <li>
-        <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>). A key that is not an attribute name is left out of the
-        server's HTML. An event prop that is not a function (<code>onclick: "…"</code>, in any case) is ignored, never an inline handler.
+        <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>). A key that is not an attribute name is left out, on the
+        server and in the browser. An event prop that is not a function (<code>onclick: "…"</code>, in any case) is ignored, never an inline handler.
         Markup (<code>innerHTML</code>, an iframe's <code>srcdoc</code>, <code>SRCDOC</code> in any case) is left out: it is only
         written from the JSX itself. Each warns in
         development.
@@ -34,8 +34,8 @@ const Security = () => (
       <li>
         <b>A value in an object style</b> (<code>{"style={{ color: user.color }}"}</code>) sets its own property or none:{" "}
         <code>red;position:fixed</code> is left out of the server's HTML, as the browser ignores it, and warns in development. So is{" "}
-        <code>!important</code>. A <code>;</code> in quotes or in a <code>url(…)</code> is part of the value. A style written as a string
-        is written as it is.
+        <code>!important</code>. A <code>;</code> in quotes or in a <code>url(…)</code> is part of the value. A key that is no CSS property (<code>cssText</code>) is
+        left out. A style written as a string is written as it is.
       </li>
       <li>
         <b>
@@ -78,7 +78,8 @@ const Security = () => (
       What only the server uses stays out of the browser's bundle: a constant (<code>const mailer = connect(key)</code>) that only{" "}
       <code>load</code>, a server function or a middleware uses, in the page's file or in a module it imports, with what it is given.{" "}
       <code>fk build</code> follows the app's modules export by export, so one module can have a query for <code>load</code> and a text for
-      the component. What the component uses too is sent whole.
+      the component. What the component uses too is sent whole, but for <code>load</code> itself: where the page calls it, or uses a name declared with it (
+      <code>{'export const { load, title } = blog("news")'}</code>), <code>fk build</code> stops, with its line.
     </p>
     <p>
       <b>A statement at the top of a file</b> goes with the server's when it uses what only the server has: a connection only <code>load</code>{" "}
@@ -88,8 +89,9 @@ const Security = () => (
       else in it (<code>console.log(EVERY)</code>). One that gives it to an import that nothing else of the page's uses, as <code>start(API)</code> or{" "}
       <code>createTable(TABLE)</code>, or to <code>fetch</code>, may be for either, and so may one with a list, an object or what looks like a secret: <code>fk build</code> stops, with its line. Say which it is,
       with <code>{'if (typeof window !== "undefined")'}</code> or <code>{'if (typeof window === "undefined")'}</code>. The build stops too where code for the browser only uses what only the server has. With a part for each side,
-      as <code>if (isServer) db.on("error", report); else start(API)</code>, the server's is taken out, with the import only it names, in a function or a component too. <code>isServer</code> may be a constant, a function or an
-      object's key that nothing writes to, at the top of the file or of a module of the app's, that says <code>typeof window === "undefined"</code>. Not a package's, nor a constant inside a function: write <code>typeof window</code> there.
+      as <code>if (isServer) db.on("error", report); else start(API)</code>, the server's is taken out, with the import only it names, in a function or a component too. <code>isServer</code> may be a constant, there or
+      at the top of the file, that says <code>typeof window === "undefined"</code> or <code>!globalThis.window</code>; and, at the top of the file or of a module of the app's, a function that takes nothing or an object's key that nothing writes to.
+      Not a package's, nor a function inside another: write <code>typeof window</code> there.
     </p>
     <p>
       <b>What it cannot tell stays</b>, as the page may count on it to run: an assignment to <code>globalThis</code> (
