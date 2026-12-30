@@ -1,6 +1,6 @@
 // What fk's components share (src/components/*, see GUIDELINES.md, "Components"):
 // a signal the app owns, and the value an element stands for in it.
-import { $delegate, $hear, $listenIn } from "../dom";
+import { $delegate, $hear, $listenIn, type Root } from "../dom";
 import type { Signal } from "../reactive";
 
 /** The signal a component is tied to: any value (which tab, which dialog), or a boolean. */
@@ -33,16 +33,22 @@ export const idOf = (el: Element) => {
   return id;
 };
 
-type Acting = EventTarget & { $act?: (e: MouseEvent) => void };
-/** Whether the clicks are listened to. */
+type Acting = Root & { $act?: (e: MouseEvent) => void };
+/** The key of the components' clicks at a root (see Root in src/dom.ts), and whether they are listened to. */
+const ACT = "$click";
 let acting = false;
 
-/** Each element's click, the innermost first, once per click (`$fk`: acted on), unless the app called `preventDefault()`. */
-const act = (e: Event & { $fk?: true }) => {
-  if (e.$fk || e.defaultPrevented) return;
-  e.$fk = true;
-  for (const n of e.composedPath() as Acting[]) n.$act?.(e as MouseEvent);
-};
+/** Each element's click, the innermost first, unless the app called `preventDefault()`: a root's own, those in a shadow root in it done by that one's. */
+function act(this: Node, e: Event) {
+  if (e.defaultPrevented) return;
+  let own: Acting[] = [];
+  for (const n of e.composedPath() as Acting[]) {
+    if (n === this) break;
+    if (n.$on?.has(ACT)) own = [];
+    else if (n.$act) own.push(n);
+  }
+  for (const n of own) n.$act!(e as MouseEvent);
+}
 
 /**
  * `fn` on a click on `el` or inside it, after the app's own handlers: a delegated `onClick` runs from
@@ -57,7 +63,7 @@ export const click = (el: Element, fn: (e: MouseEvent) => void) => {
   const a = el as Acting;
   const prev = a.$act;
   a.$act = prev ? (e) => (prev(e), fn(e)) : fn;
-  if (!acting) (acting = true), $delegate("click"), $hear("click", act as EventListener);
+  if (!acting) (acting = true), $delegate("click"), $hear(ACT, "click", act);
   // its root once it is in it (a template's element is put in after it is tied)
   later(() => $listenIn(el));
 };

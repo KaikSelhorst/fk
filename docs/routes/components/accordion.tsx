@@ -194,7 +194,7 @@ export default () => {
       <h2>On the server</h2>
       <p>
         The server writes <code>open</code> on the sections the signal holds: the right ones are open before the script runs, and the
-        summaries work without it.
+        summaries work without it. One opened or closed meanwhile stays so, and the signal follows.
       </p>
 
       <h2>Attributes</h2>

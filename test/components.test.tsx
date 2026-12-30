@@ -358,6 +358,22 @@ describe.skipIf(!compiled)("components", () => {
     }
   });
 
+  test("a click's event sent again acts again; one in a shadow root acts there and on what the host is in, once each", async () => {
+    const { render } = await import("fk");
+    for (const mode of ["open", "closed"] as const) {
+      const [inner, outer] = [signal(false), signal(false)];
+      const root = await mount(() => <button toggle={outer}><i id="host" /></button>);
+      const shadow = byId(root, "host").attachShadow({ mode });
+      const stop = render(() => <button toggle={inner}>T</button>, shadow);
+      await tick();
+      const click = new Event("click", { bubbles: true, composed: true });
+      const seen = [1, 2, 3].map(() => (shadow.firstChild.dispatchEvent(click), [inner.value, outer.value]));
+      expect(seen).toEqual([[true, true], [false, false], [true, true]]);
+      stop();
+      root.remove();
+    }
+  });
+
   test("in another document, a window's that the app opened or an iframe's: handlers and components act there, once (#657)", async () => {
     const { Portal, render } = await import("fk");
     const other = () => new (document.constructor as unknown as new () => Document)();
@@ -695,7 +711,7 @@ describe.skipIf(!compiled)("components", () => {
     expect(html).toContain('<button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1" id="fk-s1-spread-t" aria-controls="fk-s1-spread-p">Spread</button>');
     expect(html).toContain('<div role="menu" popover=""><button>Copy</button></div>');
     expect(html).toContain('<span role="tooltip" popover="hint">Saves</span>');
-    expect(html).toContain('<details open><summary>Shipping</summary></details>');
+    expect(html).toContain('<details open data-fk><summary>Shipping</summary></details>');
     // a listbox: its role and Tab stop written once (not the list role the options give too), its options' state
     expect(html).toContain('<ul popover="" role="listbox" tabindex="0"><li role="option" aria-selected="false">Apple</li><li role="option" aria-selected="true">Pear</li></ul>');
     expect(html).toContain('<div role="toolbar"><button>B</button></div>');
