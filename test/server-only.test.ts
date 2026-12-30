@@ -1596,6 +1596,38 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     for (const [text, name] of [["chat", ""], ["pt-BR", "locale"], ["https://acme.com/a1b2c3d4e5f6", "url"], ["./chunks/a1b2c3d4e5f6g7", "path"], ["pk_live_51H8abcdefGHIJ", "key"], ["2026-12-28T10:00:00Z", "at"], ["G-ABC1234567", "id"], ["two words 1234567890 here", "token"], ["north-east", "compass"], ["id", "key"]] as const) expect([text, looksSecret(text, name)]).toEqual([text, false]);
   });
 
+  test("a page or a layout in a .ts or .js file: its load, and what only that uses, is not sent; a load beside the pages is a function as any other (#635)", () => {
+    const V = "export const View = (p: { data?: number; children?: unknown }) => <p>{p.data}{p.children}</p>;\nexport default View;\n";
+    /** the page's code, with `X` its name */
+    const pages: Record<string, string> = {
+      a: 'import { db } from "../lib/db_X";\nexport { default } from "../lib/view";\nexport const load = () => db.posts().length;\n',
+      b: 'import { db } from "../lib/db_X";\nimport { View } from "../lib/view";\nexport async function load() { return db.posts().length; }\nexport default View;\n',
+      c: 'import { connect } from "../lib/connect";\nexport { View as default } from "../lib/view";\nconst db = connect("SECRET_X");\nconst load = () => db.posts().length;\nexport { load };\n',
+      // what the page's own code does stays
+      d: 'import { db } from "../lib/db_X";\nexport { default } from "../lib/view";\nexport const load = () => db.posts().length;\nif (typeof window !== "undefined") document.title = "KEEP_X";\n',
+    };
+    const files: Record<string, string> = { "lib/view.tsx": V };
+    const want: string[] = [];
+    for (const [k, on] of Object.entries(pages))
+      for (const ext of ["ts", "js", "tsx"]) {
+        const n = `${k}_${ext}`;
+        files[`lib/db_${n}.ts`] = `import { connect } from "./connect";\nexport const db = connect("SECRET_${n}");\n`;
+        files[`routes/${n}.${ext}`] = on.replaceAll("X", n);
+        if (k === "d") want.push(`KEEP_${n}`);
+      }
+    files["lib/db_layout.ts"] = 'import { connect } from "./connect";\nexport const db = connect("SECRET_layout");\n';
+    files["routes/in/layout.ts"] = pages.a!.replaceAll("X", "layout").replaceAll("../lib", "../../lib");
+    files["routes/in/index.tsx"] = "export default () => <p>KEEP_in</p>;\n";
+    // not a page's: a name with a `_` first
+    files["routes/_get.ts"] = 'export const load = () => "KEEP_get";\n';
+    files["routes/_view.tsx"] = 'export const load = () => <b>KEEP_view</b>;\n';
+    files["routes/_lib/get.ts"] = 'export const load = () => "KEEP_lib";\nexport default load;\n';
+    files["routes/helped.tsx"] = 'import { load as get } from "./_get";\nimport { load as view } from "./_view";\nimport { load as more } from "./_lib/get";\nexport default () => <button onClick={() => alert(get() + more())}>{view()}</button>;\n';
+    want.push("KEEP_in", "KEEP_get", "KEEP_view", "KEEP_lib");
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", want.sort()]);
+  }, 30_000);
+
   test("a private key the page's own code uses stops the build, naming the file and who imports it, and leaves nothing; its mention is no key", () => {
     const pem = `-----BEGIN PRIVATE KEY-----\n${"A".repeat(64)}\n-----END PRIVATE KEY-----\n`;
     const files = { "keys/a.pem": pem, "lib/k.ts": 'import key from "../keys/a.pem" with { type: "text" };\nexport const size = () => key.length;\n', "routes/index.tsx": 'import { size } from "../lib/k";\nexport default () => <p>{size()}</p>;\n' };

@@ -153,7 +153,7 @@ export default () => {
         rows={[
           [<code>:popover-open</code>, "while it is open"],
           [<code>@starting-style</code>, "where it comes in from"],
-          [<code>[data-closing]</code>, "while its exit plays: fk waits for its animations, then hides it (pointer-events: none on it lets a click go through to the page)"],
+          [<code>[data-closing]</code>, "while its exit plays: fk waits for the animations it starts, then hides it (pointer-events: none on it lets a click go through to the page)"],
           [<code>position-area</code>, "where it goes around its button (CSS anchor positioning)"],
         ]}
       />

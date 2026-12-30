@@ -118,7 +118,7 @@ export default () => {
           [<code>[aria-selected="true"]</code>, "the tab selected, the option active"],
           [<><code>[aria-pressed="true"]</code>, <code>[aria-checked="true"]</code></>, "a toggle pressed, a menu's checkbox checked"],
           [<code>[hidden]</code>, "the other tabs' panels"],
-          [<code>[data-closing]</code>, "while a dialog's or a popover's exit plays (fk waits for its animations)"],
+          [<code>[data-closing]</code>, "while a dialog's or a popover's exit plays (fk waits for the animations it starts)"],
         ]}
       />
 
