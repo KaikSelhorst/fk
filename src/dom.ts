@@ -1313,11 +1313,30 @@ const installed = new Set<string>();
 /** The shadow roots fk renders in: document's listener gets their events retargeted to their host (`change`, `submit`: not at all) */
 const shadows = new Set<Node>();
 
+/**
+ * What the copies of fk on a page share: two apps built apart, a widget in a page made with fk. A root has one
+ * listener for each event (`$on`: their names), whichever copy adds it, and it calls the handlers of all (they are
+ * on the elements), in the batch of each (`$fk`).
+ */
+type Root = Node & { $on?: Set<string> };
+type Page = Document & { $fk?: typeof batchCall };
+
+function listen(root: Root, name: string) {
+  const on = (root.$on ??= new Set());
+  if (on.has(name)) return;
+  on.add(name);
+  root.addEventListener(name, dispatch);
+}
+
 function delegate(name: string) {
   if (installed.has(name)) return;
+  if (installed.size === 0) {
+    const others = (document as Page).$fk;
+    (document as Page).$fk = others === undefined ? batchCall : (fn, self, arg) => others(() => batchCall(fn, self, arg), null, null);
+  }
   installed.add(name);
-  document.addEventListener(name, dispatch);
-  for (const r of shadows) r.addEventListener(name, dispatch);
+  listen(document, name);
+  for (const r of shadows) listen(r, name);
 }
 
 /** `n`'s shadow root, if it is in one: its events delegated there too (a web component's content). */
@@ -1325,11 +1344,11 @@ function listenIn(n: Node) {
   const r = n.getRootNode?.() as (Node & { host?: Element }) | undefined;
   if (r?.host === undefined || shadows.has(r)) return;
   shadows.add(r);
-  for (const name of installed) r.addEventListener(name, dispatch);
+  for (const name of installed) listen(r, name);
 }
 
 function dispatch(this: Node, e: Event) {
-  batchCall(bubble, this, e);
+  (document as Page).$fk!(bubble, this, e);
 }
 
 /** Walks from the target up to the listener's node (document, or a shadow root: its host's handlers are document's), calling the delegated handlers. */
@@ -3160,7 +3179,8 @@ function moveNode(parent: Node & { moveBefore?: (node: Node, before: Node) => vo
   if (parent.moveBefore === undefined || node.parentNode !== parent) return void parent.insertBefore(node, before);
   // (one row has it: the others, once that one is moved, are not asked)
   const a = settle ? null : ((parent.getRootNode() as Document).activeElement as HTMLElement | null | undefined);
-  if (a == null || !node.contains(a)) return void parent.moveBefore(node, before);
+  // (Firefox, with no scrollIntoViewIfNeeded(), leaves the page where it is, and its scroll anchoring would follow the scale below)
+  if (a == null || !node.contains(a) || !("scrollIntoViewIfNeeded" in a)) return void parent.moveBefore(node, before);
   // Chrome scrolls what has the focus into view once it moved, as it next lays the page out: the page would
   // leave what the reader is at. It does not for what fills the view already, as this one does until the
   // list's change is done (by its scroll-margin; a field, where Chrome looks at the caret, by its scale)

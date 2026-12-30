@@ -271,32 +271,40 @@ describe.skipIf(!compiled)("components in the page", () => {
       }
     });
 
-  test("a list's row that moves with the focus in it does not take the page to it, as Chrome would; its style is as it was after (#602)", async () => {
-    const rows = signal([1, 2, 3, 4]);
-    let fail = false;
-    const Row = (p: { r: number }) => {
-      if (fail && p.r === 9) throw new Error("row 9");
-      return <li><button id={`b${p.r}`} style={p.r === 2 ? "scale: 1.1; transition: scale 1s" : undefined}>{p.r}</button></li>;
-    };
-    await page(() => <ul>{rows.value.map((r) => <Row r={r} />)}</ul>);
-    const own = $("b2").style.cssText;
-    scrolledTo.length = 0;
-    for (const id of [1, 2])
-      for (const next of [[4, 3, 2, 1], [1, 2, 3, 4], [2, 1, 4, 3, 5], [5, 1, 6, 2]]) {
-        $(`b${id}`).focus();
-        rows.value = next;
-        // (put back at once, not a frame later)
-        expect([id, next, $("b1").style.cssText, $("b2").style.cssText]).toEqual([id, next, "", own]);
-        await settle();
-        expect([id, next, active(), scrolledTo.length]).toEqual([id, next, `b${id}`, 0]);
+  for (const browser of ["Chrome", "Firefox"])
+    test(`a list's row that moves with the focus in it does not take the page to it, in ${browser}; its style is as it was after (#602)`, async () => {
+      const proto = Object.getPrototypeOf(document.createElement("p"));
+      const { scrollIntoViewIfNeeded } = proto;
+      if (browser === "Firefox") delete proto.scrollIntoViewIfNeeded;
+      try {
+        const rows = signal([1, 2, 3, 4]);
+        let fail = false;
+        const Row = (p: { r: number }) => {
+          if (fail && p.r === 9) throw new Error("row 9");
+          return <li><button id={`b${p.r}`} style={p.r === 2 ? "scale: 1.1; transition: scale 1s" : undefined}>{p.r}</button></li>;
+        };
+        await page(() => <ul>{rows.value.map((r) => <Row r={r} />)}</ul>);
+        const own = $("b2").style.cssText;
+        scrolledTo.length = 0;
+        for (const id of [1, 2])
+          for (const next of [[4, 3, 2, 1], [1, 2, 3, 4], [2, 1, 4, 3, 5], [5, 1, 6, 2]]) {
+            $(`b${id}`).focus();
+            rows.value = next;
+            // (put back at once, not a frame later)
+            expect([id, next, $("b1").style.cssText, $("b2").style.cssText]).toEqual([id, next, "", own]);
+            await settle();
+            expect([id, next, active(), scrolledTo.length]).toEqual([id, next, `b${id}`, 0]);
+          }
+        // a row that throws in the same change
+        rows.value = [1, 2, 3];
+        $("b1").focus();
+        fail = true;
+        expect(() => (rows.value = [9, 2, 3, 1])).toThrow("row 9");
+        expect($("b1")?.style.cssText ?? "").toBe("");
+      } finally {
+        proto.scrollIntoViewIfNeeded = scrollIntoViewIfNeeded;
       }
-    // a row that throws in the same change
-    rows.value = [1, 2, 3];
-    $("b1").focus();
-    fail = true;
-    expect(() => (rows.value = [9, 2, 3, 1])).toThrow("row 9");
-    expect($("b1")?.style.cssText ?? "").toBe("");
-  });
+    });
 
   test("a list's row that something else took out of the page, or put elsewhere, then moved: put back, and the list goes on (#602)", async () => {
     const rows = signal<string[]>([]);

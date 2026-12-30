@@ -1,5 +1,9 @@
 import { container, document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fk } from "../src/build/plugin";
 import { batch, context, effect, For, render, signal, onCleanup, untrack } from "fk";
 
 describe("dom", () => {
@@ -441,6 +445,46 @@ describe("dom", () => {
     render(<div class={{ a: on }} style={{ color: () => (on.value ? "red" : undefined) }} />, root);
     on.value = true;
     expect(root.innerHTML).toBe('<div class="a" style="color: red;"></div>');
+  });
+
+  test("two copies of fk on a page (a widget built apart): each handler runs once, in its own batch, and no id is given twice (#659)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "fk-copies-"));
+    try {
+      const copies = [];
+      for (const naming of ["a.js", "b.js"]) {
+        const r = await Bun.build({ entrypoints: [join(import.meta.dir, "copies/app.tsx")], outdir: dir, target: "browser", naming, plugins: [fk()] });
+        expect(r.success).toBe(true);
+        const root = container();
+        document.body.appendChild(root as never);
+        copies.push({ root, ...((await import(join(dir, naming))) as typeof import("./copies/app")).start(root) });
+      }
+      await Bun.sleep(1);
+      for (const { root } of copies) for (const button of root.querySelectorAll("button")) fire(button, "click");
+      expect(copies.map(({ n, seen }) => [n.value, seen])).toEqual([[1, ["00", "11"]], [1, ["00", "11"]]]);
+      // (the components are the compiler's)
+      if (process.env.FK_COMPILE !== "0") {
+        const lists = copies.map(({ root }) => root.querySelector("ul")!);
+        for (const list of lists) list.focus(), fire(list, "keydown", { key: "ArrowDown" });
+        const active = lists.map((l) => l.getAttribute("aria-activedescendant"));
+        expect(active.map((id, i) => lists[i]!.contains(document.getElementById(id!) as never))).toEqual([true, true]);
+        expect(new Set(active).size).toBe(2);
+      }
+      for (const { root, stop } of copies) stop(), root.remove();
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
+  });
+
+  test("an event sent again runs the handlers each time, at another element too (a script that fills in a form)", () => {
+    const seen: string[] = [];
+    const root = container();
+    document.body.appendChild(root as never);
+    const stop = render(() => <form><input id="a" onInput={(e) => seen.push(e.currentTarget.id)} /><input id="b" onInput={(e) => seen.push(e.currentTarget.id)} /></form>, root);
+    const input = new Event("input", { bubbles: true });
+    for (const field of [...root.querySelectorAll("input"), ...root.querySelectorAll("input")]) field.dispatchEvent(input);
+    expect(seen).toEqual(["a", "b", "a", "b"]);
+    stop();
+    root.remove();
   });
 
   test("after a delegated click, a window listener sees the window as currentTarget (#189)", () => {
