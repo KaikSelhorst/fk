@@ -115,36 +115,53 @@ const answeredAt = (js: string, page: boolean) =>
     .replace(TRUTHY, page ? "true" : "(void 0)")
     .replace(IN, String(page));
 
-/** What a constant declared inside a function is, when it asks: `const isServer = typeof $fk_window === "undefined"`. */
-const DECLARED = /^([ \t]+(const|let) (?:[^;\n]*, )?)((?!\$fk_[dw]\d)[\w$\u0080-\uffff]+) = [^,;\n]*\$fk_/m;
+/** A constant declared inside a function that asks, as Bun writes it: `  const isServer = typeof $fk_window === "undefined";`. */
+const DECLARED = /^([ \t]+)((const|let) (?:[^;\n]*, )?)((?!\$fk_[dw]\d)[\w$\u0080-\uffff]+) = [^,;\n]*\$fk_/gm;
 const MARKS = /(?:\$fk_[udw]\d+_)+/g;
 const IS = /^\$fk_is\((!0|!1|true|false|-?\d+|"(?:[^"\\]|\\.)*")\);?$/;
 const defining = (js: string, define: Record<string, string>) => new Bun.Transpiler({ loader: "js", define: { ...define, "process.env.NODE_ENV": "process.env.NODE_ENV" }, deadCodeElimination: false }).transformSync(js);
 
+/** Where the bracket around `at` opens (-1: none), and closes, in the masked code. */
+function around(m: string, at: number): [number, number] {
+  let [from, to] = [at - 1, at];
+  for (let depth = 0; from >= 0; from--) if (")]}".includes(m[from]!)) depth++;
+    else if ("([{".includes(m[from]!) && depth-- === 0) break;
+  for (let depth = 0; to < m.length; to++) if ("([{".includes(m[to]!)) depth++;
+    else if (")]}".includes(m[to]!) && depth-- === 0) break;
+  return [from, to];
+}
+
 /**
  * `js`, as Bun writes it, with the constants that ask inside a function named apart (`$fk_d0_isServer`), and what
  * names them in their block, or is called so there, too (`$fk_u0_isServer`): Bun then tells the first of these from
- * a parameter, a key, or a text (see `given`).
+ * a parameter or a key (see `given`).
  */
 function apart(js: string): string {
   // (few modules have one. A bound: a bundled package may have many)
-  for (let k = 0, x; k < 100 && (x = DECLARED.exec(js)) !== null; k++) {
-    const [at, m] = [x.index + x[1]!.length, mask(js, false)];
-    let [from, to, depth] = [at, at, 0];
-    while (--from >= 0) if (")]}".includes(m[from]!)) depth++;
-      else if ("([{".includes(m[from]!) && depth-- === 0) break;
-    depth = 0;
-    for (; to < m.length; to++) if ("([{".includes(m[to]!)) depth++;
-      else if (")]}".includes(m[to]!) && depth-- === 0) break;
-    const name = x[3]!;
-    const its = new RegExp(`(?<![\\w$\\u0080-\\uffff])${name.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g");
-    const marked = (use: string, declared = use) => {
-      const uses = (part: string) => part.replace(its, (n) => use + n);
-      return js.slice(0, from + 1) + uses(js.slice(from + 1, at)) + declared + name + uses(js.slice(at + name.length, to)) + js.slice(to);
-    };
-    const [use, all] = [`$fk_u${k}_${name}`, marked(`$fk_u${k}_`, `$fk_d${k}_`)];
+  for (let k = 0; k < 100 && js.search(DECLARED) !== -1; k++) {
+    const m = mask(js, false);
+    let marked: ((use: string, declared?: string) => string) | undefined;
+    let kind: string | undefined;
+    let named = "";
+    for (const x of js.matchAll(DECLARED)) {
+      const word = x.index + x[1]!.length;
+      const at = word + x[2]!.length;
+      const [from, to] = around(m, at);
+      // (a parameter's default, a key's: `const f = (a, b = …) => b`)
+      if (from === -1 || from > word) continue;
+      [kind, named] = [x[3], x[4]!];
+      const its = [...m.slice(from, to).matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff])${named.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g"))].map((n) => from + n.index);
+      marked = (use, declared = use) => {
+        let [r, last] = ["", 0];
+        for (const i of its) (r += js.slice(last, i) + (i === at ? declared : use)), (last = i);
+        return r + js.slice(last);
+      };
+      break;
+    }
+    if (marked === undefined) return js;
+    const [use, all] = [`$fk_u${k}_${named}`, marked(`$fk_u${k}_`, `$fk_d${k}_`)];
     // (one that is written to is not what it was: it keeps its name, whatever one around it is)
-    js = x[2] === "let" && defining(defining(all, { [use]: "true" }), { [use]: "$fk_left" }).includes("$fk_left") ? marked(`$fk_w${k}_`) : all;
+    js = kind === "let" && defining(defining(all, { [use]: "true" }), { [use]: "$fk_left" }).includes("$fk_left") ? marked(`$fk_w${k}_`) : all;
   }
   return js;
 }
