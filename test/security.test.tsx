@@ -218,6 +218,16 @@ describe("on the server", () => {
     expect(closing).toContain("<style>a{}<\\/STYLE><script>alert(11)<\\/script></style>");
   });
 
+  test("a style's or a script's text in an <svg> or a <math> is escaped: the parser reads tags there (#617)", async () => {
+    const css = 'a>b::after{content:"&lt;"}</style><img src=x onerror=alert(12)>';
+    const text = 'a&gt;b::after{content:"&amp;lt;"}&lt;/style&gt;&lt;img src=x onerror=alert(12)&gt;';
+    const raw = 'a>b::after{content:"&lt;"}<\\/style><img src=x onerror=alert(12)>';
+    const keys = async (of: "Foreign" | "Again") => Object.keys((await serverBuild("security")).app[of]);
+    const read = async (of: "Foreign" | "Again", k: string) => [...(await serverRender("security", (app) => app[of][k]({ css }))).replace(/<!--[^>]*-->/g, "").matchAll(/<(?:style|script)[^>]*>(.*?)<\/(?:style|script)>/g)].map((m) => m[1]);
+    for (const k of await keys("Foreign")) expect([k, await read("Foreign", k)]).toEqual([k, [`${k === "several texts" ? "a{}" : ""}${text}`]]);
+    for (const k of await keys("Again")) expect([k, await read("Again", k)]).toEqual([k, k === "a foreignObject" || k === "a component in a foreignObject" ? [raw] : [raw, raw]]);
+  });
+
   test("data sent in the page cannot close its script, nor break it with a line separator", async () => {
     const html = await serverRender("security", (app) => app.Data({ s: "</script><script>alert(6)</script>\u2028\u2029" }));
     const script = html.slice(html.indexOf('<script type="fk/data">'));

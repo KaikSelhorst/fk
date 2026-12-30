@@ -134,18 +134,29 @@ export function markup(value: unknown): string {
 /** An element's content, as an element's only child is rendered (no region of its own). */
 const content = (v: unknown) => markup(reactive(v) ? valueOf(v) : v);
 
-/** Whether what is being rendered is in an SVG element (a component's `<title>` is then its own: see $Title). */
-let inSvg = false;
-/** `fn` rendered in an SVG element or not. */
-function within<T>(svg: boolean, fn: () => T): T {
-  const prev = inSvg;
-  inSvg = svg;
+/**
+ * What is being rendered is in: an `<svg>` (1: a component's `<title>` is then its own, see $Title), a `<math>` (2), or
+ * neither (0). The HTML parser reads a `<style>` or a `<script>` in the first two as any other element, see rawText.
+ */
+type Place = 0 | 1 | 2;
+let place: Place = 0;
+/** `fn` rendered there. */
+function within<T>(to: Place, fn: () => T): T {
+  const prev = place;
+  place = placed(to);
   try {
     return fn();
   } finally {
-    inSvg = prev;
+    place = prev;
   }
 }
+/** (a `<foreignObject>` is HTML's again in an `<svg>`, and an element as any other in a `<math>`) */
+const placed = (to: Place): Place => (to === 0 && place === 2 ? 2 : to);
+/** Where an element's children are. (`<Dynamic component="SVG">` is the same tag to the parser.) */
+const inside = (tag: string): Place => {
+  tag = tag.toLowerCase();
+  return tag === "svg" ? 1 : tag === "math" ? 2 : tag === "foreignobject" ? 0 : place;
+};
 
 /**
  * Whether a link goes to the page being rendered: installed by fk/router (its
@@ -178,7 +189,7 @@ function element(tag: string, props: Record<string, unknown>, compiledChildren: 
   html += ">";
   if (VOID.has(tag)) return html;
   if (!compiledChildren) {
-    const inner = within(tag === "svg" || (inSvg && tag !== "foreignObject"), () => (select ? $ssel(props.value, childrenOf(tag, props)) : childrenOf(tag, props)));
+    const inner = within(inside(tag), () => (select ? $ssel(props.value, childrenOf(tag, props)) : childrenOf(tag, props)));
     // a first line feed the parser drops (`<pre>\nfoo` is "foo"): one more before it
     html += LF_TAGS.has(tag) ? $slf(inner) : inner;
   }
@@ -420,12 +431,12 @@ export function $scls(cls: unknown): string {
 }
 
 /** A hole among static siblings: its content between markers (a live value is the region itself). */
-export function $sh(value: unknown, svg?: 1): string {
-  return "<!--[-->" + (svg === undefined ? content(value) : within(true, () => content(value))) + "<!---->";
+export function $sh(value: unknown, to?: Place): string {
+  return "<!--[-->" + $sc(value, to) + "<!---->";
 }
 
-/** An element's only child (`svg`: in an SVG element). */
-export const $sc = (value: unknown, svg?: 1): string => (svg === undefined ? content(value) : within(true, () => content(value)));
+/** An element's only child (`to`: where it is, when the template says it). */
+export const $sc = (value: unknown, to?: Place): string => (to === undefined ? content(value) : within(to, () => content(value)));
 
 /** A text-only tag's content (`<title>`, `<style>`, `<textarea>`). */
 export function $st(value: unknown): string {
@@ -438,15 +449,17 @@ export function $st(value: unknown): string {
  * not decode (an `&gt;` stays `&gt;`, a CSS selector `a>b` broken), so
  * written as it is; only its closing tag cannot be in it (`</style` is
  * `<\/style`, no end of the element: the rest of the page stays the page),
- * nor, in a script, `<!--` or `<script` (`\u003c!--`).
+ * nor, in a script, `<!--` or `<script` (`\u003c!--`). In an `<svg>` or a
+ * `<math>` it is not raw: tags and entities are read there, so it is escaped.
  */
-export function $srt(value: unknown): string {
+export function $srt(value: unknown, to?: Place): string {
   const v = readThrough(value);
-  return v == null || v === false ? "" : rawText(String(v));
+  return v == null || v === false ? "" : rawText(String(v), false, to);
 }
 // (and in a script, no `<!--` or `<script`: they put the parser in the script's escaped state, where its own
 // `</script>` no longer ends it; `\u003c` is a `<` in a JSON or a JS string all the same)
-const rawText = (s: string, script = false) => {
+const rawText = (s: string, script = false, to: Place = place) => {
+  if (placed(to) !== 0) return escText(s);
   if (!s.includes("<")) return s;
   s = s.replace(/<\/(style|script)/gi, "<\\/$1");
   return script ? s.replace(/<(?=!--|script)/gi, "\\u003c") : s;
@@ -465,9 +478,9 @@ export function $ss(props: Record<string, unknown> | null | undefined, tag: stri
 }
 
 /** A spread's children, when the JSX gives the element none. */
-export function $ssc(tag: string, props: Record<string, unknown> | null | undefined): string {
-  props = withoutMarkup(props, true);
-  return props == null ? "" : childrenOf(tag, props);
+export function $ssc(tag: string, props: Record<string, unknown> | null | undefined, to?: Place): string {
+  const own = withoutMarkup(props, true);
+  return own == null ? "" : to === undefined ? childrenOf(tag, own) : within(to, () => childrenOf(tag, own));
 }
 
 /** A pre's or a textarea's content: one more line feed before a first one, which the HTML parser drops. */
@@ -961,7 +974,7 @@ export function $Html(props: Record<string, unknown>): null {
 }
 
 /** `<title>`: the document's, or inside an `<svg>` (a component's, `<Icon><title>…`) an SVG element's own, its tooltip. */
-export const $Title = (p: Record<string, unknown>): Markup | null => (inSvg ? new Markup(`<title>${escText(text(p.children))}</title>`) : headTag("title", p));
+export const $Title = (p: Record<string, unknown>): Markup | null => (place === 1 ? new Markup(`<title>${escText(text(p.children))}</title>`) : headTag("title", p));
 export const $Meta = (p: Record<string, unknown>) => headTag("meta", p);
 export const $Link = (p: Record<string, unknown>) => headTag("link", p);
 

@@ -399,6 +399,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   of them, in any function, sent all of the file's, a `db` and its password too, with no
   warning. And a secret in a CommonJS file the browser's code imports is a warning, as
   in any other (#573)
+- XSS: a `<style>`'s or a `<script>`'s text in an `<svg>` or a `<math>` is escaped in
+  the server's HTML. The parser reads tags there, unlike outside, and a value from
+  data (`.badge { fill: ${color} }`) could write an `<img onerror>` that ran (#617)
 
 ### Added
 
