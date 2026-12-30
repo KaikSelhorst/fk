@@ -312,6 +312,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `listbox`: a select closed by a click in a field no longer takes the focus back while its
   exit plays: what was typed then changed the choice, and was not in the field. Opened again
   while its exit plays, it has the focus. (#611)
+- `<input type="range" value={150} max={200}>` made in the browser shows 150, as when the page
+  is loaded; it showed 100. So does one whose `max`, `min` or `step` changes after its value,
+  unless the reader has moved it (#623)
 - Components: a dialog, a popover, a menu or an element with `leave` that has a spinner in
   it (or a paused animation, or one that follows the scroll) closes: it waited for an end
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s

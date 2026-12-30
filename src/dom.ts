@@ -1607,6 +1607,19 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
     if (!("$$value" in el)) (el as unknown as Element).addEventListener("change", picked);
     el.$$value = value === "" ? undefined : value;
   }
+  else if (key === "value" && el.nodeName === "INPUT") hold(el, value);
+}
+
+/** Keeps what an <input> was given, and what the browser made of it (see setAttribute). */
+function hold(el: Bag, value: unknown) {
+  el.$$value = value;
+  el.$$held = el.value;
+  // cut to 100, and the reader stops at 100: it is what they chose now (before the app's own handler, which may give another)
+  if (el.type === "range" && el.$$held !== String(value)) (el as unknown as Element).addEventListener("input", chosen, true);
+}
+
+function chosen(this: Bag) {
+  this.$$held = undefined;
 }
 
 function picked(this: Bag) {
@@ -1623,17 +1636,22 @@ function setAttribute(el: Element, key: string, value: unknown) {
   // (what a getter gives: `action={on.value ? fn : undefined}`)
   value = urlOrValue(value);
   if (typeof value === "boolean") value = enumerated(key, value) ?? value;
-  if (value == null || value === false) return el.removeAttribute(key);
+  // a range is held to the limits it has as its value is set (150 is 100 until `max={200}` comes), and what was cut
+  // does not come back with them: its value is set again, unless the reader has moved it since
+  const held = (key === "max" || key === "min" || key === "step" || key === "type") && (el as unknown as Bag).$$held;
+  const again = typeof held === "string" && (el as HTMLInputElement).value === held;
   // the text written, whatever the value (an array, a URL object: what it says is what is checked)
   const v = value === true ? "" : String(value);
+  if (value == null || value === false) el.removeAttribute(key);
   // a javascript: URL from data: left out, never code a click runs (see scriptUrl)
-  if (scriptUrl(key, v)) {
+  else if (scriptUrl(key, v)) {
     if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(key, v));
     el.removeAttribute(key);
   }
   // under a deploy base (fk build --base), an app's absolute URL gets it (a build without one: this check is gone)
   // (read where it is used: a build's define writes "" there, and the whole check is dropped)
   else el.setAttribute(key, (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(key) && value !== true ? baseUrl(process.env.FK_BASE!, key, v) : v);
+  if (again && (el as HTMLInputElement).type === "range") setProperty(el as unknown as Bag, "value", (el as unknown as Bag).$$value);
 }
 
 export function $ref(el: Element, fn: unknown) {
