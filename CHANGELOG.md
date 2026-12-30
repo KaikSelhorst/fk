@@ -30,6 +30,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `modal`: a dialog opened from a submenu, a context menu, an item's `onClick` or a dialog
   that it takes the place of gives the focus back to what that was opened from; it was left
   on `<body>`. (#606)
+- Lists: a row that moves keeps the dialog, the menu or the popover open in it, and the
+  focus. The dialog stayed open but was not modal any more, a menu closed, and the focus was
+  lost on `<body>`. In a browser with no `moveBefore()`, it is as it was. (#602)
 - Components: a menu, a dialog, a popover, a context menu, a toast or a tab in a list's
   row goes with its row. Each was kept in memory, the menu's and the dialog's elements
   with it, for as long as the page was open: 5000 rows with a menu left 40,000 nodes. (#603)

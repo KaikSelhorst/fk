@@ -3000,16 +3000,25 @@ export function Index<T>(props: {
   });
 }
 
+/**
+ * Moved in the page, not taken out and put back, where the browser can (`moveBefore`): a dialog or a
+ * popover open in it stays so (out of the page, it leaves the top layer, #602), and the focus stays in it.
+ */
+function moveNode(parent: Node & { moveBefore?: (node: Node, before: Node) => void }, node: Node, before: Node) {
+  if (parent.moveBefore !== undefined) parent.moveBefore(node, before);
+  else parent.insertBefore(node, before);
+}
+
 function moveRow(parent: Node, r: Row, before: Node) {
   let node = nodeOf(r.first);
   const last = lastOf(r.last);
   if (node === last) {
-    if (node.nextSibling !== before) parent.insertBefore(node, before);
+    if (node.nextSibling !== before) moveNode(parent, node, before);
     return;
   }
   for (;;) {
     const next = node.nextSibling!;
-    parent.insertBefore(node, before);
+    moveNode(parent, node, before);
     if (node === last) break;
     node = next;
   }

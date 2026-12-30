@@ -229,6 +229,48 @@ describe.skipIf(!compiled)("components in the page", () => {
     }
   });
 
+  for (const how of ["moveBefore", "insertBefore, where a browser has no moveBefore"])
+    test(`a list's rows in another order, a row's dialog, menu or field in use: it stays so, with ${how} (#602)`, async () => {
+      const proto = Object.getPrototypeOf(Object.getPrototypeOf($("body") ?? document.createElement("p")));
+      const { moveBefore } = proto;
+      const moves = how === "moveBefore";
+      if (!moves) delete proto.moveBefore;
+      try {
+        for (const kind of ["dialog", "menu", "field"]) {
+          const on = signal<number | null>(null);
+          const rows = signal([1, 2, 3]);
+          await page(() => (
+            <ul>
+              {rows.value.map((r) => (
+                <>
+                  <li>
+                    <button opens={on} value={r}>Edit</button>
+                    {kind === "dialog" ? <dialog id={`x${r}`} modal={on} value={r}><input id={`i${r}`} /></dialog> : kind === "menu" ? <div id={`x${r}`} menu={on} value={r}><button id={`i${r}`}>Rename</button></div> : <input id={`i${r}`} />}
+                  </li>
+                  <li class="more">{r}</li>
+                </>
+              ))}
+            </ul>
+          ));
+          if (kind !== "field") on.value = 1;
+          await settle();
+          $("i1").focus();
+          for (const next of [[3, 2, 1], [1, 3, 2], [2, 3, 1]]) {
+            rows.value = next;
+            await settle();
+            expect([...host.querySelectorAll(".more")].map((l: any) => Number(l.textContent))).toEqual(next);
+          }
+          const open = kind === "dialog" ? $("x1").matches(":modal") : kind === "menu" ? shown("x1") : true;
+          // (out of the page and back: what the browser does is no worse than before)
+          expect([kind, on.value, moves ? open : true, moves ? active() : "i1"]).toEqual([kind, kind === "field" ? null : 1, true, "i1"]);
+          stop!();
+          host.remove();
+        }
+      } finally {
+        if (!moves) proto.moveBefore = moveBefore;
+      }
+    });
+
   test("a menu with two buttons: closed, the focus goes back to the one that opened it (#605)", async () => {
     const open = signal(false);
     await page(() => (

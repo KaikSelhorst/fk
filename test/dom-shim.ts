@@ -163,6 +163,17 @@ class MNode {
   appendChild(n: MNode) {
     return this.insertBefore(n, null);
   }
+  /** moved within its tree, never out of the page meanwhile: the top layer, a popover and the focus stay (#602) */
+  moveBefore(n: MNode, ref: MNode | null) {
+    if (n.getRootNode({ composed: true }) !== this.getRootNode({ composed: true })) throw new Error("moveBefore: from another tree");
+    if (ref === n) ref = n.nextSibling;
+    if (ref !== null && ref.parentNode !== this) throw new Error("moveBefore: ref is not a child");
+    const from = n.parentNode!;
+    from.childNodes.splice(from.childNodes.indexOf(n), 1);
+    this.childNodes.splice(ref === null ? this.childNodes.length : this.childNodes.indexOf(ref), 0, n);
+    n.parentNode = this;
+    if (watching) changed(from, [], [n]), changed(this, [n], []);
+  }
   /** nodes or strings (made text) at its end, at its start, before or after it, or in place of its children (#118) */
   append(...ns: (MNode | string)[]) {
     for (const n of ns) this.appendChild(typeof n === "string" ? new MText(n) : n);
@@ -197,6 +208,8 @@ class MNode {
     // a popover shown, taken out of the page: hidden, without its events; a modal dialog leaves the top
     // layer (no longer modal, still open), as the browser does
     for (const p of [...showing]) if (!p.isConnected) p.hide(false, false);
+    // (nor is it focused once it is put back)
+    if (focused !== null && !focused.isConnected) focused = null;
     for (const t of [...topLayer]) if (t.modal && !t.isConnected) topLayer.splice(topLayer.indexOf(t), 1), (t.modal = false);
     return n;
   }
