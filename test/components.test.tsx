@@ -722,6 +722,54 @@ describe.skipIf(!compiled)("components", () => {
     unmount();
   });
 
+  test("two pages of renderToString in one: hydrated, no id is there twice, and each panel has its own tab's name (#662)", async () => {
+    const names = ["chart", "table"];
+    const roots: Element[] = [];
+    for (const name of names) {
+      const root = document.body.appendChild(document.createElement("div") as any) as unknown as Element;
+      root.innerHTML = await serverRender("components", (app) => app.Install({ name }));
+      roots.push(root);
+    }
+    // the last one first: the one that keeps the server's ids is the first on the page
+    const stops = [1, 0].map((i) => hydrate(() => ssrPage.Install({ name: names[i]! }), roots[i]!));
+    await tick();
+    const ids = roots.flatMap((r) => [...r.querySelectorAll("[id]")].map((e) => e.id));
+    expect([ids.length, new Set(ids).size, ids[0]]).toEqual([8, 8, "fk-s1-bun-t"]);
+    roots.forEach((r, i) => {
+      const [tab] = r.querySelectorAll("[role=tab]");
+      const [panel] = r.querySelectorAll("[role=tabpanel]");
+      expect(document.getElementById(panel!.getAttribute("aria-labelledby")!)!.textContent).toBe(`${names[i]} with Bun`);
+      expect(document.getElementById(tab!.getAttribute("aria-controls")!) as unknown).toBe(panel);
+    });
+    for (const stop of stops) stop();
+    for (const r of roots) r.remove();
+  });
+
+  test("a form as a panel, with a field named id: its tabs work (form.id is the field)", async () => {
+    const view = signal("a");
+    const root = await mount(() => (
+      <main>
+        <button tab={view} value="a">A</button>
+        <button tab={view} value="b">B</button>
+        <form tabpanel={view} value="a"><input name="id" /></form>
+      </main>
+    ));
+    const [a, b] = root.querySelectorAll("button");
+    const form = root.querySelector("form")!;
+    expect(a!.getAttribute("aria-controls")).toBe(form.getAttribute("id"));
+    b!.click();
+    await tick();
+    expect(form.hidden).toBe(true);
+  });
+
+  test("a tab's value with half an emoji: the page is written, with an id for each value (#618)", async () => {
+    const html = await serverRender("components", (app) => app.Halves());
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
+    expect([ids.length, new Set(ids).size]).toEqual([10, 10]);
+    // a whole one as before
+    expect(ids).toContain("fk-s1-%F0%9F%8E%89-t");
+  });
+
   test("a <button> given its attribute through a spread submits no form before it hydrates, and gets one type", async () => {
     const html = await serverRender("components", (app) => app.Buttons());
     expect(html).toContain('<button class="tab" type="button">Spread</button>');

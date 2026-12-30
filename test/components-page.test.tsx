@@ -1,6 +1,6 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, key, rightClick, tab, tap } from "./dom-shim";
+import { document, fire, key, rightClick, tab, tap, window } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { For, signal } from "fk";
 
@@ -605,6 +605,56 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect($("in").hasAttribute("aria-activedescendant")).toBe(false);
   });
 
+  test("toast: read out where the page is not inert, the modal dialog on top; as that one closes, once it is closed (#615)", async () => {
+    const [edit, sure] = [signal(false), signal(false)];
+    const toasts = signal<string[]>([]);
+    let done = () => {};
+    const say = (t: string) => (toasts.value = [...toasts.value, t]);
+    await page(() => (
+      <main>
+        <dialog id="sure" modal={sure}>
+          <form>
+            <p>Sure?</p>
+            <button id="yes" type="button" onClick={() => say("Deleted")}>Yes</button>
+          </form>
+        </dialog>
+        <button id="open" opens={edit}>Edit</button>
+        <dialog id="edit" modal={edit} leave={() => new Promise<void>((r) => (done = r))}>
+          <button id="save" onClick={() => say("Not saved")}>Save</button>
+          <button id="ask" opens={sure}>Delete</button>
+          <button id="close" onClick={() => (say("Saved"), (edit.value = false))}>Done</button>
+        </dialog>
+        <ol>{toasts.value.map((t) => <li toast={toasts} value={t} data-duration="0">{t}</li>)}</ol>
+      </main>
+    ));
+    // where they are read out, and the last one
+    const read = async () => {
+      await new Promise((r) => setTimeout(r, 330));
+      const r = document.querySelector("[role=status]")!;
+      // in a dialog, never its first child, nor its last (`:last-child`, `* + *`), nor its form's
+      const all = [...(r.parentNode as any).children];
+      if (r.parentNode !== (document.body as any)) expect(all.indexOf(r)).toBe(all.length - 2);
+      return [r.closest("dialog")?.id ?? (r.parentNode as any).localName, r.lastElementChild!.textContent];
+    };
+    say("Welcome");
+    expect(await read()).toEqual(["body", "Welcome"]);
+    await tap($("open"));
+    await tap($("save"));
+    expect(await read()).toEqual(["edit", "Not saved"]);
+    // one opened from it, written before it in the page
+    await tap($("ask"));
+    await tap($("yes"));
+    expect(await read()).toEqual(["sure", "Deleted"]);
+    sure.value = false;
+    await settle();
+    // closing, its exit still playing: said once it is closed
+    await tap($("close"));
+    expect(await read()).toEqual(["sure", "Deleted"]);
+    done();
+    expect(await read()).toEqual(["body", "Saved"]);
+    toasts.value = [];
+  });
+
   test("tooltip: made with its signal on, shown once it is in the page (#233)", async () => {
     const tip = signal(true);
     await page(() => (
@@ -636,6 +686,88 @@ describe.skipIf(!compiled)("components in the page", () => {
     row.value = false;
     await settle();
     expect([tip.value, shown("tip")]).toEqual([false, false]);
+  });
+
+  test("tooltip: a text field focused by a tap, on it or by what a tap runs, shows no tip; from the keyboard it does, and Esc hides it (#651)", async () => {
+    const tip = signal(false);
+    await page(() => (
+      <main>
+        <button id="go" onClick={() => $("t").focus()}>Rename</button>
+        <input id="t" shows={tip} />
+        <span id="tip" tooltip={tip}>Lower-case letters</span>
+      </main>
+    ));
+    for (const id of ["t", "go"]) {
+      await tap($(id));
+      await tick();
+      expect([id, active(), tip.value, shown("tip")]).toEqual([id, "t", false, false]);
+      $("t").blur();
+    }
+    $("go").focus();
+    await key("Tab");
+    await tick();
+    expect([active(), shown("tip")]).toEqual(["t", true]);
+    await key("Escape");
+    await tick();
+    expect([active(), shown("tip")]).toEqual(["t", false]);
+  });
+
+  test("tooltip: the window left for an iframe, a Tab out of it shows the tip; for another window, the field it gives the focus back to does not (#651)", async () => {
+    const tip = signal(false);
+    await page(() => (
+      <main>
+        <button id="go">Before</button>
+        <input id="t" shows={tip} />
+        <span id="tip" tooltip={tip}>Lower-case letters</span>
+      </main>
+    ));
+    const leave = () => fire(window, "blur");
+    // what is done in the iframe is not heard in the page
+    await tap($("go"));
+    $("go").blur();
+    leave();
+    $("t").focus();
+    await tick();
+    expect(shown("tip")).toBe(true);
+    // the focus stays the field's as the window is left
+    $("t").blur();
+    await tap($("t"));
+    for (let i = 0; i < 2; i++) {
+      fire($("t"), "blur");
+      leave();
+      fire($("t"), "focus");
+      await tick();
+      expect([active(), shown("tip")]).toEqual(["t", false]);
+    }
+    await tab();
+    $("t").blur();
+    $("t").focus();
+    await tick();
+    expect(shown("tip")).toBe(true);
+  });
+
+  test("tooltip: its id goes after those of the app's aria-describedby, a field's error, and comes back when it changes (#607)", async () => {
+    const tip = signal(false);
+    const bad = signal(true);
+    await page(() => (
+      <main>
+        <button id="before">before</button>
+        <input id="t" aria-describedby={bad.value ? "err" : undefined} shows={tip} />
+        <p id="err">This address is taken.</p>
+        <span id="tip" tooltip={tip}>We never share it.</span>
+        <input id="named" aria-describedby="tip err" shows={tip} />
+      </main>
+    ));
+    const by = (id = "t") => $(id).getAttribute("aria-describedby");
+    expect([by(), by("named")]).toEqual(["err tip", "tip err"]);
+    for (const [is, said] of [[true, "err tip"], [false, "tip"], [true, "err tip"]] as const) {
+      bad.value = is;
+      await tick();
+      $("before").focus();
+      await key("Tab");
+      await tick();
+      expect([shown("tip"), by()]).toEqual([true, said]);
+    }
   });
 
   test("popover: its closes button, or its opens button while open, plays its exit before it hides; opened again meanwhile, it stays (#98)", async () => {
@@ -768,6 +900,58 @@ describe.skipIf(!compiled)("components in the page", () => {
         stop!();
         host.remove();
       }
+    }
+  });
+
+  test("dialog, popover, menu: what its exit left on it is taken back once closed, or opened again; what plays in it besides is left (#682)", async () => {
+    for (const kind of ["modal", "popover", "menu"]) {
+      const open = signal(false);
+      const log: string[] = [];
+      let ends: (() => void)[] = [];
+      const plays: object[] = [];
+      /** an animation, as the browser lists it */
+      const animation = (name: string, more: object = {}) => {
+        const a = { pending: true, playState: "running", timeline: {}, finished: new Promise<void>((r) => ends.push(r)), effect: { getComputedTiming: () => ({ endTime: 200 }) }, cancel: () => log.push(`${name} cancelled`), ...more };
+        plays.push(a);
+        return a;
+      };
+      /** a library's: it says itself how it is undone */
+      const tween = (name: string) => ({ then: (done: () => void) => void ends.push(done), revert: () => log.push(`${name} reverted`), cancel: () => log.push(`${name} cancelled`) });
+      let leave: () => unknown = () => (animation("inner"), animation("css", { transitionProperty: "opacity" }), animation("css", { animationName: "out" }), animation("exit"));
+      const enter = () => (log.push("enter"), tween("entry"));
+      await page(() => (
+        <main>
+          {kind === "modal" ? <dialog id="x" modal={open} enter={enter} leave={() => leave()}>x</dialog> : kind === "popover" ? <div id="x" popover={open} enter={enter} leave={() => leave()}>x</div> : <div id="x" menu={open} enter={enter} leave={() => leave()}><button>Copy</button></div>}
+        </main>
+      ));
+      const up = () => (kind === "modal" ? $("x").open : shown("x"));
+      const set = async (on: boolean) => ((open.value = on), await settle(), log.splice(0));
+      // the app's own in it, held at its end
+      animation("app's", { pending: false, currentTime: 900 });
+      $("x").getAnimations = () => [...plays];
+      const took = ["exit cancelled", "inner cancelled", "exit cancelled", "entry reverted"];
+      expect([kind, await set(true)]).toEqual([kind, ["enter"]]);
+      expect([kind, await set(false), up()]).toEqual([kind, [], true]);
+      ends.splice(0).forEach((end) => end());
+      await settle();
+      expect([kind, log.splice(0), up()]).toEqual([kind, took, false]);
+      // opened again while a library's exit plays: taken back first, and that one's end closes nothing after
+      plays.length = 1;
+      leave = () => tween("exit");
+      expect(await set(true)).toEqual(["enter"]);
+      ends = [];
+      await set(false);
+      expect([kind, await set(true), up(), $("x").hasAttribute("data-closing")]).toEqual([kind, ["exit reverted", "entry reverted", "enter"], true, false]);
+      await set(false);
+      expect(ends.length).toBe(2);
+      ends[0]!();
+      await settle();
+      expect([kind, log.splice(0), up(), $("x").hasAttribute("data-closing")]).toEqual([kind, [], true, true]);
+      ends[1]!();
+      await settle();
+      expect([kind, log.splice(0), up(), $("x").hasAttribute("data-closing")]).toEqual([kind, ["exit reverted", "entry reverted"], false, false]);
+      stop!();
+      host.remove();
     }
   });
 
