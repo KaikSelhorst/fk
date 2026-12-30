@@ -140,7 +140,7 @@ describe("a declaration only the server's code uses (#488)", () => {
           [`${q} ? db.on("x") : start(n);`, "false ? undefined : start(n);"],
           [`const off = ${q} ? db.on("x") : start(n);`, "const off = false ? undefined : start(n);"],
           [`await (${q} ? db.on("x") : start(n));`, "await ( false ? undefined : start(n));"],
-          [`${q} && db.on("x");\n(${not}) && start(n);`, '(typeof window !== "undefined")&& start(n);'],
+          [`${q} && db.on("x");\n(${not}) && start(n);`, '!(typeof window === "undefined")&& start(n);'],
         ]) {
           const out = read(L + on);
           expect([on, out.replace(/ +(?=false \?|undefined|:)/g, " ").includes(stays!), /\bdb\.(?:on|max)|connect\(/.test(out)]).toEqual([on, true, false]);
@@ -1080,6 +1080,37 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     });
     expect([b.err, b.marks]).toEqual(["", ["KEEP_BLOCK", "KEEP_GIVEN", "KEEP_JSX", "KEEP_KEYS", "KEEP_WRITTEN"]]);
   }, 30_000);
+
+  test("the question written in a name's place changes nothing else of what a page does (#585)", () => {
+    const A = 'const isServer = typeof window === "undefined"\nconst isBrowser = !isServer\nconst onServer = () => typeof window === "undefined"\nconst side = isServer ? "server" : "client"\nconst env = { server: isServer, n: 1 }\nconst say = (x) => { start(x); return true }\n';
+    /** what a page does with a code, and whether it names the connection */
+    const runs = (code: string): [string, boolean] => {
+      const got: string[] = [];
+      const js = new Bun.Transpiler({ loader: "ts", minifyWhitespace: false }).transformSync(code).replace(/^export const load\b.*$/gm, "").replace(/^import .*$/gm, "");
+      new Function("window", "start", "db", js)({}, (...x: unknown[]) => (got.push(JSON.stringify(x.map((y) => (typeof y === "function" ? "fn" : y)))), x[0]), { on: () => got.push("db"), url: "db" });
+      return [got.join(), /\bdb\b/.test(js)];
+    };
+    const rows: [string][] = [
+      // a line with no `;` above it
+      ['start("a")\nisServer || start("p")\nstart("b")'], ['function go() {\n  start("a")\n  isBrowser && start("p")\n}\ngo()'], ['start("a")\nonServer() || start("p")'], ['start("a")\nenv.server || start("p")'], ['const n = start\nisServer || start("p")\nstart(n)'],
+      ['start("a")\nisServer && db.on("x")\nstart("b")'], ['start("a")\nside === "server" || start("p")'], ['start("a")\nside.length\nstart(side.length)'], ['const s = "x"\nside.length\nstart(s)'], ['const s = /x/\nside.length\nstart(String(s))'], ['const s = `x`\nisServer || start(s)'], ['start("a") // x;\n/* ; */ isServer || start("p")'], ['start("a")\nisServer.toString()\nstart(isServer.toString(), `${isServer}`, -isServer, side + 1)'],
+      // what a test does
+      ['if (say("t") && isServer) db.on("x"); else start("p");'], ['if (say("t") && isServer) db.on("x");'], ['if (say("t") && typeof window === "undefined") db.on("x"); else start("p");'], ['if (isServer && say("t")) db.on("x"); else start("p");'], ['if (!(say("t") && isServer)) start("p"); else db.on("x");'], ['say("t") && isServer && db.on("x");'], ['const off = say("t") && isServer ? db.on("x") : start("p");'], ['let n = 0;\nif (n++ > 5 || !isServer) start("p", n);'], ['function go() { if (say("t") && isServer) return db.on("x"); start("p"); }\ngo();'],
+      // a name after `...`
+      ["const o = { isServer: 1, ...isServer && { a: 1 } }\nstart(o)"], ["start([1, ...isServer ? [db.url] : []])"], ['start("p", ...isServer ? [db.url] : [])'],
+      // `window`: another's, or given
+      ['if (isServer) db.on("x"); else start("p");\nconst kind = (w) => typeof w;\nif (!isServer) start(kind(window), Object.keys({ window: 1 }));'], ['const f = (window) => (isServer ? "no" : "p");\nif (isServer) db.on("x"); else start(f());'], ['const f = ({ window }) => (isServer ? "no" : "p");\nif (isServer) db.on("x"); else start(f({}));'], ['function f() { const window = undefined; return isServer ? "no" : "p"; }\nstart(f());'], ['try { throw undefined; } catch (window) { start(isServer ? "no" : "p"); }'],
+      // a key that is written to
+      ['[env.server] = [true];\nstart(env.server);'], ["({ a: env.server } = { a: true });\nstart(env.server);"], ["for (env.server of [true]);\nstart(env.server);"], ["for ([env.server = 2] of [[]]);\nstart(env.server);"], ['const { a = env.server } = {};\nif (env.server) db.on("x"); else start(a);'],
+      ['const own = { server: isServer, set(k, v) { this[k] = v; } };\nown.set("server", true);\nstart(own.server);'], ['function set(k, v) { this[k] = v; }\nconst own = { server: isServer, set };\nown.set("server", true);\nstart(own.server);'], ["const own = { server: isServer, n: 1, up() { return this.n; } };\nif (own.server) db.on(1); else start(own.up());"],
+    ];
+    for (const [on] of rows) {
+      const code = `import { db, start } from "./x";\n${A}${on}\nexport const load = () => db.all();\n`;
+      expect([on, ...runs(forPage(withoutServerOnly(code, [], true, "ts", "routes/x.ts"), "ts"))]).toEqual([on, runs(code)[0], false]);
+    }
+    // what only a server has is not asked in a page
+    expect(withoutServerOnly(`import { existsSync } from "node:fs";\n${A}if (existsSync("x") && isServer) db.on("x"); else start();\n`, [], true, "ts", "routes/x.ts")).not.toContain("if (existsSync");
+  });
 
   test("an object's key is the side's only while the app's code does not change it (#585)", () => {
     const T = 'typeof window === "undefined"';

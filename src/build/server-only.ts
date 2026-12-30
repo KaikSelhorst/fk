@@ -123,7 +123,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   };
   /** those it names in a page, but for what its questions of the side do: their answer is written in their place */
   const asPage = (k: number): number[] => {
-    const cuts = out(k).length === 0 ? [] : neverRun(m, doing(items[k]!), sides.inPage, true);
+    const cuts = out(k).length === 0 ? [] : neverRun(m, doing(items[k]!), sides.inPage, true).filter(({ by, range }) => by === undefined || !sides.does(...range));
     return cuts.length === 0 ? inPage(k) : shownBy(k, codeOf(code, doing(items[k]!), cuts));
   };
   const reach = (from: Iterable<number>, into = new Set<number>(), of = out) => {
@@ -246,7 +246,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     /** what goes of an item that names the server's: all of it, or the parts that do */
     const goes = (k: number): Goes => {
       const names = (part: Part, page: boolean) => (page ? shownBy(k, codeOf(code, part)).some((j) => theirs(j)) : namesOf(k, codeOf(code, part), loader).some((j) => theirs(j) || onlyLent(j)));
-      return serverArms(m, doing(items[k]!), { names, answer: sides.inPage });
+      return serverArms(m, doing(items[k]!), { names, answer: sides.inPage, does: sides.does });
     };
     /** what is known to stay */
     const staying = function* () {

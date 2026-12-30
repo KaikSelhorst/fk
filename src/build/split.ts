@@ -830,6 +830,8 @@ export interface Asks {
   names: (part: Part, page: boolean) => boolean;
   /** what a question answers in a page, when it is one of the side (see side.ts) */
   answer: (from: number, to: number) => boolean | undefined;
+  /** whether a page that asks one does something besides (see side.ts) */
+  does: (from: number, to: number) => boolean;
 }
 
 /** What goes of a statement. */
@@ -859,10 +861,12 @@ export function serverArms(m: string, part: Part, asks: Asks, page = false): Goe
   const of = arms.map((arm, i): Goes | null => (says !== undefined && x.when[i] !== says ? { cut: true, named: [] } : asks.names(arm, false) ? serverArms(m, arm, asks, page || says !== undefined) : null));
   if (says === undefined && !page && of.some((o) => o !== null && o.named.length > 0) && !of.some((o) => o !== null && o.cut !== true)) return { cut: true, named: [arms.flatMap((arm) => asked(m, arm, asks.answer))] };
   const named = of.flatMap((o) => o?.named ?? []);
+  // (`if (say() && isServer) db.on(…)`: a page says it)
+  const stays = says !== undefined && asks.does(...x.test) && !asks.names(test, true) && !arms.some((arm) => throws(m, ...arm.range));
   // (an `else` that says it is the server's module: the page has nothing of it to stop for)
-  if (arms.every((arm, i) => of[i]?.cut === true || throws(m, ...arm.range))) return { cut: true, named };
+  if (!stays && arms.every((arm, i) => of[i]?.cut === true || throws(m, ...arm.range))) return { cut: true, named };
   const cut = of.flatMap((o, i) => (o === null ? [] : o.cut === true ? [arms[i]!] : o.cut));
-  if (says !== undefined) cut.unshift(answered(x, says));
+  if (says !== undefined && !stays) cut.unshift(answered(x, says));
   // (what asks the server's environment is not the page's)
   return { cut: SERVER_ENV.test(codeOf(m, part, cut)) ? true : cut, named };
 }
