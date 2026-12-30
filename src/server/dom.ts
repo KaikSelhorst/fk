@@ -238,7 +238,7 @@ function attrs(props: Record<string, unknown> | null | undefined, tag: string): 
     const name = k === "defaultValue" ? "value" : k === "defaultChecked" ? "checked" : k;
     if (name !== k && props[name] != null) continue;
     // a component's attribute: its state's HTML given a signal; any other value is the component's own prop, not
-    // written (in the browser, not enumerable: see the compiler's uiTie); `popover` a string is HTML's
+    // written (in the browser, not enumerable: see the compiler's uiRef); `popover` a string is HTML's
     const signal = (props[k] as { peek?: unknown } | null)?.peek !== undefined;
     if (k === "value" && valued) continue;
     if (k === "class") s += $scls(props[k]);

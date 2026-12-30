@@ -1209,7 +1209,7 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
 
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
   // enter and leave are the compiler's (see $enter, $leave), never attributes: noted, for the `$tie` of a component
-  // that was given them to tie them to this element (see uiTie in codegen.ts, #643)
+  // that was given them to tie them to this element (see uiRef in codegen.ts, #643)
   if (key === "enter" || key === "leave") {
     (el as unknown as Bag)["$$" + key] = true;
     // (not tied: they came in an object, or in JSX the compiler did not see)
@@ -2020,7 +2020,7 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
     } else if (k !== "$tie") setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
   }
   // what a component was given, tied to its element once it has all the rest (its id, its data-popover); not a
-  // `ref`, as the component may have one of its own there (see uiTie in codegen.ts, #698)
+  // `ref`, as the component may have one of its own there (see uiRef in codegen.ts, #698)
   $ref(el, props.$tie);
 }
 

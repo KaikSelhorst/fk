@@ -522,7 +522,7 @@ export class Codegen {
    * own (a class, an hour): tied only to an element that was given them, which setProp notes on it (#643).
    * $spread knows nothing of them but to call it, last; the server's reads them as written.
    */
-  private uiTie(attrs: Attr[]): { attrs: Attr[]; hidden: string; tie: string } {
+  private uiRef(attrs: Attr[]): { attrs: Attr[]; hidden: string; tie: string } {
     const v = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
     const vc = v === undefined ? "" : `, ${v.kind === "expr" ? `(${v.code})` : v.kind === "string" ? JSON.stringify(v.value) : "true"}`;
     // with a spread, which may bring what this component was given itself: that first, read from the props once
@@ -545,11 +545,11 @@ export class Codegen {
 
   private component(node: ElementNode, type = node.name): string {
     this.compiled = true;
-    // a component given a component's attribute, or `enter` or `leave`: see uiTie
+    // a component given a component's attribute, or `enter` or `leave`: see uiRef
     let hidden = "";
     let tie = "";
     if (!this.ssr && node.attrs.some((a) => isUi(a) || isMotion(a) || keyed(a) !== null)) {
-      const r = this.uiTie(node.attrs);
+      const r = this.uiRef(node.attrs);
       node = { ...node, attrs: r.attrs };
       hidden = r.hidden;
       tie = r.tie;
