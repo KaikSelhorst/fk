@@ -58,10 +58,11 @@ function unread(js: string, bodies: string[], route: boolean, file: string, why:
  * side (see side.ts); `shared`: filled with what gives the names both sides
  * of a statement had, before its arm for the server went (see keptSecrets);
  * `needed`: whether the server's code uses one of `gone` (not one that nothing
- * imports: what only that names is no side's).
+ * imports: what only that names is no side's); `asked`: whether the module that
+ * one of `gone` is listed from (`export { define } from "./el"`) loads all the same.
  * Its lines are kept. As it came when Bun cannot read it.
  */
-export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), imported: ((name: string) => boolean) | undefined = undefined, worth: Imported = () => undefined, shared: (() => string[])[] = [], needed: (name: string) => boolean = () => true): string {
+export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), imported: ((name: string) => boolean) | undefined = undefined, worth: Imported = () => undefined, shared: (() => string[])[] = [], needed: (name: string) => boolean = () => true, asked: (name: string) => boolean = () => false): string {
   /** (fk dev does not know what the browser's code imports) */
   const build = imported !== undefined;
   const used = imported ?? (() => true);
@@ -466,20 +467,26 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     }
   }
   for (const k of cut) for (const n of items[k]!.names) for (const as of listed.get(n) ?? []) if (!isLoad(k)) gone = new Set([...gone, as]);
+  /** `import "./b"`, of an `export { a } from "./b"` */
+  const bareOf = (start: number, end: number) => {
+    const from = /(?<![\w$\u0080-\uffff])from\s*(?=["'])/.exec(m.slice(start, end));
+    return from === null ? "" : `import ${/^(["'])[^"']*\1/.exec(code.slice(start + from.index + from[0].length, end))![0]};`;
+  };
   // the lists they are in (`export { a, b }`, `export { a } from "./b"`)
   if (gone.size > 0)
     for (const [start, end] of a.stmts) {
       const x = /^\s*export\s*(?:\{([^}]*)\}|\*\s*as\s+([\w$\u0080-\uffff]+))/.exec(m.slice(start, end));
       if (x === null) continue;
       if (x[2] !== undefined) {
-        if (gone.has(x[2])) blank(start, end);
+        if (gone.has(x[2])) blank(start, end, asked(x[2]) ? bareOf(start, end) : "");
         continue;
       }
       const open = start + x[0].indexOf("{") + 1;
       const list = listText(code.slice(open, start + x[0].length - 1)).split(",").filter((s) => s.trim() !== "");
-      const stay = list.filter((s) => !gone.has(s.trim().replace(/^[^]*\sas\s+/, "").replace(/^(["'])([^]*)\1$/, "$2")));
+      const nameOf = (s: string) => s.trim().replace(/^[^]*\sas\s+/, "").replace(/^(["'])([^]*)\1$/, "$2");
+      const stay = list.filter((s) => !gone.has(nameOf(s)));
       if (stay.length === list.length) continue;
-      if (stay.length === 0) blank(start, end);
+      if (stay.length === 0) blank(start, end, list.some((s) => asked(nameOf(s))) ? bareOf(start, end) : "");
       else blank(open, start + x[0].length - 1, stay.join(",").replace(/\s*\n\s*/g, " "));
     }
   let res = code;
