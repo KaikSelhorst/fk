@@ -340,6 +340,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `onInput`, `onSubmit` and the others run there, and so do the components' clicks. They
   did nothing. The components act too in a Portal whose `mount` goes to a closed shadow root
   after it is made. (#657)
+- What is in the `<slot>` of a shadow root fk renders in: its handlers run once (they ran once for
+  each shadow root on the way), then those around the slot, which did not run. (#677)
 - `renderToString()` or `renderToStream()` in a route's `load`, before its first `await`: the
   page answers when it is loaded, as by a link. It was a 500, `null is not an object
   (evaluating 'data[k] = v')`. (#663)

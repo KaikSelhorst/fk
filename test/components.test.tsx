@@ -374,6 +374,32 @@ describe.skipIf(!compiled)("components", () => {
     }
   });
 
+  test("a toggle in a shadow root's slot acts once, after the page's handlers: taken out by its own, or stopped there, too (#677)", async () => {
+    const { render } = await import("fk");
+    for (const mode of ["open", "closed"] as const) {
+      const on = { a: signal(false), gone: signal(false), stop: signal(false), kept: signal(false) };
+      const seen: unknown[] = [];
+      const root = await mount(() => (
+        <main onClick={(e) => (seen.push(on.a.value), (e.target as Element).id === "kept" && e.preventDefault())}>
+          <div id="host">
+            <button id="a" toggle={on.a}>A</button>
+            <button id="gone" toggle={on.gone} onClick={(e) => e.currentTarget.remove()}>B</button>
+            <button id="stop" toggle={on.stop} onClick={(e) => e.stopPropagation()}>C</button>
+            <button id="kept" toggle={on.kept}>D</button>
+          </div>
+        </main>
+      ));
+      document.body.appendChild(root as never);
+      const stop = render(() => <section onClick={() => seen.push("card")}><slot /></section>, byId(root, "host").attachShadow({ mode }));
+      await tick();
+      for (const id of ["a", "gone", "stop", "kept"]) byId(root, id).click();
+      expect([mode, ...Object.values(on).map((s) => s.value)]).toEqual([mode, true, true, true, false]);
+      expect(seen).toEqual(["card", false, "card", true, "card", true]);
+      stop();
+      root.remove();
+    }
+  });
+
   test("in another document, a window's that the app opened or an iframe's: handlers and components act there, once (#657)", async () => {
     const { Portal, render } = await import("fk");
     const other = () => new (document.constructor as unknown as new () => Document)();

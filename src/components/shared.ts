@@ -1,6 +1,6 @@
 // What fk's components share (src/components/*, see GUIDELINES.md, "Components"):
 // a signal the app owns, and the value an element stands for in it.
-import { $delegate, $hear, $listenIn, type Root } from "../dom";
+import { $below, $delegate, $hear, $listenIn, type Crossing, type Root } from "../dom";
 import type { Signal } from "../reactive";
 
 /** The signal a component is tied to: any value (which tab, which dialog), or a boolean. */
@@ -38,16 +38,18 @@ type Acting = Root & { $act?: (e: MouseEvent) => void };
 const ACT = "$click";
 let acting = false;
 
-/** Each element's click, the innermost first, unless the app called `preventDefault()`: a root's own, those in a shadow root in it done by that one's. */
-function act(this: Node, e: Event) {
+/**
+ * Each element's click, the innermost first, unless the app called `preventDefault()`. A shadow root's listener leaves
+ * what is in its slots to the root that one is in, whose handlers are still to run; not when the event stops there.
+ */
+function act(this: Node, e: Crossing) {
   if (e.defaultPrevented) return;
-  let own: Acting[] = [];
-  for (const n of e.composedPath() as Acting[]) {
-    if (n === this) break;
-    if (n.$on?.has(ACT)) own = [];
-    else if (n.$act) own.push(n);
+  for (const n of $below(this, e) as Acting[]) {
+    const root = e.$by?.get(n);
+    if (root === null || (root !== this && this.nodeType === 11 && !e.cancelBubble)) continue;
+    e.$by?.set(n, null);
+    n.$act?.(e as MouseEvent);
   }
-  for (const n of own) n.$act!(e as MouseEvent);
 }
 
 /**

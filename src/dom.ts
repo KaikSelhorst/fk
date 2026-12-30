@@ -1325,12 +1325,22 @@ const heard: Heard[] = [];
  * calls the handlers of all (they are on the elements), in the batch of each (`$fk`).
  */
 export type Root = Node & { $on?: Set<string> };
+/**
+ * An event that goes through a shadow root, on its way to the document: what the listeners have done so far of its
+ * path, each with the root of the tree it is in; null once the components have acted on it.
+ */
+export type Crossing = Event & { $by?: Map<EventTarget, Node | null> };
+/** On its way down, before any of them: nothing done (a script may send the same event again). */
+const sent = (e: Crossing) => {
+  if (e.$by !== undefined) e.$by = undefined;
+};
 type Page = Document & { $fk?: typeof batchCall };
 
 function listen(root: Root, [key, name, fn]: Heard) {
   const on = (root.$on ??= new Set());
   if (on.has(key)) return;
   on.add(key);
+  root.addEventListener(name, sent, true);
   root.addEventListener(name, fn);
 }
 
@@ -1366,10 +1376,26 @@ function dispatch(this: Node, e: Event) {
   (document as Page).$fk!(bubble, this, e);
 }
 
-/** Walks from the target up to the listener's node (a document, or a shadow root: its host's handlers are document's), calling the delegated handlers. */
-function bubble(this: Node, e: Event) {
+/** An event's path below a listener's root, the innermost first. */
+export function $below(root: Node, e: Event) {
+  const path = e.composedPath();
+  return path.slice(0, path.indexOf(root)) as Root[];
+}
+
+/**
+ * Walks from the target up to the listener's node (a document, or a shadow root: its host's handlers are document's),
+ * calling the delegated handlers. Through a shadow root it is the event's path: what is in a slot is the slot's to do
+ * too, then what the slot is in, as in the browser, and the roots around it leave out what it did (#677).
+ */
+function bubble(this: Node, e: Crossing) {
   const key = "$$" + e.type;
-  let node = e.target as Listening | null;
+  let path: Root[] | undefined;
+  if (this.nodeType === 11 || e.$by !== undefined) {
+    const by = (e.$by ??= new Map());
+    path = $below(this, e).filter((n) => !by.has(n) && by.set(n, n.getRootNode()));
+  }
+  let i = 0;
+  let node = (path === undefined ? e.target : path[0]) as unknown as Listening | null | undefined;
   Object.defineProperty(e, "currentTarget", { configurable: true, get: () => node ?? document });
   try {
     while (node != null && (node as unknown) !== this) {
@@ -1378,7 +1404,7 @@ function bubble(this: Node, e: Event) {
         handler.call(node, e);
         if (e.cancelBubble) return;
       }
-      node = (node.parentNode ?? node.host ?? null) as Listening | null;
+      node = (path === undefined ? (node.parentNode ?? node.host) : path[++i]) as unknown as Listening | null | undefined;
     }
   } finally {
     // the walk over: the event's own currentTarget again, for the listeners after (window's)
