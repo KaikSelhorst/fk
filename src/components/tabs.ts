@@ -15,6 +15,9 @@ function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
   const m = pairs.get(s) ?? (pairs.set(s, new Map()), pairs.get(s)!);
   const p = m.get(value) ?? (m.set(value, []), m.get(value)!);
   p[at] = el;
+  // the server's id, already another's: each `renderToString` counts from 1, and the page has two of them (#662)
+  const id = el.id;
+  if (id.startsWith("fk-s") && ((el.getRootNode() as Partial<Document>).getElementById?.(id) ?? el) !== el) el.removeAttribute("id");
   const sync = () => (tie(p[0], "aria-controls", p[1]), tie(p[1], "aria-labelledby", p[0]));
   sync();
   onCleanup(() => {

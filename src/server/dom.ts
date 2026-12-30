@@ -986,9 +986,10 @@ const numberOf = (o: object) => {
 /**
  * The id the server gives a tab (`t`) or its panel (`p`): `fk-s<signal>-<value>`, the same for both
  * sides wherever each is written, and never one the browser gives (`fk-<n>`, see src/components/shared.ts).
+ * Half an emoji (a text cut with `slice`), which has no encoding, is written by its number (#618).
  */
 export const uiId = (s: unknown, value: unknown, tab: boolean) =>
-  `fk-s${typeof s === "object" && s !== null ? numberOf(s) : 0}-${typeof value === "object" && value !== null ? `o${numberOf(value)}` : escAttr(encodeURIComponent(String(value)))}-${tab ? "t" : "p"}`;
+  `fk-s${typeof s === "object" && s !== null ? numberOf(s) : 0}-${typeof value === "object" && value !== null ? `o${numberOf(value)}` : escAttr(encodeURIComponent(String(value).replace(/[\p{Cs}\ufffd]/gu, (c) => `\ufffd${c.charCodeAt(0).toString(16)}`)))}-${tab ? "t" : "p"}`;
 
 /**
  * A component's attribute (compiled; src/components/): the HTML of its state
