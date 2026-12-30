@@ -346,6 +346,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build`: a side asked through an object of names, `env.isServer` with `env = { isServer }`, is
   read as `{ isServer: isServer }` is: what only the server uses of it is not sent. So are a key
   written as a text, and an object in `Object.freeze()`, `as Env` or `satisfies Env`. (#675)
+- The same of an object in another (`config.side.isServer`), of a key asked as a text
+  (`env["isServer"]`), of one that is a function or a getter (`env.onServer()`), and of an object with
+  any type after it, or with a `...` before the key. A key given again by a name that is worked out
+  (`[name]: true`) no longer leaves out what the page asks for. (#678)
 
 ### Changed
 
