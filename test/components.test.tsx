@@ -3,7 +3,7 @@
 // focus, popovers, dialogs): components-page.test.tsx.
 import { document, fire } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
-import { hydrate, signal, type Children } from "fk";
+import { hydrate, signal } from "fk";
 import * as ssrPage from "./ssr/components";
 import { serverRender } from "./ssr-helpers";
 
@@ -247,7 +247,7 @@ describe.skipIf(!compiled)("components", () => {
     const { render } = await import("fk");
     const s = signal<unknown>(null);
     type R = { id: number };
-    const rows: Record<string, (r: R) => Children> = {
+    const rows: Record<string, (r: R) => import("fk").Children> = {
       menu: (r) => <li><button opens={s} value={r}>⋯</button><div menu={s} value={r}><button>Rename</button></div></li>,
       modal: (r) => <li><button opens={s} value={r}>Edit</button><dialog modal={s} value={r}><button closes={s} value={r}>x</button></dialog></li>,
       contextmenu: (r) => <li><span contextmenu={s} value={r}>a</span><div menu={s} value={r}><button>Rename</button></div></li>,
