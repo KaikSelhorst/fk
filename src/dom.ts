@@ -259,6 +259,8 @@ interface Hydration {
   attempt(content: () => unknown, caught: (e: unknown) => unknown): unknown;
   /** an element whose only child is the text `s`: the server's, checked */
   only(el: Element, s: string): void;
+  /** whether a field's `key` stays as it is: the reader changed it before the script ran (see early) */
+  stays(el: Element, key: string, value: unknown): boolean;
 }
 let hy: Hydration | null = null;
 /** what a lazy component that has not arrived shows while hydrating: the server's nodes, kept */
@@ -634,9 +636,11 @@ export function hydrate(code: unknown, container: Element = document.getElementB
       if (process.env.NODE_ENV !== "production") mismatch(`the text "${s.slice(0, 40)}"`, el.firstChild, "set in the browser", el);
       el.textContent = s;
     },
+    stays,
   };
   hp = container;
   hc = container.firstChild;
+  const told = early(hc, null);
   try {
     // what a write in it changes waits until every node is taken over: created then, as in any update (#455)
     return batch(() => {
@@ -652,7 +656,83 @@ export function hydrate(code: unknown, container: Element = document.getElementB
   } finally {
     // (after those updates: a tag they render may be the server's too)
     settled();
+    told();
   }
+}
+
+/** Whether fk is taking over the server's nodes. */
+export const hydrating = (): boolean => hy !== null;
+
+/** The fields the reader changed before the script ran, while the page around them hydrates (see early). */
+let changed = new Set<Element>();
+
+/**
+ * What the reader did before the script ran stays. The page is there before its script: a text is typed, a box
+ * checked, an option chosen, and the signals still have what the server wrote. So a field that is no more as the
+ * server wrote it is left as it is (see stays), and once the page is hydrated the app's handlers get the `input`
+ * and the `change` they missed, by which the signals follow. `from`: the first node taken over, up to `to`.
+ * Returns what sends them.
+ */
+function early(from: Node | null, to: Node | null): () => void {
+  const before = changed;
+  const found = (changed = new Set());
+  for (let n = from; n !== null && n !== to; n = n.nextSibling)
+    if (n.nodeType === 1) for (const f of [n as Element, ...(n as Element).querySelectorAll(FIELDS)]) if (f.matches(FIELDS) && edited(f as HTMLInputElement)) found.add(f);
+  // a page come back to has its fields as the browser filled them, and one loaded again too (Firefox): the signals win,
+  // as ever. Told of the change, a <select> that sends its form would leave the page, and the reader could not stay in it
+  if (found.size > 0 && /^(back_forward|reload)$/.test((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type ?? "")) found.clear();
+  return () => {
+    changed = before;
+    if (found.size > 0) queueMicrotask(() => found.forEach(tell as (f: Element) => void));
+  };
+}
+
+const FIELDS = "input,textarea,select";
+
+/** Whether a field is no more as the server wrote it: its default, an attribute or a <textarea>'s text. */
+function edited(f: HTMLInputElement | HTMLSelectElement): boolean {
+  if (f.nodeName === "SELECT") {
+    const { multiple, size, selectedIndex } = f as HTMLSelectElement;
+    const options = [...(f as HTMLSelectElement).options];
+    if (multiple) return options.some((o) => o.selected !== o.defaultSelected);
+    // (none written: the browser shows the first one that can be chosen)
+    return options[selectedIndex] !== (options.findLast((o) => o.defaultSelected) ?? (size > 1 ? undefined : options.find((o) => !o.matches(":disabled"))));
+  }
+  const { type, value, defaultValue } = f as HTMLInputElement;
+  if (type === "checkbox" || type === "radio") return (f as HTMLInputElement).checked !== (f as HTMLInputElement).defaultChecked;
+  if (type === "file") return value !== "";
+  if (value === defaultValue) return false;
+  // (what the browser makes of what is written: a range's 150 is 100, a number's "abc" is "")
+  const same = f.cloneNode() as HTMLInputElement;
+  same.value = defaultValue;
+  return same.value !== value;
+}
+
+/** Whether a field the reader changed keeps it: `value` is what the server wrote. One the app has since given another value has that. */
+function stays(el: Element, key: string, value: unknown): boolean {
+  const f = key === "selected" ? el.closest("select") : el;
+  if (f === null || !changed.has(f)) return false;
+  let sent: boolean;
+  if (key === "checked") sent = !!value === (el as HTMLInputElement).defaultChecked;
+  else if (key === "selected") sent = !!value === (el as HTMLOptionElement).defaultSelected;
+  else if (key !== "value") return false;
+  else if (el.nodeName === "SELECT") {
+    const options = [...(el as HTMLSelectElement).options];
+    const given = options.find((o) => o.defaultSelected);
+    // (no value yet, `undefined`: the server marks no option, and here it is "", which an option may have)
+    sent = (given === undefined && value === "") || options.find((o) => o.value === String(value)) === given;
+  } else sent = String(value) === (el as HTMLInputElement).defaultValue;
+  if (!sent) changed.delete(f);
+  return sent;
+}
+
+/** The events a field's change had, before the script ran. */
+function tell(f: HTMLInputElement) {
+  // (of a group's radios, the one chosen)
+  if (f.type === "radio" && !f.checked) return;
+  f.dispatchEvent(new Event("input", { bubbles: true }));
+  // still typed in: the browser's own comes as the reader leaves the field
+  if (f !== document.activeElement || !/^(text|search|url|tel|email|password|number)/.test(f.type)) f.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 /** How many regions show the server's nodes until their lazy component arrives. */
@@ -694,6 +774,7 @@ function adoptLater(r: Head, fn: BindingSource): boolean {
   r.text = undefined;
   const h = hy;
   hy = made;
+  const told = early(open.nextSibling, end);
   try {
     within(end.parentNode!, open.nextSibling, () => {
       asSent = sent;
@@ -701,6 +782,7 @@ function adoptLater(r: Head, fn: BindingSource): boolean {
     });
   } finally {
     hy = h;
+    told();
   }
   return true;
 }
@@ -833,6 +915,8 @@ function adoptRegion(r: Head, fn: BindingSource) {
       r.first = start === end ? end : start;
       r.last = start === end ? end : end.previousSibling!;
       (kept ??= new Map()).set(r, [open, end, asSent]);
+      // (what the reader changed in it is told as it arrives, not now too: nothing there listens yet)
+      if (changed.size > 0) for (let n: Node = start; n !== end; n = n.nextSibling!) for (const f of changed) if (n.contains(f)) changed.delete(f);
       later = adoptLater;
       return;
     }
@@ -1602,7 +1686,8 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
     if (key === "currentTime") return;
     value = key === "preservesPitch" ? true : key === "volume" || key.endsWith("aybackRate") ? 1 : "";
   }
-  el[key] = value;
+  if (hy !== null && hy.stays(el as unknown as Element, key, value)) value = el[key];
+  else el[key] = value;
   // a <select>'s value: kept, and set again when its children change (its options come
   // after it, load later, or are made again: the selected one gone, the browser picks the first)
   if (key === "value" && el.nodeName === "SELECT") {
@@ -1678,7 +1763,10 @@ function setAttribute(el: Element, key: string, value: unknown) {
   // under a deploy base (fk build --base), an app's absolute URL gets it (a build without one: this check is gone)
   // (read where it is used: a build's define writes "" there, and the whole check is dropped)
   else el.setAttribute(key, (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(key) && value !== true ? baseUrl(process.env.FK_BASE!, key, v) : v);
-  if (again && (el as HTMLInputElement).type === "range") setProperty(el as unknown as Bag, "value", (el as unknown as Bag).$$value);
+  if (again && (el as HTMLInputElement).type === "range") {
+    (el as unknown as Bag).value = (el as unknown as Bag).$$value;
+    hold(el as unknown as Bag, (el as unknown as Bag).$$value);
+  }
 }
 
 export function $ref(el: Element, fn: unknown) {

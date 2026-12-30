@@ -1,6 +1,7 @@
 import { container, document, fire, window } from "./dom-shim";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { hydrate, render } from "fk";
+import * as early from "./ssr/early";
 import { serverBuild, serverRender, serverStream } from "./ssr-helpers";
 import { navigate, url } from "fk/router";
 import * as basic from "./ssr/basic";
@@ -69,6 +70,91 @@ function takeOver(markup: string, code: () => any): HTMLElement {
 }
 
 describe("server rendering and hydration", () => {
+  describe("what the reader did before the script ran (#625)", () => {
+    const compiled = process.env.FK_COMPILE !== "0";
+    /** The form as the server writes it, changed by `act`, then hydrated; its fields' state, the signals and the events the app had. */
+    const after = async (act: (field: (id: string) => any) => void, own: (s: early.State) => void = () => {}) => {
+      const markup = await serverRender("early", (app) => app.Form({ s: app.state() }));
+      const root = container();
+      root.innerHTML = markup;
+      document.body.appendChild(root as never);
+      const field = (id: string) => root.querySelector(`#${id}`) as any;
+      act(field);
+      const s = early.state();
+      own(s);
+      const stop = hydrate(() => <early.Form s={s} />, root);
+      hydrated.push(() => (stop(), root.remove()));
+      await Bun.sleep(5);
+      return { field, s };
+    };
+
+    test("stays, and the app's handlers get the events they missed", async () => {
+      const { field, s } = await after((f) => {
+        f("text").value = "typed";
+        f("free").value = "free";
+        f("news").checked = true;
+        f("red").checked = false;
+        f("green").checked = true;
+        f("city").value = "b";
+        f("own").value = "b";
+        f("size").value = "m";
+        f("at").value = "20";
+        f("bio").value = "long";
+      });
+      expect(["text", "free", "city", "own", "size", "at", "bio"].map((id) => field(id).value)).toEqual(["typed", "free", "b", "b", "m", "20", "long"]);
+      expect(["news", "red", "green"].map((id) => field(id).checked)).toEqual([true, false, true]);
+      // (a radio left is told nothing, as in the browser)
+      expect(s.told).toEqual(["text input", "text change", "news change", "green change", "city change"]);
+      expect([s.text, s.free, s.city, s.own, s.size, s.at, s.bio, s.news, s.color].map((x) => x.value)).toEqual(["typed", "free", "b", "b", "m", 20, "long", true, "green"]);
+      // live after
+      s.text.value = "app's";
+      s.city.value = "a";
+      if (compiled) expect([field("text").value, field("city").value]).toEqual(["app's", "a"]);
+    });
+
+    test("a field still typed in gets no change yet: the browser's own comes as it is left", async () => {
+      const { field, s } = await after((f) => ((f("text").value = "ty"), f("text").focus()));
+      expect(field("text").value).toBe("ty");
+      expect(s.told).toEqual(["text input"]);
+      field("text").blur();
+    });
+
+    test("nothing done: nothing told; a value the app has given since wins over what was typed", async () => {
+      const none = await after(() => {});
+      expect(none.s.told).toEqual([]);
+      const { field, s } = await after(
+        (f) => ((f("text").value = "typed"), (f("news").checked = true)),
+        (s) => (s.text.value = "stored"),
+      );
+      expect([field("text").value, s.text.value]).toEqual(["stored", "stored"]);
+      expect([field("news").checked, s.news.value]).toEqual([true, true]);
+      expect(s.told).toEqual(["news change"]);
+    });
+
+    test("a page come back to, or loaded again: what the browser filled in is told to nobody, and the signals win", async () => {
+      for (const type of ["back_forward", "reload"]) {
+        const entries = spyOn(performance, "getEntriesByType").mockReturnValue([{ type }] as never);
+        try {
+          const { field, s } = await after((f) => ((f("city").value = "b"), (f("text").value = "filled"), (f("news").checked = true)));
+          expect([type, field("city").value, field("text").value, field("news").checked, s.told]).toEqual([type, "a", "was", false, []]);
+        } finally {
+          entries.mockRestore();
+        }
+      }
+    });
+
+    test.skipIf(!compiled)("a <details> opened or closed stays so, and its signal follows; one the app holds open in the browser only is opened", async () => {
+      const { field, s } = await after((f) => {
+        for (const id of ["more", "two"]) f(id).setAttribute("open", "");
+        f("less").removeAttribute("open");
+      });
+      expect(["more", "less", "one", "two"].map((id) => field(id).hasAttribute("open") || field(id).open === true)).toEqual([true, false, false, true]);
+      expect([s.more.value, s.less.value, s.section.value]).toEqual([true, false, "two"]);
+      const own = await after(() => {}, (s) => (s.more.value = true));
+      expect([own.field("more").open, own.s.more.value]).toEqual([true, true]);
+      expect(own.field("less").hasAttribute("data-fk")).toBe(false);
+    });
+  });
   test("a media element's properties with no attribute write none (written, or spread from data)", async () => {
     expect(await serverRender("media", (app) => app.Written())).toBe('<audio src="/a.mp3" muted="" loop=""></audio>');
     const spread = await serverRender("media", (app) => app.Spread({ props: { src: "/v.mp4", volume: 0.5, playbackRate: 2, currentTime: 3, srcObject: {}, preservesPitch: true } }));

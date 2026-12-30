@@ -320,6 +320,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `selected` as its default (the attribute), as the server's HTML does (#624)
 - `<select value={city}>{() => options.value.map(…)}</select>` shows the option of its value
   when the options change; it showed the first one (#624)
+- What the reader does before the page's script runs stays: a text typed, a box checked, an
+  option chosen, a `<details>` opened or closed. Hydration put back what the server wrote.
+  Once the page is hydrated the app's handlers get the `input` and the `change` they missed
+  (a `<details>`'s, `toggle`), so the signals follow (#625)
 - Components: a dialog, a popover, a menu or an element with `leave` that has a spinner in
   it (or a paused animation, or one that follows the scroll) closes: it waited for an end
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
