@@ -29,19 +29,20 @@
 // side.ts). Any other question (`if (config.verbose)`) goes with its arms.
 import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
 import { type Imported, sidesOf } from "./side";
-import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, without } from "./split";
+import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, statementOf, without } from "./split";
 
 /** What the build writes the value of. */
 const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 
 /**
  * Stops the build for a module fk cannot read that has code for the server: Bun takes `load` out, or fk a server()'s
- * code, and what only that used would be sent, with nothing said (#573).
+ * code, and what only that used would be sent, with nothing said (#573). So would an export only the server uses (`gone`).
  */
-function unread(js: string, bodies: string[], route: boolean, file: string, why: string): void {
+function unread(js: string, bodies: string[], route: boolean, file: string, why: string, gone: Set<string> = new Set()): void {
   const load = route ? new Bun.Transpiler({ loader: "js" }).scan(js).exports.find((n) => LOADS.includes(n)) : undefined;
-  if (load === undefined && bodies.length === 0) return;
-  throw new Error(`${file}: fk cannot read this file for certain (${why}), nor tell what only ${load ?? "a server() function"} uses in it, which is not for the browser. fk expected that code in a module of its own, which ${load === undefined ? "the server() function" : load} imports.`);
+  if (load === undefined && bodies.length === 0 && gone.size === 0) return;
+  const [uses, by] = load !== undefined ? [load, load] : bodies.length > 0 ? ["a server() function", "the server() function"] : ["the server", "only the server's code"];
+  throw new Error(`${file}: fk cannot read this file for certain (${why}), nor tell what only ${uses} uses in it, which is not for the browser. fk expected that code in a module of its own, which ${by} imports.`);
 }
 
 /**
@@ -66,10 +67,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     code = js;
   }
   const { items, declared, m } = a;
-  const text = (k: number) => {
-    const it = items[k]!;
-    return it.decl === undefined ? code.slice(it.start, it.end) : `const ${code.slice(it.start, it.end)};`;
-  };
+  const text = (k: number) => statementOf(code, items[k]!);
   /** the items of the exports that go */
   const going = new Set([...gone].flatMap((n) => {
     const e = a.exports.get(n);
@@ -230,8 +228,11 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       else armsCut.push(...parts);
     }
   } catch (e) {
-    // (code Bun cannot parse: its own error comes with the build)
     if (e instanceof Error && e.message.startsWith(file + ":")) throw e;
+    // (code Bun cannot parse: its own error comes with the build. What it can, fk took apart where it should not (#578))
+    const js = asJavaScript(code, loader);
+    const it = js === undefined ? undefined : items.find((it) => asJavaScript(statementOf(code, it), loader) === undefined);
+    if (js !== undefined) unread(js, bodies, route, it === undefined ? file : `${file}:${code.slice(0, it.start).split("\n").length}`, `${it === undefined ? "a statement of it" : "the statement here"} is not whole as fk reads it`, gone);
     return code;
   }
   // what an exported declaration names stays with it, for the bundler to tell

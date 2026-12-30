@@ -20,7 +20,7 @@ import { DATA_FILE, TYPED } from "./data";
 import { type Asked, askWindow, eachSide, forBrowser, live, named, onBoth, runsAtLoad } from "./kept";
 import { importedBy, sidesOf } from "./side";
 import { serverName } from "./server-fns";
-import { codeOf, doing, LOADS, loadsOf, scan, serverArms, type Scan } from "./split";
+import { codeOf, doing, LOADS, loadsOf, scan, serverArms, type Scan, statementOf } from "./split";
 
 const APP_MODULE = /\.m?[jt]sx?$/;
 /** Modules a plugin of the app's compiles: fk cannot tell what they import. */
@@ -353,7 +353,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
       // (a component's code is the app's to send)
       const text = mod.code.slice(it.start, it.end);
       if (it.pure && it.names.some((n) => n === "default" || /^\p{Lu}.*\p{Ll}/u.test(n)) && /=>|\bfunction\b|\bclass\b/.test(text)) continue;
-      const whole = it.decl === undefined ? text : `const ${text};`;
+      const whole = statementOf(mod.code, it);
       const own = (n: string) => mod.declared.has(n) || mod.from.has(n);
       const sides = eachSide(whole, "js", own);
       try {

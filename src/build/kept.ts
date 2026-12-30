@@ -5,7 +5,7 @@
 // It stays, and the build says so where a text in it looks like a key. One in code a component uses is the app's
 // to send, and one read from process.env is an error of its own.
 import { mask } from "./server-fns";
-import { EVAL, importsOf, scan, type Scan } from "./split";
+import { EVAL, importsOf, scan, type Scan, statementOf } from "./split";
 
 /** What only a browser has. */
 const BROWSER = ["window", "document", "navigator", "localStorage", "sessionStorage", "location", "history", "customElements", "matchMedia"];
@@ -353,8 +353,8 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
     for (let k = next.pop(); k !== undefined; k = next.pop()) {
       if (live.has(k)) continue;
       live.add(k);
-      const { start, end, refs, names, decl, eq } = items[k]!;
-      const page = askWindow(decl === undefined ? code.slice(start, end) : `const ${code.slice(start, end)};`, loader, mine)?.page;
+      const { start, end, refs, names, eq } = items[k]!;
+      const page = askWindow(statementOf(code, items[k]!), loader, mine)?.page;
       const left = page === undefined ? undefined : reached(page);
       for (const r of refs) if (left === undefined || left.includes(r)) next.push(...(declared.get(r) ?? []));
       const valued = eq !== undefined && eq >= 0;

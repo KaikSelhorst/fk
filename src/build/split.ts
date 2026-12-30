@@ -240,6 +240,18 @@ const MODULE = /^\s*(?:export(?![\w$\u0080-\uffff])|import(?![\w$\u0080-\uffff])
 export const EVAL = /(?<![\w$\u0080-\uffff.])eval\s*\(/;
 
 /**
+ * `m`, a module's masked code, with a `#` where each regex and element of `code` starts and ends: all blank, a
+ * statement, an `if`'s arm or a value that starts with one was read from after it (`.test(title)`), which is no code (#578).
+ */
+function marked(m: string, code: string, values: [number, number][]): string {
+  const blank = values.filter(([from]) => code[from] === "/" || code[from] === "<");
+  if (blank.length === 0) return m;
+  const out = m.split("");
+  for (const [from, to] of blank) for (const k of [from, to - 1]) if (out[k] === " ") out[k] = "#";
+  return out.join("");
+}
+
+/**
  * A module's imports, exports and top-level statements, or why fk cannot
  * read it for certain (a string): analyze's reading, without its parts. Its
  * items keep the file's positions. `jsx`: it may have some, as the compiler
@@ -248,8 +260,9 @@ export const EVAL = /(?<![\w$\u0080-\uffff.])eval\s*\(/;
 export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<string> = () => new Set(), jsx = false): Scan | string {
   const values: [number, number][] = [];
   const tags: { name: string; at: number }[] = [];
-  const m = mask(code, jsx, tags, false, values);
-  const stmts = statements(m, values);
+  const masked = mask(code, jsx, tags, false, values);
+  const stmts = statements(masked, values);
+  const m = marked(masked, code, values);
   // (`import x = require("./x")`, `export = x`: TypeScript's, read as the JavaScript they are)
   if (/(?<![\w$\u0080-\uffff])(?:export\s*=|import\s+[\w$\u0080-\uffff]+\s*=\s*require)/.test(m)) return "CommonJS written as TypeScript has it";
   // in a module, `require("./x")` and `module.exports` hide no name, and `with (x)` is an error; what has no import and
@@ -787,6 +800,9 @@ export function doing({ start, end, eq, names }: Item): Part {
   return names.length === 0 ? { range: [start, end], value: false } : { range: [(eq ?? -1) < 0 ? end : eq! + 1, end], value: true };
 }
 
+/** An item's code as a statement of its own: one of a `const a = 1, b = 2` is a const, or a let when it has no value (`last: { title: string }`). */
+export const statementOf = (code: string, { start, end, eq, decl }: Item): string => (decl === undefined ? code.slice(start, end) : `${eq !== undefined && eq < 0 ? "let" : "const"} ${code.slice(start, end)};`);
+
 /** A part's code as a statement of its own, without the arms `cut` (in their order). */
 export function codeOf(code: string, { range: [at, end], value }: Part, cut: Part[] = []): string {
   let r = "";
@@ -933,7 +949,7 @@ export function armsOf(m: string, from: number, to: number): { test: [number, nu
     return arms.at(-1)![1] === -1 || past(arms.at(-1)![1]) !== to ? null : { test: [open, test], arms, when: [true, false], values: false };
   }
   // `a ? b : c`: the first `?` (no `?.`, `??`, nor a type's `b?: c`), and its `:`
-  // (blank at its end: a comment, or a regex, which is the last answer's)
+  // (blank at its end: a comment)
   let last = to - 1;
   while (last > from && /\s/.test(m[last]!)) last--;
   if (m[last] === ";") to = last;
@@ -994,8 +1010,6 @@ function typesEnd(t: string, at: number, to: number, type: boolean): number {
   return -1;
 }
 
-const REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^\\/[\n])+\/[\w$]*/y;
-
 /** Where the first text of `code` in `[from, to)` starts that is no space, `;` or comment; `to` when there is none. */
 function pastComments(code: string, from: number, to: number): number {
   let i = from;
@@ -1010,21 +1024,14 @@ function pastComments(code: string, from: number, to: number): number {
   return to;
 }
 
-/** The end of the regex in `[from, to)`, which is blank in the masked code; null when what is there is a comment. A regex is as blank as one. */
-function regexIn(code: string, from: number, to: number): number | null {
-  REGEX.lastIndex = pastComments(code, from, to);
-  const regex = REGEX.lastIndex >= to ? null : REGEX.exec(code);
-  return regex === null ? null : Math.min(to, regex.index + regex[0].length);
-}
-
-/** Where the text of a declarator in `[start, end)` ends: the statement's `;` is not its own, nor a comment after it. A regex is (`re = /x/`). */
+/** Where the text of a declarator in `[start, end)` ends: the statement's `;` is not its own, nor a comment after it. */
 function textEnd(code: string, m: string, start: number, end: number): number {
   let e = end;
   while (e > start && /[\s;]/.test(m[e - 1]!)) e--;
   const i = pastComments(code, e, end);
   if (i === end) return e;
-  // (or what the mask takes for one, a tag's `/>`: all of it)
-  return regexIn(code, i, end) ?? i + code.slice(i, end).replace(/[\s;]+$/, "").length;
+  // (blank and no comment, what the mask takes for a regex, a tag's `/>`: all of it)
+  return i + code.slice(i, end).replace(/[\s;]+$/, "").length;
 }
 
 /** What follows a declarator's comma: another one, a name and what comes after it (`=`, `,`, `;`, `:`, `!` or the end), or a pattern. */
