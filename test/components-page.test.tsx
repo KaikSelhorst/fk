@@ -229,6 +229,129 @@ describe.skipIf(!compiled)("components in the page", () => {
     }
   });
 
+  test("a menu with two buttons: closed, the focus goes back to the one that opened it (#605)", async () => {
+    const open = signal(false);
+    await page(() => (
+      <main>
+        <button id="top" opens={open}>Actions</button>
+        <button id="bottom" opens={open}>Actions</button>
+        <div id="menu" menu={open}><button id="a">Rename</button></div>
+      </main>
+    ));
+    for (const b of ["top", "bottom", "top"])
+      for (const by of ["Escape", "Enter"]) {
+        await tap($(b));
+        await settle();
+        expect([b, by, active()]).toEqual([b, by, "a"]);
+        await key(by);
+        await settle();
+        expect([b, by, open.value, active()]).toEqual([b, by, false, b]);
+      }
+  });
+
+  test("a menu opened by a right click, or by code, with a button too: closed, the focus goes back to what had it, not to the button (#605)", async () => {
+    const open = signal(false);
+    await page(() => (
+      <main>
+        <button id="b" opens={open}>⋯</button>
+        <div id="area" tabindex="0" contextmenu={open}>a file</div>
+        <p id="plain" contextmenu={open}>another</p>
+        <input id="field" />
+        <div id="menu" menu={open}><button id="a">Rename</button></div>
+      </main>
+    ));
+    const esc = async () => {
+      await settle();
+      expect([open.value, active()]).toEqual([true, "a"]);
+      await key("Escape");
+      await settle();
+      expect(open.value).toBe(false);
+      return active();
+    };
+    await rightClick($("area"), { clientX: 40, clientY: 30 }, "down");
+    expect(await esc()).toBe("area");
+    // nothing had it: nowhere, and the page is not scrolled to a button not used
+    await rightClick($("plain"), { clientX: 40, clientY: 30 }, "up");
+    expect(await esc()).toBe("body");
+    $("field").focus();
+    open.value = true;
+    expect(await esc()).toBe("field");
+    await tap($("b"));
+    expect(await esc()).toBe("b");
+  });
+
+  test("a menu's button made again while it is open: closed, the focus goes to the new one", async () => {
+    const open = signal(false);
+    const saved = signal(false);
+    await page(() => (
+      <main>
+        {saved.value ? <button id="b" opens={open}>Saved</button> : <button id="b" opens={open}>Save</button>}
+        <div id="menu" menu={open}><button id="a">Rename</button></div>
+      </main>
+    ));
+    await tap($("b"));
+    await settle();
+    saved.value = true;
+    await settle();
+    await key("Escape");
+    await settle();
+    expect([open.value, active()]).toEqual([false, "b"]);
+  });
+
+  test("a dialog opened from a submenu's item, a context menu's, or by an item's onClick: closed, the focus goes back past the menus closed since (#606)", async () => {
+    const [file, share, more] = [signal(false), signal(false), signal(false)];
+    const form = signal(false);
+    const item = signal<string | null>(null);
+    await page(() => (
+      <main>
+        <button id="file" opens={file}>File</button>
+        <div menu={file}>
+          <button id="edit" onClick={() => (item.value = "x")}>Edit…</button>
+          <button id="share" opens={share}>Share</button>
+          <div menu={share}><button id="mail" opens={form}>By mail…</button></div>
+        </div>
+        <div id="area" tabindex="0" contextmenu={more}>a file</div>
+        <div menu={more}><button id="cmail" opens={form}>By mail…</button></div>
+        <dialog id="d" modal={form}><button id="close" closes={form}>Close</button></dialog>
+        <dialog id="i" modal={item}><button id="iclose" closes={item}>Close</button></dialog>
+      </main>
+    ));
+    const from: Record<string, [() => Promise<unknown>, string, string]> = {
+      "a submenu's item, the keyboard": [async () => (await tap($("file")), await settle(), await key("ArrowDown"), await key("ArrowRight"), await settle(), await key("Enter")), "d", "file"],
+      "a submenu's item, tapped": [async () => (await tap($("file")), await settle(), await tap($("share")), await settle(), await tap($("mail"))), "d", "file"],
+      "a context menu's item": [async () => (await rightClick($("area"), { clientX: 40, clientY: 30 }, "down"), await settle(), await tap($("cmail"))), "d", "area"],
+      "an item's onClick": [async () => (await tap($("file")), await settle(), await tap($("edit"))), "i", "file"],
+    };
+    for (const [name, [open, dialog, back]] of Object.entries(from))
+      for (const how of ["Escape", "button"]) {
+        await open();
+        await settle();
+        expect([name, how, $(dialog).open, file.value, share.value, more.value]).toEqual([name, how, true, false, false, false]);
+        how === "Escape" ? await key("Escape") : await tap($(dialog === "d" ? "close" : "iclose"));
+        await settle();
+        expect([name, how, $(dialog).open, active()]).toEqual([name, how, false, back]);
+      }
+  });
+
+  test("a dialog that takes the place of the one its button is in: closed, the focus goes back to the first one's button", async () => {
+    const which = signal<string | null>(null);
+    await page(() => (
+      <main>
+        <button id="b" opens={which} value="one">Open</button>
+        <dialog modal={which} value="one"><button id="next" opens={which} value="two">Next</button></dialog>
+        <dialog modal={which} value="two"><button id="close" closes={which} value="two">Close</button></dialog>
+      </main>
+    ));
+    await tap($("b"));
+    await settle();
+    await tap($("next"));
+    await settle();
+    expect([which.value, active()]).toEqual(["two", "close"]);
+    await key("Escape");
+    await settle();
+    expect([which.value, active()]).toEqual([null, "b"]);
+  });
+
   test("dialog: Esc or a tap behind it (closedby=any) closes it; the page behind is out of the Tab order meanwhile", async () => {
     const prefs = signal(false);
     await page(() => (
@@ -252,6 +375,31 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("behind"));
     await settle();
     expect([prefs.value, $("d").open]).toEqual([false, false]);
+  });
+
+  test("dialog: a file input's cancel in it (its picker dismissed) closes only the picker; Esc still closes the dialog (#604)", async () => {
+    for (const closedby of ["any", "none"] as const) {
+      const open = signal(false);
+      await page(() => (
+        <main>
+          <button id="o" opens={open}>Edit</button>
+          <dialog id="d" modal={open} closedby={closedby}>
+            <input id="f" type="file" />
+          </dialog>
+        </main>
+      ));
+      await tap($("o"));
+      await tick();
+      // (a file input's bubbles, a dialog's own does not)
+      fire($("f"), "cancel", { bubbles: true, cancelable: false });
+      await settle();
+      expect([closedby, open.value, $("d").open]).toEqual([closedby, true, true]);
+      await key("Escape");
+      await settle();
+      expect([closedby, open.value, $("d").open]).toEqual([closedby, closedby === "none", closedby === "none"]);
+      stop!();
+      host.remove();
+    }
   });
 
   test("popovers of one signal: another's button closes the first and opens its own (#81); one made again keeps its button (#85)", async () => {
@@ -356,6 +504,45 @@ describe.skipIf(!compiled)("components in the page", () => {
     await tap($("kiwi"));
     await settle();
     expect([fruit.value, shown("list")]).toEqual(["kiwi", false]);
+  });
+
+  test("a select whose exit plays: the focus stays where the click or Esc left it, what is typed does not choose; opened again meanwhile, it has the focus (#611)", async () => {
+    const open = signal(false);
+    const size = signal("m");
+    let done = () => {};
+    await page(() => (
+      <main>
+        <input id="name" />
+        <button id="b" opens={open}>Size</button>
+        <ul id="list" popover={open} listbox={size} leave={() => new Promise<void>((r) => (done = r))}>
+          <li option={size} value="s">Small</li>
+          <li option={size} value="m">Medium</li>
+        </ul>
+      </main>
+    ));
+    const leaving = () => $("list").hasAttribute("data-closing");
+    for (const [close, focus] of [[() => tap($("name")), "name"], [() => key("Escape"), "b"]] as const) {
+      await tap($("b"));
+      await settle();
+      expect([shown("list"), active()]).toEqual([true, "list"]);
+      await close();
+      await settle();
+      expect([leaving(), active()]).toEqual([true, focus]);
+      if (focus === "name") await key("s");
+      expect(size.value).toBe("m");
+      done();
+      await settle();
+      expect([shown("list"), active()]).toEqual([false, focus]);
+    }
+    // its button pressed again before the exit ends: open, the keys its own
+    await tap($("b"));
+    await settle();
+    await key("Escape");
+    await settle();
+    await tap($("b"));
+    await settle();
+    expect([open.value, shown("list"), leaving(), active()]).toEqual([true, true, false, "list"]);
+    done();
   });
 
   test("a combobox: ↑ ↓ skip a disabled option, Enter does not click one (#236)", async () => {

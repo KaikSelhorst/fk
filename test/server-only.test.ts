@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { askWindow, forPage, looksSecret } from "../src/build/kept";
-import { withoutServerOnly } from "../src/build/server-only";
+import { withoutIdle, withoutServerOnly } from "../src/build/server-only";
 
 const CLI = join(import.meta.dir, "../bin/fk.ts");
 /** The module without its blank lines, one line. */
@@ -48,6 +48,39 @@ describe("a declaration only the server's code uses (#488)", () => {
     // (the next one is not a part of it)
     expect(gone("if (dev) { db.max = 3; }\nstart();")).toBe("start();\nexport const n = 1;");
   });
+  test("the page uses load, or a name declared with it: the build stops, with the line and the way out (#565, #571)", () => {
+    const I = 'import { blog, posts, start } from "../lib/blog";\n\n', L = "export const load = () => posts();\n", D = "export default () => <p>{start(1)}</p>;\n";
+    const read = (on: string, dev = false) => withoutServerOnly(I + on, [], true, "tsx", "routes/x.tsx", new Set(), dev ? undefined : (n) => n === "default");
+    const WAY = "fk expected what both do in a function of its own, that load and the page call, or in a server function when it is for the server.";
+    for (const dev of [false, true]) {
+      for (const [on, line] of [
+        [`${L}export default () => <button onClick={() => load()}>x</button>;`, 4], [`${L}export default () => (\n  <p>{load()}</p>\n);`, 5], ["export async function load() { return posts(); }\nexport default () => <p>{load()}</p>;", 4],
+        [`${L}const one = () => load();\nconst two = () => one();\nexport default () => <p>{two()}</p>;`, 4], [`${L}const up = () => load();\n${D}if (typeof window !== "undefined") up();`, 4],
+        // (with something of the server's too)
+        [`const db = blog("k");\nexport const load = () => db.all();\n${D.replace("start(1)", "load()")}`, 5],
+      ] as const) expect(() => read(on, dev)).toThrow(`routes/x.tsx:${line}: the page uses load, which fk does not send to the browser. ${WAY}`);
+      expect(() => read('export const paths = ["a"];\nexport default () => <p>{paths.length}</p>;', dev)).toThrow("routes/x.tsx:4: the page uses paths, which fk does not send to the browser. fk expected the paths in a constant of their own, that both use.");
+      for (const [on, name] of [["export const { load, title } = blog(1);\nexport default () => <p>{title}</p>;", "title"], ["export const { load, title: t } = blog(1);\nexport default () => <p>{t}{load()}</p>;", "t"], ["export const [load, title] = blog(1);\nconst up = () => start(title);\nexport default () => <p>{up()}</p>;", "title"]])
+        expect(() => read(on!, dev)).toThrow(`routes/x.tsx:3: the page uses ${name}, which is declared with load, and fk does not send what gives load to the browser. fk expected load in a declaration of its own, and ${name} in another.`);
+      for (const on of [
+        `const load = () => posts();\nexport { load };\n${D.replace("start(1)", "load()")}`, `${L}export default (p: { data?: ReturnType<typeof load> }) => <p>{p.data}</p>;`, `${L}const o = { load: 1 };\nexport default () => <p>{o.load}</p>;`, `${L}export default () => { const load = () => 2; return <p>{load()}</p>; };`, `${L}export default () => <p>{"load()"}</p>;`,
+        `${L}if (typeof window === "undefined") load();\n${D}`, `${L}const again = () => load();\n${D}`, `${L}export const again = () => load();\n${D}`, `export const load = (n = 0): any => (n > 1 ? posts() : load(n + 1));\n${D}`, `export const paths = ["a"];\nexport const load = () => paths.length;\n${D}`, `export const { load, title } = blog(1);\n${D}`, `export const { load } = blog(1), { title } = blog(2);\nexport default () => <p>{title}</p>;`,
+      ]) expect(() => read(on, dev)).not.toThrow();
+    }
+    // where only the server runs it, however that is asked (#585, #589)
+    const S = 'const isServer = typeof window === "undefined";\nconst env = { server: isServer };\nconst onServer = () => isServer;\n';
+    for (const dev of [false, true])
+      for (const on of ["const go = () => { if (isServer) load(); else start(2); };\ngo();", "const go = () => { if (isServer) return load(); return start(2); };\ngo();", "const first = () => (isServer ? load() : null);\nstart(first());", "const go = () => { if (!globalThis.window) load(); else start(2); };\ngo();", "const go = () => { if (env.server) load(); else start(2); };\ngo();", "const go = () => { if (onServer()) load(); else start(2); };\ngo();", 'const go = () => { const s = typeof window === "undefined"; if (s) load(); else start(2); };\ngo();', "const View = () => { const n = isServer ? load() : null; return <p onClick={() => { if (isServer) load(); start(3); }}>{n}</p>; };\nstart(View);"])
+        expect([on, read(`${S}${L}${on}\n${D}`, dev).includes("start(")]).toEqual([on, true]);
+    // a line that uses such a name, and nothing of the server's: it may be the page's
+    const B = "export const { load, title } = blog(1);\n";
+    for (const on of ["start(title);", "const go = () => start(title);\ngo();", "document.title = title;", 'if (typeof window !== "undefined") start(title);', "const big = title + 1;\nstart(big);", "let last = title;\nstart(last, load);", "const cart = posts();\nstart(title, cart);\nstart(cart);"]) expect(() => read(`${B}${on}\n${D}`)).toThrow("routes/x.tsx:3: the page uses title, which is declared with load, and fk does not send what gives load to the browser. fk expected load in a declaration of its own, and title in another.");
+    for (const [on, bodies] of [["load();", []], ["start(load);", []], ["if (isServer) start(title);", []], ['writeFileSync("x", title);', []], ["title.on(1);", ["async () => title.all()"]], ["const go = () => start(title);", []]] as [string, string[]][])
+      expect([on, withoutServerOnly(`import { writeFileSync } from "node:fs";\n${I}${S}${B}${on}\n${D}`, bodies, true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default").includes("start(1)")]).toEqual([on, true]);
+    // (another module of the browser's takes it)
+    expect(() => withoutServerOnly(`${I}export const { load, title } = blog(1);\n${D}`, [], true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default" || n === "title")).toThrow("routes/x.tsx:3: the page uses title, which is declared with load");
+  });
+
   test("a route's load is what it exports as load, in a list too; a function of the page's own called load is not (#564)", () => {
     const D = "export default () => <p>{n}</p>;";
     const read = (code: string, used = (x: string): boolean => x === "default") => withoutServerOnly(code, [], true, "tsx", "routes/index.tsx", new Set(), used).replace(/\n+/g, "\n").trim();
@@ -998,11 +1031,11 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
       setup(`if (${is}) db.on("x"); else list.push(1);`),
       setup(`if (${is}) db.on("x"); else made.go();`),
     ];
-    for (const on of [...each("isServer"), ...each('(typeof window === "undefined")')]) expect([on, /\bdb\b|connect/.test(page(on)), /track\(|document\.title|starting|go\(\)|seen\+\+|list\.push/.test(page(on))]).toEqual([on, false, true]);
+    for (const on of [...each("isServer"), ...each('(typeof window === "undefined")'), ...each("!globalThis.window", "globalThis.window")]) expect([on, /\bdb\b|connect/.test(page(on)), /track\(|document\.title|starting|go\(\)|seen\+\+|list\.push/.test(page(on))]).toEqual([on, false, true]);
     // (asked in a way that is not read inside a function)
-    for (const on of each("!globalThis.window", "globalThis.window").slice(0, -3))
+    for (const on of each("!Boolean(globalThis.window)", "Boolean(globalThis.window)").slice(0, -3))
       expect(() => read(on)).toThrow(/^routes\/x\.tsx:\d+: this statement names db(?: \(by \w+\))?, which only the server's code uses \(load, or a server function\), where a page never runs it: fk cannot take that part out of it, and does not send it to the browser\. fk expected typeof window === "undefined" written there/);
-    for (const [does, name] of [["seen++", "seen"], ["list.push(1)", "list"], ["made.go()", "made"]]) expect(() => read(setup(`if (!globalThis.window) db.on("x"); else ${does};`))).toThrow(`routes/x.tsx:9: this statement uses db (by setup), which only the server's code uses (load, or a server function), and ${name} (by setup), which the browser's does`);
+    for (const [does, name] of [["seen++", "seen"], ["list.push(1)", "list"], ["made.go()", "made"]]) expect(() => read(setup(`if (!Boolean(globalThis.window)) db.on("x"); else ${does};`))).toThrow(`routes/x.tsx:9: this statement uses db (by setup), which only the server's code uses (load, or a server function), and ${name} (by setup), which the browser's does`);
     // nothing of it is for the page, or the page uses the server's there too: it goes
     const none = (is: string) => [
       setup(`if (${is}) db.on("x");`),
@@ -1098,6 +1131,8 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
       ['if (say("t") && isServer) db.on("x"); else start("p");'], ['if (say("t") && isServer) db.on("x");'], ['if (say("t") && typeof window === "undefined") db.on("x"); else start("p");'], ['if (isServer && say("t")) db.on("x"); else start("p");'], ['if (!(say("t") && isServer)) start("p"); else db.on("x");'], ['say("t") && isServer && db.on("x");'], ['const off = say("t") && isServer ? db.on("x") : start("p");'], ['let n = 0;\nif (n++ > 5 || !isServer) start("p", n);'], ['function go() { if (say("t") && isServer) return db.on("x"); start("p"); }\ngo();'],
       // several statements in a block, with no `;` between them, and a constant only the server's code uses
       ['const log = { info: (x) => db.on(x) };\nif (say(1)) {\n  for (const x of [1, 2]) { start(x); }\n  isServer && log.info("x");\n}'], ['const log = { info: (x) => db.on(x) };\nif (say(1)) {\n  try { start("t"); } catch {}\n  isServer ? log.info("x") : start("p");\n}'], ['const log = { info: (x) => db.on(x) };\nif (say(1)) {\n  for (const x of [1]) { if (isServer) log.info(x); start(x); }\n  say(2) ? start("y") : start("n");\n}'], ['const log = { info: (x) => db.on(x) };\nif (say(1)) {\n  start("a")\n  isServer && log.info("x")\n}'], ['const log = { info: (x) => db.on(x) };\nif (isServer) log.info("x"); else {\n  for (const x of [1, 2]) { start(x); }\n  isServer || start("p")\n}'], ['const log = { info: (x) => db.on(x) };\nfor (const x of [1, 2]) isServer ? log.info("x") : start(x);'], ['const log = { info: (x) => db.on(x) };\nif (say(1)) {\n  for (const x of [1, 2]) { start(x); }\n  typeof window === "undefined" && log.info("x");\n}'], ['const log = { info: (x) => db.on(x) };\nif (say(1)) {\n  try { start("t"); } catch {}\n  typeof window === "undefined" ? log.info("x") : start("p");\n}'], ['const log = { info: (x) => db.on(x) };\nif (say(1)) {\n  for (const x of [1]) { if (typeof window === "undefined") log.info(x); start(x); }\n  say(2) ? start("y") : start("n");\n}'], ['const log = { info: (x) => db.on(x) };\nif (say(1)) {\n  start("a")\n  typeof window === "undefined" && log.info("x")\n}'], ['const log = { info: (x) => db.on(x) };\nif (typeof window === "undefined") log.info("x"); else {\n  for (const x of [1, 2]) { start(x); }\n  typeof window === "undefined" || start("p")\n}'], ['const log = { info: (x) => db.on(x) };\nfor (const x of [1, 2]) typeof window === "undefined" ? log.info("x") : start(x);'],
+      // what a test does, when only an arm in it asks (#596)
+      ['const log = { info: (x) => db.on(x) };\nif (say("t")) { if (isServer) log.info("x"); }'], ['const log = { info: (x) => db.on(x) };\nsay("t") && (isServer && log.info("x"));'], ['const log = { info: (x) => db.on(x) };\nsay("") || isServer && log.info("x");'], ['const log = { info: (x) => db.on(x) };\nif (say("")) start("p"); else { if (isServer) log.info("x"); }'], ['const log = { info: (x) => db.on(x) };\nif (say("t")) { if (say("u")) { if (isServer) log.info("x"); } }'], ['const log = { info: (x) => db.on(x) };\nif (say("t")) { if (typeof window === "undefined") log.info("x"); }'], ['const log = { info: (x) => db.on(x) };\nsay("t") && (typeof window === "undefined" && log.info("x"));'], ['const log = { info: (x) => db.on(x) };\nsay("") || typeof window === "undefined" && log.info("x");'], ['const log = { info: (x) => db.on(x) };\nif (say("")) start("p"); else { if (typeof window === "undefined") log.info("x"); }'], ['const log = { info: (x) => db.on(x) };\nif (say("t")) { if (say("u")) { if (typeof window === "undefined") log.info("x"); } }'],
       // a name after `...`
       ["const o = { isServer: 1, ...isServer && { a: 1 } }\nstart(o)"], ["start([1, ...isServer ? [db.url] : []])"], ['start("p", ...isServer ? [db.url] : [])'],
       // `window`: another's, or given
@@ -1168,6 +1203,64 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     expect([b.err, b.marks]).toEqual(["", keeps.sort()]);
   }, 30_000);
 
+  test("a function nothing calls does not stop the build for an import its module no longer has in the page (#584)", () => {
+    const files: Record<string, string> = {
+      "lib/stats.ts": 'export const track = (event: string) => void navigator.sendBeacon("/stats", event);\nexport const send = (message: string) => track("error " + message);\n',
+      "lib/db.ts": `${L}export const db = connect("SECRET_DB");\n`,
+      "lib/fx.ts": '(globalThis as any).fx = "KEEP_FX";\nexport const define = (x: string) => x;\n',
+      "lib/fx2.ts": '(globalThis as any).fx2 = "KEEP_FY";\nexport const later = (x: string) => x;\nexport type Later = typeof later;\n',
+    };
+    const forms: [string, string][] = [
+      ["a", "function report(error: Error) { send(error.message); }"],
+      ["b", "const report = (error: Error) => send(error.message);"],
+      ["c", 'const A = "KEEP_LIST", report = () => send("x"), B = 2;\ntrack(A + B);'],
+      ["d", 'const one = () => send("x");\nconst two = async () => { await one(); };'],
+      ["e", 'class Report { go() { return send("x"); } }'],
+      ["f", "const all = { send };"],
+      ["g", 'const report = () => <p>{send("x")}</p>;'],
+      ["h", 'const report = () => { if (typeof window === "undefined") db.on("x", () => {}); else send("x"); };'],
+      // the server's connection, that such a function names too
+      ["i", 'const report = () => { db.on("x", () => {}); send("x"); };'],
+      // what its module does as it loads stays
+      ["j", 'import { define } from "../lib/fx";\nconst report = () => { define("x"); send("x"); };'],
+      ["k", 'import { later, type Later } from "../lib/fx2";\nconst report = (x: Later) => { later("x"); send("x"); };'],
+    ];
+    for (const [k, on] of forms) {
+      const code = `import { send, track } from "../lib/stats";\nimport { db } from "../lib/db";\n${on}\n`;
+      files[`routes/${k}.tsx`] = `${code}export const load = () => db.posts().length;\nexport default () => <p onClick={() => track("KEEP_P${k}")}>x</p>;\n`;
+      files[`lib/m_${k}.tsx`] = `${code.replaceAll("KEEP_LIST", "KEEP_MLIST").replaceAll("../lib/", "./")}export const rows = () => db.posts().length;\nexport const View = () => <p onClick={() => track("KEEP_M${k}")}>x</p>;\n`;
+      files[`routes/m_${k}.tsx`] = `import { rows, View } from "../lib/m_${k}";\nexport const load = () => rows();\nexport default () => <View />;\n`;
+    }
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_FX", "KEEP_FY", "KEEP_LIST", "KEEP_MLIST", ...forms.flatMap(([k]) => [`KEEP_M${k}`, `KEEP_P${k}`])].sort()]);
+  }, 30_000);
+
+  test("a function that names load, and that a line of the page calls, is told as it is, not by its import (#584, #571)", () => {
+    const W = 'if (typeof window !== "undefined") ';
+    const go = (server: string, k: string) => `const go = (n: number) => { if (n > 5) ${server}; else start("KEEP_${k}"); return 1; };\n`;
+    const rows: [string, string][] = [
+      ["a", `${go("load()", "a")}${W}go(1);`], ["b", `${go("load()", "b")}go(1);`], ["c", `${go("paths()", "c")}${W}go(1);`], ["d", `function go(n: number) { try { if (n > 5) load(); } catch {} start("KEEP_d"); }\n${W}go(1);`],
+      ["e", `${go("load()", "e")}const again = () => go(1);\nfunction more() { again(); }\n${W}more();`], ["f", `${go("load()", "f")}const one = go(1);`], ["g", `class Go { go(n: number) { if (n > 5) load(); else start("KEEP_g"); } }\n${W}new Go().go(1);`],
+      // (the line itself names it, and one nothing calls does too)
+      ["h", `const go = (n: number) => { if (n > 5) load(); return n; };\nconst one = go(1);\n${W}start("KEEP_h" + one);\nconst later = () => start("later");`],
+    ];
+    const app = (k: string, on: string) => ({ [`lib/${k}.ts`]: "export const start = (x: string) => { (globalThis as any).got = x; };\nexport const more = 1;\n", [`routes/${k}.tsx`]: `import { start } from "../lib/${k}";\nexport const load = () => ["a"];\nexport const paths = () => [{ id: "a" }];\n${on}\nexport default () => <main>x</main>;\n` });
+    const b = built(Object.assign({}, ...rows.map(([k, on]) => app(k, on))));
+    const told = rows.map(([k, on]) => `routes/${k}.tsx:${4 + on.split("\n").findIndex((l) => /load\(\)|paths\(\)/.test(l))}: the page uses ${k === "c" ? "paths" : "load"}, which fk does not send to the browser.`);
+    expect([told.filter((x) => !b.err.includes(x)), b.err.includes("No matching export")]).toEqual([[], false]);
+  });
+
+  test("what the page never comes to goes with its import, which still loads its module; what anything names stays (#584)", () => {
+    const out = (code: string, idle: [string, boolean][], loader: "ts" | "js" = "ts") => withoutIdle(code, new Map(idle), loader);
+    expect(out('import { a, b as c } from "./x";\nconst f = () => a(c);\nrun();\n', [["a", true], ["c", true], ["f", true]])).toBe('import "./x";\n\nrun();\n');
+    expect(out('import d, { a } from "./x";\nconst f = () => a();\nrun(d);\n', [["a", true], ["f", true]])).toBe('import d from "./x";\n\nrun(d);\n');
+    expect(out('import {\n  a,\n  b as c,\n} from "./x";\nconst f = () => a();\nrun(c);\n', [["a", true], ["f", true]], "js")).toBe('import { b as c } \n\n\nfrom "./x";\n\nrun(c);\n');
+    // the server's module, and what Node has: not loaded
+    expect(out('import { db } from "./db";\nimport { readFileSync } from "node:fs";\nconst f = () => db(readFileSync);\nrun();\n', [["db", false], ["f", true]])).toBe("\n\n\nrun();\n");
+    // one that a statement names, or that is exported, stays, with its import
+    for (const code of ['import { a } from "./x";\nconst f = () => a();\nrun(f);\n', 'import { a } from "./x";\nconst f = () => a();\nexport { f };\n', 'import { a } from "./x";\nconst f = () => a();\nconst g = make(f);\n']) expect(out(code, [["a", true], ["f", true]])).toBe(code);
+  });
+
   test("a statement of the page's whose function uses what load uses too does not go with nothing said (#582)", () => {
     // `total` is exported, and nothing imports it; `quote` is load's
     const read = (on: string) => withoutServerOnly(`import { createCart, start } from "./cart";\nconst cart = createCart();\n${on}\nexport const quote = () => withTax(100);\nexport const label = "x";\n`, [], false, "ts", "lib/cart.ts", new Set(["total", "quote"]), (n) => n === "label", undefined, undefined, (n) => n === "quote");
@@ -1186,6 +1279,167 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     for (const [total, on, quote] of [["withTax(cart.n)", 'if (typeof window !== "undefined") start(total());', "withTax(100)"], ["withTax(cart.n)", "start(total());", "100"]] as const) expect([total, on, app(total, on, quote).marks]).toEqual([total, on, ["KEEP_START"]]);
     for (const total of ["withTax(cart.n)", "withTax(20)"]) expect([total, app(total, "start(total());", "withTax(100)").err.includes("lib/cart.ts:5: this statement uses")]).toEqual([total, true]);
   });
+
+  test("a key the app's code changes does not say the side, in a module either (#591)", () => {
+    const files: Record<string, string> = { "lib/db.ts": 'export const db = { all: () => ["SECRET_DB"], on: (...a: any[]) => a };\n', "lib/track.ts": "export const track = (...a: any[]) => void ((globalThis as any).seen ??= []).push(a);\n" };
+    const want: string[] = [];
+    /** `its`: at the end of the object's module; `third`: a module's that the page loads; `own`: in the module that asks */
+    const row = (k: string, changes: boolean, { its = "", third = "", own = "" }) => {
+      // (a key of its own: what one row's code writes to says nothing of another's)
+      const key = `server_${k}`;
+      [its, third, own] = [its, third, own].map((c) => c.replaceAll("KEY", key)) as [string, string, string];
+      files[`lib/env_${k}.ts`] = `export const env: any = { ${key}: typeof window === "undefined", n: 1, set(k: string, v: any) { this[k] = v; } };\nexport const other: any = { ${key}: 1 };\n${its}\n`;
+      files[`lib/third_${k}.ts`] = `import { env, other } from "./env_${k}";\nimport * as all from "./env_${k}";\n${third}\nexport const init = (x: any) => { x.${changes ? key : "n"} = true; };\n`;
+      files[`lib/m_${k}.ts`] = `import { init } from "./third_${k}";\nimport { db } from "./db";\nimport { env } from "./env_${k}";\nimport { track } from "./track";\n${own}\nif (env.${key}) track("KEEP_YES_${k}"); else track("KEEP_NO_${k}");\nexport const all = () => [db.all(), init];\nexport const title = "page";\n`;
+      files[`routes/${k}.tsx`] = `import "../lib/third_${k}";\nimport { all, title } from "../lib/m_${k}";\nexport const load = () => all();\nexport default () => <p>{title}</p>;\n`;
+      want.push(...(changes ? [`KEEP_YES_${k}`] : []), `KEEP_NO_${k}`);
+    };
+    row("a", true, { own: "init(env);" });
+    row("b", true, { own: "Object.assign(env, { n: 2, KEY: true });" });
+    row("c", true, { own: 'env.set("KEY", true);' });
+    row("d", true, { own: "[env.KEY] = [true];" });
+    row("e", true, { own: "for (env.KEY of [true]);" });
+    row("f", true, { third: "env.KEY = true;" });
+    row("g", true, { third: "all.env.KEY = true;" });
+    row("h", true, { third: 'Object.defineProperty(env, "KEY", { value: true });' });
+    row("i", true, { its: "export const config = env;", own: `import { config } from "./env_i";\nconfig.KEY = true;` });
+    row("j", true, { third: "const e = env;\ne.KEY = true;" });
+    row("k", true, { own: "const merge = (to: any, from: any) => { for (const k in from) to[k] = from[k]; };\nmerge(env, { n: 2, KEY: true });" });
+    row("l", true, { its: "env.put = function (o: any) { Object.assign(this, o); };", own: "env.put({ KEY: true });" });
+    // another key, another object's of that name, or one only read: it says it, as before
+    row("o", false, {});
+    row("p", false, { own: "init(env);" });
+    row("q", false, { third: "other.KEY = 2;\nclass Box { KEY = 1; go() { this.KEY = 2; } }\nnew Box().go();", own: "init(env);" });
+    row("r", false, { third: "Object.assign(other, env, { KEY: 3 });", own: 'env.set("n", 2);' });
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", want.sort()]);
+  }, 30_000);
+
+  test("the side asked inside a function, or by globalThis, takes the server's part out too (#589)", () => {
+    const Q = 'typeof window === "undefined"', IF = 'if (isServer) db.on("x"); else start("p");';
+    const inside = (body: string) => `function setup() {\n  ${body}\n}\nsetup();`;
+    /** what a page does with a code, and whether it names the connection */
+    const runs = (code: string): [string, boolean] => {
+      const got: string[] = [];
+      const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code).replace(/^export const load\b.*$/gm, "").replace(/^import .*$/gm, "");
+      const page: Record<string, unknown> = { document: {} };
+      page.window = page;
+      new Function("window", "globalThis", "start", "db", js)(page, page, (...x: unknown[]) => void got.push(JSON.stringify(x)), { on: () => got.push("db"), all: () => 0 });
+      return [got.join(), /\bdb\b/.test(js)];
+    };
+    const away = [
+      ...[`const isServer = ${Q};\n  ${IF}`, `const isBrowser = typeof window !== "undefined", isServer = !isBrowser;\n  ${IF}`, `let isServer = ${Q};\n  ${IF}`, `const isServer = ${Q} && Date.now() > 0;\n  ${IF}`, `const side = ${Q} ? "server" : "page";\n  if (side === "server") db.on("x"); else start(side);`, `const isServer = ${Q};\n  if (!isServer) return start("p");\n  db.on("x");`],
+      // the name is a parameter's, a key's, a text's, or another block's too
+      ...[`const isServer = ${Q};\n  [true, false].forEach((isServer) => { if (isServer) start("a"); else start("b"); });\n  ${IF}`, `const isServer = ${Q};\n  start({ isServer, k: { isServer: 1 } }.k.isServer, { isServer }, "isServer", \`\${isServer} isServer\`);\n  ${IF}`, `{ const isServer = ${Q}; ${IF} }\n  { const isServer = "own"; start(isServer); }`, `const isServer = ${Q};\n  const g = (a, isServer = ${Q}, c = isServer) => [a, isServer, c];\n  start(g(1, 5), g(1), isServer);\n  ${IF}`, `const { a, isServer = ${Q}, b = isServer } = { isServer: 9 };\n  start(b);`, `const isServer = ${Q};\n  { let isServer = ${Q}; isServer = 3; start(isServer); }\n  ${IF}`],
+      ...["!globalThis.window", "globalThis.window === undefined", "globalThis.document == null", 'typeof globalThis.window === "undefined"', '!("window" in globalThis)'].flatMap((q) => [`if (${q}) db.on("x"); else start("p");`, `return ${q} ? db.on("x") : start("p");`, `const isServer = ${q};\n  ${IF}`]),
+      `if (globalThis.window) start("p"); else db.on("x");`, `globalThis.window && start("p");\n  !globalThis.window && db.on("x");`,
+    ].map(inside);
+    away.push(`const env = { isServer: ${Q}, n: 1 };\n${inside(`const { isServer, n } = env;\n  start(n);\n  ${IF}`)}`, `const env = { server: ${Q}, n: 1 };\nconst { server: isServer, n } = env;\nstart(n);\n${IF}`, `const { isServer } = { isServer: ${Q} };\n${IF}`, `let isServer = ${Q};\n${inside(IF)}`, `const isServer = "mine";\n${inside(`const isServer = ${Q};\n  ${IF}`)}\nstart(isServer);`);
+    // what cannot be told is as it was
+    const stays = [
+      ...["isServer = true;", "[isServer] = [true];", "({ isServer } = { isServer: true });", "for (isServer of [true]) start(1);", "(() => { isServer = true; })();"].map((w) => inside(`let isServer = ${Q};\n  ${w}\n  ${IF}`)),
+      ...["isServer = true;", "[isServer] = [true];", "for (isServer of [true]) start(1);"].map((w) => `let isServer = ${Q};\n${w}\n${inside(IF)}`),
+      `const env = { isServer: ${Q} };\nenv.isServer = true;\nconst { isServer } = env;\n${inside(IF)}`, inside('const w = globalThis.window;\n  if (w === globalThis.window) db.on(1);\n  start(typeof w, (globalThis.window || 1) === w, globalThis.window?.k);'), 'function setup(globalThis) {\n  if (!globalThis.window) db.on("x"); else start("p");\n}\nsetup({});', 'function setup(window) {\n  const isServer = typeof window === "undefined";\n  if (isServer) db.on("x"); else start("p");\n}\nsetup();',
+    ];
+    for (const [rows, names] of [[away, false], [stays, true]] as const)
+      for (const on of rows) {
+        const code = `import { db, start } from "./x";\n${on}\nexport const load = () => db.all();\n`;
+        const page = forPage(withoutServerOnly(code, [], true, "ts", "routes/x.ts"), "ts");
+        expect([on, ...runs(page), page.includes("$fk_")]).toEqual([on, runs(code)[0], names, false]);
+      }
+  });
+
+  test("what a .js module imports and names nowhere still loads, beside an export only load uses (#590)", () => {
+    const V = 'export const all = () => db.all();\nexport const view = () => "x";\n', DB = 'import { db } from "./db.js";\n';
+    /** a module's code, and whether what it imports is in the page (`E`), and the connection (`S`) */
+    const forms: Record<string, [string, string]> = {
+      a: [`${DB}import { define } from "./EL.js";\n${V}`, "E"], b: [`${DB}import define from "./EL.js";\n${V}`, "E"], c: [`${DB}import * as el from "./EL.js";\n${V}`, "E"], d: [`${DB}${V}import { define, other } from "./EL.js";\n`, "E"], e: [`${DB}import { define } from "./EL.js";\n${V}export { define };\n`, "E"],
+      // only `load` names it, or the server's code does elsewhere; what only a server has
+      f: [`${DB}import { define } from "./EL.js";\nexport const all = () => (define(), db.all());\nexport const view = () => "x";\n`, ""], g: [`${DB}import { define } from "./EL.js";\nimport { again } from "./again.js";\nexport const all = () => again();\nexport const view = () => "x";\n`, "E"], h: [`${DB}import { readFileSync } from "node:fs";\nimport { define } from "./EL.js";\n${V}`, "E"],
+    };
+    const files: Record<string, string> = { "lib/db.js": 'export const db = { all: () => ["SECRET_1"], n: ((globalThis).got = "SECRET_2") };\n', "lib/again.js": `${DB}export const again = () => db.all();\n` };
+    const want: string[] = [];
+    for (const [k, [on, is]] of Object.entries(forms))
+      for (const ext of ["js", "jsx", "ts"]) {
+        const n = `${k}_${ext}`;
+        files[`lib/el_${n}.js`] = `globalThis.el_${n} = "KEEP_${n}";\nexport const define = () => 1;\nexport const other = 2;\nexport default define;\n`;
+        files[`lib/m_${n}.${ext}`] = on.replace("EL", `el_${n}`);
+        files[`routes/${n}.tsx`] = `import { all, view } from "../lib/m_${n}.${ext}";\nexport const load = () => all();\nexport default () => <p>{view()}</p>;\n`;
+        // (TypeScript drops an import that nothing names)
+        if (is === "E" && (ext !== "ts" || k === "e")) want.push(`KEEP_${n}`);
+      }
+    // (and in one with nothing of `load`'s that asks which side it is on)
+    for (const [k, on] of [["w", 'if (typeof window === "undefined") db.all();'], ["v", 'const isServer = typeof window === "undefined";\nif (isServer) db.all();']]) {
+      files[`lib/el_${k}.js`] = `globalThis.el_${k} = "KEEP_${k}";\nexport const define = () => 1;\n`;
+      files[`lib/m_${k}.js`] = `${DB}import { define } from "./el_${k}.js";\n${on}\nexport const view = () => "x";\n`;
+      files[`routes/${k}.tsx`] = `import { view } from "../lib/m_${k}.js";\nexport default () => <p>{view()}</p>;\n`;
+      want.push(`KEEP_${k}`);
+    }
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", want.sort()]);
+  }, 30_000);
+
+  test("a forgotten import loads its module, and no more: not the connection what it names uses (#590)", () => {
+    const T = 'export const title = "Posts";\n', ALL = "export const all = () => again();\n", AG = 'import { again } from "./again.js";\n';
+    /** a module's code, and whether the module it imports for nothing loads (`E`) and has the connection (`S`), in JavaScript; in TypeScript */
+    const forms: Record<string, [string, string, string]> = {
+      a: [`${AG}import { close } from "./DB.js";\n${ALL}${T}`, "E", ""],
+      b: [`import { db } from "./DB.js";\nimport { close } from "./DB.js";\nexport const all = () => db.all();\n${T}`, "E", ""],
+      c: [`${AG}import { close as end } from "./index_DB.js";\n${ALL}${T}`, "E", ""],
+      d: [`${AG}import { close } from "./star_DB.js";\n${ALL}${T}`, "E", ""],
+      e: [`${AG}import { close, tag } from "./DB.js";\n${ALL}export const title = "Posts" + tag;\n`, "E", "E"],
+      f: [`${AG}import { close } from "./DB.js";\n${ALL}${T}export { close };\n`, "E", "E"],
+      // in a module with nothing of the server's
+      g: [`import { close } from "./DB.js";\nexport const all = () => [title];\n${T}`, "E", ""],
+      h: [`import * as all_ from "./DB.js";\nexport const all = () => [];\n${T}`, "E", ""],
+      i: [`import { close } from "./index_DB.js";\nexport const all = () => [];\n${T}`, "E", ""],
+      // the page names it
+      j: [`${AG}import { close } from "./DB.js";\n${ALL}export const title = "Posts" + close.name;\n`, "ES", "ES"],
+    };
+    const files: Record<string, string> = { "lib/driver.js": "export const connect = (u) => ({ u, all: () => [u], end() {} });\n" };
+    const want: string[] = [];
+    for (const [k, [on, js, ts]] of Object.entries(forms))
+      for (const ext of ["js", "jsx", "ts"]) {
+        const n = `${k}_${ext}`;
+        files[`lib/db_${n}.js`] = `import { connect } from "./driver.js";\nglobalThis.db_${n} = "KEEP_${n}";\nexport const db = connect("SECRET_${n}");\nexport const close = () => db.end();\nexport const tag = "tag";\n`;
+        files[`lib/index_db_${n}.js`] = `export { close, tag } from "./db_${n}.js";\n`;
+        files[`lib/star_db_${n}.js`] = `export * from "./db_${n}.js";\n`;
+        files[`lib/again_${n}.js`] = `import { db } from "./db_${n}.js";\nexport const again = () => db.all();\n`;
+        files[`lib/m_${n}.${ext}`] = on.replaceAll("again.js", `again_${n}.js`).replaceAll("DB", `db_${n}`);
+        files[`routes/${n}.tsx`] = `import { all, title } from "../lib/m_${n}.${ext}";\nexport const load = () => all();\nexport default () => <p>{title}</p>;\n`;
+        const is = ext === "ts" ? ts : js;
+        if (is.includes("E")) want.push(`KEEP_${n}`);
+        if (is.includes("S")) want.push(`SECRET_${n}`);
+      }
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", want.sort()]);
+  }, 30_000);
+
+  test("an export nothing imports takes no statement of the page's with it, in a module or in a route (#587)", () => {
+    const K = 'import { keysOf } from "./keys";\n';
+    const files: Record<string, string> = { "lib/keys.ts": 'export const keysOf = (k: string): any => ({ k: k + Math.random(), on: (e: string) => void ((globalThis as any).heard = e), pause() {}, group: (g: string) => keysOf(k + g) });\n' };
+    const forms: Record<string, string> = {
+      a: 'const keys = keysOf("KEEP_A");\nkeys.on("KEEP_ON_A");\nexport const pause = () => keys.pause();',
+      b: 'const keys = keysOf("KEEP_B");\nconst setup = () => keys.on("KEEP_ON_B");\nsetup();\nexport const pause = () => keys.pause();',
+      c: 'const keys = keysOf("KEEP_C");\nif (typeof window !== "undefined") keys.on("KEEP_ON_C");\nexport function pause() { keys.pause(); }',
+      d: 'const keys = keysOf("KEEP_D"), menu = keys.group("m");\nmenu.on("KEEP_ON_D");\nexport const pause = () => keys.pause(), stop = () => menu.pause();',
+      // no statement names it: it goes with the export, as before
+      e: 'const keys = keysOf("SECRET_E");\nexport const pause = () => keys.pause();\nconsole.log("KEEP_ON_E");',
+      // the server's: `load` uses it too, or a page never runs what names it
+      f: 'const db = keysOf("SECRET_F");\ndb.on("SECRET_ON");\nexport const pause = () => db.pause();\nexport const LOAD = () => String(db.k);\nconsole.log("KEEP_ON_F");',
+      g: 'const db = keysOf("SECRET_G"), posts = db.group("p");\nposts.on("SECRET_ON2");\nexport const pause = () => posts.pause();\nexport const LOAD = () => String(db.k);\nconsole.log("KEEP_ON_G");',
+      h: 'const db = keysOf("SECRET_H");\nif (typeof window === "undefined") db.on("SECRET_ON3");\nexport const pause = () => db.pause();\nconsole.log("KEEP_ON_H");',
+    };
+    for (const [k, on] of Object.entries(forms)) {
+      const load = on.includes("LOAD");
+      files[`routes/${k}.tsx`] = `${K.replace("./", "../lib/")}${on.replace("LOAD", "load")}\nexport default () => <p>x</p>;\n`;
+      files[`lib/m_${k}.ts`] = `${K}${on.replace("LOAD", "rows").replace(/(KEEP|SECRET)_/g, "$1_M")}\nexport const title = "x";\n`;
+      files[`routes/m_${k}.tsx`] = `import { ${load ? "rows, " : ""}title } from "../lib/m_${k}";\n${load ? "export const load = () => rows();\n" : ""}export default () => <p>{title}</p>;\n`;
+    }
+    const b = built(files);
+    const keeps = Object.values(forms).flatMap((on) => on.match(/KEEP_\w+/g)!);
+    expect([b.err, b.marks]).toEqual(["", [...keeps, ...keeps.map((k) => k.replace("KEEP_", "KEEP_M"))].sort()]);
+  }, 30_000);
 
   test("what is made from what only an unused export names is the page's (#582)", () => {
     const menu = (k: string, on: string, more = "") => ({

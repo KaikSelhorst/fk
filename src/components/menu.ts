@@ -3,10 +3,10 @@
 // first item, and the close once an item is chosen; a `toggle` in it is a checkbox of the menu's. A menu
 // written in a menu, opened by one of its items, is a submenu: → opens it, ← and Esc close it, the
 // pointer resting on its item opens it, and an item chosen in it closes every menu it is in.
-import { $popover } from "./popup";
+import { $popover, backOf } from "./popup";
 import { across, click, off, on, tied, type State } from "./shared";
 
-type Menu = HTMLElement & { $b?: HTMLButtonElement; $i?: () => HTMLElement[]; $q?: boolean; $f?: () => void; $p?: () => void };
+type Menu = HTMLElement & { $r?: HTMLElement; $i?: () => HTMLElement[]; $q?: boolean; $f?: () => void; $p?: () => void };
 
 /** Open, not closing (its exit playing, #98). */
 export const open = ":popover-open:not([data-closing])";
@@ -41,15 +41,15 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   prepare();
   new MutationObserver(prepare).observe(el, { childList: true, subtree: true });
   // opened: the focus on its first item, unless the pointer opened it as a submenu (the focus stays);
-  // closed with the focus still in it (a submenu the pointer left, one hidden by code), back on its
-  // button; a click outside leaves it where it went
+  // closed with the focus still in it (a submenu the pointer left, one hidden by code), back on the
+  // button that opened it; a click outside leaves it where it went
   el.$f = () => (el.$q ? (el.$q = false) : items()[0]?.focus());
   el.addEventListener("toggle", (e) => {
     const a = document.activeElement;
     // (shown again for its exit, #98: not opened, the focus left where it is)
     if ((e as ToggleEvent).newState === "open") el.hasAttribute("data-closing") || el.$f!();
     // (a submenu the pointer was about to open stays closed: an item chosen meanwhile)
-    else if ((clearTimeout(rest), (el.$q = false), a && el.contains(a))) el.$b?.focus();
+    else if ((clearTimeout(rest), (el.$q = false), a && el.contains(a))) backOf(el)?.focus();
   });
   el.addEventListener("keydown", (e) => {
     const k = e.key;
@@ -60,7 +60,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     // Esc: the platform hides it (a submenu alone), the focus back on its button first (a submenu's,
     // nested in an open menu, the platform gives none back: it would be lost, #124)
     // (one of data-popover="manual" stays open: the focus too)
-    if (k === "Escape") return el.popover === "auto" && el.$b?.focus();
+    if (k === "Escape") return el.popover === "auto" && backOf(el)?.focus();
     const all = items();
     const n = all.length;
     const at = document.activeElement as HTMLElement;
@@ -81,7 +81,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     // (one whose exit plays is opened again)
     if (k === into && sub) return e.preventDefault(), sub.matches(open) ? sub.$i?.()[0]?.focus() : at.click();
     // ← in a submenu: it closes, the focus back on its item
-    if (k === back && el.parentElement?.closest("[role=menu]")) return e.preventDefault(), on(s, value, false) && off(s, value), el.$b?.focus();
+    if (k === back && el.parentElement?.closest("[role=menu]")) return e.preventDefault(), on(s, value, false) && off(s, value), backOf(el)?.focus();
     let to =
       k === "ArrowDown" ? (i + 1) % n : k === "ArrowUp" ? (i - 1 + n) % n : k === "Home" ? 0 : k === "End" ? n - 1 : -1;
     // a letter: the next item it starts (with Ctrl, Meta or Alt: the page's shortcut, as a listbox leaves it)
@@ -103,7 +103,7 @@ export function $menu(el: Menu, s: State, value?: unknown) {
       // (one whose exit plays opened again, without a click: none of the item's own)
       if (el.matches(open))
         m
-          ? m.matches(open) || item!.matches(":disabled") || ((m.$q = true), m.hasAttribute("data-closing") ? m.$p!() : m.showPopover({ source: item as HTMLElement }))
+          ? m.matches(open) || item!.matches(":disabled") || ((m.$q = true), m.hasAttribute("data-closing") ? m.$p!() : m.showPopover({ source: item as HTMLElement }), (m.$r = item as HTMLElement))
           : el.querySelector<HTMLElement>(`[role=menu]${open}`)?.hidePopover();
     }, 150);
   });

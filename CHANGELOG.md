@@ -24,6 +24,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   a getter is now a TypeError, as any other. (#418)
 - Components: in a right-to-left page ← and → follow the screen in a horizontal
   listbox too. (#419)
+- `menu`: of several buttons for one menu, the focus goes back to the one that opened it,
+  not to the last one written, with the page scrolled to it. Opened by a right click or by
+  your code, to what had the focus. (#605)
+- `modal`: a dialog opened from a submenu, a context menu, an item's `onClick` or a dialog
+  that it takes the place of gives the focus back to what that was opened from; it was left
+  on `<body>`. (#606)
+- Components: a menu, a dialog, a popover, a context menu, a toast or a tab in a list's
+  row goes with its row. Each was kept in memory, the menu's and the dialog's elements
+  with it, for as long as the page was open: 5000 rows with a menu left 40,000 nodes. (#603)
 - Server: a carriage return in a text or an attribute (a `<textarea>`'s line
   breaks, sent as CRLF) is in the page as `&#13;`: the HTML parser dropped it,
   and hydration warned of a mismatch in `fk dev`. (#420)
@@ -258,6 +267,27 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the connection, unless `typeof window === "undefined"` was written in its place. The
   same for a function, an object's key or an import that says it, in an `if`, a ternary,
   a function, a class or a component (#585)
+- A function that nothing calls yet no longer stops the build with "No matching export"
+  for what it imports, when the page uses another export of that module (#584)
+- An export that nothing imports yet no longer takes the page's own code with it: with
+  `export const pause = () => keys.pause()`, `keys.on("k", open)` was not in the
+  browser's code, with nothing said, or stopped the build. A connection that only such
+  an export and a statement name is sent then, as it is without the export (#587)
+- In a `.js` or `.jsx` module with an export only `load` uses, an import that nothing
+  names loads its module in the browser again, for what it does then
+  (`customElements.define(…)`), as it does in one with nothing of the server's (#590)
+- What is for the server is no longer sent when the side is asked inside a function by a
+  constant of its own (`const isServer = typeof window === "undefined"`), by
+  `!globalThis.window` or `"window" in globalThis`, by a `let` that nothing writes to, or
+  by a name taken from an object (`const { isServer } = env`) (#589)
+- A module's `if (env.server) start(); else track()` no longer loses the arm that runs when
+  the app's code changes that key: in a function given the object (`setup(env)`), by
+  `Object.assign(env, { server: true })`, `env.set("server", true)` or a pattern (#591)
+- `if (track("open")) { if (isServer) log.info("up") }` calls `track` in the page again: with
+  nothing but the server's in its arms, the test went with them, and nothing said so (#596)
+- `import { close } from "./db.js"` left in a `.js` or `.jsx` module that nothing there
+  names no longer sends the connection `close` uses to the browser: `db.js` loads, and
+  what is forgotten of it is not there (#590)
 - A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
   && log.info("up")` as its last statement, no longer stops the build ("a statement of it
   is not whole as fk reads it") (#585)
@@ -270,6 +300,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A page with elements in a `<noscript>`, an `<iframe>` or a `<template>`, and a `void
   track;` or a `namespace` beside its `load`, no longer stops in the browser with
   `jsx_w77yafs4 is not defined` (#645)
+- A page that calls its own `load` or `paths` (`onClick={() => load()}`), or uses a name
+  declared with it (`export const { load, title } = blog("news")`), stops the build, with
+  the line and the way out: the page's script failed in the browser, `load is not defined`,
+  with nothing said (#565, #571)
+- `toast`: once a toast with `leave` was dismissed and the pointer moved off it while its
+  exit played, the pointer held no toast of that signal any more; one that the pointer
+  came onto as it left kept the next ones for good. A toast that leaves counts no more. (#622)
+- `modal`: a file picker cancelled in a dialog (`<input type="file">`) no longer closes the
+  dialog. (#604)
+- `listbox`: a select closed by a click in a field no longer takes the focus back while its
+  exit plays: what was typed then changed the choice, and was not in the field. Opened again
+  while its exit plays, it has the focus. (#611)
 
 ### Changed
 
@@ -402,6 +444,19 @@ and the project uses [Semantic Versioning](https://semver.org/).
   of them, in any function, sent all of the file's, a `db` and its password too, with no
   warning. And a secret in a CommonJS file the browser's code imports is a warning, as
   in any other (#573)
+- XSS: a `<style>`'s or a `<script>`'s text in an `<svg>` or a `<math>` is escaped in
+  the server's HTML. The parser reads tags there, unlike outside, and a value from
+  data (`.badge { fill: ${color} }`) could write an `<img onerror>` that ran (#617)
+- XSS: a `<style>`'s or a `<script>`'s text from data in a `<noscript>` no longer closes
+  the `<noscript>` in the server's HTML: the browser reads all of one as text, and what
+  came after `</noscript>` in the text was the page's markup (#632)
+- `<p {...attrs}>`, a `<meta>` or a `<link>` with a key from data that is no attribute's
+  name (`"seat height"`) no longer stops the page in the browser: the key is left out, as
+  the server does, with its warning in development (#619)
+- `style={theme}` from data: a `cssText` key no longer writes any property it likes, and
+  `length`, `0`, `setProperty` and the other members of `style` that are no CSS property no
+  longer stop the page. They are left out, on both sides, with a warning in development
+  (#620)
 
 ### Added
 

@@ -30,6 +30,12 @@ export interface Changed {
   /** the functions that use their `this` whole, and what each object has by a name: `{ set }`, called as `config.set(…)`, changes `config` */
   selves: Set<string>;
   has: Map<string, Set<string>>;
+  /** the objects with a key written to by their name, "env\nserver" (`env.server = …`, `Object.assign(env, { server })`); of a namespace's, "all.env\nserver" */
+  writes: Set<string>;
+  /** the same, by a text given to a method of theirs with a value (`env.set("server", …)`), or a key of an object given with them (`env.put({ server })`, `merge(env, { server })`): a write when `given` */
+  texts: Set<string>;
+  /** the keys written to in an object with no such name: a function's parameter, another name of it (`e.server = …`) */
+  loose: Set<string>;
 }
 
 const NAME = "[A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*";
@@ -44,6 +50,20 @@ const WRITES_EACH = new RegExp(`(?<![\\w$\\u0080-\\uffff.])for\\s*(?:await\\s*)?
 /** The end of what is taken apart: `[x.key] = …`, `({ a: x.key } = …)`, `for ([x.key] of …)`; and a key in it (not one a default reads). */
 const TAKEN_APART = /[\]}]\s*(?:=(?![=>])|(?:of|in)(?![\w$\u0080-\uffff]))/g;
 const TAKEN_KEY = new RegExp(`\\.\\s*(${NAME})(?=\\s*(?:[,\\]}]|=(?![=>])))`, "g");
+/** The object a key is of, up to its `.`: `env`, `all.env`. */
+const OBJECT = new RegExp(`(?<![\\w$\\u0080-\\uffff.]|\\.\\s)(${NAME}(?:\\s*\\.\\s*${NAME})?)\\s*$`);
+/** `Object.assign(env, …)`; `Object.defineProperty(env, "server", …)`, `Reflect.set(env, "server", …)` */
+const ASSIGNS = new RegExp(`(?<![\\w$\\u0080-\\uffff.])Object\\s*\\.\\s*assign\\s*\\(\\s*(${NAME}(?:\\s*\\.\\s*${NAME})?)\\s*,`, "g");
+const SETS = new RegExp(`(?<![\\w$\\u0080-\\uffff.])(?:Object|Reflect)\\s*\\.\\s*(?:defineProperty|set|deleteProperty)\\s*\\(\\s*(${NAME}(?:\\s*\\.\\s*${NAME})?)\\s*,\\s*(["'\`])([^"'\`\\n]+)\\2`, "g");
+/** The keys an object is written with. */
+const KEYS = new RegExp(`(?<=[{,]\\s*)(${NAME})(?=\\s*[:,}(])`, "g");
+/** What makes an object of its own, or a function: no other name of one. */
+const MAKES = /^\s*(?:[{[]|(?:export\s+(?:default\s+)?)?class(?![\w$\u0080-\uffff])|new(?![\w$\u0080-\uffff]))/;
+/** `env.set("server", …)` */
+const TELLS = new RegExp(`(?<![\\w$\\u0080-\\uffff.]|\\.\\s)(${NAME}(?:\\s*\\.\\s*${NAME})?)\\s*\\??\\.\\s*${NAME}\\s*\\(\\s*(["'\`])([^"'\`\\n]+)\\2\\s*,`, "g");
+/** `env.put({ server: … })`, `merge(env, { server: … })` */
+const PUTS = new RegExp(`(?<![\\w$\\u0080-\\uffff.]|\\.\\s)(${NAME}(?:\\s*\\.\\s*${NAME})?)\\s*\\??\\.\\s*${NAME}\\s*\\(\\s*(?=\\{)`, "g");
+const MERGES = new RegExp(`(?<=\\(\\s*)(${NAME}(?:\\s*\\.\\s*${NAME})?)\\s*,\\s*(?=\\{)`, "g");
 /** `this[k] = v`, `Object.assign(this, …)`: not `this.key` */
 const THIS = /(?<![\w$\u0080-\uffff.])this(?![\w$\u0080-\uffff])(?!\s*\??\.\s*[#A-Za-z_$\u0080-\uffff])/;
 /** A name used whole: not by a key of its (`config.server`), nor as one. */
@@ -52,11 +72,24 @@ const WHOLE = new RegExp(`(?<![\\w$\\u0080-\\uffff.]|\\.\\s)(${NAME})(?![\\w$\\u
 const READS = /(?:\.\.\.|(?<![\w$\u0080-\uffff.])(?:typeof|export\s+default)\s+|[}\]]\s*=\s*|(?<![\w$\u0080-\uffff.])(?:Object\s*\.\s*(?:keys|values|entries|freeze)|JSON\s*\.\s*stringify|console\s*\.\s*\w+)\s*\(\s*)$/;
 
 /** What a module's own code may change, by its names. */
-export function changedIn(code: string, { m, items }: Pick<Scan, "m" | "items">): Changed {
-  const [keys, given, selves, has] = [new Set<string>(), new Set<string>(), new Set<string>(), new Map<string, Set<string>>()];
+export function changedIn(code: string, { m, items, imports }: Pick<Scan, "m" | "items" | "imports">): Changed {
+  const [keys, given, selves, has, writes, texts, loose] = [new Set<string>(), new Set<string>(), new Set<string>(), new Map<string, Set<string>>(), new Set<string>(), new Set<string>(), new Set<string>()];
   for (const it of items) {
     const from = it.eq !== undefined && it.eq >= 0 ? it.eq + 1 : it.start;
     const masked = m.slice(from, it.end);
+    /** a key written to, whose `.` or `[` is at `at` */
+    const wrote = (key: string, at: number) => {
+      keys.add(key);
+      const of = OBJECT.exec(masked.slice(Math.max(0, at - 200), at))?.[1]?.replace(/\s/g, "");
+      if (of !== undefined) writes.add(`${of}\n${key}`);
+      // (`this.server = …` in a method of the object's)
+      if (of === "this") for (const n of it.names) writes.add(`${n}\n${key}`);
+      // (an import's: told where it is declared, see changedBy)
+      if (of !== undefined && imports.some((d) => d.ns === of.split(".")[0] || d.named.some(([, l]) => l === of))) return;
+      const own = of === undefined ? undefined : items.find((o) => o.names.includes(of));
+      if (of === "this" ? it.names.length > 0 && MAKES.test(masked) : own !== undefined && own.eq !== undefined && MAKES.test(m.slice(own.eq + 1, own.end))) return;
+      loose.add(key);
+    };
     if (THIS.test(masked)) for (const n of it.names) given.add(n), selves.add(n);
     for (const x of masked.matchAll(TAKEN_APART)) {
       let [i, depth] = [x.index, 0];
@@ -65,10 +98,20 @@ export function changedIn(code: string, { m, items }: Pick<Scan, "m" | "items">)
       // (`list[x.key] = …`: read)
       if (i < 0 || (masked[i] === "[" && /[\w$\u0080-\uffff)\]]\s*$/.test(masked.slice(0, i)) && !/(?<![\w$\u0080-\uffff.])(?:of|in)\s*$/.test(masked.slice(0, i)))) continue;
       const taken = masked.slice(i, x.index + 1);
-      for (const k of taken.matchAll(TAKEN_KEY)) if (!/=\s*[\w$\u0080-\uffff.\s?]*$/.test(taken.slice(0, k.index))) keys.add(k[1]!);
+      for (const k of taken.matchAll(TAKEN_KEY)) if (!/=\s*[\w$\u0080-\uffff.\s?]*$/.test(taken.slice(0, k.index))) wrote(k[1]!, i + k.index);
     }
-    for (const re of [WRITES, WRITES_AFTER, WRITES_EACH]) for (const x of masked.matchAll(re)) keys.add(x[1]!);
-    for (const x of code.slice(from, it.end).matchAll(WRITES_TEXT)) keys.add(x[2]!);
+    for (const re of [WRITES, WRITES_AFTER, WRITES_EACH]) for (const x of masked.matchAll(re)) wrote(x[1]!, x.index + x[0].lastIndexOf("."));
+    const text = code.slice(from, it.end);
+    for (const x of text.matchAll(WRITES_TEXT)) wrote(x[2]!, x.index);
+    for (const x of text.matchAll(SETS)) writes.add(`${x[1]!.replace(/\s/g, "")}\n${x[3]}`);
+    for (const x of text.matchAll(TELLS)) texts.add(`${x[1]!.replace(/\s/g, "")}\n${x[3]}`);
+    for (const [re, into] of [[ASSIGNS, writes], [PUTS, texts], [MERGES, texts]] as const)
+      for (const x of masked.matchAll(re)) {
+        let [to, depth] = [x.index + x[0].length, 0];
+        for (; to < masked.length; to++) if ("([{".includes(masked[to]!)) depth++;
+          else if (")]}".includes(masked[to]!) && depth-- === 0) break;
+        for (const k of masked.slice(x.index + x[0].length, to).matchAll(KEYS)) into.add(`${x[1]!.replace(/\s/g, "")}\n${k[1]}`);
+      }
     for (const x of masked.matchAll(WHOLE)) {
       const [before, after] = [masked.slice(0, x.index), masked.slice(x.index + x[0].length)];
       // (`export default config`: the word)
@@ -77,7 +120,7 @@ export function changedIn(code: string, { m, items }: Pick<Scan, "m" | "items">)
     }
   }
   for (const [n, its] of has) if ([...its].some((x) => selves.has(x))) given.add(n);
-  return { keys, given, selves, has };
+  return { keys, given, selves, has, writes, texts, loose };
 }
 
 const transpilers = new Map<string, Bun.Transpiler>();
@@ -143,7 +186,7 @@ export function originOf(from: string, spec: string, name: string, member: strin
 /** What any module of the app's may change, its `given` as "path\nname". Undefined: one of them is not read, and may change any. */
 function changedBy(files: Files): Changed | undefined {
   if (files.changed !== undefined) return files.changed;
-  const [keys, given, selves, has] = [new Set<string>(), new Set<string>(), new Set<string>(), new Map<string, Set<string>>()];
+  const [keys, given, selves, has, writes, texts, loose] = [new Set<string>(), new Set<string>(), new Set<string>(), new Map<string, Set<string>>(), new Set<string>(), new Set<string>(), new Set<string>()];
   const todo = new Set(files.entries);
   // (a Set gives what is added to it on the way too)
   for (const path of todo) {
@@ -156,6 +199,7 @@ function changedBy(files: Files): Changed | undefined {
     }
     const own = changedIn(file.code, file.read);
     for (const k of own.keys) keys.add(k);
+    for (const k of own.loose) loose.add(k);
     for (const n of own.given) if (file.read.declared.has(n)) given.add(`${path}\n${n}`);
     for (const n of own.selves) selves.add(`${path}\n${n}`);
     for (const [n, its] of own.has)
@@ -164,6 +208,21 @@ function changedBy(files: Files): Changed | undefined {
           const o = its.has(l) ? originOf(path, spec, name, undefined, files) : undefined;
           if (o !== undefined) has.set(`${path}\n${n}`, (has.get(`${path}\n${n}`) ?? new Set()).add(`${o.path}\n${o.local}`));
         }
+    // (`env.server = …`, by who declares `env`: this module, or the one it is imported from)
+    for (const [some, all] of [[own.writes, writes], [own.texts, texts]] as const)
+      for (const w of some) {
+        const [of, key] = w.split("\n") as [string, string];
+        const [n, member] = of.split(".") as [string, string | undefined];
+        if (member === undefined && file.read.declared.has(n)) all.add(`${path}\n${w}`);
+        const d = file.read.imports.find((d) => (member === undefined ? d.named.some(([, l]) => l === n) : d.ns === n));
+        const o = d === undefined ? undefined : originOf(path, d.spec, member ?? d.named.find(([, l]) => l === n)![0], undefined, files);
+        if (o === undefined) continue;
+        all.add(`${o.path}\n${o.local}\n${key}`);
+        // (`export const config = env`)
+        const its = fileOf(o.path, files)?.read;
+        const it = its === undefined || typeof its === "string" ? undefined : its.items.find((i) => i.names.includes(o.local));
+        if (all === writes && it?.eq !== undefined && !MAKES.test((its as Scan).m.slice(it.eq + 1, it.end))) loose.add(key);
+      }
     for (const { spec, ns, named } of file.read.imports) {
       const whole = named.filter(([, l]) => own.given.has(l)).map(([n]) => n);
       // (`setup(all.config)`)
@@ -175,11 +234,24 @@ function changedBy(files: Files): Changed | undefined {
     }
   }
   for (const [n, its] of has) if ([...its].some((x) => selves.has(x))) given.add(n);
-  return (files.changed = { keys, given, selves, has });
+  return (files.changed = { keys, given, selves, has, writes, texts, loose });
 }
 
 /** Whether the app's code may change a key of an object, by who declares that. */
 export function mayChange(path: string, local: string, member: string, files: Files): boolean {
   const all = changedBy(files);
   return all === undefined || all.keys.has(member) || all.given.has(`${path}\n${local}`);
+}
+
+/**
+ * Whether the app's code does change it (#591): writes to the key by the object's name, or gives the object to a
+ * function, or another name, and writes to that key of one. What only may change it (`read(env)`) does not count.
+ */
+export const isChanged = ({ given, writes, texts, loose }: Changed, object: string, member: string): boolean =>
+  writes.has(`${object}\n${member}`) || (given.has(object) && (loose.has(member) || texts.has(`${object}\n${member}`)));
+
+/** The same of an object that the module at `path` declares. */
+export function doesChange(path: string, local: string, member: string, files: Files): boolean {
+  const all = changedBy(files);
+  return all !== undefined && isChanged(all, `${path}\n${local}`, member);
 }
