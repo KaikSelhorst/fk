@@ -68,6 +68,47 @@ function takeOver(markup: string, code: () => any): HTMLElement {
   return root;
 }
 
+describe("a page that renders something else while it renders (#663)", () => {
+  test("renderToString in a load before its first await: the page goes on with its own data, head, status and boundaries", async () => {
+    const { app, server } = await serverBuild("nested");
+    const render = server.renderToString;
+    const prefix = "<html><head></head><body>";
+    const page = await render(() => app.Page({ render }), { prefix });
+    const body = strip(page);
+    expect(body).toMatch(/^<html><head><title[^>]*>Page<\/title><\/head><body><main><pre>&lt;/);
+    expect(body).toContain("Ada&lt;/h2");
+    expect(body).toContain("role of Ada");
+    expect(body).toContain("<p>after</p>");
+    expect(body).toMatch(/<b>.*late.* last<\/b>/);
+    // streamed, the same: what is in it is what is written at once
+    const chunks = await new Response(server.renderToStream(() => app.Page({ render }), { prefix })).text();
+    expect(chunks).toMatch(/<head><title[^>]*>Page<\/title><\/head>/);
+    expect(strip(chunks)).toContain("<p>after</p>");
+    expect(strip(chunks)).toMatch(/<b>.*late.* last<\/b>/);
+    const r = await server.renderToResponse(() => app.Page({ render }), { stream: false } as never);
+    expect(r.status).toBe(200);
+  });
+
+  test("in an <svg>, what it renders is a page of its own", async () => {
+    const { app, server } = await serverBuild("nested");
+    const alone = await server.renderToString(() => app.Svg({ render: async () => "" }));
+    const html = await server.renderToString(() => app.Svg({ render: server.renderToString }));
+    expect(strip(html)).toContain("&lt;style&gt;a &gt; b {}&lt;/style&gt;");
+    expect(strip(html)).toContain("<title>mine</title></svg>");
+    expect(strip(alone)).toContain("<title>mine</title></svg>");
+  });
+
+  test("two pages streamed at the same time: each takes its own ErrorBoundary's markers out at the end", async () => {
+    const { app, server } = await serverBuild("nested");
+    const read = (code: () => unknown) => new Response(server.renderToStream(code)).text();
+    const alone = await read(() => app.Caught());
+    const [first, second] = await Promise.all([read(() => app.Caught()), read(() => app.Plain())]);
+    const scripts = (s: string) => s.match(/<script>/g)?.length ?? 0;
+    expect(alone).toMatch(/<!--fk-e\d+-->/);
+    expect([scripts(first), scripts(second)]).toEqual([scripts(alone), 0]);
+  });
+});
+
 describe("server rendering and hydration", () => {
   test("a media element's properties with no attribute write none (written, or spread from data)", async () => {
     expect(await serverRender("media", (app) => app.Written())).toBe('<audio src="/a.mp3" muted="" loop=""></audio>');
