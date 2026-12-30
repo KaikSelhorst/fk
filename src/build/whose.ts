@@ -39,7 +39,9 @@ function withoutDefaults(m: string): string {
 /** What the build writes the value of. */
 export const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 /** What only a server has. */
-const SERVER = ["process", "Bun", "Buffer", "global", "setImmediate", "clearImmediate", "HTMLRewriter", "BuildMessage", "ResolveMessage", "__dirname", "__filename"];
+export const SERVER = ["process", "Bun", "Buffer", "global", "setImmediate", "clearImmediate", "HTMLRewriter", "BuildMessage", "ResolveMessage", "__dirname", "__filename"];
+/** Whether a module is one only a server has. */
+export const ofServer = (spec: string) => /^bun(?::|$)/.test(spec) || isBuiltin(spec);
 /** What gives a module, or sends what it is given: either side may call it, whatever else the page's code calls it for. */
 const CALLS = ["require", "$fkimp", "fetch", "WebSocket", "EventSource", "Worker"];
 const NAME = /^[\w$\u0080-\uffff]+$/;
@@ -55,7 +57,7 @@ const WRITES = "push|unshift|splice|pop|shift|sort|reverse|fill|copyWithin|set|a
 /** A function or a class up to its end, by its own level: `function () { … }()` is what it gives. */
 const ENDS = /^(?:function\s*\*?\s*[\w$\u0080-\uffff]*\s*(?:<[^()]*>\s*)?\(\)(?:\s*:[^(=`]*)?|class(?![\w$\u0080-\uffff])[^(){}]*)\s*\{\}\s*(?:(?:as|satisfies)\s[^(]*)?;?\s*$/;
 /** What a page does as it runs: a call, a write. */
-const ACTS = /(?<![\w$\u0080-\uffff.])(?:new|delete|import|await|yield)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\+\+|--|(?<![=!<>])=(?![=>])/;
+export const ACTS = /(?<![\w$\u0080-\uffff.])(?:new|delete|import|await|yield)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\+\+|--|(?<![=!<>])=(?![=>])/;
 /** What reads as one, and is not: an error, a new name's `=`, a method's or a function's own name, `if (`, a function called at once. */
 const NO_ACT = /(?<![\w$\u0080-\uffff.])(?:throw(?![\w$\u0080-\uffff])[^;]*;?|(?:const|let|var)\s+[\w$\u0080-\uffff]+\s*=(?!=)|(?:(?:async\s+)?function\s*\*?\s*[\w$\u0080-\uffff]*|if|for|while|switch|catch|return|typeof|void|async)\s*(?=\()|[\w$\u0080-\uffff]+\s*(?=\([^()]*\)\s*\{))|(?<=\})\s*\)\s*(?=\()/g;
 /** A call of a name, or of a member of it (or of what `new Name()` gives). */
@@ -260,7 +262,7 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     const nameOf = (j: number) => items[j]!.names[0]!;
     const onlyServer = ({ mine, others }: ReturnType<typeof reach>, of = server): string | undefined => {
       const j = mine.find((j) => of(j) && (load(j) || alone(j)));
-      return j !== undefined ? nameOf(j) : others.find((n) => (from.has(n) ? /^bun(?::|$)/.test(from.get(n)!) || isBuiltin(from.get(n)!) : SERVER.includes(n)));
+      return j !== undefined ? nameOf(j) : others.find((n) => (from.has(n) ? ofServer(from.get(n)!) : SERVER.includes(n)));
     };
     const [page, both] = [reach("page"), reach("both")];
     if (onlyServer(both) !== undefined || onlyServer(page) !== undefined) {

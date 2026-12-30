@@ -323,9 +323,11 @@ export function serverExports(entries: string[], routes: string | undefined, own
         const shown = (part: string) => named(live(askWindow(part, "js", own)?.page ?? part), names, "js");
         const part = doing(items[w.k]!);
         try {
+          const sides = sidesOf(code, read(w.path)!, "js", importedBy(w.path, files));
           const { cut } = serverArms(m, part, {
             names: (p, page) => [...(page ? shown(codeOf(code, p)) : named(codeOf(code, p), names, "js"))].some((n) => declared.get(n)?.some((j) => j !== w.k && theirsIn(w.path).missing.has(j))),
-            answer: sidesOf(code, read(w.path)!, "js", importedBy(w.path, files)).inPage,
+            answer: sides.inPage,
+            does: sides.does,
           });
           if (cut === true) continue;
           const its = shown(codeOf(code, part, cut));

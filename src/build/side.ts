@@ -10,7 +10,8 @@
 // used (see asWindow), by both of a build's readings of a module.
 import { type Changed, changedIn, fileOf, type Files, mayChange, newFiles, originOf } from "./files";
 import { reached } from "./kept";
-import { doing, type Item, neverRun, type Scan, scan, statementOf } from "./split";
+import { armsOf, doing, type Item, neverRun, type Scan, scan, statementOf } from "./split";
+import { ACTS, ofServer, SERVER } from "./whose";
 
 type Loader = "tsx" | "ts" | "js";
 
@@ -30,10 +31,13 @@ export interface Imported {
 }
 
 const NAME = "[A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*";
-const USES = new RegExp(`(?<![\\w$\\u0080-\\uffff.])(${NAME})(?:\\s*(?:\\?\\.|\\.)\\s*(${NAME}))?`, "g");
+/** (`...isServer`: a name; `x.isServer`: a key) */
+const USES = new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)(${NAME})(?:\\s*(?:\\?\\.|\\.)\\s*(${NAME}))?`, "g");
 /** What writes to what is before it, or after it. */
 const WRITTEN_TO = /^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/;
 const WRITES = /(?:\+\+|--|(?<![\w$\u0080-\uffff.])delete)\s*$/;
+/** What takes a `!x` before it as another thing than `x`: `x.key`, `x[0]`, `x()`, `x ** 2`. */
+const TAKES = /^\s*!?\s*(?:\??\.|[[(`]|\*\*)/;
 /** A value written out as a text, a number, a yes or no. */
 const PLAIN = /^(?:!0|!1|true|false|void 0|-?[\d.]+|"(?:[^"\\]|\\.)*")$/;
 /** The question itself, and nothing else. */
@@ -87,6 +91,21 @@ function keyOf(m: string, from: number, to: number, key: string): [number, numbe
     }
   }
   return undefined;
+}
+
+interface Edit {
+  from: number;
+  to: number;
+  by: string;
+}
+/** A code with some of it written another way. */
+function edited(code: string, edits: Edit[]): string {
+  let [r, at] = ["", 0];
+  for (const { from, to, by } of [...edits].sort((a, b) => a.from - b.from)) {
+    // (a line break in it stays one)
+    (r += code.slice(at, from) + by + "\n".repeat(code.slice(from, to).split("\n").length - 1)), (at = to);
+  }
+  return r + code.slice(at);
 }
 
 /** What the questions of a module (`code`, read by scan) answer. */
@@ -221,8 +240,34 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     return answers.get(at);
   };
 
+  /** Where an item's statement (`text`, see statementOf) starts in the code. */
+  const leadOf = (it: Item, text: string) => it.start - (text.length - (it.decl === undefined ? 0 : 1) - (it.end - it.start));
+  /** The question, by what it answers in a page. With no `(` at its start: below a line that has no `;`, it would call what that ends with. */
+  const asked = (says: boolean) => `!(typeof window ${says ? "===" : "!=="} "undefined")`;
+  /** Whether a `(` there may go on with the line above it. */
+  const goesOn = (at: number): boolean => {
+    const above = m.slice(0, at).trimEnd();
+    // (a regexp is blank in the masked code, as a comment is)
+    const between = code.slice(above.length, at);
+    return between.includes("\n") && (!/(?:[;{,([=+\-*%&|^~?:!<]|=>)$/.test(above) || between.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, "").trim() !== "");
+  };
+  /** Whether a page that asks a test does something besides, which is not to go with it: `say() && isServer`, and not `isServer && say()`, nor `existsSync(…) && isServer`. */
+  const does = (from: number, to: number): boolean =>
+    acts(from, to) && ![...m.slice(from, to).matchAll(USES)].some(([, n]) => (own(n!) ? imports.some((d) => ofServer(d.spec) && (d.ns === n || d.named.some(([, l]) => l === n))) : SERVER.includes(n!)));
+  const acts = (from: number, to: number): boolean => {
+    const x = armsOf(m, from, to);
+    if (x !== null) {
+      const says = inPage(...x.test);
+      return acts(...x.test) || x.arms.some((arm, i) => (says === undefined || x.when[i] === says) && acts(...arm));
+    }
+    const masked = m.slice(from, to);
+    const not = /^\s*!(?!=)/.exec(masked);
+    if (not !== null) return acts(from + not[0].length, to);
+    return ACTS.test(masked.replace(new RegExp(`(?<![\\w$\\u0080-\\uffff.])(${NAME})(\\s*\\(\\s*\\))?`, "g"), (all, name: string, call?: string) => (/^(?:typeof|in|void|instanceof)$/.test(name) || (name === "Boolean" && !own(name)) ? "!" : call !== undefined && own(name) && of(name)?.call === true ? "x" : all)));
+  };
+
   /** Where an item's code uses a name that stands for a question, as itself: not a local of that name, a key or a type. */
-  const uses = (it: Item): { from: number; to: number; by: string }[] => {
+  const uses = (it: Item): Edit[] => {
     const [text, masked] = [statementOf(code, it), statementOf(m, it)];
     const found: { at: number; to: number; end: number; key: string; name: string; worth: Worth }[] = [];
     for (const x of masked.matchAll(USES)) {
@@ -250,14 +295,33 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     };
     try {
       const all = count(text);
-      const free = all === found.length ? found : found.filter((u) => count(`${text.slice(0, u.at)}$fk_one${text.slice(u.to)}`) === all - 1);
-      const lead = it.start - (text.length - (it.decl === undefined ? 0 : 1) - (it.end - it.start));
-      return free.map((u) => {
+      const without = [...found].sort((a, b) => b.at - a.at).reduce((t, u) => `${t.slice(0, u.at)}$fk_one${t.slice(u.to)}`, text);
+      const free = all === found.length && count(without) === 0 ? found : found.filter((u) => count(`${text.slice(0, u.at)}$fk_one${text.slice(u.to)}`) === all - 1);
+      const lead = leadOf(it, text);
+      return free.flatMap((u) => {
         const { at, end, name, worth: { page, server } } = u;
         const [no, yes] = [/^(?:!1|false)$/, /^(?:!0|true)$/];
-        const by = no.test(page!) && yes.test(server!) ? 'typeof window === "undefined"' : yes.test(page!) && no.test(server!) ? 'typeof window !== "undefined"' : `typeof window === "undefined" ? ${server} : ${page}`;
-        return { from: lead + at, to: lead + end, by: `${isShort(u) ? `${name}: ` : ""}(${by})` };
+        const says = no.test(page!) && yes.test(server!) ? false : yes.test(page!) && no.test(server!) ? true : undefined;
+        const by = says === undefined ? `(typeof window === "undefined" ? ${server} : ${page})` : TAKES.test(masked.slice(end)) ? `(${asked(says)})` : asked(says);
+        if (isShort(u)) return { from: lead + at, to: lead + end, by: `${name}: ${by}` };
+        return by.startsWith("(") && goesOn(lead + at) ? [] : { from: lead + at, to: lead + end, by };
       });
+    } catch {
+      // (its own error comes with the build)
+      return [];
+    }
+  };
+
+  /** Those of an item's edits whose `window` is the page's: not a parameter's, or a local's. */
+  const itsWindow = (it: Item, edits: Edit[]): Edit[] => {
+    const text = statementOf(code, it);
+    if (edits.length === 0 || !/(?<![\w$\u0080-\uffff.])window(?![\w$\u0080-\uffff])/.test(statementOf(m, it).replace(/(?<![\w$\u0080-\uffff.])typeof\s+window(?![\w$\u0080-\uffff])/g, ""))) return edits;
+    const lead = leadOf(it, text);
+    const count = (some: Edit[], as: string) =>
+      writes(loader, { window: "$fk_free" }).transformSync(`${edited(text, some.map(({ from, to, by }) => ({ from: from - lead, to: to - lead, by: by.replace("typeof window", `typeof ${as}`) })))}\n`).split("$fk_free").length;
+    const all = (some: Edit[]) => count(some, "window") - count(some, "$fk_one") === some.length;
+    try {
+      return all(edits) ? edits : edits.filter((e) => all([e]));
     } catch {
       // (its own error comes with the build)
       return [];
@@ -269,24 +333,21 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     /**
      * The module's code with the question asked where a name stands for it, or where a statement asks it another way
      * (`!globalThis.window`): `if (typeof window === "undefined") db.on(…)`. Its lines are kept. The same code when
-     * there is none, or `window` may be another there.
+     * there is none, or `window` is another there (a parameter of that name…).
      */
     asWindow(): string {
-      if (/(?<![\w$\u0080-\uffff.])window(?![\w$\u0080-\uffff])\s*(?:=(?!=)|[,)]|\??:|=>)|(?:const|let|var|function|class)\s+window(?![\w$\u0080-\uffff])/.test(m)) return code;
+      if (own("window") || /(?<![\w$\u0080-\uffff.])var\s+window(?![\w$\u0080-\uffff])/.test(m)) return code;
       const edits = items.flatMap((it) => {
         const tests = neverRun(m, doing(it), inPage, true)
-          .filter(({ by, range }) => by !== undefined && !ASKS.test(m.slice(...range)) && !changing(m.slice(...range)))
-          .map(({ range: [from, to], by }) => ({ from, to, by: `(typeof window ${by!.includes("true") ? "!==" : "==="} "undefined")` }));
-        return [...tests, ...uses(it).filter((u) => !tests.some((t) => t.from <= u.from && u.to <= t.to))];
+          .filter(({ by, range }) => by !== undefined && !ASKS.test(m.slice(...range)) && !does(...range) && !changing(m.slice(...range)))
+          // (an `if`'s has its parentheses in it)
+          .map(({ range: [from, to], by }) => ({ from, to, by: by!.startsWith("(") ? `(typeof window ${by!.includes("true") ? "!==" : "==="} "undefined")` : asked(by!.includes("true")) }));
+        return itsWindow(it, [...tests, ...uses(it).filter((u) => !tests.some((t) => t.from <= u.from && u.to <= t.to))]);
       });
-      let [r, at] = ["", 0];
-      for (const { from, to, by } of edits.sort((a, b) => a.from - b.from)) {
-        // (a line break in it stays one)
-        (r += code.slice(at, from) + by + "\n".repeat(code.slice(from, to).split("\n").length - 1)), (at = to);
-      }
-      return r + code.slice(at);
+      return edited(code, edits);
     },
     asks,
+    does,
     /** What a page runs of a statement (`text`, and it masked), its constants' answers written in it wherever it asks, and `all` of it (undefined: it cannot be read). */
     run(text: string, masked: string): { page: string; all: string } | undefined {
       try {
