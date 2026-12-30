@@ -389,7 +389,7 @@ export default () => {
           [<code>contextmenu</code>, "any element", "a signal", "a right click, a long press or the ContextMenu key in it opens the menu of the same signal, where the pointer is"],
         ]}
       />
-      <Cost bytes="2,119 (the popover's included; a menubar +376, a context menu +295)" />
+      <Cost bytes="3,024 (the popover's included; a menubar +392, a context menu +421)" />
 
       <h2>Not included</h2>
       <ul class="points">
