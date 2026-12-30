@@ -935,6 +935,42 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect([b.err, b.marks.filter((m) => m !== "KEEP_X")]).toEqual(["", ["KEEP_A", "KEEP_C", "KEEP_O", "KEEP_V"]]);
   }, 30_000);
 
+  test("a secret both sides use has its warning, though a statement's part for the server is not in the page's code (#569)", () => {
+    const [E, P, T] = ['client.on("KEEP_G")', 'client.on("b")', 'typeof window === "undefined"'];
+    const Q = `const isServer = ${T};\n`;
+    const body = (on: string) => `const client = connect("postgres://app:SECRET_K@db.internal/app");\nconst up = (s: string) => client.on(s);\n${on}\n`;
+    const names = "abcdefghijklmnopqrstuvwxyz";
+    const warned = (all: string[]) => {
+      const files = all.flatMap((on, i): [string, string][] => [
+        [`lib/m${names[i]}.ts`, `import { connect } from "./connect";\n${body(on)}export const log = () => client.on("KEEP_G");\nexport const last = () => client.posts();\n`],
+        [`routes/m${names[i]}.tsx`, `import { last, log } from "../lib/m${names[i]}";\nexport const load = () => last();\nexport default () => <p onClick={() => log()}>Logs</p>;\n`],
+        [`routes/r${names[i]}.tsx`, `import { connect } from "../lib/connect";\n${body(on)}export const load = () => client.posts();\nexport default () => <p onClick={() => client.on("KEEP_G")}>Logs</p>;\n`],
+      ]);
+      const b = built({ "lib/connect.ts": "export const connect = (k: any) => ({ k, on: (n: string) => n, posts: () => [1] });\n", ...Object.fromEntries(files) });
+      expect(b.code).toBe(0);
+      const said = new Set([...b.err.matchAll(/(?:routes|lib)\/(\w+)\.tsx?: a value that looks like a secret.*?\(line 2\)$/gm)].map((m) => m[1]));
+      return all.map((on, i) => [on, said.has(`m${names[i]}`), said.has(`r${names[i]}`)]);
+    };
+    const both = [
+      `if (${T}) ${E};\nelse ${P};`,
+      `if (typeof window !== "undefined") ${P};\nelse ${E};`,
+      `${T} ? ${E} : ${P};`,
+      `const off = ${T} ? ${E} : ${P};`,
+      `if (typeof document === "undefined") { ${E}; } else { ${P}; }`,
+      `if ("undefined" === typeof window) ${E};\nelse ${P};`,
+      `${Q}if (${T} || isServer) ${E};\nelse ${P};`,
+      `${Q}if (isServer) ${E};\nelse if (typeof window !== "undefined") ${P};`,
+      `${Q}if (isServer) ${E};\nelse ${P};`,
+      // (through a function on one side)
+      `if (${T}) ${E};\nelse up("b");`,
+      `if (${T}) up("a");\nelse ${P};`,
+    ];
+    expect(warned(both)).toEqual(both.map((on) => [on, true, true]));
+    // what one side only uses has none, as its code says whose it is
+    const one = [`if (${T}) console.log("a");\nelse ${P};`, `if (${T}) ${E};\nelse console.log("b");`, `${Q}if (isServer) ${E};\nelse console.log("b");`, `if (typeof window !== "undefined") ${P};\nif (${T}) ${E};`];
+    expect(warned(one)).toEqual(one.map((on) => [on, false, false]));
+  }, 30_000);
+
   test("a secret Bun writes another way, and one another module holds, have their warning (#543)", () => {
     const G = "\nexport const load = () => (globalThis as any).db.posts().length;\nexport default () => <p>KEEP_G</p>;\n";
     const db = (key: string) => `(globalThis as any).db ??= connect(${key});`;

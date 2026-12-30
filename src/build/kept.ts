@@ -319,13 +319,14 @@ const HOST_KEY = /\b(?:host(?:name)?|port)\b/i;
 /**
  * The lines of `source` with such a value, in what `code` (the module as the browser gets it) runs as it loads:
  * its statements, the constants nothing uses, and the functions these call. `used`: whether the browser's code
- * imports an export; `ran`: whether what another module runs as it loads names it.
+ * imports an export; `ran`: whether what another module runs as it loads names it; `shared`: what a statement
+ * used on both sides, and uses on the page's only now that its arm for the server is out (see withoutServerOnly).
  *
  * And, in what the page's code uses, those of a token by its start, in any text, a function's too (`used`); and of a
  * URL with a password, a private key or a login's password in an object (`object`): a component that reads
  * `config.title` is sent all of `config`. Such a URL in a function, or alone, may be an example the page shows.
  */
-export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean): Kept[] {
+export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" | "js", used: (name: string) => boolean, ran: (name: string) => boolean, shared: (() => string[])[] = []): Kept[] {
   // (most modules have no such text: not read)
   let some = false;
   for (const x of code.matchAll(/(["'`])([^"'`\s]{6,})\1/g))
@@ -345,6 +346,7 @@ export function keptSecrets(code: string, source: string, loader: "tsx" | "ts" |
   const { m, items, declared, exports, imports } = a;
   const runs = runsAtLoad(a, used);
   for (const [name, e] of exports) if (e.kind === "local" && ran(name)) runs.push(...(declared.get(e.local) ?? []));
+  for (const names of shared) for (const n of names()) runs.push(...(declared.get(n) ?? []));
   const mine = (n: string) => declared.has(n) || imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
   const seen = new Set<number>();
   const at = new Set<number>();

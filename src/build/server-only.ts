@@ -29,7 +29,7 @@
 // side.ts). Any other question (`if (config.verbose)`) goes with its arms.
 // One that names no more of the server's than a text or a function is not told
 // by it: see whose.ts (#569).
-import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
+import { askWindow, asJavaScript, eachSide, forBrowser, live as reached, named } from "./kept";
 import { type Imported, sidesOf } from "./side";
 import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, statementOf, without } from "./split";
 import { DOES, type Whose, whoseOf, WRITTEN } from "./whose";
@@ -52,9 +52,11 @@ function unread(js: string, bodies: string[], route: boolean, file: string, why:
  * server-exports.ts), removed too; `used`: whether the browser's code
  * imports an export: one with an effect that nothing imports runs as a
  * statement does; `worth`: what the exports it imports are worth on each
- * side (see side.ts). Its lines are kept. As it came when Bun cannot read it.
+ * side (see side.ts); `shared`: filled with what gives the names both sides
+ * of a statement had, before its arm for the server went (see keptSecrets).
+ * Its lines are kept. As it came when Bun cannot read it.
  */
-export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true, worth: Imported = () => undefined): string {
+export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true, worth: Imported = () => undefined, shared: (() => string[])[] = []): string {
   let a = scan(code, undefined, loader === "tsx");
   if (typeof a === "string") {
     // (a namespace: read as the JavaScript it is, or the whole module would keep what only the server uses)
@@ -122,6 +124,14 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     for (let k = next.pop(); k !== undefined; k = next.pop()) if (!into.has(k)) into.add(k), next.push(...of(k));
     return into;
   };
+  /** the names that an item's part for the server has (`arms`, which go), and what is left of it too, by themselves or through a function */
+  const sharedBy = (k: number, arms: Part[]): string[] => {
+    const each = eachSide(text(k), loader, ours);
+    // (one that does not ask `typeof window` is read as a whole, see keptSecrets)
+    if (each === undefined || forBrowser(each.server, ours, "js")) return [];
+    const there = reach(arms.filter((part) => part.by === undefined).flatMap((part) => namesOf(k, codeOf(code, part), loader)));
+    return [...reach(shownBy(k, codeOf(code, doing(items[k]!), arms)), undefined, inPage)].flatMap((j) => (there.has(j) ? items[j]!.names : []));
+  };
   const all = items.map((_, k) => k);
   let removed: Set<number>;
   let live: Set<number>;
@@ -135,6 +145,10 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   const cut = new Set<number>();
   /** the arms that go of a statement that stays */
   const armsCut: Part[] = [];
+  const cutArms = (k: number, arms: Part[]) => {
+    armsCut.push(...arms);
+    if (arms.length > 0) shared.push(() => sharedBy(k, arms));
+  };
   try {
     // a `load` in a list (`export { load }`, `export { getData as load }`) goes as an export only the server uses does
     // (one written `export const load` is left for the step after this, see dropLoad); but not one the page's own code
@@ -222,7 +236,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       left = left.filter((k) => !stay.includes(k));
       for (const k of stay) {
         // (its arm for the server goes, as that of one that is split does: an import it names may not be there, see server-exports.ts)
-        armsCut.push(...neverRun(m, doing(items[k]!), sides.inPage));
+        cutArms(k, neverRun(m, doing(items[k]!), sides.inPage));
         keep([k], isLent(k) ? lent : pages);
       }
       if (more) continue;
@@ -292,7 +306,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       const whole = parts === true || !split.has(k);
       if (whole || named.length > 0) gones.push([k, whole]);
       if (whole) cut.add(k);
-      else armsCut.push(...parts);
+      else cutArms(k, parts);
     }
     for (const [k, whole] of gones) told(k, whole);
   } catch (e) {
