@@ -105,8 +105,9 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   // Esc, a click outside: the signal says, and the exit plays while it is still modal; another
   // dialog of the same signal opened meanwhile is left alone
   const close = () => on(s, value, false) && off(s, value);
-  // Esc, unless closedby="none" is written (a browser without closedby, Safari, sends it anyway)
-  d.addEventListener("cancel", (e) => (e.preventDefault(), d.getAttribute("closedby") !== "none" && close()));
+  // Esc, unless closedby="none" is written (a browser without closedby, Safari, sends it anyway); its own
+  // cancel only: a file input's in it, its picker dismissed, goes up to it (#604)
+  d.addEventListener("cancel", (e) => e.target === d && (e.preventDefault(), d.getAttribute("closedby") !== "none" && close()));
   // closed, the focus back where it was; with nowhere to go (still in the dialog, or on <body>: the
   // button that opened it is a menu's item, in a popover closed since), to the button of that popover (#100)
   const t = slot(s, value);

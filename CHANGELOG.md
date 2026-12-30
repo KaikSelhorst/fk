@@ -267,6 +267,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
+- `modal`: a file picker cancelled in a dialog (`<input type="file">`) no longer closes the
+  dialog. (#604)
 
 ### Changed
 

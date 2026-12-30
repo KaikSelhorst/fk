@@ -254,6 +254,31 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([prefs.value, $("d").open]).toEqual([false, false]);
   });
 
+  test("dialog: a file input's cancel in it (its picker dismissed) closes only the picker; Esc still closes the dialog (#604)", async () => {
+    for (const closedby of ["any", "none"] as const) {
+      const open = signal(false);
+      await page(() => (
+        <main>
+          <button id="o" opens={open}>Edit</button>
+          <dialog id="d" modal={open} closedby={closedby}>
+            <input id="f" type="file" />
+          </dialog>
+        </main>
+      ));
+      await tap($("o"));
+      await tick();
+      // (a file input's bubbles, a dialog's own does not)
+      fire($("f"), "cancel", { bubbles: true, cancelable: false });
+      await settle();
+      expect([closedby, open.value, $("d").open]).toEqual([closedby, true, true]);
+      await key("Escape");
+      await settle();
+      expect([closedby, open.value, $("d").open]).toEqual([closedby, closedby === "none", closedby === "none"]);
+      stop!();
+      host.remove();
+    }
+  });
+
   test("popovers of one signal: another's button closes the first and opens its own (#81); one made again keeps its button (#85)", async () => {
     const which = signal<string | null>(null);
     const made = signal(true);
