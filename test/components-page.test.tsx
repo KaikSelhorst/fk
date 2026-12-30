@@ -770,6 +770,77 @@ describe.skipIf(!compiled)("components in the page", () => {
     }
   });
 
+  test("dialog: one open inside another, or in a popover, closes with it, whatever its closedby, its exit playing too; the page answers, the focus on the button that opened the first (#703)", async () => {
+    const [edit, sure, more] = [signal(false), signal(false), signal(false)];
+    const [pop, asking] = [signal(false), signal(false)];
+    const by = signal<"any" | "none">("any");
+    await page(() => (
+      <main>
+        <button id="edit" opens={edit}>Edit</button>
+        <dialog id="outer" modal={edit}>
+          <button id="del" opens={sure}>Delete…</button>
+          <dialog id="inner" modal={sure} closedby={by.value}>
+            <button id="yes" closes={edit}>Delete</button>
+            <button id="no" closes={sure}>No</button>
+            <button id="more" opens={more}>More</button>
+            <dialog id="deep" modal={more}>
+              <button id="all" closes={edit}>All</button>
+            </dialog>
+          </dialog>
+        </dialog>
+        <button id="bpop" opens={pop}>Pop</button>
+        <div id="pop" popover={pop}>
+          <button id="ask" opens={asking}>Ask</button>
+          <dialog id="asked" modal={asking}>
+            <button id="away" closes={pop}>Yes</button>
+          </dialog>
+        </div>
+      </main>
+    ));
+    const now = () => [edit.value, sure.value, more.value, ...["outer", "inner", "deep"].map((id) => ($(id) as any).open), active()];
+    const none = [false, false, false, false, false, false, "edit"];
+    for (const closedby of ["any", "none"] as const) {
+      by.value = closedby;
+      for (const close of [() => tap($("yes")), () => (edit.value = false), () => ($("outer") as any).close()]) {
+        await tap($("edit"));
+        await tap($("del"));
+        await settle();
+        expect([closedby, ...now().slice(0, 5)]).toEqual([closedby, true, true, false, true, true]);
+        await close();
+        await settle();
+        expect([closedby, ...now()]).toEqual([closedby, ...none]);
+      }
+    }
+    // both their exits
+    await tap($("edit"));
+    await tap($("del"));
+    edit.value = false;
+    expect([sure.value, $("outer").hasAttribute("data-closing"), $("inner").hasAttribute("data-closing")]).toEqual([false, true, true]);
+    await settle();
+    // three deep
+    for (const id of ["edit", "del", "more"]) await tap($(id));
+    await settle();
+    await tap($("all"));
+    await settle();
+    expect(now()).toEqual(none);
+    // in a popover, closed by its signal, a button in the dialog, the platform
+    for (const close of [() => (pop.value = false), () => tap($("away")), () => $("pop").hidePopover()]) {
+      await tap($("bpop"));
+      await tap($("ask"));
+      await settle();
+      expect([pop.value, asking.value, shown("pop"), ($("asked") as any).open]).toEqual([true, true, true, true]);
+      await close();
+      await settle();
+      expect([pop.value, asking.value, shown("pop"), ($("asked") as any).open, active()]).toEqual([false, false, false, false, "bpop"]);
+    }
+    // the inner one alone
+    await tap($("edit"));
+    await tap($("del"));
+    await tap($("no"));
+    await settle();
+    expect(now()).toEqual([true, false, false, true, false, false, "del"]);
+  });
+
   test("popover: its closes button, or its opens button while open, plays its exit before it hides; opened again meanwhile, it stays (#98)", async () => {
     const help = signal(false);
     let done = () => {};
