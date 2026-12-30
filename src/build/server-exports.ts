@@ -191,10 +191,36 @@ export function serverExports(entries: string[], routes: string | undefined, own
     /** (a server function's code is not the page's) */
     const codes = function* (path: string, used: Set<number>, fns: Set<number>) {
       for (const j of used) if (!fns.has(j)) yield j;
-      yield* split.get(path) ?? [];
+      yield* split.get(path)?.keys() ?? [];
     };
-    /** the statements that stay without an arm */
-    const split = new Map<string, number[]>();
+    /** the statements that stay without an arm, and what each names then */
+    const split = new Map<string, Map<number, Set<string>>>();
+    /** who names each item of a module, as a page has it */
+    const namedBy = new Map<string, Map<number, number[]>>();
+    const asked = new Map<string, { at: number; missing: Set<number>; lent: Set<number> }>();
+    /**
+     * The items of a module that are the server's and the page does not have (`missing`), or has for one statement
+     * only (`lent`), and what is made from them or names them, by what only statements use: `const posts =
+     * db.table("posts")` (#582).
+     */
+    const theirsIn = (path: string) => {
+      let r = asked.get(path);
+      if (r?.at === found) return r;
+      const [mod, theirs, its] = [read(path)!, server?.items.get(path) ?? new Set<number>(), side.items.get(path)];
+      let by = namedBy.get(path);
+      if (by === undefined) {
+        namedBy.set(path, (by = new Map()));
+        for (let k = 0; k < mod.items.length; k++)
+          if (mod.items[k]!.names.length > 0) for (const n of split.get(path)?.get(k) ?? mod.inPage.get(k) ?? mod.items[k]!.refs) for (const j of mod.declared.get(n) ?? []) if (j !== k) by.set(j, [...(by.get(j) ?? []), k]);
+      }
+      const back = (from: number[]) => {
+        const all = new Set<number>();
+        for (let k = from.pop(); k !== undefined; k = from.pop()) if (!all.has(k)) all.add(k), from.push(...(by.get(k) ?? []).filter((j) => !theirs.has(j)));
+        return all;
+      };
+      asked.set(path, (r = { at: found, missing: back([...theirs].filter((k) => !its?.has(k))), lent: back([...theirs].filter((k) => lent.get(path)?.has(k))) }));
+      return r;
+    };
     /** Whether one that names a text or a function of the server's side is the page's (see whose.ts). */
     const isPages = ({ path, k }: { path: string; k: number }, known: Map<string, Set<number>>) => {
       const mod = read(path)!;
@@ -216,7 +242,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const lent = new Map<string, Set<number>>();
     /** how many items were found, and how many when the statements were asked whose they are */
     let [found, told] = [0, -1];
-    const inside = (path: string, k: number, there = browser ? read(path)!.inPage.get(k) : undefined, lend = false) => {
+    const inside = (path: string, k: number, there = browser ? (split.get(path)?.get(k) ?? read(path)!.inPage.get(k)) : undefined, lend = false) => {
       const mod = read(path)!;
       if (browser && mod.fns.has(k)) return;
       for (const r of there ?? mod.items[k]!.refs) {
@@ -258,7 +284,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
           return;
         }
         if (isLoad(path, k)) return;
-        if (!it.pure && !theirs?.has(k)) waiting.push({ path, k, on: [...it.refs].flatMap((r) => mod.declared.get(r) ?? []).filter((j) => theirs?.has(j)) });
+        if (!it.pure && !theirs?.has(k)) waiting.push({ path, k, on: [...it.refs].flatMap((r) => mod.declared.get(r) ?? []).filter((j) => j !== k) });
       });
       // an import no code of its names: left as it is, so what it names is there
       if (browser) {
@@ -292,8 +318,8 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const run = () => {
       for (;;) {
         for (let f = next.pop(); f !== undefined; f = next.pop()) f();
-        const lends = (w: { path: string; on: number[] }) => w.on.some((k) => lent.get(w.path)?.has(k));
-        const ready = waiting.filter((w) => w.on.every((k) => side.items.get(w.path)?.has(k)) && !lends(w));
+        const lends = (w: { path: string; on: number[] }) => w.on.some((k) => theirsIn(w.path).lent.has(k));
+        const ready = waiting.filter((w) => !w.on.some((k) => theirsIn(w.path).missing.has(k)) && !lends(w));
         for (const w of ready) waiting.splice(waiting.indexOf(w), 1), item(w.path, w.k);
         if (ready.length > 0) continue;
         // (each is asked again only when more is known to be the page's)
@@ -319,13 +345,19 @@ export function serverExports(entries: string[], routes: string | undefined, own
         const part = doing(items[w.k]!);
         try {
           const { cut } = serverArms(m, part, {
-            names: (p, page) => [...(page ? shown(codeOf(code, p)) : named(codeOf(code, p), names, "js"))].some((n) => declared.get(n)?.some((j) => w.on.includes(j) && !side.items.get(w.path)?.has(j))),
+            names: (p, page) => [...(page ? shown(codeOf(code, p)) : named(codeOf(code, p), names, "js"))].some((n) => declared.get(n)?.some((j) => j !== w.k && theirsIn(w.path).missing.has(j))),
             answer: sidesOf(code, read(w.path)!, "js", importedBy(w.path)).inPage,
           });
           if (cut === true) continue;
-          inside(w.path, w.k, shown(codeOf(code, part, cut)));
-          split.set(w.path, [...(split.get(w.path) ?? []), w.k]);
+          const its = shown(codeOf(code, part, cut));
+          split.set(w.path, (split.get(w.path) ?? new Map<number, Set<string>>()).set(w.k, its));
+          inside(w.path, w.k, its);
           found++;
+          // (what names this constant names no more than that)
+          if (items[w.k]!.names.length > 0) {
+            namedBy.delete(w.path);
+            for (const x of waiting) if (x.path === w.path && x.on.includes(w.k)) x.asked = false;
+          }
         } catch {
           // (not told: it goes)
         }
