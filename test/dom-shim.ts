@@ -1498,6 +1498,7 @@ function rangeValue(el: MElement) {
     return String(Math.min(max, Math.max(min, min + Math.round((n - min) / step) * step)));
   };
   Object.defineProperty(el, "value", { get: () => value, set: (v: unknown) => (value = hold(String(v))) });
+  Object.defineProperty(el, "type", { get: () => el.getAttribute("type") ?? "text", set: (v: unknown) => el.setAttribute("type", String(v)) });
   const changed = (el as any).attributeChanged;
   (el as any).attributeChanged = (k: string, old: string | null) => {
     changed.call(el, k, old);

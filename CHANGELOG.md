@@ -310,8 +310,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   exit plays: what was typed then changed the choice, and was not in the field. Opened again
   while its exit plays, it has the focus. (#611)
 - `<input type="range" value={150} max={200}>` made in the browser shows 150, as when the page
-  is loaded; it showed 100. An input's `value` is set after its other props, and in a spread
-  a `ref` is called after them all, as it is with none (#623)
+  is loaded; it showed 100. So does one whose `max`, `min` or `step` changes after its value,
+  unless the reader has moved it (#623)
 
 ### Changed
 

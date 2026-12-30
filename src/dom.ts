@@ -1102,15 +1102,13 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   const el = existing ?? (svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag));
   let ref: ((el: Element) => void) | undefined;
   for (const key in props) {
-    if (key === "children" || key === "value") continue;
+    if (key === "children") continue;
     if (key === "ref") {
       ref = props.ref as (el: Element) => void;
       continue;
     }
     setProp(el, key, props[key], svg);
   }
-  // after the others: an <input>'s is held to the type, min, max and step it has then
-  if ("value" in props) setProp(el, "value", props.value, svg);
   const c = props.children;
   if (c != null) {
     if (isText(c)) {
@@ -1609,6 +1607,11 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
     if (!("$$value" in el)) (el as unknown as Element).addEventListener("change", picked);
     el.$$value = value === "" ? undefined : value;
   }
+  // an <input>'s: what it was given, and what the browser made of it (see setAttribute)
+  else if (key === "value" && el.nodeName === "INPUT") {
+    el.$$value = value;
+    el.$$held = el.value;
+  }
 }
 
 function picked(this: Bag) {
@@ -1625,17 +1628,22 @@ function setAttribute(el: Element, key: string, value: unknown) {
   // (what a getter gives: `action={on.value ? fn : undefined}`)
   value = urlOrValue(value);
   if (typeof value === "boolean") value = enumerated(key, value) ?? value;
-  if (value == null || value === false) return el.removeAttribute(key);
+  // a range is held to the limits it has as its value is set (150 is 100 until `max={200}` comes), and what was cut
+  // does not come back with them: its value is set again, unless the reader has moved it since
+  const held = (key === "max" || key === "min" || key === "step" || key === "type") && (el as unknown as Bag).$$held;
+  const again = typeof held === "string" && (el as HTMLInputElement).value === held;
   // the text written, whatever the value (an array, a URL object: what it says is what is checked)
   const v = value === true ? "" : String(value);
+  if (value == null || value === false) el.removeAttribute(key);
   // a javascript: URL from data: left out, never code a click runs (see scriptUrl)
-  if (scriptUrl(key, v)) {
+  else if (scriptUrl(key, v)) {
     if (process.env.NODE_ENV !== "production") console.warn(scriptUrlWarning(key, v));
     el.removeAttribute(key);
   }
   // under a deploy base (fk build --base), an app's absolute URL gets it (a build without one: this check is gone)
   // (read where it is used: a build's define writes "" there, and the whole check is dropped)
   else el.setAttribute(key, (process.env.FK_BASE ?? "") !== "" && URL_ATTRS.has(key) && value !== true ? baseUrl(process.env.FK_BASE!, key, v) : v);
+  if (again && (el as HTMLInputElement).type === "range") setProperty(el as unknown as Bag, "value", (el as unknown as Bag).$$value);
 }
 
 export function $ref(el: Element, fn: unknown) {
@@ -1793,10 +1801,7 @@ function copyProps(out: Record<string, unknown>, s: Bag, skip?: string[]) {
 export function $spread(el: Element, props: Record<string, unknown> | null | undefined, svg: boolean, hasChildren: boolean) {
   if (props == null || spreadLive?.(el, props, svg, hasChildren)) return;
   const store = (props as Bag)[RAW] !== undefined;
-  const keys = Object.keys(props);
-  // last, as compiled: the value (see createElement), and a ref, which has the element whole
-  for (const k of ["value", "ref"]) if (keys.includes(k)) keys.push(...keys.splice(keys.indexOf(k), 1));
-  for (const k of keys) {
+  for (const k of Object.keys(props)) {
     // markup as it is (innerHTML, srcdoc): only written in the JSX, never from data
     if (k === "key" || isMarkup(k)) {
       if (process.env.NODE_ENV !== "production" && k !== "key" && props[k] != null) console.warn(markupWarning(k));
