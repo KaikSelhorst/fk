@@ -25,8 +25,8 @@ const Security = () => (
         <b>Data sent with the page</b> (loads, resources) cannot close its script tag: <code>&lt;</code> and line separators are escaped.
       </li>
       <li>
-        <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>). A key that is not an attribute name is left out of the
-        server's HTML. An event prop that is not a function (<code>onclick: "…"</code>, in any case) is ignored, never an inline handler.
+        <b>An object spread from data</b> (<code>{"<div {...props}>"}</code>). A key that is not an attribute name is left out, on the
+        server and in the browser. An event prop that is not a function (<code>onclick: "…"</code>, in any case) is ignored, never an inline handler.
         Markup (<code>innerHTML</code>, an iframe's <code>srcdoc</code>, <code>SRCDOC</code> in any case) is left out: it is only
         written from the JSX itself. Each warns in
         development.
@@ -34,8 +34,8 @@ const Security = () => (
       <li>
         <b>A value in an object style</b> (<code>{"style={{ color: user.color }}"}</code>) sets its own property or none:{" "}
         <code>red;position:fixed</code> is left out of the server's HTML, as the browser ignores it, and warns in development. So is{" "}
-        <code>!important</code>. A <code>;</code> in quotes or in a <code>url(…)</code> is part of the value. A style written as a string
-        is written as it is.
+        <code>!important</code>. A <code>;</code> in quotes or in a <code>url(…)</code> is part of the value. A key that is no CSS property (<code>cssText</code>) is
+        left out. A style written as a string is written as it is.
       </li>
       <li>
         <b>

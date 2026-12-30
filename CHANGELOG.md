@@ -436,6 +436,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - XSS: a `<style>`'s or a `<script>`'s text from data in a `<noscript>` no longer closes
   the `<noscript>` in the server's HTML: the browser reads all of one as text, and what
   came after `</noscript>` in the text was the page's markup (#632)
+- `<p {...attrs}>`, a `<meta>` or a `<link>` with a key from data that is no attribute's
+  name (`"seat height"`) no longer stops the page in the browser: the key is left out, as
+  the server does, with its warning in development (#619)
+- `style={theme}` from data: a `cssText` key no longer writes any property it likes, and
+  `length`, `0`, `setProperty` and the other members of `style` that are no CSS property no
+  longer stop the page. They are left out, on both sides, with a warning in development
+  (#620)
 
 ### Added
 

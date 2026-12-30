@@ -21,7 +21,7 @@
 // server's (src/server/dom.ts) collects them for fk/server to write.
 import { isSignal, onCleanup, renderEffect, untrack } from "./reactive";
 import { shared } from "./resource";
-import { URL_ATTRS, baseUrl, scriptUrl } from "./elements";
+import { URL_ATTRS, baseUrl, named, scriptUrl } from "./elements";
 
 type Props = Record<string, unknown>;
 
@@ -54,8 +54,8 @@ export function keyOf(tag: string, p: Props): string | null {
   return `link:${rel} ${read(p.href) ?? ""}${p.hreflang != null ? ` ${read(p.hreflang)}` : ""}`;
 }
 
-/** The attributes of a head element (children aside). Shared with the server's side. */
-export const attrs = (p: Props) => Object.keys(p).filter((k) => k !== "children" && k !== "key" && k !== "ref" && !/^on/i.test(k));
+/** The attributes of a head element (children aside, and a key from data that is no name). Shared with the server's side. */
+export const attrs = (p: Props) => Object.keys(p).filter((k) => k !== "children" && k !== "key" && k !== "ref" && !/^on/i.test(k) && named(k));
 
 /**
  * The head elements of one key (a `<meta name="description">`, the

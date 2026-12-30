@@ -6,8 +6,9 @@
 // (cli-server.test.ts), fk build's --outdir (cli-routes.test.ts).
 import { container } from "./dom-shim";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import { Dynamic, ErrorBoundary, render, signal } from "fk";
+import { Dynamic, ErrorBoundary, hydrate, render, signal } from "fk";
 import { serverBuild, serverRender } from "./ssr-helpers";
+import * as page from "./ssr/security";
 
 const compiled = process.env.FK_COMPILE !== "0";
 
@@ -27,6 +28,8 @@ const EVIL: Record<string, unknown> = JSON.parse(
     "a\tb": "5",
   }),
 );
+/** What is said of EVIL's keys that are no attribute's name. */
+const NO_NAMES = ['x" autofocus onfocus="alert(3)', "data-a><img src=x onerror=alert(4)>", "a=b", "a/b", "a\tb"].map((k) => `fk: ${JSON.stringify(k)} is not an attribute name: left out`);
 const PAYLOAD = `"'><script>alert(5)</script>&amp;\u2028\u2029`;
 /** javascript: URLs as a browser still runs them: any case, spaces and control characters before, tabs and line breaks inside. */
 const SCRIPT_URLS = ["javascript:alert(1)", "JavaScript:alert(1)", " \x01javascript:alert(1)", "java\tscr\nipt:alert(1)", "\x00javascript:alert(1)"];
@@ -42,11 +45,7 @@ describe("on the server", () => {
     const html = await serverRender("security", (app) => app.Spread({ props: EVIL }));
     expect(html).toBe('<div title="ok">x</div>');
     // each one named in development
-    expect(warn.mock.calls.map((c) => c[0])).toEqual(
-      ['x" autofocus onfocus="alert(3)', "data-a><img src=x onerror=alert(4)>", "a=b", "a/b", "a\tb"].map(
-        (k) => `fk: ${JSON.stringify(k)} is not an attribute name: left out of the HTML`,
-      ),
-    );
+    expect(warn.mock.calls.map((c) => c[0])).toEqual(NO_NAMES);
   });
 
   test("a value in an object style sets its own property or none, as in the browser (#416)", async () => {
@@ -269,6 +268,7 @@ describe("in the browser", () => {
       "fk: onMouseOver takes a function, got string: ignored (a string is never set as an inline handler)",
       "fk: ONCLICK takes a function, got string: ignored (a string is never set as an inline handler)",
       "fk: Onerror takes a function, got string: ignored (a string is never set as an inline handler)",
+      ...NO_NAMES,
     ]);
     expect(div.getAttribute("onerror")).toBeNull();
     expect(root.innerHTML).not.toMatch(/alert\([78]\)/);
@@ -421,5 +421,58 @@ describe("in the browser", () => {
     expect(p.childNodes.length).toBe(1);
     expect(p.textContent).toBe(PAYLOAD);
     expect(p.getAttribute("title")).toBe(PAYLOAD);
+  });
+
+  /** Keys from data: a CMS's, one a person typed. */
+  const KEYS = { title: "Chair", "seat height": "45 cm", 'a"b': "1", "a=b": "2", "a/b": "3", "a>b": "4", "": "5", "data-x": "6", "@type": "7" };
+  const CSS = JSON.parse('{"color":"teal","cssText":"position:fixed","length":"1","parentRule":"x","0":"y","setProperty":"z","removeProperty":"z","item":"z","getPropertyValue":"z","__proto__":{"margin":"0"},"--x":"1px"}');
+
+  /** The attributes of each element of Keys: the head's two, then the page's, in order. */
+  const written = (root: Element) =>
+    [document.head.querySelector('meta[name="keys"]')!, document.head.querySelector('link[rel="keys"]')!, ...root.querySelectorAll("p,svg,title")].map((e) =>
+      Object.fromEntries(e.getAttributeNames().filter((k) => k !== "data-fk" && k !== "style").map((k) => [k, e.getAttribute(k)])),
+    );
+  const styles = (root: Element) => [...root.querySelectorAll("p")].slice(3).map((e) => e.style.cssText);
+  const props = { attrs: KEYS, css: CSS };
+
+  test("a spread's key that is no attribute's name, and a style's that is no CSS property, are left out: loaded or reached by a link (#619, #620)", async () => {
+    const markup = await serverRender("security", (app) => app.Keys(props));
+    for (const loaded of [true, false]) {
+      page.shown.value = true;
+      const root = container();
+      warn.mockClear();
+      if (loaded) root.innerHTML = markup;
+      const dispose = (loaded ? hydrate : render)(() => page.Keys(props), root);
+      const own = { title: "Chair", "data-x": "6", "@type": "7" };
+      expect(written(root)).toEqual([{ name: "keys", ...own }, { rel: "keys", ...own }, own, own, own, own, own, {}, {}, {}, {}]);
+      for (const css of styles(root)) expect(css.split(/; ?/).filter(Boolean).sort()).toEqual(["--x: 1px", "color: teal"]);
+      // each named in development
+      const said = new Set(warn.mock.calls.map((c) => c[0]));
+      for (const k of ["seat height", 'a"b', "a=b", "a/b", "a>b", ""]) expect(said).toContain(`fk: ${JSON.stringify(k)} is not an attribute name: left out`);
+      for (const k of ["cssText", "length", "parentRule", "0", "setProperty"]) expect(said).toContain(`fk: style's ${JSON.stringify(k)} is not a CSS property: left out`);
+      // the live ones go and come back (a spread is live by the compiler)
+      page.shown.value = false;
+      expect(written(root)[3]).toEqual(compiled ? {} : own);
+      expect(styles(root)[3]).toBe("");
+      page.shown.value = true;
+      expect(written(root)[3]).toEqual(own);
+      expect(styles(root)[3]).toContain("color: teal");
+      dispose();
+    }
+  });
+
+  test("a name that HTML reads and the browser's setAttribute refuses, as older ones do, is left out too (#619)", () => {
+    const create = spyOn(document, "createAttribute").mockImplementation((k: string) => {
+      if (!/^[a-z_:][-\w:.]*$/i.test(k)) throw new DOMException(`'${k}' is not a valid attribute name.`, "InvalidCharacterError");
+      return null as unknown as Attr;
+    });
+    try {
+      const root = container();
+      const dispose = render(() => page.Keys(props), root);
+      expect(written(root)[2]).toEqual({ title: "Chair", "data-x": "6" });
+      dispose();
+    } finally {
+      create.mockRestore();
+    }
   });
 });

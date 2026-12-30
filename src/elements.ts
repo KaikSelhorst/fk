@@ -69,6 +69,34 @@ export const dynamicScript = (tag: string): Error | null => {
   return why === undefined ? null : new Error(`fk: <Dynamic component=${JSON.stringify(tag)}>: fk expected a tag that is no <${name}> (${why}, and a tag from data must not choose that): write the <${name}> in the JSX itself`);
 };
 
+/**
+ * A name HTML reads as one attribute: no space, quote, `>`, `/`, `=` or
+ * control character. A spread's keys may come from data: a key such as
+ * `x" onfocus="…` would write attributes (or tags) of its own in the server's
+ * HTML, and in the browser `setAttribute("seat height", …)` throws.
+ */
+const NAME = /^[^\s"'>/=\x00-\x1f\x7f]+$/;
+export const named = (k: string): boolean => {
+  // (what every element has: no more to look at)
+  if (/^[a-z][-\w:]*$/i.test(k)) return true;
+  let ok = NAME.test(k);
+  // (some that HTML reads, `@type`, `0`, an older browser's setAttribute refuses: it is asked)
+  if (ok && typeof document !== "undefined")
+    try {
+      document.createAttribute(k);
+    } catch {
+      ok = false;
+    }
+  if (process.env.NODE_ENV !== "production" && !ok) console.warn(`fk: ${JSON.stringify(k)} is not an attribute name: left out`);
+  return ok;
+};
+
+/**
+ * Whether an object style's key may be a CSS property: not one of the other members of the browser's `style`
+ * (`cssText` would write any property, `length` or `0` throws, `setProperty` would no longer be its method).
+ */
+export const cssKey = (k: string): boolean => !/^(?:\d+|cssText|length|parentRule|item|__proto__|(?:get|set|remove)Property.*)$/.test(k);
+
 /** In development, why a spread's markup prop was left out (see isMarkup). */
 export const markupWarning = (key: string) => `fk: ${key} from a spread ({...props}) is left out: it would write its markup as it is. Write ${key}={…} on the element, with markup you trust`;
 
