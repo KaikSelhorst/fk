@@ -181,7 +181,8 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     let r = ran.get(k);
     if (r === undefined) {
       const { page } = namesOf(k);
-      const js = page.length === 0 ? "" : sides.run(statementOf(code, items[k]!), statementOf(m, items[k]!))?.page;
+      // (one that names nothing of the module's may do something all the same: `console.log("page")`)
+      const js = sides.run(statementOf(code, items[k]!), statementOf(m, items[k]!))?.page;
       const names = js === undefined ? new Set(page) : named(js, page, "js");
       ran.set(k, (r = { names: page.filter((n) => names.has(n)), does: js === undefined ? "f()" : mask(js).replace(NO_ACT, " ") }));
     }

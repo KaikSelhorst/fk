@@ -977,6 +977,9 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
       setup('console.log("starting"); if (isServer) db.on("x");'),
       `const go = track;\n${setup('if (isServer) db.on("x"); else go();')}`,
       'const b = () => { if (isServer) db.on("x"); else track(1); };\nconst setup = () => b();\nsetup();',
+      // (what it calls names nothing of the module's)
+      `const go = () => console.log("page");\n${setup('if (isServer) db.on("x"); else go();')}`,
+      `function go() { globalThis.ready = true; }\n${setup('if (isServer) return db.on("x"); go();')}`,
       '(() => { if (isServer) db.on("x"); else track(1); })();',
       'class Boot { go() { if (isServer) db.on("x"); else track(1); } }\nnew Boot().go();',
       'const boot = { go() { if (isServer) db.on("x"); else track(1); } };\nboot.go();',
