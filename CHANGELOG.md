@@ -306,6 +306,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   came onto as it left kept the next ones for good. A toast that leaves counts no more. (#622)
 - `modal`: a file picker cancelled in a dialog (`<input type="file">`) no longer closes the
   dialog. (#604)
+- `listbox`: a select closed by a click in a field no longer takes the focus back while its
+  exit plays: what was typed then changed the choice, and was not in the field. Opened again
+  while its exit plays, it has the focus. (#611)
 
 ### Changed
 

@@ -81,7 +81,7 @@ type Moving = HTMLElement & {
   $l?: ((el: Element, leaving: boolean) => unknown) | true;
   $o?: true;
   $b?: HTMLButtonElement;
-  /** A menu's: opened, or opened again while its exit played (the focus on its first item). */
+  /** A menu's, a select's: opened, or opened again while its exit played (the focus on its first item, on its list). */
   $f?: () => void;
   /** A popover's: its signal on (a submenu's, opened again by the pointer). */
   $p?: () => void;
@@ -230,7 +230,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   const show = () => {
     if (!on(st, value, false)) return;
     // opened again while its exit played: open at once (its CSS back, the platform's closes its own
-    // again), no toggle: a menu's focus given here
+    // again), no toggle: a menu's focus, a select's, given here
     if (el.matches(":popover-open")) return void (el.hasAttribute("data-closing") && (el.removeAttribute("data-closing"), enter(el), (el as Moving).$f?.()));
     // made with its signal on: open once it is in the page
     if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
