@@ -97,6 +97,88 @@ describe.skipIf(!compiled)("leave", () => {
     expect(html(root)).toBe("<div></div>");
   });
 
+  test("a text takes its place, in an element that holds nothing else: it stays until it has animated, the text after it, which goes on (#644)", async () => {
+    const on = signal(true);
+    const word = signal("Save");
+    const list = signal([1, 2]);
+    const out = controlled();
+    const ways: Record<string, [() => any, string, string]> = {
+      "a ternary": [() => <button>{on.value ? <b leave={out.fn}>x</b> : word.value}</button>, "<b>x</b>", "Save"],
+      "a template": [() => <button>{on.value ? <b leave={out.fn}>x</b> : `${word.value}…`}</button>, "<b>x</b>", "Save…"],
+      "an empty text": [() => <button>{on.value ? <b leave={out.fn}>x</b> : ""}</button>, "<b>x</b>", ""],
+      "a list": [() => <button>{on.value ? list.value.map((i) => <b leave={out.fn}>{i}</b>) : word.value}</button>, "<b>1</b><b>2</b>", "Save"],
+      "one without it beside": [() => <button>{on.value ? <><i>i</i><b leave={out.fn}>x</b></> : word.value}</button>, "<i>i</i><b>x</b>", "Save"],
+    };
+    for (const [name, [way, shown, text]] of Object.entries(ways)) {
+      on.value = true;
+      word.value = "Save";
+      const root = mount(() => <main>{way()}</main>);
+      expect([name, html(root)]).toEqual([name, `<main><button>${shown}</button></main>`]);
+      on.value = false;
+      await tick();
+      const leaving = shown.replace("<i>i</i>", "").replaceAll("<b>", "<b data-leaving>");
+      expect([name, html(root)]).toEqual([name, `<main><button>${leaving}${text}</button></main>`]);
+      // the text changed meanwhile
+      word.value = "Saved";
+      const next = text.replace("Save", "Saved");
+      expect([name, html(root)]).toEqual([name, `<main><button>${leaving}${next}</button></main>`]);
+      for (const end of out.ends.splice(0)) end();
+      await tick();
+      expect([name, html(root)]).toEqual([name, `<main><button>${next}</button></main>`]);
+      word.value = "Save";
+      expect([name, html(root)]).toEqual([name, `<main><button>${text}</button></main>`]);
+      // and shown again, and gone while it leaves
+      on.value = true;
+      expect([name, html(root)]).toEqual([name, `<main><button>${shown}</button></main>`]);
+      on.value = false;
+      on.value = true;
+      on.value = false;
+      for (const end of out.ends.splice(0)) end();
+      await tick();
+      expect([name, html(root)]).toEqual([name, `<main><button>${text}</button></main>`]);
+    }
+  });
+
+  test("its branch, or the condition around it, changed again while it leaves: its exit goes on, started once (#636)", async () => {
+    const saved = signal(true);
+    const around = signal(true);
+    for (const before of ["", "a"]) for (const [name, way] of Object.entries({
+      "a branch": (l: any) => (saved.value ? <b leave={l}>x</b> : <i>y</i>),
+      "an &&": (l: any) => saved.value && <b leave={l}>x</b>,
+      "a condition around": (l: any) => around.value && <>{saved.value ? <b leave={l}>x</b> : <i>y</i>}</>,
+    })) {
+      saved.value = around.value = true;
+      const out = controlled();
+      const root = mount(() => (before ? <p>a{way(out.fn)}</p> : <p>{way(out.fn)}</p>));
+      const el = root.querySelector("b");
+      saved.value = false;
+      await tick();
+      if (name === "a condition around") around.value = false;
+      else for (const v of [true, false, true]) (saved.value = v), await tick();
+      expect([before, name, out.calls.filter(([x]) => x === el).length, root.contains(el)]).toEqual([before, name, 1, true]);
+      for (const end of out.ends) end();
+      await tick();
+      expect([name, root.contains(el)]).toEqual([name, false]);
+    }
+    // the same element shown again: it leaves again
+    saved.value = true;
+    const out = controlled();
+    const root = mount(() => {
+      const b = <b leave={out.fn}>x</b>;
+      return <p>a{saved.value && b}</p>;
+    });
+    for (const n of [1, 2]) {
+      saved.value = false;
+      expect([n, out.calls.length, html(root)]).toEqual([n, n, "<p>a<b>x</b></p>"]);
+      out.ends[n - 1]!();
+      await tick();
+      expect(html(root)).toBe("<p>a</p>");
+      saved.value = true;
+      expect(root.querySelector("b")).not.toBe(null);
+      root.querySelector("b")!.removeAttribute("data-leaving");
+    }
+  });
+
   test("a list's rows: only those written with leave wait; a row removed, the list cleared", async () => {
     const items = signal([1, 2, 3]);
     const out = controlled();

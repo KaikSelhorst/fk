@@ -1036,8 +1036,13 @@ function updateChild(this: Binding<Element>, prev: unknown) {
     if (t !== null) {
       if (s !== prev) t.data = s;
     } else if (prev === undefined) {
-      // first render (or after non-text content); hydrating, the text is there
-      if (hy === null) el.textContent = s;
+      // first render, or after non-text content (its elements with `leave` stay until they have animated, the text
+      // after them, #644); hydrating, the text is there
+      if (hy === null) {
+        const f = el.firstChild;
+        if (f !== null && leaving?.(el, f, el.lastChild!)) this.text = el.appendChild(document.createTextNode(s));
+        else el.textContent = s;
+      }
       else if (process.env.NODE_ENV !== "production") hy.only(el, s);
     } else {
       const f = el.firstChild;
@@ -1865,7 +1870,8 @@ function leaveRange(parent: Node, from: Node, last: Node): boolean {
     const next: Node | null = n === last ? null : n.nextSibling;
     const a = n.$l;
     if (a === undefined) parent.removeChild(n);
-    else {
+    // (one that is leaving already goes on: its branch changed again, #636)
+    else if (n.$w === undefined) {
       // what to wait for: what its function returns (an Animation's end, a promise, a tween)
       const r = a === true ? a : a(n as Element, true);
       n.$w = [(r as Animation | null)?.finished ?? r];
@@ -1906,7 +1912,8 @@ function gone() {
           break;
         }
   for (const el of list) {
-    const rm = () => (el as Element).remove();
+    // (its `$w` too: the same element may be shown again, and leave again)
+    const rm = () => ((el.$w = undefined), (el as Element).remove());
     Promise.all(el.$w!).then(rm, rm);
   }
 }

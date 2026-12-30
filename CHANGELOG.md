@@ -64,6 +64,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   disk now needs `with { type: "file" }`. (#456)
 - `--target cloudflare`: an image a component imports has its URL on a prerendered
   page, and on every page with `--base`. (#460)
+- `leave`: an exit plays when a text takes the element's place and the branch is all its
+  parent holds (`{saved.value ? <b leave={out}>Saved</b> : "Save"}`); it was skipped. (#644)
+- `leave`: an element that is leaving is left to its exit when its branch changes again; the
+  exit started over, and `leave` ran once more. (#636)
 - Compiler: a returned ternary or `&&` with a `//` comment in it, a comment
   before its parentheses, or two pairs of them (`return ((…) as any)`), is live;
   it was read once. The same in a concise arrow component and a `<For>`'s row,
