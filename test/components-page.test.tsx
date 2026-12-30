@@ -1,6 +1,6 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, key, rightClick, tab, tap } from "./dom-shim";
+import { document, fire, key, rightClick, scrolledTo, tab, tap } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { For, signal } from "fk";
 
@@ -270,6 +270,33 @@ describe.skipIf(!compiled)("components in the page", () => {
         if (!moves) proto.moveBefore = moveBefore;
       }
     });
+
+  test("a list's row that moves with the focus in it does not take the page to it, as Chrome would; its style is as it was after (#602)", async () => {
+    const rows = signal([1, 2, 3, 4]);
+    let fail = false;
+    const Row = (p: { r: number }) => {
+      if (fail && p.r === 9) throw new Error("row 9");
+      return <li><button id={`b${p.r}`} style={p.r === 2 ? "scale: 1.1; transition: scale 1s" : undefined}>{p.r}</button></li>;
+    };
+    await page(() => <ul>{rows.value.map((r) => <Row r={r} />)}</ul>);
+    const own = $("b2").style.cssText;
+    scrolledTo.length = 0;
+    for (const id of [1, 2])
+      for (const next of [[4, 3, 2, 1], [1, 2, 3, 4], [2, 1, 4, 3, 5], [5, 1, 6, 2]]) {
+        $(`b${id}`).focus();
+        rows.value = next;
+        // (put back at once, not a frame later)
+        expect([id, next, $("b1").style.cssText, $("b2").style.cssText]).toEqual([id, next, "", own]);
+        await settle();
+        expect([id, next, active(), scrolledTo.length]).toEqual([id, next, `b${id}`, 0]);
+      }
+    // a row that throws in the same change
+    rows.value = [1, 2, 3];
+    $("b1").focus();
+    fail = true;
+    expect(() => (rows.value = [9, 2, 3, 1])).toThrow("row 9");
+    expect($("b1")?.style.cssText ?? "").toBe("");
+  });
 
   test("a list's row that something else took out of the page, or put elsewhere, then moved: put back, and the list goes on (#602)", async () => {
     const rows = signal<string[]>([]);
@@ -787,6 +814,78 @@ describe.skipIf(!compiled)("components in the page", () => {
     $("op").showPopover();
     await settle();
     expect([help.value, shown("p"), other.value, shown("op")]).toEqual([false, false, true, true]);
+  });
+
+  test("dialog, popover, menu: with a spinner in it (or a paused bar, a countdown, one that follows the scroll) it closes, once its own exit ends (#600)", async () => {
+    // what plays in it, as the browser lists it (the shim computes no style)
+    const animation = (a: object, endTime: unknown = Infinity, finished = new Promise<void>(() => {})) => ({
+      pending: false, playState: "running", ...a, finished, effect: { getComputedTiming: () => ({ endTime }) },
+    });
+    const inside = [
+      animation({}), animation({ playState: "paused" }, 5000), animation({ currentTime: 900 }, 5000), animation({ pending: true }), animation({ pending: true }, { value: 100, unit: "percent" }),
+      // scheduled for later; on a named timeline that is not in the page (Chrome: pending for good)
+      animation({ currentTime: -5000 }, 5000), animation({ pending: true, currentTime: 0, timeline: null }, 1000),
+    ];
+    for (const kind of ["modal", "popover", "menu"]) {
+      for (const by of ["signal", "Escape"]) {
+        const open = signal(false);
+        await page(() => (
+          <main>
+            <button id="b" opens={open}>Open</button>
+            {kind === "modal" ? <dialog id="x" modal={open}>Saving</dialog> : kind === "popover" ? <div id="x" popover={open}>Loading</div> : <div id="x" menu={open}><button>Copy</button></div>}
+          </main>
+        ));
+        const up = () => (kind === "modal" ? $("x").open : shown("x"));
+        const close = () => (by === "signal" ? void (open.value = false) : key("Escape"));
+        // a bar that counts 5 s down, started again as it is shown again for its exit
+        const again = animation({ pending: true }, 5000);
+        $("x").getAnimations = () => (by === "Escape" && kind !== "modal" ? [...inside, again] : inside);
+        await tap($("b"));
+        await tick();
+        expect([kind, by, up()]).toEqual([kind, by, true]);
+        await close();
+        await settle();
+        expect([kind, by, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, false, false]);
+        // with an exit of its own: that one waited for (one that takes the place of its entry, still
+        // playing, is not pending in Chrome: at its 0, or next to it)
+        for (const started of [{ pending: true }, { currentTime: 0 }, { currentTime: -1.8e-12 }]) {
+          let end = () => {};
+          const exit = animation(started, 200, new Promise<void>((r) => (end = r)));
+          $("x").getAnimations = () => ($("x").hasAttribute("data-closing") ? [...inside, exit] : inside);
+          await tap($("b"));
+          await tick();
+          await close();
+          await settle();
+          expect([kind, by, started, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, started, true, true]);
+          end();
+          await settle();
+          expect([kind, by, started, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, started, false, false]);
+        }
+        stop!();
+        host.remove();
+      }
+    }
+  });
+
+  test("dialogs of one signal: another opened while one's exit plays: that exit is played once, to its end (#600)", async () => {
+    const which = signal<string | null>(null);
+    const ends: (() => void)[] = [];
+    await page(() => (
+      <main>
+        <dialog id="a" modal={which} value="a" leave={() => new Promise<void>((r) => ends.push(r))}>a</dialog>
+        <dialog id="b" modal={which} value="b">b</dialog>
+      </main>
+    ));
+    which.value = "a";
+    await tick();
+    which.value = null;
+    await tick();
+    which.value = "b";
+    await settle();
+    expect([$("a").open, $("b").open, ends.length]).toEqual([true, true, 1]);
+    ends[0]!();
+    await settle();
+    expect([$("a").open, $("b").open, which.value]).toEqual([false, true, "b"]);
   });
 
   test("data-activation on an element around the list: the arrows select as they move, and a warning in development says where it goes", async () => {

@@ -377,7 +377,7 @@ export default () => {
           [<code>dialog[open]</code>, "the dialog while it is open (and while its exit plays)"],
           [<code>::backdrop</code>, "the layer behind it, over the page"],
           [<code>@starting-style</code>, "where it comes in from, as it opens"],
-          [<code>[data-closing]</code>, "while its exit plays: fk waits for its animations and its leave, then closes it"],
+          [<code>[data-closing]</code>, "while its exit plays: fk waits for the animations it starts and its leave, then closes it (a spinner in the dialog goes on, and is not waited for)"],
           [<code>html:has(dialog:modal)</code>, "the page while one is open (to stop it from scrolling)"],
         ]}
       />

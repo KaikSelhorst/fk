@@ -178,7 +178,7 @@ describe("hot components, server rendered: one live expression (#271)", () => {
 });
 
 /** The plugin's output for `source` (as fk dev's hot option compiles it). */
-async function transform(source: string, options: { ssr?: boolean } = {}): Promise<string> {
+async function transform(source: string, options: { ssr?: boolean; root?: string; routes?: string } = {}): Promise<string> {
   let load: any;
   fk({ hot: true, ...options }).setup({ onLoad: (o: any, f: any) => String(o.filter).includes("sx") && (load = f) } as any);
   const path = `/tmp/fk-hot-${Math.random().toString(36).slice(2)}.tsx`;
@@ -220,6 +220,14 @@ describe("the plugin's hot option", () => {
     for (const ssr of [false, true]) expect(await transform(source, { ssr })).toMatch(/_\$register\("[^"]+", \{ Page \}\)/);
     // nor an export there: the module takes its update
     expect(await transform("/*\nexport const count = 1;\n*/\nexport const Page = () => <b>it's</b>;\nexport const Next = () => <i />;\n")).toMatch(/\{ Page, Next \}\);\nimport\.meta\.hot\.accept/);
+  });
+
+  test("a page's component that only its load renders is not in the browser's code, nor named there (#663)", async () => {
+    const source = 'const Card = () => <b>card</b>;\nfunction Mail() { return <i />; }\nconst Row = () => <u />, Both = () => <s />;\nexport const load = async () => ({ embed: [<Card />, <Mail />, <Both />] });\nexport default function Page() { return <main><Row /><Both /></main>; }\n';
+    const page = { root: "/tmp", routes: "/tmp" };
+    expect(await transform(source, page)).toMatch(/_\$register\("[^"]+", \{ Row, Page \}\)/);
+    expect(await transform(source, page)).not.toContain("Card");
+    expect(await transform(source, { ...page, ssr: true })).toMatch(/_\$register\("[^"]+", \{ Card, Mail, Row, Page \}\)/);
   });
 
   test("on the server: registered, no accept", async () => {
