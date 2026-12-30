@@ -166,13 +166,13 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
    * Stops for a name the page uses that goes with `load` or `paths` (see dropLoad): one of them, called there too
    * (#571), or another that the same pattern takes (`export const { load, title } = blog("news")`, #565).
    */
-  const usesDropped = (statements: number[]) => {
+  const usesDropped = (statements: number[], lost: number[] = []) => {
     const dropped = [...loads].filter((k) => items[k]!.exported === "named");
     const goes = new Set(dropped.flatMap((k) => items[k]!.names));
     // (most name none, and nothing is parsed)
     if (!items.some((it, k) => !loads.has(k) && [...it.refs].some((n) => goes.has(n))) && ![...goes].some((n) => !LOADS.includes(n))) return;
     // (an export nothing is known to take is not told: the bundler drops it, and what it names)
-    const page = reach(all.filter((k) => !loads.has(k) && !cut.has(k) && (statements.includes(k) || items[k]!.names.some((n) => listed.get(n)?.some((as) => as === "default" || (build && used(as)))))), undefined, (k) => (loads.has(k) ? [] : inPage(k)));
+    const page = reach(all.filter((k) => lost.includes(k) || !loads.has(k) && !cut.has(k) && (statements.includes(k) || items[k]!.names.some((n) => listed.get(n)?.some((as) => as === "default" || (build && used(as)))))), undefined, (k) => (loads.has(k) ? [] : inPage(k)));
     for (const k of dropped) {
       const { names, start } = items[k]!;
       const at = (from: number) => `${file}:${code.slice(0, from).split("\n").length}`;
@@ -187,6 +187,20 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       const use = [...m.slice(from, end).matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${its[0]}(?![\\w$\\u0080-\\uffff])`, "g"))].at(-1)?.index ?? 0;
       throw new Error(`${at(from + use)}: the page uses ${its[0]}, which fk does not send to the browser. fk expected ${its[0] === "paths" ? "the paths in a constant of their own, that both use" : "what both do in a function of its own, that load and the page call, or in a server function when it is for the server"}.`);
     }
+  };
+  let whose: ReturnType<typeof whoseOf>;
+  /**
+   * A statement that goes only for a name that `load`'s pattern gives and nothing of the server's uses: `start(title)`
+   * may be the page's. One on `load` itself goes with it, `load();`, and so does `db.on(…)` where a server function uses `db`.
+   */
+  const lone = (k: number) => {
+    if (![...loads].some((j) => items[j]!.names.length > 1)) return false;
+    const of = reach([k], undefined, (j) => (loads.has(j) ? [] : inPage(j)));
+    const gives = [...loads].filter((j) => of.has(j) && items[j]!.exported === "named").flatMap((j) => items[j]!.names).filter((n) => !LOADS.includes(n));
+    if (gives.length === 0) return false;
+    const its = new Set([...bodies.flatMap((b) => [...named(`f(${b});`, gives, loader)]), ...[...removed].flatMap((j) => [...items[j]!.refs])]);
+    if (![...of].some((j) => !loads.has(j) && whose.inPage(j).some((n) => gives.includes(n) && !its.has(n)))) return false;
+    return whose.is(k, { server: (j) => isLoad(j) ? !loads.has(j) : removed.has(j), live: () => false, load: (j) => loads.has(j), used: () => [] }).is !== "server";
   };
   try {
     // a `load` in a list (`export { load }`, `export { getData as load }`) goes as an export only the server uses does
@@ -292,7 +306,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       yield* live;
       yield* split;
     };
-    const whose = whoseOf(code, a, loader, sides);
+    whose = whoseOf(code, a, loader, sides);
     const whoseIs = (k: number): Whose =>
       whose.is(k, { server: (j) => (removed.has(j) || isLoad(j)) && !pages.has(j), sure: (j) => its.has(j) || isLoad(j), live: (j) => pages.has(j), load: (j) => loads.has(j), used: staying });
     /** it names what another statement of the page's does, and is not told to be the page's too */
@@ -393,6 +407,8 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
               : `${at} uses ${uses}${by === undefined ? "" : `, and ${by}, which ${shared ? "either side may call" : "nothing else of the page's does"}`}: fk cannot tell which of the two it is for, and does not send ${name} to the browser. fk expected it inside if (typeof window !== "undefined") { … } when it is for the browser, or if (typeof window === "undefined") { … } when it is for the server.`,
       );
     };
+    const lost = left.filter(lone);
+    if (lost.length > 0) usesDropped(ran, lost);
     const gones: [k: number, whole: boolean][] = [];
     for (const k of left) {
       // (a pattern has nothing to take apart: `const { url } = db`)

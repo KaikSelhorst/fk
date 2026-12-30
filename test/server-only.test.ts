@@ -67,6 +67,16 @@ describe("a declaration only the server's code uses (#488)", () => {
         `${L}if (typeof window === "undefined") load();\n${D}`, `${L}const again = () => load();\n${D}`, `${L}export const again = () => load();\n${D}`, `export const load = (n = 0): any => (n > 1 ? posts() : load(n + 1));\n${D}`, `export const paths = ["a"];\nexport const load = () => paths.length;\n${D}`, `export const { load, title } = blog(1);\n${D}`, `export const { load } = blog(1), { title } = blog(2);\nexport default () => <p>{title}</p>;`,
       ]) expect(() => read(on, dev)).not.toThrow();
     }
+    // where only the server runs it, however that is asked (#585, #589)
+    const S = 'const isServer = typeof window === "undefined";\nconst env = { server: isServer };\nconst onServer = () => isServer;\n';
+    for (const dev of [false, true])
+      for (const on of ["const go = () => { if (isServer) load(); else start(2); };\ngo();", "const go = () => { if (isServer) return load(); return start(2); };\ngo();", "const first = () => (isServer ? load() : null);\nstart(first());", "const go = () => { if (!globalThis.window) load(); else start(2); };\ngo();", "const go = () => { if (env.server) load(); else start(2); };\ngo();", "const go = () => { if (onServer()) load(); else start(2); };\ngo();", 'const go = () => { const s = typeof window === "undefined"; if (s) load(); else start(2); };\ngo();', "const View = () => { const n = isServer ? load() : null; return <p onClick={() => { if (isServer) load(); start(3); }}>{n}</p>; };\nstart(View);"])
+        expect([on, read(`${S}${L}${on}\n${D}`, dev).includes("start(")]).toEqual([on, true]);
+    // a line that uses such a name, and nothing of the server's: it may be the page's
+    const B = "export const { load, title } = blog(1);\n";
+    for (const on of ["start(title);", "const go = () => start(title);\ngo();", "document.title = title;", 'if (typeof window !== "undefined") start(title);', "const big = title + 1;\nstart(big);", "let last = title;\nstart(last, load);", "const cart = posts();\nstart(title, cart);\nstart(cart);"]) expect(() => read(`${B}${on}\n${D}`)).toThrow("routes/x.tsx:3: the page uses title, which is declared with load, and fk does not send what gives load to the browser. fk expected load in a declaration of its own, and title in another.");
+    for (const [on, bodies] of [["load();", []], ["start(load);", []], ["if (isServer) start(title);", []], ['writeFileSync("x", title);', []], ["title.on(1);", ["async () => title.all()"]], ["const go = () => start(title);", []]] as [string, string[]][])
+      expect([on, withoutServerOnly(`import { writeFileSync } from "node:fs";\n${I}${S}${B}${on}\n${D}`, bodies, true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default").includes("start(1)")]).toEqual([on, true]);
     // (another module of the browser's takes it)
     expect(() => withoutServerOnly(`${I}export const { load, title } = blog(1);\n${D}`, [], true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default" || n === "title")).toThrow("routes/x.tsx:3: the page uses title, which is declared with load");
   });
