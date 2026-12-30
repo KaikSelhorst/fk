@@ -402,6 +402,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - XSS: a `<style>`'s or a `<script>`'s text in an `<svg>` or a `<math>` is escaped in
   the server's HTML. The parser reads tags there, unlike outside, and a value from
   data (`.badge { fill: ${color} }`) could write an `<img onerror>` that ran (#617)
+- XSS: a `<style>`'s or a `<script>`'s text from data in a `<noscript>` no longer closes
+  the `<noscript>` in the server's HTML: the browser reads all of one as text, and what
+  came after `</noscript>` in the text was the page's markup (#632)
 
 ### Added
 
