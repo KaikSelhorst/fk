@@ -48,6 +48,39 @@ describe("a declaration only the server's code uses (#488)", () => {
     // (the next one is not a part of it)
     expect(gone("if (dev) { db.max = 3; }\nstart();")).toBe("start();\nexport const n = 1;");
   });
+  test("the page uses load, or a name declared with it: the build stops, with the line and the way out (#565, #571)", () => {
+    const I = 'import { blog, posts, start } from "../lib/blog";\n\n', L = "export const load = () => posts();\n", D = "export default () => <p>{start(1)}</p>;\n";
+    const read = (on: string, dev = false) => withoutServerOnly(I + on, [], true, "tsx", "routes/x.tsx", new Set(), dev ? undefined : (n) => n === "default");
+    const WAY = "fk expected what both do in a function of its own, that load and the page call, or in a server function when it is for the server.";
+    for (const dev of [false, true]) {
+      for (const [on, line] of [
+        [`${L}export default () => <button onClick={() => load()}>x</button>;`, 4], [`${L}export default () => (\n  <p>{load()}</p>\n);`, 5], ["export async function load() { return posts(); }\nexport default () => <p>{load()}</p>;", 4],
+        [`${L}const one = () => load();\nconst two = () => one();\nexport default () => <p>{two()}</p>;`, 4], [`${L}const up = () => load();\n${D}if (typeof window !== "undefined") up();`, 4],
+        // (with something of the server's too)
+        [`const db = blog("k");\nexport const load = () => db.all();\n${D.replace("start(1)", "load()")}`, 5],
+      ] as const) expect(() => read(on, dev)).toThrow(`routes/x.tsx:${line}: the page uses load, which fk does not send to the browser. ${WAY}`);
+      expect(() => read('export const paths = ["a"];\nexport default () => <p>{paths.length}</p>;', dev)).toThrow("routes/x.tsx:4: the page uses paths, which fk does not send to the browser. fk expected the paths in a constant of their own, that both use.");
+      for (const [on, name] of [["export const { load, title } = blog(1);\nexport default () => <p>{title}</p>;", "title"], ["export const { load, title: t } = blog(1);\nexport default () => <p>{t}{load()}</p>;", "t"], ["export const [load, title] = blog(1);\nconst up = () => start(title);\nexport default () => <p>{up()}</p>;", "title"]])
+        expect(() => read(on!, dev)).toThrow(`routes/x.tsx:3: the page uses ${name}, which is declared with load, and fk does not send what gives load to the browser. fk expected load in a declaration of its own, and ${name} in another.`);
+      for (const on of [
+        `const load = () => posts();\nexport { load };\n${D.replace("start(1)", "load()")}`, `${L}export default (p: { data?: ReturnType<typeof load> }) => <p>{p.data}</p>;`, `${L}const o = { load: 1 };\nexport default () => <p>{o.load}</p>;`, `${L}export default () => { const load = () => 2; return <p>{load()}</p>; };`, `${L}export default () => <p>{"load()"}</p>;`,
+        `${L}if (typeof window === "undefined") load();\n${D}`, `${L}const again = () => load();\n${D}`, `${L}export const again = () => load();\n${D}`, `export const load = (n = 0): any => (n > 1 ? posts() : load(n + 1));\n${D}`, `export const paths = ["a"];\nexport const load = () => paths.length;\n${D}`, `export const { load, title } = blog(1);\n${D}`, `export const { load } = blog(1), { title } = blog(2);\nexport default () => <p>{title}</p>;`,
+      ]) expect(() => read(on, dev)).not.toThrow();
+    }
+    // where only the server runs it, however that is asked (#585, #589)
+    const S = 'const isServer = typeof window === "undefined";\nconst env = { server: isServer };\nconst onServer = () => isServer;\n';
+    for (const dev of [false, true])
+      for (const on of ["const go = () => { if (isServer) load(); else start(2); };\ngo();", "const go = () => { if (isServer) return load(); return start(2); };\ngo();", "const first = () => (isServer ? load() : null);\nstart(first());", "const go = () => { if (!globalThis.window) load(); else start(2); };\ngo();", "const go = () => { if (env.server) load(); else start(2); };\ngo();", "const go = () => { if (onServer()) load(); else start(2); };\ngo();", 'const go = () => { const s = typeof window === "undefined"; if (s) load(); else start(2); };\ngo();', "const View = () => { const n = isServer ? load() : null; return <p onClick={() => { if (isServer) load(); start(3); }}>{n}</p>; };\nstart(View);"])
+        expect([on, read(`${S}${L}${on}\n${D}`, dev).includes("start(")]).toEqual([on, true]);
+    // a line that uses such a name, and nothing of the server's: it may be the page's
+    const B = "export const { load, title } = blog(1);\n";
+    for (const on of ["start(title);", "const go = () => start(title);\ngo();", "document.title = title;", 'if (typeof window !== "undefined") start(title);', "const big = title + 1;\nstart(big);", "let last = title;\nstart(last, load);", "const cart = posts();\nstart(title, cart);\nstart(cart);"]) expect(() => read(`${B}${on}\n${D}`)).toThrow("routes/x.tsx:3: the page uses title, which is declared with load, and fk does not send what gives load to the browser. fk expected load in a declaration of its own, and title in another.");
+    for (const [on, bodies] of [["load();", []], ["start(load);", []], ["if (isServer) start(title);", []], ['writeFileSync("x", title);', []], ["title.on(1);", ["async () => title.all()"]], ["const go = () => start(title);", []]] as [string, string[]][])
+      expect([on, withoutServerOnly(`import { writeFileSync } from "node:fs";\n${I}${S}${B}${on}\n${D}`, bodies, true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default").includes("start(1)")]).toEqual([on, true]);
+    // (another module of the browser's takes it)
+    expect(() => withoutServerOnly(`${I}export const { load, title } = blog(1);\n${D}`, [], true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default" || n === "title")).toThrow("routes/x.tsx:3: the page uses title, which is declared with load");
+  });
+
   test("a route's load is what it exports as load, in a list too; a function of the page's own called load is not (#564)", () => {
     const D = "export default () => <p>{n}</p>;";
     const read = (code: string, used = (x: string): boolean => x === "default") => withoutServerOnly(code, [], true, "tsx", "routes/index.tsx", new Set(), used).replace(/\n+/g, "\n").trim();
@@ -1202,7 +1235,7 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     expect([b.err, b.marks]).toEqual(["", ["KEEP_FX", "KEEP_FY", "KEEP_LIST", "KEEP_MLIST", ...forms.flatMap(([k]) => [`KEEP_M${k}`, `KEEP_P${k}`])].sort()]);
   }, 30_000);
 
-  test("a function that names load, and that a line of the page calls, keeps its import (#584)", () => {
+  test("a function that names load, and that a line of the page calls, is told as it is, not by its import (#584, #571)", () => {
     const W = 'if (typeof window !== "undefined") ';
     const go = (server: string, k: string) => `const go = (n: number) => { if (n > 5) ${server}; else start("KEEP_${k}"); return 1; };\n`;
     const rows: [string, string][] = [
@@ -1213,7 +1246,8 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     ];
     const app = (k: string, on: string) => ({ [`lib/${k}.ts`]: "export const start = (x: string) => { (globalThis as any).got = x; };\nexport const more = 1;\n", [`routes/${k}.tsx`]: `import { start } from "../lib/${k}";\nexport const load = () => ["a"];\nexport const paths = () => [{ id: "a" }];\n${on}\nexport default () => <main>x</main>;\n` });
     const b = built(Object.assign({}, ...rows.map(([k, on]) => app(k, on))));
-    expect([b.err, b.marks]).toEqual(["", rows.map(([k]) => `KEEP_${k}`)]);
+    const told = rows.map(([k, on]) => `routes/${k}.tsx:${4 + on.split("\n").findIndex((l) => /load\(\)|paths\(\)/.test(l))}: the page uses ${k === "c" ? "paths" : "load"}, which fk does not send to the browser.`);
+    expect([told.filter((x) => !b.err.includes(x)), b.err.includes("No matching export")]).toEqual([[], false]);
   });
 
   test("what the page never comes to goes with its import, which still loads its module; what anything names stays (#584)", () => {

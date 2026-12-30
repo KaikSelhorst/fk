@@ -288,6 +288,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
+- A page that calls its own `load` or `paths` (`onClick={() => load()}`), or uses a name
+  declared with it (`export const { load, title } = blog("news")`), stops the build, with
+  the line and the way out: the page's script failed in the browser, `load is not defined`,
+  with nothing said (#565, #571)
 
 ### Changed
 
