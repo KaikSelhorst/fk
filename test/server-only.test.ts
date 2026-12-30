@@ -1091,6 +1091,27 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect(b.server).toContain("SECRET_DB");
   }, 30_000);
 
+  test("a side asked through an object: its key by its name alone, as a text, in Object.freeze() or with a type (#675)", () => {
+    const D = (i: number) => `type Env = object;\nconst isServer${i} = typeof window === "undefined", isBrowser${i} = !isServer${i};\nconst rest${i} = JSON.parse('{"a":true}');\n`;
+    // each has names of its own: a key is watched by its name, in the whole app
+    const gone = ["{ isServer, isBrowser }", "{ a: 1, isServer, }", "{ /* a */ isServer, // b\n isBrowser }", "{ isServer, isBrowser } as const", "{ isServer } as const satisfies Env", "{ isServer: isServer } as Env", "({ isServer })", "Object.freeze({ isServer, isBrowser })", '{ "isServer": isServer, "a-b": 1 }', '{ ["isServer"]: isServer }', "{ isServer() { return rest; }, isServer }"];
+    const stay = ["{ isServer, ...rest }", "{ isServer, isServer: rest.a }", '{ isServer, "isServer": rest.a }', '{ isServer, ["isServer"]: rest.a }', "{ isServer, isServer() { return rest; } }", "{ isServer, get isServer() { return rest.a; } }", "{ isServer: rest.a, isBrowser }", "{ isServer } && rest", "Object.assign({ isServer }, rest)", "Object.freeze({ isServer }) && rest"];
+    const files: Record<string, string> = { "lib/track.ts": "export const track = (...a: any[]) => void ((globalThis as any).seen ??= []).push(a);\n" };
+    [...gone, ...stay].forEach((is, i) => {
+      const env = `const env: any = ${is};\n`.replace(/\b(isServer|isBrowser|rest)\b/g, `$1${i}`);
+      files[`lib/env${i}.ts`] = `${D(i)}export ${env}`;
+      for (const at of ["M", "P"]) {
+        files[`lib/db_${at}${i}.ts`] = `${L}export const db = connect("SECRET_${at}${i}_");\n`;
+        files[`routes/${at}${i}.tsx`] = `${at === "M" ? `import { env } from "../lib/env${i}";\n` : D(i) + env}import { db } from "../lib/db_${at}${i}";\nimport { track } from "../lib/track";\nif (env.isServer${i}) db.on("x", track);\nelse track("KEEP_${at}${i}_");\nexport const load = () => db.posts().length;\nexport default () => <p>x</p>;\n`;
+      }
+    });
+    const b = built(files);
+    const all = [...gone, ...stay];
+    const sent = all.filter((_, i) => b.marks.some((k) => k === `SECRET_M${i}_` || k === `SECRET_P${i}_`));
+    expect([b.err, sent]).toEqual(["", stay]);
+    expect(all.filter((_, i) => !b.marks.includes(`KEEP_M${i}_`) || !b.marks.includes(`KEEP_P${i}_`))).toEqual([]);
+  }, 30_000);
+
   test("a name is read as the side's only where it is that one: not a parameter, a key, or one that is written to (#585)", () => {
     const b = built({
       "lib/side.ts": 'export const isServer = typeof window === "undefined";\n',
