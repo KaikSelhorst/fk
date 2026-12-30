@@ -150,6 +150,16 @@ function within<T>(to: Place, fn: () => T): T {
     place = prev;
   }
 }
+/** `fn` rendered as a page of its own, in neither (one that a component in an `<svg>` renders: see pass in ../server.ts). */
+export function atTop<T>(fn: () => T): T {
+  const prev = place;
+  place = 0;
+  try {
+    return fn();
+  } finally {
+    place = prev;
+  }
+}
 /** (a `<foreignObject>` is HTML's again in an `<svg>`, and an element as any other in a `<math>`) */
 const placed = (to: Place): Place => (to === 0 && place === 2 ? 2 : to);
 /** Where an element's children are. (`<Dynamic component="SVG">` is the same tag to the parser.) */
@@ -1017,6 +1027,7 @@ export function $sui(name: string, s: unknown, value: unknown, typed: boolean, i
   if (name === "listbox") return ` role="listbox"${tabbed ? "" : ' tabindex="0"'}`;
   if (name === "menu") return ` role="menu" popover="${manual ? "manual" : ""}"`;
   if (name === "tooltip") return ' role="tooltip" popover="hint"';
-  if (name === "open") return on ? " open" : "";
+  // (marked: the reader may close it before the script runs, see $open)
+  if (name === "open") return on ? " open data-fk" : "";
   return name === "opens" || name === "closes" ? type : "";
 }
