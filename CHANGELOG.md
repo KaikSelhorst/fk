@@ -267,6 +267,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
+- `listbox`: a select closed by a click in a field no longer takes the focus back while its
+  exit plays: what was typed then changed the choice, and was not in the field. Opened again
+  while its exit plays, it has the focus. (#611)
 
 ### Changed
 

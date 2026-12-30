@@ -91,14 +91,19 @@ export function $listbox(box: HTMLElement, s: State) {
     const o = (e.target as Element).closest<Option>("[role=option]");
     if (o !== null && "$v" in o && box.contains(o)) l.pick!(o);
   });
-  // its popover, once it is in the page: as it opens, the focus on the list, its chosen option in view
-  later(() =>
-    pop()?.addEventListener("toggle", (e) => {
-      if ((e as ToggleEvent).newState !== "open") return;
+  // its popover, once it is in the page: as it opens, or opens again while its exit plays (`$f`, see
+  // popup.ts), the focus on the list, its chosen option in view
+  later(() => {
+    const p = pop() as (HTMLElement & { $f?: () => void }) | null;
+    if (p === null) return;
+    const shown = () => {
       box.focus();
       l.options.get(s.peek())?.scrollIntoView({ block: "nearest" });
-    }),
-  );
+    };
+    p.$f = shown;
+    // (shown again for its exit, #98: not opened, the focus left where it went, #611)
+    p.addEventListener("toggle", (e) => (e as ToggleEvent).newState === "open" && !p.hasAttribute("data-closing") && shown());
+  });
   let typed = "";
   let at = -1e9;
   box.addEventListener("keydown", (e) => {

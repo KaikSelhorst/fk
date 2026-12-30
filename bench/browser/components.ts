@@ -388,6 +388,23 @@ check("listbox", "a select: Space picks too", async (c) => {
   c.ok("closed", !(await c.q(`Q.demo(0).querySelector("ul").matches(":popover-open")`)));
   c.ok("picked another", (await c.state(0)) !== before, await c.state(0));
 });
+check("listbox", "a select with an exit, closed by a click in a field: the field has the focus and what is typed (#611)", async (c) => {
+  // (the demo's list has no exit of its own, and its page no field)
+  await c.q(`(document.head.append(Object.assign(document.createElement("style"), { textContent: ".select-list { transition: opacity .4s, display .4s allow-discrete, overlay .4s allow-discrete } .select-list[data-closing] { opacity: 0 }" })), Q.demo(0).prepend(Object.assign(document.createElement("input"), { placeholder: "A field" })), true)`);
+  await c.click(0, "Pick a fruit");
+  await wait(300);
+  await c.click(0, "A field");
+  await wait(100);
+  const list = `Q.demo(0).querySelector("ul")`;
+  c.ok("its exit playing", await c.q(`${list}.matches("[data-closing]:popover-open")`));
+  c.is("focus", await c.focused(), "A field");
+  const before = await c.state(0);
+  await c.key("b");
+  await wait(600);
+  c.ok("closed", !(await c.q(`${list}.matches(":popover-open")`)));
+  c.is("typed", await c.q(`document.activeElement.value`), "b");
+  c.is("signal", await c.state(0), before);
+});
 check("listbox", "a list: the arrows select", async (c) => {
   await c.click(1, "Small");
   await c.key("ArrowDown");

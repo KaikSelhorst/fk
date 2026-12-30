@@ -358,6 +358,45 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([fruit.value, shown("list")]).toEqual(["kiwi", false]);
   });
 
+  test("a select whose exit plays: the focus stays where the click or Esc left it, what is typed does not choose; opened again meanwhile, it has the focus (#611)", async () => {
+    const open = signal(false);
+    const size = signal("m");
+    let done = () => {};
+    await page(() => (
+      <main>
+        <input id="name" />
+        <button id="b" opens={open}>Size</button>
+        <ul id="list" popover={open} listbox={size} leave={() => new Promise<void>((r) => (done = r))}>
+          <li option={size} value="s">Small</li>
+          <li option={size} value="m">Medium</li>
+        </ul>
+      </main>
+    ));
+    const leaving = () => $("list").hasAttribute("data-closing");
+    for (const [close, focus] of [[() => tap($("name")), "name"], [() => key("Escape"), "b"]] as const) {
+      await tap($("b"));
+      await settle();
+      expect([shown("list"), active()]).toEqual([true, "list"]);
+      await close();
+      await settle();
+      expect([leaving(), active()]).toEqual([true, focus]);
+      if (focus === "name") await key("s");
+      expect(size.value).toBe("m");
+      done();
+      await settle();
+      expect([shown("list"), active()]).toEqual([false, focus]);
+    }
+    // its button pressed again before the exit ends: open, the keys its own
+    await tap($("b"));
+    await settle();
+    await key("Escape");
+    await settle();
+    await tap($("b"));
+    await settle();
+    expect([open.value, shown("list"), leaving(), active()]).toEqual([true, true, false, "list"]);
+    done();
+  });
+
   test("a combobox: ↑ ↓ skip a disabled option, Enter does not click one (#236)", async () => {
     const act = signal<string | null>("a");
     const clicked: string[] = [];
