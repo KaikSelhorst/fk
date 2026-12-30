@@ -1122,9 +1122,11 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
 }
 
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
-  // enter and leave are the compiler's (see $enter, $leave): here, JSX it did not compile
-  if (process.env.NODE_ENV !== "production" && (key === "enter" || key === "leave")) {
-    console.warn(`fk: <${el.localName} ${key}> went through the JSX runtime, not the compiler: its animation does not run. Build the module with fk's plugin (fk dev, fk build; in tests, its preload)`);
+  // enter and leave are the compiler's (see $enter, $leave): here, JSX it did not compile, or an object spread.
+  // In production too: called as a live value, their function would throw as the page hydrates (#643)
+  if (key === "enter" || key === "leave") {
+    if (process.env.NODE_ENV !== "production")
+      console.warn(`fk: <${el.localName} ${key}> does not animate: ${key} came in an object spread on it, or through the JSX runtime. Write ${key} on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)`);
     return;
   }
   // events: onClick, onInput, on:custom-event (any case: HTML reads
@@ -1724,24 +1726,27 @@ export function $leave(el: Element, fn: unknown) {
   if (typeof fn === "function" || fn === true) (el as Leaving).$l = fn as Animate | true;
 }
 
-/** The elements created in this change with `enter`, and what animates each: run once they are in the page. */
-let entering: [Element, Animate][] = [];
+/** The elements created in this change with `enter`: each animated once it is in the page. */
+let entering: Entering[] = [];
 
 /** An element written with `enter`: what animates it; a dialog's or a popover's (`$o`) plays as it opens, each time (see popup.ts). */
 type Entering = Element & { $e?: Animate; $o?: true };
 
-/** `enter` (compiled): `fn` animates `el` once it is in the page; not hydrating (the server's element is already shown). */
+/**
+ * `enter` (compiled): `fn` animates `el` once it is in the page; not hydrating (the server's element is already shown).
+ * Given twice, the last one, once: a component given `enter` ties it to its element, and may write it there too (#643).
+ */
 export function $enter(el: Element, fn: unknown) {
   if (typeof fn !== "function") return;
   (el as Entering).$e = fn as Animate;
   // one microtask for the whole change (a list's 1,000 rows), not one each
-  if (hy === null && entering.push([el, fn as Animate]) === 1) queueMicrotask(entered);
+  if (hy === null && entering.push(el) === 1) queueMicrotask(entered);
 }
 
 function entered() {
   const list = entering;
   entering = [];
-  for (const [el, fn] of list) (el as Entering).$o || fn(el, false);
+  for (const el of new Set(list)) el.$o || el.$e!(el, false);
 }
 
 // ---------------------------------------------------------------------------

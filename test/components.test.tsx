@@ -372,6 +372,17 @@ describe.skipIf(!compiled)("components", () => {
     expect([open.value, other.value]).toEqual([true, false]);
   });
 
+  test("given to a component beside a spread that brings a ref: that ref is called too (#643)", async () => {
+    const Base = (p: any) => <button {...p} />;
+    const open = signal(false);
+    const seen: string[] = [];
+    const Opener = (p: any) => <Base {...p} opens={open} />;
+    const root = await mount(() => <Opener id="b" ref={(el: Element) => seen.push(el.id)}>Open</Opener>);
+    expect(seen).toEqual(["b"]);
+    byId(root, "b").click();
+    expect(open.value).toBe(true);
+  });
+
   test("given to a component, its spread on its element ties it the same", async () => {
     const view = signal("a");
     const Tab = (p: any) => <button class="tab" {...p} />;
