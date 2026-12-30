@@ -3,7 +3,7 @@
 // focus, popovers, dialogs): components-page.test.tsx.
 import { document, fire } from "./dom-shim";
 import { describe, expect, spyOn, test } from "bun:test";
-import { hydrate, signal } from "fk";
+import { For, hydrate, signal } from "fk";
 import * as ssrPage from "./ssr/components";
 import { serverRender } from "./ssr-helpers";
 
@@ -471,6 +471,43 @@ describe.skipIf(!compiled)("components", () => {
     el.dispatchEvent(new Event("pointerleave"));
     await new Promise((r) => setTimeout(r, 40));
     expect(toasts.value).toEqual([]);
+  });
+
+  test("toast: one that leaves, its exit playing, holds the others no more: the pointer off it or on it, the focus out of it (#622)", async () => {
+    const send = (id: string, type: string) => byId(root, id).dispatchEvent(new Event(type));
+    const after = async (ms: number) => (await new Promise((r) => setTimeout(r, ms)), toasts.value);
+    let toasts = signal<string[]>([]);
+    let root: Element;
+    const ends: (() => void)[] = [];
+    for (const [before, during] of [["pointerenter", "pointerleave"], ["focusin", "focusout"], [null, "pointerenter"], [null, "focusin"]] as const) {
+      toasts = signal<string[]>(["one"]);
+      root = await mount(() => (
+        <ol>
+          <For each={toasts.value}>
+            {(t) => (
+              <li id={t} toast={toasts} value={t} data-duration={t === "one" ? 0 : 20} leave={() => new Promise<void>((r) => ends.push(r))}>{t}</li>
+            )}
+          </For>
+        </ol>
+      ));
+      if (before) send("one", before);
+      toasts.value = [];
+      await tick();
+      // still in the page, its exit playing
+      expect(byId(root, "one").hasAttribute("data-leaving")).toBe(true);
+      send("one", during);
+      // the next ones: held while the pointer is on one, gone after their time once it is not
+      for (const next of ["two", "three"]) {
+        toasts.value = [next];
+        await tick();
+        send(next, "pointerenter");
+        expect([during, await after(50)]).toEqual([during, [next]]);
+        send(next, "pointerleave");
+        expect([during, await after(50)]).toEqual([during, []]);
+      }
+      for (const end of ends.splice(0)) end();
+      await tick();
+    }
   });
 
   test("toast: its time written on it (data-duration), its value any (#89)", async () => {

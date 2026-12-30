@@ -301,6 +301,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   declared with it (`export const { load, title } = blog("news")`), stops the build, with
   the line and the way out: the page's script failed in the browser, `load is not defined`,
   with nothing said (#565, #571)
+- `toast`: once a toast with `leave` was dismissed and the pointer moved off it while its
+  exit played, the pointer held no toast of that signal any more; one that the pointer
+  came onto as it left kept the next ones for good. A toast that leaves counts no more. (#622)
 
 ### Changed
 

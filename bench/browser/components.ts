@@ -515,6 +515,24 @@ check("toast", "it leaves by itself after its time, its leave played; the pointe
   c.ok("gone", !(await c.q(`$t.isConnected`)));
   await c.played("its leave played", `$t`);
 });
+check("toast", "dismissed, the pointer off it while its exit plays: the next one is still held while hovered, and goes after (#622)", async (c) => {
+  await c.click(0, "Save");
+  await wait(400);
+  await c.click(0, "Dismiss");
+  await wait(50);
+  c.ok("its exit playing", await c.q(`!!Q.demo(0).querySelector("li[data-leaving]")`));
+  await c.d.move(5, 5);
+  await wait(600);
+  await c.click(0, "Save");
+  await wait(300);
+  await c.q(`(window.$t = Q.demo(0).querySelector("li"), true)`);
+  await c.hover(0, "Saved");
+  await wait(5000);
+  c.ok("held while the pointer is on it", await c.q(`$t.isConnected`));
+  await c.d.move(5, 5);
+  await wait(5000);
+  c.ok("gone", !(await c.q(`$t.isConnected`)));
+});
 check("toast", "Undo dismisses it; one without a time stays", async (c) => {
   await c.click(0, "Delete");
   await c.click(0, "Go offline");
