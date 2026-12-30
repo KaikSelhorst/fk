@@ -2924,10 +2924,12 @@ function list<T>(
   const reconcile = (parent: Node, list: readonly T[], n: number) => {
     if (n > 0) {
       fallback.hide(parent);
+      // (a list in a row made meanwhile leaves it to this one: it asks for a layout, with rows still to come)
+      const under = settle;
       try {
         rows = update(parent, list, rows);
       } finally {
-        settle?.();
+        if (under === undefined) settle?.();
       }
       return;
     }

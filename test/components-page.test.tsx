@@ -306,6 +306,19 @@ describe.skipIf(!compiled)("components in the page", () => {
       }
     });
 
+  test("a list in a row made as the one with the focus moves: the layout is asked for once all the rows are there (#602)", async () => {
+    const rows = signal([1, 2, 3]);
+    const seen: [number, boolean][] = [];
+    const Row = (p: { r: number }) => {
+      if (p.r > 3) seen.push([p.r, parseFloat($("b1").style.scale) > 1e3]);
+      return <li><button id={`b${p.r}`}>{p.r}</button><For each={rows.value.slice(0, 2)}>{(i) => <b>{i}</b>}</For></li>;
+    };
+    await page(() => <ul>{rows.value.map((r) => <Row r={r} />)}</ul>);
+    $("b1").focus();
+    rows.value = [2, 3, 8, 9, 1];
+    expect([seen, $("b1").style.cssText, active()]).toEqual([[[9, true], [8, true]], "", "b1"]);
+  });
+
   test("a list's row that something else took out of the page, or put elsewhere, then moved: put back, and the list goes on (#602)", async () => {
     const rows = signal<string[]>([]);
     const lists: Record<string, () => any> = {
