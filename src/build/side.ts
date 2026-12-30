@@ -44,6 +44,8 @@ const PLAIN = /^(?:!0|!1|true|false|void 0|-?[\d.]+|"(?:[^"\\]|\\.)*")$/;
 const ASKS = /^\s*\(?\s*(?:typeof\s*\(?\s*(?:window|document)\s*\)?\s*[!=]==?\s*["'`]\s*["'`]|["'`]\s*["'`]\s*[!=]==?\s*typeof\s*\(?\s*(?:window|document)\s*\)?)\s*\)?\s*$/;
 /** A function that takes nothing, up to what it returns. */
 const RETURNS = new RegExp(`^\\s*(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>(?!\\s*\\{)|(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>|(?:export\\s+(?:default\\s+)?)?function(?:\\s+${NAME})?\\s*\\(\\s*\\)(?:\\s*:\\s*\\w+)?)\\s*(\\{)\\s*return(?![\\w$\\u0080-\\uffff]))`);
+/** What is taken from an object, and what comes after the `=`: `const { isServer, ssr: s } = env`. */
+const TAKEN = /^\s*(?:export\s+)?(?:(?:const|let|var)(?![\w$\u0080-\uffff])\s*)?\{([^{}]*)\}\s*=\s*/;
 const LITERAL = /^\$fk_is\((!0|!1|true|false|void 0|\{\}|\(\) => \{\}|-?[\d.]+|"(?:[^"\\]|\\.)*")\);?$/;
 
 const writers = new Map<string, Bun.Transpiler>();
@@ -91,6 +93,18 @@ function keyOf(m: string, from: number, to: number, key: string): [number, numbe
     }
   }
   return undefined;
+}
+
+/** The key each name of a pattern (masked, what is in its braces) is taken by; undefined when it has more than names. */
+function takenBy(pattern: string): Map<string, string> | undefined {
+  const by = new Map<string, string>();
+  for (const part of pattern.split(",")) {
+    if (part.trim() === "") continue;
+    const [, key, name = key] = new RegExp(`^\\s*(${NAME})(?:\\s*:\\s*(${NAME}))?\\s*$`).exec(part) ?? [];
+    if (key === undefined) return undefined;
+    by.set(name!, key);
+  }
+  return by;
 }
 
 interface Edit {
@@ -167,7 +181,14 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     if (d !== undefined) w = d.ns !== name ? imported(d.spec, d.named.find(([, l]) => l === name)![0], member) : member === undefined ? undefined : imported(d.spec, member);
     else {
       const it = declared.get(name)?.length === 1 ? items[declared.get(name)![0]!]! : undefined;
-      if (it === undefined || it.mutable || it.names.length !== 1 || (it.eq ?? 0) < 0) return undefined;
+      const taken = it === undefined || it.eq !== undefined ? null : TAKEN.exec(m.slice(it.start, it.end));
+      if (it === undefined || (it.mutable && it.eq === undefined && taken === null) || (it.names.length !== 1 && taken === null) || (it.eq ?? 0) < 0) return undefined;
+      if (taken !== null) {
+        w = member === undefined ? ofTaken(it, taken, name) : undefined;
+        if (w !== undefined && it.mutable && isWritten(it, name)) w = undefined;
+        known.set(key, w);
+        return w;
+      }
       let from = it.eq === undefined ? it.start : it.eq + 1;
       const value = it.eq === undefined && /^\s*export\s+default\s+(?!(?:async|function|class)(?![\w$\u0080-\uffff]))/.exec(m.slice(from, it.end));
       if (value) from += value[0].length;
@@ -197,13 +218,42 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
       try {
         const { page, server } = worthOf(code.slice(from, end), m.slice(from, end));
         // (the same on both: a setting. What a question answers must not change with it: `if (isServer && verbose)`)
-        w = page === server ? undefined : { call: fn !== null, page, server, changes: (member !== undefined && changes(name, member)) || changing(m.slice(from, end)) };
+        w = page === server || (it.mutable && isWritten(it, name)) ? undefined : { call: fn !== null, page, server, changes: (member !== undefined && changes(name, member)) || changing(m.slice(from, end)) };
       } catch {
         // (not told)
       }
     }
     known.set(key, w);
     return w;
+  };
+
+  /** What a name taken from an object is worth: from one with a name, or from one written there. */
+  const ofTaken = (it: Item, taken: RegExpExecArray, name: string): Worth | undefined => {
+    const key = takenBy(taken[1]!)?.get(name);
+    if (key === undefined) return undefined;
+    const [from, end] = [it.start + taken[0].length, it.start + m.slice(it.start, it.end).replace(/[\s;]+$/, "").length];
+    const object = m.slice(from, end);
+    if (own(object)) return of(object, key);
+    const at = keyOf(m, from, end, key);
+    if (at === undefined || !asks(m.slice(...at))) return undefined;
+    try {
+      const { page, server } = worthOf(code.slice(...at), m.slice(...at));
+      return page === server ? undefined : { call: false, page, server, changes: changing(m.slice(...at)) };
+    } catch {
+      return undefined;
+    }
+  };
+  /** Whether the module writes to what it declares with `let`. The parser tells: with another name given to the declaration, what is not a local's is free, and what a value cannot be put in place of is written to. */
+  const isWritten = (it: Item, name: string): boolean => {
+    const head = m.slice(it.start, it.eq ?? it.start + TAKEN.exec(m.slice(it.start, it.end))![0].length);
+    const at = [...head.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff])${name.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g"))].at(it.eq === undefined ? -1 : 0)?.index;
+    if (at === undefined) return true;
+    try {
+      const free = writes(loader, { [name]: "true" }).transformSync(`${code.slice(0, it.start + at)}$fk_let${code.slice(it.start + at + name.length)}`);
+      return writes("js", { [name]: "$fk_left" }).transformSync(free).includes("$fk_left");
+    } catch {
+      return true;
+    }
   };
 
   let its: Changed | undefined;
@@ -266,14 +316,38 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     return ACTS.test(masked.replace(new RegExp(`(?<![\\w$\\u0080-\\uffff.])(${NAME})(\\s*\\(\\s*\\))?`, "g"), (all, name: string, call?: string) => (/^(?:typeof|in|void|instanceof)$/.test(name) || (name === "Boolean" && !own(name)) ? "!" : call !== undefined && own(name) && of(name)?.call === true ? "x" : all)));
   };
 
+  /** What a name stands for, asked in its place: a yes or no (`says`: in a page), or the value of each side. */
+  const asking = ({ page, server }: Worth, apart: boolean): [says: boolean | undefined, by: string] => {
+    const [no, yes] = [/^(?:!1|false)$/, /^(?:!0|true)$/];
+    const says = no.test(page!) && yes.test(server!) ? false : yes.test(page!) && no.test(server!) ? true : undefined;
+    return [says, says === undefined ? `(typeof window === "undefined" ? ${server} : ${page})` : apart ? `(${asked(says)})` : asked(says)];
+  };
+  /** `const { isServer, other } = env` inside a function, the object's name being from `at` to `to`: as `const { other } = env, isServer = …` (undefined: nothing of it asks). */
+  const takenIn = (masked: string, at: number, to: number): Edit | undefined => {
+    const x = /(?<![\w$\u0080-\uffff.])(?:const|let)\s*\{([^{}]*)\}\s*=\s*$/.exec(masked.slice(0, at));
+    // (at the top of the file, `of` tells its names)
+    if (x === null || !/^\s*(?:[;,}]|\n|$)/.test(masked.slice(to)) || !/[{(]/.test(masked.slice(0, x.index).replace(/^\s*export/, ""))) return undefined;
+    const keys = takenBy(x[1]!);
+    if (keys === undefined) return undefined;
+    const its = [...keys].flatMap(([name, key]) => {
+      const w = of(masked.slice(at, to), key);
+      return w === undefined || w.changes || w.call || !PLAIN.test(w.page ?? "") || !PLAIN.test(w.server ?? "") ? [] : [{ name, by: asking(w, false)[1] }];
+    });
+    if (its.length === 0) return undefined;
+    const left = [...keys].filter(([name]) => !its.some((i) => i.name === name)).map(([name, key]) => (name === key ? name : `${key}: ${name}`));
+    return { from: x.index + x[0].indexOf("{"), to, by: `{ ${left.join(", ")} } = ${masked.slice(at, to)}${its.map(({ name, by }) => `, ${name} = ${by}`).join("")}` };
+  };
+
   /** Where an item's code uses a name that stands for a question, as itself: not a local of that name, a key or a type. */
   const uses = (it: Item): Edit[] => {
     const [text, masked] = [statementOf(code, it), statementOf(m, it)];
-    const found: { at: number; to: number; end: number; key: string; name: string; worth: Worth }[] = [];
+    const found: { at: number; to: number; end: number; key: string; name: string; worth: Worth; taken?: Edit }[] = [];
     for (const x of masked.matchAll(USES)) {
       const [, name, member] = x;
       if (!own(name!) || it.names.includes(name!)) continue;
       const by = member === undefined ? undefined : of(name!, member);
+      const taken = member === undefined ? takenIn(masked, x.index, x.index + name!.length) : undefined;
+      if (taken !== undefined) found.push({ at: x.index, to: x.index + name!.length, end: x.index + name!.length, key: name!, name: name!, worth: { call: false, page: undefined, server: undefined }, taken });
       const worth = by ?? of(name!);
       if (worth === undefined || worth.changes || !PLAIN.test(worth.page ?? "") || !PLAIN.test(worth.server ?? "")) continue;
       const to = by === undefined ? x.index + name!.length : x.index + x[0].length;
@@ -299,10 +373,9 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
       const free = all === found.length && count(without) === 0 ? found : found.filter((u) => count(`${text.slice(0, u.at)}$fk_one${text.slice(u.to)}`) === all - 1);
       const lead = leadOf(it, text);
       return free.flatMap((u) => {
-        const { at, end, name, worth: { page, server } } = u;
-        const [no, yes] = [/^(?:!1|false)$/, /^(?:!0|true)$/];
-        const says = no.test(page!) && yes.test(server!) ? false : yes.test(page!) && no.test(server!) ? true : undefined;
-        const by = says === undefined ? `(typeof window === "undefined" ? ${server} : ${page})` : TAKES.test(masked.slice(end)) ? `(${asked(says)})` : asked(says);
+        const { at, end, name, worth } = u;
+        if (u.taken !== undefined) return { from: lead + u.taken.from, to: lead + u.taken.to, by: u.taken.by };
+        const [says, by] = asking(worth, TAKES.test(masked.slice(end)));
         if (isShort(u)) return { from: lead + at, to: lead + end, by: `${name}: ${by}` };
         return by.startsWith("(") && goesOn(lead + at) ? [] : { from: lead + at, to: lead + end, by };
       });

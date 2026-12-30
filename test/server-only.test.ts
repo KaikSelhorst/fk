@@ -998,11 +998,11 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
       setup(`if (${is}) db.on("x"); else list.push(1);`),
       setup(`if (${is}) db.on("x"); else made.go();`),
     ];
-    for (const on of [...each("isServer"), ...each('(typeof window === "undefined")')]) expect([on, /\bdb\b|connect/.test(page(on)), /track\(|document\.title|starting|go\(\)|seen\+\+|list\.push/.test(page(on))]).toEqual([on, false, true]);
+    for (const on of [...each("isServer"), ...each('(typeof window === "undefined")'), ...each("!globalThis.window", "globalThis.window")]) expect([on, /\bdb\b|connect/.test(page(on)), /track\(|document\.title|starting|go\(\)|seen\+\+|list\.push/.test(page(on))]).toEqual([on, false, true]);
     // (asked in a way that is not read inside a function)
-    for (const on of each("!globalThis.window", "globalThis.window").slice(0, -3))
+    for (const on of each("!Boolean(globalThis.window)", "Boolean(globalThis.window)").slice(0, -3))
       expect(() => read(on)).toThrow(/^routes\/x\.tsx:\d+: this statement names db(?: \(by \w+\))?, which only the server's code uses \(load, or a server function\), where a page never runs it: fk cannot take that part out of it, and does not send it to the browser\. fk expected typeof window === "undefined" written there/);
-    for (const [does, name] of [["seen++", "seen"], ["list.push(1)", "list"], ["made.go()", "made"]]) expect(() => read(setup(`if (!globalThis.window) db.on("x"); else ${does};`))).toThrow(`routes/x.tsx:9: this statement uses db (by setup), which only the server's code uses (load, or a server function), and ${name} (by setup), which the browser's does`);
+    for (const [does, name] of [["seen++", "seen"], ["list.push(1)", "list"], ["made.go()", "made"]]) expect(() => read(setup(`if (!Boolean(globalThis.window)) db.on("x"); else ${does};`))).toThrow(`routes/x.tsx:9: this statement uses db (by setup), which only the server's code uses (load, or a server function), and ${name} (by setup), which the browser's does`);
     // nothing of it is for the page, or the page uses the server's there too: it goes
     const none = (is: string) => [
       setup(`if (${is}) db.on("x");`),
@@ -1242,6 +1242,40 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     });
     for (const [total, on, quote] of [["withTax(cart.n)", 'if (typeof window !== "undefined") start(total());', "withTax(100)"], ["withTax(cart.n)", "start(total());", "100"]] as const) expect([total, on, app(total, on, quote).marks]).toEqual([total, on, ["KEEP_START"]]);
     for (const total of ["withTax(cart.n)", "withTax(20)"]) expect([total, app(total, "start(total());", "withTax(100)").err.includes("lib/cart.ts:5: this statement uses")]).toEqual([total, true]);
+  });
+
+  test("the side asked inside a function, or by globalThis, takes the server's part out too (#589)", () => {
+    const Q = 'typeof window === "undefined"', IF = 'if (isServer) db.on("x"); else start("p");';
+    const inside = (body: string) => `function setup() {\n  ${body}\n}\nsetup();`;
+    /** what a page does with a code, and whether it names the connection */
+    const runs = (code: string): [string, boolean] => {
+      const got: string[] = [];
+      const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code).replace(/^export const load\b.*$/gm, "").replace(/^import .*$/gm, "");
+      const page: Record<string, unknown> = { document: {} };
+      page.window = page;
+      new Function("window", "globalThis", "start", "db", js)(page, page, (...x: unknown[]) => void got.push(JSON.stringify(x)), { on: () => got.push("db"), all: () => 0 });
+      return [got.join(), /\bdb\b/.test(js)];
+    };
+    const away = [
+      ...[`const isServer = ${Q};\n  ${IF}`, `const isBrowser = typeof window !== "undefined", isServer = !isBrowser;\n  ${IF}`, `let isServer = ${Q};\n  ${IF}`, `const isServer = ${Q} && Date.now() > 0;\n  ${IF}`, `const side = ${Q} ? "server" : "page";\n  if (side === "server") db.on("x"); else start(side);`, `const isServer = ${Q};\n  if (!isServer) return start("p");\n  db.on("x");`],
+      // the name is a parameter's, a key's, a text's, or another block's too
+      ...[`const isServer = ${Q};\n  [true, false].forEach((isServer) => { if (isServer) start("a"); else start("b"); });\n  ${IF}`, `const isServer = ${Q};\n  start({ isServer, k: { isServer: 1 } }.k.isServer, { isServer }, "isServer", \`\${isServer} isServer\`);\n  ${IF}`, `{ const isServer = ${Q}; ${IF} }\n  { const isServer = "own"; start(isServer); }`, `const isServer = ${Q};\n  const g = (a, isServer = ${Q}, c = isServer) => [a, isServer, c];\n  start(g(1, 5), g(1), isServer);\n  ${IF}`, `const { a, isServer = ${Q}, b = isServer } = { isServer: 9 };\n  start(b);`, `const isServer = ${Q};\n  { let isServer = ${Q}; isServer = 3; start(isServer); }\n  ${IF}`],
+      ...["!globalThis.window", "globalThis.window === undefined", "globalThis.document == null", 'typeof globalThis.window === "undefined"', '!("window" in globalThis)'].flatMap((q) => [`if (${q}) db.on("x"); else start("p");`, `return ${q} ? db.on("x") : start("p");`, `const isServer = ${q};\n  ${IF}`]),
+      `if (globalThis.window) start("p"); else db.on("x");`, `globalThis.window && start("p");\n  !globalThis.window && db.on("x");`,
+    ].map(inside);
+    away.push(`const env = { isServer: ${Q}, n: 1 };\n${inside(`const { isServer, n } = env;\n  start(n);\n  ${IF}`)}`, `const env = { server: ${Q}, n: 1 };\nconst { server: isServer, n } = env;\nstart(n);\n${IF}`, `const { isServer } = { isServer: ${Q} };\n${IF}`, `let isServer = ${Q};\n${inside(IF)}`, `const isServer = "mine";\n${inside(`const isServer = ${Q};\n  ${IF}`)}\nstart(isServer);`);
+    // what cannot be told is as it was
+    const stays = [
+      ...["isServer = true;", "[isServer] = [true];", "({ isServer } = { isServer: true });", "for (isServer of [true]) start(1);", "(() => { isServer = true; })();"].map((w) => inside(`let isServer = ${Q};\n  ${w}\n  ${IF}`)),
+      ...["isServer = true;", "[isServer] = [true];", "for (isServer of [true]) start(1);"].map((w) => `let isServer = ${Q};\n${w}\n${inside(IF)}`),
+      `const env = { isServer: ${Q} };\nenv.isServer = true;\nconst { isServer } = env;\n${inside(IF)}`, inside('const w = globalThis.window;\n  if (w === globalThis.window) db.on(1);\n  start(typeof w, (globalThis.window || 1) === w, globalThis.window?.k);'), 'function setup(globalThis) {\n  if (!globalThis.window) db.on("x"); else start("p");\n}\nsetup({});', 'function setup(window) {\n  const isServer = typeof window === "undefined";\n  if (isServer) db.on("x"); else start("p");\n}\nsetup();',
+    ];
+    for (const [rows, names] of [[away, false], [stays, true]] as const)
+      for (const on of rows) {
+        const code = `import { db, start } from "./x";\n${on}\nexport const load = () => db.all();\n`;
+        const page = forPage(withoutServerOnly(code, [], true, "ts", "routes/x.ts"), "ts");
+        expect([on, ...runs(page), page.includes("$fk_")]).toEqual([on, runs(code)[0], names, false]);
+      }
   });
 
   test("what a .js module imports and names nowhere still loads, beside an export only load uses (#590)", () => {
