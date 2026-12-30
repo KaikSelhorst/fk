@@ -267,6 +267,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In a `.js` or `.jsx` module with an export only `load` uses, an import that nothing
   names loads its module in the browser again, for what it does then
   (`customElements.define(…)`), as it does in one with nothing of the server's (#590)
+- What is for the server is no longer sent when the side is asked inside a function by a
+  constant of its own (`const isServer = typeof window === "undefined"`), by
+  `!globalThis.window` or `"window" in globalThis`, by a `let` that nothing writes to, or
+  by a name taken from an object (`const { isServer } = env`) (#589)
 - In code with no semicolons, a comment that starts on a statement's line and ends on
   another (`const db = connect(url) /* the pool:`, `one for all */`) no longer stops the
   build, below an `import` too (#580)

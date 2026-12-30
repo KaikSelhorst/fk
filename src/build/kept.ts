@@ -96,9 +96,78 @@ export function asJavaScript(code: string, loader: "tsx" | "ts" | "js"): string 
   }
 }
 
-/** A name of the page's, where the code means the global: Bun's parser puts it there, in place of `window`. */
-const GLOBAL = /\$fk_(window|document)(?![\w$\u0080-\uffff])/g;
-const TYPEOF = /typeof \$fk_(?:window|document)(?![\w$\u0080-\uffff]|\s*(?:\??\.|\[|\())/g;
+/** A name of the page's, where the code means the global: Bun's parser puts it there, in place of `window` (`globalThis.window`: `$fk_at_window`). */
+const GLOBAL = /\$fk_(window|document|globalThis)(?![\w$\u0080-\uffff])/g;
+const AT = /(?:globalThis\.)?\$fk_at_(window|document)(?![\w$\u0080-\uffff])/g;
+/** (a key of it, or a call of it, is not it) */
+const IT = "(?:window|document)(?![\\w$\\u0080-\\uffff.[(\u0060?])";
+const TYPEOF = new RegExp(`typeof \\$fk_(?:at_)?${IT}`, "g");
+/** What a value starts after: `a === globalThis.window ? …` is not `globalThis.window ? …`. */
+const VALUE = "(?<=(?:^|[)\\]}([{,;:?]|&&|\\|\\||\\?\\?|=>|[^=!<>]=|(?<![\\w$\\u0080-\\uffff.])(?:return|else|do|case))\\s*)";
+const NOTHING = new RegExp(`${VALUE}\\$fk_at_${IT} ([!=])==? (?:undefined|null|void 0)(?![\\w$\\u0080-\\uffff.[(])`, "g");
+const TRUTHY = new RegExp(`(?<=!|\\b(?:if|while) \\()\\$fk_at_${IT}(?=\\)|(?<=!\\$fk_at_\\w+))|${VALUE}\\$fk_at_${IT}(?= (?:\\?|&&) )`, "g");
+const IN = new RegExp(`${VALUE}"(?:window|document)" in \\$fk_globalThis(?![\\w$\\u0080-\\uffff.[(])`, "g");
+
+/** The question asked by `globalThis`, answered: `!globalThis.window`, `globalThis.window === undefined`, `"window" in globalThis` (#589). */
+const answeredAt = (js: string, page: boolean) =>
+  js
+    .replace(NOTHING, (_, is) => String((is === "=") !== page))
+    .replace(TRUTHY, page ? "true" : "(void 0)")
+    .replace(IN, String(page));
+
+/** What a constant declared inside a function is, when it asks: `const isServer = typeof $fk_window === "undefined"`. */
+const DECLARED = /^([ \t]+(const|let) (?:[^;\n]*, )?)((?!\$fk_[dw]\d)[\w$\u0080-\uffff]+) = [^,;\n]*\$fk_/m;
+const MARKS = /(?:\$fk_[udw]\d+_)+/g;
+const IS = /^\$fk_is\((!0|!1|true|false|-?\d+|"(?:[^"\\]|\\.)*")\);?$/;
+const defining = (js: string, define: Record<string, string>) => new Bun.Transpiler({ loader: "js", define: { ...define, "process.env.NODE_ENV": "process.env.NODE_ENV" }, deadCodeElimination: false }).transformSync(js);
+
+/**
+ * `js`, as Bun writes it, with the constants that ask inside a function named apart (`$fk_d0_isServer`), and what
+ * names them in their block, or is called so there, too (`$fk_u0_isServer`): Bun then tells the first of these from
+ * a parameter, a key, or a text (see `given`).
+ */
+function apart(js: string): string {
+  // (few modules have one. A bound: a bundled package may have many)
+  for (let k = 0, x; k < 100 && (x = DECLARED.exec(js)) !== null; k++) {
+    const [at, m] = [x.index + x[1]!.length, mask(js, false)];
+    let [from, to, depth] = [at, at, 0];
+    while (--from >= 0) if (")]}".includes(m[from]!)) depth++;
+      else if ("([{".includes(m[from]!) && depth-- === 0) break;
+    depth = 0;
+    for (; to < m.length; to++) if ("([{".includes(m[to]!)) depth++;
+      else if (")]}".includes(m[to]!) && depth-- === 0) break;
+    const name = x[3]!;
+    const its = new RegExp(`(?<![\\w$\\u0080-\\uffff])${name.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g");
+    const marked = (use: string, declared = use) => {
+      const uses = (part: string) => part.replace(its, (n) => use + n);
+      return js.slice(0, from + 1) + uses(js.slice(from + 1, at)) + declared + name + uses(js.slice(at + name.length, to)) + js.slice(to);
+    };
+    const [use, all] = [`$fk_u${k}_${name}`, marked(`$fk_u${k}_`, `$fk_d${k}_`)];
+    // (one that is written to is not what it was: it keeps its name, whatever one around it is)
+    js = x[2] === "let" && defining(defining(all, { [use]: "true" }), { [use]: "$fk_left" }).includes("$fk_left") ? marked(`$fk_w${k}_`) : all;
+  }
+  return js;
+}
+
+/** `js` (see apart) with what its constants are written where they are named. */
+function given(js: string): string {
+  const known: Record<string, string> = {};
+  for (let more = true; more; ) {
+    more = false;
+    for (const [, k, value] of js.matchAll(/\$fk_d(\d+)_[\w$\u0080-\uffff]+ = ([^,;\n]*)/g)) {
+      const use = `$fk_u${k}_`;
+      if (use in known) continue;
+      try {
+        const is = IS.exec(reached(`$fk_is(${value});`).trim())?.[1];
+        if (is !== undefined) (known[use] = is === "!0" ? "true" : is === "!1" ? "false" : is), (more = true);
+      } catch {
+        // (cut at a comma of its own: not told)
+      }
+    }
+    if (more) js = defining(js, Object.fromEntries([...js.matchAll(/(\$fk_u\d+_)[\w$\u0080-\uffff]+/g)].filter(([, use]) => use! in known).map(([name, use]) => [name, known[use!]!])));
+  }
+  return js.replace(MARKS, "");
+}
 
 /** A module that asks `typeof window` or `typeof document`: as Bun writes it, and with the answer given. */
 export interface Asked {
@@ -109,7 +178,7 @@ export interface Asked {
 }
 
 /** (its text first: most modules do not ask, and are not read) */
-export const asksWindow = (code: string) => /\btypeof\b/.test(code) && /\b(?:window|document)\b/.test(code);
+export const asksWindow = (code: string) => /\b(?:typeof|globalThis)\b/.test(code) && /\b(?:window|document)\b/.test(code);
 
 /**
  * `typeof window` and `typeof document`, answered (undefined: the code does not ask). With "object", what they are
@@ -122,16 +191,26 @@ export function askWindow(code: string, loader: "tsx" | "ts" | "js", own: (name:
   if (!asksWindow(code)) return undefined;
   let out: string;
   try {
-    const names = ["window", "document"].filter((n) => !own(n)).map((n) => [n, `$fk_${n}`]);
+    const names = ["window", "document", "globalThis"].filter((n) => !own(n)).map((n) => [n, `$fk_${n}`]);
+    if (!own("globalThis")) names.push(...["window", "document"].map((n) => [`globalThis.${n}`, `$fk_at_${n}`]));
     out = new Bun.Transpiler({ loader, define: { ...Object.fromEntries(names), "process.env.NODE_ENV": "process.env.NODE_ENV" }, deadCodeElimination: false, autoImportJSX: true, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(code);
+    // (as it writes `typeof globalThis.window`)
+    out = out.replace(/typeof \(0, (\$fk_at_\w+)\)/g, "typeof $1");
   } catch {
     // (its own error comes with the build)
     return undefined;
   }
-  const as = (is?: string) => (is === undefined ? out : out.replace(TYPEOF, is)).replace(GLOBAL, "$1");
-  const page = as('"object"');
-  const plain = as();
-  return page === plain ? undefined : { code: plain, page, server: as('"undefined"') };
+  const back = (js: string) => js.replace(AT, "globalThis.$1").replace(GLOBAL, "$1");
+  const plain = back(out);
+  const as = (js: string, page: boolean) => answeredAt(js.replace(TYPEOF, page ? '"object"' : '"undefined"'), page);
+  if (as(out, true) === out) return undefined;
+  try {
+    const marked = apart(out);
+    const [page, server] = [true, false].map((side) => (marked === out ? as(out, side) : given(as(marked, side))));
+    return { code: plain, page: back(page!), server: back(server!) };
+  } catch {
+    return { code: plain, page: back(as(out, true)), server: back(as(out, false)) };
+  }
 }
 
 /** `code` without what never runs (`if ("object" === "undefined")`, or what follows such a `return`). */
