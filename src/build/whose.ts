@@ -23,6 +23,19 @@ import type { sidesOf } from "./side";
 import { mask } from "./server-fns";
 import { assigned, codeOf, doing, neverRun, type Part, type Scan, statementOf } from "./split";
 
+/** A code without the `=` of its functions' default values: `function setup(n = 1)` writes to nothing. */
+function withoutDefaults(m: string): string {
+  let r = m;
+  for (const x of m.matchAll(/\)\s*(?:=>|\{)/g)) {
+    let [at, depth] = [x.index, 0];
+    do depth += m[at] === ")" ? 1 : m[at] === "(" ? -1 : 0;
+    while (depth > 0 && --at >= 0);
+    if (at < 0 || /(?<![\w$\u0080-\uffff.])(?:if|for|while|switch)\s*$/.test(m.slice(0, at))) continue;
+    r = r.slice(0, at) + m.slice(at, x.index).replace(/(?<![=!<>])=(?![=>])/g, ",") + r.slice(x.index);
+  }
+  return r;
+}
+
 /** What the build writes the value of. */
 export const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 /** What only a server has. */
@@ -44,7 +57,7 @@ const ENDS = /^(?:function\s*\*?\s*[\w$\u0080-\uffff]*\s*(?:<[^()]*>\s*)?\(\)(?:
 /** What a page does as it runs: a call, a write. */
 const ACTS = /(?<![\w$\u0080-\uffff.])(?:new|delete|import|await|yield)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\+\+|--|(?<![=!<>])=(?![=>])/;
 /** What reads as one, and is not: an error, a new name's `=`, a method's or a function's own name, `if (`, a function called at once. */
-const NO_ACT = /(?<![\w$\u0080-\uffff.])(?:throw(?![\w$\u0080-\uffff])[^;]*;?|(?:const|let|var)\s+[\w$\u0080-\uffff]+\s*=(?!=)|(?:function\s*\*?\s*[\w$\u0080-\uffff]*|if|for|while|switch|catch|return|typeof|void|async)\s*(?=\()|[\w$\u0080-\uffff]+\s*(?=\([^()]*\)\s*\{))|(?<=\})\s*\)\s*(?=\()/g;
+const NO_ACT = /(?<![\w$\u0080-\uffff.])(?:throw(?![\w$\u0080-\uffff])[^;]*;?|(?:const|let|var)\s+[\w$\u0080-\uffff]+\s*=(?!=)|(?:(?:async\s+)?function\s*\*?\s*[\w$\u0080-\uffff]*|if|for|while|switch|catch|return|typeof|void|async)\s*(?=\()|[\w$\u0080-\uffff]+\s*(?=\([^()]*\)\s*\{))|(?<=\})\s*\)\s*(?=\()/g;
 /** A call of a name, or of a member of it (or of what `new Name()` gives). */
 const CALL = /(?<![\w$\u0080-\uffff.])(?:new\s+)?([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)(?:(?<=\bnew\s+[\w$\u0080-\uffff]+)\s*\([^()]*\)(?=\s*\.))?(?:\s*\.\s*[\w$\u0080-\uffff]+)?\s*(?=\()/g;
 /** A masked code without what is inside its brackets. */
@@ -181,7 +194,7 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
       // (one that names nothing of the module's may do something all the same: `console.log("page")`)
       const js = sides.run(statementOf(code, items[k]!), statementOf(m, items[k]!))?.page;
       const names = js === undefined ? new Set(page) : named(js, page, "js");
-      ran.set(k, (r = { names: page.filter((n) => names.has(n)), does: js === undefined ? "f()" : mask(js).replace(NO_ACT, " ") }));
+      ran.set(k, (r = { names: page.filter((n) => names.has(n)), does: js === undefined ? "f()" : withoutDefaults(mask(js)).replace(NO_ACT, " ") }));
     }
     return r;
   };
@@ -263,6 +276,10 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
         }
       }
       const [there, here] = [onlyServer(both), onlyServer(page)];
+      // (`cart` is only an unused export's, and says nothing; `withTax`, that it uses too, is a function `load` calls:
+      // the statement may be the page's, `start(total())`)
+      const common = there === undefined || onlyServer(both, sure) !== undefined ? [] : both.mine.filter(sure);
+      if (common.length > 0) return { is: "either", name: nameOf(common.find((j) => !namesOf(j).both.some((n) => declared.get(n)?.some((x) => common.includes(x)))) ?? common[0]!), by: there, shared: false };
       if (there !== undefined) return { is: "server", name: there };
       if (here !== undefined) return { is: "lost", name: here, only: !declared.has(here) };
     }
