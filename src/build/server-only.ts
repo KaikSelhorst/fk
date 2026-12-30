@@ -201,7 +201,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       yield* live;
       yield* split;
     };
-    const whose = whoseOf(code, a, loader, sides.inPage);
+    const whose = whoseOf(code, a, loader, sides);
     const whoseIs = (k: number): Whose =>
       whose.is(k, { server: (j) => (removed.has(j) || isLoad(j)) && !pages.has(j), live: (j) => pages.has(j), load: (j) => loads.has(j), used: staying });
     /** it names what another statement of the page's does, and is not told to be the page's too */
@@ -220,7 +220,11 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       });
       more = stay.length > 0;
       left = left.filter((k) => !stay.includes(k));
-      for (const k of stay) keep([k], isLent(k) ? lent : pages);
+      for (const k of stay) {
+        // (its arm for the server goes, as that of one that is split does: an import it names may not be there, see server-exports.ts)
+        armsCut.push(...neverRun(m, doing(items[k]!), sides.inPage));
+        keep([k], isLent(k) ? lent : pages);
+      }
       if (more) continue;
       // one that names a text or a function of the server's code, and is the page's: so is what it names (#569)
       for (const k of left.filter((k) => inPage(k).some((j) => theirs(j, imported)))) {
@@ -263,7 +267,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     };
     /** stops for one that would go, and may be the page's (#569) */
     const told = (k: number, whole: boolean) => {
-      const { is, name, only, by, shared } = whoseIs(k);
+      const { is, name, only, by, shared, hidden } = whoseIs(k);
       // (what is left of it is the page's: only an arm goes)
       if (is !== "either" && !(is === "lost" && whole)) return;
       // (a constant may do no more than hold a value: `const size = config.size`; one the server's code alone names is its own)
@@ -276,6 +280,8 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
           ? `${at} is for the browser, and uses ${name}, which only a server has. fk expected what it gives to be sent with the page's data, by load, or by a server function.`
           : is === "lost"
             ? `${at} is for the browser, and uses ${uses}: fk does not send it to the browser. fk expected ${name} in a module of its own, that both import, or a value of its own for this statement.`
+            : hidden
+              ? `${at} uses ${uses}, and names ${by} where a page never runs it: fk cannot take that part out of it, and does not send it to the browser. fk expected typeof window === "undefined" written there, or that part in a statement of its own.`
             : `${at} uses ${uses}${by === undefined ? "" : `, and ${by}, which ${shared ? "either side may call" : "nothing else of the page's does"}`}: fk cannot tell which of the two it is for, and does not send ${name} to the browser. fk expected it inside if (typeof window !== "undefined") { … } when it is for the browser, or if (typeof window === "undefined") { … } when it is for the server.`,
       );
     };

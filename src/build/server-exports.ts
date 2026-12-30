@@ -199,7 +199,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
     const isPages = ({ path, k }: { path: string; k: number }, known: Map<string, Set<number>>) => {
       const mod = read(path)!;
       let whose = tells.get(path);
-      if (whose === undefined) tells.set(path, (whose = whoseOf(mod.code, mod, "js", sidesOf(mod.code, mod, "js", importedBy(path)).inPage)));
+      if (whose === undefined) tells.set(path, (whose = whoseOf(mod.code, mod, "js", sidesOf(mod.code, mod, "js", importedBy(path)))));
       const used = side.items.get(path) ?? new Set<number>();
       let its = known.get(path);
       if (its === undefined) known.set(path, (its = new Set([...used].filter((j) => !lent.get(path)?.has(j)))));

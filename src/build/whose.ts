@@ -12,6 +12,10 @@
 //   - else it runs on both sides, and stays, but for what fk cannot tell: an import that nothing of the page's names
 //     (`track(API)` is as `createTable(API)`), `fetch`, which each visitor would call, or a list, an object or a
 //     secret, which would be sent. The build stops.
+//
+// One that stays goes without its arm for the server (`if (isServer) db.on(…); else start(API)`). Such a part inside
+// the page's own, or in a function it calls, is not taken out, and Bun reads the imports it names before it drops it:
+// the build stops, unless `typeof window` is written there, which Bun answers first.
 import { isBuiltin } from "node:module";
 import { askWindow, BROWSER, holdsSecret, named, reached } from "./kept";
 import type { sidesOf } from "./side";
@@ -58,6 +62,8 @@ export interface Whose {
   /** the import nothing of the page's names (`either`), or what either side may call (`shared`) */
   by?: string;
   shared?: boolean;
+  /** `by` is where a page never runs it, inside the page's own code: `if (!isServer) go()`, and `go` asks `isServer` */
+  hidden?: boolean;
 }
 
 /** What one side uses, as far as it is known. */
@@ -76,10 +82,13 @@ export interface Known {
 interface Names {
   page: string[];
   both: string[];
+  /** what is of `page` only where a constant (`isServer`) says that a page never runs it: Bun reads the imports there all the same */
+  hidden?: string[];
 }
 
-/** Tells whose the statements of a module (`code`, read by scan) are; `answer`: what its questions of the side answer in a page (see side.ts). */
-export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan, "m" | "items" | "declared" | "imports">, loader: "tsx" | "ts" | "js", answer: ReturnType<typeof sidesOf>["inPage"]) {
+/** Tells whose the statements of a module (`code`, read by scan) are; `sides`: what its questions of the side answer (see side.ts). */
+export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan, "m" | "items" | "declared" | "imports">, loader: "tsx" | "ts" | "js", sides: ReturnType<typeof sidesOf>) {
+  const answer = sides.inPage;
   const from = new Map(imports.flatMap((d) => [...d.named.map(([, l]) => l), ...(d.ns === undefined ? [] : [d.ns])].map((l) => [l, d.spec] as const)));
   const spaces = new Set(imports.flatMap((d) => d.ns ?? []));
   const own = (n: string) => declared.has(n) || from.has(n);
@@ -116,6 +125,18 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
       known.set(k, (r = { page: [...page], both: [...page].filter((n) => server.has(n) && common.has(n)) }));
     }
     return r;
+  };
+
+  /** what an item names only where a page never runs it, though its code there is not taken out (asked for a few) */
+  const hiddenIn = (k: number): string[] => {
+    const r = namesOf(k);
+    if (r.hidden !== undefined) return r.hidden;
+    const names = r.page.filter((n) => from.has(n) || CALLS.includes(n));
+    const run = names.length === 0 ? undefined : sides.run(statementOf(code, items[k]!), statementOf(m, items[k]!));
+    if (run === undefined) return (r.hidden = []);
+    const [page, all] = [named(run.page, names, "js"), named(run.all, names, "js")];
+    const modules = (js: string): string[] => js.match(/\$fkimp\([^()]*\)/g) ?? [];
+    return (r.hidden = names.filter((n) => all.has(n) && (!page.has(n) || (n === "$fkimp" && modules(run.all).some((x) => !modules(run.page).includes(x))))));
   };
 
   /** the code of an item's value, masked */
@@ -164,7 +185,7 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
   const theirs = new Set<string>();
   const is = (k: number, { server, live, load, used }: Known): Whose => {
     /** what it names, by itself and through what the page's code does not use */
-    const reach = (of: keyof Names) => {
+    const reach = (of: "page" | "both") => {
       const [its, others] = [new Set<number>(), new Set<string>()];
       const next = [k];
       for (let i = next.pop(); i !== undefined; i = next.pop())
@@ -173,7 +194,7 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
           if (js === undefined) others.add(n);
           else for (const j of js) if (j !== k && !its.has(j)) its.add(j), live(j) || load(j) || next.push(j);
         }
-      return { mine: [...its].filter(server), others: [...others] };
+      return { mine: [...its].filter(server), others: [...others], its: [k, ...[...its].filter((j) => !live(j) && !load(j))] };
     };
     const nameOf = (j: number) => items[j]!.names[0]!;
     const onlyServer = ({ mine, others }: ReturnType<typeof reach>): string | undefined => {
@@ -184,16 +205,20 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     const [there, here] = [onlyServer(both), onlyServer(page)];
     if (there !== undefined) return { is: "server", name: there };
     if (here !== undefined) return { is: "lost", name: here, only: !declared.has(here) };
-    if (both.mine.length === 0 || both.others.some((n) => BROWSER.includes(n) && !from.has(n))) return { is: "page", name: "" };
     /** an import the page's code names (not where there is no window only) */
     const taken = (n: string) => {
       if (theirs.has(n)) return true;
       for (const j of used()) if (items[j]!.refs.has(n) && namesOf(j).page.includes(n)) return theirs.add(n), true;
       return false;
     };
+    const byOf = (n: string) => ({ by: n === "$fkimp" ? "import()" : n, shared: !from.has(n) });
+    // (an arm inside the page's own, or in a function it calls: it is not taken out)
+    const never = page.mine.length === 0 ? undefined : page.others.find((n) => (!from.has(n) || !taken(n)) && page.its.some((i) => hiddenIn(i).includes(n)));
+    if (never !== undefined) return { is: "either", name: nameOf(page.mine[0]!), ...byOf(never), hidden: true };
+    if (both.mine.length === 0 || both.others.some((n) => BROWSER.includes(n) && !from.has(n))) return { is: "page", name: "" };
     // (of a namespace, the page may name another of its)
     const by = both.others.find((n) => !from.has(n) || ((!taken(n) || spaces.has(n)) && from.get(n) !== "fk"));
-    if (by !== undefined) return { is: "either", name: nameOf(both.mine[0]!), by: by === "$fkimp" ? "import()" : by, shared: !from.has(by) };
+    if (by !== undefined) return { is: "either", name: nameOf(both.mine[0]!), ...byOf(by) };
     const sent = both.mine.find((j) => !(isFunction(j) || isValue(j)) || holdsSecret(statementOf(code, items[j]!), nameOf(j)));
     return sent !== undefined ? { is: "either", name: nameOf(sent) } : { is: "page", name: "" };
   };
