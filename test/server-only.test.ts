@@ -1012,6 +1012,10 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
       setup(`db.on("x"); if (!${is}) track(1);`),
       `const b = () => { if (${is}) db.on("x"); };\nfunction setup() { b(); }\nsetup();`,
       `(async () => { if (${is}) await db.on("x"); })();`,
+      `async function setup() { if (${is}) await db.on("x"); }\nsetup();`,
+      `(async function () { if (${is}) await db.on("x"); })();`,
+      // (a default value is no write)
+      `function setup(n = 1, { a = 2 } = {}) { if (${is}) db.on("x"); }\nsetup();`,
       `class Boot { go() { if (${is}) db.on("x"); } }\nnew Boot().go();`,
       `const boot = { go() { if (${is}) db.on("x"); } };\nboot.go();`,
     ];
@@ -1107,6 +1111,25 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     const b = built(files);
     expect([b.err, b.marks]).toEqual(["", keeps.sort()]);
   }, 30_000);
+
+  test("a statement of the page's whose function uses what load uses too does not go with nothing said (#582)", () => {
+    // `total` is exported, and nothing imports it; `quote` is load's
+    const read = (on: string) => withoutServerOnly(`import { createCart, start } from "./cart";\nconst cart = createCart();\n${on}\nexport const quote = () => withTax(100);\nexport const label = "x";\n`, [], false, "ts", "lib/cart.ts", new Set(["total", "quote"]), (n) => n === "label", undefined, undefined, (n) => n === "quote");
+    for (const [has, by] of [
+      ["const withTax = (n: number) => n * 2;\nexport const total = () => withTax(cart.sum);", "withTax (by total)"],
+      ["const TAX = 2, withTax = (n: number) => n * TAX;\nexport const total = () => cart.sum * TAX;", "TAX (by total)"],
+      ["const withTax = (n: number) => n * 2;\nexport function total() { return start(cart.sum * withTax(1)); }", "withTax (by total)"],
+    ] as const)
+      expect(() => read(`${has}\nstart(total());`)).toThrow(`lib/cart.ts:5: this statement uses ${by}, which only the server's code uses (load, or a server function), and cart, which nothing else of the page's does: fk cannot tell which of the two it is for`);
+    // for the browser, or with nothing `load` uses, it runs; without `cart` too, `start` may be for either
+    const app = (total: string, on: string, quote: string) => built({
+      "lib/make.ts": 'export const make = (n: number) => ({ n: n + Math.random() });\nexport const start = (n: number) => console.log("KEEP_START", n);\n',
+      "lib/cart.ts": `import { make, start } from "./make";\nconst cart = make(1);\nconst withTax = (n: number) => n * 2;\nexport const total = () => ${total};\n${on}\nexport const quote = () => ${quote};\nexport const label = "x";\n`,
+      "routes/index.tsx": 'import { label, quote } from "../lib/cart";\nexport const load = () => quote();\nexport default () => <p>{label}</p>;\n',
+    });
+    for (const [total, on, quote] of [["withTax(cart.n)", 'if (typeof window !== "undefined") start(total());', "withTax(100)"], ["withTax(cart.n)", "start(total());", "100"]] as const) expect([total, on, app(total, on, quote).marks]).toEqual([total, on, ["KEEP_START"]]);
+    for (const total of ["withTax(cart.n)", "withTax(20)"]) expect([total, app(total, "start(total());", "withTax(100)").err.includes("lib/cart.ts:5: this statement uses")]).toEqual([total, true]);
+  });
 
   test("what is made from what only an unused export names is the page's (#582)", () => {
     const menu = (k: string, on: string, more = "") => ({
