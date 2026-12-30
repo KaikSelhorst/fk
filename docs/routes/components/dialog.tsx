@@ -324,8 +324,10 @@ export default () => {
         <dialog class="dialog" modal={open} enter={pop} leave={drop}>…</dialog>
       `}</Code>
       <p class="note">
-        Opened again while its exit plays, it plays <code>enter</code> again from where the exit got, and stays open: give the{" "}
-        <code>enter</code> where it ends (<code>opacity: 1</code>), since a tween can leave its last values on the element.
+        Opened again while its exit plays, it plays <code>enter</code> again, and stays open. What the two left on the element is taken
+        off once it is closed: an <code>Animation</code> is cancelled, and a tween undone by its <code>revert()</code> (anime.js, GSAP).
+        A library with no <code>revert()</code> (Motion) leaves its last values: write both ends in its <code>enter</code>,{" "}
+        <code>{"{ opacity: [0, 1] }"}</code>.
       </p>
 
       <h3>Closed by your app</h3>
@@ -402,7 +404,7 @@ export default () => {
           [<code>leave</code>, <code>{"<dialog>"}</code>, "a function of the element", "animates it as it closes; what it returns is waited for"],
         ]}
       />
-      <Cost bytes="1,397" />
+      <Cost bytes="2,183" />
 
       <h2>Not included</h2>
       <ul class="points">

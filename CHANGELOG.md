@@ -342,6 +342,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   after it is made. (#657)
 - What is in the `<slot>` of a shadow root fk renders in: its handlers run once (they ran once for
   each shadow root on the way), then those around the slot, which did not run. (#677)
+- A dialog, a popover or a menu whose `leave` holds its end (a preset of `fk/animate`, `el.animate()` with
+  `fill: "forwards"`, a tween of anime.js or GSAP) is seen each time it opens. It was at `opacity: 0`
+  from the second time on, with the page behind a dialog out of reach. (#682)
 - `renderToString()` or `renderToStream()` in a route's `load`, before its first `await`: the
   page answers when it is loaded, as by a link. It was a 500, `null is not an object
   (evaluating 'data[k] = v')`. (#663)

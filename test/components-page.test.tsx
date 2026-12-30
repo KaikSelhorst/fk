@@ -771,6 +771,58 @@ describe.skipIf(!compiled)("components in the page", () => {
     }
   });
 
+  test("dialog, popover, menu: what its exit left on it is taken back once closed, or opened again; what plays in it besides is left (#682)", async () => {
+    for (const kind of ["modal", "popover", "menu"]) {
+      const open = signal(false);
+      const log: string[] = [];
+      let ends: (() => void)[] = [];
+      const plays: object[] = [];
+      /** an animation, as the browser lists it */
+      const animation = (name: string, more: object = {}) => {
+        const a = { pending: true, playState: "running", timeline: {}, finished: new Promise<void>((r) => ends.push(r)), effect: { getComputedTiming: () => ({ endTime: 200 }) }, cancel: () => log.push(`${name} cancelled`), ...more };
+        plays.push(a);
+        return a;
+      };
+      /** a library's: it says itself how it is undone */
+      const tween = (name: string) => ({ then: (done: () => void) => void ends.push(done), revert: () => log.push(`${name} reverted`), cancel: () => log.push(`${name} cancelled`) });
+      let leave: () => unknown = () => (animation("inner"), animation("css", { transitionProperty: "opacity" }), animation("css", { animationName: "out" }), animation("exit"));
+      const enter = () => (log.push("enter"), tween("entry"));
+      await page(() => (
+        <main>
+          {kind === "modal" ? <dialog id="x" modal={open} enter={enter} leave={() => leave()}>x</dialog> : kind === "popover" ? <div id="x" popover={open} enter={enter} leave={() => leave()}>x</div> : <div id="x" menu={open} enter={enter} leave={() => leave()}><button>Copy</button></div>}
+        </main>
+      ));
+      const up = () => (kind === "modal" ? $("x").open : shown("x"));
+      const set = async (on: boolean) => ((open.value = on), await settle(), log.splice(0));
+      // the app's own in it, held at its end
+      animation("app's", { pending: false, currentTime: 900 });
+      $("x").getAnimations = () => [...plays];
+      const took = ["exit cancelled", "inner cancelled", "exit cancelled", "entry reverted"];
+      expect([kind, await set(true)]).toEqual([kind, ["enter"]]);
+      expect([kind, await set(false), up()]).toEqual([kind, [], true]);
+      ends.splice(0).forEach((end) => end());
+      await settle();
+      expect([kind, log.splice(0), up()]).toEqual([kind, took, false]);
+      // opened again while a library's exit plays: taken back first, and that one's end closes nothing after
+      plays.length = 1;
+      leave = () => tween("exit");
+      expect(await set(true)).toEqual(["enter"]);
+      ends = [];
+      await set(false);
+      expect([kind, await set(true), up(), $("x").hasAttribute("data-closing")]).toEqual([kind, ["exit reverted", "entry reverted", "enter"], true, false]);
+      await set(false);
+      expect(ends.length).toBe(2);
+      ends[0]!();
+      await settle();
+      expect([kind, log.splice(0), up(), $("x").hasAttribute("data-closing")]).toEqual([kind, [], true, true]);
+      ends[1]!();
+      await settle();
+      expect([kind, log.splice(0), up(), $("x").hasAttribute("data-closing")]).toEqual([kind, ["exit reverted", "entry reverted"], false, false]);
+      stop!();
+      host.remove();
+    }
+  });
+
   test("dialogs of one signal: another opened while one's exit plays: that exit is played once, to its end (#600)", async () => {
     const which = signal<string | null>(null);
     const ends: (() => void)[] = [];
