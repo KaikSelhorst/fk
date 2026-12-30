@@ -90,7 +90,7 @@ export const isHost = (name: string, value: string | number) => /^(?:host(?:name
 /** `code` as JavaScript, for what scan() cannot read (a namespace); undefined when Bun cannot either. */
 export function asJavaScript(code: string, loader: "tsx" | "ts" | "js"): string | undefined {
   try {
-    return new Bun.Transpiler({ loader, trimUnusedImports: loader !== "js", define: { "process.env.NODE_ENV": "process.env.NODE_ENV" }, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(code);
+    return new Bun.Transpiler({ loader, trimUnusedImports: loader !== "js", autoImportJSX: true, define: { "process.env.NODE_ENV": "process.env.NODE_ENV" }, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(code);
   } catch {
     return undefined;
   }

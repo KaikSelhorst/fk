@@ -208,6 +208,8 @@ const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx"
     exports: { eliminate: load ? ["load", "paths"] : [] },
     trimUnusedImports: true,
     deadCodeElimination: true,
+    // (its output may be what is used: the JSX the compiler left is calls in it, of what it imports)
+    autoImportJSX: true,
     // left for the build's define: the transpiler would write this process's value
     define: { "process.env.NODE_ENV": "process.env.NODE_ENV" },
     tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } },
