@@ -605,6 +605,48 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect($("in").hasAttribute("aria-activedescendant")).toBe(false);
   });
 
+  test("toast: read out where the page is not inert, the modal dialog on top; as that one closes, once it is closed (#615)", async () => {
+    const [edit, sure] = [signal(false), signal(false)];
+    const toasts = signal<string[]>([]);
+    let done = () => {};
+    const say = (t: string) => (toasts.value = [...toasts.value, t]);
+    await page(() => (
+      <main>
+        <dialog id="sure" modal={sure}><button id="yes" onClick={() => say("Deleted")}>Yes</button></dialog>
+        <button id="open" opens={edit}>Edit</button>
+        <dialog id="edit" modal={edit} leave={() => new Promise<void>((r) => (done = r))}>
+          <button id="save" onClick={() => say("Not saved")}>Save</button>
+          <button id="ask" opens={sure}>Delete</button>
+          <button id="close" onClick={() => (say("Saved"), (edit.value = false))}>Done</button>
+        </dialog>
+        <ol>{toasts.value.map((t) => <li toast={toasts} value={t} data-duration="0">{t}</li>)}</ol>
+      </main>
+    ));
+    // where they are read out, and the last one
+    const read = async () => {
+      await new Promise((r) => setTimeout(r, 330));
+      const r = document.querySelector("[role=status]")!;
+      return [(r.parentNode as any).id || (r.parentNode as any).localName, r.lastElementChild!.textContent];
+    };
+    say("Welcome");
+    expect(await read()).toEqual(["body", "Welcome"]);
+    await tap($("open"));
+    await tap($("save"));
+    expect(await read()).toEqual(["edit", "Not saved"]);
+    // one opened from it, written before it in the page
+    await tap($("ask"));
+    await tap($("yes"));
+    expect(await read()).toEqual(["sure", "Deleted"]);
+    sure.value = false;
+    await settle();
+    // closing, its exit still playing: said once it is closed
+    await tap($("close"));
+    expect(await read()).toEqual(["sure", "Deleted"]);
+    done();
+    expect(await read()).toEqual(["body", "Saved"]);
+    toasts.value = [];
+  });
+
   test("tooltip: made with its signal on, shown once it is in the page (#233)", async () => {
     const tip = signal(true);
     await page(() => (

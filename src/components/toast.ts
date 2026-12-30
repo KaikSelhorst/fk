@@ -10,20 +10,36 @@ const groups = new WeakMap<object, { held: number; all: Set<() => void> }>();
 
 /** Where toasts are read out: there before they come, as a live region must be. */
 let region: HTMLElement | undefined;
+/** What is not inert: the modal dialog on top, where the focus is (else the last one), or the body. */
+function top(doc: Document, root: Document | ShadowRoot): Element {
+  const modal = "dialog:modal";
+  return root.activeElement?.closest(modal) ?? doc.activeElement?.closest(modal) ?? [...doc.querySelectorAll(modal), ...root.querySelectorAll(modal)].at(-1) ?? doc.body;
+}
 function announce(el: HTMLElement) {
   if (region === undefined) {
     region = document.createElement("div");
     region.setAttribute("role", "status");
     region.style.cssText = "position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
-    document.body.append(region);
   }
+  const r = region;
+  // (the toast itself is not kept meanwhile)
+  const doc = el.ownerDocument;
+  const root = el.getRootNode() as Document | ShadowRoot;
   const copy = el.cloneNode(true) as HTMLElement;
   for (const b of copy.querySelectorAll("button")) b.remove();
   // each its own line, added (several at once are each read), gone once read
   const line = document.createElement("p");
   line.textContent = copy.textContent!.trim();
-  setTimeout(() => region!.append(line), 100);
-  setTimeout(() => line.remove(), 7000);
+  const say = (there?: boolean) => {
+    const to = top(doc, root);
+    // a dialog whose exit plays ("Saved", as it closes) takes what is in it along: once it is closed
+    const closing = to.hasAttribute("data-closing");
+    if (!closing && r.parentNode !== to) r.replaceChildren(), to.append(r), (there = false);
+    if (closing || !there) return void setTimeout(say, 100, true);
+    r.append(line);
+    setTimeout(() => line.remove(), 7000);
+  };
+  say();
 }
 
 /** `toast={signal}` (compiled): turns the signal off (out of its list) once its time ends. */

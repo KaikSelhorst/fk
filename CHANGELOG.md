@@ -340,6 +340,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   be left with the comments that mark it, which the end of its stream takes out. (#663)
 - `fk dev`: a page with a component that only its `load` renders hydrates again. It stopped
   at `ReferenceError: Card is not defined`, and no button of it worked. (#663)
+- `toast`: with a modal dialog open, a toast is read out by a screen reader (the page around the
+  dialog is inert, and the live region was in it). One made as the dialog closes is read out once
+  it is closed. (#615)
 
 ### Changed
 
