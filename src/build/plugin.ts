@@ -596,6 +596,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       /** what the exports a module imports are worth on each side (a build's files are read once; fk dev's change) */
       const worthOf = (path: string) => (whose ? (sidesOf(), importedBy(path, files)) : importedBy(path));
       const neededOf = (path: string) => (whose ? (name: string) => sidesOf().needed(path, name) : undefined);
+      const loadsOf = (path: string) => (whose ? (name: string) => sidesOf().loads(path, name) : undefined);
       /** Warns of what a module still runs in the browser with a value that looks like a secret (see kept.ts). */
       const sayKept = (code: string, source: string, path: string, loader: "tsx" | "ts" | "js", shared: (() => string[])[]) => {
         if (!whose || path.startsWith(SRC + sep) || /[\\/]node_modules[\\/]/.test(path)) return;
@@ -666,7 +667,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const servers = goneOf(path);
         const shared: (() => string[])[] = [];
         if (route || fns.trim || servers.size > 0 || asked(path, contents)) contents = loadingUnnamed(contents, before, path.endsWith(".jsx") ? "jsx" : "tsx", importsIn(path));
-        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path)), route);
+        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path), loadsOf(path)), route);
         else if (whose && !/[\\/]node_modules[\\/]/.test(path) && sidesOf().asks(path)) contents = askingWindow(contents, "tsx", worthOf(path)).code;
         if (fns.trim) contents = checked(contents, path, true);
         // the app's modules, compiled or not (a package's are as Bun bundles them)
@@ -726,7 +727,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const servers = goneOf(path);
         const shared: (() => string[])[] = [];
         const code = fns.trim || servers.size > 0 || asked(path, fns.code) ? loadingUnnamed(fns.code, source, loader, importsIn(path)) : fns.code;
-        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path)), false, loader) : whose && sidesOf().asks(path) ? askingWindow(code, loader, worthOf(path)).code : code;
+        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path), loadsOf(path)), false, loader) : whose && sidesOf().asks(path) ? askingWindow(code, loader, worthOf(path)).code : code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader, shared);
         return { source, contents: whose ? withoutIdle(forPage(contents, loader), idleOf(path), loader) : contents };
