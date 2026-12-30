@@ -1627,21 +1627,24 @@ function chosen(this: Bag) {
 
 /**
  * What a form's reset goes back to: a field made here has the value it comes with as its default, which the server's
- * HTML gives by an attribute (or a textarea's text). A default written with it stays.
+ * HTML gives by an attribute (or a textarea's text). A default written with it stays, an empty one too. So does what
+ * a field in the page has, when a live spread gives it a value: only a <select>'s options may come after it (`late`).
  */
-function asDefault(el: Bag, key: string) {
+function asDefault(el: Bag, key: string, late = false) {
+  if (key.startsWith("default")) el["$$" + key.toLowerCase()] = true;
+  if ((key !== "value" && key !== "checked" && key !== "selected") || (hy === null && !late && el.isConnected)) return;
   if (key === "value" && el.nodeName === "SELECT") {
     const o = (el as unknown as HTMLSelectElement).selectedOptions[0];
     // (none yet: its options come after, see selectPending)
     el.$$due = o === undefined;
     if (o !== undefined && hy === null) o.defaultSelected = true;
-  } else if (hy !== null) return;
-  else if (key === "checked" && el.checked) el.defaultChecked = true;
-  else if (key === "selected" && el.selected) el.defaultSelected = true;
+  } else if (hy !== null || el["$$default" + key]) return;
+  else if (key === "checked") el.defaultChecked = el.checked;
+  else if (key === "selected") el.defaultSelected = el.selected;
   // (an <output>'s default is its text; an <input>'s value as it was given, which a range may hold only later)
-  else if (key === "value" && el.defaultValue === "" && el.nodeName !== "OUTPUT") {
+  else if (el.nodeName !== "OUTPUT") {
     const v = String(el.$$value ?? el.value);
-    if (v !== "") el.defaultValue = v;
+    if (v !== el.defaultValue) el.defaultValue = v;
   }
 }
 
@@ -1653,7 +1656,7 @@ function picked(this: Bag) {
 function selectPending(el: Node) {
   const v = (el as unknown as Bag).$$value;
   if (v !== undefined && (el as unknown as Bag).value !== String(v)) (el as unknown as Bag).value = v;
-  if ((el as unknown as Bag).$$due) asDefault(el as unknown as Bag, "value");
+  if ((el as unknown as Bag).$$due) asDefault(el as unknown as Bag, "value", true);
 }
 
 function setAttribute(el: Element, key: string, value: unknown) {
