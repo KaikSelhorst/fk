@@ -102,6 +102,9 @@ const ControlFlow = () => (
       <Portal mount={document.getElementById("toasts")!}>
         <Toast />                             {/* reads the contexts around the Portal, not around #toasts */}
       </Portal>
+      <Portal mount={popup.document.body}>    {/* a window opened with window.open(): its clicks run here */}
+        <Player />
+      </Portal>
     `}</Code>
     <h2 id="code-splitting">Code splitting</h2>
     <p>
