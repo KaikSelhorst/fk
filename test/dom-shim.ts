@@ -966,10 +966,11 @@ export const document = new MDocument();
  * A window with the History API, as the router uses it: `location` (path,
  * search, hash, origin), `history` (push, replace, back, forward: popstate
  * fires on back/forward), `scrollTo` (and `scrollY`), the Navigation API's
- * `navigation.currentEntry.key`.
+ * `navigation.currentEntry.key`, `null` at an entry of `lost` (as Firefox does at some).
  */
 const ORIGIN = "http://localhost";
 let keys = 0;
+export const lost = new Set<string>();
 const entries: { url: URL; state: unknown; key: string }[] = [{ url: new URL("/", ORIGIN), state: null, key: "0" }];
 let at = 0;
 export const window: any = {
@@ -1038,7 +1039,7 @@ export const history: any = {
 };
 window.navigation = {
   get currentEntry() {
-    return { key: entries[at]!.key };
+    return lost.has(entries[at]!.key) ? null : { key: entries[at]!.key };
   },
 };
 (globalThis as any).window = window;

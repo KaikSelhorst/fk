@@ -370,6 +370,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the first while it was shown. (#693)
 - A `tooltip` shown by the keyboard's focus stays as the pointer passes over the button and leaves.
   (#702)
+- In Firefox, Back and Forward go to the page of the address at an entry the browser has lost
+  (`navigation.currentEntry` is `null`), scrolled as it was left. The address changed and the page
+  did not, and no link worked after it. (#709)
 
 ### Changed
 
