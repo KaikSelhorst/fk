@@ -34,7 +34,7 @@ export function $combobox(input: HTMLInputElement, s: State) {
     const active = l.options.get(s.peek());
     if (e.key === "Enter") {
       // (a disabled one is not chosen)
-      if (active === undefined || active.getAttribute("aria-disabled") === "true") return;
+      if (active === undefined || disabled(active)) return;
       e.preventDefault();
       ((active.querySelector("a[href], button") as HTMLElement | null) ?? active).click();
       return;
@@ -52,9 +52,11 @@ export function $combobox(input: HTMLInputElement, s: State) {
   });
 }
 
+/** An option not to choose: `aria-disabled`, or a <button> with `disabled`. */
+const disabled = (o: Option) => o.matches(":disabled,[aria-disabled=true]");
+
 /** The options of a list a key can move to: in the page's order, those not disabled. */
-const enabled = (list: HTMLElement) =>
-  [...list.querySelectorAll<Option>("[role=option]")].filter((o) => "$v" in o && o.getAttribute("aria-disabled") !== "true");
+const enabled = (list: HTMLElement) => [...list.querySelectorAll<Option>("[role=option]")].filter((o) => "$v" in o && !disabled(o));
 
 /** Where a disabled option is among those a key moves to: the index a step down (or up) goes on from. */
 function around(list: HTMLElement, all: Option[], o: Option, down: boolean) {
@@ -81,14 +83,18 @@ export function $listbox(box: HTMLElement, s: State) {
   if (chosen !== undefined) box.setAttribute("aria-activedescendant", idOf(chosen));
   const pop = () => box.closest<HTMLElement>("[popover]");
   l.pick = (o) => {
-    if (o.getAttribute("aria-disabled") === "true") return;
+    if (disabled(o)) return;
     s.value = o.$v;
     const p = pop();
     if (p?.matches(":popover-open")) p.hidePopover();
   };
   // an option clicked (its own, after the app's onClick)
   click(box, (e) => {
-    const o = (e.target as Element).closest<Option>("[role=option]");
+    const t = e.target as Element;
+    // in a <label> with the button that opens it: the browser clicks that too, for a click on what is no
+    // control itself, and the list would open again (#694). (A combobox's gives the focus to its input)
+    if (l.input === undefined && box.closest("label") && !t.closest("a[href],button,input,select,textarea")) e.preventDefault();
+    const o = t.closest<Option>("[role=option]");
     if (o !== null && "$v" in o && box.contains(o)) l.pick!(o);
   });
   // its popover, once it is in the page: as it opens, or opens again while its exit plays (`$f`, see
@@ -104,6 +110,20 @@ export function $listbox(box: HTMLElement, s: State) {
     // (shown again for its exit, #98: not opened, the focus left where it went, #611)
     p.addEventListener("toggle", (e) => (e as ToggleEvent).newState === "open" && !p.hasAttribute("data-closing") && shown());
   });
+  // the ContextMenu key, Shift+F10: the browser sends its event to the list, which has the focus. To the
+  // chosen option in its place, under its corner, as a right click there: its `contextmenu`, or the list's (#708).
+  // (Not a pointer's: its right button, Ctrl and a click on a Mac, a long press. The key's is a "mouse" in Chrome)
+  box.addEventListener(
+    "contextmenu",
+    (e) => {
+      const o = l.options.get(s.peek());
+      if (e.target !== box || e.button === 2 || e.ctrlKey || /touch|pen/.test((e as PointerEvent).pointerType) || o === undefined || !box.contains(o)) return;
+      e.stopImmediatePropagation();
+      const { left, bottom } = o.getBoundingClientRect();
+      if (!o.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: left, clientY: bottom }))) e.preventDefault();
+    },
+    true,
+  );
   let typed = "";
   let at = -1e9;
   box.addEventListener("keydown", (e) => {

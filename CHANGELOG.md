@@ -55,6 +55,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Router: a link clicked as soon as the mouse is over it asks for its data once; a
   load that redirected or failed was asked again after the click, and that answer,
   kept 3 s, sent a reader who had just signed in back to the sign-in page. (#457)
+- `listbox`: a select in a `<label>` with its button closes once an option is clicked; the
+  browser clicked the button too, and it opened again. (#694)
+- `listbox`, `combobox`: a `disabled` option (a `<button>`) is passed over by the keys; it was
+  chosen. (#705)
+- `listbox`: the ContextMenu key and Shift+F10 open the menu of the chosen option's
+  `contextmenu`, under it; the browser's own showed. (#708)
 - An image, a font, a sound or a video only a `load` imports (or any code of the
   server's) is sent to the browser: with `fk build` its URL was a 404 (`--static`,
   `--compile` and `--target cloudflare` too), and in `fk dev` the file's path on

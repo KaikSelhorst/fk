@@ -571,6 +571,128 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect(act.value).toBe("c");
   });
 
+  test("listbox: a select in a <label> with its button: a click in the list does not click the button too; a combobox's gives the focus to its input (#694)", async () => {
+    const [picking, size, food, other] = [signal(false), signal("s"), signal("fig"), signal("s")];
+    let clicks = 0;
+    await page(() => (
+      <main>
+        <label>
+          Size <button id="pick" opens={picking} onClick={() => clicks++}>{size.value}</button>
+          <ul id="list" popover={picking} listbox={size}>
+            <li id="head" role="presentation">Sizes</li>
+            <li id="small" option={size} value="s">Small</li>
+            <li id="large" option={size} value="l">Large</li>
+            <li id="none" option={size} value="n" aria-disabled="true">None</li>
+            <li option={size} value="a"><a id="link" href="#about">About</a></li>
+          </ul>
+        </label>
+        <label>
+          Food <input combobox={food} />
+          <ul listbox={food}>
+            <li id="kiwi" option={food} value="kiwi">Kiwi</li>
+          </ul>
+        </label>
+        <ul listbox={other}>
+          <li id="out" option={other} value="s">Small</li>
+        </ul>
+      </main>
+    ));
+    // what the browser does next, if nothing prevents it: a click on the label's button
+    const goes = (id: string) => !fire($(id), "click", { bubbles: true, cancelable: true }).defaultPrevented;
+    for (const [id, chosen, open, on] of [["large", "l", false, false], ["none", "l", true, false], ["head", "l", true, false], ["link", "a", false, true]] as const) {
+      if (!picking.value) await tap($("pick"));
+      await settle();
+      const at = clicks;
+      expect([id, goes(id), size.value, picking.value, clicks]).toEqual([id, on, chosen, open, at]);
+    }
+    expect([goes("kiwi"), goes("out")]).toEqual([true, true]);
+  });
+
+  test("listbox, combobox: a disabled <button option> is passed over by the keys, and chosen by none (#705)", async () => {
+    const [size, food] = [signal("s"), signal<string | null>(null)];
+    const none = signal(true);
+    let kiwi = 0;
+    await page(() => (
+      <main>
+        <div id="sizes" listbox={size}>
+          <button option={size} value="s">S</button>
+          <button id="m" option={size} value="m" disabled>M (sold out)</button>
+          <button option={size} value="l">L</button>
+        </div>
+        <input id="food" combobox={food} />
+        <div>
+          <button id="kiwi" option={food} value="kiwi" disabled={none.value} onClick={() => kiwi++}>Kiwi</button>
+          <button option={food} value="fig">Fig</button>
+        </div>
+      </main>
+    ));
+    await tap($("sizes"));
+    $("sizes").focus();
+    for (const [k, to] of [["ArrowDown", "l"], ["ArrowUp", "s"], ["m", "s"], ["End", "l"]] as const) {
+      await key(k);
+      expect([k, size.value]).toEqual([k, to]);
+    }
+    await tap($("m"));
+    expect(size.value).toBe("l");
+    $("food").focus();
+    await key("ArrowDown");
+    expect(food.value).toBe("fig");
+    // active by the pointer, or disabled since
+    food.value = "kiwi";
+    await key("Enter");
+    expect(kiwi).toBe(0);
+    none.value = false;
+    await key("Enter");
+    expect(kiwi).toBe(1);
+  });
+
+  test("listbox: the ContextMenu key on the list opens the menu of the chosen option, under it, or the list's; each handler called once, the pointer's left alone (#708)", async () => {
+    const [file, menu, whole, bare] = [signal("a"), signal<string | null>(null), signal(false), signal("x")];
+    const said: string[] = [];
+    await page(() => (
+      <main onContextMenu={(e) => said.push("main " + (e.target as Element).id)}>
+        <ul id="files" listbox={file}>
+          {["a", "b"].map((f) => <li id={f} option={file} value={f} contextmenu={menu} onContextMenu={() => said.push(f)}>{f}</li>)}
+        </ul>
+        {["a", "b"].map((f) => <div id={"m" + f} menu={menu} value={f}><button id={"del" + f}>Delete {f}</button></div>)}
+        <ul id="ws" listbox={file} contextmenu={whole}>
+          <li id="c" option={file} value="c">c</li>
+        </ul>
+        <div id="wm" menu={whole}><button id="all">All</button></div>
+        <ul id="bare" listbox={bare}>
+          <li id="x" option={bare} value="x">x</li>
+        </ul>
+      </main>
+    ));
+    $("b").getBoundingClientRect = () => ({ left: 40, bottom: 90, right: 80, top: 70, width: 40, height: 20 });
+    // (as Chrome sends it)
+    const menuKey = (id: string, init = {}) => fire($(id), "contextmenu", { bubbles: true, cancelable: true, button: -1, pointerType: "mouse", clientX: 5, clientY: 5, ...init });
+    $("files").focus();
+    await key("ArrowDown");
+    const e = menuKey("files");
+    await settle();
+    expect([e.defaultPrevented, menu.value, shown("mb"), $("mb").style.inset, active(), said.splice(0)]).toEqual([true, "b", true, "90px auto auto 40px", "delb", ["b", "main b"]]);
+    await key("Escape");
+    await settle();
+    expect([menu.value, active()]).toEqual([null, "files"]);
+    // on the list itself
+    file.value = "c";
+    menuKey("ws");
+    await settle();
+    expect([whole.value, active()]).toEqual([true, "all"]);
+    await key("Escape");
+    await settle();
+    said.length = 0;
+    // none: the browser's own, the handlers told once
+    expect([menuKey("bare").defaultPrevented, said.splice(0)]).toEqual([false, ["main x"]]);
+    // a right click, ctrl and a click on a Mac, a long press, in the list and on none of its options
+    file.value = "b";
+    for (const init of [{ button: 2 }, { button: 0, ctrlKey: true }, { button: 0, pointerType: "touch" }]) expect([menuKey("files", init).defaultPrevented, menu.value, said.splice(0)]).toEqual([false, null, ["main files"]]);
+    // the chosen one not in the list
+    file.value = "z";
+    expect([menuKey("files").defaultPrevented, menu.value]).toEqual([false, null]);
+  });
+
   test("a combobox: Enter while an IME composes is the IME's, no option clicked (#237)", async () => {
     const act = signal<string | null>("a");
     const clicked: string[] = [];
