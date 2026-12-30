@@ -96,6 +96,22 @@ describe("on the server", () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  test("a style's or a script's text in a <noscript>, which the browser reads as text, does not close it (#632)", async () => {
+    const ends = ["noscript", "NoScript", "noembed", "noframes", "iframe", "xmp", "textarea", "style", "script"];
+    for (const end of ends) {
+      const css = `.a { color: red }</${end}><img src=x onerror=alert(1)>`;
+      const html = await serverRender("security", (app) => app.InText({ css }));
+      // each of the closing tags is the template's own
+      const own = await serverRender("security", (app) => app.InText({ css: "" }));
+      const count = (s: string) => s.toLowerCase().split(`</${end.toLowerCase()}`).length;
+      expect([end, count(html)]).toEqual([end, count(own)]);
+      expect(html.split(`<\\/${end}>`).length - 1).toBe(10);
+    }
+    // the CSS and the JSON are the same as read, and another tag in them is as it came
+    const css = `.a { background: url("data:image/svg+xml,<svg></svg>") }`;
+    expect((await serverRender("security", (app) => app.InText({ css }))).split(css).length - 1).toBe(10);
+  });
+
   test("text, attribute values and a textarea's value are escaped", async () => {
     const html = await serverRender("security", (app) => app.Text({ s: PAYLOAD }));
     expect(html).not.toContain("<script>");

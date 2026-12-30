@@ -160,3 +160,35 @@ export const Again: Record<string, (p: { css: string }) => any> = {
   "a component of one": (p) => <svg><Html css={p.css} /></svg>,
   "after an svg": (p) => <div><svg><rect /></svg><style>{p.css}</style><Css css={p.css} /></div>,
 };
+
+const Theme = (p: { css: string }) => <style>{p.css}</style>;
+const Json = (p: { css: string }) => <script type="application/json">{p.css}</script>;
+/** A style and a script with a text from data in each element the browser reads as text, with all that is in it. */
+export const InText = (p: { css: string }) => (
+  <main>
+    <noscript>
+      <style>{p.css}</style>
+    </noscript>
+    <noscript>
+      <Theme css={p.css} />
+      <Json css={p.css} />
+      <svg>
+        <foreignObject>
+          <Theme css={p.css} />
+        </foreignObject>
+      </svg>
+    </noscript>
+    <iframe title="none">
+      <Theme css={p.css} />
+    </iframe>
+    <textarea>
+      <Theme css={p.css} />
+    </textarea>
+    {["noembed", "noframes"].map((tag) => (
+      <Dynamic component={tag}>
+        <Theme css={p.css} />
+        <Json css={p.css} />
+      </Dynamic>
+    ))}
+  </main>
+);

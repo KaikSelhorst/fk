@@ -456,12 +456,18 @@ export function $srt(value: unknown, to?: Place): string {
   const v = readThrough(value);
   return v == null || v === false ? "" : rawText(String(v), false, to);
 }
+/**
+ * What cannot be in a style's or a script's text: its own closing tag, nor that of an element the browser reads as text
+ * with all that is in it (a `<noscript>`, scripts on): there the `<style>` is no element, and `</noscript>` in its CSS
+ * would end the `<noscript>`, with the page's markup after it (#632).
+ */
+const RAW_ENDS = /<\/(style|script|noscript|noembed|noframes|iframe|xmp|textarea)/gi;
 // (and in a script, no `<!--` or `<script`: they put the parser in the script's escaped state, where its own
 // `</script>` no longer ends it; `\u003c` is a `<` in a JSON or a JS string all the same)
 const rawText = (s: string, script = false, to: Place = place) => {
   if (placed(to) !== 0) return escText(s);
   if (!s.includes("<")) return s;
-  s = s.replace(/<\/(style|script)/gi, "<\\/$1");
+  s = s.replace(RAW_ENDS, "<\\/$1");
   return script ? s.replace(/<(?=!--|script)/gi, "\\u003c") : s;
 };
 
