@@ -261,7 +261,7 @@ export function scan(code: string, pureCalls: (imports: ImportDecl[]) => Set<str
   const values: [number, number][] = [];
   const tags: { name: string; at: number }[] = [];
   const masked = mask(code, jsx, tags, false, values);
-  const stmts = statements(masked, values);
+  const stmts = statements(code, masked, values);
   const m = marked(masked, code, values);
   // (`import x = require("./x")`, `export = x`: TypeScript's, read as the JavaScript they are)
   if (/(?<![\w$\u0080-\uffff])(?:export\s*=|import\s+[\w$\u0080-\uffff]+\s*=\s*require)/.test(m)) return "CommonJS written as TypeScript has it";
@@ -541,7 +541,7 @@ export function importsOf(code: string): ImportDecl[] {
   const values: [number, number][] = [];
   const m = mask(code, false, undefined, false, values);
   const out: ImportDecl[] = [];
-  for (const [start, end] of statements(m, values)) {
+  for (const [start, end] of statements(code, m, values)) {
     const lead = m.slice(start, end).length - m.slice(start, end).trimStart().length;
     const s = start + lead;
     const head = m.slice(s, end);
@@ -658,8 +658,8 @@ const BLOCK_START = /^(?:(?:if|for|while|switch|try|do|with)(?![\w$\u0080-\uffff
 const BLOCK_HEAD = /(?<![\w$\u0080-\uffff.])(?:if|while|switch|catch|with|for(?:\s+await)?)\s*$/;
 const BLOCK_WORD = /(?<![\w$\u0080-\uffff.])(?:else|try|catch|finally|do)$|^\s*[A-Za-z_$][\w$]*\s*:$/;
 
-/** The module's top-level statements, in its masked code (`m`): [start, end) each. `values`: what the mask has blank and is a value (see mask). */
-export function statements(m: string, values: [number, number][]): [number, number][] {
+/** The top-level statements of `code`, a module's: [start, end) each. `m`: it masked; `values`: what that has blank and is a value (see mask). */
+export function statements(code: string, m: string, values: [number, number][]): [number, number][] {
   if (values.length > 0) {
     // (each read as `( … )`: a value, which goes on with the line above it, and has no statement's end in it)
     const marked = m.split("");
@@ -686,6 +686,16 @@ export function statements(m: string, values: [number, number][]): [number, numb
     start = end;
     seen = false;
     declares = false;
+  };
+  /** the end of a statement whose line ends at `i`: past the comment that end is in, blank in `m` (`a() /* b`, and its rest below) (#580) */
+  const lineEnd = (i: number) => {
+    for (let k = last + 1; k < i && !code.startsWith("//", k); k++) {
+      if (!code.startsWith("/*", k)) continue;
+      const to = code.indexOf("*/", k + 2);
+      k = to === -1 ? i : to + 1;
+      if (k > i) return k + 1;
+    }
+    return i + 1;
   };
   for (let i = 0; i < m.length; i++) {
     const c = m[i]!;
@@ -720,7 +730,7 @@ export function statements(m: string, values: [number, number][]): [number, numb
     } else if (depth === 0 && c === "\n" && seen) {
       let j = i + 1;
       while (j < m.length && /\s/.test(m[j]!)) j++;
-      if (j < m.length && endsAtLine(m.slice(start, last + 1), m.slice(j, j + 200), blocks && last === headEnd)) close(i + 1);
+      if (j < m.length && endsAtLine(m.slice(start, last + 1), m.slice(j, j + 200), blocks && last === headEnd)) close(lineEnd(i));
       // (the blank lines after it are read)
       else i = j - 1;
     }

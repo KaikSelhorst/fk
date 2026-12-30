@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fk } from "../src/build/plugin";
-import { type Analysis, analyze, armsOf, facadeCode, partCode, pureExpr, scan, statements } from "../src/build/split";
+import { type Analysis, analyze, armsOf, facadeCode, importsOf, partCode, pureExpr, scan, statements } from "../src/build/split";
 import { mask } from "../src/build/server-fns";
 
 const parts = (code: string, pure: string[] = []) => {
@@ -26,7 +26,7 @@ const parse = (code: string, a: Analysis) => {
 const lines = (code: string, jsx = false) => {
   const values: [number, number][] = [];
   const m = mask(code, jsx, undefined, false, values);
-  return statements(m, values);
+  return statements(code, m, values);
 };
 
 describe("a module's parts", () => {
@@ -193,6 +193,21 @@ export const sum = () => a + bee + deep;
         const a = await sameRun(code.replace("ran(\"start\")", between.includes("ran(") ? "" : "ran(\"start\")"));
         expect(a.parts).toBeGreaterThan(1);
       }
+  });
+
+  test("with no semicolon, a comment that starts on a statement's line and ends on another is whole in it (#580)", () => {
+    const read = (code: string) => lines(code).map(([start, end]) => code.slice(start, end));
+    const over = ["/* a; (\n  one's { */", "/** a\n * b\n **/", "/* a */ /* b\n c */", "/*\n*/", "/* // a\n */", "/* a\r\n b */"];
+    for (const one of ["a()", "const a = b", "export { a }", 'import a from "a"', "const a = /b/", "if (a) b()", "type A = B", "do a()\nwhile (b)", "const a = () => {}"])
+      for (const comment of over)
+        for (const next of ["\nb()", " b()", "\n\n// c\nb()", " // c\nb()", ' /* c */ import b from "b"']) expect(read(`${one} ${comment}${next}`)).toEqual([`${one} ${comment}`, next]);
+    // (a second one is the next statement's, and so is one below; a `//` ends with its line)
+    expect(read("a() /* b\n*/ /* c\n*/\nd()")).toEqual(["a() /* b\n*/", " /* c\n*/\nd()"]);
+    expect(read("a()\n/* b\n*/\nc()")).toEqual(["a()\n", "/* b\n*/\nc()"]);
+    expect(read("a() // b /*\nc() /* d */\ne()")).toEqual(["a() // b /*\n", "c() /* d */\n", "e()"]);
+    expect(read("a() /* b\n*/\n.c() /* d\n*/ + e\nf()")).toEqual(["a() /* b\n*/\n.c() /* d\n*/ + e\n", "f()"]);
+    const imports = importsOf('import a from "a" /* one\'s\n  own */\nimport { b } from "b" /* c\n*/ import "d"\ne()');
+    expect(imports.map((d) => d.spec)).toEqual(["a", "b", "d"]);
   });
 
   test("a statement that starts with a regex starts there, and so does a tag's: neither is blank (#578)", async () => {
