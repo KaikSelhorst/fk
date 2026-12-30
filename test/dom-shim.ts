@@ -1061,6 +1061,8 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
     } else n = n.parentNode;
   }
   const top = path.at(-1)![0];
+  // (another document, a popup window's: its events end there, in the browser at its own window)
+  if (top.nodeType === 9 && top !== document) stopped = true;
   if (!stopped && top !== document && top !== window) path.push([document, t]);
   if (!stopped && top !== window) path.push([window, t]);
   let at = -1;

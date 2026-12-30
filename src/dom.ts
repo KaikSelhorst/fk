@@ -595,7 +595,7 @@ const served = () => document.head.querySelectorAll<Tag>("[data-fk]");
  * Returns a function that unmounts the app.
  */
 export function hydrate(code: unknown, container: Element = document.getElementById("app")!): () => void {
-  listenIn(container);
+  $listenIn(container);
   const s = container.lastChild as HTMLScriptElement | null;
   let data: Record<string, unknown> = {};
   if (s !== null && s.nodeName === "SCRIPT" && s.getAttribute("type") === "fk/data") {
@@ -1220,12 +1220,23 @@ function assign(el: Element, key: string, value: unknown, svg: boolean) {
 
 // ---------------------------------------------------------------------------
 // Event delegation: a single listener on document per event type, and on each
-// shadow root fk renders in (see listenIn)
+// shadow root and other document fk renders in (see $listenIn)
 // ---------------------------------------------------------------------------
 
 const installed = new Set<string>();
-/** The shadow roots fk renders in: document's listener gets their events retargeted to their host (`change`, `submit`: not at all) */
-const shadows = new Set<Node>();
+/**
+ * The shadow roots fk renders in: document's listener gets their events retargeted to their host (`change`, `submit`:
+ * not at all). And the other documents, a window's that the app opened or an iframe's: it gets none of theirs.
+ */
+const roots = new Set<Node>();
+/** What is listened to on document and on each of them, in order. */
+const heard: [name: string, fn: EventListener][] = [];
+/** `fn` on the document's events and theirs (a component's click, after the app's own handlers). */
+export function $hear(name: string, fn: EventListener) {
+  heard.push([name, fn]);
+  document.addEventListener(name, fn);
+  for (const r of roots) r.addEventListener(name, fn);
+}
 
 /**
  * What the copies of fk on a page share: two apps built apart, a widget in a page made with fk. Each listens on the
@@ -1240,16 +1251,17 @@ function delegate(name: string) {
     (document as Page).$fk = others === undefined ? batchCall : (fn, self, arg) => others(() => batchCall(fn, self, arg), null, null);
   }
   installed.add(name);
-  document.addEventListener(name, dispatch);
-  for (const r of shadows) r.addEventListener(name, dispatch);
+  $hear(name, dispatch);
 }
 
-/** `n`'s shadow root, if it is in one: its events delegated there too (a web component's content). */
-function listenIn(n: Node) {
+/** `n`'s root, a shadow root (a web component's content) or another document (a popup window's, an iframe's): its events delegated there too. */
+export function $listenIn(n: Node) {
   const r = n.getRootNode?.() as (Node & { host?: Element }) | undefined;
-  if (r?.host === undefined || shadows.has(r)) return;
-  shadows.add(r);
-  for (const name of installed) r.addEventListener(name, dispatch);
+  if (r === undefined || r === document || (r.host === undefined && r.nodeType !== 9) || roots.has(r)) return;
+  // (a window closed, an iframe taken out: its document is not kept)
+  for (const o of roots) if (o.nodeType === 9 && (o as Document).defaultView === null) roots.delete(o);
+  roots.add(r);
+  for (const [name, fn] of heard) r.addEventListener(name, fn);
 }
 
 function dispatch(this: Node, e: Event & { $at?: Node }) {
@@ -1259,7 +1271,7 @@ function dispatch(this: Node, e: Event & { $at?: Node }) {
   (document as Page).$fk!(bubble, this, e);
 }
 
-/** Walks from the target up to the listener's node (document, or a shadow root: its host's handlers are document's), calling the delegated handlers. */
+/** Walks from the target up to the listener's node (a document, or a shadow root: its host's handlers are document's), calling the delegated handlers. */
 function bubble(this: Node, e: Event) {
   const key = "$$" + e.type;
   let node = e.target as Listening | null;
@@ -2001,7 +2013,7 @@ export function $live(fn: () => unknown): unknown {
 
 /** Mounts the app into `container`, after what it has. Returns a function that unmounts it: its own nodes, not the container's others. */
 export function render(code: unknown, container: Element): () => void {
-  listenIn(container);
+  $listenIn(container);
   // (hydrating, all the container has is the app's: the server's comments too)
   const whole = hy !== null;
   return createRoot((dispose) => {
@@ -2453,7 +2465,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
   const place = (target: Node) => {
     if (target === at) return;
     at = target;
-    listenIn(target);
+    $listenIn(target);
     if (only !== null) target.appendChild(only);
     else
       for (let n = start!; ; ) {

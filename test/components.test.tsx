@@ -358,6 +358,40 @@ describe.skipIf(!compiled)("components", () => {
     }
   });
 
+  test("in another document, a window's that the app opened or an iframe's: handlers and components act there, once (#657)", async () => {
+    const { Portal, render } = await import("fk");
+    const other = () => new (document.constructor as unknown as new () => Document)();
+    const [popup, second] = [other(), other()];
+    const on = signal(false);
+    const place = signal<Node | null>(null);
+    const seen: unknown[] = [];
+    const Panel = () => <button toggle={on} onClick={() => seen.push(on.value)}>T</button>;
+    const button = (d: { body: unknown }) => (d.body as HTMLElement).querySelector("button")!;
+    const root = await mount(() => (
+      <main>
+        <Portal mount={popup.body}><Panel /><input onInput={(e) => seen.push(e.currentTarget.value)} /></Portal>
+        <Portal mount={place}><Panel /></Portal>
+      </main>
+    ));
+    await tick();
+    button(popup).click();
+    expect([on.value, seen]).toEqual([true, [false]]);
+    fire(Object.assign(popup.body.querySelector("input")!, { value: "typed" }), "input");
+    expect(seen).toEqual([false, "typed"]);
+    // one whose mount goes to it later
+    button(document).click();
+    place.value = second.body;
+    await tick();
+    button(second).click();
+    expect([on.value, seen]).toEqual([true, [false, "typed", true, false]]);
+    // rendered in it
+    const stop = render(() => <Panel />, second.body);
+    (second.body.lastElementChild as HTMLButtonElement).click();
+    expect([on.value, seen.length]).toEqual([false, 5]);
+    stop();
+    root.remove();
+  });
+
   test("an onClick that calls preventDefault() keeps the state; one that stops the event still lets it change (#96)", async () => {
     const open = signal(true);
     const other = signal(true);

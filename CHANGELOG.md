@@ -320,6 +320,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Two copies of fk on a page (two apps built apart, a widget in a page made with fk): each
   delegated handler runs once (it ran once per copy: a message sent twice, a toggle that did
   nothing), and their components' ids are not the same. (#659)
+- `<Portal mount={popup.document.body}>`, `render()` in an iframe's document: `onClick`,
+  `onInput`, `onSubmit` and the others run there, and so do the components' clicks. They
+  did nothing. The components act too in a Portal whose `mount` goes to a closed shadow root
+  after it is made. (#657)
 
 ### Changed
 
