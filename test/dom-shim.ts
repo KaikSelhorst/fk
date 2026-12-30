@@ -172,6 +172,8 @@ class MNode {
     from.childNodes.splice(from.childNodes.indexOf(n), 1);
     this.childNodes.splice(ref === null ? this.childNodes.length : this.childNodes.indexOf(ref), 0, n);
     n.parentNode = this;
+    // Chrome: what has the focus in it is scrolled into view at the next layout, one asked for or the next frame's
+    if (focused && deepContains(n, focused)) (unseen = focused), setTimeout(layout);
     if (watching) changed(from, [], [n]), changed(this, [n], []);
   }
   /** nodes or strings (made text) at its end, at its start, before or after it, or in place of its children (#118) */
@@ -368,6 +370,13 @@ let focused: MElement | null = null;
 let visible = false;
 /** the last input: the keyboard (true) or a pointer; a script's focus() shows like it */
 let keyboard = true;
+/** what `moveBefore` moved with the focus in it, until the next layout; and what the page was scrolled to then, unless it filled the view (its scale) */
+let unseen: MElement | null = null;
+export const scrolledTo: MElement[] = [];
+const layout = () => {
+  if (unseen && !(parseFloat(unseen.style.scale) > 1e3)) scrolledTo.push(unseen);
+  unseen = null;
+};
 /** where Tab goes from, with nothing focused: the last element tapped */
 let start: MElement | null = null;
 const TEXT = /^(text|search|email|url|tel|password|number|date|time|datetime-local|month|week)$/;
@@ -602,6 +611,7 @@ class MElement extends MNode {
     return [];
   }
   getBoundingClientRect() {
+    layout();
     return { x: 0, y: 0, left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
   }
   attributes = new Map<string, string>();

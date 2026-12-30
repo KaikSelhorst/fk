@@ -2759,7 +2759,11 @@ function list<T>(
   const reconcile = (parent: Node, list: readonly T[], n: number) => {
     if (n > 0) {
       fallback.hide(parent);
-      rows = update(parent, list, rows);
+      try {
+        rows = update(parent, list, rows);
+      } finally {
+        settle?.();
+      }
       return;
     }
     if (rows.length > 0) {
@@ -3007,9 +3011,30 @@ export function Index<T>(props: {
  * `moveBefore` throws for a node that comes from out of the page.
  */
 function moveNode(parent: Node & { moveBefore?: (node: Node, before: Node) => void }, node: Node, before: Node) {
-  if (parent.moveBefore !== undefined && node.parentNode === parent) parent.moveBefore(node, before);
-  else parent.insertBefore(node, before);
+  if (parent.moveBefore === undefined || node.parentNode !== parent) return void parent.insertBefore(node, before);
+  const a = (parent.getRootNode() as Document).activeElement as HTMLElement | null | undefined;
+  if (a == null || !node.contains(a)) return void parent.moveBefore(node, before);
+  // Chrome scrolls what has the focus into view once it moved, as it next lays the page out: the page would
+  // leave what the reader is at. It does not for what fills the view already, as this one does until the
+  // list's change is done (by its scroll-margin; a field, where Chrome looks at the caret, by its scale)
+  const { style } = a;
+  const own = style.cssText;
+  const still = own + ";transition:none!important";
+  style.cssText = still + ";scroll-margin:1e7px!important;scale:1e6!important";
+  settle = () => {
+    settle = undefined;
+    a.getBoundingClientRect();
+    // its own style in two steps: a transition of its own would bring it down from there
+    style.cssText = still;
+    getComputedStyle(a).scale;
+    style.cssText = own;
+    if (own === "") a.removeAttribute("style");
+  };
+  parent.moveBefore(node, before);
 }
+
+/** What has the focus, moved by the list's change under way, as it was: called once that is done (see moveNode). */
+let settle: (() => void) | undefined;
 
 function moveRow(parent: Node, r: Row, before: Node) {
   let node = nodeOf(r.first);

@@ -1,6 +1,6 @@
 // The components in the page, as a user goes through them: taps, keys, the focus, popovers and dialogs
 // (test/dom-shim.ts does these as Edge does). Before the shim had them, these were checked in Edge only.
-import { document, fire, key, rightClick, tab, tap } from "./dom-shim";
+import { document, fire, key, rightClick, scrolledTo, tab, tap } from "./dom-shim";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { For, signal } from "fk";
 
@@ -270,6 +270,33 @@ describe.skipIf(!compiled)("components in the page", () => {
         if (!moves) proto.moveBefore = moveBefore;
       }
     });
+
+  test("a list's row that moves with the focus in it does not take the page to it, as Chrome would; its style is as it was after (#602)", async () => {
+    const rows = signal([1, 2, 3, 4]);
+    let fail = false;
+    const Row = (p: { r: number }) => {
+      if (fail && p.r === 9) throw new Error("row 9");
+      return <li><button id={`b${p.r}`} style={p.r === 2 ? "scale: 1.1; transition: scale 1s" : undefined}>{p.r}</button></li>;
+    };
+    await page(() => <ul>{rows.value.map((r) => <Row r={r} />)}</ul>);
+    const own = $("b2").style.cssText;
+    scrolledTo.length = 0;
+    for (const id of [1, 2])
+      for (const next of [[4, 3, 2, 1], [1, 2, 3, 4], [2, 1, 4, 3, 5], [5, 1, 6, 2]]) {
+        $(`b${id}`).focus();
+        rows.value = next;
+        // (put back at once, not a frame later)
+        expect([id, next, $("b1").style.cssText, $("b2").style.cssText]).toEqual([id, next, "", own]);
+        await settle();
+        expect([id, next, active(), scrolledTo.length]).toEqual([id, next, `b${id}`, 0]);
+      }
+    // a row that throws in the same change
+    rows.value = [1, 2, 3];
+    $("b1").focus();
+    fail = true;
+    expect(() => (rows.value = [9, 2, 3, 1])).toThrow("row 9");
+    expect($("b1")?.style.cssText ?? "").toBe("");
+  });
 
   test("a list's row that something else took out of the page, or put elsewhere, then moved: put back, and the list goes on (#602)", async () => {
     const rows = signal<string[]>([]);
