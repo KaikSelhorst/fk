@@ -297,6 +297,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
+- A page with elements in a `<noscript>`, an `<iframe>` or a `<template>`, and a `void
+  track;` or a `namespace` beside its `load`, no longer stops in the browser with
+  `jsx_w77yafs4 is not defined` (#645)
 - A page that calls its own `load` or `paths` (`onClick={() => load()}`), or uses a name
   declared with it (`export const { load, title } = blog("news")`), stops the build, with
   the line and the way out: the page's script failed in the browser, `load is not defined`,
@@ -312,6 +315,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `<input type="range" value={150} max={200}>` made in the browser shows 150, as when the page
   is loaded; it showed 100. So does one whose `max`, `min` or `step` changes after its value,
   unless the reader has moved it (#623)
+- Components: a dialog, a popover, a menu or an element with `leave` that has a spinner in
+  it (or a paused animation, or one that follows the scroll) closes: it waited for an end
+  that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
+  down waited 5 s. An exit now waits for the animations that start with it, and plays once
+  when the signal goes on to another dialog's value meanwhile. (#600)
 
 ### Changed
 
@@ -444,6 +452,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   of them, in any function, sent all of the file's, a `db` and its password too, with no
   warning. And a secret in a CommonJS file the browser's code imports is a warning, as
   in any other (#573)
+- A page or a layout written in a `.ts` or `.js` file (`export { default } from
+  "../lib/Posts"`): its `load`, and the connection and password only that uses, are no
+  longer sent to the browser, with nothing said. A `load` exported beside the pages, in
+  `routes/_data.tsx`, no longer stops the build (#635)
 - XSS: a `<style>`'s or a `<script>`'s text in an `<svg>` or a `<math>` is escaped in
   the server's HTML. The parser reads tags there, unlike outside, and a value from
   data (`.badge { fill: ${color} }`) could write an `<img onerror>` that ran (#617)

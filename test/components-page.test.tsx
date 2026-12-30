@@ -720,6 +720,78 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([help.value, shown("p"), other.value, shown("op")]).toEqual([false, false, true, true]);
   });
 
+  test("dialog, popover, menu: with a spinner in it (or a paused bar, a countdown, one that follows the scroll) it closes, once its own exit ends (#600)", async () => {
+    // what plays in it, as the browser lists it (the shim computes no style)
+    const animation = (a: object, endTime: unknown = Infinity, finished = new Promise<void>(() => {})) => ({
+      pending: false, playState: "running", ...a, finished, effect: { getComputedTiming: () => ({ endTime }) },
+    });
+    const inside = [
+      animation({}), animation({ playState: "paused" }, 5000), animation({ currentTime: 900 }, 5000), animation({ pending: true }), animation({ pending: true }, { value: 100, unit: "percent" }),
+      // scheduled for later; on a named timeline that is not in the page (Chrome: pending for good)
+      animation({ currentTime: -5000 }, 5000), animation({ pending: true, currentTime: 0, timeline: null }, 1000),
+    ];
+    for (const kind of ["modal", "popover", "menu"]) {
+      for (const by of ["signal", "Escape"]) {
+        const open = signal(false);
+        await page(() => (
+          <main>
+            <button id="b" opens={open}>Open</button>
+            {kind === "modal" ? <dialog id="x" modal={open}>Saving</dialog> : kind === "popover" ? <div id="x" popover={open}>Loading</div> : <div id="x" menu={open}><button>Copy</button></div>}
+          </main>
+        ));
+        const up = () => (kind === "modal" ? $("x").open : shown("x"));
+        const close = () => (by === "signal" ? void (open.value = false) : key("Escape"));
+        // a bar that counts 5 s down, started again as it is shown again for its exit
+        const again = animation({ pending: true }, 5000);
+        $("x").getAnimations = () => (by === "Escape" && kind !== "modal" ? [...inside, again] : inside);
+        await tap($("b"));
+        await tick();
+        expect([kind, by, up()]).toEqual([kind, by, true]);
+        await close();
+        await settle();
+        expect([kind, by, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, false, false]);
+        // with an exit of its own: that one waited for (one that takes the place of its entry, still
+        // playing, is not pending in Chrome: at its 0, or next to it)
+        for (const started of [{ pending: true }, { currentTime: 0 }, { currentTime: -1.8e-12 }]) {
+          let end = () => {};
+          const exit = animation(started, 200, new Promise<void>((r) => (end = r)));
+          $("x").getAnimations = () => ($("x").hasAttribute("data-closing") ? [...inside, exit] : inside);
+          await tap($("b"));
+          await tick();
+          await close();
+          await settle();
+          expect([kind, by, started, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, started, true, true]);
+          end();
+          await settle();
+          expect([kind, by, started, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, started, false, false]);
+        }
+        stop!();
+        host.remove();
+      }
+    }
+  });
+
+  test("dialogs of one signal: another opened while one's exit plays: that exit is played once, to its end (#600)", async () => {
+    const which = signal<string | null>(null);
+    const ends: (() => void)[] = [];
+    await page(() => (
+      <main>
+        <dialog id="a" modal={which} value="a" leave={() => new Promise<void>((r) => ends.push(r))}>a</dialog>
+        <dialog id="b" modal={which} value="b">b</dialog>
+      </main>
+    ));
+    which.value = "a";
+    await tick();
+    which.value = null;
+    await tick();
+    which.value = "b";
+    await settle();
+    expect([$("a").open, $("b").open, ends.length]).toEqual([true, true, 1]);
+    ends[0]!();
+    await settle();
+    expect([$("a").open, $("b").open, which.value]).toEqual([false, true, "b"]);
+  });
+
   test("data-activation on an element around the list: the arrows select as they move, and a warning in development says where it goes", async () => {
     const view = signal("a");
     const warn = spyOn(console, "warn").mockImplementation(() => {});
