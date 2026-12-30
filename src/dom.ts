@@ -678,9 +678,9 @@ function early(from: Node | null, to: Node | null): () => void {
   const found = (changed = new Set());
   for (let n = from; n !== null && n !== to; n = n.nextSibling)
     if (n.nodeType === 1) for (const f of [n as Element, ...(n as Element).querySelectorAll(FIELDS)]) if (f.matches(FIELDS) && edited(f as HTMLInputElement)) found.add(f);
-  // a page come back to has its fields as the browser filled them, and the signals win, as ever: told of the change,
-  // a <select> that sends its form would leave the page again, and the reader could not go back to it
-  if (found.size > 0 && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type === "back_forward") found.clear();
+  // a page come back to has its fields as the browser filled them, and one loaded again too (Firefox): the signals win,
+  // as ever. Told of the change, a <select> that sends its form would leave the page, and the reader could not stay in it
+  if (found.size > 0 && /^(back_forward|reload)$/.test((performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type ?? "")) found.clear();
   return () => {
     changed = before;
     if (found.size > 0) queueMicrotask(() => found.forEach(tell as (f: Element) => void));
@@ -718,7 +718,9 @@ function stays(el: Element, key: string, value: unknown): boolean {
   else if (key !== "value") return false;
   else if (el.nodeName === "SELECT") {
     const options = [...(el as HTMLSelectElement).options];
-    sent = options.find((o) => o.value === String(value)) === options.find((o) => o.defaultSelected);
+    const given = options.find((o) => o.defaultSelected);
+    // (no value yet, `undefined`: the server marks no option, and here it is "", which an option may have)
+    sent = (given === undefined && value === "") || options.find((o) => o.value === String(value)) === given;
   } else sent = String(value) === (el as HTMLInputElement).defaultValue;
   if (!sent) changed.delete(f);
   return sent;

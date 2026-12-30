@@ -97,14 +97,15 @@ describe("server rendering and hydration", () => {
         f("green").checked = true;
         f("city").value = "b";
         f("own").value = "b";
+        f("size").value = "m";
         f("at").value = "20";
         f("bio").value = "long";
       });
-      expect(["text", "free", "city", "own", "at", "bio"].map((id) => field(id).value)).toEqual(["typed", "free", "b", "b", "20", "long"]);
+      expect(["text", "free", "city", "own", "size", "at", "bio"].map((id) => field(id).value)).toEqual(["typed", "free", "b", "b", "m", "20", "long"]);
       expect(["news", "red", "green"].map((id) => field(id).checked)).toEqual([true, false, true]);
       // (a radio left is told nothing, as in the browser)
       expect(s.told).toEqual(["text input", "text change", "news change", "green change", "city change"]);
-      expect([s.text, s.free, s.city, s.own, s.at, s.bio, s.news, s.color].map((x) => x.value)).toEqual(["typed", "free", "b", "b", 20, "long", true, "green"]);
+      expect([s.text, s.free, s.city, s.own, s.size, s.at, s.bio, s.news, s.color].map((x) => x.value)).toEqual(["typed", "free", "b", "b", "m", 20, "long", true, "green"]);
       // live after
       s.text.value = "app's";
       s.city.value = "a";
@@ -128,6 +129,18 @@ describe("server rendering and hydration", () => {
       expect([field("text").value, s.text.value]).toEqual(["stored", "stored"]);
       expect([field("news").checked, s.news.value]).toEqual([true, true]);
       expect(s.told).toEqual(["news change"]);
+    });
+
+    test("a page come back to, or loaded again: what the browser filled in is told to nobody, and the signals win", async () => {
+      for (const type of ["back_forward", "reload"]) {
+        const entries = spyOn(performance, "getEntriesByType").mockReturnValue([{ type }] as never);
+        try {
+          const { field, s } = await after((f) => ((f("city").value = "b"), (f("text").value = "filled"), (f("news").checked = true)));
+          expect([type, field("city").value, field("text").value, field("news").checked, s.told]).toEqual([type, "a", "was", false, []]);
+        } finally {
+          entries.mockRestore();
+        }
+      }
     });
 
     test.skipIf(!compiled)("a <details> opened or closed stays so, and its signal follows; one the app holds open in the browser only is opened", async () => {

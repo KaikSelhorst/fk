@@ -2,7 +2,7 @@
 import { For, signal } from "fk";
 
 export const state = () => ({
-  text: signal("was"), news: signal(false), color: signal("red"), city: signal("a"), own: signal("a"), at: signal(150), bio: signal("hi"), free: signal(""),
+  text: signal("was"), news: signal(false), color: signal("red"), city: signal("a"), own: signal("a"), size: signal<string | undefined>(undefined), at: signal(150), bio: signal("hi"), free: signal(""),
   more: signal(false), less: signal(true), section: signal<string | null>("one"), n: signal("5"), told: [] as string[],
 });
 export type State = ReturnType<typeof state>;
@@ -24,6 +24,10 @@ export const Form = (p: { s: State }) => {
       <select id="own" onChange={(e) => (s.own.value = e.currentTarget.value)}>
         <option value="a" selected={s.own.value === "a"}>A</option>
         <option value="b" selected={s.own.value === "b"}>B</option>
+      </select>
+      <select id="size" value={s.size.value} onChange={(e) => (s.size.value = e.currentTarget.value)}>
+        <option value="">Pick one</option>
+        <option value="m">Medium</option>
       </select>
       <input id="at" type="range" value={s.at.value} max={200} onInput={(e) => (s.at.value = Number(e.currentTarget.value))} />
       <textarea id="bio" value={s.bio.value} onInput={(e) => (s.bio.value = e.currentTarget.value)} />
