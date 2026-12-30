@@ -3221,9 +3221,11 @@ export function Index<T>(props: {
 function moveNode(parent: Node & { moveBefore?: (node: Node, before: Node) => void }, node: Node, before: Node) {
   if (parent.moveBefore === undefined || node.parentNode !== parent) return void parent.insertBefore(node, before);
   // (one row has it: the others, once that one is moved, are not asked)
-  const a = settle ? null : ((parent.getRootNode() as Document).activeElement as HTMLElement | null | undefined);
+  let a = settle ? null : ((parent.getRootNode() as Document).activeElement as HTMLElement | null | undefined);
   // (Firefox, with no scrollIntoViewIfNeeded(), leaves the page where it is, and its scroll anchoring would follow the scale below)
   if (a == null || !node.contains(a) || !("scrollIntoViewIfNeeded" in a)) return void parent.moveBefore(node, before);
+  // (in a web component of the row: what has it there)
+  for (let x: Element | null | undefined = a; x != null; x = x.shadowRoot?.activeElement) a = x as HTMLElement;
   // Chrome scrolls what has the focus into view once it moved, as it next lays the page out: the page would
   // leave what the reader is at. It does not for what fills the view already, as this one does until the
   // list's change is done (by its scroll-margin; a field, where Chrome looks at the caret, by its scale)
@@ -3238,7 +3240,8 @@ function moveNode(parent: Node & { moveBefore?: (node: Node, before: Node) => vo
     style.cssText = still;
     getComputedStyle(a).scale;
     style.cssText = own;
-    if (own === "") a.removeAttribute("style");
+    // (none before: read first, Chrome gives back one that was written by its cssText alone)
+    if (a!.getAttribute("style") === "") a!.removeAttribute("style");
   };
   parent.moveBefore(node, before);
 }

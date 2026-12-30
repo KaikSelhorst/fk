@@ -306,6 +306,28 @@ describe.skipIf(!compiled)("components in the page", () => {
       }
     });
 
+  test("a list's row that moves with the focus in the shadow root of a web component of it: the page stays there too (#602)", async () => {
+    const rows = signal([1, 2, 3, 4]);
+    // two deep, as a component in a component's
+    const like = (host: any) => {
+      const inner = document.createElement("div") as any;
+      host.attachShadow({ mode: "open" }).append(inner);
+      const button = document.createElement("button") as any;
+      inner.attachShadow({ mode: "open" }).append(button);
+      host.button = button;
+    };
+    await page(() => <ul>{rows.value.map((r) => <li><div id={`h${r}`} ref={like} /></li>)}</ul>);
+    const { button } = $("h1") as any;
+    button.focus();
+    scrolledTo.length = 0;
+    for (const next of [[4, 3, 2, 1], [1, 2, 3, 4], [5, 1, 6, 2]]) {
+      rows.value = next;
+      expect([next, button.style.cssText, $("h1").style.cssText]).toEqual([next, "", ""]);
+      await settle();
+      expect([next, button.getRootNode().activeElement === button, scrolledTo.length]).toEqual([next, true, 0]);
+    }
+  });
+
   test("a list in a row made as the one with the focus moves: the layout is asked for once all the rows are there (#602)", async () => {
     const rows = signal([1, 2, 3]);
     const seen: [number, boolean][] = [];
