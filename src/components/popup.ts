@@ -3,7 +3,7 @@
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
 import { $exits } from "../dom";
 import { effect, onCleanup } from "../reactive";
-import { click, idOf, later, off, on, plain, put, tied, type State } from "./shared";
+import { click, idOf, later, off, on, oneValue, plain, put, tied, type State } from "./shared";
 
 type Button = [HTMLButtonElement, boolean];
 /** What a signal and a value open: its element (the last made), its buttons, tied again to each element made, the one just clicked to open it, and how many of these (and context menu areas) are in the page. */
@@ -67,12 +67,14 @@ function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) 
 /** `opens={signal}` (compiled): the button sets the signal to its `value` (true, with none), or toggles its popover. */
 export function $opens(b: HTMLButtonElement, s: State, value?: unknown) {
   if (tied(b, "opens")) return;
+  if (process.env.NODE_ENV !== "production") oneValue(b, "opens", s, value);
   button(b, s, value, true);
 }
 
 /** `closes={signal}` (compiled): the button turns the signal off (false, or null), when it holds its `value`. */
 export function $closes(b: HTMLButtonElement, s: State, value?: unknown) {
   if (tied(b, "closes")) return;
+  if (process.env.NODE_ENV !== "production") oneValue(b, "closes", s, value);
   button(b, s, value, false);
 }
 
@@ -296,6 +298,7 @@ const reset = (e: Event) => {
  */
 export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
   if (tied(area, "contextmenu")) return;
+  if (process.env.NODE_ENV !== "production") oneValue(area, "contextmenu", s, value);
   const t = slot(s, value);
   // a pointer pressed in it, not yet released (its release found anywhere: it may leave the area), and
   // the menu to open once it is

@@ -9,7 +9,7 @@
 //   Bun's JSX runtime, with its live expressions wrapped in getters.
 
 import { DELEGATED } from "../events";
-import { LF_TAGS, isMarkup, URL_ATTRS, baseUrl, enumerated } from "../elements";
+import { BESIDE, LF_TAGS, isMarkup, ownsValue, URL_ATTRS, baseUrl, enumerated } from "../elements";
 import { AMBIGUOUS_TAGS, an, canNest, misnested, cleanText, attrValue, decodeEntities, escapeAttr, escapeText, isIntrinsic, PROPERTIES, SVG_NS, SVG_TAGS, TEXT_TAGS, UNSAFE_TAGS, VOID } from "./html";
 
 /** JSX text as JSX reads it: whitespace rules on the raw text, then character references decoded (as Bun does). */
@@ -23,7 +23,7 @@ import { type Attr, type Child, type ElementNode, type FragmentNode, type JSXNod
 const MARK = "\uE000";
 const MARK_END = "\uE001";
 import { classify, type Expr } from "./live";
-import { uncomment } from "./props";
+import { matching, uncomment } from "./props";
 
 /** A string literal, alone (`"/"`). */
 const STRING = /^\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')\s*$/;
@@ -37,8 +37,11 @@ const LIST = new Set(["combobox", "listbox"]);
 const isUi = (a: Attr): boolean => a.kind === "expr" && UI.has(a.name);
 /** On an element: its components' attributes, and `open={…}` on a <details> (a signal, or the attribute: see $open). */
 const uiOn = (el: ElementNode) => (a: Attr): boolean => isUi(a) || (el.name === "details" && a.kind === "expr" && a.name === "open");
-/** Whether the element's `value` is its component's (what it stands for in its signal): a combobox's is the input's own. */
-const valued = (el: ElementNode) => el.attrs.some((a) => uiOn(el)(a) && !LIST.has(nameOf(a)));
+const hasAttr = (el: ElementNode, name: string) => el.attrs.some((a) => a.kind !== "spread" && a.name === name);
+/** Whether the element's `value` is its component's (what it stands for in its signal): a combobox's is the input's own, and so is a field's with a tip or a context menu only. */
+const valued = (el: ElementNode) => el.attrs.some((a) => uiOn(el)(a) && !LIST.has(nameOf(a)) && !(BESIDE.has(nameOf(a)) && ownsValue(el.name, hasAttr(el, "name"))));
+/** Whether that is known only as it runs: a tip's or a context menu's alone, on what may be a field (a component, a <button> whose `name` a spread may have). */
+const mayOwn = (attrs: Attr[]) => attrs.every((a) => a.kind === "spread" || !(isUi(a) || a.name === "open") || LIST.has(a.name) || BESIDE.has(a.name));
 /** `role="toolbar"` or `role="menubar"` written as is: ARIA's attribute, given its keys (src/components/toolbar.ts, menubar.ts); its helper. */
 const keyed = (a: Attr) => (a.kind === "string" && a.name === "role" && (a.value === "toolbar" || a.value === "menubar") ? `_$${a.value}` : null);
 /** The list role of the items' attribute (see listRoles). */
@@ -93,7 +96,7 @@ function listRoles(root: ElementNode): Map<ElementNode, string> {
 }
 const codeOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).code;
 const nameOf = (a: Attr) => (a as Extract<Attr, { kind: "expr" }>).name;
-const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
+const HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$classes", "$link", "$template", "$prop", "$child", "$insert", "$ref", "$enter", "$leave", "$modal", "$popover", "$opens", "$closes", "$toggle", "$tab", "$tabpanel", "$combobox", "$listbox", "$option", "$menu", "$menubar", "$contextmenu", "$toolbar", "$tooltip", "$shows", "$toast", "$open", "$value", "$class", "$attr", "$property", "$on", "$listen", "$delegate", "$spread", "$live", "$merge", "$rest", "$m", "$text", "$Title", "$Html", "$Meta", "$Link"];
 /** The server's helpers (src/server/dom.ts), imported from `<module>/internal/server-dom`. */
 const SSR_HELPERS = ["$c", "$tpl", "$if", "For", "$Index", "$scur", "$merge", "$rest", "$sa", "$scls", "$sh", "$sc", "$st", "$srt", "$sraw", "$slf", "$ss", "$ssc", "$ssel", "$sui", "$text", "$Title", "$Html", "$Meta", "$Link"];
 
@@ -215,6 +218,34 @@ export class Codegen {
   private isProp(path: string): boolean {
     const [root, ...keys] = path.trim().split(".");
     return keys.length === 1 && (/^_\$p\d*$/.test(root!) || root === "props" || this.propsNames.includes(root!));
+  }
+
+  /**
+   * Whether `name` is the item of a list around `at`: the first parameter of a `.map()`'s callback, or of
+   * a `<For>`'s with no `by` (with one the item is a signal, as the index always is).
+   */
+  private isItem(name: string, at: number): boolean {
+    const s = this.src;
+    const first = new RegExp(`\\s*(?:async\\s+)?(?:function\\b[^(]*)?\\(?\\s*${name.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "y");
+    /** whether the bracket at `open` holds `at`, and a function of `name` right in it */
+    const holds = (open: number) => ((first.lastIndex = open + 1), first.test(s)) && (matching(s, open) ?? s.length) > at;
+    const before = s.slice(0, at);
+    for (const x of before.matchAll(/\.\s*map\s*(?:<[^()]*>\s*)?\(/g)) if (holds(x.index + x[0].length - 1)) return true;
+    for (const x of before.matchAll(/<([\w$\u0080-\uffff]+)/g)) {
+      if (this.thunked.get(x[1]!) !== "For") continue;
+      // its attributes, to the end of its tag
+      let k = x.index + x[0].length;
+      let attrs = "";
+      for (; k < at && s[k] !== ">"; k++) (attrs += s[k]), s[k] === "{" && (k = (matching(s, k) ?? at) - 1);
+      const child = /^>\s*(?=\{)/.exec(s.slice(k, at));
+      if (child !== null && !/\sby\s*=/.test(attrs) && holds(k + child[0].length)) return true;
+    }
+    return false;
+  }
+
+  /** Whether the code of an element's `value` reads a signal: a `.value` that is no key of the props' (`p.value`) or of a list's item (`c.value`, see isItem). */
+  private readsSignal(code: string, at: number): boolean {
+    return /\.value\b/.test(code.replace(/(?<![\w$\u0080-\uffff.?!)\]])([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)\s*[?!]?\.value(?![\w$\u0080-\uffff])/g, (all, name: string) => (this.isProp(`${name}.value`) || this.isItem(name, at) ? name : all)));
   }
 
   /** see thunkComponents */
@@ -521,7 +552,9 @@ export class Codegen {
     const vc = v === undefined ? "" : `, ${v.kind === "expr" ? `(${v.code})` : v.kind === "string" ? JSON.stringify(v.value) : "true"}`;
     const own = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "ref");
     const ui = attrs.filter(isUi);
-    const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${vc}); }`);
+    // (a tip's alone, on what may be a field: see $value)
+    const given = vc !== "" && mayOwn(attrs) ? `, _$value(_el, () => ${vc.slice(2)})` : vc;
+    const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${LIST.has(nameOf(a)) ? "" : given}); }`);
     // `role="toolbar"`, `role="menubar"`: kept for the element, and its keys given to it
     for (const a of attrs) if (keyed(a)) calls.push(`${keyed(a)}(_el);`);
     const first = own === undefined ? "" : `(${own.kind === "expr" ? own.code : "undefined"})?.(_el); `;
@@ -683,12 +716,17 @@ export class Codegen {
       const ui = uiOn(el);
       // a component's value is read once (it keys the signal's elements): one read from a signal is refused
       const valueOwn = valued(el);
-      if (valueAttr?.kind === "expr" && valueOwn && (classify(valueAttr.code).deref || /\.value\b/.test(valueAttr.code)))
+      if (valueAttr?.kind === "expr" && valueOwn && this.readsSignal(valueAttr.code, el.start))
         throw new Error(
-          `fk: value={${valueAttr.code}} on <${el.name}> (line ${this.src.slice(0, el.start).split("\n").length}) reads a signal, and ${nameOf(el.attrs.find((a) => ui(a) && !LIST.has(nameOf(a)))!)} reads its value once: ` +
+          // (a destructured prop, as it was written)
+          `fk: value={${valueAttr.code.replace(/_\$p\d*\./g, "")}} on <${el.name}> (line ${this.src.slice(0, el.start).split("\n").length}) reads a signal, and ${nameOf(el.attrs.find((a) => ui(a) && !LIST.has(nameOf(a)))!)} reads its value once: ` +
             "give it what the element stands for, which does not change (the item, its id: value={item}), not its position in a list",
         );
-      const valueCode = valueAttr === undefined || !el.attrs.some(ui) ? "" : `, ${value(valueAttr.kind === "expr" ? valueAttr.code : valueAttr.kind === "string" ? JSON.stringify(valueAttr.value) : "true")}`;
+      let valueCode = "";
+      if (valueAttr !== undefined && valueOwn) {
+        const code = valueAttr.kind === "expr" ? valueAttr.code : valueAttr.kind === "string" ? JSON.stringify(valueAttr.value) : "true";
+        valueCode = `, ${el.name === "button" && el.attrs.some((a) => a.kind === "spread") && mayOwn(el.attrs) ? `_$value(${ref(path)}, ${value(`() => (${code})`)})` : value(code)}`;
+      }
       for (const a of el.attrs)
         if (a.kind !== "spread" && (a.name === "enter" || a.name === "leave"))
           motion.push(`_$${a.name}(${ref(path)}, ${value(a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true")});`);

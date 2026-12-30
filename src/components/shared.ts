@@ -1,6 +1,7 @@
 // What fk's components share (src/components/*, see GUIDELINES.md, "Components"):
 // a signal the app owns, and the value an element stands for in it.
-import { $below, $delegate, $hear, $listenIn, type Crossing, type Root } from "../dom";
+import { $below, $delegate, $hear, $listenIn, $prop, type Crossing, type Root } from "../dom";
+import { BESIDE, ownsValue } from "../elements";
 import type { Signal } from "../reactive";
 
 /** The signal a component is tied to: any value (which tab, which dialog), or a boolean. */
@@ -23,6 +24,12 @@ export const off = (s: State, value: unknown) => {
   const v = s.peek();
   s.value = Array.isArray(v) ? v.filter((x) => x !== value) : value === undefined && typeof v === "boolean" ? false : null;
 };
+
+/**
+ * The `value` given with a tip or a context menu alone to what may be a field, known only here (a component's
+ * element, a <button> whose `name` a spread may have): the field's own then, and none is the tip's.
+ */
+export const $value = (el: Element, value: () => unknown): unknown => (ownsValue(el.localName, el.hasAttribute("name")) ? $prop(el, "value", value, false) : value());
 
 /** The last id given, the page's: another copy of fk on it (a widget built apart) goes on from there. */
 const page = () => document as Document & { $ids?: number };
@@ -123,3 +130,23 @@ export const tied = (el: Element, name: string) => {
   const done = ((el as Element & { $ui?: Set<string> }).$ui ??= new Set());
   return done.has(name) || (done.add(name), false);
 };
+
+/**
+ * Development: an element with a tip or a context menu beside another component's attribute has one `value` for both.
+ * `s` holds a boolean, so it is never that value: `toggle` never turns off, `closes` does nothing (#691). Said once.
+ */
+export const oneValue = (el: Element, name: string, s: State, value: unknown) =>
+  value !== undefined &&
+  typeof value !== "boolean" &&
+  later(() => {
+    const ui = (el as Element & { $ui: Set<string> }).$ui;
+    const all = [...ui].filter((a) => /^(?:toggle|opens|closes|shows|contextmenu)$/.test(a));
+    const v = s.peek();
+    if (typeof v !== "boolean" || all.length < 2 || !all.some((a) => BESIDE.has(a)) || ui.has("value")) return;
+    ui.add("value");
+    const it = typeof value === "string" ? JSON.stringify(value) : "its value";
+    console.warn(
+      `fk: <${el.localName} ${all.join(" ")} value=…>: the value is for each of them, and ${name}'s signal holds ${v}, a boolean, which is never ${it}. ` +
+        `Give each a signal of its own and no value, or ${name} one that holds the value (null for none)`,
+    );
+  });

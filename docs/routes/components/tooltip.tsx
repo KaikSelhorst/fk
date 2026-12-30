@@ -194,17 +194,22 @@ export default () => {
         rows={[
           [<code>tooltip</code>, "any element", "a signal", "a tip, shown while the signal holds its value (is truthy, without one)"],
           [<code>shows</code>, "any element", "a signal", "its hover and keyboard focus show the tip of the same value, which describes it"],
-          [<code>value</code>, "both", "any value, read once", "which tip, of several on one signal"],
+          [<code>value</code>, "both", "any value, read once", "which tip, of several on one signal. A field's (an input's, a select's, a textarea's, a button's with a name) stays its own: its tip has a signal to itself"],
           [<code>data-delay</code>, "the tip", "ms (600)", "its wait on hover. On the shows element, or not a number, a build error says what to write"],
         ]}
       />
-      <Cost bytes="1,091" />
+      <Cost bytes="1,092" />
 
       <h2>Not included</h2>
       <ul class="points">
         <li>
           <b>Other waits</b> than the hover's: the next tip at once (300 ms after one closed) and the pointer's way to the tip (100 ms) are
           fixed.
+        </li>
+        <li>
+          <b>A value of the tip's alone</b>: a button that toggles, opens or closes something has one <code>value</code> for both. Where the
+          other signal is a boolean, give the tip a signal of its own and no value: <code>{"<button toggle={bold} shows={boldTip}>"}</code>.
+          <code>fk dev</code> warns where the two share one.
         </li>
         <li>
           <b>A tip on a disabled button</b>: a disabled button gets no hover or focus; describe it with text beside it.

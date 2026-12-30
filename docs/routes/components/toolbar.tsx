@@ -161,7 +161,7 @@ export default () => {
           [<code>aria-orientation</code>, "the toolbar", <code>"vertical"</code>, "↑ and ↓ move instead"],
         ]}
       />
-      <Cost bytes="572" />
+      <Cost bytes="570" />
 
       <h2>Not included</h2>
       <ul class="points">

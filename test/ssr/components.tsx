@@ -85,6 +85,32 @@ export function Install(p: { name: string }) {
   );
 }
 
+const Input = (p: any) => <input {...p} />;
+/** Fields with a tip or a context menu: written so, given through a component's spread, and with a component whose value it is (#692). */
+export function Fields(p: { city: { value: string } }) {
+  const tip = signal(false);
+  const tips = signal<string | null>(null);
+  const bold = signal<string | null>(null);
+  const rest: any = { name: "sent" };
+  return (
+    <form>
+      <input id="in" value="Lisbon" shows={tip} />
+      <input id="menu" value="Menu" contextmenu={tip} />
+      <input id="live" value={p.city.value} shows={tip} contextmenu={tip} />
+      <input id="box" type="checkbox" value="weekly" shows={tip} />
+      <input id="combo" value={p.city.value} combobox={bold} shows={tip} />
+      <button id="do" name="do" value="publish" shows={tip}>Publish</button>
+      <button id="rest" {...rest} value="rest" shows={tip}>Sent</button>
+      <Input id="given" value="Given" shows={tip} />
+      <Input id="given-live" value={p.city.value} shows={tip} />
+      <Input id="given-combo" value="Pear" combobox={bold} />
+      <button id="b" shows={tips} value="b">No field</button>
+      <button id="t" name="t" toggle={bold} shows={tips} value="t">A toggle's</button>
+      <Tab id="s" shows={tips} value="s">No field</Tab>
+    </form>
+  );
+}
+
 /** Values cut in the middle of an emoji (#618). */
 export function Halves() {
   const view = signal("\ud83c");

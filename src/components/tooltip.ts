@@ -2,7 +2,7 @@
 // `value`; `shows` on what it describes opens it on hover (after a wait, none while another was just seen)
 // and on keyboard focus. fk gives role="tooltip", aria-describedby, Esc, and a tip the pointer can reach.
 import { effect, onCleanup } from "../reactive";
-import { idOf, later, off, on, put, tied, type State } from "./shared";
+import { idOf, later, off, on, oneValue, put, tied, type State } from "./shared";
 
 type Tip = { el: HTMLElement; set: (open: boolean, wait: number) => void };
 /** Per signal, per value: its tip. */
@@ -84,6 +84,7 @@ function badDelay(el: Element) {
 /** `shows={signal}` (compiled): hovered (a mouse's, a pen's) or focused from the keyboard, shows the tip of its `value`. */
 export function $shows(b: HTMLElement, s: State, value?: unknown) {
   if (tied(b, "shows")) return;
+  if (process.env.NODE_ENV !== "production") oneValue(b, "shows", s, value);
   const tip = () => tips.get(s)?.get(value);
   // the tip's id, after those the app wrote (a field's error), in place of the tip's before it
   let mine: string | undefined;
