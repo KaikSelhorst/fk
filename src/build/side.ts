@@ -70,12 +70,13 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
   const written = (text: string, masked: string, as: (e: string) => string) => {
     const define: Record<string, string> = {};
     const worth: Worth[] = [];
+    const names: string[] = [];
     for (const [, name, member] of masked.matchAll(USES)) {
       if (!own(name!)) continue;
       for (const key of member === undefined ? [undefined] : [member, undefined]) {
         const w = of(name!, key);
         if (w === undefined) continue;
-        define[key === undefined ? name! : `${name}.${key}`] = `$fk_v${worth.push(w) - 1}_`;
+        define[(names[worth.length] = key === undefined ? name! : `${name}.${key}`)] = `$fk_v${worth.push(w) - 1}_`;
         break;
       }
     }
@@ -94,9 +95,10 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
         .replace(/typeof Bun(?![\w$\u0080-\uffff.[(?])/g, (all) => (own("Bun") ? all : there ? '"undefined"' : '"object"'))
         .replace(/(["'])(?:window|document)\1 in globalThis(?![\w$\u0080-\uffff.[(?])/g, (all) => (own("globalThis") ? all : String(there)))
         .replace(/\$fk_(?:window|document)(?![\w$\u0080-\uffff.[(])/g, there ? "({})" : "(void 0)")
-        .replace(/\$fk_v(\d+)_(\(\))?/g, (all, i, call) => {
+        .replace(/\$fk_v(\d+)_(\(\))?/g, (_, i, call) => {
           const w = worth[i]!;
-          return w[side] === undefined || w.call !== (call !== undefined) ? all : `(${w[side]})`;
+          // (one that cannot be told there is its name again: a page may run it)
+          return w[side] === undefined || w.call !== (call !== undefined) ? `${names[i]}${call ?? ""}` : `(${w[side]})`;
         });
     };
   };
@@ -161,6 +163,8 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
 
   return {
     of,
+    /** Whether a code of the module's (masked) names something that is not the same on the two sides. */
+    asks: (masked: string): boolean => /(?<![\w$\u0080-\uffff.])(?:window|document|globalThis|Bun)(?![\w$\u0080-\uffff])/.test(masked) || [...masked.matchAll(USES)].some(([, name, member]) => own(name!) && ((member !== undefined && of(name!, member) !== undefined) || of(name!) !== undefined)),
     /** What a page runs of a statement (`text`, and it masked), its constants' answers written in it wherever it asks, and `all` of it (undefined: it cannot be read). */
     run(text: string, masked: string): { page: string; all: string } | undefined {
       try {

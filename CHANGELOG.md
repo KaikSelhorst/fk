@@ -247,6 +247,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A statement at the top of a page or a module is no longer taken out of the browser's
   code for a text, a number or a function that `load` uses too: `if (typeof window !==
   "undefined") setInterval(refresh, EVERY)` was, with nothing said (#569)
+- What is made from something only `load` uses is no longer sent to the browser when a
+  statement at the top of the file uses it: `const posts = db.table("posts")`, then
+  `posts.on("change", report)`, sent the connection, with what it is given. The same for
+  a function called there that uses the connection and the page's own: the build stops,
+  and says which. It stops too for a function with a part for each side (`if (isServer)
+  db.on("error", report); else start()`), which was taken out whole, or left whole (#582)
 - In code with no semicolons, a comment that starts on a statement's line and ends on
   another (`const db = connect(url) /* the pool:`, `one for all */`) no longer stops the
   build, below an `import` too (#580)

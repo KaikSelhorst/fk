@@ -184,10 +184,10 @@ describe("a declaration only the server's code uses (#488)", () => {
       expect([on, out.includes(on), /API =|connect\(/.test(out)]).toEqual([on, false, false]);
     }
     // neither for certain: the build stops, with the line and what tells nothing
-    for (const [on, name, by] of [["track(API);", "API", "track"], ["const go = () => track(API);\ngo();", "API", "track"], ["const off = track(EVERY);", "EVERY", "track"], ['import("./db").then((m) => m.start(API));', "API", "import()"], ["track(all);\ntrack(API);".split("\n")[1]!, "API", "track"], ["for (const t of tags) console.log(t);", "tags"], ["console.log(conf);", "conf"], ["console.log(KEY);", "KEY"], ["ready(KEY);", "KEY"], ["fetch(API);", "API", "fetch"], ["const send = (s: string) => fetch(URL2, { body: s });\nsend(API);", "API", "fetch"], ["(globalThis as any).fetch(API);", "API", "fetch"], ["const ws = new WebSocket(API);", "API", "WebSocket"], [`${W}track(API);\ncreateTable(tags);`, "tags"]])
-      expect(() => read(on!)).toThrow(new RegExp(`^routes/x\\.tsx:\\d+: this statement uses ${name}, which only the server's code uses \\(load, or a server function\\)${by === undefined ? "" : `, and ${by.replace(/[()]/g, "\\$&")}, which ${/^(?:import\(\)|fetch|WebSocket)$/.test(by) ? "either side may call" : "nothing else of the page's does"}`}: fk cannot tell which of the two it is for`));
+    for (const [on, name, by] of [["track(API);", "API", "track"], ["const go = () => track(API);\ngo();", "API (by go)", "track"], ["const off = track(EVERY);", "EVERY", "track"], ['import("./db").then((m) => m.start(API));', "API", "import()"], ["track(all);\ntrack(API);".split("\n")[1]!, "API", "track"], ["for (const t of tags) console.log(t);", "tags"], ["console.log(conf);", "conf"], ["console.log(KEY);", "KEY"], ["ready(KEY);", "KEY"], ["fetch(API);", "API", "fetch"], ["const send = (s: string) => fetch(URL2, { body: s });\nsend(API);", "API", "fetch"], ["(globalThis as any).fetch(API);", "API", "fetch"], ["const ws = new WebSocket(API);", "API", "WebSocket"], [`${W}track(API);\ncreateTable(tags);`, "tags"]])
+      expect(() => read(on!)).toThrow(new RegExp(`^routes/x\\.tsx:\\d+: this statement uses ${name!.replace(/[()]/g, "\\$&")}, which only the server's code uses \\(load, or a server function\\)${by === undefined ? "" : `, and ${by.replace(/[()]/g, "\\$&")}, which ${/^(?:import\(\)|fetch|WebSocket)$/.test(by) ? "either side may call" : "nothing else of the page's does"}`}: fk cannot tell which of the two it is for`));
     // for the browser, with what only the server has
-    for (const [on, name] of [[`${W}track(db.url);`, "db"], [`${W}track(all());`, "db"], [`${W}track(n);`, "n"], [`${W}track(list);`, "list"]]) expect(() => read(on!)).toThrow(`this statement is for the browser, and uses ${name}, which only the server's code uses`);
+    for (const [on, name] of [[`${W}track(db.url);`, "db"], [`${W}track(all());`, "db (by all)"], [`${W}track(n);`, "n"], [`${W}track(list);`, "list"]]) expect(() => read(on!)).toThrow(`this statement is for the browser, and uses ${name}, which only the server's code uses`);
     expect(() => read(`${W}track(existsSync(API));`)).toThrow("this statement is for the browser, and uses existsSync, which only a server has");
   });
 
@@ -199,7 +199,7 @@ describe("a declaration only the server's code uses (#488)", () => {
       expect([on, /db\.on|import\(|10\.0/.test(r), r.includes("track(API)"), r.includes('const API = "/api"')]).toEqual([on, false, true, true]);
     }
     for (const [on, by] of [["if (!isServer) track(isServer ? db.url : API);", "db"], ['if (!isServer) { track(API); if (isServer) db.on("x"); }', "db"], ['const go = () => (isServer ? db.on("x") : ready(API));\nif (!isServer) go();', "db"], ['if (!isServer) { track(API); if (isServer) import("./db"); }', "import()"], ['if (!isServer) { track(API); if (isServer) fetch("http://10.0.0.5/up"); }', "fetch"]] as const)
-      expect(() => read(on)).toThrow(`routes/x.tsx:${on.startsWith("const") ? 6 : 5}: this statement uses API, which only the server's code uses (load, or a server function), and names ${by} where a page never runs it: fk cannot take that part out of it, and does not send it to the browser. fk expected typeof window === "undefined" written there`);
+      expect(() => read(on)).toThrow(`routes/x.tsx:${on.startsWith("const") ? 6 : 5}: this statement uses API${on.startsWith("const") ? " (by go)" : ""}, which only the server's code uses (load, or a server function), and names ${by} where a page never runs it: fk cannot take that part out of it, and does not send it to the browser. fk expected typeof window === "undefined" written there`);
     // (written there, it goes with the build's own reading; and what a page runs is not such a part)
     for (const on of ['if (!isServer) track(typeof window === "undefined" ? db.url : API);', "if (!isServer) track([API, isServer]);", 'if (!isServer) { track(API); if (!isServer) import("./track"); }', "const go = () => track([API, isServer ? 1 : 2]);\nif (!isServer) go();"]) expect(read(on)).toContain(on);
   });
@@ -220,10 +220,40 @@ describe("a declaration only the server's code uses (#488)", () => {
     for (const value of ["function () { return 1; }", "async function up(a: string): Promise<string> { return a; } as any", "class { a = 1; }", "class extends Object {}", "<T,>(a: T): T => a", "async (a: { b: string }) => ({ b: a.b })"]) expect([value, key(value)().includes(value)]).toEqual([value, true]);
   });
 
+  test("what is made from the server's, or names it, is the server's when only statements use it: they go, or the build stops, as with what it is made from (#582)", () => {
+    const read = (on: string, end = "export const load = () => db.all();\nexport default () => 1;") => withoutServerOnly(`import { track } from "./track";\nconst db = connect("k");\n${on}\n${end}\n`, [], true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default");
+    const Q = 'const isServer = typeof window === "undefined";\n';
+    for (const on of [
+      'const posts = db.table("p");\nposts.on("x");',
+      'const posts = db.table("p");\nconst one = posts.one();\nconst two = one.two;\nconsole.log(two);',
+      "const { url } = db;\nconsole.log(url.length);",
+      "const [url, { b }] = db.all();\nconsole.log(b);",
+      'let posts = db.table("p");\nposts.on("x");\nposts = null;',
+      'const open = () => db.table("p");\nconst posts = open();\nposts.on("x");',
+      'const posts = db.table("p");\nconst timer = setInterval(() => posts.refresh(), 1000);\ntimer.unref();',
+      "class Repo { all() { return db.all(); } }\nconst repo = new Repo();\nrepo.all();",
+      // (the page's import in a function tells no more than in a statement on db)
+      "const up = () => { db.ping(); track(1); };\nup();",
+    ]) {
+      expect([on, read(on).split("\n").slice(1, -3).join("").trim()]).toEqual([on, ""]);
+      expect(read(`${on}\ntrack("page");`)).toContain('\ntrack("page");');
+    }
+    // what each side does with it
+    for (const on of [`const posts = db.table("p");\nif (typeof window === "undefined") posts.on("x");\nelse track("page");`, `${Q}const posts = db.table("p");\nif (isServer) posts.on("x");\nelse track("page");`, `${Q}const off = isServer ? db.table("p") : track("page");\nconsole.log(off);`]) expect([on, /db\.|posts|connect\(/.test(read(on).split("export const load")[0]!), read(on).includes('track("page")')]).toEqual([on, false, true]);
+    // the page's component uses it: it is the page's, with what it is made from
+    expect(read('const posts = db.table("p");\nposts.on("x");', "export const load = () => db.all();\nexport default () => posts.length;")).toMatch(/connect\("k"\)[^]*db\.table\("p"\)[^]*posts\.on\("x"\)/);
+    for (const [on, says] of [
+      ['const posts = db.table("p");\nif (typeof window !== "undefined") track(posts);', "routes/x.tsx:4: this statement is for the browser, and uses db (by posts), which only the server's code uses"],
+      ["const since = Date.now();\nconst up = () => db.all(since);\nsetTimeout(up, since % 100);", "routes/x.tsx:5: this statement uses db (by up), which only the server's code uses (load, or a server function), and since, which the browser's does: fk cannot tell which of the two it is for, and does not send db to the browser"],
+      ["const page = start();\nconst posts = db.table(page);\nposts.on(1);", "routes/x.tsx:4: this statement uses db, which only the server's code uses (load, or a server function), and page, which the browser's does"],
+    ] as const)
+      expect(() => read(on)).toThrow(says);
+  });
+
   test("what a statement of the page's names of load's tells nothing of another one that names it (#569)", () => {
     const I = 'import { track } from "./track";\nimport { createTable } from "./db";\nconst API = "/api";\nconst db = connect("k");\n', E = "\nexport const load = () => db.all(API);\nexport default () => 1;\n", W = 'if (typeof window !== "undefined") track(API);';
     const read = (on: string) => withoutServerOnly(I + on + E, [], true, "tsx", "routes/x.tsx");
-    for (const on of [`${W}\ncreateTable(API);`, `createTable(API);\n${W}`, `${W}\nconst setup = () => createTable(API);\nsetup();`]) expect(() => read(on)).toThrow("uses API, which only the server's code uses (load, or a server function), and createTable, which nothing else of the page's does");
+    for (const on of [`${W}\ncreateTable(API);`, `createTable(API);\n${W}`, `${W}\nconst setup = () => createTable(API);\nsetup();`]) expect(() => read(on)).toThrow(`uses API${on.includes("setup") ? " (by setup)" : ""}, which only the server's code uses (load, or a server function), and createTable, which nothing else of the page's does`);
     for (const on of [`${W}\ndb.on(API);`, `process.on("exit", () => log(API));\n${W}`, `${W}\nif (typeof window === "undefined") createTable(API);`, `${W}\nconst isServer = typeof window === "undefined";\nif (isServer) createTable(API);`]) {
       const out = read(on);
       expect([on, out.includes(W), out.includes('API = "/api"'), /db\.on|process|connect\(/.test(out), /isServer\) createTable/.test(out)]).toEqual([on, true, true, false, false]);
@@ -814,16 +844,17 @@ describe("an export only the server uses (#519)", () => {
       "lib/init.ts": L + `(globalThis as any).db2 ??= connect("${KEY}");\n`,
       "lib/mail.ts": L + `export const title = "KEEP_B";\n// a comment\nexport const mailer = connect("${KEY}");\n`,
       "routes/b.tsx": 'import "../lib/init";\nimport { title } from "../lib/mail";\nexport default () => <p>{title}</p>;\n',
-      // of both sides: kept whole
-      "routes/c.tsx": C + `let db: any;\nlet seen = 0;\nfunction setup() {\n  db = connect("${KEY}");\n  seen++;\n}\nsetup();\nexport const load = () => db.posts().length;\nexport default () => <p>{seen}</p>;\n`,
       // no warning: the browser's own, in a function called at the top, in a constant, under a typeof
       "lib/an.ts": 'export const start = (id: string) => void ((globalThis as any).on = id);\nexport const other = () => "KEEP_O";\n',
       "routes/d.tsx": 'import { other, start } from "../lib/an";\nfunction boot() { start("KEEP_D1"); }\nboot();\nconst off = start("KEEP_D2");\nif (typeof window !== "undefined") start("KEEP_D3-9f8e7d6c5b4a3210");\nexport default () => <p>{other()}</p>;\n',
     };
     const b = built(files);
     expect(b.code).toBe(0);
-    expect(b.err.replace(/\x1b\[\d+m/g, "").trim().split("\n").map((l) => `${/^fk (\S+): a value that looks like a secret/.exec(l)?.[1]} ${/\(line (\d+)\)$/.exec(l)?.[1]}`).sort()).toEqual(["lib/init.ts 2", "lib/mail.ts 4", "routes/a.tsx 3", "routes/c.tsx 5"]);
+    expect(b.err.replace(/\x1b\[\d+m/g, "").trim().split("\n").map((l) => `${/^fk (\S+): a value that looks like a secret/.exec(l)?.[1]} ${/\(line (\d+)\)$/.exec(l)?.[1]}`).sort()).toEqual(["lib/init.ts 2", "lib/mail.ts 4", "routes/a.tsx 3"]);
     expect(b.err).not.toContain("SECRET_K");
+    // of both sides: it stops, as with the same written in a statement (#582)
+    const c = built({ "routes/c.tsx": C + `let db: any;\nlet seen = 0;\nfunction setup() {\n  db = connect("${KEY}");\n  seen++;\n}\nsetup();\nexport const load = () => db.posts().length;\nexport default () => <p>{seen}</p>;\n` });
+    expect([c.code, c.left, c.err]).toEqual([1, false, expect.stringContaining("routes/c.tsx:8: this statement uses db (by setup), which only the server's code uses (load, or a server function), and seen (by setup), which the browser's does")]);
     expect(b.marks).toEqual(["KEEP_A", "KEEP_B", "KEEP_D1", "KEEP_D2", "KEEP_D3", "KEEP_O", "SECRET_K"]);
   }, 30_000);
 
@@ -933,6 +964,106 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
       "routes/index.tsx": 'import { pool } from "../lib/pool.js";\nimport { s, a, own, K } from "../lib/uses.js";\nexport const load = () => pool.posts().length;\nexport default () => <p>{s()}{a}{own}{K.v}</p>;\n',
     });
     expect([b.err, b.marks.filter((m) => m !== "KEEP_X")]).toEqual(["", ["KEEP_A", "KEEP_C", "KEEP_O", "KEEP_V"]]);
+  }, 30_000);
+
+  test("a function with a part for each side, called at the top of a file: the page's part does not go with the server's, the build stops (#582)", () => {
+    const read = (on: string) => withoutServerOnly(`import { track, make } from "./track";\nconst isServer = typeof window === "undefined";\nlet seen = 0;\nconst API = "/api";\nconst list = globalThis.list;\nconst made = make();\nconst db = connect("k");\n${on}\nexport const load = () => [db.all(), API];\nexport default () => <a onClick={() => seen++}>x</a>;\n`, [], true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default");
+    const setup = (body: string) => `function setup() { ${body} }\nsetup();`;
+    for (const on of [
+      setup('if (isServer) db.on("x"); else track(1);'),
+      setup('if (isServer) return db.on("x"); track(1);'),
+      setup('isServer ? db.on("x") : track(1);'),
+      setup('if (isServer) db.on("x"); else document.title = "x";'),
+      setup('console.log("starting"); if (isServer) db.on("x");'),
+      `const go = track;\n${setup('if (isServer) db.on("x"); else go();')}`,
+      'const b = () => { if (isServer) db.on("x"); else track(1); };\nconst setup = () => b();\nsetup();',
+      // (what it calls names nothing of the module's)
+      `const go = () => console.log("page");\n${setup('if (isServer) db.on("x"); else go();')}`,
+      `function go() { globalThis.ready = true; }\n${setup('if (isServer) return db.on("x"); go();')}`,
+      '(() => { if (isServer) db.on("x"); else track(1); })();',
+      'class Boot { go() { if (isServer) db.on("x"); else track(1); } }\nnew Boot().go();',
+      'const boot = { go() { if (isServer) db.on("x"); else track(1); } };\nboot.go();',
+      'const url = () => (isServer ? db.url : "/api");\ntrack(url());',
+      'const url = () => (isServer ? db.url : track(1));\nconst off = url();',
+      'function setup() { if (isServer) db.on("x"); else track(1); }\nif (!isServer) setup();',
+    ])
+      expect(() => read(on)).toThrow(/^routes\/x\.tsx:\d+: this statement names db(?: \(by \w+\))?, which only the server's code uses \(load, or a server function\), where a page never runs it: fk cannot take that part out of it, and does not send it to the browser\. fk expected typeof window === "undefined" written there/);
+    for (const [does, name] of [["seen++", "seen"], ["list.push(1)", "list"], ["made.go()", "made"]]) expect(() => read(setup(`if (isServer) db.on("x"); else ${does};`))).toThrow(`routes/x.tsx:9: this statement uses db (by setup), which only the server's code uses (load, or a server function), and ${name} (by setup), which the browser's does`);
+    // nothing of it is for the page, or the page uses the server's there too: it goes
+    for (const on of [
+      setup('if (isServer) db.on("x");'),
+      setup('if (!isServer) return; db.on("x");'),
+      setup('if (!isServer) throw new Error("server only"); db.on("x");'),
+      setup('db.on("x"); if (!isServer) track(1);'),
+      'const b = () => { if (isServer) db.on("x"); };\nfunction setup() { b(); }\nsetup();',
+      '(async () => { if (isServer) await db.on("x"); })();',
+      'async function setup() { if (isServer) await db.on("x"); }\nsetup();',
+      '(async function () { if (isServer) await db.on("x"); })();',
+      // (a default value is no write)
+      'function setup(n = 1, { a = 2 } = {}) { if (isServer) db.on("x"); }\nsetup();',
+      'class Boot { go() { if (isServer) db.on("x"); } }\nnew Boot().go();',
+      'const boot = { go() { if (isServer) db.on("x"); } };\nboot.go();',
+      // (known on the server's side only: the page may run it)
+      'const one = () => (isServer ? 1 : db.on("x"));\nfunction setup() { one(); track(1); }\nsetup();',
+    ])
+      expect([on, /db|setup|boot|Boot|track\(/.test(read(on).split("export const load")[0]!.replace(/^import.*$/gm, ""))]).toEqual([on, false]);
+    // Bun answers `typeof window` itself; and `process` there is nothing to take out
+    for (const on of [setup('if (typeof window === "undefined") db.on("x"); else track(1);'), setup('if (isServer) process.on("exit", () => {}); else console.log(API);')]) expect(read(on)).toContain(on);
+  });
+
+  test("a statement of the page's whose function uses what load uses too does not go with nothing said (#582)", () => {
+    // `total` is exported, and nothing imports it; `quote` is load's
+    const read = (on: string) => withoutServerOnly(`import { createCart, start } from "./cart";\nconst cart = createCart();\n${on}\nexport const quote = () => withTax(100);\nexport const label = "x";\n`, [], false, "ts", "lib/cart.ts", new Set(["total", "quote"]), (n) => n === "label", undefined, undefined, (n) => n === "quote");
+    for (const [has, by] of [
+      ["const withTax = (n: number) => n * 2;\nexport const total = () => withTax(cart.sum);", "withTax (by total)"],
+      ["const TAX = 2, withTax = (n: number) => n * TAX;\nexport const total = () => cart.sum * TAX;", "TAX (by total)"],
+      ["const withTax = (n: number) => n * 2;\nexport function total() { return start(cart.sum * withTax(1)); }", "withTax (by total)"],
+    ] as const)
+      expect(() => read(`${has}\nstart(total());`)).toThrow(`lib/cart.ts:5: this statement uses ${by}, which only the server's code uses (load, or a server function), and cart, which nothing else of the page's does: fk cannot tell which of the two it is for`);
+    // for the browser, or with nothing `load` uses, it runs; without `cart` too, `start` may be for either
+    const app = (total: string, on: string, quote: string) => built({
+      "lib/make.ts": 'export const make = (n: number) => ({ n: n + Math.random() });\nexport const start = (n: number) => console.log("KEEP_START", n);\n',
+      "lib/cart.ts": `import { make, start } from "./make";\nconst cart = make(1);\nconst withTax = (n: number) => n * 2;\nexport const total = () => ${total};\n${on}\nexport const quote = () => ${quote};\nexport const label = "x";\n`,
+      "routes/index.tsx": 'import { label, quote } from "../lib/cart";\nexport const load = () => quote();\nexport default () => <p>{label}</p>;\n',
+    });
+    for (const [total, on, quote] of [["withTax(cart.n)", 'if (typeof window !== "undefined") start(total());', "withTax(100)"], ["withTax(cart.n)", "start(total());", "100"]] as const) expect([total, on, app(total, on, quote).marks]).toEqual([total, on, ["KEEP_START"]]);
+    for (const total of ["withTax(cart.n)", "withTax(20)"]) expect([total, app(total, "start(total());", "withTax(100)").err.includes("lib/cart.ts:5: this statement uses")]).toEqual([total, true]);
+  });
+
+  test("what is made from what only an unused export names is the page's (#582)", () => {
+    const menu = (k: string, on: string, more = "") => ({
+      [`lib/${k}.ts`]: `import { connect } from "./connect";\nimport { start } from "./start";\nconst keys = connect("KEEP_${k}");\n${on}\nexport const pause = () => keys.posts();\n${more}export const label = "Ctrl K";\n`,
+      [`routes/${k}.tsx`]: `import { label } from "../lib/${k}";\nexport default () => <main>{label}</main>;\n`,
+    });
+    const b = built({
+      "lib/start.ts": "export const start = (...x: any) => ((globalThis as any).got = x);\n",
+      ...menu("a", 'const menu = keys.on("KEEP_a1", () => {});\nstart(menu);'),
+      ...menu("b", 'const n = keys.max;\nstart("KEEP_b1", n);'),
+      ...menu("c", "const { max } = keys;\nstart(max);"),
+      ...menu("d", 'const menu = keys.on("KEEP_d1", () => {});\nif (typeof window !== "undefined") start(menu);'),
+      ...menu("e", 'const menu = keys.on("KEEP_e1", () => {});\nexport const open = () => start(menu, "KEEP_e2");\nopen();'),
+      ...menu("f", 'const n = start("KEEP_f1");\nconst on = (x: any) => keys.on(x, () => {});\non(n);'),
+      // (an export of its own that a statement calls, and the unused one too)
+      ...menu("g", 'export const open = () => keys.on("KEEP_g1", () => {});\nopen();', "export const again = () => open();\n"),
+      // (load uses what it is made from: it is the server's)
+      "lib/h.ts": 'import { connect } from "./connect";\nconst db = connect("SECRET_h");\nconst posts = db.on("SECRET_h1", () => {});\nposts();\nexport const unused = () => posts();\nexport const all = () => db.posts();\nexport const title = "KEEP_h";\n',
+      "routes/h.tsx": 'import { all, title } from "../lib/h";\nexport const load = () => all();\nexport default () => <main>{title}</main>;\n',
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_a", "KEEP_a1", "KEEP_b", "KEEP_b1", "KEEP_c", "KEEP_d", "KEEP_d1", "KEEP_e", "KEEP_e1", "KEEP_e2", "KEEP_f", "KEEP_f1", "KEEP_g", "KEEP_g1", "KEEP_h"]]);
+  }, 30_000);
+
+  test("in a module, an export only a statement of its own names is the server's when it is made from it (#582)", () => {
+    const module = (k: string, on: string, db = "const db") => ({ [`lib/${k}.ts`]: `import { connect } from "./connect";\nimport { start } from "./start";\n${db} = connect("SECRET_${k}");\n${on}\nexport const all = () => db.posts();\nexport const title = "KEEP_${k}";\nstart("KEEP_s${k}");\n`, [`routes/${k}.tsx`]: `import { all, title } from "../lib/${k}";\nexport const load = () => all();\nexport default () => <main>{title}</main>;\n` });
+    const lib = { "lib/start.ts": "export const start = (...x: any) => ((globalThis as any).got = x);\n" };
+    const forms = {
+      a: 'const posts = db.on("SECRET_x", () => {});\nposts();',
+      b: 'export const posts = db.on("SECRET_x", () => {});\nposts();',
+      c: "export const reload = () => db.posts();\nreload();",
+      d: "export const reload = () => db.posts();\nexport const again = () => reload();\nsetInterval(again, 1000);",
+      e: 'const isServer = typeof window === "undefined";\nconst off = isServer ? db.posts() : start("KEEP_e2");\nstart(off);',
+    };
+    const b = built({ ...lib, ...Object.assign({}, ...Object.entries(forms).map(([k, on]) => module(k, on))), ...module("f", forms.b, "export const db") });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_a", "KEEP_b", "KEEP_c", "KEEP_d", "KEEP_e", "KEEP_e2", "KEEP_f", "KEEP_sa", "KEEP_sb", "KEEP_sc", "KEEP_sd", "KEEP_se", "KEEP_sf"]]);
   }, 30_000);
 
   test("a secret both sides use has its warning, though a statement's part for the server is not in the page's code (#569)", () => {
