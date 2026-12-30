@@ -882,6 +882,9 @@ class MDocument extends MNode {
   hasFocus() {
     return true;
   }
+  get defaultView(): any {
+    return (this as unknown) === document ? window : null;
+  }
 }
 
 /** Only the direction of the text (`dir`, the nearest one's): what fk's components read. */

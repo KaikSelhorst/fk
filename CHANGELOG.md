@@ -349,6 +349,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   be left with the comments that mark it, which the end of its stream takes out. (#663)
 - `fk dev`: a page with a component that only its `load` renders hydrates again. It stopped
   at `ReferenceError: Card is not defined`, and no button of it worked. (#663)
+- `shows`: a tap or a click on a text field, on its label, or on a button that gives it the focus no
+  longer shows its tip. The tip showed at once, and stayed while one typed. (#651)
+- `shows`: an `aria-describedby` that the app writes (a field's error) stays, with the tip's id
+  after it. The first hover or focus put the tip in its place. (#607)
 - `fk build`: a side asked through an object of names, `env.isServer` with `env = { isServer }`, is
   read as `{ isServer: isServer }` is: what only the server uses of it is not sent. So are a key
   written as a text, and an object in `Object.freeze()`, `as Env` or `satisfies Env`. (#675)
