@@ -6,17 +6,28 @@ import { effect, onCleanup } from "../reactive";
 import { click, idOf, later, off, on, plain, put, tied, type State } from "./shared";
 
 type Button = [HTMLButtonElement, boolean];
-/** Per signal, per value: its element (the last made), its buttons, tied again to each element made, and the one that opened it last. */
-const targets = new WeakMap<object, Map<unknown, { el?: HTMLElement; buttons: Button[]; from?: HTMLButtonElement }>>();
-const slot = (s: State, value: unknown) => {
+/** What a signal and a value open: its element (the last made), its buttons, tied again to each element made, the one just clicked to open it, and how many of these (and context menu areas) are in the page. */
+type Slot = { el?: HTMLElement; buttons: Button[]; from?: HTMLButtonElement; n: number };
+const targets = new WeakMap<object, Map<unknown, Slot>>();
+/**
+ * The slot of a signal and a value, for as long as what asked for it is there: with none left once the
+ * change is done, it goes (a list's row, its menu and its buttons: kept, each row that ever was, #603).
+ */
+const slot = (s: State, value: unknown): Slot => {
   const m = targets.get(s) ?? (targets.set(s, new Map()), targets.get(s)!);
-  return m.get(value) ?? (m.set(value, { buttons: [] }), m.get(value)!);
+  const t = m.get(value) ?? { buttons: [], n: 0 };
+  m.set(value, t);
+  t.n++;
+  // (after the change: one made in the place of another, #353, keeps it)
+  onCleanup(() => --t.n || later(() => t.n || (m.get(value) === t && m.delete(value))));
+  return t;
 };
 
 function tie(s: State, value: unknown, el: HTMLElement) {
   const t = slot(s, value);
   t.el = el;
   for (const [b, opens] of t.buttons) link(b, el, opens);
+  return t;
 }
 
 /**
@@ -26,7 +37,6 @@ function tie(s: State, value: unknown, el: HTMLElement) {
  */
 function link(b: HTMLButtonElement, el: HTMLElement, opens: boolean) {
   if (opens && el.localName !== "dialog") (b.popoverTargetElement = el), (b.popoverTargetAction = "show");
-  // a popover's button, for the focus to go back to (see $modal)
   if (opens) (el as Moving).$b = b;
   // what it opens, once the template is wired: its role may come after its popover (`<ul popover={open} listbox={choice}>`)
   if (opens)
@@ -44,7 +54,7 @@ function button(b: HTMLButtonElement, s: State, value: unknown, opens: boolean) 
   // closes, on again
   const t = slot(s, value);
   click(b, (e) => {
-    if (b.popoverTargetElement) return on(s, value, false) ? (e.preventDefault(), off(s, value)) : t.el?.hasAttribute("data-closing") && put(s, value);
+    if (b.popoverTargetElement) return on(s, value, false) ? (e.preventDefault(), off(s, value)) : ((t.from = b), t.el?.hasAttribute("data-closing") && (opened(t.el, t), put(s, value)));
     if (opens) (t.from = b), put(s, value);
     else if (on(s, value, false)) off(s, value);
   });
@@ -72,11 +82,32 @@ type Moving = HTMLElement & {
   $l?: ((el: Element, leaving: boolean) => unknown) | true;
   $o?: true;
   $b?: HTMLButtonElement;
-  /** A menu's: opened, or opened again while its exit played (the focus on its first item). */
+  /** A menu's, a select's: opened, or opened again while its exit played (the focus on its first item, on its list). */
   $f?: () => void;
   /** A popover's: its signal on (a submenu's, opened again by the pointer). */
   $p?: () => void;
+  /** What the focus goes back to once it closes (see opened); `$b` is its button, the last one tied. */
+  $r?: HTMLElement;
 };
+
+/** A context menu being placed where the pointer is (one at a time, whichever area of the page it is opened from). */
+let placing = false;
+
+/**
+ * `el` opens: the focus goes back, once it closes, to the button clicked to open it (of several, that one:
+ * #605), else to what has the focus now (a context menu's area, a field a shortcut was pressed in), else
+ * to a popover's button.
+ */
+function opened(el: Moving, t: Slot) {
+  const a = document.activeElement as HTMLElement | null;
+  if (!el.contains(a)) el.$r = t.from ?? (a !== null && a !== document.body ? a : placing || el.localName === "dialog" ? undefined : el.$b);
+  t.from = undefined;
+}
+
+/** What the focus goes back to from `el`; a popover's button made again meanwhile: that one. */
+export function backOf({ $r, $b, localName }: Moving) {
+  return $r?.isConnected === false ? (localName === "dialog" ? undefined : $b) : $r;
+}
 
 /** Its `enter` as it opens; opened again while it closed, again, from where its exit got (a tween left its end on the element). */
 const enter = (el: Moving) => el.$e?.(el, false);
@@ -102,23 +133,27 @@ function shut(el: Moving, s: State, value: unknown, done: () => void, again: Ani
 /** `modal={signal}` (compiled): a modal <dialog> while the signal holds its `value`; Esc, a click outside and `close()` turn it off. */
 export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
   if (tied(d, "modal")) return;
-  tie(s, value, d);
+  const t = tie(s, value, d);
   // its enter plays as it opens, not once it is in the page
   (d as Moving).$o = true;
   if (!d.hasAttribute("closedby")) d.setAttribute("closedby", "any");
   // Esc, a click outside: the signal says, and the exit plays while it is still modal; another
   // dialog of the same signal opened meanwhile is left alone
   const close = () => on(s, value, false) && off(s, value);
-  // Esc, unless closedby="none" is written (a browser without closedby, Safari, sends it anyway)
-  d.addEventListener("cancel", (e) => (e.preventDefault(), d.getAttribute("closedby") !== "none" && close()));
+  // Esc, unless closedby="none" is written (a browser without closedby, Safari, sends it anyway); its own
+  // cancel only: a file input's in it, its picker dismissed, goes up to it (#604)
+  d.addEventListener("cancel", (e) => e.target === d && (e.preventDefault(), d.getAttribute("closedby") !== "none" && close()));
   // closed, the focus back where it was; with nowhere to go (still in the dialog, or on <body>: the
-  // button that opened it is a menu's item, in a popover closed since), to the button of that popover (#100)
-  const t = slot(s, value);
+  // button that opened it is a menu's item, in a popover closed since), to where that popover gives it
+  // back (#100), or the one that one is in: a submenu's (#606); a dialog this one took the place of, too
   d.addEventListener("close", () => {
     // (gone, another dialog of its signal and value made in its place: the signal is that one's, #353)
-    if (t.el === d) close();
+    if ((targets.get(s)?.get(value)?.el ?? d) === d) close();
     const a = document.activeElement;
-    if (!a || a === document.body || d.contains(a)) t.from?.closest<Moving>("[popover]")?.$b?.focus();
+    if (a && a !== document.body && !d.contains(a)) return;
+    let b = backOf(d);
+    for (let p, n = 0; n < 9 && (p = b?.closest<HTMLElement>("[popover]:not(:popover-open),dialog:not([open])")); n++) b = backOf(p);
+    b?.focus();
   });
   // no closedby (Safari): a click on the backdrop, while closedby is "any"
   if (!("closedBy" in d))
@@ -134,6 +169,7 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     // its first heading names it, unless the app named it
     const h = d.hasAttribute("aria-labelledby") || d.hasAttribute("aria-label") ? null : d.querySelector("h1,h2,h3,h4,h5,h6");
     if (h !== null) d.setAttribute("aria-labelledby", idOf(h));
+    opened(d, t);
     d.showModal();
     enter(d);
   };
@@ -149,7 +185,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   }
   if (tied(el, "popover")) return;
   const st = s as State;
-  tie(st, value, el);
+  const t = tie(st, value, el);
   (el as Moving).$o = true;
   // one that stays open on a click outside: data-popover="manual" (popover holds the signal)
   if (!el.hasAttribute("popover")) el.popover = el.getAttribute("data-popover") === "manual" ? "manual" : "auto";
@@ -168,7 +204,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
     platform = true;
     // its enter once it is shown (later in this task: showPopover() goes on after this event)
     if ((e as ToggleEvent).newState === "open")
-      (from = "source" in e ? ((e.source as HTMLElement) ?? undefined) : (el as Moving).$b), on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
+      (from = "source" in e ? ((e.source as HTMLElement) ?? undefined) : (t.from ?? (el as Moving).$b)), opened(el, t), on(st, value, false) || put(st, value), queueMicrotask(() => enter(el));
     else if (on(st, value, false)) {
       off(st, value);
       // hidden by the platform (Esc, a click outside, hidePopover()): shown again before the page is drawn
@@ -199,7 +235,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
   const show = () => {
     if (!on(st, value, false)) return;
     // opened again while its exit played: open at once (its CSS back, the platform's closes its own
-    // again), no toggle: a menu's focus given here
+    // again), no toggle: a menu's focus, a select's, given here
     if (el.matches(":popover-open")) return void (el.hasAttribute("data-closing") && (el.removeAttribute("data-closing"), enter(el), (el as Moving).$f?.()));
     // made with its signal on: open once it is in the page
     if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
@@ -214,12 +250,10 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
     gone = true;
     el.hidePopover();
     // the signal off, unless another popover of it was made in its place by this change (#353)
-    queueMicrotask(() => slot(st, value).el === el && on(st, value, false) && off(st, value));
+    queueMicrotask(() => t.el === el && on(st, value, false) && off(st, value));
   });
 }
 
-/** A context menu being placed where the pointer is (one at a time, whichever area of the page it is opened from). */
-let placing = false;
 /** A context menu opened another way after (its button, code): where its CSS puts it; shown again for its exit (#98), where it was. */
 const reset = (e: Event) => {
   const el = e.target as HTMLElement;
@@ -235,6 +269,7 @@ const reset = (e: Event) => {
  */
 export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
   if (tied(area, "contextmenu")) return;
+  const t = slot(s, value);
   // a pointer pressed in it, not yet released (its release found anywhere: it may leave the area), and
   // the menu to open once it is
   let held = false;
@@ -251,7 +286,6 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
     for (const t of ends) document.addEventListener(t, up, true);
   });
   area.addEventListener("contextmenu", (e) => {
-    const t = slot(s, value);
     if (t.el === undefined) return;
     e.preventDefault();
     // from the keyboard, no pointer: under the focused element's corner
@@ -272,9 +306,9 @@ export function $contextmenu(area: HTMLElement, s: State, value?: unknown) {
     st.margin = "0";
     at(x, y);
     el.addEventListener("beforetoggle", reset);
-    // open already (a right click does not close it): moved, a menu's focus given again (the click took it)
-    if (on(s, value, false)) (el as Moving).$f?.();
     placing = true;
+    // open already (a right click does not close it): moved, a menu's focus given again (the click took it)
+    if (on(s, value, false)) opened(el, t), (el as Moving).$f?.();
     put(s, value);
     placing = false;
     // on the screen: moved back by what goes past its right or bottom edge

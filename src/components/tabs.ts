@@ -17,7 +17,13 @@ function pair(s: State, value: unknown, el: Element, at: 0 | 1) {
   p[at] = el;
   const sync = () => (tie(p[0], "aria-controls", p[1]), tie(p[1], "aria-labelledby", p[0]));
   sync();
-  onCleanup(() => p[at] === el && ((p[at] = undefined), sync()));
+  onCleanup(() => {
+    if (p[at] !== el) return;
+    p[at] = undefined;
+    sync();
+    // both gone (a list's row): its value not kept (#603)
+    if (!p[0] && !p[1] && m.get(value) === p) m.delete(value);
+  });
 }
 
 /** Lists already warned of a data-activation around them (development only: none in production): once each. */

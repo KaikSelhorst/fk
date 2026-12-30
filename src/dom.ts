@@ -43,7 +43,7 @@ import {
   type Reactive,
   type Signal,
 } from "./reactive";
-import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, enumerated, markupWarning, scriptUrl, scriptUrlWarning } from "./elements";
+import { dynamicScript, isMarkup, PROPERTIES, URL_ATTRS, baseUrl, cssKey, enumerated, markupWarning, named, scriptUrl, scriptUrlWarning } from "./elements";
 import { DELEGATED } from "./events";
 import { plainChildren, prop, readThrough, urlOrValue } from "./flow";
 import { boundary, shared, SuspenseContext, type Boundary } from "./resource";
@@ -1171,6 +1171,8 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
     }
     return;
   }
+  // (a spread's key may be any text: setAttribute would throw, and stop the page)
+  if (!named(key)) return;
   value = urlOrValue(value);
   if (reactive(value)) bind(updateProp, el, value, key, svg);
   else assign(el, key, value, svg);
@@ -1180,6 +1182,8 @@ function setStyle(style: CSSStyleDeclaration, key: string, value: unknown) {
   if (key.includes("-")) {
     if (value == null || value === false) style.removeProperty(key);
     else style.setProperty(key, String(value));
+  } else if (!cssKey(key)) {
+    if (process.env.NODE_ENV !== "production") console.warn(`fk: style's ${JSON.stringify(key)} is not a CSS property: left out`);
   } else (style as unknown as Bag)[key] = value == null || value === false ? "" : value;
 }
 

@@ -31,9 +31,10 @@
 // side.ts). Any other question (`if (config.verbose)`) goes with its arms.
 // One that names no more of the server's than a text or a function is not told
 // by it: see whose.ts (#569).
+import { isBuiltin } from "node:module";
 import { askWindow, asJavaScript, eachSide, forBrowser, live as reached, named } from "./kept";
-import { type Imported, sidesOf } from "./side";
-import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, statementOf, without } from "./split";
+import { askingWindow, type Imported, sidesOf } from "./side";
+import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, type Scan, scan, serverArms, statementOf, without } from "./split";
 import { DOES, type Whose, whoseOf, WRITTEN } from "./whose";
 
 /**
@@ -57,11 +58,16 @@ function unread(js: string, bodies: string[], route: boolean, file: string, why:
  * side (see side.ts); `shared`: filled with what gives the names both sides
  * of a statement had, before its arm for the server went (see keptSecrets);
  * `needed`: whether the server's code uses one of `gone` (not one that nothing
- * imports: what only that names is no side's).
+ * imports: what only that names is no side's); `asked`: whether the module that
+ * one of `gone` is listed from (`export { define } from "./el"`) loads all the same.
  * Its lines are kept. As it came when Bun cannot read it.
  */
-export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), used: (name: string) => boolean = () => true, worth: Imported = () => undefined, shared: (() => string[])[] = [], needed: (name: string) => boolean = () => true): string {
-  let a = scan(code, undefined, loader === "tsx");
+export function withoutServerOnly(code: string, bodies: string[], route: boolean, loader: "tsx" | "ts" | "js", file: string, gone: Set<string> = new Set(), imported: ((name: string) => boolean) | undefined = undefined, worth: Imported = () => undefined, shared: (() => string[])[] = [], needed: (name: string) => boolean = () => true, asked: (name: string) => boolean = () => false): string {
+  /** (fk dev does not know what the browser's code imports) */
+  const build = imported !== undefined;
+  const used = imported ?? (() => true);
+  let a: Scan | string;
+  ({ code, read: a } = askingWindow(code, loader, worth));
   if (typeof a === "string") {
     // (a namespace: read as the JavaScript it is, or the whole module would keep what only the server uses)
     const js = asJavaScript(code, loader);
@@ -122,7 +128,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   };
   /** those it names in a page, but for what its questions of the side do: their answer is written in their place */
   const asPage = (k: number): number[] => {
-    const cuts = out(k).length === 0 ? [] : neverRun(m, doing(items[k]!), sides.inPage, true);
+    const cuts = out(k).length === 0 ? [] : neverRun(m, doing(items[k]!), sides.inPage, true).filter(({ by, range }) => by === undefined || !sides.does(...range));
     return cuts.length === 0 ? inPage(k) : shownBy(k, codeOf(code, doing(items[k]!), cuts));
   };
   const reach = (from: Iterable<number>, into = new Set<number>(), of = out) => {
@@ -157,6 +163,46 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     armsCut.push(...arms);
     if (arms.length > 0) shared.push(() => sharedBy(k, arms));
   };
+  /**
+   * Stops for a name the page uses that goes with `load` or `paths` (see dropLoad): one of them, called there too
+   * (#571), or another that the same pattern takes (`export const { load, title } = blog("news")`, #565).
+   */
+  const usesDropped = (statements: number[], lost: number[] = []) => {
+    const dropped = [...loads].filter((k) => items[k]!.exported === "named");
+    const goes = new Set(dropped.flatMap((k) => items[k]!.names));
+    // (most name none, and nothing is parsed)
+    if (!items.some((it, k) => !loads.has(k) && [...it.refs].some((n) => goes.has(n))) && ![...goes].some((n) => !LOADS.includes(n))) return;
+    // (an export nothing is known to take is not told: the bundler drops it, and what it names)
+    const page = reach(all.filter((k) => lost.includes(k) || !loads.has(k) && !cut.has(k) && (statements.includes(k) || items[k]!.names.some((n) => listed.get(n)?.some((as) => as === "default" || (build && used(as)))))), undefined, (k) => (loads.has(k) ? [] : inPage(k)));
+    for (const k of dropped) {
+      const { names, start } = items[k]!;
+      const at = (from: number) => `${file}:${code.slice(0, from).split("\n").length}`;
+      const taken = build ? names.find((n) => !LOADS.includes(n) && listed.get(n)?.some((as) => used(as))) : undefined;
+      const by = page.has(k) ? [...page].filter((j) => !loads.has(j) && inPage(j).includes(k)).sort((x, y) => items[x]!.start - items[y]!.start)[0] : undefined;
+      if (by === undefined && taken === undefined) continue;
+      const its = by === undefined ? [] : [...named(text(by), names, loader)];
+      const other = its.find((n) => !LOADS.includes(n)) ?? taken;
+      const load = names.find((n) => LOADS.includes(n))!;
+      if (other !== undefined) throw new Error(`${at(start)}: the page uses ${other}, which is declared with ${load}, and fk does not send what gives ${load} to the browser. fk expected ${load} in a declaration of its own, and ${other} in another.`);
+      const { start: from, end } = items[by!]!;
+      const use = [...m.slice(from, end).matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${its[0]}(?![\\w$\\u0080-\\uffff])`, "g"))].at(-1)?.index ?? 0;
+      throw new Error(`${at(from + use)}: the page uses ${its[0]}, which fk does not send to the browser. fk expected ${its[0] === "paths" ? "the paths in a constant of their own, that both use" : "what both do in a function of its own, that load and the page call, or in a server function when it is for the server"}.`);
+    }
+  };
+  let whose: ReturnType<typeof whoseOf>;
+  /**
+   * A statement that goes only for a name that `load`'s pattern gives and nothing of the server's uses: `start(title)`
+   * may be the page's. One on `load` itself goes with it, `load();`, and so does `db.on(…)` where a server function uses `db`.
+   */
+  const lone = (k: number) => {
+    if (![...loads].some((j) => items[j]!.names.length > 1)) return false;
+    const of = reach([k], undefined, (j) => (loads.has(j) ? [] : inPage(j)));
+    const gives = [...loads].filter((j) => of.has(j) && items[j]!.exported === "named").flatMap((j) => items[j]!.names).filter((n) => !LOADS.includes(n));
+    if (gives.length === 0) return false;
+    const its = new Set([...bodies.flatMap((b) => [...named(`f(${b});`, gives, loader)]), ...[...removed].flatMap((j) => [...items[j]!.refs])]);
+    if (![...of].some((j) => !loads.has(j) && whose.inPage(j).some((n) => gives.includes(n) && !its.has(n)))) return false;
+    return whose.is(k, { server: (j) => isLoad(j) ? !loads.has(j) : removed.has(j), live: () => false, load: (j) => loads.has(j), used: () => [] }).is !== "server";
+  };
   try {
     // a `load` in a list (`export { load }`, `export { getData as load }`) goes as an export only the server uses does
     // (one written `export const load` is left for the step after this, see dropLoad); but not one the page's own code
@@ -173,6 +219,12 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     removed = reach([...byBodies, ...all.filter(isLoad).flatMap(out)]);
     /** the same, but for what only an export that nobody uses names (`export const pause = () => keys.pause()`, not imported yet) */
     const its = reach([...byBodies, ...all.filter((k) => isLoad(k) && (loads.has(k) || items[k]!.names.some((n) => listed.get(n)?.some((as) => gone.has(as) && needed(as))))).flatMap(out)]);
+    // (that says nothing of whose it is: when a statement of the page's names it, `keys.on("k", open)`, both stay, as
+    // they do with no such export (#587); when none does, it goes with the export)
+    if (removed.size > its.size) {
+      const own = all.filter((k) => !isLoad(k) && !removed.has(k) && (items[k]!.names.length === 0 || !items[k]!.pure)).map((k) => reach([k], undefined, inPage));
+      for (const of of own) if (![...of].some((j) => its.has(j) || isLoad(j))) for (const j of of) removed.delete(j);
+    }
     // and what is named where there is no window only, unless the page's own code names it: an export, a statement, a
     // constant with an effect (but `const client = connect(url)`, named there only, is the server's, and so is `url`)
     const onServer = reach(all.flatMap((k) => (inPage(k) === out(k) ? [] : out(k).filter((j) => !inPage(k).includes(j)))));
@@ -184,7 +236,10 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     }
     // (a statement on load itself, `load.max = 3`, goes with it)
     const runs = (k: number) => items[k]!.names.length === 0 || !items[k]!.pure;
-    if (removed.size === 0 && gone.size === 0 && !all.some((k) => !isLoad(k) && runs(k) && inPage(k).some(isLoad))) return code;
+    if (removed.size === 0 && gone.size === 0 && !all.some((k) => !isLoad(k) && runs(k) && inPage(k).some(isLoad))) {
+      usesDropped(all.filter(runs));
+      return code;
+    }
     // what the module gives the others, and what that names (one that nothing takes is there for a statement of the
     // module's own: not when it names the server's)
     const pages = reach(all.filter((k) => (given(k) || (exported(k) && ![...reach([k], undefined, inPage)].some((j) => its.has(j)))) && !isLoad(k) && !(removed.has(k) && !items[k]!.pure)), undefined, inPage);
@@ -245,19 +300,28 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     /** what goes of an item that names the server's: all of it, or the parts that do */
     const goes = (k: number): Goes => {
       const names = (part: Part, page: boolean) => (page ? shownBy(k, codeOf(code, part)).some((j) => theirs(j)) : namesOf(k, codeOf(code, part), loader).some((j) => theirs(j) || onlyLent(j)));
-      return serverArms(m, doing(items[k]!), { names, answer: sides.inPage });
+      return serverArms(m, doing(items[k]!), { names, answer: sides.inPage, does: sides.does });
     };
     /** what is known to stay */
     const staying = function* () {
       yield* live;
       yield* split;
     };
-    const whose = whoseOf(code, a, loader, sides);
+    whose = whoseOf(code, a, loader, sides);
     const whoseIs = (k: number): Whose =>
       whose.is(k, { server: (j) => (removed.has(j) || isLoad(j)) && !pages.has(j), sure: (j) => its.has(j) || isLoad(j), live: (j) => pages.has(j), load: (j) => loads.has(j), used: staying });
     /** it names what another statement of the page's does, and is not told to be the page's too */
     const notIts = (k: number) => isLent(k) && whoseIs(k).is !== "page";
+    /** statements that name the server's where a page never runs it, in a function: with nothing else for the page, they go */
+    const asking = items.some(({ start, end, names, pure }) => (names.length === 0 || pure) && /(?<![\w$\u0080-\uffff.])typeof[\s(]+(?:window|document)(?![\w$\u0080-\uffff])/.test(m.slice(start, end)));
+    const empty = (k: number) => {
+      if (!asking || items[k]!.names.length > 0) return false;
+      const all = reach([k], undefined, (j) => (live.has(j) ? [] : out(j)));
+      return [...all].some(server) && !whose.does(k, (j) => live.has(j));
+    };
     let left = all.filter((k) => items[k]!.names.length === 0 || runsAs(k));
+    for (const k of left) if (empty(k)) cut.add(k);
+    left = left.filter((k) => !cut.has(k));
     for (let more = true; more; ) {
       left = left.filter((k) => !live.has(k) || items[k]!.names.length === 0);
       const stay = left.filter((k) => {
@@ -344,6 +408,8 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
               : `${at} uses ${uses}${by === undefined ? "" : `, and ${by}, which ${shared ? "either side may call" : "nothing else of the page's does"}`}: fk cannot tell which of the two it is for, and does not send ${name} to the browser. fk expected it inside if (typeof window !== "undefined") { … } when it is for the browser, or if (typeof window === "undefined") { … } when it is for the server.`,
       );
     };
+    const lost = left.filter(lone);
+    if (lost.length > 0) usesDropped(ran, lost);
     const gones: [k: number, whole: boolean][] = [];
     for (const k of left) {
       // (a pattern has nothing to take apart: `const { url } = db`)
@@ -370,6 +436,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   // (one a statement of the page's names, by itself or through a function, stays there)
   const run = reach(ran, undefined, inPage);
   for (const k of going) if (loads.has(k) || !run.has(k)) cut.add(k);
+  usesDropped(ran);
   const edits: Edit[] = [];
   const blank = (start: number, end: number, by = "") => edits.push({ start, end, text: by + "\n".repeat(code.slice(start, end).split("\n").length - 1) });
   for (const part of armsCut) blank(...part.range, without(part));
@@ -400,22 +467,75 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     }
   }
   for (const k of cut) for (const n of items[k]!.names) for (const as of listed.get(n) ?? []) if (!isLoad(k)) gone = new Set([...gone, as]);
+  /** `import "./b"`, of an `export { a } from "./b"` */
+  const bareOf = (start: number, end: number) => {
+    const from = /(?<![\w$\u0080-\uffff])from\s*(?=["'])/.exec(m.slice(start, end));
+    return from === null ? "" : `import ${/^(["'])[^"']*\1/.exec(code.slice(start + from.index + from[0].length, end))![0]};`;
+  };
   // the lists they are in (`export { a, b }`, `export { a } from "./b"`)
   if (gone.size > 0)
     for (const [start, end] of a.stmts) {
       const x = /^\s*export\s*(?:\{([^}]*)\}|\*\s*as\s+([\w$\u0080-\uffff]+))/.exec(m.slice(start, end));
       if (x === null) continue;
       if (x[2] !== undefined) {
-        if (gone.has(x[2])) blank(start, end);
+        if (gone.has(x[2])) blank(start, end, asked(x[2]) ? bareOf(start, end) : "");
         continue;
       }
       const open = start + x[0].indexOf("{") + 1;
       const list = listText(code.slice(open, start + x[0].length - 1)).split(",").filter((s) => s.trim() !== "");
-      const stay = list.filter((s) => !gone.has(s.trim().replace(/^[^]*\sas\s+/, "").replace(/^(["'])([^]*)\1$/, "$2")));
+      const nameOf = (s: string) => s.trim().replace(/^[^]*\sas\s+/, "").replace(/^(["'])([^]*)\1$/, "$2");
+      const stay = list.filter((s) => !gone.has(nameOf(s)));
       if (stay.length === list.length) continue;
-      if (stay.length === 0) blank(start, end);
+      if (stay.length === 0) blank(start, end, list.some((s) => asked(nameOf(s))) ? bareOf(start, end) : "");
       else blank(open, start + x[0].length - 1, stay.join(",").replace(/\s*\n\s*/g, " "));
     }
+  let res = code;
+  for (const e of ended(code, a.stmts, edits).sort((x, y) => y.start - x.start || y.end - x.end)) res = res.slice(0, e.start) + e.text + res.slice(e.end);
+  return res;
+}
+
+/**
+ * A module's code without what the page never comes to that names an import its module does not have there: with
+ * `const report = () => send(…)`, not called yet, Bun looks for `send` before it drops `report`, and `lib/stats.ts` is
+ * without it when nothing of the page's uses it (#584). `idle`: the names of such, and of such imports, by the graph
+ * (see server-exports.ts); one that something here names stays. What is imported still loads, for what it does then,
+ * but for what only the server uses (`false` there).
+ */
+export function withoutIdle(code: string, idle: Map<string, boolean>, loader: "tsx" | "ts" | "js"): string {
+  const a = idle.size === 0 ? "" : scan(code, undefined, loader === "tsx");
+  if (typeof a === "string") return code;
+  const { items } = a;
+  const listed = new Set([...a.exports.values()].flatMap((e) => (e.kind === "local" ? [e.local] : [])));
+  const goes = new Set(items.keys().filter((k) => items[k]!.names.length > 0 && items[k]!.pure && items[k]!.names.every((n) => idle.has(n) && !listed.has(n))));
+  for (let size = -1; size !== goes.size; ) {
+    size = goes.size;
+    for (const [k, it] of items.entries()) if (!goes.has(k)) for (const r of it.refs) for (const j of a.declared.get(r) ?? []) goes.delete(j);
+  }
+  const edits: Edit[] = [];
+  const blank = (start: number, end: number, by = "") => edits.push({ start, end, text: by + "\n".repeat(code.slice(start, end).split("\n").length - 1) });
+  for (const k of goes) {
+    const { start, end, eq, decl } = items[k]!;
+    if (decl === undefined) blank(start, end);
+    else if (items.every((it, j) => it.decl?.kw[0] !== decl.kw[0] || goes.has(j))) decl.last && blank(decl.kw[0], decl.stmtEnd);
+    else if (eq !== undefined && eq >= 0) blank(eq + 1, end, " undefined");
+  }
+  const stays = new Set([...listed, ...items.flatMap((it, k) => (goes.has(k) ? [] : [...it.refs]))]);
+  const went = new Set([...goes].flatMap((k) => [...items[k]!.refs]));
+  for (const { spec, named, ns, start, end } of a.imports) {
+    const out = named.filter(([, l]) => (idle.has(l) || went.has(l)) && !stays.has(l));
+    if (out.length === 0) continue;
+    // (a type's name goes too: with nothing else there, Bun would take the import for one of types only)
+    const left = named.filter(([, l]) => stays.has(l));
+    const from = /(?<![\w$\u0080-\uffff])from(?=\s*["'])/.exec(a.m.slice(start, end))!.index + start;
+    if (left.length === 0 && ns === undefined && (isBuiltin(spec) || out.some(([, l]) => idle.get(l) === false))) {
+      blank(start, end);
+      continue;
+    }
+    const byDefault = left.find(([n]) => n === "default")?.[1];
+    const list = left.filter(([, l]) => l !== byDefault).map(([n, l]) => (n === l ? n : `${/^[\w$\u0080-\uffff]+$/.test(n) ? n : JSON.stringify(n)} as ${l}`));
+    const clause = [...(byDefault === undefined ? [] : [byDefault]), ...(ns === undefined ? [] : [`* as ${ns}`]), ...(list.length === 0 ? [] : [`{ ${list.join(", ")} }`])].join(", ");
+    blank(start + "import".length, clause === "" ? from + "from".length : from, clause === "" ? "" : ` ${clause} `);
+  }
   let res = code;
   for (const e of ended(code, a.stmts, edits).sort((x, y) => y.start - x.start || y.end - x.end)) res = res.slice(0, e.start) + e.text + res.slice(e.end);
   return res;

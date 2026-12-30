@@ -6,7 +6,7 @@
 import { open } from "./menu";
 import { across, tied } from "./shared";
 
-type Item = HTMLButtonElement & { popoverTargetElement: (HTMLElement & { $b?: HTMLElement }) | null };
+type Item = HTMLButtonElement & { popoverTargetElement: HTMLElement | null };
 
 /** `role="menubar"` (compiled): its items, one Tab stop, moved through with the arrow keys, opening their menus. */
 export function $menubar(bar: HTMLElement) {
