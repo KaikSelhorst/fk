@@ -892,8 +892,12 @@ export class Codegen {
     const lists = listRoles(root);
     const hasContent = (el: ElementNode) => el.children.some((c) => c.kind !== "empty" && (c.kind !== "text" || cleanText(c.raw) !== null));
 
-    const walk = (el: ElementNode, parentSvg: boolean, ancestors: string[]) => {
+    // `at`: where the element is, as the server's `within` has it (1 an <svg>, 2 a <math>, 0 HTML again in a
+    // <foreignObject>; none: where the component is rendered)
+    const walk = (el: ElementNode, parentSvg: boolean, ancestors: string[], at?: 0 | 1 | 2) => {
       const svg = parentSvg || el.name === "svg";
+      const to = el.name === "svg" ? 1 : el.name === "math" ? 2 : el.name === "foreignObject" ? 0 : at;
+      const there = to === undefined ? "" : `, ${to}`;
       stat += `<${el.name}`;
       // what fills the element instead of its children (`innerHTML`, a textarea's value)
       let fill: string | null = null;
@@ -908,7 +912,7 @@ export class Codegen {
         const p = `_p${decls.push(`_p${decls.length} = ${value(props)}`) - 1}`;
         dyn(`_$ss(${p}, ${JSON.stringify(el.name)})`);
         if (el.name === "select") selected = `${p}?.value`;
-        if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p})`;
+        if (!hasContent(el)) fill = `_$ssc(${JSON.stringify(el.name)}, ${p}${there})`;
         for (const a of markup) {
           const code = a.kind === "expr" ? a.code : a.kind === "string" ? JSON.stringify(a.value) : "true";
           const v = val(a.kind === "expr" ? classify(code) : { code, live: false, deref: false });
@@ -985,19 +989,19 @@ export class Codegen {
       const slots = this.childSlots(el, inner, childSvg, false);
       if (selected !== null) flush();
       const start = parts.length;
-      // (a style's text is raw: the browser does not decode it, see $srt)
+      // (a style's text is raw, but in an <svg> or a <math>: the browser does not decode it, see $srt)
       if (lf && slots[0]?.kind === "text" && slots[0].text.startsWith("\n")) stat += "\n";
       if (slots.length === 1 && slots[0]!.kind === "dyn") {
         // (in an SVG element: its components' <title> is its own, see $Title)
         const v = val((slots[0] as { x: Expr }).x);
-        const code = textTag ? `_$s${el.name === "style" ? "r" : ""}t(_$text(${v}))` : `_$sc(${v}${childSvg ? ", 1" : ""})`;
+        const code = textTag ? el.name === "style" ? `_$srt(_$text(${v})${there})` : `_$st(_$text(${v}))` : `_$sc(${v}${there})`;
         dyn(lf ? `_$slf(${code})` : code);
       }
       else
         for (const slot of slots) {
           if (slot.kind === "text") stat += escapeText(slot.text);
-          else if (slot.kind === "el") walk(slot.node, childSvg, inner);
-          else dyn(`_$sh(${val(slot.x)}${childSvg ? ", 1" : ""})`);
+          else if (slot.kind === "el") walk(slot.node, childSvg, inner, to);
+          else dyn(`_$sh(${val(slot.x)}${there})`);
         }
       if (selected !== null) {
         flush();
@@ -1006,7 +1010,7 @@ export class Codegen {
       }
       stat += `</${el.name}>`;
     };
-    walk(root, root.name === "svg" || SVG_TAGS.has(root.name), [...this.ancestors]);
+    walk(root, root.name === "svg" || SVG_TAGS.has(root.name), [...this.ancestors], SVG_TAGS.has(root.name) ? 1 : undefined);
     if (stat !== "") parts.push(JSON.stringify(stat));
     const pre = decls.length > 0 ? `const ${decls.join(", ")}; ` : "";
     this.hoisted.push(`function _tmpl$${n}(v) { ${pre}return ${parts.join(" + ")}; }`);
