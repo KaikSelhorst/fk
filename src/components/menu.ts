@@ -4,7 +4,7 @@
 // written in a menu, opened by one of its items, is a submenu: → opens it, ← and Esc close it, the
 // pointer resting on its item opens it, and an item chosen in it closes every menu it is in.
 import { $popover, backOf } from "./popup";
-import { across, click, off, on, tied, type State } from "./shared";
+import { across, click, off, on, plain, tied, type State } from "./shared";
 
 type Menu = HTMLElement & { $r?: HTMLElement; $i?: () => HTMLElement[]; $q?: boolean; $f?: () => void; $p?: () => void };
 
@@ -28,6 +28,8 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   const prepare = () => {
     for (const i of own()) {
       i.tabIndex = -1;
+      // in a form it does not send it (Enter in a field would choose it too, #654), unless it has what is there for that
+      if (i.matches("button:not([name],[form],[formaction])")) plain(i);
       if (i.hasAttribute("role")) continue;
       const pressed = i.getAttribute("aria-pressed");
       i.setAttribute("role", pressed === null ? "menuitem" : "menuitemcheckbox");

@@ -1346,6 +1346,36 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([open.value, share.value, shown("menu"), shown("sub")]).toEqual([false, false, false, false]);
   });
 
+  test("menu, option: a button in a form does not send it, nor does Enter in a field choose it; one with a type, a name or a formaction stays as written (#654, #695)", async () => {
+    const [more, picking] = [signal(false), signal(false)];
+    const size = signal("Large");
+    const late = signal(false);
+    await page(() => (
+      <form id="form">
+        <button id="m" opens={more}>⋯</button>
+        <div menu={more}>
+          <button id="delete" onClick={() => {}}>Delete</button>
+          <button id="send" type="submit">Send</button>
+          <button id="named" name="do" value="x">Do</button>
+          <button id="to" formaction="/x">To</button>
+          <button id="other" {...{ form: "f2" }}>Other</button>
+          <a id="link" href="#x">Link</a>
+          {late.value && <button id="late">Late</button>}
+        </div>
+        <button id="s" opens={picking}>{size.value}</button>
+        <div id="list" popover={picking} listbox={size} aria-label="Size">
+          <button id="small" option={size} value="Small">Small</button>
+          <button id="large" option={size} value="Large" type="submit">Large</button>
+          <div id="div" option={size} value="None">None</div>
+        </div>
+      </form>
+    ));
+    late.value = true;
+    await settle();
+    const types = ["delete", "send", "named", "to", "other", "link", "late", "small", "large", "div"].map((id) => `${id} ${$(id).getAttribute("type")}`);
+    expect(types).toEqual(["delete button", "send submit", "named null", "to null", "other null", "link null", "late button", "small button", "large submit", "div null"]);
+  });
+
   test("menu: a click outside leaves the focus where it went, not back on its button; Esc gives it back (found in Edge)", async () => {
     const open = signal(false);
     await page(() => (

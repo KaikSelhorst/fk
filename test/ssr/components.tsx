@@ -63,8 +63,13 @@ export function Page() {
 export function Buttons() {
   const open = signal(false);
   const bold = signal(false);
+  const size = signal("L");
   return (
     <form>
+      <button option={size} value="S">Small</button>
+      <button option={size} value="L" type="submit">Large</button>
+      <Tab option={size} value="M">Medium</Tab>
+      <li option={size} value="N">None</li>
       <Tab opens={open}>Spread</Tab>
       <Tab opens={open} type="submit">Own type</Tab>
       <button opens={open} toggle={bold}>Two</button>

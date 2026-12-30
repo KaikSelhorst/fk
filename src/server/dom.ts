@@ -1022,7 +1022,7 @@ export function $sui(name: string, s: unknown, value: unknown, typed: boolean, i
     return tab ? `${type} role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}"${own}${other}` : ` role="tabpanel"${tabbed ? "" : ' tabindex="0"'}${on ? "" : " hidden"}${own}${other}`;
   }
   if (name === "toggle") return `${type} aria-pressed="${on}"`;
-  if (name === "option") return ` role="option" aria-selected="${on}"`;
+  if (name === "option") return `${type} role="option" aria-selected="${on}"`;
   if (name === "combobox") return ' role="combobox" aria-autocomplete="list"';
   if (name === "listbox") return ` role="listbox"${tabbed ? "" : ' tabindex="0"'}`;
   if (name === "menu") return ` role="menu" popover="${manual ? "manual" : ""}"`;

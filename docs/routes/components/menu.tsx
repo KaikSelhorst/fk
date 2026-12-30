@@ -171,6 +171,10 @@ export default () => {
         <li>
           <b>An item chosen</b> closes the menu; a checkbox item stays, so several can be checked in a row.
         </li>
+        <li>
+          <b>In a form</b>, an item does not send it: it gets <code>type="button"</code>, unless it has a <code>type</code>, a{" "}
+          <code>name</code>, a <code>form</code> or a <code>formaction</code>.
+        </li>
       </ul>
 
       <h2>Examples</h2>
