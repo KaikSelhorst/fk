@@ -26,11 +26,11 @@ describe.skipIf(!compiled)("live expressions", () => {
       </div>,
       root,
     );
-    expect(html(root)).toBe('<div title="t1" class="x"><p>2</p><p>10</p><p>s1</p><p>plain</p><p>a 1 b no</p><input></input></div>');
+    expect(html(root)).toBe('<div title="t1" class="x"><p>2</p><p>10</p><p>s1</p><p>plain</p><p>a 1 b no</p><input value="s1"></input></div>');
     n.value = 2;
     sig.value = "s2";
     on.value = true;
-    expect(html(root)).toBe('<div title="t2" class="two"><p>4</p><p>20</p><p>s2</p><p>plain</p><p>a 2 b <b>yes</b></p><input></input></div>');
+    expect(html(root)).toBe('<div title="t2" class="two"><p>4</p><p>20</p><p>s2</p><p>plain</p><p>a 2 b <b>yes</b></p><input value="s1"></input></div>');
     expect(((root.firstChild as any).lastChild as HTMLInputElement).value).toBe("s2");
   });
 

@@ -1091,6 +1091,27 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect(b.server).toContain("SECRET_DB");
   }, 30_000);
 
+  test("a side asked through an object: its key by its name alone, as a text, in Object.freeze() or with a type (#675)", () => {
+    const D = (i: number) => `type Env = object;\nconst isServer${i} = typeof window === "undefined", isBrowser${i} = !isServer${i};\nconst rest${i} = JSON.parse('{"a":true}');\n`;
+    // each has names of its own: a key is watched by its name, in the whole app
+    const gone = ["{ isServer, isBrowser }", "{ a: 1, isServer, }", "{ /* a */ isServer, // b\n isBrowser }", "{ isServer, isBrowser } as const", "{ isServer } as const satisfies Env", "{ isServer: isServer } as Env", "({ isServer })", "Object.freeze({ isServer, isBrowser })", '{ "isServer": isServer, "a-b": 1 }', '{ ["isServer"]: isServer }', "{ isServer() { return rest; }, isServer }"];
+    const stay = ["{ isServer, ...rest }", "{ isServer, isServer: rest.a }", '{ isServer, "isServer": rest.a }', '{ isServer, ["isServer"]: rest.a }', "{ isServer, isServer() { return rest; } }", "{ isServer, get isServer() { return rest.a; } }", "{ isServer: rest.a, isBrowser }", "{ isServer } && rest", "Object.assign({ isServer }, rest)", "Object.freeze({ isServer }) && rest"];
+    const files: Record<string, string> = { "lib/track.ts": "export const track = (...a: any[]) => void ((globalThis as any).seen ??= []).push(a);\n" };
+    [...gone, ...stay].forEach((is, i) => {
+      const env = `const env: any = ${is};\n`.replace(/\b(isServer|isBrowser|rest)\b/g, `$1${i}`);
+      files[`lib/env${i}.ts`] = `${D(i)}export ${env}`;
+      for (const at of ["M", "P"]) {
+        files[`lib/db_${at}${i}.ts`] = `${L}export const db = connect("SECRET_${at}${i}_");\n`;
+        files[`routes/${at}${i}.tsx`] = `${at === "M" ? `import { env } from "../lib/env${i}";\n` : D(i) + env}import { db } from "../lib/db_${at}${i}";\nimport { track } from "../lib/track";\nif (env.isServer${i}) db.on("x", track);\nelse track("KEEP_${at}${i}_");\nexport const load = () => db.posts().length;\nexport default () => <p>x</p>;\n`;
+      }
+    });
+    const b = built(files);
+    const all = [...gone, ...stay];
+    const sent = all.filter((_, i) => b.marks.some((k) => k === `SECRET_M${i}_` || k === `SECRET_P${i}_`));
+    expect([b.err, sent]).toEqual(["", stay]);
+    expect(all.filter((_, i) => !b.marks.includes(`KEEP_M${i}_`) || !b.marks.includes(`KEEP_P${i}_`))).toEqual([]);
+  }, 30_000);
+
   test("a name is read as the side's only where it is that one: not a parameter, a key, or one that is written to (#585)", () => {
     const b = built({
       "lib/side.ts": 'export const isServer = typeof window === "undefined";\n',
@@ -1149,17 +1170,17 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     expect(withoutServerOnly(`import { existsSync } from "node:fs";\n${A}if (existsSync("x") && isServer) db.on("x"); else start();\n`, [], true, "ts", "routes/x.ts")).not.toContain("if (existsSync");
   });
 
+  const A = 'const isServer = typeof window === "undefined";\nconst isBrowser = !isServer;\nconst LIMIT = isServer ? 50 : 0;\nconst NAME = isServer ? null : "page";\n';
+  /** what a page keeps, and whether it names the connection */
+  const kept = (code: string): [unknown[], boolean] => {
+    const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code).replace(/^export const load\b.*$/gm, "").replace(/^import .*$/gm, "");
+    const page: Record<string, unknown> = { document: "the document" };
+    page.window = page;
+    const got: unknown[] = [];
+    new Function("window", "globalThis", "keep", "db", js)(page, page, (x: unknown) => void got.push(x === page ? "the window" : x), { x: "db", y: "too", all: () => 0 });
+    return [got, /\bdb\b/.test(js)];
+  };
   test("what is kept of an `a || b` is the value of `a`, and no yes or no (#585)", () => {
-    const A = 'const isServer = typeof window === "undefined";\nconst isBrowser = !isServer;\nconst LIMIT = isServer ? 50 : 0;\nconst NAME = isServer ? null : "page";\n';
-    /** what a page keeps, and whether it names the connection */
-    const kept = (code: string): [unknown[], boolean] => {
-      const js = new Bun.Transpiler({ loader: "ts" }).transformSync(code).replace(/^export const load\b.*$/gm, "").replace(/^import .*$/gm, "");
-      const page: Record<string, unknown> = { document: "the document" };
-      page.window = page;
-      const got: unknown[] = [];
-      new Function("window", "globalThis", "keep", "db", js)(page, page, (x: unknown) => void got.push(x === page ? "the window" : x), { x: "db", all: () => 0 });
-      return [got, /\bdb\b/.test(js)];
-    };
     const rows: [string, unknown][] = [
       ["globalThis.window || {}", "the window"], ["globalThis.document || {}", "the document"], ["isServer ? 1 : globalThis.window || 2", "the window"], ["globalThis.window || db.x", "the window"], ["(globalThis.window || db.x)", "the window"], ["isBrowser && globalThis.window || db.x", "the window"],
       ["globalThis.window\n  || db.x // the server's\n", "the window"], ["globalThis.window || { a: db.x,\n  b: 1 }", "the window"], ["LIMIT && db.x", 0], ["NAME || db.x", "page"], ["isServer && db.x", false], ["isBrowser || db.x", true], ["isBrowser && 3", 3], ["isServer || 4", 4],
@@ -1170,6 +1191,38 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
         const page = withoutServerOnly(code, [], true, "ts", "routes/x.ts");
         expect([on, kept(code)[0], ...kept(forPage(page, "ts")), page.split("\n").length]).toEqual([on, [is], [is], false, code.split("\n").length]);
       }
+  });
+
+  test("wherever an `a || b` is, the `b` that a page never comes to is not sent (#626)", () => {
+    const W = "globalThis.window";
+    const page = "the window";
+    const rows: [string, unknown[]][] = [
+      // more than one
+      [`const w = ${W} || db.x || db.y;\nkeep(w);`, [page]], [`const w = (${W} || db.x) || db.y;\nkeep(w);`, [page]], [`const w = ${W} || db.x || db.y || db.z;\nkeep(w);`, [page]], [`const w = ${W} ?? db.x;\nkeep(w);`, [page]],
+      // not a declaration's
+      [`let w;\nw = ${W} || db.x;\nkeep(w);`, [page]], [`let w;\nw = NAME || db.x;\nkeep(w);`, ["page"]], [`let w;\nw = LIMIT && db.x;\nkeep(w);`, [0]], [`const o: any = {};\no.k = ${W} || db.x;\nkeep(o.k);`, [page]],
+      [`keep(${W} || db.x);`, [page]], [`keep({ k: ${W} || db.x }.k);`, [page]], [`keep([1, ${W} || db.x][1]);`, [page]], ["keep(`${NAME || db.x} || b`.length);", [9]], [`keep(${W} || db.x ? 1 : 2);`, [1]],
+      // in a function
+      [`const f = () => ${W} || db.x;\nkeep(f());`, [page]], [`function f() {\n  keep(1)\n  const w = ${W} || db.x\n  return w\n}\nkeep(f());`, [1, page]], [`const f = () => {\n  keep(1)\n  ${W} || keep(db.x)\n  keep(2)\n};\nf();`, [1, 2]],
+      [`class K { w = ${W} || db.x; go() { return this.w || 1; } }\nkeep(new K().go());`, [page]], ["for (const x of NAME || db.x) keep(x);", ["p", "a", "g", "e"]],
+      // over lines, with comments
+      [`keep(\n  ${W} // the page's\n    || db.x, // the server's || none\n);`, [page]], [`keep(${W} || (() => {\n  return db.x;\n})());`, [page]],
+    ];
+    for (const [on, is] of rows) {
+      const code = `import { db, keep } from "./x";\n${A}${on}\nexport const load = () => db.all();\n`;
+      const out = withoutServerOnly(code, [], true, "ts", "routes/x.ts");
+      expect([on, kept(code)[0], ...kept(forPage(out, "ts")), out.split("\n").length]).toEqual([on, is, is, false, code.split("\n").length]);
+    }
+    // what a page reads stays: a name that is another's there, a question that is none of the side, the other answer
+    const stay: [string, unknown[]][] = [
+      ["const f = (NAME: any) => NAME || db.x;\nkeep(f(0));", ["db"]], ["const f = (window: any) => window || db.x;\nkeep(f(0));", ["db"]], ["const f = (globalThis: any) => globalThis.window || db.x;\nkeep(f({}));", ["db"]],
+      ["function f() {\n  const isBrowser = false;\n  return isBrowser || db.x;\n}\nkeep(f());", ["db"]], [`keep(${W} && db.x);`, ["db"]], ["keep(LIMIT || db.x);", ["db"]], ["keep(keep(0) || db.x);", [0, "db"]], ["keep(LIMIT ?? db.x, keep(db.x));", ["db", 0]],
+      ["const env = { isBrowser };\nenv.isBrowser = false;\nkeep(env.isBrowser || db.x);", ["db"]],
+    ];
+    for (const [on, is] of stay) {
+      const code = `import { db, keep } from "./x";\n${A}${on}\nexport const load = () => db.all();\n`;
+      expect([on, kept(code)[0], ...kept(forPage(withoutServerOnly(code, [], true, "ts", "routes/x.ts"), "ts"))]).toEqual([on, is, is, true]);
+    }
   });
 
   test("an object's key is the side's only while the app's code does not change it (#585)", () => {
