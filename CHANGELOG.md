@@ -441,6 +441,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   of them, in any function, sent all of the file's, a `db` and its password too, with no
   warning. And a secret in a CommonJS file the browser's code imports is a warning, as
   in any other (#573)
+- A page or a layout written in a `.ts` or `.js` file (`export { default } from
+  "../lib/Posts"`): its `load`, and the connection and password only that uses, are no
+  longer sent to the browser, with nothing said. A `load` exported beside the pages, in
+  `routes/_data.tsx`, no longer stops the build (#635)
 - XSS: a `<style>`'s or a `<script>`'s text in an `<svg>` or a `<math>` is escaped in
   the server's HTML. The parser reads tags there, unlike outside, and a value from
   data (`.badge { fill: ${color} }`) could write an `<img onerror>` that ran (#617)

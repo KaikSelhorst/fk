@@ -14,7 +14,7 @@ import { compile } from "../compiler";
 import { dataByName, isDataFile, secretsIn } from "./data";
 import { newFiles } from "./files";
 import { asksWindow, forPage, keptSecrets, named } from "./kept";
-import { serverExports } from "./server-exports";
+import { inRoutes, serverExports } from "./server-exports";
 import { withoutIdle, withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
 import { askingWindow, importedBy } from "./side";
@@ -587,6 +587,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       const NOTHING = new Map<string, boolean>();
       const sidesOf = () => (sides ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC, files));
       const goneOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NONE : sidesOf().gone(path));
+      /** Whether a module is a page's or a layout's (see inRoutes), with a `load` or `paths` in it: the browser's has neither. */
+      const isPage = (path: string, code: string) => !ssr && inRoutes(path, options.routes) && /\b(?:load|paths)\b/.test(code);
       const idleOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NOTHING : sidesOf().idle(path));
       const importsIn = (path: string) => (whose ? (local: string) => sidesOf().imports(path, local) : () => false);
       /** whether a module of the app's asks which side it is on: its part for the server is taken out */
@@ -663,7 +665,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const fns = serverFns(contents, path);
         const before = contents;
         contents = fns.code;
-        const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
+        const route = isPage(path, contents);
         const servers = goneOf(path);
         const shared: (() => string[])[] = [];
         if (route || fns.trim || servers.size > 0 || asked(path, contents)) contents = loadingUnnamed(contents, before, path.endsWith(".jsx") ? "jsx" : "tsx", importsIn(path));
@@ -724,10 +726,11 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const source = await Bun.file(path).text();
         const loader = /\.m?ts$/.test(path) ? "ts" : "js";
         const fns = serverFns(source, path);
+        const route = isPage(path, fns.code);
         const servers = goneOf(path);
         const shared: (() => string[])[] = [];
-        const code = fns.trim || servers.size > 0 || asked(path, fns.code) ? loadingUnnamed(fns.code, source, loader, importsIn(path)) : fns.code;
-        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path), loadsOf(path)), false, loader) : whose && sidesOf().asks(path) ? askingWindow(code, loader, worthOf(path)).code : code;
+        const code = route || fns.trim || servers.size > 0 || asked(path, fns.code) ? loadingUnnamed(fns.code, source, loader, importsIn(path)) : fns.code;
+        let contents = route || fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(code, fns.bodies, route, loader, fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path), loadsOf(path)), route, loader) : whose && sidesOf().asks(path) ? askingWindow(code, loader, worthOf(path)).code : code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader, shared);
         return { source, contents: whose ? withoutIdle(forPage(contents, loader), idleOf(path), loader) : contents };
