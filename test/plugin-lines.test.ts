@@ -115,6 +115,18 @@ describe("a route file in the browser keeps its lines (#138)", () => {
     }
   });
 
+  test("the JSX left to the runtime imports it where the file's own text cannot stay: a void of an import, a namespace (#645)", async () => {
+    const page = 'export const load = () => 1;\nexport default () => <main><noscript><p>on</p></noscript><iframe><b>c</b></iframe></main>;\n';
+    for (const on of [`import { track } from "../lib/b";\n${page}void track;\n`, `namespace Q { export const z = 1; }\n${page}`, `import { track } from "../lib/b";\nnamespace Q { export const z = 1; }\n${page}void track;\nvoid Q;\n`]) {
+      const out = await browser(on, "runtime.tsx");
+      const used = new Set(out.match(/\b(?:jsxs?|jsxDEV|Fragment)_\w+/g));
+      const imported = new Bun.Transpiler({ loader: "tsx" }).transformSync(out).matchAll(/import \{([^}]*)\} from "[^"]*jsx-(?:dev-)?runtime"/g);
+      const names = new Set([...imported].flatMap((x) => x[1]!.split(",").map((n) => n.trim().replace(/^.* as /, ""))));
+      expect([on, used.size > 0, [...used].filter((n) => !names.has(n))]).toEqual([on, true, []]);
+      expect(out).not.toContain("load");
+    }
+  });
+
   test("an import only load used, by the name of a member or a key of the page's code: it goes, and the lines stay (#560)", async () => {
     for (const shown of ["site.db", "site?.db", "[{ db: 1 }]", "((db: number) => db)(1)", '"db"']) {
       const out = await browser(`import { blog, db, site } from "../lib/b";\n\nexport const { load } = blog("SECRET");\nexport const paths = () => db("SECRET");\nexport const shown = () => [site, ${shown}];\n`, "member.tsx");

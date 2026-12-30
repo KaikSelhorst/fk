@@ -267,6 +267,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
+- A page with elements in a `<noscript>`, an `<iframe>` or a `<template>`, and a `void
+  track;` or a `namespace` beside its `load`, no longer stops in the browser with
+  `jsx_w77yafs4 is not defined` (#645)
 
 ### Changed
 
