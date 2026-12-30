@@ -658,6 +658,23 @@ describe.skipIf(!compiled)("components", () => {
     for (const r of roots) r.remove();
   });
 
+  test("a form as a panel, with a field named id: its tabs work (form.id is the field)", async () => {
+    const view = signal("a");
+    const root = await mount(() => (
+      <main>
+        <button tab={view} value="a">A</button>
+        <button tab={view} value="b">B</button>
+        <form tabpanel={view} value="a"><input name="id" /></form>
+      </main>
+    ));
+    const [a, b] = root.querySelectorAll("button");
+    const form = root.querySelector("form")!;
+    expect(a!.getAttribute("aria-controls")).toBe(form.getAttribute("id"));
+    b!.click();
+    await tick();
+    expect(form.hidden).toBe(true);
+  });
+
   test("a tab's value with half an emoji: the page is written, with an id for each value (#618)", async () => {
     const html = await serverRender("components", (app) => app.Halves());
     const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]!);
