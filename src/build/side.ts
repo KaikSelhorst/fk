@@ -78,8 +78,19 @@ function folded(js: string): string {
   }
 }
 
-/** Where a key's value is in the object `m` has from `from` to `to`, masked; undefined when it has a `...` or no such key. */
-function keyOf(m: string, from: number, to: number, key: string): [number, number] | undefined {
+/** What an object may be in: `( … )`, `Object.freeze( … )`. */
+const AROUND = /^\s*(?:Object\s*\.\s*freeze\s*)?\(/;
+/** What may come after it: types. */
+const TYPED = /^\s*(?:(?:as|satisfies)\s+[\w$.\u0080-\uffff]+\s*)*$/;
+/** A key, up to its value: `isServer:`, a text (`"isServer":`, `["isServer"]:`, blank in the masked code), its name alone, which is its value too, or a method. */
+const KEY = new RegExp(`^\\s*(?:(\\.\\.\\.)|([\\w$\\u0080-\\uffff]+)\\s*:|\\[?\\s*(["'\`]) *\\3\\s*\\]?\\s*:|(${NAME})\\s*$|(?:(?:get|set|async)\\s+|\\*\\s*)*(${NAME})\\s*\\()`);
+
+/** Where a key's value is in the object `m` (`code` masked) has from `from` to `to`; undefined when it has a `...` or no such key. */
+function keyOf(code: string, m: string, from: number, to: number, key: string): [number, number] | undefined {
+  for (let x; (x = AROUND.exec(m.slice(from, to))) !== null; from += x[0].length) {
+    to = from + m.slice(from, to).trimEnd().length - 1;
+    if (m[to] !== ")") return undefined;
+  }
   from += /^\s*/.exec(m.slice(from, to))![0].length;
   if (m[from] !== "{") return undefined;
   let found: [number, number] | undefined;
@@ -87,10 +98,13 @@ function keyOf(m: string, from: number, to: number, key: string): [number, numbe
     if ("([{".includes(m[i]!)) depth++;
     else if (")]}".includes(m[i]!)) depth--;
     if (depth === 0 || (depth === 1 && m[i] === ",")) {
-      const [all, name] = /^\s*(\.\.\.|[\w$\u0080-\uffff]+(?=\s*:))\s*:?/.exec(m.slice(start, i)) ?? [];
-      if (name === "...") return undefined;
-      if (name === key) found = [start + all!.length, i];
-      if (depth === 0) return /^\s*(?:as\s+const\s*)?$/.test(m.slice(i + 1, to)) ? found : undefined;
+      const [all = "", rest, name, quote, alone, method] = KEY.exec(m.slice(start, i)) ?? [];
+      if (rest !== undefined) return undefined;
+      const at = start + all.length;
+      if ((quote === undefined ? name : code.slice(start + all.indexOf(quote) + 1, start + all.lastIndexOf(quote))) === key) found = [at, i];
+      else if (alone === key) found = [start, i];
+      else if (method === key) found = undefined;
+      if (depth === 0) return TYPED.test(m.slice(i + 1, to)) ? found : undefined;
       start = i + 1;
     }
   }
@@ -210,7 +224,7 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
           known.set(key, w);
           return w;
         }
-        const at = keyOf(m, from, end, member);
+        const at = keyOf(code, m, from, end, member);
         // (`config.server = true`: it is not what it was)
         if (at === undefined || [...m.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${name.replace(/\$/g, "\\$")}\\s*\\.\\s*${member.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g"))].some((x) => WRITTEN_TO.test(m.slice(x.index + x[0].length)) || WRITES.test(m.slice(0, x.index)))) return undefined;
         // (nor is it, when the app's code changes it another way)
@@ -238,7 +252,7 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     const [from, end] = [it.start + taken[0].length, it.start + m.slice(it.start, it.end).replace(/[\s;]+$/, "").length];
     const object = m.slice(from, end);
     if (own(object)) return of(object, key);
-    const at = keyOf(m, from, end, key);
+    const at = keyOf(code, m, from, end, key);
     if (at === undefined || !asks(m.slice(...at))) return undefined;
     try {
       const { page, server } = worthOf(code.slice(...at), m.slice(...at));
