@@ -462,26 +462,34 @@ check("toast", "with a spinner in it: dismissed, it goes once its exit played (#
   c.ok("gone", !(await c.q(`$t.isConnected`)));
   await c.played("its exit played", "$t");
 });
-// closed before its entry has ended (#600): from the page, as soon as the entry is under way
-const early = (open: string, el: string, close: string, attr = "data-closing") => `(async () => {
+// closed before its entry has ended (#600): from the page, as soon as the entry is under way. How each
+// animation of its exit ended: "fulfilled", or "rejected" when it was cut, the element hidden before
+// (Q.watch counts those that start: a cut exit has them too)
+const early = (open: string, el: string, close: string, attr: string) => `(async () => {
   ${open}.click();
   for (let i = 0; i < 60; i++) {
     await new Promise(requestAnimationFrame);
-    const e = ${el};
-    if (e?.getAnimations().some((a) => a.playState === "running" && a.currentTime > 20)) return Q.watch(window.$early = e, ${JSON.stringify(attr)}), ${close}.click(), true;
+    const e = (window.$early = ${el});
+    if (!e?.getAnimations().some((a) => a.playState === "running" && a.currentTime > 20)) continue;
+    const exit = new Promise((r) => {
+      new MutationObserver(() => r(e.getAnimations({ subtree: true }))).observe(e, { attributeFilter: ["${attr}"] });
+      setTimeout(r, 1000, []);
+    });
+    ${close}.click();
+    return (await Promise.allSettled((await exit).map((a) => a.finished))).map((x) => x.status);
   }
-  return false;
+  return ["never under way"];
 })()`;
 for (const [page, open, el, close, attr] of [
-  ["dialog", `Q.el(0, "Edit profile")`, dialog(0), `Q.el(0, "Cancel")`],
-  ["popover", `Q.el(0, "What is this?")`, `Q.el(0, "A popover").closest("[popover]")`, `Q.el(0, "What is this?")`],
+  ["dialog", `Q.el(0, "Edit profile")`, dialog(0), `Q.el(0, "Cancel")`, "data-closing"],
+  ["popover", `Q.el(0, "What is this?")`, `Q.el(0, "A popover").closest("[popover]")`, `Q.el(0, "What is this?")`, "data-closing"],
   ["toast", `Q.el(0, "Go offline")`, `Q.demo(0).querySelector(".toasts li")`, `Q.el(0, "Dismiss")`, "data-leaving"],
 ] as const)
-  check(page, "closed while it still opens: its exit plays (#600)", async (c) => {
-    c.ok("closed as it opened", await c.q(early(open, el, close, attr)));
-    await wait(600);
+  check(page, "closed while it still opens: its exit plays to its end (#600)", async (c) => {
+    const ends = await c.q<string[]>(early(open, el, close, attr));
+    c.ok("its exit's animations played to their end", ends.length > 0 && ends.every((e) => e === "fulfilled"), ends);
+    await wait(100);
     c.ok("gone", await c.q(`!$early.isConnected || !Q.shown($early)`));
-    await c.played("its exit played", "$early");
   });
 check("dialog", "one signal, two dialogs: each button opens its own", async (c) => {
   await c.click(1, "Delete…");
