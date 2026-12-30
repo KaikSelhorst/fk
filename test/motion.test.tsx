@@ -16,7 +16,7 @@ const Proto = Object.getPrototypeOf(document.createElement("div"));
 let pending: (() => void)[] = [];
 let animated = true;
 /** What the browser says of an animation that just started (no frame drawn yet), of 200 ms. */
-const fresh = { pending: true, playState: "running", endTime: 200 as unknown };
+const fresh = { pending: true, playState: "running", currentTime: 0, timeline: {} as unknown, endTime: 200 as unknown };
 /** Web Animations started on an element (el.animate), as the browser lists them. */
 const started = new Map<Element, (Partial<typeof fresh> & { finished: Promise<void> })[]>();
 /** The CSS's transitions, per element: one once data-leaving is set. */
@@ -146,7 +146,9 @@ describe.skipIf(!compiled)("leave", () => {
       "a spinner just made": { endTime: Infinity },
       "a paused bar": { pending: false, playState: "paused" },
       "a bar just made, paused": { playState: "paused" },
-      "a countdown": { pending: false, endTime: 5000 },
+      "a countdown": { pending: false, currentTime: 900, endTime: 5000 },
+      "one scheduled for later": { pending: false, currentTime: -5000, endTime: 5000 },
+      "one on a timeline that is not in the page (pending for good in Chrome)": { timeline: null, endTime: 1000 },
       "a bar that follows the scroll": { endTime: { value: 100, unit: "percent" } },
     };
     for (const [name, a] of Object.entries(inside)) {
@@ -162,6 +164,24 @@ describe.skipIf(!compiled)("leave", () => {
       await tick();
       expect([name, html(root)]).toEqual([name, "<div></div>"]);
       started.clear();
+    }
+  });
+
+  test("written alone, removed while it still enters: its exit is waited for, not pending in Chrome as it takes the entry's place (#600)", async () => {
+    for (const currentTime of [0, 1.8e-12, -1.8e-12]) {
+      const show = signal(true);
+      const root = mount(() => <div>{show.value && <p leave>x</p>}</div>);
+      let end!: () => void;
+      animated = false;
+      started.set(root.querySelector("p")!, [{ pending: false, currentTime, finished: new Promise<void>((r) => (end = r)) }]);
+      show.value = false;
+      await tick();
+      expect([currentTime, html(root)]).toEqual([currentTime, "<div><p data-leaving>x</p></div>"]);
+      end();
+      await tick();
+      expect([currentTime, html(root)]).toEqual([currentTime, "<div></div>"]);
+      started.clear();
+      animated = true;
     }
   });
 

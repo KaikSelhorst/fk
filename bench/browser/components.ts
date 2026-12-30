@@ -445,6 +445,27 @@ check("toast", "with a spinner in it: dismissed, it goes once its exit played (#
   c.ok("gone", !(await c.q(`$t.isConnected`)));
   await c.played("its exit played", "$t");
 });
+// closed before its entry has ended (#600): from the page, as soon as the entry is under way
+const early = (open: string, el: string, close: string, attr = "data-closing") => `(async () => {
+  ${open}.click();
+  for (let i = 0; i < 60; i++) {
+    await new Promise(requestAnimationFrame);
+    const e = ${el};
+    if (e?.getAnimations().some((a) => a.playState === "running" && a.currentTime > 20)) return Q.watch(window.$early = e, ${JSON.stringify(attr)}), ${close}.click(), true;
+  }
+  return false;
+})()`;
+for (const [page, open, el, close, attr] of [
+  ["dialog", `Q.el(0, "Edit profile")`, dialog(0), `Q.el(0, "Cancel")`],
+  ["popover", `Q.el(0, "What is this?")`, `Q.el(0, "A popover").closest("[popover]")`, `Q.el(0, "What is this?")`],
+  ["toast", `Q.el(0, "Go offline")`, `Q.demo(0).querySelector(".toasts li")`, `Q.el(0, "Dismiss")`, "data-leaving"],
+] as const)
+  check(page, "closed while it still opens: its exit plays (#600)", async (c) => {
+    c.ok("closed as it opened", await c.q(early(open, el, close, attr)));
+    await wait(600);
+    c.ok("gone", await c.q(`!$early.isConnected || !Q.shown($early)`));
+    await c.played("its exit played", "$early");
+  });
 check("dialog", "one signal, two dialogs: each button opens its own", async (c) => {
   await c.click(1, "Delete…");
   await wait(400);

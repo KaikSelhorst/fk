@@ -538,7 +538,11 @@ describe.skipIf(!compiled)("components in the page", () => {
     const animation = (a: object, endTime: unknown = Infinity, finished = new Promise<void>(() => {})) => ({
       pending: false, playState: "running", ...a, finished, effect: { getComputedTiming: () => ({ endTime }) },
     });
-    const inside = [animation({}), animation({ playState: "paused" }, 5000), animation({}, 5000), animation({ pending: true }), animation({ pending: true }, { value: 100, unit: "percent" })];
+    const inside = [
+      animation({}), animation({ playState: "paused" }, 5000), animation({ currentTime: 900 }, 5000), animation({ pending: true }), animation({ pending: true }, { value: 100, unit: "percent" }),
+      // scheduled for later; on a named timeline that is not in the page (Chrome: pending for good)
+      animation({ currentTime: -5000 }, 5000), animation({ pending: true, currentTime: 0, timeline: null }, 1000),
+    ];
     for (const kind of ["modal", "popover", "menu"]) {
       for (const by of ["signal", "Escape"]) {
         const open = signal(false);
@@ -559,18 +563,21 @@ describe.skipIf(!compiled)("components in the page", () => {
         await close();
         await settle();
         expect([kind, by, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, false, false]);
-        // with an exit of its own: that one waited for
-        let end = () => {};
-        const exit = animation({ pending: true }, 200, new Promise<void>((r) => (end = r)));
-        $("x").getAnimations = () => ($("x").hasAttribute("data-closing") ? [...inside, exit] : inside);
-        await tap($("b"));
-        await tick();
-        await close();
-        await settle();
-        expect([kind, by, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, true, true]);
-        end();
-        await settle();
-        expect([kind, by, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, false, false]);
+        // with an exit of its own: that one waited for (one that takes the place of its entry, still
+        // playing, is not pending in Chrome: at its 0, or next to it)
+        for (const started of [{ pending: true }, { currentTime: 0 }, { currentTime: -1.8e-12 }]) {
+          let end = () => {};
+          const exit = animation(started, 200, new Promise<void>((r) => (end = r)));
+          $("x").getAnimations = () => ($("x").hasAttribute("data-closing") ? [...inside, exit] : inside);
+          await tap($("b"));
+          await tick();
+          await close();
+          await settle();
+          expect([kind, by, started, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, started, true, true]);
+          end();
+          await settle();
+          expect([kind, by, started, up(), $("x").hasAttribute("data-closing")]).toEqual([kind, by, started, false, false]);
+        }
         stop!();
         host.remove();
       }
