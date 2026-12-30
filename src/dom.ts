@@ -1717,6 +1717,16 @@ function leaveRange(parent: Node, from: Node, last: Node): boolean {
   return true;
 }
 
+/**
+ * Whether an exit that just started waits for `a`: one that started with it (no frame of it drawn yet)
+ * and comes to an end (not one that repeats for ever, is paused, follows the scroll, or has no timeline
+ * to play on: pending for good in Chrome). One that played already is not the exit's: waited for, a
+ * spinner kept its dialog open for good (#600). Pending, or at its 0: Chrome starts a transition that
+ * takes the place of one still running (closed while it opens) at once, at 0 or 1e-12 off it.
+ */
+export const $exits = (a: Animation) =>
+  (a.pending || Math.abs(a.currentTime as number) < 1) && a.timeline !== null && a.playState !== "paused" && Number.isFinite(a.effect?.getComputedTiming().endTime);
+
 /** Each element that started its exit marked, and removed once what it waits for ends. */
 function gone() {
   const list = going;
@@ -1732,7 +1742,10 @@ function gone() {
   if (css)
     for (const a of document.getAnimations())
       for (let t = (a.effect as KeyframeEffect | null)?.target as Leaving | null | undefined; t != null; t = t.parentNode)
-        if (t.$w?.push(a.finished)) break;
+        if (t.$w) {
+          if ($exits(a)) t.$w.push(a.finished);
+          break;
+        }
   for (const el of list) {
     const rm = () => (el as Element).remove();
     Promise.all(el.$w!).then(rm, rm);

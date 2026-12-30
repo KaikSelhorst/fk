@@ -61,8 +61,8 @@ const Animations = () => (
     <h2 id="css">In the CSS</h2>
     <p>
       An animation written in the app's CSS (or Tailwind's classes) needs <code>leave</code> alone: fk sets <code>data-leaving</code> on the
-      element and removes it once its CSS transitions and animations end. The enter is the platform's <code>@starting-style</code>: nothing
-      of fk's.
+      element and removes it once the CSS transitions and animations that start with it end; one that played already, as a spinner's, is
+      not waited for. The enter is the platform's <code>@starting-style</code>: nothing of fk's.
     </p>
     <Code title="styles.css">{`
       .toast { transition: opacity 200ms, translate 200ms; }

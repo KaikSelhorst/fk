@@ -1,6 +1,7 @@
 // modal, popover, opens and closes (compiled, see GUIDELINES.md, "Components"):
 // a <dialog> or a popover open while its signal holds its value (truthy, with none), and the buttons that
 // open and close it. The platform does the rest: the top layer, focus, Esc, a click outside.
+import { $exits } from "../dom";
 import { effect, onCleanup } from "../reactive";
 import { click, idOf, later, off, on, plain, put, tied, type State } from "./shared";
 
@@ -113,9 +114,12 @@ const enter = (el: Moving) => el.$e?.(el, false);
 
 /**
  * `el` closed once its exit ends: `data-closing` set, its `leave` played (any library's call, `el.animate()`),
- * and what it returns waited for (a promise, an Animation, a tween), with its CSS's animations.
+ * and what it returns waited for (a promise, an Animation, a tween), with the animations that start with it
+ * (`again`: those that only start again as it is shown again for its exit).
  */
-function shut(el: Moving, s: State, value: unknown, done: () => void) {
+function shut(el: Moving, s: State, value: unknown, done: () => void, again: Animation[] = []) {
+  // closing already (its signal went on to another value): that exit closes it
+  if (el.hasAttribute("data-closing")) return;
   el.setAttribute("data-closing", "");
   const end = () => {
     el.removeAttribute("data-closing");
@@ -123,7 +127,7 @@ function shut(el: Moving, s: State, value: unknown, done: () => void) {
     if (!on(s, value, false)) done();
   };
   const r = typeof el.$l === "function" ? el.$l(el, true) : undefined;
-  Promise.all([(r as Animation | null)?.finished ?? r, ...el.getAnimations({ subtree: true }).map((a) => a.finished)]).then(end, end);
+  Promise.all([(r as Animation | null)?.finished ?? r, ...el.getAnimations({ subtree: true }).filter((a) => $exits(a) && !again.includes(a)).map((a) => a.finished)]).then(end, end);
 }
 
 /** `modal={signal}` (compiled): a modal <dialog> while the signal holds its `value`; Esc, a click outside and `close()` turn it off. */
@@ -220,8 +224,9 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
         // its exit from its open look: a browser that styled it hidden meanwhile (Firefox, hit testing
         // a click's pointerup) shows it from its @starting-style, which its entry's transitions end
         el.removeAttribute("data-closing");
-        for (const t of el.getAnimations({ subtree: true })) (t as CSSTransition).transitionProperty && t.finish();
-        shut(el, st, value, () => el.hidePopover());
+        const again = el.getAnimations({ subtree: true });
+        for (const t of again) (t as CSSTransition).transitionProperty && t.finish();
+        shut(el, st, value, () => el.hidePopover(), again);
       };
       queueMicrotask(exit);
     }
