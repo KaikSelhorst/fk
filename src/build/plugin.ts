@@ -12,11 +12,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { compile } from "../compiler";
 import { dataByName, isDataFile, secretsIn } from "./data";
+import { newFiles } from "./files";
 import { forPage, keptSecrets, named } from "./kept";
 import { serverExports } from "./server-exports";
 import { withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
-import { importedBy } from "./side";
+import { askingWindow, importedBy } from "./side";
 import { analyze, type Edit, ended, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
 
 /** fk's own source, src/: its modules are not an app's. */
@@ -546,9 +547,12 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       const whose = browser && !options.hot && options.root !== undefined && entrypoints.every((e) => /\.[jt]sx?$/.test(e));
       let sides: ReturnType<typeof serverExports> | undefined;
       const NONE = new Set<string>();
-      const sidesOf = () => (sides ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC));
+      const sidesOf = () => (sides ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC, files));
       const goneOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NONE : sidesOf().gone(path));
       const usedOf = (path: string) => (whose ? (name: string) => sidesOf().used(path, name) : undefined);
+      const files = newFiles();
+      /** what the exports a module imports are worth on each side (a build's files are read once; fk dev's change) */
+      const worthOf = (path: string) => (whose ? (sidesOf(), importedBy(path, files)) : importedBy(path));
       const neededOf = (path: string) => (whose ? (name: string) => sidesOf().needed(path, name) : undefined);
       /** Warns of what a module still runs in the browser with a value that looks like a secret (see kept.ts). */
       const sayKept = (code: string, source: string, path: string, loader: "tsx" | "ts" | "js", shared: (() => string[])[]) => {
@@ -618,7 +622,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
         const servers = goneOf(path);
         const shared: (() => string[])[] = [];
-        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), importedBy(path), shared, neededOf(path)), route);
+        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path)), route);
+        else if (whose && !/[\\/]node_modules[\\/]/.test(path) && sidesOf().asks(path)) contents = askingWindow(contents, "tsx", worthOf(path)).code;
         if (fns.trim) contents = checked(contents, path, true);
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
@@ -676,7 +681,7 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const fns = serverFns(source, path);
         const servers = goneOf(path);
         const shared: (() => string[])[] = [];
-        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), importedBy(path), shared, neededOf(path)), false, loader) : fns.code;
+        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path)), false, loader) : whose && sidesOf().asks(path) ? askingWindow(fns.code, loader, worthOf(path)).code : fns.code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader, shared);
         return { source, contents: whose ? forPage(contents, loader) : contents };

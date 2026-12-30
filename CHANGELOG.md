@@ -251,8 +251,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
   statement at the top of the file uses it: `const posts = db.table("posts")`, then
   `posts.on("change", report)`, sent the connection, with what it is given. The same for
   a function called there that uses the connection and the page's own: the build stops,
-  and says which. It stops too for a function with a part for each side (`if (isServer)
-  db.on("error", report); else start()`), which was taken out whole, or left whole (#582)
+  and says which. One with a part for each side (`if (isServer) db.on("error", report);
+  else start()`) keeps the page's: it was taken out whole, or left whole (#582)
+- What is inside `if (isServer)` is no longer sent to the browser with the module it
+  imports: with `import { db } from "./db"`, `if (isServer) db.on("error", report)` sent
+  the connection, unless `typeof window === "undefined"` was written in its place. The
+  same for a function, an object's key or an import that says it, in an `if`, a ternary,
+  a function, a class or a component (#585)
+- A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
+  && log.info("up")` as its last statement, no longer stops the build ("a statement of it
+  is not whole as fk reads it") (#585)
 - In code with no semicolons, a comment that starts on a statement's line and ends on
   another (`const db = connect(url) /* the pool:`, `one for all */`) no longer stops the
   build, below an `import` too (#580)
