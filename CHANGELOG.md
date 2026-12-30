@@ -259,6 +259,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
+- Components: a dialog, a popover, a menu or an element with `leave` that has a spinner in
+  it (or a paused animation, or one that follows the scroll) closes: it waited for an end
+  that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
+  down waited 5 s. An exit now waits for the animations that start with it, and plays once
+  when the signal goes on to another dialog's value meanwhile. (#600)
 
 ### Changed
 

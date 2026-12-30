@@ -410,6 +410,41 @@ check("dialog", "its exit plays on Esc and on its button", async (c) => {
   c.ok("closed", !(await c.q(`${dialog(0)}.open`)));
   await c.played("its exits played", dialog(0));
 });
+// a spinner in it (#600): an animation with no end, not its exit's
+const spin = (el: string) => `(${el}.append(Object.assign(document.createElement("i"), { textContent: "◌" })), ${el}.lastChild.animate([{ rotate: "0deg" }, { rotate: "360deg" }], { duration: 1000, iterations: Infinity }), true)`;
+check("dialog", "with a spinner in it: its button closes it, its exit played (#600)", async (c) => {
+  await c.q(`Q.watch(${dialog(0)})`);
+  await c.click(0, "Edit profile");
+  await wait(400);
+  await c.q(spin(dialog(0)));
+  await wait(100);
+  await c.click(0, "Cancel");
+  await wait(600);
+  c.ok("closed", !(await c.q(`${dialog(0)}.open`)));
+  await c.played("its exit played", dialog(0));
+});
+check("popover", "with a spinner in it: Esc closes it, its exit played (#600)", async (c) => {
+  await c.q(`Q.watch(Q.el(0, "A popover"))`);
+  await c.click(0, "What is this?");
+  await wait(400);
+  await c.q(spin(`Q.el(0, "A popover")`));
+  await wait(100);
+  await c.key("Escape");
+  await wait(600);
+  c.ok("closed", !(await c.shown(0, "A popover")));
+  await c.played("its exit played", `Q.el(0, "A popover")`);
+});
+check("toast", "with a spinner in it: dismissed, it goes once its exit played (#600)", async (c) => {
+  await c.click(0, "Go offline");
+  await wait(400);
+  await c.q(`Q.watch(window.$t = Q.demo(0).querySelector(".toasts li"), "data-leaving")`);
+  await c.q(spin("$t"));
+  await wait(100);
+  await c.click(0, "Dismiss");
+  await wait(700);
+  c.ok("gone", !(await c.q(`$t.isConnected`)));
+  await c.played("its exit played", "$t");
+});
 check("dialog", "one signal, two dialogs: each button opens its own", async (c) => {
   await c.click(1, "Delete…");
   await wait(400);

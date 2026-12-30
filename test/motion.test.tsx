@@ -15,18 +15,24 @@ const mount = (code: () => unknown) => {
 const Proto = Object.getPrototypeOf(document.createElement("div"));
 let pending: (() => void)[] = [];
 let animated = true;
+/** What the browser says of an animation that just started (no frame drawn yet), of 200 ms. */
+const fresh = { pending: true, playState: "running", endTime: 200 as unknown };
 /** Web Animations started on an element (el.animate), as the browser lists them. */
-const started = new Map<Element, { finished: Promise<void> }[]>();
+const started = new Map<Element, (Partial<typeof fresh> & { finished: Promise<void> })[]>();
 /** The CSS's transitions, per element: one once data-leaving is set. */
 const css = new Map<Element, { finished: Promise<void> }>();
 // the document's animations: each with its element (fk reads them once per change)
 (document as any).getAnimations = () => {
-  const all: { finished: Promise<void>; effect: { target: Element } }[] = [];
-  for (const [el, list] of started) for (const x of list) all.push({ finished: x.finished, effect: { target: el } });
+  const all: unknown[] = [];
+  const add = (el: Element, x: Partial<typeof fresh> & { finished: Promise<void> }) => {
+    const { endTime, ...a } = { ...fresh, ...x };
+    all.push({ ...a, effect: { target: el, getComputedTiming: () => ({ endTime }) } });
+  };
+  for (const [el, list] of started) for (const x of list) add(el, x);
   for (const el of leavingNow()) {
     if (!animated) continue;
     if (!css.has(el)) css.set(el, { finished: new Promise<void>((r) => pending.push(r)) });
-    all.push({ finished: css.get(el)!.finished, effect: { target: el } });
+    add(el, css.get(el)!);
   }
   return all;
 };
@@ -131,6 +137,32 @@ describe.skipIf(!compiled)("leave", () => {
     await tick();
     expect(html(root)).toBe("<div></div>");
     animated = true;
+  });
+
+  test("written alone: what is not its exit is not waited for: a spinner in it, a paused bar, one that counts down or follows the scroll (#600)", async () => {
+    const never = new Promise<void>(() => {});
+    const inside = {
+      "a spinner": { pending: false, endTime: Infinity },
+      "a spinner just made": { endTime: Infinity },
+      "a paused bar": { pending: false, playState: "paused" },
+      "a bar just made, paused": { playState: "paused" },
+      "a countdown": { pending: false, endTime: 5000 },
+      "a bar that follows the scroll": { endTime: { value: 100, unit: "percent" } },
+    };
+    for (const [name, a] of Object.entries(inside)) {
+      pending = [];
+      const show = signal(true);
+      const root = mount(() => <div>{show.value && <p leave>x<i /></p>}</div>);
+      started.set(root.querySelector("i")!, [{ ...a, finished: never }]);
+      show.value = false;
+      await tick();
+      expect([name, html(root)]).toEqual([name, "<div><p data-leaving>x<i></i></p></div>"]);
+      // its own transition ended: gone
+      for (const end of pending) end();
+      await tick();
+      expect([name, html(root)]).toEqual([name, "<div></div>"]);
+      started.clear();
+    }
   });
 
   test("an Animation returned (Web Animations, a preset): fk waits for its finished", async () => {
