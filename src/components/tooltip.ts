@@ -4,11 +4,17 @@
 import { effect, onCleanup } from "../reactive";
 import { idOf, later, off, on, put, tied, type State } from "./shared";
 
-type Tip = { el: HTMLElement; set: (open: boolean, wait: number) => void };
+type Tip = {
+  el: HTMLElement;
+  /** What it is shown of (its anchor), or is about to be. */
+  of?: HTMLElement;
+  /** What the keyboard's focus shows it of: a pointer that leaves does not hide it. */
+  held?: HTMLElement;
+  set: (open: boolean, wait: number) => void;
+};
 /** Per signal, per value: its tip. */
 const tips = new WeakMap<object, Map<unknown, Tip>>();
-/** What the tip opening describes (its anchor), and when a tip was last seen (Infinity: one is). */
-let source: HTMLElement | undefined;
+/** When a tip was last seen (Infinity: one is). */
 let seen = 0;
 let esc: (() => void) | undefined;
 /** Whether the reader's last act was a pointer's: a focus that comes of it (a tap's on a field, on its label, one the app gives) shows no tip. An element: the one it gave the focus to, as the window was left for another, which gives it back. */
@@ -28,6 +34,12 @@ function hear(d: Document) {
   }, true);
 }
 
+/** The pointer leaves a tip, or what it is of: it hides, or goes back to what has the focus. */
+function left(x: Tip) {
+  if (x.held) x.of = x.held;
+  x.set(!!x.held, 100);
+}
+
 /** `tooltip={signal}` (compiled): a hint popover while the signal holds its `value` (is truthy, with none). */
 export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   if (tied(el, "tooltip")) return;
@@ -35,20 +47,37 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
   // a hint does not close an open menu; where hint is unknown, the same as manual
   if (!el.hasAttribute("popover")) el.setAttribute("popover", "hint");
   let t: ReturnType<typeof setTimeout>;
+  // what it is seen at
+  let at: HTMLElement | undefined;
+  let moves = false;
   const set = (open: boolean, wait: number) => {
     clearTimeout(t);
-    t = setTimeout(() => (open ? on(s, value, false) || put(s, value) : on(s, value, false) && off(s, value)), wait);
+    if (!open) x.held = undefined;
+    t = setTimeout(() => {
+      if (!open) on(s, value, false) && off(s, value);
+      else if (!on(s, value, false)) put(s, value);
+      else if (at !== x.of && el.matches(":popover-open")) {
+        // seen at another: an open popover keeps its anchor (Firefox, until its layout is read without it)
+        moves = true;
+        el.hidePopover();
+        moves = false;
+        void el.offsetWidth;
+        show();
+      }
+    }, wait);
   };
+  const x: Tip = { el, set };
   const m = tips.get(s) ?? (tips.set(s, new Map()), tips.get(s)!);
-  m.set(value, { el, set });
+  m.set(value, x);
   // the pointer on its way to the tip keeps it
   el.addEventListener("pointerenter", () => clearTimeout(t));
-  el.addEventListener("pointerleave", () => set(false, 100));
+  el.addEventListener("pointerleave", () => left(x));
   // closed by the platform (a hint's Esc, another hint shown): the signal follows, the effect leaves it be
   let platform = false;
   el.addEventListener("beforetoggle", (e) => {
-    if ((e as ToggleEvent).newState === "open") return;
+    if ((e as ToggleEvent).newState === "open" || moves) return;
     seen = Date.now();
+    x.held = undefined;
     platform = true;
     on(s, value, false) && off(s, value);
     platform = false;
@@ -60,7 +89,7 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
     if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
     esc = () => set(false, 0);
     seen = Infinity;
-    (el.showPopover as (o?: { source?: HTMLElement }) => void)({ source });
+    (el.showPopover as (o?: { source?: HTMLElement }) => void)({ source: (at = x.of) });
   };
   effect(() => {
     if (on(s, value)) show();
@@ -98,25 +127,36 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
     const x = tip();
     if (x === undefined) return;
     describe(x);
-    source = b;
+    x.of = b;
+    if (!hover) x.held = b;
     // its wait on hover: data-delay in ms (600), under 2³¹ (a timer past it, Infinity's too, fires at once)
     const ms = +(x.el.getAttribute("data-delay") ?? 600);
     const ok = ms >= 0 && ms < 2 ** 31;
     if (process.env.NODE_ENV !== "production" && !ok) badDelay(x.el);
     x.set(true, !hover || Date.now() - seen < 300 ? 0 : ok ? ms : 600);
   };
-  const close = (wait: number) => tip()?.set(false, wait);
+  const close = () => tip()?.set(false, 0);
   b.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && open(true));
-  b.addEventListener("pointerleave", () => close(100));
+  b.addEventListener("pointerleave", () => {
+    const x = tip();
+    x && left(x);
+  });
   // (:focus-visible: a field of text is, however its focus came)
   b.addEventListener("focus", () => pointed !== true && pointed !== b && b.matches(":focus-visible") && open());
   b.addEventListener("blur", () => {
     // (still the root's: the window is left, before its own blur)
     if (pointed === true && (b.getRootNode() as Document).activeElement === b) pointed = b;
-    close(0);
+    // (one that the pointer has at another button stays there)
+    const x = tip();
+    if (x?.held === b) x.held = undefined;
+    if (x?.of === b) close();
   });
-  b.addEventListener("pointerdown", () => close(0));
+  b.addEventListener("pointerdown", close);
   later(() => (hear(b.ownerDocument), describe()));
   // gone while its tip is shown (or about to be): no pointerleave or blur will come, so the tip closes (#103)
-  onCleanup(() => source === b && ((source = undefined), close(0)));
+  onCleanup(() => {
+    const x = tip();
+    if (x?.held === b) x.held = undefined;
+    if (x?.of === b) (x.of = x.held), x.set(!!x.held, 0);
+  });
 }

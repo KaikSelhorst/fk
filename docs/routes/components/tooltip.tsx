@@ -142,7 +142,7 @@ export default () => {
         rows={[
           ["The pointer (a mouse, a pen) on what it describes", "shown after 600 ms (its data-delay)"],
           ["Then on another of the same kind, within 300 ms", "shown at once (no wait from one tip to the next)"],
-          ["The pointer leaves", "hidden after 100 ms: time to move onto the tip, which keeps it"],
+          ["The pointer leaves", "hidden after 100 ms: time to move onto the tip, which keeps it. With the keyboard's focus on the element, it stays"],
           ["The keyboard's focus on it", "shown at once; hidden as the focus leaves"],
           ["A click (a pointer down)", "hidden; the focus it gives, to a text field or to what it opens, shows none"],
           ["A touch", "never shown: a tip is no place for what a touch screen must reach"],
@@ -193,12 +193,12 @@ export default () => {
         head={["Attribute", "On", "Takes", "Does"]}
         rows={[
           [<code>tooltip</code>, "any element", "a signal", "a tip, shown while the signal holds its value (is truthy, without one)"],
-          [<code>shows</code>, "any element", "a signal", "its hover and keyboard focus show the tip of the same value, which describes it"],
+          [<code>shows</code>, "any element", "a signal", "its hover and keyboard focus show the tip of the same value, which describes it. One tip may be of several: it is shown at the one hovered or focused last"],
           [<code>value</code>, "both", "any value, read once", "which tip, of several on one signal"],
           [<code>data-delay</code>, "the tip", "ms (600)", "its wait on hover. On the shows element, or not a number, a build error says what to write"],
         ]}
       />
-      <Cost bytes="1,091" />
+      <Cost bytes="1,206" />
 
       <h2>Not included</h2>
       <ul class="points">
