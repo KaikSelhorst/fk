@@ -49,6 +49,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `dist/`; the second build refused it for files the first one wrote
   (`server.css.map`, the server's copy of the image), no longer written. A
   `dist/` that has them from an earlier version is accepted. (#430)
+- `menu`: an item disabled while it has the focus (a toggle being saved) leaves it in the
+  menu, where the keys go on from that item. It went to `<body>`: no key did anything, and
+  Esc did not give it back to the menu's button. (#706)
 - `fk/i18n`: from `/pt`, a link to `alternate("en")` shows the home page in the
   default language, and it is remembered; the reader was sent back to `/pt`. The
   link is now `/en/`, which sets the `locale` cookie and redirects to `/`. (#435)

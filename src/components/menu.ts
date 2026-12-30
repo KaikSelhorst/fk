@@ -39,7 +39,16 @@ export function $menu(el: Menu, s: State, value?: unknown) {
   let rest: ReturnType<typeof setTimeout> | undefined;
   const items = (el.$i = () => own().filter((i) => !i.matches(":disabled") && i.getAttribute("aria-disabled") !== "true"));
   prepare();
-  new MutationObserver(prepare).observe(el, { childList: true, subtree: true });
+  // an item disabled while it has the focus (a toggle being saved): the browser gives the focus to <body>
+  // (Chrome before this is called, Firefox after), where no key gets to the menu. The menu takes it, and the
+  // keys go on from that item (#706)
+  let was: HTMLElement | undefined;
+  el.addEventListener("focusin", (e) => e.target !== el && (was = e.target as HTMLElement));
+  new MutationObserver(() => {
+    prepare();
+    const a = document.activeElement;
+    if (was?.matches(":disabled") && was.closest("[role=menu]") === el && (a === was || a === document.body) && el.matches(open)) (el.tabIndex = -1), el.focus({ preventScroll: true });
+  }).observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
   // opened: the focus on its first item, unless the pointer opened it as a submenu (the focus stays);
   // closed with the focus still in it (a submenu the pointer left, one hidden by code), back on the
   // button that opened it; a click outside leaves it where it went
@@ -63,16 +72,15 @@ export function $menu(el: Menu, s: State, value?: unknown) {
     if (k === "Escape") return el.popover === "auto" && backOf(el)?.focus();
     const all = items();
     const n = all.length;
-    const at = document.activeElement as HTMLElement;
+    const a = document.activeElement as HTMLElement;
+    const at = a === el && was ? was : a;
     let i = all.indexOf(at);
     // the focus on a disabled item (a tap's): the keys go on from where it is, among the others
-    if (i < 0 && el.contains(at)) {
+    if (i < 0 && el.contains(a)) {
       const mine = own();
       const p = mine.indexOf(at);
-      if (p >= 0) {
-        const before = all.filter((x) => mine.indexOf(x) < p).length;
-        i = k === "ArrowUp" ? before : before - 1;
-      }
+      const before = all.filter((x) => mine.indexOf(x) < p).length;
+      i = k === "ArrowUp" ? before : before - 1;
     }
     const sub = subOf(at);
     // (in a right-to-left page a submenu is at the left: ← opens it, → closes it)
