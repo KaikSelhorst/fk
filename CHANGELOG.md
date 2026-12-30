@@ -333,6 +333,15 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
   down waited 5 s. An exit now waits for the animations that start with it, and plays once
   when the signal goes on to another dialog's value meanwhile. (#600)
+- Two copies of fk on a page (two apps built apart, a widget in a page made with fk): each
+  delegated handler runs once (it ran once per copy: a message sent twice, a toggle that did
+  nothing), and their components' ids are not the same. (#659)
+- `<Portal mount={popup.document.body}>`, `render()` in an iframe's document: `onClick`,
+  `onInput`, `onSubmit` and the others run there, and so do the components' clicks. They
+  did nothing. The components act too in a Portal whose `mount` goes to a closed shadow root
+  after it is made. (#657)
+- What is in the `<slot>` of a shadow root fk renders in: its handlers run once (they ran once for
+  each shadow root on the way), then those around the slot, which did not run. (#677)
 - `renderToString()` or `renderToStream()` in a route's `load`, before its first `await`: the
   page answers when it is loaded, as by a link. It was a 500, `null is not an object
   (evaluating 'data[k] = v')`. (#663)
@@ -343,6 +352,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `toast`: with a modal dialog open, a toast is read out by a screen reader (the page around the
   dialog is inert, and the live region was in it). One made as the dialog closes is read out once
   it is closed. (#615)
+- `fk build`: a side asked through an object of names, `env.isServer` with `env = { isServer }`, is
+  read as `{ isServer: isServer }` is: what only the server uses of it is not sent. So are a key
+  written as a text, and an object in `Object.freeze()`, `as Env` or `satisfies Env`. (#675)
 
 ### Changed
 

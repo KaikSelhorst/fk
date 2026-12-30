@@ -15,11 +15,19 @@ function top(doc: Document, root: Document | ShadowRoot): Element {
   const modal = "dialog:modal";
   return root.activeElement?.closest(modal) ?? doc.activeElement?.closest(modal) ?? [...doc.querySelectorAll(modal), ...root.querySelectorAll(modal)].at(-1) ?? doc.body;
 }
+/**
+ * The region in a dialog: neither the first child nor the last, which the app's CSS has rules for
+ * (`:last-child`, `* + *`: the dialog changed its size); in what holds all of it, a `<form>`, when it is the only one.
+ */
+function put(r: HTMLElement, to: Element, body: Element) {
+  while (to !== body && to.childElementCount === 1 && /^(?:div|form|section|article|main)$/.test(to.firstElementChild!.localName)) to = to.firstElementChild!;
+  to.insertBefore(r, to === body ? null : to.lastElementChild);
+}
 function announce(el: HTMLElement) {
   if (region === undefined) {
     region = document.createElement("div");
     region.setAttribute("role", "status");
-    region.style.cssText = "position:fixed;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
+    region.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)";
   }
   const r = region;
   // (the toast itself is not kept meanwhile)
@@ -34,7 +42,7 @@ function announce(el: HTMLElement) {
     const to = top(doc, root);
     // a dialog whose exit plays ("Saved", as it closes) takes what is in it along: once it is closed
     const closing = to.hasAttribute("data-closing");
-    if (!closing && r.parentNode !== to) r.replaceChildren(), to.append(r), (there = false);
+    if (!closing && (r.closest("dialog") ?? r.parentNode) !== to) r.replaceChildren(), put(r, to, doc.body), (there = false);
     if (closing || !there) return void setTimeout(say, 100, true);
     r.append(line);
     setTimeout(() => line.remove(), 7000);

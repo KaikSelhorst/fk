@@ -612,7 +612,12 @@ describe.skipIf(!compiled)("components in the page", () => {
     const say = (t: string) => (toasts.value = [...toasts.value, t]);
     await page(() => (
       <main>
-        <dialog id="sure" modal={sure}><button id="yes" onClick={() => say("Deleted")}>Yes</button></dialog>
+        <dialog id="sure" modal={sure}>
+          <form>
+            <p>Sure?</p>
+            <button id="yes" type="button" onClick={() => say("Deleted")}>Yes</button>
+          </form>
+        </dialog>
         <button id="open" opens={edit}>Edit</button>
         <dialog id="edit" modal={edit} leave={() => new Promise<void>((r) => (done = r))}>
           <button id="save" onClick={() => say("Not saved")}>Save</button>
@@ -626,7 +631,10 @@ describe.skipIf(!compiled)("components in the page", () => {
     const read = async () => {
       await new Promise((r) => setTimeout(r, 330));
       const r = document.querySelector("[role=status]")!;
-      return [(r.parentNode as any).id || (r.parentNode as any).localName, r.lastElementChild!.textContent];
+      // in a dialog, never its first child, nor its last (`:last-child`, `* + *`), nor its form's
+      const all = [...(r.parentNode as any).children];
+      if (r.parentNode !== (document.body as any)) expect(all.indexOf(r)).toBe(all.length - 2);
+      return [r.closest("dialog")?.id ?? (r.parentNode as any).localName, r.lastElementChild!.textContent];
     };
     say("Welcome");
     expect(await read()).toEqual(["body", "Welcome"]);
