@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { askWindow, forPage, looksSecret } from "../src/build/kept";
-import { withoutServerOnly } from "../src/build/server-only";
+import { withoutIdle, withoutServerOnly } from "../src/build/server-only";
 
 const CLI = join(import.meta.dir, "../bin/fk.ts");
 /** The module without its blank lines, one line. */
@@ -1167,6 +1167,63 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     const b = built(files);
     expect([b.err, b.marks]).toEqual(["", keeps.sort()]);
   }, 30_000);
+
+  test("a function nothing calls does not stop the build for an import its module no longer has in the page (#584)", () => {
+    const files: Record<string, string> = {
+      "lib/stats.ts": 'export const track = (event: string) => void navigator.sendBeacon("/stats", event);\nexport const send = (message: string) => track("error " + message);\n',
+      "lib/db.ts": `${L}export const db = connect("SECRET_DB");\n`,
+      "lib/fx.ts": '(globalThis as any).fx = "KEEP_FX";\nexport const define = (x: string) => x;\n',
+      "lib/fx2.ts": '(globalThis as any).fx2 = "KEEP_FY";\nexport const later = (x: string) => x;\nexport type Later = typeof later;\n',
+    };
+    const forms: [string, string][] = [
+      ["a", "function report(error: Error) { send(error.message); }"],
+      ["b", "const report = (error: Error) => send(error.message);"],
+      ["c", 'const A = "KEEP_LIST", report = () => send("x"), B = 2;\ntrack(A + B);'],
+      ["d", 'const one = () => send("x");\nconst two = async () => { await one(); };'],
+      ["e", 'class Report { go() { return send("x"); } }'],
+      ["f", "const all = { send };"],
+      ["g", 'const report = () => <p>{send("x")}</p>;'],
+      ["h", 'const report = () => { if (typeof window === "undefined") db.on("x", () => {}); else send("x"); };'],
+      // the server's connection, that such a function names too
+      ["i", 'const report = () => { db.on("x", () => {}); send("x"); };'],
+      // what its module does as it loads stays
+      ["j", 'import { define } from "../lib/fx";\nconst report = () => { define("x"); send("x"); };'],
+      ["k", 'import { later, type Later } from "../lib/fx2";\nconst report = (x: Later) => { later("x"); send("x"); };'],
+    ];
+    for (const [k, on] of forms) {
+      const code = `import { send, track } from "../lib/stats";\nimport { db } from "../lib/db";\n${on}\n`;
+      files[`routes/${k}.tsx`] = `${code}export const load = () => db.posts().length;\nexport default () => <p onClick={() => track("KEEP_P${k}")}>x</p>;\n`;
+      files[`lib/m_${k}.tsx`] = `${code.replaceAll("KEEP_LIST", "KEEP_MLIST").replaceAll("../lib/", "./")}export const rows = () => db.posts().length;\nexport const View = () => <p onClick={() => track("KEEP_M${k}")}>x</p>;\n`;
+      files[`routes/m_${k}.tsx`] = `import { rows, View } from "../lib/m_${k}";\nexport const load = () => rows();\nexport default () => <View />;\n`;
+    }
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_FX", "KEEP_FY", "KEEP_LIST", "KEEP_MLIST", ...forms.flatMap(([k]) => [`KEEP_M${k}`, `KEEP_P${k}`])].sort()]);
+  }, 30_000);
+
+  test("a function that names load, and that a line of the page calls, keeps its import (#584)", () => {
+    const W = 'if (typeof window !== "undefined") ';
+    const go = (server: string, k: string) => `const go = (n: number) => { if (n > 5) ${server}; else start("KEEP_${k}"); return 1; };\n`;
+    const rows: [string, string][] = [
+      ["a", `${go("load()", "a")}${W}go(1);`], ["b", `${go("load()", "b")}go(1);`], ["c", `${go("paths()", "c")}${W}go(1);`], ["d", `function go(n: number) { try { if (n > 5) load(); } catch {} start("KEEP_d"); }\n${W}go(1);`],
+      ["e", `${go("load()", "e")}const again = () => go(1);\nfunction more() { again(); }\n${W}more();`], ["f", `${go("load()", "f")}const one = go(1);`], ["g", `class Go { go(n: number) { if (n > 5) load(); else start("KEEP_g"); } }\n${W}new Go().go(1);`],
+      // (the line itself names it, and one nothing calls does too)
+      ["h", `const go = (n: number) => { if (n > 5) load(); return n; };\nconst one = go(1);\n${W}start("KEEP_h" + one);\nconst later = () => start("later");`],
+    ];
+    const app = (k: string, on: string) => ({ [`lib/${k}.ts`]: "export const start = (x: string) => { (globalThis as any).got = x; };\nexport const more = 1;\n", [`routes/${k}.tsx`]: `import { start } from "../lib/${k}";\nexport const load = () => ["a"];\nexport const paths = () => [{ id: "a" }];\n${on}\nexport default () => <main>x</main>;\n` });
+    const b = built(Object.assign({}, ...rows.map(([k, on]) => app(k, on))));
+    expect([b.err, b.marks]).toEqual(["", rows.map(([k]) => `KEEP_${k}`)]);
+  });
+
+  test("what the page never comes to goes with its import, which still loads its module; what anything names stays (#584)", () => {
+    const out = (code: string, idle: [string, boolean][], loader: "ts" | "js" = "ts") => withoutIdle(code, new Map(idle), loader);
+    expect(out('import { a, b as c } from "./x";\nconst f = () => a(c);\nrun();\n', [["a", true], ["c", true], ["f", true]])).toBe('import "./x";\n\nrun();\n');
+    expect(out('import d, { a } from "./x";\nconst f = () => a();\nrun(d);\n', [["a", true], ["f", true]])).toBe('import d from "./x";\n\nrun(d);\n');
+    expect(out('import {\n  a,\n  b as c,\n} from "./x";\nconst f = () => a();\nrun(c);\n', [["a", true], ["f", true]], "js")).toBe('import { b as c } \n\n\nfrom "./x";\n\nrun(c);\n');
+    // the server's module, and what Node has: not loaded
+    expect(out('import { db } from "./db";\nimport { readFileSync } from "node:fs";\nconst f = () => db(readFileSync);\nrun();\n', [["db", false], ["f", true]])).toBe("\n\n\nrun();\n");
+    // one that a statement names, or that is exported, stays, with its import
+    for (const code of ['import { a } from "./x";\nconst f = () => a();\nrun(f);\n', 'import { a } from "./x";\nconst f = () => a();\nexport { f };\n', 'import { a } from "./x";\nconst f = () => a();\nconst g = make(f);\n']) expect(out(code, [["a", true], ["f", true]])).toBe(code);
+  });
 
   test("a statement of the page's whose function uses what load uses too does not go with nothing said (#582)", () => {
     // `total` is exported, and nothing imports it; `quote` is load's

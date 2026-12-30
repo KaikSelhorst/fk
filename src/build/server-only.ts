@@ -31,6 +31,7 @@
 // side.ts). Any other question (`if (config.verbose)`) goes with its arms.
 // One that names no more of the server's than a text or a function is not told
 // by it: see whose.ts (#569).
+import { isBuiltin } from "node:module";
 import { askWindow, asJavaScript, eachSide, forBrowser, live as reached, named } from "./kept";
 import { askingWindow, type Imported, sidesOf } from "./side";
 import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, type Scan, scan, serverArms, statementOf, without } from "./split";
@@ -426,6 +427,53 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       if (stay.length === 0) blank(start, end);
       else blank(open, start + x[0].length - 1, stay.join(",").replace(/\s*\n\s*/g, " "));
     }
+  let res = code;
+  for (const e of ended(code, a.stmts, edits).sort((x, y) => y.start - x.start || y.end - x.end)) res = res.slice(0, e.start) + e.text + res.slice(e.end);
+  return res;
+}
+
+/**
+ * A module's code without what the page never comes to that names an import its module does not have there: with
+ * `const report = () => send(…)`, not called yet, Bun looks for `send` before it drops `report`, and `lib/stats.ts` is
+ * without it when nothing of the page's uses it (#584). `idle`: the names of such, and of such imports, by the graph
+ * (see server-exports.ts); one that something here names stays. What is imported still loads, for what it does then,
+ * but for what only the server uses (`false` there).
+ */
+export function withoutIdle(code: string, idle: Map<string, boolean>, loader: "tsx" | "ts" | "js"): string {
+  const a = idle.size === 0 ? "" : scan(code, undefined, loader === "tsx");
+  if (typeof a === "string") return code;
+  const { items } = a;
+  const listed = new Set([...a.exports.values()].flatMap((e) => (e.kind === "local" ? [e.local] : [])));
+  const goes = new Set(items.keys().filter((k) => items[k]!.names.length > 0 && items[k]!.pure && items[k]!.names.every((n) => idle.has(n) && !listed.has(n))));
+  for (let size = -1; size !== goes.size; ) {
+    size = goes.size;
+    for (const [k, it] of items.entries()) if (!goes.has(k)) for (const r of it.refs) for (const j of a.declared.get(r) ?? []) goes.delete(j);
+  }
+  const edits: Edit[] = [];
+  const blank = (start: number, end: number, by = "") => edits.push({ start, end, text: by + "\n".repeat(code.slice(start, end).split("\n").length - 1) });
+  for (const k of goes) {
+    const { start, end, eq, decl } = items[k]!;
+    if (decl === undefined) blank(start, end);
+    else if (items.every((it, j) => it.decl?.kw[0] !== decl.kw[0] || goes.has(j))) decl.last && blank(decl.kw[0], decl.stmtEnd);
+    else if (eq !== undefined && eq >= 0) blank(eq + 1, end, " undefined");
+  }
+  const stays = new Set([...listed, ...items.flatMap((it, k) => (goes.has(k) ? [] : [...it.refs]))]);
+  const went = new Set([...goes].flatMap((k) => [...items[k]!.refs]));
+  for (const { spec, named, ns, start, end } of a.imports) {
+    const out = named.filter(([, l]) => (idle.has(l) || went.has(l)) && !stays.has(l));
+    if (out.length === 0) continue;
+    // (a type's name goes too: with nothing else there, Bun would take the import for one of types only)
+    const left = named.filter(([, l]) => stays.has(l));
+    const from = /(?<![\w$\u0080-\uffff])from(?=\s*["'])/.exec(a.m.slice(start, end))!.index + start;
+    if (left.length === 0 && ns === undefined && (isBuiltin(spec) || out.some(([, l]) => idle.get(l) === false))) {
+      blank(start, end);
+      continue;
+    }
+    const byDefault = left.find(([n]) => n === "default")?.[1];
+    const list = left.filter(([, l]) => l !== byDefault).map(([n, l]) => (n === l ? n : `${/^[\w$\u0080-\uffff]+$/.test(n) ? n : JSON.stringify(n)} as ${l}`));
+    const clause = [...(byDefault === undefined ? [] : [byDefault]), ...(ns === undefined ? [] : [`* as ${ns}`]), ...(list.length === 0 ? [] : [`{ ${list.join(", ")} }`])].join(", ");
+    blank(start + "import".length, clause === "" ? from + "from".length : from, clause === "" ? "" : ` ${clause} `);
+  }
   let res = code;
   for (const e of ended(code, a.stmts, edits).sort((x, y) => y.start - x.start || y.end - x.end)) res = res.slice(0, e.start) + e.text + res.slice(e.end);
   return res;

@@ -258,6 +258,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   the connection, unless `typeof window === "undefined"` was written in its place. The
   same for a function, an object's key or an import that says it, in an `if`, a ternary,
   a function, a class or a component (#585)
+- A function that nothing calls yet no longer stops the build with "No matching export"
+  for what it imports, when the page uses another export of that module (#584)
 - A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
   && log.info("up")` as its last statement, no longer stops the build ("a statement of it
   is not whole as fk reads it") (#585)
