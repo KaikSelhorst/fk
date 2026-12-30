@@ -336,6 +336,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
   down waited 5 s. An exit now waits for the animations that start with it, and plays once
   when the signal goes on to another dialog's value meanwhile. (#600)
+- Tabs in two pages of `renderToString` put in one: each panel has the name of its own tab, not of
+  the first page's (they had the same ids). (#662)
+- `tab`, `tabpanel`: a `value` with half an emoji (a text cut with `slice`) no longer answers the
+  page with a 500. (#618)
 - Two copies of fk on a page (two apps built apart, a widget in a page made with fk): each
   delegated handler runs once (it ran once per copy: a message sent twice, a toggle that did
   nothing), and their components' ids are not the same. (#659)
@@ -345,6 +349,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   after it is made. (#657)
 - What is in the `<slot>` of a shadow root fk renders in: its handlers run once (they ran once for
   each shadow root on the way), then those around the slot, which did not run. (#677)
+- A dialog, a popover or a menu whose `leave` holds its end (a preset of `fk/animate`, `el.animate()` with
+  `fill: "forwards"`, a tween of anime.js or GSAP) is seen each time it opens. It was at `opacity: 0`
+  from the second time on, with the page behind a dialog out of reach. (#682)
 - `renderToString()` or `renderToStream()` in a route's `load`, before its first `await`: the
   page answers when it is loaded, as by a link. It was a 500, `null is not an object
   (evaluating 'data[k] = v')`. (#663)
@@ -352,6 +359,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   be left with the comments that mark it, which the end of its stream takes out. (#663)
 - `fk dev`: a page with a component that only its `load` renders hydrates again. It stopped
   at `ReferenceError: Card is not defined`, and no button of it worked. (#663)
+- `shows`: a tap or a click on a text field, on its label, or on a button that gives it the focus no
+  longer shows its tip. The tip showed at once, and stayed while one typed. (#651)
+- `shows`: an `aria-describedby` that the app writes (a field's error) stays, with the tip's id
+  after it. The first hover or focus put the tip in its place. (#607)
+- `toast`: with a modal dialog open, a toast is read out by a screen reader (the page around the
+  dialog is inert, and the live region was in it). One made as the dialog closes is read out once
+  it is closed. (#615)
 - `fk build`: a side asked through an object of names, `env.isServer` with `env = { isServer }`, is
   read as `{ isServer: isServer }` is: what only the server uses of it is not sent. So are a key
   written as a text, and an object in `Object.freeze()`, `as Env` or `satisfies Env`. (#675)

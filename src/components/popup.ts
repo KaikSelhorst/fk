@@ -86,6 +86,9 @@ type Moving = HTMLElement & {
   $f?: () => void;
   /** A popover's: its signal on (a submenu's, opened again by the pointer). */
   $p?: () => void;
+  /** What its `enter` returned as it opened; and what takes back its exit, and that (see shut). */
+  $n?: unknown;
+  $x?: () => void;
   /** What the focus goes back to once it closes (see opened); `$b` is its button, the last one tied. */
   $r?: HTMLElement;
 };
@@ -109,25 +112,49 @@ export function backOf({ $r, $b, localName }: Moving) {
   return $r?.isConnected === false ? (localName === "dialog" ? undefined : $b) : $r;
 }
 
-/** Its `enter` as it opens; opened again while it closed, again, from where its exit got (a tween left its end on the element). */
-const enter = (el: Moving) => el.$e?.(el, false);
+/** Its `enter` as it opens. */
+const enter = (el: Moving) => (el.$n = el.$e?.(el, false));
+
+/** Opened again while its exit played: that taken back, and its `enter` again. */
+const again = (el: Moving) => el.hasAttribute("data-closing") && (el.removeAttribute("data-closing"), el.$x!(), enter(el), true);
+
+/** What an animation left on the element, taken off by its own means: a library's `revert()` (anime.js, GSAP: the `style` it wrote), `cancel()` (an Animation, Motion). */
+const undo = (r: unknown) => {
+  const a = r as { revert?(): void; cancel?(): void } | null | undefined;
+  a?.revert ? a.revert() : a?.cancel?.();
+};
 
 /**
  * `el` closed once its exit ends: `data-closing` set, its `leave` played (any library's call, `el.animate()`),
  * and what it returns waited for (a promise, an Animation, a tween), with the animations that start with it
- * (`again`: those that only start again as it is shown again for its exit).
+ * (`shown`: those that only start again as it is shown again for its exit).
  */
-function shut(el: Moving, s: State, value: unknown, done: () => void, again: Animation[] = []) {
+function shut(el: Moving, s: State, value: unknown, done: () => void, shown: Animation[] = []) {
   // closing already (its signal went on to another value): that exit closes it
   if (el.hasAttribute("data-closing")) return;
+  const all = () => el.getAnimations({ subtree: true });
+  const leave = typeof el.$l === "function" && el.$l;
+  // (what plays in it before is the app's)
+  const had = leave ? all() : [];
   el.setAttribute("data-closing", "");
+  const r = leave ? leave(el, true) : undefined;
+  const plays = all();
+  // an exit holds its last frame, as an element that is removed needs: this one is the same the next
+  // time, and would open unseen (#682). The CSS's go with data-closing
+  const back = (el.$x = () => {
+    el.$x = undefined;
+    undo(r);
+    if (leave) for (const a of plays) had.includes(a) || (a as CSSTransition).transitionProperty || (a as CSSAnimation).animationName || a.cancel();
+    undo(el.$n);
+  });
   const end = () => {
-    el.removeAttribute("data-closing");
     // opened again while it closed: it stays
+    if (el.$x !== back) return;
+    el.removeAttribute("data-closing");
     if (!on(s, value, false)) done();
+    back();
   };
-  const r = typeof el.$l === "function" ? el.$l(el, true) : undefined;
-  Promise.all([(r as Animation | null)?.finished ?? r, ...el.getAnimations({ subtree: true }).filter((a) => $exits(a) && !again.includes(a)).map((a) => a.finished)]).then(end, end);
+  Promise.all([(r as Animation | null)?.finished ?? r, ...plays.filter((a) => $exits(a) && !shown.includes(a)).map((a) => a.finished)]).then(end, end);
 }
 
 /** `modal={signal}` (compiled): a modal <dialog> while the signal holds its `value`; Esc, a click outside and `close()` turn it off. */
@@ -163,7 +190,7 @@ export function $modal(d: HTMLDialogElement, s: State, value?: unknown) {
     });
   const show = () => {
     if (!on(s, value, false)) return;
-    if (d.open) return void (d.hasAttribute("data-closing") && (d.removeAttribute("data-closing"), enter(d)));
+    if (d.open) return void again(d);
     // made with its signal on: open once it is in the page (the change that made it puts it in)
     if (!d.isConnected) return void queueMicrotask(() => d.isConnected && show());
     // its first heading names it, unless the app named it
@@ -227,9 +254,9 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
         // its exit from its open look: a browser that styled it hidden meanwhile (Firefox, hit testing
         // a click's pointerup) shows it from its @starting-style, which its entry's transitions end
         el.removeAttribute("data-closing");
-        const again = el.getAnimations({ subtree: true });
-        for (const t of again) (t as CSSTransition).transitionProperty && t.finish();
-        shut(el, st, value, () => el.hidePopover(), again);
+        const shown = el.getAnimations({ subtree: true });
+        for (const t of shown) (t as CSSTransition).transitionProperty && t.finish();
+        shut(el, st, value, () => el.hidePopover(), shown);
       };
       queueMicrotask(exit);
     }
@@ -239,7 +266,7 @@ export function $popover(el: HTMLElement, s: unknown, value?: unknown) {
     if (!on(st, value, false)) return;
     // opened again while its exit played: open at once (its CSS back, the platform's closes its own
     // again), no toggle: a menu's focus, a select's, given here
-    if (el.matches(":popover-open")) return void (el.hasAttribute("data-closing") && (el.removeAttribute("data-closing"), enter(el), (el as Moving).$f?.()));
+    if (el.matches(":popover-open")) return void (again(el) && (el as Moving).$f?.());
     // made with its signal on: open once it is in the page
     if (!el.isConnected) return void queueMicrotask(() => el.isConnected && show());
     el.showPopover();
