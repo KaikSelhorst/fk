@@ -1207,11 +1207,13 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
 }
 
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
-  // enter and leave are the compiler's (see $enter, $leave): here, JSX it did not compile, or an object spread.
-  // In production too: called as a live value, their function would throw as the page hydrates (#643)
+  // enter and leave are the compiler's (see $enter, $leave), never attributes: noted, for the `ref` of a component
+  // that was given them, called last, to tie them to this element (see uiRef in codegen.ts, #643)
   if (key === "enter" || key === "leave") {
+    (el as unknown as Bag)["$$" + key] = true;
+    // (not tied: they came in an object, or in JSX the compiler did not see)
     if (process.env.NODE_ENV !== "production")
-      console.warn(`fk: <${el.localName} ${key}> does not animate: ${key} came in an object spread on it, or through the JSX runtime. Write ${key} on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)`);
+      queueMicrotask(() => (el as Entering & Leaving)[key === "enter" ? "$e" : "$l"] === undefined && console.warn(`fk: <${el.localName} ${key}> does not animate: ${key} came in an object spread on it, or through the JSX runtime. Write ${key} on the element or its component, in a module built with fk's plugin (fk dev, fk build; in tests, its preload)`));
     return;
   }
   // events: onClick, onInput, on:custom-event (any case: HTML reads
@@ -1961,6 +1963,7 @@ function copyProps(out: Record<string, unknown>, s: Bag, skip?: string[]) {
 export function $spread(el: Element, props: Record<string, unknown> | null | undefined, svg: boolean, hasChildren: boolean) {
   if (props == null || spreadLive?.(el, props, svg, hasChildren)) return;
   const store = (props as Bag)[RAW] !== undefined;
+  let ref: unknown;
   for (const k of Object.keys(props)) {
     // markup as it is (innerHTML, srcdoc): only written in the JSX, never from data
     if (k === "key" || isMarkup(k)) {
@@ -1968,13 +1971,15 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
       continue;
     }
     const getter = store || Object.getOwnPropertyDescriptor(props, k)!.get !== undefined;
-    if (k === "ref") $ref(el, props.ref);
+    if (k === "ref") ref = props.ref;
     else if (k === "children") {
       // the element's own children, as createElement's (the server writes them with no region markers)
       // (in the element's namespace: while wiring a template, inSVG is not its)
       if (!hasChildren) children(el, getter ? () => props.children : props.children, svg && el.localName !== "foreignObject");
     } else setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
   }
+  // last, as createElement's: the element has all the rest by then
+  $ref(el, ref);
 }
 
 // ---------------------------------------------------------------------------

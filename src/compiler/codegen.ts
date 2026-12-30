@@ -518,7 +518,8 @@ export class Codegen {
    * a `ref` (the app's own called first) that ties it to the element the component spreads its props
    * on, when its value is a signal; the prop itself kept for the component to read, not enumerable,
    * so a spread does not write it as an attribute (`<OptionCard option={o}>` is the component's own).
-   * Its `enter` and `leave` (`<Card leave={fade}>`) go the same way (#643).
+   * Its `enter` and `leave` (`<Card leave={fade}>`) stay props as any other, as they may be the component's
+   * own (a class, an hour): tied only to an element that was given them, which setProp notes on it (#643).
    * $spread knows nothing of them (0 B for an app without); the server's reads them as written.
    */
   private uiRef(attrs: Attr[]): { attrs: Attr[]; hidden: string; ref: string } {
@@ -531,16 +532,15 @@ export class Codegen {
     const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${vc}); }`);
     // `role="toolbar"`, `role="menubar"`: kept for the element, and its keys given to it
     for (const a of attrs) if (keyed(a)) calls.push(`${keyed(a)}(_el);`);
-    const motion = attrs.filter(isMotion);
-    for (const a of motion) calls.push(`_$${nameOf(a)}(_el, (${motionOf(a)}));`);
+    for (const a of attrs) if (isMotion(a)) calls.push(`if (_el.$$${nameOf(a)}) _$${nameOf(a)}(_el, (${motionOf(a)}));`);
     const first = spread ? "_p.ref?.(_el); " : own === undefined ? "" : `(${own.kind === "expr" ? own.code : "undefined"})?.(_el); `;
     const ref = `(_el) => { ${first}${calls.join(" ")} }`;
     // its value is the attribute's (a combobox's alone, the input's own): read by the component, not spread on its element
     const hide = v !== undefined && ui.some((a) => !LIST.has(nameOf(a))) ? v : undefined;
     return {
-      attrs: [...attrs.filter((a) => !isUi(a) && !isMotion(a) && a !== own && a !== hide), ...(spread ? [] : [{ kind: "expr", name: "ref", code: ref, ws: " " } as Attr])],
+      attrs: [...attrs.filter((a) => !isUi(a) && a !== own && a !== hide), ...(spread ? [] : [{ kind: "expr", name: "ref", code: ref, ws: " " } as Attr])],
       ref: spread ? ref : "",
-      hidden: [...[...ui, ...motion].map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${motionOf(a)}) }`), ...(hide === undefined ? [] : [`"value": { get: () => ${vc.slice(2)} }`])].join(", "),
+      hidden: [...ui.map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${codeOf(a)}) }`), ...(hide === undefined ? [] : [`"value": { get: () => ${vc.slice(2)} }`])].join(", "),
     };
   }
 

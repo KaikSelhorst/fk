@@ -1,6 +1,7 @@
-import { document } from "./dom-shim";
+import { document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
-import { Dynamic, For, render, signal } from "fk";
+import { Dynamic, For, hydrate, render, signal } from "fk";
+import * as ssrPage from "./ssr/motion";
 import { serverRender } from "./ssr-helpers";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
@@ -266,6 +267,46 @@ describe.skipIf(!compiled)("leave", () => {
       else expect(said[0]).toStartWith("fk: <p leave> does not animate: leave came in an object spread on it");
     });
 
+  test("a component's own `enter` and `leave`, with another meaning: given to it as they are, through a spread and Dynamic too, on the server and as it hydrates; its own callbacks not called as an animation (#643)", async () => {
+    const calls: string[] = [];
+    const [enter, leave] = ["enter", "leave"].map((what) => () => void calls.push(what)) as [() => void, () => void];
+    const sections = '<section class="fade-in fade-out">a</section><section class="fade-in fade-out">b</section><section class="9h 17h">c</section><section class="9h 17h">d</section>';
+    const said: string[] = [];
+    const warn = console.warn;
+    console.warn = (m: string) => said.push(m);
+    try {
+      const markup = await serverRender("motion", (app) => app.Own({}));
+      expect(markup.replace(/<!--.*?-->/g, "")).toContain(sections);
+      for (const how of ["hydrated", "made"]) {
+        const show = signal(true);
+        const page = () => show.value && <ssrPage.Own enter={enter} leave={leave} />;
+        const root = document.createElement("div") as unknown as Element;
+        document.body.append(root as any);
+        let stop: () => void;
+        if (how === "hydrated") {
+          root.innerHTML = markup;
+          stop = hydrate(() => <ssrPage.Own enter={enter} leave={leave} />, root);
+        } else stop = render(page, root);
+        await tick();
+        expect([how, html(root).replace(/<!--.*?-->/g, "").includes(sections), calls.splice(0)]).toEqual([how, true, []]);
+        for (const id of ["door", "hall", "dynamic"]) {
+          const door = root.querySelector("#" + id) as any;
+          fire(door, "mouseenter");
+          fire(door, "mouseleave");
+          expect([how, id, calls.splice(0)]).toEqual([how, id, ["enter", "leave"]]);
+        }
+        show.value = false;
+        await tick();
+        expect([how, calls.splice(0)]).toEqual([how, []]);
+        stop();
+        root.remove();
+      }
+      expect(said).toEqual([]);
+    } finally {
+      console.warn = warn;
+    }
+  });
+
   test("on the server: neither run nor written, however they are given (#643)", async () => {
     expect((await serverRender("motion", (app) => app.App())).replace(/<!--.*?-->/g, "")).toBe(
       '<main><section>a</section><section class="card">b</section><section class="card">c</section><section data-t="t">d</section><p>e</p><section class="card">f</section><p>g</p><section>h</section></main>',
@@ -346,13 +387,14 @@ describe.skipIf(!compiled)("enter", () => {
 });
 
 describe.skipIf(compiled)("enter and leave through the JSX runtime", () => {
-  test("not run, and said in development: the element's tag, the prop, the fix", () => {
+  test("not run, and said in development: the element's tag, the prop, the fix", async () => {
     const said: string[] = [];
     const warn = console.warn;
     console.warn = (m: string) => said.push(m);
     try {
       const root = mount(() => <p leave={() => null}>x</p>);
       expect(html(root)).toBe("<p>x</p>");
+      await tick();
     } finally {
       console.warn = warn;
     }
