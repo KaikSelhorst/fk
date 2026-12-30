@@ -1207,6 +1207,41 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     for (const total of ["withTax(cart.n)", "withTax(20)"]) expect([total, app(total, "start(total());", "withTax(100)").err.includes("lib/cart.ts:5: this statement uses")]).toEqual([total, true]);
   });
 
+  test("a key the app's code changes does not say the side, in a module either (#591)", () => {
+    const files: Record<string, string> = { "lib/db.ts": 'export const db = { all: () => ["SECRET_DB"], on: (...a: any[]) => a };\n', "lib/track.ts": "export const track = (...a: any[]) => void ((globalThis as any).seen ??= []).push(a);\n" };
+    const want: string[] = [];
+    /** `its`: at the end of the object's module; `third`: a module's that the page loads; `own`: in the module that asks */
+    const row = (k: string, changes: boolean, { its = "", third = "", own = "" }) => {
+      // (a key of its own: what one row's code writes to says nothing of another's)
+      const key = `server_${k}`;
+      [its, third, own] = [its, third, own].map((c) => c.replaceAll("KEY", key)) as [string, string, string];
+      files[`lib/env_${k}.ts`] = `export const env: any = { ${key}: typeof window === "undefined", n: 1, set(k: string, v: any) { this[k] = v; } };\nexport const other: any = { ${key}: 1 };\n${its}\n`;
+      files[`lib/third_${k}.ts`] = `import { env, other } from "./env_${k}";\nimport * as all from "./env_${k}";\n${third}\nexport const init = (x: any) => { x.${changes ? key : "n"} = true; };\n`;
+      files[`lib/m_${k}.ts`] = `import { init } from "./third_${k}";\nimport { db } from "./db";\nimport { env } from "./env_${k}";\nimport { track } from "./track";\n${own}\nif (env.${key}) track("KEEP_YES_${k}"); else track("KEEP_NO_${k}");\nexport const all = () => [db.all(), init];\nexport const title = "page";\n`;
+      files[`routes/${k}.tsx`] = `import "../lib/third_${k}";\nimport { all, title } from "../lib/m_${k}";\nexport const load = () => all();\nexport default () => <p>{title}</p>;\n`;
+      want.push(...(changes ? [`KEEP_YES_${k}`] : []), `KEEP_NO_${k}`);
+    };
+    row("a", true, { own: "init(env);" });
+    row("b", true, { own: "Object.assign(env, { n: 2, KEY: true });" });
+    row("c", true, { own: 'env.set("KEY", true);' });
+    row("d", true, { own: "[env.KEY] = [true];" });
+    row("e", true, { own: "for (env.KEY of [true]);" });
+    row("f", true, { third: "env.KEY = true;" });
+    row("g", true, { third: "all.env.KEY = true;" });
+    row("h", true, { third: 'Object.defineProperty(env, "KEY", { value: true });' });
+    row("i", true, { its: "export const config = env;", own: `import { config } from "./env_i";\nconfig.KEY = true;` });
+    row("j", true, { third: "const e = env;\ne.KEY = true;" });
+    row("k", true, { own: "const merge = (to: any, from: any) => { for (const k in from) to[k] = from[k]; };\nmerge(env, { n: 2, KEY: true });" });
+    row("l", true, { its: "env.put = function (o: any) { Object.assign(this, o); };", own: "env.put({ KEY: true });" });
+    // another key, another object's of that name, or one only read: it says it, as before
+    row("o", false, {});
+    row("p", false, { own: "init(env);" });
+    row("q", false, { third: "other.KEY = 2;\nclass Box { KEY = 1; go() { this.KEY = 2; } }\nnew Box().go();", own: "init(env);" });
+    row("r", false, { third: "Object.assign(other, env, { KEY: 3 });", own: 'env.set("n", 2);' });
+    const b = built(files);
+    expect([b.err, b.marks]).toEqual(["", want.sort()]);
+  }, 30_000);
+
   test("the side asked inside a function, or by globalThis, takes the server's part out too (#589)", () => {
     const Q = 'typeof window === "undefined"', IF = 'if (isServer) db.on("x"); else start("p");';
     const inside = (body: string) => `function setup() {\n  ${body}\n}\nsetup();`;

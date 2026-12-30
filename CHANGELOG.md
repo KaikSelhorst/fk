@@ -271,6 +271,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   constant of its own (`const isServer = typeof window === "undefined"`), by
   `!globalThis.window` or `"window" in globalThis`, by a `let` that nothing writes to, or
   by a name taken from an object (`const { isServer } = env`) (#589)
+- A module's `if (env.server) start(); else track()` no longer loses the arm that runs when
+  the app's code changes that key: in a function given the object (`setup(env)`), by
+  `Object.assign(env, { server: true })`, `env.set("server", true)` or a pattern (#591)
 - A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
   && log.info("up")` as its last statement, no longer stops the build ("a statement of it
   is not whole as fk reads it") (#585)
