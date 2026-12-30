@@ -17,7 +17,7 @@ import { fnResponse, forFile, lateAnswer, logError, nonceOf, routeTail, statusLi
 import { shared } from "./resource";
 import { rtl } from "./head";
 import { scriptUrl } from "./elements";
-import { collected, escAttr, markup, streaming, type HeadTags, type Later, type UiIds } from "./server/dom";
+import { atTop, collected, escAttr, markup, streaming, type HeadTags, type Later, type UiIds } from "./server/dom";
 
 export interface RenderOptions {
   /** how many times to render again for what loads (resources, lazy components) before giving up (default 10) */
@@ -41,9 +41,11 @@ interface Page {
   status: number;
   /** the components' ids given so far (see uiId in server/dom.ts) */
   ids: UiIds;
+  /** whether an ErrorBoundary's markers are in it (see Catcher in server/dom.ts) */
+  marked: boolean;
 }
 
-const newPage = (): Page => ({ head: new Map(), html: new Map(), status: 200, ids: { of: new WeakMap(), n: 0 } });
+const newPage = (): Page => ({ head: new Map(), html: new Map(), status: 200, ids: { of: new WeakMap(), n: 0 }, marked: false });
 
 /** A page's resources' values by place (sent to the browser). */
 type Data = Record<string, unknown>;
@@ -61,8 +63,14 @@ function logShown(data: Data): void {
   for (const e of (failedOf(data)["!!"] as Set<unknown> | undefined) ?? []) logError(e);
 }
 
-/** One render of `code` (or of a boundary again) with the page's shared state set, then reset. */
+/**
+ * One render of `code` (or of a boundary again) with the page's shared state set, then as it was: a page's load that
+ * renders something (`renderToString`), up to its first `await`, runs inside the page's own render.
+ */
 function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, page: Page, fn: () => T): T {
+  const { data: outer, failed, i, k, wait: waits } = shared;
+  const stream = { ...streaming };
+  const kept = { ...collected };
   shared.data = data;
   shared.failed = failedOf(data);
   shared.i = shared.k = 0;
@@ -74,17 +82,13 @@ function pass<T>(data: Data, wait: Promise<unknown>[], later: Later[] | null, pa
   collected.status = page.status;
   collected.ids = page.ids;
   try {
-    return fn();
+    return atTop(fn);
   } finally {
     page.status = collected.status;
-    shared.data = null;
-    shared.failed = null;
-    shared.wait = null;
-    streaming.later = null;
-    collected.head = null;
-    collected.html = null;
-    collected.status = 200;
-    collected.ids = null;
+    page.marked = streaming.marked;
+    Object.assign(shared, { data: outer, failed, i, k, wait: waits });
+    Object.assign(streaming, stream);
+    Object.assign(collected, kept);
   }
 }
 
@@ -218,7 +222,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
         // each boundary when its loads end, then the boundaries inside it
         // an ErrorBoundary's fallback streamed (see Catcher): its script once, its markers cleared at the end
         let caught = false;
-        let marked = streaming.marked;
+        let marked = page.marked;
         // what failed with nothing on the page to show it: the page is late.answer's from then on
         let lost = false;
         let lose!: (failure: [unknown]) => void;
@@ -279,9 +283,10 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
             await Promise.all(wait);
             if (cancelled || lost || gone(b.catcher, "used")) return;
             // the shell's ids go on: a boundary's never one the page already has
+            const own = { ...newPage(), ids: page.ids };
             let r: ReturnType<Later["render"]>;
             try {
-              r = pass(data, [], [], { ...newPage(), ids: page.ids }, b.render);
+              r = pass(data, [], [], own, b.render);
             } catch (e) {
               return fail(b, e);
             }
@@ -289,7 +294,7 @@ export function renderToStream(code: () => unknown, options: RenderOptions = {},
               wait = r.wait;
               continue;
             }
-            marked ||= streaming.marked;
+            marked ||= own.marked;
             const head = r.head.size > 0 ? `<template id="fk-h${b.id}">${[...r.head.values()].join("")}</template>` : "";
             write(`<template id="fk-b${b.id}">${r.html}</template>${head}${run(`$fks("${b.id}")`)}`);
             for (const [k, v] of r.head) page.head.set(k, v);

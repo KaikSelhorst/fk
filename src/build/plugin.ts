@@ -174,10 +174,12 @@ function hotModule(source: string, code: string, path: string, module: string, s
   // (the source with its strings, comments and JSX text blanked: a component in a code sample is none)
   const written = mask(source, /x$/.test(path));
   for (const m of written.matchAll(COMPONENT)) names.add(m[1]!);
-  let entries = [...names];
+  const left = mask(code);
+  // (one that only `load` renders is not in the browser's code)
+  const entries = [...names].filter((n) => new RegExp(`(?:(?:function\\s*\\*?|const|let|var|class)\\s+|,\\s*)${n.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`).test(left));
   // an anonymous default export: named, so it can be registered
   // (found in the code with its strings and comments blanked: a `;export default` in a string is none)
-  const at = DEFAULT_EXPR.exec(mask(code));
+  const at = DEFAULT_EXPR.exec(left);
   if (at !== null) {
     const start = at.index + at[0].indexOf("export");
     code = code.slice(0, start) + "const $$default = " + code.slice(at.index + at[0].length) + "\nexport default $$default;";

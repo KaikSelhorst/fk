@@ -333,6 +333,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
   down waited 5 s. An exit now waits for the animations that start with it, and plays once
   when the signal goes on to another dialog's value meanwhile. (#600)
+- `renderToString()` or `renderToStream()` in a route's `load`, before its first `await`: the
+  page answers when it is loaded, as by a link. It was a 500, `null is not an object
+  (evaluating 'data[k] = v')`. (#663)
+- Two pages streamed at the same time: one with a `<Suspense>` in an `<ErrorBoundary>` could
+  be left with the comments that mark it, which the end of its stream takes out. (#663)
+- `fk dev`: a page with a component that only its `load` renders hydrates again. It stopped
+  at `ReferenceError: Card is not defined`, and no button of it worked. (#663)
 
 ### Changed
 

@@ -150,6 +150,16 @@ function within<T>(to: Place, fn: () => T): T {
     place = prev;
   }
 }
+/** `fn` rendered as a page of its own, in neither (one that a component in an `<svg>` renders: see pass in ../server.ts). */
+export function atTop<T>(fn: () => T): T {
+  const prev = place;
+  place = 0;
+  try {
+    return fn();
+  } finally {
+    place = prev;
+  }
+}
 /** (a `<foreignObject>` is HTML's again in an `<svg>`, and an element as any other in a `<math>`) */
 const placed = (to: Place): Place => (to === 0 && place === 2 ? 2 : to);
 /** Where an element's children are. (`<Dynamic component="SVG">` is the same tag to the parser.) */
