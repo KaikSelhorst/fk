@@ -317,6 +317,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
   down waited 5 s. An exit now waits for the animations that start with it, and plays once
   when the signal goes on to another dialog's value meanwhile. (#600)
+- Two copies of fk on a page (two apps built apart, a widget in a page made with fk): each
+  delegated handler runs once (it ran once per copy: a message sent twice, a toggle that did
+  nothing), and their components' ids are not the same. (#659)
 
 ### Changed
 
