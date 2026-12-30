@@ -385,11 +385,21 @@ export function serverExports(entries: string[], routes: string | undefined, own
       if (mod === null) continue;
       const left = [...mod.items.entries()].filter(([k, it]) => it.names.length > 0 && it.pure && it.exported === false && ![browser, server].some((s) => s.items.get(path)?.has(k)));
       const idle = new Set(left.map(([k]) => k));
+      // (what something here runs may be the page's, though it names `load` too: `go(1)`. An import it names is used)
+      const runs = new Set<number>();
+      const named = new Set<string>();
+      const run = (k: number) => {
+        if (runs.has(k)) return;
+        runs.add(k);
+        for (const r of mod.inPage.get(k) ?? mod.items[k]!.refs) named.add(r), (mod.declared.get(r) ?? []).forEach(run);
+      };
+      for (const [k, it] of mod.items.entries()) if (it.names.length === 0 || !it.pure) run(k);
       const arms = new Set([...mod.inPage].flatMap(([k, page]) => (idle.has(k) ? [] : [...mod.items[k]!.refs].filter((r) => !page.has(r)))));
       for (const r of new Set(left.flatMap(([, it]) => [...it.refs]))) {
         const d = mod.from.get(r);
         if (d === undefined || d.path === null || d.name === null || !isApps(d.path) || arms.has(r) || server.names.get(d.path)?.has(d.name)) continue;
-        browser.load(d.path);
+        if (named.has(r)) browser.use(d.path, d.name);
+        else browser.load(d.path);
         browser.run();
       }
     }

@@ -1200,6 +1200,20 @@ export default () => <p title={String(isServer)}>{isServer ? "SECRET_ARM" : "KEE
     expect([b.err, b.marks]).toEqual(["", ["KEEP_FX", "KEEP_FY", "KEEP_LIST", "KEEP_MLIST", ...forms.flatMap(([k]) => [`KEEP_M${k}`, `KEEP_P${k}`])].sort()]);
   }, 30_000);
 
+  test("a function that names load, and that a line of the page calls, keeps its import (#584)", () => {
+    const W = 'if (typeof window !== "undefined") ';
+    const go = (server: string, k: string) => `const go = (n: number) => { if (n > 5) ${server}; else start("KEEP_${k}"); return 1; };\n`;
+    const rows: [string, string][] = [
+      ["a", `${go("load()", "a")}${W}go(1);`], ["b", `${go("load()", "b")}go(1);`], ["c", `${go("paths()", "c")}${W}go(1);`], ["d", `function go(n: number) { try { if (n > 5) load(); } catch {} start("KEEP_d"); }\n${W}go(1);`],
+      ["e", `${go("load()", "e")}const again = () => go(1);\nfunction more() { again(); }\n${W}more();`], ["f", `${go("load()", "f")}const one = go(1);`], ["g", `class Go { go(n: number) { if (n > 5) load(); else start("KEEP_g"); } }\n${W}new Go().go(1);`],
+      // (the line itself names it, and one nothing calls does too)
+      ["h", `const go = (n: number) => { if (n > 5) load(); return n; };\nconst one = go(1);\n${W}start("KEEP_h" + one);\nconst later = () => start("later");`],
+    ];
+    const app = (k: string, on: string) => ({ [`lib/${k}.ts`]: "export const start = (x: string) => { (globalThis as any).got = x; };\nexport const more = 1;\n", [`routes/${k}.tsx`]: `import { start } from "../lib/${k}";\nexport const load = () => ["a"];\nexport const paths = () => [{ id: "a" }];\n${on}\nexport default () => <main>x</main>;\n` });
+    const b = built(Object.assign({}, ...rows.map(([k, on]) => app(k, on))));
+    expect([b.err, b.marks]).toEqual(["", rows.map(([k]) => `KEEP_${k}`)]);
+  });
+
   test("what the page never comes to goes with its import, which still loads its module; what anything names stays (#584)", () => {
     const out = (code: string, idle: [string, boolean][], loader: "ts" | "js" = "ts") => withoutIdle(code, new Map(idle), loader);
     expect(out('import { a, b as c } from "./x";\nconst f = () => a(c);\nrun();\n', [["a", true], ["c", true], ["f", true]])).toBe('import "./x";\n\nrun();\n');
