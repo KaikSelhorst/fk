@@ -144,7 +144,7 @@ export default () => {
           ["Then on another of the same kind, within 300 ms", "shown at once (no wait from one tip to the next)"],
           ["The pointer leaves", "hidden after 100 ms: time to move onto the tip, which keeps it"],
           ["The keyboard's focus on it", "shown at once; hidden as the focus leaves"],
-          ["A click (a pointer down)", "hidden"],
+          ["A click (a pointer down)", "hidden; the focus it gives, to a text field or to what it opens, shows none"],
           ["A touch", "never shown: a tip is no place for what a touch screen must reach"],
         ]}
       />
@@ -163,7 +163,7 @@ export default () => {
       <ul class="points">
         <li>
           <code>role="tooltip"</code> on the tip, and <code>aria-describedby</code> on what it describes: a screen reader says the tip
-          after the name.
+          after the name. One you write (a field's error) stays, and is said first.
         </li>
         <li>
           <code>popover="hint"</code>: showing a tip leaves an open menu or popover open.
@@ -198,7 +198,7 @@ export default () => {
           [<code>data-delay</code>, "the tip", "ms (600)", "its wait on hover. On the shows element, or not a number, a build error says what to write"],
         ]}
       />
-      <Cost bytes="923" />
+      <Cost bytes="1,032" />
 
       <h2>Not included</h2>
       <ul class="points">

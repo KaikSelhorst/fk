@@ -11,7 +11,20 @@ const tips = new WeakMap<object, Map<unknown, Tip>>();
 let source: HTMLElement | undefined;
 let seen = 0;
 let esc: (() => void) | undefined;
-let listening = false;
+/** Whether the reader's last act was a pointer's: a focus that comes of it (a tap's on a field, on its label, one the app gives) shows no tip. */
+let pointed = false;
+/** The documents listened to for it, and for Esc. */
+const heard = new WeakSet<Document>();
+function hear(d: Document) {
+  if (heard.has(d)) return;
+  heard.add(d);
+  d.addEventListener("pointerdown", () => (pointed = true), true);
+  d.addEventListener("keydown", (e) => {
+    pointed = false;
+    // anywhere, hides the tip seen (a hint's own Esc, where hint is unknown)
+    if (e.key === "Escape") esc?.();
+  }, true);
+}
 
 /** `tooltip={signal}` (compiled): a hint popover while the signal holds its `value` (is truthy, with none). */
 export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
@@ -38,8 +51,7 @@ export function $tooltip(el: HTMLElement, s: State, value?: unknown) {
     on(s, value, false) && off(s, value);
     platform = false;
   });
-  // Esc anywhere hides the tip seen (a hint's own Esc, where hint is unknown)
-  if (!listening) (listening = true), addEventListener("keydown", (e) => (e as KeyboardEvent).key === "Escape" && esc?.());
+  later(() => hear(el.ownerDocument));
   const show = () => {
     if (el.matches(":popover-open") || !on(s, value, false)) return;
     // made with its signal on: shown once it is in the page (the change that made it puts it in), as a popover is
@@ -71,7 +83,15 @@ function badDelay(el: Element) {
 export function $shows(b: HTMLElement, s: State, value?: unknown) {
   if (tied(b, "shows")) return;
   const tip = () => tips.get(s)?.get(value);
-  const describe = (x = tip()) => x && b.setAttribute("aria-describedby", idOf(x.el));
+  // the tip's id, after those the app wrote (a field's error), in place of the tip's before it
+  let mine: string | undefined;
+  const describe = (x = tip()) => {
+    if (x === undefined) return;
+    const id = idOf(x.el);
+    const all = (b.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((i) => i && i !== mine);
+    if (!all.includes(id)) all.push((mine = id));
+    b.setAttribute("aria-describedby", all.join(" "));
+  };
   const open = (hover?: boolean) => {
     const x = tip();
     if (x === undefined) return;
@@ -86,10 +106,11 @@ export function $shows(b: HTMLElement, s: State, value?: unknown) {
   const close = (wait: number) => tip()?.set(false, wait);
   b.addEventListener("pointerenter", (e) => e.pointerType !== "touch" && open(true));
   b.addEventListener("pointerleave", () => close(100));
-  b.addEventListener("focus", () => b.matches(":focus-visible") && open());
+  // (:focus-visible: a field of text is, however its focus came)
+  b.addEventListener("focus", () => !pointed && b.matches(":focus-visible") && open());
   b.addEventListener("blur", () => close(0));
   b.addEventListener("pointerdown", () => close(0));
-  later(() => b.hasAttribute("aria-describedby") || describe());
+  later(() => (hear(b.ownerDocument), describe()));
   // gone while its tip is shown (or about to be): no pointerleave or blur will come, so the tip closes (#103)
   onCleanup(() => source === b && ((source = undefined), close(0)));
 }
