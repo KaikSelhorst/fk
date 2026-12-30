@@ -205,7 +205,7 @@ export function serverExports(entries: string[], routes: string | undefined, own
       if (its === undefined) known.set(path, (its = new Set([...used].filter((j) => !lent.get(path)?.has(j)))));
       const live = its;
       try {
-        return whose.is(k, { server: (j) => server!.items.get(path)?.has(j) === true && !live.has(j), live: (j) => live.has(j), load: (j) => isLoad(path, j), used: codes(path, used, mod.fns) }).is === "page";
+        return whose.is(k, { server: (j) => server!.items.get(path)?.has(j) === true && !live.has(j), live: (j) => live.has(j), load: (j) => isLoad(path, j), used: () => codes(path, used, mod.fns) }).is === "page";
       } catch {
         // (not told: it goes)
         return false;

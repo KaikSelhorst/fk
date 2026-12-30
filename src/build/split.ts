@@ -1223,7 +1223,8 @@ export function pureExpr(code: string, m: string, from: number, to: number, pure
       const bo = t.indexOf("{", pe);
       if (pe < 0 || bo < 0) return false;
       const be = match(bo);
-      if (be < 0) return false;
+      // (`function () { … }()`: it runs)
+      if (be < 0 || /^\s*(?:\?\.\s*)?[(`]/.test(t.slice(be + 1))) return false;
       mark(i, be);
       i = be;
       continue;

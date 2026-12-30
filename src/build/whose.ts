@@ -10,7 +10,8 @@
 //   - all of the server's code's inside `if (typeof window !== "undefined")`, or beside what only a browser has: the
 //     page's, and it stays with all it names;
 //   - else it runs on both sides, and stays, but for what fk cannot tell: an import that nothing of the page's names
-//     (`track(API)` is as `createTable(API)`), or a list, an object or a secret, which would be sent. The build stops.
+//     (`track(API)` is as `createTable(API)`), `fetch`, which each visitor would call, or a list, an object or a
+//     secret, which would be sent. The build stops.
 import { isBuiltin } from "node:module";
 import { askWindow, BROWSER, holdsSecret, named, reached } from "./kept";
 import type { sidesOf } from "./side";
@@ -19,16 +20,31 @@ import { assigned, codeOf, doing, neverRun, type Part, type Scan, statementOf } 
 /** What the build writes the value of. */
 export const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 /** What only a server has. */
-const SERVER = ["process", "Bun", "__dirname", "__filename"];
-/** What gives a module, whichever it is of: as an import nothing of the page's names. */
-const GIVEN = ["require", "$fkimp"];
+const SERVER = ["process", "Bun", "Buffer", "global", "setImmediate", "clearImmediate", "HTMLRewriter", "BuildMessage", "ResolveMessage", "__dirname", "__filename"];
+/** What gives a module, or sends what it is given: either side may call it, whatever else the page's code calls it for. */
+const CALLS = ["require", "$fkimp", "fetch", "WebSocket", "EventSource", "Worker"];
 const NAME = /^[\w$\u0080-\uffff]+$/;
 /** Calls that give a value, and do nothing else. */
 const GIVES = /(?<![\w$\u0080-\uffff.])(?:Number|String|Boolean|BigInt|parseInt|parseFloat|Math\s*\.\s*\w+)\s*(?=\()/g;
+/** A call that may do something: not a member's (`TABLES.join()`), nor one that makes a value. */
+export const DOES = /(?<![\w$\u0080-\uffff.])(?!(?:Number|String|Boolean|BigInt|parseInt|parseFloat|Array|Object|Set|Map|Date|RegExp|URL|function|async|if|for|while|switch|catch|return|typeof|await|void|as)(?![\w$\u0080-\uffff]))[A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*\s*(?:\?\.\s*)?\(/;
 /** What a text, a number or a yes or no is not made with: an object, a list, a function, a call, a member, a write. */
 const MORE = /[[{]|=>|(?<![\w$\u0080-\uffff.])(?:new|function|class|await|yield|import|delete|this)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]"'`]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\.\s*[A-Za-z_$\u0080-\uffff#]|\+\+|--|(?<![=!<>])=(?!=)/;
 const MEMBERS = "(?:\\s*(?:\\?\\.|\\.)\\s*[\\w$\\u0080-\\uffff]+|\\s*(?:\\?\\.\\s*)?\\[[^\\]]*\\])";
 const WRITES = "push|unshift|splice|pop|shift|sort|reverse|fill|copyWithin|set|add|delete|clear|append";
+
+/** A function or a class up to its end, by its own level: `function () { … }()` is what it gives. */
+const ENDS = /^(?:function\s*\*?\s*[\w$\u0080-\uffff]*\s*(?:<[^()]*>\s*)?\(\)(?:\s*:[^(=`]*)?|class(?![\w$\u0080-\uffff])[^(){}]*)\s*\{\}\s*(?:(?:as|satisfies)\s[^(]*)?;?\s*$/;
+/** A masked code without what is inside its brackets. */
+const flat = (t: string) => {
+  let [r, depth] = ["", 0];
+  for (const c of t) {
+    if (")]}".includes(c)) depth--;
+    if (depth === 0) r += c;
+    if ("([{".includes(c)) depth++;
+  }
+  return r;
+};
 
 export interface Whose {
   /**
@@ -39,8 +55,9 @@ export interface Whose {
   /** what it names of the server's code, that tells it (`only`: a server has it, whoever names it: `process`, a `node:` import) */
   name: string;
   only?: boolean;
-  /** the import nothing of the page's names (`either`) */
+  /** the import nothing of the page's names (`either`), or what either side may call (`shared`) */
   by?: string;
+  shared?: boolean;
 }
 
 /** What one side uses, as far as it is known. */
@@ -51,8 +68,8 @@ export interface Known {
   live: (k: number) => boolean;
   /** a route's `load` */
   load: (k: number) => boolean;
-  /** the items a page has */
-  used: Iterable<number>;
+  /** the items a page has (asked once for each import) */
+  used: () => Iterable<number>;
 }
 
 /** What an item names in a page (`page`), and what it names on both sides, whichever runs it (`both`). */
@@ -66,9 +83,13 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
   const from = new Map(imports.flatMap((d) => [...d.named.map(([, l]) => l), ...(d.ns === undefined ? [] : [d.ns])].map((l) => [l, d.spec] as const)));
   const spaces = new Set(imports.flatMap((d) => d.ns ?? []));
   const own = (n: string) => declared.has(n) || from.has(n);
-  const globals = [...SERVER, ...BROWSER, ...GIVEN].filter((n) => !own(n));
+  const globals = [...SERVER, ...BROWSER, ...CALLS].filter((n) => !own(n));
   // (each a name, told by the parser as any other)
   code = code.replace(WRITTEN, (x) => "$fk_env".padEnd(x.length)).replace(/(?<![\w$\u0080-\uffff.])import(?=\s*\()/g, (x, at: number) => (m[at] === "i" ? "$fkimp" : x));
+  // (`globalThis.fetch(…)`, `(globalThis as any).process`; with a `?.` after it, it asks whether it is there)
+  if (!own("globalThis"))
+    code = code.replace(/(?<![\w$\u0080-\uffff.]|\bdelete\s+)(?:(?:globalThis|self)|\(\s*(?:globalThis|self)\s+as\s+\w+\s*\))\s*\.\s*([A-Za-z_]+)(?![\w$\u0080-\uffff]|\s*\?\.)/g, (x, name, at: number) =>
+      (m[at] === x[0] && globals.includes(name) ? name.padStart(x.length) : x));
   /** (`typeof process === "undefined" ? … : …` is for both) */
   const asks = (text: string, n: string) => SERVER.includes(n) && new RegExp(`(?<![\\w$\\u0080-\\uffff.])typeof\\s*\\(?\\s*${n}(?![\\w$\\u0080-\\uffff]|\\s*[.(?[])`).test(text);
   const known = new Map<number, Names>();
@@ -77,7 +98,7 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     if (r !== undefined) return r;
     const it = items[k]!;
     const text = statementOf(code, it);
-    const names = [...[...it.refs].filter((n) => !it.names.includes(n) && NAME.test(n) && own(n)), ...globals.filter((n) => text.includes(n) && !asks(text, n))];
+    const names = [...[...it.refs].filter((n) => !it.names.includes(n) && n !== "default" && NAME.test(n) && own(n)), ...globals.filter((n) => text.includes(n) && !asks(text, n))];
     if (names.length === 0) known.set(k, (r = { page: [], both: [] }));
     else {
       const part = doing(it);
@@ -106,7 +127,8 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     // (a class: its fields are made with each of it)
     if (items[k]!.eq === undefined) return items[k]!.pure || /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class(?![\w$\u0080-\uffff])(?![^{]*[(@[])(?![^]*(?:\bstatic\b|[@[]))/.test(valueOf(k));
     const t = valueOf(k).replace(/^\s*(?:async(?![\w$\u0080-\uffff]))?\s*/, "");
-    if (/^(?:(?:function|class)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff]+\s*=>)/.test(t)) return true;
+    if (/^[\w$\u0080-\uffff]+\s*=>/.test(t)) return true;
+    if (/^(?:function|class)(?![\w$\u0080-\uffff])/.test(t)) return ENDS.test(flat(t));
     let depth = 0;
     for (let i = t.indexOf("("); i !== -1 && i < t.length; i++) {
       if ("([{".includes(t[i]!)) depth++;
@@ -166,12 +188,12 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     /** an import the page's code names (not where there is no window only) */
     const taken = (n: string) => {
       if (theirs.has(n)) return true;
-      for (const j of used) if (items[j]!.refs.has(n) && namesOf(j).page.includes(n)) return theirs.add(n), true;
+      for (const j of used()) if (items[j]!.refs.has(n) && namesOf(j).page.includes(n)) return theirs.add(n), true;
       return false;
     };
     // (of a namespace, the page may name another of its)
-    const by = both.others.find((n) => (!taken(n) || spaces.has(n)) && from.get(n) !== "fk");
-    if (by !== undefined) return { is: "either", name: nameOf(both.mine[0]!), by: by === "$fkimp" ? "import()" : by };
+    const by = both.others.find((n) => !from.has(n) || ((!taken(n) || spaces.has(n)) && from.get(n) !== "fk"));
+    if (by !== undefined) return { is: "either", name: nameOf(both.mine[0]!), by: by === "$fkimp" ? "import()" : by, shared: !from.has(by) };
     const sent = both.mine.find((j) => !(isFunction(j) || isValue(j)) || holdsSecret(statementOf(code, items[j]!), nameOf(j)));
     return sent !== undefined ? { is: "either", name: nameOf(sent) } : { is: "page", name: "" };
   };

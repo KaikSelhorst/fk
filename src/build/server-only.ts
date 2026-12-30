@@ -32,7 +32,7 @@
 import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
 import { type Imported, sidesOf } from "./side";
 import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, statementOf, without } from "./split";
-import { type Whose, whoseOf, WRITTEN } from "./whose";
+import { DOES, type Whose, whoseOf, WRITTEN } from "./whose";
 
 /**
  * Stops the build for a module fk cannot read that has code for the server: Bun takes `load` out, or fk a server()'s
@@ -130,6 +130,8 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
    * statement that names it (`track(API)` in a page's `if`, beside `createTable(API)`)
    */
   const lent = new Set<number>();
+  /** the statements that stay, and what they name */
+  const ran: number[] = [];
   const cut = new Set<number>();
   /** the arms that go of a statement that stays */
   const armsCut: Part[] = [];
@@ -166,6 +168,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     /** an arm of it that a page never runs names what is lent: it goes, as it does where nothing of the page's names that */
     const lentThere = (k: number) => out(k).some(onlyLent) && neverRun(m, doing(items[k]!), sides.inPage).some((part) => namesOf(k, codeOf(code, part), loader).some(onlyLent));
     const keep = (from: number[], as: Set<number>) => {
+      ran.push(...from);
       for (const j of reach(from, as, inPage)) live.add(j);
     };
     // the statements: each stays, with what it names, unless it names what is the server's
@@ -200,7 +203,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     };
     const whose = whoseOf(code, a, loader, sides.inPage);
     const whoseIs = (k: number): Whose =>
-      whose.is(k, { server: (j) => (removed.has(j) || isLoad(j)) && !pages.has(j), live: (j) => pages.has(j), load: (j) => loads.has(j), used: staying() });
+      whose.is(k, { server: (j) => (removed.has(j) || isLoad(j)) && !pages.has(j), live: (j) => pages.has(j), load: (j) => loads.has(j), used: staying });
     /** it names what another statement of the page's does, and is not told to be the page's too */
     const notIts = (k: number) => isLent(k) && whoseIs(k).is !== "page";
     // (a constant nothing exports or removes runs as a statement does)
@@ -260,9 +263,12 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
     };
     /** stops for one that would go, and may be the page's (#569) */
     const told = (k: number, whole: boolean) => {
-      const { is, name, only, by } = whoseIs(k);
+      const { is, name, only, by, shared } = whoseIs(k);
       // (what is left of it is the page's: only an arm goes)
       if (is !== "either" && !(is === "lost" && whole)) return;
+      // (a constant may do no more than hold a value: `const size = config.size`; one the server's code alone names is its own)
+      const { names, start, end } = items[k]!;
+      if (is === "either" && names.length > 0 && ((by === undefined && !DOES.test(m.slice(start, end))) || all.some((j) => cut.has(j) && out(j).includes(k)))) return;
       const at = `${file}:${code.slice(0, items[k]!.start).split("\n").length}: this statement`;
       const uses = `${name}, which only the server's code uses (load, or a server function)`;
       throw new Error(
@@ -270,17 +276,19 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
           ? `${at} is for the browser, and uses ${name}, which only a server has. fk expected what it gives to be sent with the page's data, by load, or by a server function.`
           : is === "lost"
             ? `${at} is for the browser, and uses ${uses}: fk does not send it to the browser. fk expected ${name} in a module of its own, that both import, or a value of its own for this statement.`
-            : `${at} uses ${uses}${by === undefined ? "" : `, and ${by}, which nothing else of the page's does`}: fk cannot tell which of the two it is for, and does not send ${name} to the browser. fk expected it inside if (typeof window !== "undefined") { … } when it is for the browser, or if (typeof window === "undefined") { … } when it is for the server.`,
+            : `${at} uses ${uses}${by === undefined ? "" : `, and ${by}, which ${shared ? "either side may call" : "nothing else of the page's does"}`}: fk cannot tell which of the two it is for, and does not send ${name} to the browser. fk expected it inside if (typeof window !== "undefined") { … } when it is for the browser, or if (typeof window === "undefined") { … } when it is for the server.`,
       );
     };
+    const gones: [k: number, whole: boolean][] = [];
     for (const k of left) {
       const { cut: parts, named } = goes(k, imported);
       for (const of of named) both(k, of.flatMap((part) => shownBy(k, codeOf(code, part))));
       const whole = parts === true || !split.has(k);
-      if (whole || named.length > 0) told(k, whole);
+      if (whole || named.length > 0) gones.push([k, whole]);
       if (whole) cut.add(k);
       else armsCut.push(...parts);
     }
+    for (const [k, whole] of gones) told(k, whole);
   } catch (e) {
     if (e instanceof Error && e.message.startsWith(file + ":")) throw e;
     // (code Bun cannot parse: its own error comes with the build. What it can, fk took apart where it should not (#578))
@@ -292,8 +300,9 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   // what an exported declaration names stays with it, for the bundler to tell
   const kept = reach(all.filter((k) => exported(k) && !isLoad(k)), new Set(live));
   for (const k of removed) if (!kept.has(k) && !isLoad(k)) cut.add(k);
-  // (one a statement of the page's names stays, exported)
-  for (const k of going) if (loads.has(k) || !lent.has(k)) cut.add(k);
+  // (one a statement of the page's names, by itself or through a function, stays there)
+  const run = reach(ran, undefined, inPage);
+  for (const k of going) if (loads.has(k) || !run.has(k)) cut.add(k);
   const edits: Edit[] = [];
   const blank = (start: number, end: number, by = "") => edits.push({ start, end, text: by + "\n".repeat(code.slice(start, end).split("\n").length - 1) });
   for (const part of armsCut) blank(...part.range, without(part));
