@@ -264,6 +264,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `export const pause = () => keys.pause()`, `keys.on("k", open)` was not in the
   browser's code, with nothing said, or stopped the build. A connection that only such
   an export and a statement name is sent then, as it is without the export (#587)
+- In a `.js` or `.jsx` module with an export only `load` uses, an import that nothing
+  names loads its module in the browser again, for what it does then
+  (`customElements.define(…)`), as it does in one with nothing of the server's (#590)
 - In code with no semicolons, a comment that starts on a statement's line and ends on
   another (`const db = connect(url) /* the pool:`, `one for all */`) no longer stops the
   build, below an `import` too (#580)

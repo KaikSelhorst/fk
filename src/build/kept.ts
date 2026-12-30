@@ -109,7 +109,7 @@ export interface Asked {
 }
 
 /** (its text first: most modules do not ask, and are not read) */
-const asksWindow = (code: string) => /\btypeof\b/.test(code) && /\b(?:window|document)\b/.test(code);
+export const asksWindow = (code: string) => /\btypeof\b/.test(code) && /\b(?:window|document)\b/.test(code);
 
 /**
  * `typeof window` and `typeof document`, answered (undefined: the code does not ask). With "object", what they are

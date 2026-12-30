@@ -64,7 +64,7 @@ interface Side {
 }
 
 /** The app's exports only the server uses, by module. `entries`: the browser build's; `routes`: the app's routes/, `own`: its server, if it has one; `skip`: fk's own source; `files`: the modules read. */
-export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string, files: Files = newFiles()): { gone: (path: string) => Set<string>; idle: (path: string) => Map<string, boolean>; used: (path: string, name: string) => boolean; needed: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean; readsData: (path: string) => boolean; asks: (path: string) => boolean; data: () => string[] } {
+export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string, files: Files = newFiles()): { gone: (path: string) => Set<string>; idle: (path: string) => Map<string, boolean>; imports: (path: string, local: string) => boolean; used: (path: string, name: string) => boolean; needed: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean; readsData: (path: string) => boolean; asks: (path: string) => boolean; data: () => string[] } {
   const modules = new Map<string, Module | null>();
   /** names imported from a module fk cannot find (an alias of a plugin's): the browser's, whichever module they are of */
   const unknown = new Set<string>();
@@ -434,6 +434,13 @@ export function serverExports(entries: string[], routes: string | undefined, own
     return names;
   };
 
+  /** Whether the server's code uses what a module imports by a name (`import { db } from "./db"`), there or anywhere (of a namespace: anything). */
+  const imports = (path: string, local: string) => {
+    const d = blind ? undefined : read(path)?.from.get(local);
+    const names = d === undefined || d.path === null ? undefined : server.names.get(d.path);
+    return names !== undefined && (d!.name === null || names.has(d!.name) || names.has("*"));
+  };
+
   /** Whether the server's code uses an export: one that goes may be there for nobody (a helper not used yet). */
   const needed = (path: string, name: string) => {
     const [names, e] = [server.names.get(path), read(path)?.exports.get(name)];
@@ -499,5 +506,5 @@ export function serverExports(entries: string[], routes: string | undefined, own
   };
   /** The browser's modules that do. */
   const data = () => [...browser.loaded].filter((path) => read(path) !== null && readsData(path));
-  return { gone: goneOf, idle, used, needed, ran, readsData, asks, data };
+  return { gone: goneOf, idle, imports, used, needed, ran, readsData, asks, data };
 }
