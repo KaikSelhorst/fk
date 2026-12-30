@@ -597,7 +597,7 @@ const served = () => document.head.querySelectorAll<Tag>("[data-fk]");
  * Returns a function that unmounts the app.
  */
 export function hydrate(code: unknown, container: Element = document.getElementById("app")!): () => void {
-  listenIn(container);
+  $listenIn(container);
   const s = container.lastChild as HTMLScriptElement | null;
   let data: Record<string, unknown> = {};
   if (s !== null && s.nodeName === "SCRIPT" && s.getAttribute("type") === "fk/data") {
@@ -1306,26 +1306,50 @@ function assign(el: Element, key: string, value: unknown, svg: boolean) {
 
 // ---------------------------------------------------------------------------
 // Event delegation: a single listener on document per event type, and on each
-// shadow root fk renders in (see listenIn)
+// shadow root and other document fk renders in (see $listenIn)
 // ---------------------------------------------------------------------------
 
 const installed = new Set<string>();
-/** The shadow roots fk renders in: document's listener gets their events retargeted to their host (`change`, `submit`: not at all) */
-const shadows = new Set<Node>();
+/**
+ * The shadow roots fk renders in: document's listener gets their events retargeted to their host (`change`, `submit`:
+ * not at all). And the other documents, a window's that the app opened or an iframe's: it gets none of theirs.
+ */
+const roots = new Set<Node>();
+/** What is listened to on document and on each of them, in order: `key` names it (see Root). */
+type Heard = [key: string, name: string, fn: EventListener];
+const heard: Heard[] = [];
 
 /**
  * What the copies of fk on a page share: two apps built apart, a widget in a page made with fk. A root has one
- * listener for each event (`$on`: their names), whichever copy adds it, and it calls the handlers of all (they are
- * on the elements), in the batch of each (`$fk`).
+ * listener for each event, and one for the components' clicks (`$on`: their keys), whichever copy adds it, and it
+ * calls the handlers of all (they are on the elements), in the batch of each (`$fk`).
  */
-type Root = Node & { $on?: Set<string> };
+export type Root = Node & { $on?: Set<string> };
+/**
+ * An event that goes through a shadow root, on its way to the document: what the listeners have done so far of its
+ * path, each with the root of the tree it is in; null once the components have acted on it.
+ */
+export type Crossing = Event & { $by?: Map<EventTarget, Node | null> };
+/** On its way down, before any of them: nothing done (a script may send the same event again). */
+const sent = (e: Crossing) => {
+  if (e.$by !== undefined) e.$by = undefined;
+};
 type Page = Document & { $fk?: typeof batchCall };
 
-function listen(root: Root, name: string) {
+function listen(root: Root, [key, name, fn]: Heard) {
   const on = (root.$on ??= new Set());
-  if (on.has(name)) return;
-  on.add(name);
-  root.addEventListener(name, dispatch);
+  if (on.has(key)) return;
+  on.add(key);
+  root.addEventListener(name, sent, true);
+  root.addEventListener(name, fn);
+}
+
+/** `fn` on the document's events and the other roots' (a component's click, after the app's own handlers). */
+export function $hear(key: string, name: string, fn: EventListener) {
+  const h: Heard = [key, name, fn];
+  heard.push(h);
+  listen(document, h);
+  for (const r of roots) listen(r, h);
 }
 
 function delegate(name: string) {
@@ -1335,26 +1359,43 @@ function delegate(name: string) {
     (document as Page).$fk = others === undefined ? batchCall : (fn, self, arg) => others(() => batchCall(fn, self, arg), null, null);
   }
   installed.add(name);
-  listen(document, name);
-  for (const r of shadows) listen(r, name);
+  $hear(name, name, dispatch);
 }
 
-/** `n`'s shadow root, if it is in one: its events delegated there too (a web component's content). */
-function listenIn(n: Node) {
+/** `n`'s root, a shadow root (a web component's content) or another document (a popup window's, an iframe's): its events delegated there too. */
+export function $listenIn(n: Node) {
   const r = n.getRootNode?.() as (Node & { host?: Element }) | undefined;
-  if (r?.host === undefined || shadows.has(r)) return;
-  shadows.add(r);
-  for (const name of installed) listen(r, name);
+  if (r === undefined || r === document || (r.host === undefined && r.nodeType !== 9) || roots.has(r)) return;
+  // (a window closed, an iframe taken out: its document is not kept)
+  for (const o of roots) if (o.nodeType === 9 && (o as Document).defaultView === null) roots.delete(o);
+  roots.add(r);
+  for (const h of heard) listen(r, h);
 }
 
 function dispatch(this: Node, e: Event) {
   (document as Page).$fk!(bubble, this, e);
 }
 
-/** Walks from the target up to the listener's node (document, or a shadow root: its host's handlers are document's), calling the delegated handlers. */
-function bubble(this: Node, e: Event) {
+/** An event's path below a listener's root, the innermost first. */
+export function $below(root: Node, e: Event) {
+  const path = e.composedPath();
+  return path.slice(0, path.indexOf(root)) as Root[];
+}
+
+/**
+ * Walks from the target up to the listener's node (a document, or a shadow root: its host's handlers are document's),
+ * calling the delegated handlers. Through a shadow root it is the event's path: what is in a slot is the slot's to do
+ * too, then what the slot is in, as in the browser, and the roots around it leave out what it did (#677).
+ */
+function bubble(this: Node, e: Crossing) {
   const key = "$$" + e.type;
-  let node = e.target as Listening | null;
+  let path: Root[] | undefined;
+  if (this.nodeType === 11 || e.$by !== undefined) {
+    const by = (e.$by ??= new Map());
+    path = $below(this, e).filter((n) => !by.has(n) && by.set(n, n.getRootNode()));
+  }
+  let i = 0;
+  let node = (path === undefined ? e.target : path[0]) as unknown as Listening | null | undefined;
   Object.defineProperty(e, "currentTarget", { configurable: true, get: () => node ?? document });
   try {
     while (node != null && (node as unknown) !== this) {
@@ -1363,7 +1404,7 @@ function bubble(this: Node, e: Event) {
         handler.call(node, e);
         if (e.cancelBubble) return;
       }
-      node = (node.parentNode ?? node.host ?? null) as Listening | null;
+      node = (path === undefined ? (node.parentNode ?? node.host) : path[++i]) as unknown as Listening | null | undefined;
     }
   } finally {
     // the walk over: the event's own currentTarget again, for the listeners after (window's)
@@ -2140,7 +2181,7 @@ export function $live(fn: () => unknown): unknown {
 
 /** Mounts the app into `container`, after what it has. Returns a function that unmounts it: its own nodes, not the container's others. */
 export function render(code: unknown, container: Element): () => void {
-  listenIn(container);
+  $listenIn(container);
   // (hydrating, all the container has is the app's: the server's comments too)
   const whole = hy !== null;
   return createRoot((dispose) => {
@@ -2592,7 +2633,7 @@ export function Portal(props: { mount?: Node | ReadonlySignal<Node | null | unde
   const place = (target: Node) => {
     if (target === at) return;
     at = target;
-    listenIn(target);
+    $listenIn(target);
     if (only !== null) target.appendChild(only);
     else
       for (let n = start!; ; ) {

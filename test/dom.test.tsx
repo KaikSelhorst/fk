@@ -475,6 +475,40 @@ describe("dom", () => {
     }
   });
 
+  test("what is in a shadow root's slot: its handlers run once, then those around the slot, then the page's (#677)", () => {
+    for (const inner of ["open", "closed"] as const)
+      for (const outer of ["open", "closed"] as const) {
+        const seen: string[] = [];
+        const host = (mode: "open" | "closed", content: () => unknown) => (el: Element) => void render(content, el.attachShadow({ mode }) as unknown as Element);
+        const root = container();
+        document.body.appendChild(root as never);
+        // a card in the shadow root of another, its slot in that one's
+        const card = host(inner, () => <section onClick={() => seen.push("inner")} onChange={() => seen.push("changed")}><slot /></section>);
+        const stop = render(
+          () => (
+            <main onClick={() => seen.push("page")}>
+              <div ref={host(outer, () => <article onClick={() => seen.push("outer")}><div ref={card}><slot /></div></article>)}>
+                <button onClick={() => seen.push("button")}>B</button>
+                <i onClick={(e) => (e.stopPropagation(), seen.push("stopped"))} />
+                <input onChange={() => seen.push("input")} />
+              </div>
+            </main>
+          ),
+          root,
+        );
+        const [button, i, input] = ["button", "i", "input"].map((t) => root.querySelector(t)!);
+        const click = new Event("click", { bubbles: true, composed: true });
+        const sent = (el: Element, e: Event) => ((seen.length = 0), el.dispatchEvent(e), seen.join());
+        // the same event, twice
+        expect([sent(button!, click), sent(button!, click)]).toEqual(Array(2).fill("button,inner,outer,page"));
+        expect([sent(i!, click), sent(input!, new Event("change", { bubbles: true }))]).toEqual(["stopped", "input,changed"]);
+        // what the slot is in, clicked itself
+        expect(sent(root.querySelector("div")!, click)).toBe("page");
+        stop();
+        root.remove();
+      }
+  });
+
   test("an event sent again runs the handlers each time, at another element too (a script that fills in a form)", () => {
     const seen: string[] = [];
     const root = container();
