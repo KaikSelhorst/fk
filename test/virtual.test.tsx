@@ -149,6 +149,33 @@ describe("VirtualList", () => {
     expect(texts()).toEqual(range(15, 2));
   });
 
+  test("scrolled away and back in a browser with no moveBefore(), which takes the focus off a row it moves: the focus is given back (#639)", async () => {
+    const proto = Object.getPrototypeOf(Object.getPrototypeOf(document.createElement("p")));
+    const { moveBefore } = proto;
+    delete proto.moveBefore;
+    try {
+      const root = mountInPage(() => (
+        <VirtualList each={range(1000)} rowHeight={10} height={100} overscan={2}>
+          {(item: any) => <button>{item}</button>}
+        </VirtualList>
+      ));
+      const button = parts(root).rows[3].firstChild;
+      button.focus();
+      for (const px of [250, 0, 5000, 20, 9900, 60]) {
+        scrollTo(root, px);
+        await tick();
+        expect([px, (document as any).activeElement === button, button.textContent]).toEqual([px, true, "row 3"]);
+      }
+      // the reader's own move of the focus is left alone
+      parts(root).rows.at(-1).firstChild.focus();
+      scrollTo(root, 3000);
+      await tick();
+      expect((document as any).activeElement.textContent).toBe("row 18");
+    } finally {
+      proto.moveBefore = moveBefore;
+    }
+  });
+
   test("the row with the focus, its item gone from the list: gone too", () => {
     const items = signal(range(1000));
     const root = mountInPage(() => (

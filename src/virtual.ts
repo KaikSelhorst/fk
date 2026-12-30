@@ -80,8 +80,11 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
     const n = size.value;
     const count = total.value;
     // what has the focus, if it is in the list (which may be in a shadow root); not asked as the list is made
-    const active = typeof document !== "undefined" && rows.size > 0 ? (outer.getRootNode() as Document).activeElement : null;
-    const focused = active != null && active !== outer && outer.contains(active) ? active : null;
+    const active = () => (outer.getRootNode() as Document).activeElement as HTMLElement | null;
+    const a = typeof document !== "undefined" && rows.size > 0 ? active() : null;
+    const focused = a != null && a !== outer && outer.contains(a) ? a : null;
+    // its row moved in a browser with no moveBefore(), which takes the focus off it: given back
+    if (focused !== null) queueMicrotask(() => focused.isConnected && active() !== focused && focused.focus({ preventScroll: true }));
     const kept: Row[] = [];
     const free: Row[] = [];
     const next = new Map<Row, number>();
