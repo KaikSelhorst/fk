@@ -244,6 +244,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `(() => start())()`) below something only `load` uses, or below `load`: the line above
   took it as its own once that was out (`"Posts"["scroll"]`), so the page's script stopped
   in the browser. After a `load` that ends with `}`, the line itself was taken out (#576)
+- In code with no semicolons, a comment that starts on a statement's line and ends on
+  another (`const db = connect(url) /* the pool:`, `one for all */`) no longer stops the
+  build, below an `import` too (#580)
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
@@ -365,6 +368,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
   browser whole: what only `load` or a `server()` function uses, a password in it too, with
   no warning. So was one with a `let` given no value whose type has a name of the file's
   (`let last: { title: string } | undefined`, below a `const title`) (#578)
+- With such a comment beside `import site from "./site.json"`, in code with no semicolons,
+  only the names the page uses of the file are sent to the browser, not all of it (#580)
 - A file with code for the server that fk reads in another way than Bun does stops the
   build, and says which statement it is: it was sent whole, with nothing said (#578)
 - In code with no semicolons, `export const { load } = blog(url)` above a line that starts

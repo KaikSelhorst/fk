@@ -509,6 +509,24 @@ describe("an export only the server uses (#519)", () => {
     expect([b.err, b.marks]).toEqual(["", ["KEEP_A", "KEEP_A1", "KEEP_B", "KEEP_B1", "KEEP_B2", "KEEP_C", "KEEP_C1", "KEEP_C2", "KEEP_D", "KEEP_E", "KEEP_E1", "KEEP_F", "KEEP_F1", "KEEP_F2", "KEEP_F3", "KEEP_G1", "KEEP_G2"]]);
   }, 30_000);
 
+  test("with no semicolons, a comment over lines that starts on a statement's line goes or stays with it (#580)", () => {
+    const X = " /* the pool: a; (\n   one's for { all */\n", I = `import { connect } from "../lib/connect"${X}`, D = 'const db = connect("SECRET")', L = "export const load = () => db.posts()\n";
+    const page = (k: string) => `export default () => <main>{"KEEP_${k}"}</main>\n`, long = (n: string) => `export function ${n}(a: number) {\n${"  a += 12345 * a\n".repeat(100)}  return a\n}\n`;
+    const b = built({
+      "lib/start.ts": "export const start = (k: string) => ((globalThis as any)[k] = 1)\n",
+      "lib/two.ts": long("one") + long("two"),
+      "lib/site.json": '{ "title": "KEEP_J", "note": "SECRET_J" }',
+      "routes/a.tsx": `${I}import { start } from "../lib/start"\n${D}${X}start("KEEP_A1")\n${L}${page("A")}`,
+      "routes/b.tsx": `${I}import { start } from "../lib/start"\n${D}\ndb.on("error", () => console.log("SECRET_B"))${X}start("KEEP_B1")\n${L}${page("B")}`,
+      "routes/c.tsx": `${I}${D}\nconst load = () => db.posts()\nexport { load }${X}${page("C")}`,
+      // (an import fk writes again: a part of a module, a data file's names)
+      "routes/d.tsx": `import { one } from "../lib/two"${X}export default () => <main>{"KEEP_D"}{one(1)}</main>\n`,
+      "routes/e.tsx": `import { two } from "../lib/two"${X}export default () => <main>{"KEEP_E"}{two(1)}</main>\n`,
+      "routes/f.tsx": `import site from "../lib/site.json"${X}export default () => <main>{"KEEP_F"}{site.title}</main>\n`,
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_A", "KEEP_A1", "KEEP_B", "KEEP_B1", "KEEP_C", "KEEP_D", "KEEP_E", "KEEP_F", "KEEP_J"]]);
+  }, 30_000);
+
   test("a page's line that starts with a regex, or an arm that does, does not send the server's code (#578)", () => {
     const read = (code: string) => withoutServerOnly(code, [], true, "tsx", "routes/index.tsx", new Set(), (n) => n === "default").replace(/\s*\n\s*/g, "\n").trim();
     const T = 'const title = "Posts";', D = 'const db = connect("SECRET");', L = "const load = () => db.posts();\nexport { load };", P = "export default () => title;";
