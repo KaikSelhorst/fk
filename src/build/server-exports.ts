@@ -24,6 +24,8 @@ import { serverName } from "./server-fns";
 import { codeOf, doing, LOADS, loadsOf, scan, serverArms, type Scan, statementOf } from "./split";
 import { whoseOf } from "./whose";
 
+/** What fk takes of a page's module (see RouteModule in routes/types.ts). */
+const PAGE = /^(?:default|load|paths|GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|fetch|socket|origins)$/;
 const APP_MODULE = /\.m?[jt]sx?$/;
 const isApps = (path: string) => APP_MODULE.test(path) && !/[\\/]node_modules[\\/]/.test(path);
 /** Modules a plugin of the app's compiles: fk cannot tell what they import. */
@@ -360,7 +362,12 @@ export function serverExports(entries: string[], routes: string | undefined, own
   if (own !== undefined) starts.push(resolve(own));
   // (before any is read: what one changes of another's object is asked on the way)
   files.entries = [...entries.map((e) => resolve(e)), ...starts];
-  for (const path of starts) server.use(path, null);
+  // (of a page, what fk takes of it: an export of another name is there for who imports it, as any module's (#587))
+  for (const path of starts) {
+    const mod = isRoute(path) ? read(path) : null;
+    const page = mod?.exports.has("default") === true && !mod.opaque && mod.stars.length === 0;
+    for (const n of page ? mod!.exports.keys() : [null]) if (n === null || PAGE.test(n)) server.use(path, n);
+  }
   // (and the server functions of the modules only the browser imports)
   const seen = new Set<string>();
   const reach = (path: string) => {
