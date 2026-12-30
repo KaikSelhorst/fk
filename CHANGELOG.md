@@ -271,6 +271,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   constant of its own (`const isServer = typeof window === "undefined"`), by
   `!globalThis.window` or `"window" in globalThis`, by a `let` that nothing writes to, or
   by a name taken from an object (`const { isServer } = env`) (#589)
+- A module's `if (env.server) start(); else track()` no longer loses the arm that runs when
+  the app's code changes that key: in a function given the object (`setup(env)`), by
+  `Object.assign(env, { server: true })`, `env.set("server", true)` or a pattern (#591)
 - `import { close } from "./db.js"` left in a `.js` or `.jsx` module that nothing there
   names no longer sends the connection `close` uses to the browser: `db.js` loads, and
   what is forgotten of it is not there (#590)

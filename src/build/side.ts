@@ -8,7 +8,7 @@
 // Bun answers `typeof window` before it reads the imports, and a constant after: `if (isServer) db.on(…)` left `db`'s
 // module, and its key, in the page (#585). So the question a name stands for is written in its place, wherever it is
 // used (see asWindow), by both of a build's readings of a module.
-import { type Changed, changedIn, fileOf, type Files, mayChange, newFiles, originOf } from "./files";
+import { type Changed, changedIn, doesChange, fileOf, type Files, isChanged, mayChange, newFiles, originOf } from "./files";
 import { reached } from "./kept";
 import { armsOf, doing, type Item, neverRun, type Scan, scan, statementOf } from "./split";
 import { ACTS, ofServer, SERVER } from "./whose";
@@ -28,6 +28,8 @@ export interface Imported {
   (spec: string, name: string, member?: string): Worth | undefined;
   /** whether the app's code may change a key of an object the module declares */
   changes?(name: string, member: string): boolean;
+  /** whether it does */
+  changed?(name: string, member: string): boolean;
 }
 
 const NAME = "[A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*";
@@ -211,6 +213,8 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
         const at = keyOf(m, from, end, member);
         // (`config.server = true`: it is not what it was)
         if (at === undefined || [...m.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${name.replace(/\$/g, "\\$")}\\s*\\.\\s*${member.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g"))].some((x) => WRITTEN_TO.test(m.slice(x.index + x[0].length)) || WRITES.test(m.slice(0, x.index)))) return undefined;
+        // (nor is it, when the app's code changes it another way)
+        if (changed(name, member)) return undefined;
         [from, end] = at;
       }
       // (most say nothing of the side, and are not parsed)
@@ -259,9 +263,11 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
   let its: Changed | undefined;
   const changes = (name: string, member: string): boolean => {
     if (imported.changes !== undefined) return imported.changes(name, member);
-    its ??= changedIn(code, { m, items });
+    its ??= changedIn(code, { m, items, imports });
     return its.keys.has(member) || its.given.has(name);
   };
+  /** (that key says nothing of the side) */
+  const changed = (name: string, member: string): boolean => (imported.changed !== undefined ? imported.changed(name, member) : isChanged((its ??= changedIn(code, { m, items, imports })), name, member));
   /** Whether a code of the module's (masked) names a key that may be changed. */
   const changing = (masked: string): boolean =>
     [...masked.matchAll(USES)].some(([, name, member]) => own(name!) && ((member === undefined ? undefined : of(name!, member)) ?? of(name!))?.changes === true);
@@ -458,5 +464,6 @@ export function importedBy(path: string, files: Files = newFiles([path])): Impor
     return (file.sides ??= sidesOf(file.code, file.read, "js", importedBy(o.path, files))).of(o.local, o.member);
   };
   imported.changes = (name, member) => mayChange(path, name, member, files);
+  imported.changed = (name, member) => doesChange(path, name, member, files);
   return imported;
 }
