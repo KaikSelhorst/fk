@@ -29,7 +29,7 @@
 // side.ts). Any other question (`if (config.verbose)`) goes with its arms.
 import { askWindow, asJavaScript, forBrowser, live as reached, named } from "./kept";
 import { type Imported, sidesOf } from "./side";
-import { codeOf, doing, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, without } from "./split";
+import { codeOf, doing, type Edit, ended, type Goes, listText, LOADS, loadsOf, neverRun, type Part, pureExpr, scan, serverArms, without } from "./split";
 
 /** What the build writes the value of. */
 const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
@@ -238,7 +238,7 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
   const kept = reach(all.filter((k) => exported(k) && !isLoad(k)), new Set(live));
   for (const k of removed) if (!kept.has(k) && !isLoad(k)) cut.add(k);
   for (const k of going) cut.add(k);
-  const edits: { start: number; end: number; text: string }[] = [];
+  const edits: Edit[] = [];
   const blank = (start: number, end: number, by = "") => edits.push({ start, end, text: by + "\n".repeat(code.slice(start, end).split("\n").length - 1) });
   for (const part of armsCut) blank(...part.range, without(part));
   const own = new Set(["$fkServer", ...a.imports.filter((d) => d.spec === "fk").flatMap((d) => d.named.map(([, l]) => l))]);
@@ -285,6 +285,6 @@ export function withoutServerOnly(code: string, bodies: string[], route: boolean
       else blank(open, start + x[0].length - 1, stay.join(",").replace(/\s*\n\s*/g, " "));
     }
   let res = code;
-  for (const e of edits.sort((x, y) => y.start - x.start || y.end - x.end)) res = res.slice(0, e.start) + e.text + res.slice(e.end);
+  for (const e of ended(code, a.stmts, edits).sort((x, y) => y.start - x.start || y.end - x.end)) res = res.slice(0, e.start) + e.text + res.slice(e.end);
   return res;
 }

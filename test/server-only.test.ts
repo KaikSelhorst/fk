@@ -509,6 +509,62 @@ describe("an export only the server uses (#519)", () => {
     expect([b.err, b.marks]).toEqual(["", ["KEEP_A", "KEEP_A1", "KEEP_B", "KEEP_B1", "KEEP_B2", "KEEP_C", "KEEP_C1", "KEEP_C2", "KEEP_D", "KEEP_E", "KEEP_E1", "KEEP_F", "KEEP_F1", "KEEP_F2", "KEEP_F3", "KEEP_G1", "KEEP_G2"]]);
   }, 30_000);
 
+  test("what is above a statement that goes does not go on with the one below it: a line that starts with a bracket (#576)", () => {
+    const top = mkdtempSync(join(import.meta.dir, ".fk-so-"));
+    try {
+      const I = 'import { connect } from "../lib/connect"\nimport { track } from "../lib/track"\n', T = 'const title = "Posts"\n', DB = 'const db = connect("SECRET")\n', L = "export const load = () => db.posts()\n", P = "track(title)\nexport default () => <main>{title}</main>\n";
+      const list = '["one", "two"].forEach(track)\n', call = '(() => ["one", "two"].forEach(track))()\n';
+      const pages: Record<string, string> = {
+        a: `${I}${T}${DB};${list}${L}${P}`,
+        b: `${I}${T}${DB}// the (clicks)\n;${call}${L}${P}`,
+        c: `${I}${T}${DB}db.on("error", () => {})\n;\`one,two\`.split(",").forEach(track)\n${L}${P}`,
+        d: `${I}${T}export const load = () => connect("SECRET").posts()\n;${list}${P}`,
+        e: `${I}${T}export async function load() {\n  return connect("SECRET").posts()\n}\n${call}${P}`,
+        f: `${I}${T}export const load = async () => {\n  return connect("SECRET").posts()\n}\n${list}${P}`,
+        g: `${I}${T}${DB}if (db) { db.on("error", () => {}) }\n// [\n${call}${L}${P}`,
+        h: `import { track } from "../lib/track"\n${T}import { connect } from "../lib/connect"\n${list}${DB}${L}${P}`,
+        i: `${I}const title = "Posts", posts = () => { return connect("SECRET").posts() }\n${call}export const load = () => posts()\n${P}`,
+        j: `import { db, title } from "../lib/m"\nimport { track } from "../lib/track"\n${L}${P}`,
+        k: `import { track } from "../lib/track"\n${T}import "../lib/pure"\n${call}${P}`,
+        l: `${I}${T}export const { load } = connect("SECRET").page\n;/o/.test("o") && ${list}${P}`,
+      };
+      const long = (n: string) => `export function ${n}(a: number) {\n${"  a += 12345 * a\n".repeat(100)}  return a\n}\n`;
+      const files: Record<string, string> = {
+        "package.json": '{ "name": "app", "type": "module" }',
+        "lib/connect.ts": "export const connect = (k: string) => ({ posts: () => [k.length], on: (_: string, f: () => void) => f, page: { load: () => k } })\n",
+        "lib/track.ts": "export const track = (x: string) => void ((globalThis as any).got ??= []).push(x)\n",
+        "lib/m.ts": `import { connect } from "./connect"\nimport { track } from "./track"\nexport const title = "Posts"\nexport const db = connect("SECRET")\n;${list}`,
+        "lib/pure.ts": long("one") + long("two"),
+        // (each takes a part of it: page k's import of it runs nothing, and is left out)
+        "routes/x.tsx": 'import { one } from "../lib/pure"\nexport default () => <main>{one(1)}</main>\n',
+        "routes/y.tsx": 'import { two } from "../lib/pure"\nexport default () => <main>{two(1)}</main>\n',
+        ...Object.fromEntries(Object.entries(pages).map(([k, text]) => [`routes/p${k}.tsx`, text])),
+      };
+      for (const [f, text] of Object.entries(files)) mkdirSync(join(top, f, ".."), { recursive: true }), writeFileSync(join(top, f), text);
+      const b = Bun.spawnSync([process.execPath, CLI, "build"], { cwd: top, stdout: "pipe", stderr: "pipe" });
+      expect([b.exitCode, b.stderr.toString()]).toEqual([0, ""]);
+      // each page's script run, as the browser does on its way to it
+      const dir = join(top, "dist/client"), js = readdirSync(dir).filter((f) => f.endsWith(".js"));
+      for (const f of js) writeFileSync(join(dir, f), readFileSync(join(dir, f), "utf8").replace(/(["'`])\/([\w-]+\.js)/g, (all, q, name) => (js.includes(name) ? `${q}./${name}` : all)));
+      const names = Object.keys(pages).map((k) => js.find((f) => f.startsWith(`p${k}-`))!);
+      writeFileSync(join(dir, "run.mjs"), `const out = []; for (const f of ${JSON.stringify(names)}) { globalThis.got = []; try { await import("./" + f); } catch (e) { got.push(String(e)); } out.push(f[1] + " " + got.join()); } console.log(out.join("\\n")); process.exit(0);`);
+      const run = Bun.spawnSync([process.execPath, join(dir, "run.mjs")], { stdout: "pipe", stderr: "pipe" });
+      expect(run.stdout.toString().trim().split("\n")).toEqual(Object.keys(pages).map((k) => `${k} one,two,Posts`));
+      for (const f of js) expect(readFileSync(join(dir, f), "utf8")).not.toContain("SECRET");
+    } finally {
+      rmSync(top, { recursive: true, force: true });
+    }
+  }, 30_000);
+
+  test("the `;` left for a line that starts with a bracket moves no line, and is left for no other (#576)", () => {
+    const read = (code: string) => withoutServerOnly(code, [], true, "tsx", "routes/index.tsx", new Set(), (n) => n === "default");
+    const rest = "\nconst load = () => db.x\nexport { load }\nexport default () => title";
+    const gone = "\n\n\nexport default () => title";
+    expect(read(`const title = "a"\nconst db = connect()\n;["b"].forEach(f)${rest}`)).toBe(`const title = "a"\n\n;["b"].forEach(f)${gone}`);
+    expect(read(`const title = "a"\nfunction db() {\n  c()\n}\n["b"].forEach(f)${rest}`)).toBe(`const title = "a"\n\n\n;\n["b"].forEach(f)${gone}`);
+    for (const next of ["b()", "if (b) c()", '"b"', "!b()", "// (b)\nc()", "/* [ */ b()"]) expect(read(`const title = "a"\nconst db = connect()\n${next}${rest}`)).toBe(`const title = "a"\n\n${next}${gone}`);
+  });
+
   test("a route or a module with require, eval or module.exports: what only the server uses is not sent; what the page requires is there (#573)", () => {
     const C = 'import { connect } from "../lib/connect";\n', D = "export const load = () => db.posts();\n";
     const page = (k: string, more = "") => `export default () => <main onClick={() => { v(); ${more} }}>{"KEEP_${k}"}</main>;\n`;

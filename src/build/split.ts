@@ -436,6 +436,12 @@ export function partCode(code: string, a: Analysis, part: number, self: (k: numb
       else out[d.end] = code[d.end] === "\n" ? sep + "\n" : sep;
     });
   }
+  // (what is above it in the part may be another statement than in the file, and go on with it: see ended)
+  for (const [k, it] of a.items.entries()) {
+    if (a.partOf[k] !== part || it.decl !== undefined || it.start === 0 || !goesOn(code, it.start) || out[it.start - 1]!.includes(";")) continue;
+    const above = out[it.start - 1]!;
+    out[it.start - 1] = above === "\n" ? ";\n" : above === " " ? ";" : above + ";";
+  }
   const text = out.join("") + tail;
   const used = new Set<string>();
   a.items.forEach((it, k) => {
@@ -559,6 +565,8 @@ const HALF = /^\s*(?:(?:export|default|declare|abstract)\s*)+$|(?<![\w$\u0080-\u
 const GOES_ON = /(?:[=,.(\[{:?*/%&|^<~]|=>|(?<!\+)\+|(?<!-)-|(?:^|[^\s\w$\u0080-\uffff)\]}"'`!])(?:\s*!)+|[=,?:&|>(]\s*(?:\+\+|--)|(?<![\w$\u0080-\uffff.])(?:extends|implements|return|new|typeof|instanceof|in|await|yield|else|do|delete|throw|import|export|default|let|var|(?<!\bas\s+)const|function|class|enum|interface|(?<=[\w$\u0080-\uffff)\]}"']\s+)(?:as|satisfies|is)|(?<=(?:^|[;?,=]|&&|\|\|)\s*)void))$/;
 /** A line that starts a statement when what is before it is whole: by a name, a text, a number, `!a`, `~a`, `++a` or a decorator, but not a word that goes on with it. */
 const STARTS = /^(?:(?!(?:in|instanceof|as|satisfies|extends|implements|else|catch|finally)(?![\w$\u0080-\uffff])(?!\s*(?:=(?!=)|\.)))[\w$\u0080-\uffff"'@#~]|!(?!=)|\+\+|--)/;
+/** A `type A = …`: nor of one. */
+const TYPE = /^\s*(?:export\s+)?(?:declare\s+)?type\s+[\w$\u0080-\uffff]+\s*[=<]/;
 const DECLARES = /^\s*(?:export\s+)?(?:declare\s+)?(?:let|var|const)(?![\w$\u0080-\uffff])/;
 /** An import, or an export from a module or of a list: a `(` or a `[` on the next line is not its own. */
 const FROM = /^\s*(?:import(?![\w$\u0080-\uffff])(?!\s*[.(]|\s+(?:type\s+)?[\w$\u0080-\uffff]+\s*=)|export\s*(?:type\s*)?[*{])/;
@@ -602,6 +610,18 @@ function flat(text: string): string {
 /** Whether `text`, a `do`'s, has its `while (…)`: one after it is another statement. */
 const looped = (text: string) => /[;}\n]\s*while\s*\(\)$/.test(flat(text));
 
+/** Whether `text` ends with the body of a `() => { … }`: no call, and nothing else, goes on with one. */
+function arrow(text: string): boolean {
+  if (!text.endsWith("}")) return false;
+  let i = text.length - 1;
+  for (let depth = 0; i >= 0; i--) {
+    const c = text[i]!;
+    if (c === ")" || c === "]" || c === "}") depth++;
+    else if ((c === "(" || c === "[" || c === "{") && --depth === 0) break;
+  }
+  return text.slice(0, Math.max(0, i)).trimEnd().endsWith("=>");
+}
+
 /** Whether a statement of `m` ends with `text`, its code so far, at a line's end, with no `;` there: `next` is what the lines below start with (#568). `head`: `text` ends with an `if`'s `( … )`, or a loop's. */
 function endsAtLine(text: string, next: string, head: boolean): boolean {
   // (a decorator, then its class)
@@ -611,9 +631,10 @@ function endsAtLine(text: string, next: string, head: boolean): boolean {
   if (FROM.test(text)) return text.endsWith("}") ? !/^from\s*["']/.test(next) : /["']$/.test(text) && !/^with\s*\{/.test(next);
   // (`do a()`, then `while (b)`: its own; the line after that is not)
   const loop = /^\s*do(?![\w$\u0080-\uffff])/.test(text);
-  if (head && !(loop && looped(text))) return false;
-  if (loop && /^while(?![\w$\u0080-\uffff])/.test(next) && !looped(text)) return false;
-  if (/^[([+-]/.test(next) && unset(text)) return !GOES_ON.test(text.slice(-80)) && (!text.endsWith(">") || typeEnds(text));
+  if (loop && looped(text)) return true;
+  if (head || (loop && /^while(?![\w$\u0080-\uffff])/.test(next))) return false;
+  if (/^[([+/<-]/.test(next) && arrow(text)) return true;
+  if (/^[([+/<-]/.test(next) && (TYPE.test(text) || unset(text))) return !GOES_ON.test(text.slice(-80)) && (!text.endsWith(">") || typeEnds(text));
   if (next[0] === "{" ? /^\s*(?:import|export)\s+type$/.test(text) || BLOCK_WORD.test(text) || /(?<![\w$\u0080-\uffff.])(?:function|class|interface|enum|namespace|module|global)(?![\w$\u0080-\uffff])(?:[^{]|(?<=(?:[:|&<,=?]|=>|(?<![\w$\u0080-\uffff])(?:extends|implements|is|keyof|typeof|readonly|infer))\s*)\{)*$/.test(flat(text)) : !STARTS.test(next)) return false;
   return text.endsWith(">") ? !text.endsWith("=>") && typeEnds(text) : !HALF.test(text.slice(-80)) && !GOES_ON.test(text.slice(-80));
 }
@@ -693,6 +714,51 @@ export function statements(m: string, values: [number, number][]): [number, numb
   }
   close(m.length);
   return out;
+}
+
+/**
+ * Whether the statement at `at` starts with what goes on with a value on the line above it: `["a"].forEach(f)`,
+ * `(() => …)()`. What is above ends it, by its `;` or for what it is (a function, an import, a block).
+ */
+export function goesOn(code: string, at: number): boolean {
+  for (let i = at; i < code.length; i++) {
+    const c = code[i]!;
+    if (/\s/.test(c)) continue;
+    const comment = c === "/" ? code[i + 1] : undefined;
+    if (comment === "/") while (i + 1 < code.length && !/[\n\r\u2028\u2029]/.test(code[i + 1]!)) i++;
+    else if (comment === "*") {
+      const end = code.indexOf("*/", i + 2);
+      if (end === -1) return false;
+      i = end + 1;
+    } else return /[([`+\-/<]/.test(c);
+  }
+  return false;
+}
+
+/** What is written in place of a range of a module's code. */
+export interface Edit {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/**
+ * The `;` that `edits` need: what is above a statement they take out would go on with the one below it
+ * (`const title = "a"`, then `["b"].forEach(f)`), or what they write in its place would (#576). It is in the edit of
+ * the line's end, or is one of its own, and moves no line. `edits` with it, themselves as they were.
+ */
+export function ended(code: string, stmts: [number, number][], edits: Edit[]): Edit[] {
+  const more: Edit[] = [];
+  const all = [...edits];
+  for (const [start, end] of stmts) {
+    if (!goesOn(code, end) || !edits.some((e) => e.start < end && e.end > start)) continue;
+    const at = code[end - 1] === "\n" ? end - 1 : end;
+    const last = all.findIndex((e) => e.start < end && e.end > at);
+    if (last === -1) more.push({ start: at, end: at, text: ";" });
+    else all[last] = { ...all[last]!, text: all[last]!.text.replace(/\n?$/, ";$&") };
+  }
+  // (before one that writes at the same place: what it writes is the statement's)
+  return [...more, ...all];
 }
 
 /**

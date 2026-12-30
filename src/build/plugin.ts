@@ -17,7 +17,7 @@ import { serverExports } from "./server-exports";
 import { withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
 import { importedBy } from "./side";
-import { analyze, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
+import { analyze, type Edit, ended, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
 
 /** fk's own source, src/: its modules are not an app's. */
 const SRC = dirname(import.meta.dir);
@@ -231,7 +231,7 @@ function inPlace(code: string, out: string, load: boolean, loader: "tsx" | "ts" 
   const kept = importsOf(out);
   const keptLocal = new Set(kept.flatMap((d) => [...d.named.map((n) => n[1]), ...(d.ns !== undefined ? [d.ns] : [])]));
   const keptSpec = new Set(kept.map((d) => d.spec));
-  const cuts: { start: number; end: number; text: string }[] = [];
+  const cuts: Edit[] = [];
   /** `code` from `start` to `end` replaced by `text` and as many newlines as it held, its lines kept */
   const cut = (start: number, end: number, text = "") => {
     const lines = code.slice(start, end).split("\n").length - 1;
@@ -258,10 +258,10 @@ function inPlace(code: string, out: string, load: boolean, loader: "tsx" | "ts" 
     }
   }
   /** `code` with the cuts made; null when two are one over the other */
-  const edited = (cuts: { start: number; end: number; text: string }[]): string | null => {
+  const edited = (cuts: Edit[]): string | null => {
     let res = "";
     let at = 0;
-    for (const c of cuts.sort((x, y) => x.start - y.start)) {
+    for (const c of ended(code, a.stmts, cuts).sort((x, y) => x.start - y.start || x.end - y.end)) {
       if (c.start < at) return null;
       res += code.slice(at, c.start) + c.text;
       at = c.end;
@@ -832,6 +832,8 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
             else lines.push(`import { ${quoted(t.name)} as ${as} } from ${JSON.stringify(t.spec)};`);
           }
           if (whole.length > 0) lines.push(`import { ${whole.map(([i, l]) => `${quoted(i)} as ${l}`).join(", ")} } from ${JSON.stringify(d.spec)};`);
+          // (none: what is below it does not go on with what is above, see ended)
+          if (lines.length === 0) lines.push(";");
           // the statement's lines kept: what follows keeps its line numbers
           const breaks = code.slice(d.start, d.end).split("\n").length - 1;
           out = out.slice(0, d.start) + lines.join(" ") + "\n".repeat(breaks) + out.slice(d.end);
