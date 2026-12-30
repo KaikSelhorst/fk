@@ -195,6 +195,29 @@ export const sum = () => a + bee + deep;
       }
   });
 
+  test("a statement that starts with a regex starts there, and so does a tag's: neither is blank (#578)", async () => {
+    const read = (code: string, jsx = false) => {
+      const a = scan(code, undefined, jsx);
+      if (typeof a === "string") throw new Error(a);
+      return a.items.map((it) => code.slice(it.start, it.end));
+    };
+    for (const one of ["/a/.test(b) && c()", "/[/]a/g.exec(b)", "/a\\/b/"])
+      for (const above of ["", "// c\n", "/* c */ "]) {
+        expect(read(`f();\n${above}${one};\ng();`)).toEqual(["f();", `${one};`, "g();"]);
+        expect(read(`f()\n;${above}${one}\ng()`)).toEqual(["f()\n;", `${one}\n`, "g()"]);
+      }
+    expect(read("<b>{a}</b>;\nf();", true)).toEqual(["<b>{a}</b>;", "f();"]);
+    // a value that ends with one ends there
+    expect(read("const a = /b/g, c = /d;/ // e\nf()")).toEqual(["a = /b/g", "c = /d;/", "f()"]);
+    // (in a part of its own: below a function that is in another)
+    for (const next of ['/c/.test("abc") && ran("c")', '/c/.test("x") || ran("d")'])
+      for (const [a, b] of [["", "\n"], ["", "\n;"], [";", "\n"]])
+        for (const big of ["export function big() { return 1 }", "export const big = () => { return 1 }"]) {
+          const code = `const ran = (x: string) => ((globalThis as any).fk578 = [...((globalThis as any).fk578 ?? []), x])${a}\nran("a")${a}\n${big}${b}${next}${a}\nexport const seen = String((globalThis as any).fk578)${a}\ndelete (globalThis as any).fk578${a}\nexport const other = () => 2${a}\n`;
+          expect((await sameRun(code)).parts).toBeGreaterThan(1);
+        }
+  });
+
   test("the arms of an if, a ternary, && and ||: each answer's code; none where they cannot be told (#566)", () => {
     const read = (code: string) => {
       const x = armsOf(mask(code, false), 0, code.length);

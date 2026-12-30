@@ -509,6 +509,43 @@ describe("an export only the server uses (#519)", () => {
     expect([b.err, b.marks]).toEqual(["", ["KEEP_A", "KEEP_A1", "KEEP_B", "KEEP_B1", "KEEP_B2", "KEEP_C", "KEEP_C1", "KEEP_C2", "KEEP_D", "KEEP_E", "KEEP_E1", "KEEP_F", "KEEP_F1", "KEEP_F2", "KEEP_F3", "KEEP_G1", "KEEP_G2"]]);
   }, 30_000);
 
+  test("a page's line that starts with a regex, or an arm that does, does not send the server's code (#578)", () => {
+    const read = (code: string) => withoutServerOnly(code, [], true, "tsx", "routes/index.tsx", new Set(), (n) => n === "default").replace(/\s*\n\s*/g, "\n").trim();
+    const T = 'const title = "Posts";', D = 'const db = connect("SECRET");', L = "const load = () => db.posts();\nexport { load };", P = "export default () => title;";
+    // [what is written, what stays of it: a question of the side, answered]
+    const rows: [string, string][] = [
+      ["/P/.test(title) && start();", "/P/.test(title) && start();"],
+      ["/* a */ /[/{]P/g.exec(title);", "/* a */ /[/{]P/g.exec(title);"],
+      ["/x/.test(db.url) && db.on();", ""],
+      ["if (/P/.test(title)) start();", "if (/P/.test(title)) start();"],
+      ['if (typeof window === "undefined") /x/.test(db.url);\nelse /P/.test(title) && start();', 'if (false) {}\nelse /P/.test(title) && start();'],
+      ['if (typeof window !== "undefined") { /P/.test(title) && start(); } else { /x/.test(db.url); }', 'if (true) { /P/.test(title) && start(); } else {}'],
+      ['typeof window === "undefined" ? /x/.test(db.url) : /P/.test(title) && start();', 'false ? undefined : /P/.test(title) && start();'],
+      ["const on = /P/.test(title);\nstart(on);", "const on = /P/.test(title);\nstart(on);"],
+      // (a `let` given no value, whose type has a name of the module's)
+      ["let last: { title: string } | undefined;\nstart(last);", "let last: { title: string } | undefined;\nstart(last);"],
+      ["let last: typeof db | undefined;\nstart(1);", "let last: typeof db | undefined;\nstart(1);"],
+    ];
+    const js = (code: string) => new Bun.Transpiler({ loader: "tsx" }).transformSync(code);
+    for (const [line, stays] of rows) {
+      const got = read(`${T}\n${D}\n${line}\n${L}\n${P}`);
+      expect([line, got.includes("SECRET")]).toEqual([line, false]);
+      expect([line, js(got)]).toEqual([line, js(`${T}\n${stays}\n${P}`)]);
+    }
+  });
+
+  test("a file fk takes apart where Bun does not stops the build: all of it was sent, with nothing said (#578)", () => {
+    // (no one breaks a line after a `keyof`: fk reads two statements)
+    const odd = 'const title = "Posts"\nconst key = title as keyof\n  typeof names\n', D = 'const db = connect("SECRET")\n', P = "export default () => title\n";
+    const read = (code: string, bodies: string[] = [], route = true, gone: string[] = []) => withoutServerOnly(code, bodies, route, "ts", "lib/a.ts", new Set(gone), (n) => n === "default" || n === "key");
+    expect(() => read(`${odd}${D}export const load = () => db.posts()\nexport { key }\n${P}`)).toThrow("lib/a.ts:2: fk cannot read this file for certain (the statement here is not whole as fk reads it), nor tell what only load uses in it, which is not for the browser. fk expected that code in a module of its own, which load imports.");
+    expect(() => read(`${odd}${D}export { key }\n${P}`, ["async () => db.posts()"], false)).toThrow("what only a server() function uses in it");
+    expect(() => read(`${odd}export ${D}export { key }\n${P}`, [], false, ["db"])).toThrow("what only the server uses in it, which is not for the browser. fk expected that code in a module of its own, which only the server's code imports.");
+    // (nothing of the server's in it; and what Bun cannot read either, whose error comes with the build)
+    expect(read(`${odd}export { key }\n${P}`, [], false)).toContain(odd);
+    expect(read(`${odd}${D}export const load = () => db.posts() +\n`)).toContain("SECRET");
+  });
+
   test("what is above a statement that goes does not go on with the one below it: a line that starts with a bracket (#576)", () => {
     const top = mkdtempSync(join(import.meta.dir, ".fk-so-"));
     try {
