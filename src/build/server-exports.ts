@@ -58,7 +58,7 @@ interface Side {
 }
 
 /** The app's exports only the server uses, by module. `entries`: the browser build's; `routes`: the app's routes/, `own`: its server, if it has one; `skip`: fk's own source. */
-export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): { gone: (path: string) => Set<string>; used: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean; readsData: (path: string) => boolean; data: () => string[] } {
+export function serverExports(entries: string[], routes: string | undefined, own: string | undefined, skip: string): { gone: (path: string) => Set<string>; used: (path: string, name: string) => boolean; needed: (path: string, name: string) => boolean; ran: (path: string, name: string) => boolean; readsData: (path: string) => boolean; data: () => string[] } {
   const modules = new Map<string, Module | null>();
   /** names imported from a module fk cannot find (an alias of a plugin's): the browser's, whichever module they are of */
   const unknown = new Set<string>();
@@ -406,6 +406,12 @@ export function serverExports(entries: string[], routes: string | undefined, own
   };
   const used = (path: string, name: string) => blind || unknown.has(name) || browser.names.get(path)?.has(name) === true || browser.names.get(path)?.has("*") === true;
 
+  /** Whether the server's code uses an export: one that goes may be there for nobody (a helper not used yet). */
+  const needed = (path: string, name: string) => {
+    const [names, e] = [server.names.get(path), read(path)?.exports.get(name)];
+    return names?.has(name) === true || names?.has("*") === true || (e?.kind === "local" && read(path)!.declared.get(e.local)?.some((k) => server.items.get(path)?.has(k)) === true);
+  };
+
   /** The exports that what another module runs as it loads names, or a function it calls. Asked for a module with what looks like a secret only (see kept.ts). */
   const running = () => {
     const names = new Map<string, Set<string>>();
@@ -463,5 +469,5 @@ export function serverExports(entries: string[], routes: string | undefined, own
   };
   /** The browser's modules that do. */
   const data = () => [...browser.loaded].filter((path) => read(path) !== null && readsData(path));
-  return { gone: goneOf, used, ran, readsData, data };
+  return { gone: goneOf, used, needed, ran, readsData, data };
 }

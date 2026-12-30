@@ -88,7 +88,7 @@ const Security = () => (
       else in it (<code>console.log(EVERY)</code>). One that gives it to an import that nothing else of the page's uses, as <code>start(API)</code> or{" "}
       <code>createTable(TABLE)</code>, or to <code>fetch</code>, may be for either, and so may one with a list, an object or what looks like a secret: <code>fk build</code> stops, with its line. Say which it is,
       with <code>{'if (typeof window !== "undefined")'}</code> or <code>{'if (typeof window === "undefined")'}</code>. The build stops too where code for the browser only uses what only the server has. With a part for each side,
-      as <code>if (isServer) db.on("error", report); else start(API)</code>, the server's is taken out; where it is inside the page's part, write <code>typeof window === "undefined"</code> there, not a constant: the build
+      as <code>if (isServer) db.on("error", report); else start(API)</code>, the server's is taken out; where it is inside the page's part, or in a function called there, write <code>typeof window === "undefined"</code> there, not a constant: the build
       stops if it cannot take it out.
     </p>
     <p>

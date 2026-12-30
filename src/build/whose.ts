@@ -13,12 +13,17 @@
 //     (`track(API)` is as `createTable(API)`), `fetch`, which each visitor would call, or a list, an object or a
 //     secret, which would be sent. The build stops.
 //
+// A function that names what only the server has where a page never runs it (`function setup() { if (isServer)
+// db.on(…); else start(); }`, then `setup()`) is asked what the page runs of it: when that does something, and names
+// none of it, the build stops, as the page's part would go with the server's (#582).
+//
 // One that stays goes without its arm for the server (`if (isServer) db.on(…); else start(API)`). Such a part inside
 // the page's own, or in a function it calls, is not taken out, and Bun reads the imports it names before it drops it:
 // the build stops, unless `typeof window` is written there, which Bun answers first.
 import { isBuiltin } from "node:module";
 import { askWindow, BROWSER, holdsSecret, named, reached } from "./kept";
 import type { sidesOf } from "./side";
+import { mask } from "./server-fns";
 import { assigned, codeOf, doing, neverRun, type Part, type Scan, statementOf } from "./split";
 
 /** What the build writes the value of. */
@@ -39,6 +44,12 @@ const WRITES = "push|unshift|splice|pop|shift|sort|reverse|fill|copyWithin|set|a
 
 /** A function or a class up to its end, by its own level: `function () { … }()` is what it gives. */
 const ENDS = /^(?:function\s*\*?\s*[\w$\u0080-\uffff]*\s*(?:<[^()]*>\s*)?\(\)(?:\s*:[^(=`]*)?|class(?![\w$\u0080-\uffff])[^(){}]*)\s*\{\}\s*(?:(?:as|satisfies)\s[^(]*)?;?\s*$/;
+/** What a page does as it runs: a call, a write. */
+const ACTS = /(?<![\w$\u0080-\uffff.])(?:new|delete|import|await|yield)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\+\+|--|(?<![=!<>])=(?![=>])/;
+/** What reads as one, and is not: an error, a new name's `=`, a method's or a function's own name, `if (`, a function called at once. */
+const NO_ACT = /(?<![\w$\u0080-\uffff.])(?:throw(?![\w$\u0080-\uffff])[^;]*;?|(?:const|let|var)\s+[\w$\u0080-\uffff]+\s*=(?!=)|(?:function\s*\*?\s*[\w$\u0080-\uffff]*|if|for|while|switch|catch|return|typeof|void|async)\s*(?=\()|[\w$\u0080-\uffff]+\s*(?=\([^()]*\)\s*\{))|(?<=\})\s*\)\s*(?=\()/g;
+/** A call of a name, or of a member of it (or of what `new Name()` gives). */
+const CALL = /(?<![\w$\u0080-\uffff.])(?:new\s+)?([A-Za-z_$\u0080-\uffff][\w$\u0080-\uffff]*)(?:(?<=\bnew\s+[\w$\u0080-\uffff]+)\s*\([^()]*\)(?=\s*\.))?(?:\s*\.\s*[\w$\u0080-\uffff]+)?\s*(?=\()/g;
 /** A masked code without what is inside its brackets. */
 const flat = (t: string) => {
   let [r, depth] = ["", 0];
@@ -62,7 +73,7 @@ export interface Whose {
   /** the import nothing of the page's names (`either`), or what either side may call (`shared`) */
   by?: string;
   shared?: boolean;
-  /** `by` is where a page never runs it, inside the page's own code: `if (!isServer) go()`, and `go` asks `isServer` */
+  /** `by` (or `name` itself) is where a page never runs it, inside the page's own code: `if (!isServer) go()`, and `go` asks `isServer` */
   hidden?: boolean;
 }
 
@@ -70,6 +81,8 @@ export interface Whose {
 export interface Known {
   /** an item only the server's code uses */
   server: (k: number) => boolean;
+  /** not one that only an export nobody uses names */
+  sure?: (k: number) => boolean;
   /** one the page's code uses */
   live: (k: number) => boolean;
   /** a route's `load` */
@@ -162,6 +175,36 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     const t = valueOf(k).replace(WRITTEN, (x) => "0".padEnd(x.length)).replace(GIVES, (x) => " ".repeat(x.length)).replace(/\$\{/g, "  ").replace(/\bas\s+(?:const|string|number|boolean)\b/g, "");
     return (items[k]!.eq ?? -1) >= 0 && !MORE.test(t);
   };
+  const ran = new Map<number, { names: string[]; does: string }>();
+  /** what a page runs of an item, its constants' answers written in it: what it names, and its code, masked (asked for a few) */
+  const runOf = (k: number) => {
+    let r = ran.get(k);
+    if (r === undefined) {
+      const { page } = namesOf(k);
+      const js = page.length === 0 ? "" : sides.run(statementOf(code, items[k]!), statementOf(m, items[k]!))?.page;
+      const names = js === undefined ? new Set(page) : named(js, page, "js");
+      ran.set(k, (r = { names: page.filter((n) => names.has(n)), does: js === undefined ? "f()" : mask(js).replace(NO_ACT, " ") }));
+    }
+    return r;
+  };
+  const asking = new Map<number, boolean>();
+  /** whether an item asks which side it is on (what does not is run whole) */
+  const sided = (k: number) => {
+    let r = asking.get(k);
+    if (r === undefined) asking.set(k, (r = sides.asks(statementOf(m, items[k]!))));
+    return r;
+  };
+  /** whether a page's code does something in these: a call, a write (one of a function that is one of them is told by its code) */
+  const acts = (its: number[]) => {
+    // (a function, or an object of them: not a list, nor what a call gives)
+    const has = (n: string) => declared.get(n)?.every((j) => its.includes(j) && (isFunction(j) || /^\s*\{/.test(valueOf(j)))) === true;
+    return its.some((k, i) => {
+      const { names, does } = runOf(k);
+      // (`const go = track`: who calls it does)
+      if (i > 0 && !isFunction(k) && names.some((n) => !has(n))) return true;
+      return ACTS.test(does.replace(CALL, (x, n) => (has(n) ? " " : x)));
+    });
+  };
   const writes = new Map<number, boolean>();
   /** something writes to it: `plans.push(…)`, `config.key = …` */
   const written = (k: number) => {
@@ -183,13 +226,13 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
 
   /** the imports the page's code is known to name: what it uses only grows */
   const theirs = new Set<string>();
-  const is = (k: number, { server, live, load, used }: Known): Whose => {
+  const is = (k: number, { server, sure = server, live, load, used }: Known): Whose => {
     /** what it names, by itself and through what the page's code does not use */
-    const reach = (of: "page" | "both") => {
+    const reach = (of: "page" | "both", run = false) => {
       const [its, others] = [new Set<number>(), new Set<string>()];
       const next = [k];
       for (let i = next.pop(); i !== undefined; i = next.pop())
-        for (const n of namesOf(i)[of]) {
+        for (const n of run ? runOf(i).names : namesOf(i)[of]) {
           const js = declared.get(n);
           if (js === undefined) others.add(n);
           else for (const j of js) if (j !== k && !its.has(j)) its.add(j), live(j) || load(j) || next.push(j);
@@ -197,14 +240,27 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
       return { mine: [...its].filter(server), others: [...others], its: [k, ...[...its].filter((j) => !live(j) && !load(j))] };
     };
     const nameOf = (j: number) => items[j]!.names[0]!;
-    const onlyServer = ({ mine, others }: ReturnType<typeof reach>): string | undefined => {
-      const j = mine.find((j) => load(j) || alone(j));
+    const onlyServer = ({ mine, others }: ReturnType<typeof reach>, of = server): string | undefined => {
+      const j = mine.find((j) => of(j) && (load(j) || alone(j)));
       return j !== undefined ? nameOf(j) : others.find((n) => (from.has(n) ? /^bun(?::|$)/.test(from.get(n)!) || isBuiltin(from.get(n)!) : SERVER.includes(n)));
     };
     const [page, both] = [reach("page"), reach("both")];
-    const [there, here] = [onlyServer(both), onlyServer(page)];
-    if (there !== undefined) return { is: "server", name: there };
-    if (here !== undefined) return { is: "lost", name: here, only: !declared.has(here) };
+    if (onlyServer(both) !== undefined || onlyServer(page) !== undefined) {
+      // (`function setup() { if (isServer) db.on(…); else start(); }`, then `setup()`: the page's part would go with it)
+      const run = page.its.some(sided) ? reach("page", true) : page;
+      if (run !== page && acts(run.its)) {
+        // (`process` there is nothing to take out)
+        for (const x of [page, both]) x.others = x.others.filter((n) => own(n) || !SERVER.includes(n) || run.others.includes(n));
+        for (const of of [sure, server]) {
+          const [there, here] = [onlyServer(both, of), onlyServer(page, of)];
+          const name = there ?? here;
+          if (name !== undefined && onlyServer(run, of) === undefined) return { is: there === undefined ? "lost" : "either", name, by: name, hidden: true };
+        }
+      }
+      const [there, here] = [onlyServer(both), onlyServer(page)];
+      if (there !== undefined) return { is: "server", name: there };
+      if (here !== undefined) return { is: "lost", name: here, only: !declared.has(here) };
+    }
     /** an import the page's code names (not where there is no window only) */
     const taken = (n: string) => {
       if (theirs.has(n)) return true;

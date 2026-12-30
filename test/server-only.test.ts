@@ -966,6 +966,66 @@ export class K { static v = typeof window === "undefined" ? pool.on("y") : "KEEP
     expect([b.err, b.marks.filter((m) => m !== "KEEP_X")]).toEqual(["", ["KEEP_A", "KEEP_C", "KEEP_O", "KEEP_V"]]);
   }, 30_000);
 
+  test("a function with a part for each side, called at the top of a file: the page's part does not go with the server's, the build stops (#582)", () => {
+    const read = (on: string) => withoutServerOnly(`import { track, make } from "./track";\nconst isServer = typeof window === "undefined";\nlet seen = 0;\nconst API = "/api";\nconst list = globalThis.list;\nconst made = make();\nconst db = connect("k");\n${on}\nexport const load = () => [db.all(), API];\nexport default () => <a onClick={() => seen++}>x</a>;\n`, [], true, "tsx", "routes/x.tsx", new Set(), (n) => n === "default");
+    const setup = (body: string) => `function setup() { ${body} }\nsetup();`;
+    for (const on of [
+      setup('if (isServer) db.on("x"); else track(1);'),
+      setup('if (isServer) return db.on("x"); track(1);'),
+      setup('isServer ? db.on("x") : track(1);'),
+      setup('if (isServer) db.on("x"); else document.title = "x";'),
+      setup('console.log("starting"); if (isServer) db.on("x");'),
+      `const go = track;\n${setup('if (isServer) db.on("x"); else go();')}`,
+      'const b = () => { if (isServer) db.on("x"); else track(1); };\nconst setup = () => b();\nsetup();',
+      '(() => { if (isServer) db.on("x"); else track(1); })();',
+      'class Boot { go() { if (isServer) db.on("x"); else track(1); } }\nnew Boot().go();',
+      'const boot = { go() { if (isServer) db.on("x"); else track(1); } };\nboot.go();',
+      'const url = () => (isServer ? db.url : "/api");\ntrack(url());',
+      'const url = () => (isServer ? db.url : track(1));\nconst off = url();',
+      'function setup() { if (isServer) db.on("x"); else track(1); }\nif (!isServer) setup();',
+    ])
+      expect(() => read(on)).toThrow(/^routes\/x\.tsx:\d+: this statement names db(?: \(by \w+\))?, which only the server's code uses \(load, or a server function\), where a page never runs it: fk cannot take that part out of it, and does not send it to the browser\. fk expected typeof window === "undefined" written there/);
+    for (const [does, name] of [["seen++", "seen"], ["list.push(1)", "list"], ["made.go()", "made"]]) expect(() => read(setup(`if (isServer) db.on("x"); else ${does};`))).toThrow(`routes/x.tsx:9: this statement uses db (by setup), which only the server's code uses (load, or a server function), and ${name} (by setup), which the browser's does`);
+    // nothing of it is for the page, or the page uses the server's there too: it goes
+    for (const on of [
+      setup('if (isServer) db.on("x");'),
+      setup('if (!isServer) return; db.on("x");'),
+      setup('if (!isServer) throw new Error("server only"); db.on("x");'),
+      setup('db.on("x"); if (!isServer) track(1);'),
+      'const b = () => { if (isServer) db.on("x"); };\nfunction setup() { b(); }\nsetup();',
+      '(async () => { if (isServer) await db.on("x"); })();',
+      'class Boot { go() { if (isServer) db.on("x"); } }\nnew Boot().go();',
+      'const boot = { go() { if (isServer) db.on("x"); } };\nboot.go();',
+      // (known on the server's side only: the page may run it)
+      'const one = () => (isServer ? 1 : db.on("x"));\nfunction setup() { one(); track(1); }\nsetup();',
+    ])
+      expect([on, /db|setup|boot|Boot|track\(/.test(read(on).split("export const load")[0]!.replace(/^import.*$/gm, ""))]).toEqual([on, false]);
+    // Bun answers `typeof window` itself; and `process` there is nothing to take out
+    for (const on of [setup('if (typeof window === "undefined") db.on("x"); else track(1);'), setup('if (isServer) process.on("exit", () => {}); else console.log(API);')]) expect(read(on)).toContain(on);
+  });
+
+  test("what is made from what only an unused export names is the page's (#582)", () => {
+    const menu = (k: string, on: string, more = "") => ({
+      [`lib/${k}.ts`]: `import { connect } from "./connect";\nimport { start } from "./start";\nconst keys = connect("KEEP_${k}");\n${on}\nexport const pause = () => keys.posts();\n${more}export const label = "Ctrl K";\n`,
+      [`routes/${k}.tsx`]: `import { label } from "../lib/${k}";\nexport default () => <main>{label}</main>;\n`,
+    });
+    const b = built({
+      "lib/start.ts": "export const start = (...x: any) => ((globalThis as any).got = x);\n",
+      ...menu("a", 'const menu = keys.on("KEEP_a1", () => {});\nstart(menu);'),
+      ...menu("b", 'const n = keys.max;\nstart("KEEP_b1", n);'),
+      ...menu("c", "const { max } = keys;\nstart(max);"),
+      ...menu("d", 'const menu = keys.on("KEEP_d1", () => {});\nif (typeof window !== "undefined") start(menu);'),
+      ...menu("e", 'const menu = keys.on("KEEP_e1", () => {});\nexport const open = () => start(menu, "KEEP_e2");\nopen();'),
+      ...menu("f", 'const n = start("KEEP_f1");\nconst on = (x: any) => keys.on(x, () => {});\non(n);'),
+      // (an export of its own that a statement calls, and the unused one too)
+      ...menu("g", 'export const open = () => keys.on("KEEP_g1", () => {});\nopen();', "export const again = () => open();\n"),
+      // (load uses what it is made from: it is the server's)
+      "lib/h.ts": 'import { connect } from "./connect";\nconst db = connect("SECRET_h");\nconst posts = db.on("SECRET_h1", () => {});\nposts();\nexport const unused = () => posts();\nexport const all = () => db.posts();\nexport const title = "KEEP_h";\n',
+      "routes/h.tsx": 'import { all, title } from "../lib/h";\nexport const load = () => all();\nexport default () => <main>{title}</main>;\n',
+    });
+    expect([b.err, b.marks]).toEqual(["", ["KEEP_a", "KEEP_a1", "KEEP_b", "KEEP_b1", "KEEP_c", "KEEP_d", "KEEP_d1", "KEEP_e", "KEEP_e1", "KEEP_e2", "KEEP_f", "KEEP_f1", "KEEP_g", "KEEP_g1", "KEEP_h"]]);
+  }, 30_000);
+
   test("in a module, an export only a statement of its own names is the server's when it is made from it (#582)", () => {
     const module = (k: string, on: string, db = "const db") => ({ [`lib/${k}.ts`]: `import { connect } from "./connect";\nimport { start } from "./start";\n${db} = connect("SECRET_${k}");\n${on}\nexport const all = () => db.posts();\nexport const title = "KEEP_${k}";\nstart("KEEP_s${k}");\n`, [`routes/${k}.tsx`]: `import { all, title } from "../lib/${k}";\nexport const load = () => all();\nexport default () => <main>{title}</main>;\n` });
     const lib = { "lib/start.ts": "export const start = (...x: any) => ((globalThis as any).got = x);\n" };
