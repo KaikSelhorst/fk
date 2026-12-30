@@ -29,7 +29,12 @@ const verbose = false, dev = process.env.NODE_ENV !== "production";
 const canUseDOM = !!(typeof window !== "undefined" && window.document && window.document.createElement), hasDOM = Boolean(typeof window !== "undefined" && window?.document);
 const spread = { server: isServer, ...env }, itself: boolean = itself || isServer;
 const reads = () => { log(); return isServer; }, given = (x: boolean) => isServer;
-let later = isServer;`;
+let later = isServer;
+let written = isServer, inPattern = isServer;
+const write = () => { written = true; [inPattern] = [true]; };
+const { server: taken, url: address } = env;
+const { ssr, ...others } = { ssr: isServer };
+const { nested: { deep } } = { nested: { deep: isServer } };`;
 
 test("a question of the side, asked in any way, has its answer in a page", () => {
   const is = asked(HEAD);
@@ -53,8 +58,10 @@ const make = isBrowser && document.createElement, root = isBrowser ? document.do
 
 test("one that is not of the side, or not certain, has none", () => {
   const is = asked(HEAD);
-  for (const q of ["verbose", "!verbose", "dev", "true", "env.url", "env", 'existsSync("x")', "isServer || verbose", "isBrowser && dev", "onServer", "isServer()", "unknown", "env.server.x", "env.on.page", "spread.server", "itself", "reads()", "given(true)", "later", "x.isServer", "Bun.env.X", "process.env.X && isBrowser"])
+  for (const q of ["verbose", "!verbose", "dev", "true", "env.url", "env", 'existsSync("x")', "isServer || verbose", "isBrowser && dev", "onServer", "isServer()", "unknown", "env.server.x", "env.on.page", "spread.server", "itself", "reads()", "given(true)", "written", "inPattern", "address", "ssr", "deep", "x.isServer", "Bun.env.X", "process.env.X && isBrowser"])
     expect([q, is(q)]).toEqual([q, undefined]);
+  // (a `let` that nothing writes to, and a name taken from an object, are as a constant and its key)
+  expect([is("later"), is("!taken")]).toEqual([false, true]);
   // (a name of the module's own is not the global)
   expect(asked("const window = undefined;")('typeof window === "undefined"')).toBeUndefined();
   expect(asked("const Bun = 1, globalThis = {};")('typeof Bun !== "undefined" || !("window" in globalThis)')).toBeUndefined();

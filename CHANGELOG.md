@@ -251,8 +251,34 @@ and the project uses [Semantic Versioning](https://semver.org/).
   statement at the top of the file uses it: `const posts = db.table("posts")`, then
   `posts.on("change", report)`, sent the connection, with what it is given. The same for
   a function called there that uses the connection and the page's own: the build stops,
-  and says which. It stops too for a function with a part for each side (`if (isServer)
-  db.on("error", report); else start()`), which was taken out whole, or left whole (#582)
+  and says which. One with a part for each side (`if (isServer) db.on("error", report);
+  else start()`) keeps the page's: it was taken out whole, or left whole (#582)
+- What is inside `if (isServer)` is no longer sent to the browser with the module it
+  imports: with `import { db } from "./db"`, `if (isServer) db.on("error", report)` sent
+  the connection, unless `typeof window === "undefined"` was written in its place. The
+  same for a function, an object's key or an import that says it, in an `if`, a ternary,
+  a function, a class or a component (#585)
+- A function that nothing calls yet no longer stops the build with "No matching export"
+  for what it imports, when the page uses another export of that module (#584)
+- An export that nothing imports yet no longer takes the page's own code with it: with
+  `export const pause = () => keys.pause()`, `keys.on("k", open)` was not in the
+  browser's code, with nothing said, or stopped the build. A connection that only such
+  an export and a statement name is sent then, as it is without the export (#587)
+- In a `.js` or `.jsx` module with an export only `load` uses, an import that nothing
+  names loads its module in the browser again, for what it does then
+  (`customElements.define(…)`), as it does in one with nothing of the server's (#590)
+- What is for the server is no longer sent when the side is asked inside a function by a
+  constant of its own (`const isServer = typeof window === "undefined"`), by
+  `!globalThis.window` or `"window" in globalThis`, by a `let` that nothing writes to, or
+  by a name taken from an object (`const { isServer } = env`) (#589)
+- A module's `if (env.server) start(); else track()` no longer loses the arm that runs when
+  the app's code changes that key: in a function given the object (`setup(env)`), by
+  `Object.assign(env, { server: true })`, `env.set("server", true)` or a pattern (#591)
+- `if (track("open")) { if (isServer) log.info("up") }` calls `track` in the page again: with
+  nothing but the server's in its arms, the test went with them, and nothing said so (#596)
+- A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
+  && log.info("up")` as its last statement, no longer stops the build ("a statement of it
+  is not whole as fk reads it") (#585)
 - In code with no semicolons, a comment that starts on a statement's line and ends on
   another (`const db = connect(url) /* the pool:`, `one for all */`) no longer stops the
   build, below an `import` too (#580)

@@ -12,12 +12,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { compile } from "../compiler";
 import { dataByName, isDataFile, secretsIn } from "./data";
-import { forPage, keptSecrets, named } from "./kept";
+import { newFiles } from "./files";
+import { asksWindow, forPage, keptSecrets, named } from "./kept";
 import { serverExports } from "./server-exports";
-import { withoutServerOnly } from "./server-only";
+import { withoutIdle, withoutServerOnly } from "./server-only";
 import { browserSide, checkLocals, checkNamespace, fileId, leftover, mask, serverFiles, serverName, ServerFnError, serverSide } from "./server-fns";
-import { importedBy } from "./side";
+import { askingWindow, importedBy } from "./side";
 import { analyze, type Edit, ended, facadeCode, importsOf, local, partCode, quoted, scan, type Analysis, type ImportDecl } from "./split";
+import { ofServer } from "./whose";
 
 /** fk's own source, src/: its modules are not an app's. */
 const SRC = dirname(import.meta.dir);
@@ -212,6 +214,42 @@ const dropLoad = (code: string, load = true, loader: "tsx" | "ts" | "js" = "tsx"
   }).transformSync(code);
   return inPlace(code, out, load, loader) ?? out;
 };
+
+/** A file of data: it does nothing as it loads. */
+const DATA_SPEC = /\.(?:jsonc?|json5|toml|ya?ml|txt|md)(?:[?#].*)?$/;
+
+/**
+ * `code` with `import "./elements"` beside an import that nothing in the file names (`source`: it, as it came): in
+ * JavaScript that loads its module all the same, for what it does then (`customElements.define(…)`), and the steps
+ * after this take it out, as TypeScript does (#590). One that the file only exports, too. Not one only a server has,
+ * nor what the server's code uses (`servers`, see server-exports.ts), as for one only `load` names.
+ */
+function loadingUnnamed(code: string, source: string, loader: "tsx" | "jsx" | "ts" | "js", servers: (local: string) => boolean): string {
+  const typed = loader.startsWith("ts");
+  if (typed && !/(?<![\w$\u0080-\uffff])export\s*\{/.test(source)) return code;
+  try {
+    const was = scan(source, undefined, /x$/.test(loader));
+    const a = scan(code, undefined, /x$/.test(loader));
+    if (typeof was === "string" || typeof a === "string") return code;
+    const refs = (l: string) => was.items.some((it) => it.refs.has(l));
+    const localsOf = ({ named, ns }: ImportDecl) => [...named.map(([, l]) => l), ...(ns === undefined ? [] : [ns])];
+    // (most are named, and nothing is parsed)
+    if (was.imports.every((d) => localsOf(d).length === 0 || localsOf(d).every(refs)) && typed) return code;
+    const out = new Bun.Transpiler({ loader, trimUnusedImports: true, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(source);
+    const used = new Set(importsOf(out).flatMap(localsOf));
+    const unnamed = (l: string) => (used.has(l) ? !refs(l) : !typed);
+    let res = code;
+    for (const d of [...a.imports].reverse()) {
+      const locals = localsOf(d);
+      if (locals.length === 0 || !locals.every(unnamed) || ofServer(d.spec) || DATA_SPEC.test(d.spec) || /\}\s*;?\s*$/.test(a.m.slice(d.start, d.end)) || locals.some(servers)) continue;
+      res = `${res.slice(0, d.end)}${/;\s*$/.test(res.slice(d.start, d.end)) ? "" : ";"} import ${JSON.stringify(d.spec)};${res.slice(d.end)}`;
+    }
+    return res;
+  } catch {
+    // (its own error comes with the build)
+    return code;
+  }
+}
 
 /**
  * What the transpiler dropped (`out`: its output), blanked in the file's own
@@ -546,9 +584,17 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
       const whose = browser && !options.hot && options.root !== undefined && entrypoints.every((e) => /\.[jt]sx?$/.test(e));
       let sides: ReturnType<typeof serverExports> | undefined;
       const NONE = new Set<string>();
-      const sidesOf = () => (sides ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC));
+      const NOTHING = new Map<string, boolean>();
+      const sidesOf = () => (sides ??= serverExports(entrypoints.map((e) => resolvePath(e)), options.routes, options.server, SRC, files));
       const goneOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NONE : sidesOf().gone(path));
+      const idleOf = (path: string) => (!whose || /[\\/]node_modules[\\/]/.test(path) ? NOTHING : sidesOf().idle(path));
+      const importsIn = (path: string) => (whose ? (local: string) => sidesOf().imports(path, local) : () => false);
+      /** whether a module of the app's asks which side it is on: its part for the server is taken out */
+      const asked = (path: string, code: string) => whose && !/[\\/]node_modules[\\/]/.test(path) && (asksWindow(code) || sidesOf().asks(path));
       const usedOf = (path: string) => (whose ? (name: string) => sidesOf().used(path, name) : undefined);
+      const files = newFiles();
+      /** what the exports a module imports are worth on each side (a build's files are read once; fk dev's change) */
+      const worthOf = (path: string) => (whose ? (sidesOf(), importedBy(path, files)) : importedBy(path));
       const neededOf = (path: string) => (whose ? (name: string) => sidesOf().needed(path, name) : undefined);
       /** Warns of what a module still runs in the browser with a value that looks like a secret (see kept.ts). */
       const sayKept = (code: string, source: string, path: string, loader: "tsx" | "ts" | "js", shared: (() => string[])[]) => {
@@ -614,16 +660,19 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const warn = (message: string) => (options.warn !== undefined ? options.warn(path, message) : console.warn(`${path}: ${message}`));
         let contents = skip ? source : compiled(source, path, { module, warn, ssr, links, base: options.base, data: whose ? (spec) => isDataFile(spec, dirname(path)) : undefined });
         const fns = serverFns(contents, path);
+        const before = contents;
         contents = fns.code;
         const route = !ssr && options.routes !== undefined && path.startsWith(options.routes) && /\b(?:load|paths)\b/.test(contents);
         const servers = goneOf(path);
         const shared: (() => string[])[] = [];
-        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), importedBy(path), shared, neededOf(path)), route);
+        if (route || fns.trim || servers.size > 0 || asked(path, contents)) contents = loadingUnnamed(contents, before, path.endsWith(".jsx") ? "jsx" : "tsx", importsIn(path));
+        if (route || fns.trim || servers.size > 0) contents = dropLoad(withoutServerOnly(contents, fns.bodies, route, "tsx", fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path)), route);
+        else if (whose && !/[\\/]node_modules[\\/]/.test(path) && sidesOf().asks(path)) contents = askingWindow(contents, "tsx", worthOf(path)).code;
         if (fns.trim) contents = checked(contents, path, true);
         // the app's modules, compiled or not (a package's are as Bun bundles them)
         const own = !/[\\/]node_modules[\\/]/.test(path);
         if (browser && own) checkBrowserEnv(contents, source, fileId(root, path), true), sayKept(contents, source, path, "tsx", shared);
-        return { source, contents: whose && own ? forPage(contents, "tsx") : contents };
+        return { source, contents: whose && own ? withoutIdle(forPage(contents, "tsx"), idleOf(path), "tsx") : contents };
       };
       /** A .tsx/.jsx module, compiled. */
       const jsxModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {
@@ -676,10 +725,11 @@ export function fk(options: FkPluginOptions = {}): BunPlugin {
         const fns = serverFns(source, path);
         const servers = goneOf(path);
         const shared: (() => string[])[] = [];
-        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(fns.code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), importedBy(path), shared, neededOf(path)), false, loader) : fns.code;
+        const code = fns.trim || servers.size > 0 || asked(path, fns.code) ? loadingUnnamed(fns.code, source, loader, importsIn(path)) : fns.code;
+        let contents = fns.trim || servers.size > 0 ? dropLoad(withoutServerOnly(code, fns.bodies, false, loader, fileId(root, path), servers, usedOf(path), worthOf(path), shared, neededOf(path)), false, loader) : whose && sidesOf().asks(path) ? askingWindow(code, loader, worthOf(path)).code : code;
         if (fns.trim) contents = checked(contents, path, false);
         if (browser) checkBrowserEnv(contents, source, fileId(root, path), false), sayKept(contents, source, path, loader, shared);
-        return { source, contents: whose ? forPage(contents, loader) : contents };
+        return { source, contents: whose ? withoutIdle(forPage(contents, loader), idleOf(path), loader) : contents };
       };
       /** A .ts/.js module of the app's. */
       const plainModule = async (path: string): Promise<{ contents: string; loader: "tsx" | "jsx" | "ts" | "js" }> => {

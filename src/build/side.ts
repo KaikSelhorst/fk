@@ -4,10 +4,14 @@
 // from the page's. It may be asked through a constant, a function that returns it, an object's key or an import of
 // the app's: each is read for what it is worth on the two sides, and Bun works out the rest. `config.verbose` or
 // `existsSync(…)` says nothing of whose the arms are, and the page is not to be given what it names.
-import { readFileSync } from "node:fs";
-import { dirname } from "node:path";
+//
+// Bun answers `typeof window` before it reads the imports, and a constant after: `if (isServer) db.on(…)` left `db`'s
+// module, and its key, in the page (#585). So the question a name stands for is written in its place, wherever it is
+// used (see asWindow), by both of a build's readings of a module.
+import { type Changed, changedIn, doesChange, fileOf, type Files, isChanged, mayChange, newFiles, originOf } from "./files";
 import { reached } from "./kept";
-import { type Scan, scan } from "./split";
+import { armsOf, doing, type Item, neverRun, type Scan, scan, statementOf } from "./split";
+import { ACTS, ofServer, SERVER } from "./whose";
 
 type Loader = "tsx" | "ts" | "js";
 
@@ -16,15 +20,47 @@ interface Worth {
   call: boolean;
   page: string | undefined;
   server: string | undefined;
+  /** a key of an object that the app's code may change (see files.ts), or made with one: not to be asked in its place */
+  changes?: boolean;
 }
 /** An export of a module's (`member`: a key of it). */
-export type Imported = (spec: string, name: string, member?: string) => Worth | undefined;
+export interface Imported {
+  (spec: string, name: string, member?: string): Worth | undefined;
+  /** whether the app's code may change a key of an object the module declares */
+  changes?(name: string, member: string): boolean;
+  /** whether it does */
+  changed?(name: string, member: string): boolean;
+}
 
 const NAME = "[A-Za-z_$\\u0080-\\uffff][\\w$\\u0080-\\uffff]*";
-const USES = new RegExp(`(?<![\\w$\\u0080-\\uffff.])(${NAME})(?:\\s*(?:\\?\\.|\\.)\\s*(${NAME}))?`, "g");
+/** (`...isServer`: a name; `x.isServer`: a key) */
+const USES = new RegExp(`(?<![\\w$\\u0080-\\uffff]|(?<!\\.\\.)\\.)(${NAME})(?:\\s*(?:\\?\\.|\\.)\\s*(${NAME}))?`, "g");
+/** What writes to what is before it, or after it. */
+const WRITTEN_TO = /^\s*(?:=(?![=>])|\+\+|--|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)=)/;
+const WRITES = /(?:\+\+|--|(?<![\w$\u0080-\uffff.])delete)\s*$/;
+/** What takes a `!x` before it as another thing than `x`: `x.key`, `x[0]`, `x()`, `x ** 2`. */
+const TAKES = /^\s*!?\s*(?:\??\.|[[(`]|\*\*)/;
+/** A value written out as a text, a number, a yes or no. */
+const PLAIN = /^(?:!0|!1|true|false|void 0|-?[\d.]+|"(?:[^"\\]|\\.)*")$/;
+/** The question itself, and nothing else. */
+const ASKS = /^\s*\(?\s*(?:typeof\s*\(?\s*(?:window|document)\s*\)?\s*[!=]==?\s*["'`]\s*["'`]|["'`]\s*["'`]\s*[!=]==?\s*typeof\s*\(?\s*(?:window|document)\s*\)?)\s*\)?\s*$/;
 /** A function that takes nothing, up to what it returns. */
 const RETURNS = new RegExp(`^\\s*(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>(?!\\s*\\{)|(?:\\(\\s*\\)(?:\\s*:\\s*\\w+)?\\s*=>|(?:export\\s+(?:default\\s+)?)?function(?:\\s+${NAME})?\\s*\\(\\s*\\)(?:\\s*:\\s*\\w+)?)\\s*(\\{)\\s*return(?![\\w$\\u0080-\\uffff]))`);
+/** What is taken from an object, and what comes after the `=`: `const { isServer, ssr: s } = env`. */
+const TAKEN = /^\s*(?:export\s+)?(?:(?:const|let|var)(?![\w$\u0080-\uffff])\s*)?\{([^{}]*)\}\s*=\s*/;
 const LITERAL = /^\$fk_is\((!0|!1|true|false|void 0|\{\}|\(\) => \{\}|-?[\d.]+|"(?:[^"\\]|\\.)*")\);?$/;
+
+const writers = new Map<string, Bun.Transpiler>();
+/** What writes a code as it is, but for the names of `define` (an app asks with the same few, in most modules). */
+function writes(loader: Loader, define: Record<string, string>): Bun.Transpiler {
+  const key = loader + JSON.stringify(define);
+  let t = writers.get(key);
+  if (t === undefined) {
+    if (writers.size > 200) writers.clear();
+    writers.set(key, (t = new Bun.Transpiler({ loader, define: { ...define, "process.env.NODE_ENV": "process.env.NODE_ENV" }, deadCodeElimination: false })));
+  }
+  return t;
+}
 
 /**
  * `js` with what is known in it worked out. `window` and the others are a `{}` there, a function `() => {}`: Bun
@@ -61,10 +97,38 @@ function keyOf(m: string, from: number, to: number, key: string): [number, numbe
   return undefined;
 }
 
+/** The key each name of a pattern (masked, what is in its braces) is taken by; undefined when it has more than names. */
+function takenBy(pattern: string): Map<string, string> | undefined {
+  const by = new Map<string, string>();
+  for (const part of pattern.split(",")) {
+    if (part.trim() === "") continue;
+    const [, key, name = key] = new RegExp(`^\\s*(${NAME})(?:\\s*:\\s*(${NAME}))?\\s*$`).exec(part) ?? [];
+    if (key === undefined) return undefined;
+    by.set(name!, key);
+  }
+  return by;
+}
+
+interface Edit {
+  from: number;
+  to: number;
+  by: string;
+}
+/** A code with some of it written another way. */
+function edited(code: string, edits: Edit[]): string {
+  let [r, at] = ["", 0];
+  for (const { from, to, by } of [...edits].sort((a, b) => a.from - b.from)) {
+    // (a line break in it stays one)
+    (r += code.slice(at, from) + by + "\n".repeat(Math.max(0, code.slice(from, to).split("\n").length - by.split("\n").length))), (at = to);
+  }
+  return r + code.slice(at);
+}
+
 /** What the questions of a module (`code`, read by scan) answer. */
 export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan, "m" | "items" | "declared" | "imports">, loader: Loader, imported: Imported) {
   const known = new Map<string, Worth | undefined>();
-  const own = (n: string) => declared.has(n) || imports.some((d) => d.ns === n || d.named.some(([, l]) => l === n));
+  const taken = new Set(imports.flatMap((d) => [...d.named.map(([, l]) => l), ...(d.ns === undefined ? [] : [d.ns])]));
+  const own = (n: string) => declared.has(n) || taken.has(n);
 
   /** `text` as Bun writes it, with what it names written out, for each side; `masked`: it, masked */
   const written = (text: string, masked: string, as: (e: string) => string) => {
@@ -84,7 +148,7 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
       if (!own(n)) define[n] = `$fk_${n}`;
       if (!own("globalThis")) define[`globalThis.${n}`] = `$fk_${n}`;
     }
-    const js = new Bun.Transpiler({ loader, define: { ...define, "process.env.NODE_ENV": "process.env.NODE_ENV" }, deadCodeElimination: false }).transformSync(as(`${text}\n`));
+    const js = writes(loader, define).transformSync(as(`${text}\n`));
     return (side?: "page" | "server") => {
       if (side === undefined) return js;
       const there = side === "page";
@@ -119,7 +183,14 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     if (d !== undefined) w = d.ns !== name ? imported(d.spec, d.named.find(([, l]) => l === name)![0], member) : member === undefined ? undefined : imported(d.spec, member);
     else {
       const it = declared.get(name)?.length === 1 ? items[declared.get(name)![0]!]! : undefined;
-      if (it === undefined || it.mutable || it.names.length !== 1 || (it.eq ?? 0) < 0) return undefined;
+      const taken = it === undefined || it.eq !== undefined ? null : TAKEN.exec(m.slice(it.start, it.end));
+      if (it === undefined || (it.mutable && it.eq === undefined && taken === null) || (it.names.length !== 1 && taken === null) || (it.eq ?? 0) < 0) return undefined;
+      if (taken !== null) {
+        w = member === undefined ? ofTaken(it, taken, name) : undefined;
+        if (w !== undefined && it.mutable && isWritten(it, name)) w = undefined;
+        known.set(key, w);
+        return w;
+      }
       let from = it.eq === undefined ? it.start : it.eq + 1;
       const value = it.eq === undefined && /^\s*export\s+default\s+(?!(?:async|function|class)(?![\w$\u0080-\uffff]))/.exec(m.slice(from, it.end));
       if (value) from += value[0].length;
@@ -131,15 +202,27 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
         if (fn[1] !== undefined) end = from + (/^([^;{}]*);?\s*\}$/.exec(m.slice(from, end))?.[1]?.length ?? -1);
       } else if (it.eq === undefined && !value) return undefined;
       else if (member !== undefined) {
+        // (`export default config`)
+        const as = m.slice(from, end).trim();
+        if (as !== name && declared.has(as)) {
+          w = of(as, member);
+          if (w !== undefined && !w.changes) w = { ...w, changes: changes(name, member) };
+          known.set(key, w);
+          return w;
+        }
         const at = keyOf(m, from, end, member);
-        if (at === undefined) return undefined;
+        // (`config.server = true`: it is not what it was)
+        if (at === undefined || [...m.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff.])${name.replace(/\$/g, "\\$")}\\s*\\.\\s*${member.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g"))].some((x) => WRITTEN_TO.test(m.slice(x.index + x[0].length)) || WRITES.test(m.slice(0, x.index)))) return undefined;
+        // (nor is it, when the app's code changes it another way)
+        if (changed(name, member)) return undefined;
         [from, end] = at;
       }
-      if (end <= from) return undefined;
+      // (most say nothing of the side, and are not parsed)
+      if (end <= from || !asks(m.slice(from, end))) return undefined;
       try {
         const { page, server } = worthOf(code.slice(from, end), m.slice(from, end));
         // (the same on both: a setting. What a question answers must not change with it: `if (isServer && verbose)`)
-        w = page === server ? undefined : { call: fn !== null, page, server };
+        w = page === server || (it.mutable && isWritten(it, name)) ? undefined : { call: fn !== null, page, server, changes: (member !== undefined && changes(name, member)) || changing(m.slice(from, end)) };
       } catch {
         // (not told)
       }
@@ -148,7 +231,53 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
     return w;
   };
 
+  /** What a name taken from an object is worth: from one with a name, or from one written there. */
+  const ofTaken = (it: Item, taken: RegExpExecArray, name: string): Worth | undefined => {
+    const key = takenBy(taken[1]!)?.get(name);
+    if (key === undefined) return undefined;
+    const [from, end] = [it.start + taken[0].length, it.start + m.slice(it.start, it.end).replace(/[\s;]+$/, "").length];
+    const object = m.slice(from, end);
+    if (own(object)) return of(object, key);
+    const at = keyOf(m, from, end, key);
+    if (at === undefined || !asks(m.slice(...at))) return undefined;
+    try {
+      const { page, server } = worthOf(code.slice(...at), m.slice(...at));
+      return page === server ? undefined : { call: false, page, server, changes: changing(m.slice(...at)) };
+    } catch {
+      return undefined;
+    }
+  };
+  /** Whether the module writes to what it declares with `let`. The parser tells: with another name given to the declaration, what is not a local's is free, and what a value cannot be put in place of is written to. */
+  const isWritten = (it: Item, name: string): boolean => {
+    const head = m.slice(it.start, it.eq ?? it.start + TAKEN.exec(m.slice(it.start, it.end))![0].length);
+    const at = [...head.matchAll(new RegExp(`(?<![\\w$\\u0080-\\uffff])${name.replace(/\$/g, "\\$")}(?![\\w$\\u0080-\\uffff])`, "g"))].at(it.eq === undefined ? -1 : 0)?.index;
+    if (at === undefined) return true;
+    try {
+      const free = writes(loader, { [name]: "true" }).transformSync(`${code.slice(0, it.start + at)}$fk_let${code.slice(it.start + at + name.length)}`);
+      return writes("js", { [name]: "$fk_left" }).transformSync(free).includes("$fk_left");
+    } catch {
+      return true;
+    }
+  };
+
+  let its: Changed | undefined;
+  const changes = (name: string, member: string): boolean => {
+    if (imported.changes !== undefined) return imported.changes(name, member);
+    its ??= changedIn(code, { m, items, imports });
+    return its.keys.has(member) || its.given.has(name);
+  };
+  /** (that key says nothing of the side) */
+  const changed = (name: string, member: string): boolean => (imported.changed !== undefined ? imported.changed(name, member) : isChanged((its ??= changedIn(code, { m, items, imports })), name, member));
+  /** Whether a code of the module's (masked) names a key that may be changed. */
+  const changing = (masked: string): boolean =>
+    [...masked.matchAll(USES)].some(([, name, member]) => own(name!) && ((member === undefined ? undefined : of(name!, member)) ?? of(name!))?.changes === true);
+
+  /** Whether a code of the module's (masked) names something that is not the same on the two sides. */
+  const asks = (masked: string): boolean =>
+    /(?<![\w$\u0080-\uffff.])(?:window|document|globalThis|Bun)(?![\w$\u0080-\uffff])/.test(masked) || [...masked.matchAll(USES)].some(([, name, member]) => own(name!) && ((member !== undefined && of(name!, member) !== undefined) || of(name!) !== undefined));
+
   const answer = (from: number, to: number): boolean | undefined => {
+    if (!asks(m.slice(from, to))) return undefined;
     try {
       const [yes, no] = ["", "!"].map((not) => written(code.slice(from, to), m.slice(from, to), (e) => `if (${not}(${e})) $fk_arm();`));
       const says = (side: "page" | "server") => (!folded(yes!(side)).includes("$fk_arm") ? false : !folded(no!(side)).includes("$fk_arm") ? true : undefined);
@@ -161,10 +290,150 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
   /** (a statement's is asked more than once) */
   const answers = new Map<string, boolean | undefined>();
 
+  const inPage = (from: number, to: number): boolean | undefined => {
+    const at = `${from} ${to}`;
+    if (!answers.has(at)) answers.set(at, answer(from, to));
+    return answers.get(at);
+  };
+
+  /** Where an item's statement (`text`, see statementOf) starts in the code. */
+  const leadOf = (it: Item, text: string) => it.start - (text.length - (it.decl === undefined ? 0 : 1) - (it.end - it.start));
+  /** The question, by what it answers in a page. With no `(` at its start: below a line that has no `;`, it would call what that ends with. */
+  const asked = (says: boolean) => `!(typeof window ${says ? "===" : "!=="} "undefined")`;
+  /** Whether a `(` there may go on with the line above it. */
+  const goesOn = (at: number): boolean => {
+    const above = m.slice(0, at).trimEnd();
+    // (a regexp is blank in the masked code, as a comment is)
+    const between = code.slice(above.length, at);
+    return between.includes("\n") && (!/(?:[;{,([=+\-*%&|^~?:!<]|=>)$/.test(above) || between.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, "").trim() !== "");
+  };
+  /** Whether a page that asks a test does something besides, which is not to go with it: `say() && isServer`, and not `isServer && say()`, nor `existsSync(…) && isServer`. */
+  const does = (from: number, to: number): boolean =>
+    acts(from, to) && ![...m.slice(from, to).matchAll(USES)].some(([, n]) => (own(n!) ? imports.some((d) => ofServer(d.spec) && (d.ns === n || d.named.some(([, l]) => l === n))) : SERVER.includes(n!)));
+  const acts = (from: number, to: number): boolean => {
+    const x = armsOf(m, from, to);
+    if (x !== null) {
+      const says = inPage(...x.test);
+      return acts(...x.test) || x.arms.some((arm, i) => (says === undefined || x.when[i] === says) && acts(...arm));
+    }
+    const masked = m.slice(from, to);
+    const not = /^\s*!(?!=)/.exec(masked);
+    if (not !== null) return acts(from + not[0].length, to);
+    return ACTS.test(masked.replace(new RegExp(`(?<![\\w$\\u0080-\\uffff.])(${NAME})(\\s*\\(\\s*\\))?`, "g"), (all, name: string, call?: string) => (/^(?:typeof|in|void|instanceof)$/.test(name) || (name === "Boolean" && !own(name)) ? "!" : call !== undefined && own(name) && of(name)?.call === true ? "x" : all)));
+  };
+
+  /** What a name stands for, asked in its place: a yes or no (`says`: in a page), or the value of each side. */
+  const asking = ({ page, server }: Worth, apart: boolean): [says: boolean | undefined, by: string] => {
+    const [no, yes] = [/^(?:!1|false)$/, /^(?:!0|true)$/];
+    const says = no.test(page!) && yes.test(server!) ? false : yes.test(page!) && no.test(server!) ? true : undefined;
+    return [says, says === undefined ? `(typeof window === "undefined" ? ${server} : ${page})` : apart ? `(${asked(says)})` : asked(says)];
+  };
+  /** `const { isServer, other } = env` inside a function, the object's name being from `at` to `to`: as `const { other } = env, isServer = …` (undefined: nothing of it asks). */
+  const takenIn = (masked: string, at: number, to: number): Edit | undefined => {
+    const x = /(?<![\w$\u0080-\uffff.])(?:const|let)\s*\{([^{}]*)\}\s*=\s*$/.exec(masked.slice(0, at));
+    // (at the top of the file, `of` tells its names)
+    if (x === null || !/^\s*(?:[;,}]|\n|$)/.test(masked.slice(to)) || !/[{(]/.test(masked.slice(0, x.index).replace(/^\s*export/, ""))) return undefined;
+    const keys = takenBy(x[1]!);
+    if (keys === undefined) return undefined;
+    const its = [...keys].flatMap(([name, key]) => {
+      const w = of(masked.slice(at, to), key);
+      return w === undefined || w.changes || w.call || !PLAIN.test(w.page ?? "") || !PLAIN.test(w.server ?? "") ? [] : [{ name, by: asking(w, false)[1] }];
+    });
+    if (its.length === 0) return undefined;
+    const left = [...keys].filter(([name]) => !its.some((i) => i.name === name)).map(([name, key]) => (name === key ? name : `${key}: ${name}`));
+    return { from: x.index + x[0].indexOf("{"), to, by: `{ ${left.join(", ")} } = ${masked.slice(at, to)}${its.map(({ name, by }) => `, ${name} = ${by}`).join("")}` };
+  };
+
+  /** Where an item's code uses a name that stands for a question, as itself: not a local of that name, a key or a type. */
+  const uses = (it: Item): Edit[] => {
+    const [text, masked] = [statementOf(code, it), statementOf(m, it)];
+    const found: { at: number; to: number; end: number; key: string; name: string; worth: Worth; taken?: Edit }[] = [];
+    for (const x of masked.matchAll(USES)) {
+      const [, name, member] = x;
+      if (!own(name!) || it.names.includes(name!)) continue;
+      const by = member === undefined ? undefined : of(name!, member);
+      const taken = member === undefined ? takenIn(masked, x.index, x.index + name!.length) : undefined;
+      if (taken !== undefined) found.push({ at: x.index, to: x.index + name!.length, end: x.index + name!.length, key: name!, name: name!, worth: { call: false, page: undefined, server: undefined }, taken });
+      const worth = by ?? of(name!);
+      if (worth === undefined || worth.changes || !PLAIN.test(worth.page ?? "") || !PLAIN.test(worth.server ?? "")) continue;
+      const to = by === undefined ? x.index + name!.length : x.index + x[0].length;
+      const call = /^\s*\(\s*\)/.exec(masked.slice(to));
+      if (worth.call === (call !== null)) found.push({ at: x.index, to, end: to + (call?.[0].length ?? 0), key: by === undefined ? name! : `${name}.${member}`, name: name!, worth });
+    }
+    if (found.length === 0) return [];
+    const define = Object.fromEntries(found.map((u) => [u.key, "$fk_free"]));
+    /** how many of them the parser finds (a local's are its own) */
+    const count = (text: string) => writes(loader, define).transformSync(`${text}\n`).split("$fk_free").length - 1;
+    /** `{ isServer }`: an object's, which has no place for a value (a template's `${isServer}` and JSX's `{isServer}` do) */
+    const isShort = ({ at, end }: (typeof found)[number]) => {
+      if (!/[{,]\s*$/.test(masked.slice(0, at)) || !/^\s*[,}]/.test(masked.slice(end))) return false;
+      try {
+        return count(`${text.slice(0, at)}(0)${text.slice(end)}`) < 0;
+      } catch {
+        return true;
+      }
+    };
+    try {
+      const all = count(text);
+      const without = [...found].sort((a, b) => b.at - a.at).reduce((t, u) => `${t.slice(0, u.at)}$fk_one${t.slice(u.to)}`, text);
+      const free = all === found.length && count(without) === 0 ? found : found.filter((u) => count(`${text.slice(0, u.at)}$fk_one${text.slice(u.to)}`) === all - 1);
+      const lead = leadOf(it, text);
+      return free.flatMap((u) => {
+        const { at, end, name, worth } = u;
+        if (u.taken !== undefined) return { from: lead + u.taken.from, to: lead + u.taken.to, by: u.taken.by };
+        const [says, by] = asking(worth, TAKES.test(masked.slice(end)));
+        if (isShort(u)) return { from: lead + at, to: lead + end, by: `${name}: ${by}` };
+        return by.startsWith("(") && goesOn(lead + at) ? [] : { from: lead + at, to: lead + end, by };
+      });
+    } catch {
+      // (its own error comes with the build)
+      return [];
+    }
+  };
+
+  /** Those of an item's edits whose `window` is the page's: not a parameter's, or a local's. */
+  const itsWindow = (it: Item, edits: Edit[]): Edit[] => {
+    const text = statementOf(code, it);
+    if (edits.length === 0 || !/(?<![\w$\u0080-\uffff.])window(?![\w$\u0080-\uffff])/.test(statementOf(m, it).replace(/(?<![\w$\u0080-\uffff.])typeof\s+window(?![\w$\u0080-\uffff])/g, ""))) return edits;
+    const lead = leadOf(it, text);
+    const count = (some: Edit[], as: string) =>
+      writes(loader, { window: "$fk_free" }).transformSync(`${edited(text, some.map(({ from, to, by }) => ({ from: from - lead, to: to - lead, by: by.replace("typeof window", `typeof ${as}`) })))}\n`).split("$fk_free").length;
+    const all = (some: Edit[]) => count(some, "window") - count(some, "$fk_one") === some.length;
+    try {
+      return all(edits) ? edits : edits.filter((e) => all([e]));
+    } catch {
+      // (its own error comes with the build)
+      return [];
+    }
+  };
+
   return {
     of,
-    /** Whether a code of the module's (masked) names something that is not the same on the two sides. */
-    asks: (masked: string): boolean => /(?<![\w$\u0080-\uffff.])(?:window|document|globalThis|Bun)(?![\w$\u0080-\uffff])/.test(masked) || [...masked.matchAll(USES)].some(([, name, member]) => own(name!) && ((member !== undefined && of(name!, member) !== undefined) || of(name!) !== undefined)),
+    /**
+     * The module's code with the question asked where a name stands for it, or where a statement asks it another way
+     * (`!globalThis.window`): `if (typeof window === "undefined") db.on(…)`. Its lines are kept. The same code when
+     * there is none, or `window` is another there (a parameter of that name…).
+     */
+    asWindow(): string {
+      if (own("window") || /(?<![\w$\u0080-\uffff.])var\s+window(?![\w$\u0080-\uffff])/.test(m)) return code;
+      const edits = items.flatMap((it) => {
+        const parts = neverRun(m, doing(it), inPage, true);
+        // (`const w = globalThis.window || db.x`: `w` is the window, and `db.x` is asked for)
+        const spare = parts.filter((part) => part.spare).map(({ range: [from, end] }) => {
+          const to = from + m.slice(from, end).trimEnd().length;
+          return { from, to, by: ` (typeof window === "undefined" ? (${code.slice(from, to).trim()}) : undefined)` };
+        });
+        const tests = parts
+          .filter(({ by, range }) => by !== undefined && !ASKS.test(m.slice(...range)) && !does(...range) && !changing(m.slice(...range)))
+          // (an `if`'s has its parentheses in it)
+          .map(({ range: [from, to], by }) => ({ from, to, by: by!.startsWith("(") ? `(typeof window ${by!.includes("true") ? "!==" : "==="} "undefined")` : asked(by!.includes("true")) }));
+        const its = [...tests, ...spare];
+        return itsWindow(it, [...its, ...uses(it).filter((u) => !its.some((t) => t.from <= u.from && u.to <= t.to))]);
+      });
+      return edited(code, edits);
+    },
+    asks,
+    does,
     /** What a page runs of a statement (`text`, and it masked), its constants' answers written in it wherever it asks, and `all` of it (undefined: it cannot be read). */
     run(text: string, masked: string): { page: string; all: string } | undefined {
       try {
@@ -175,37 +444,26 @@ export function sidesOf(code: string, { m, items, declared, imports }: Pick<Scan
       }
     },
     /** What a question of the module's (`code` from `from` to `to`) answers in a page: undefined when it is not certain, or does not depend on the side. */
-    inPage(from: number, to: number): boolean | undefined {
-      const at = `${from} ${to}`;
-      if (!answers.has(at)) answers.set(at, answer(from, to));
-      return answers.get(at);
-    },
+    inPage,
   };
 }
 
-/** What the exports of the app's modules that `path` imports are worth, read from their files. */
-export function importedBy(path: string, seen: string[] = []): Imported {
-  return (spec, name, member) => {
-    try {
-      const at = Bun.resolveSync(spec, dirname(path));
-      const key = `${at}\n${name}`;
-      const loader = /\.([cm]?[jt]s|[jt]sx)$/.exec(at)?.[1];
-      if (loader === undefined || /[\\/]node_modules[\\/]/.test(at) || seen.includes(key)) return undefined;
-      const code = new Bun.Transpiler({ loader: loader.endsWith("x") ? (loader as "tsx" | "jsx") : loader.includes("t") ? "ts" : "js", trimUnusedImports: true, define: { "process.env.NODE_ENV": "process.env.NODE_ENV" }, tsconfig: { compilerOptions: { jsx: "react-jsx", jsxImportSource: "fk" } } }).transformSync(readFileSync(at, "utf8"));
-      const s = scan(code);
-      if (typeof s === "string") return undefined;
-      const next = importedBy(at, [...seen, key]);
-      const e = s.exports.get(name);
-      if (e?.kind === "local") return sidesOf(code, s, "js", next).of(e.local, member);
-      if (e?.kind === "re") return next(e.spec, e.name, member);
-      if (e !== undefined) return e.kind === "ns" && member !== undefined ? next(e.spec, member) : undefined;
-      for (const star of s.stars) {
-        const w = next(star, name, member);
-        if (w !== undefined) return w;
-      }
-    } catch {
-      // (not told: its own error comes with the build)
-    }
-    return undefined;
+/** A module's code (see asWindow), and it read by scan; as it came when it is not read. */
+export function askingWindow(code: string, loader: Loader, worth: Imported, read: Scan | string = scan(code, undefined, loader === "tsx")): { code: string; read: Scan | string } {
+  if (typeof read === "string") return { code, read };
+  const asked = sidesOf(code, read, loader, worth).asWindow();
+  return asked === code ? { code, read } : { code: asked, read: scan(asked, undefined, loader === "tsx") };
+}
+
+/** What the exports of the app's modules that `path` imports are worth, read from their files (a build's: each once). */
+export function importedBy(path: string, files: Files = newFiles([path])): Imported {
+  const imported: Imported = (spec, name, member) => {
+    const o = originOf(path, spec, name, member, files);
+    const file = o === undefined ? null : fileOf(o.path, files);
+    if (o === undefined || file === null || typeof file.read === "string") return undefined;
+    return (file.sides ??= sidesOf(file.code, file.read, "js", importedBy(o.path, files))).of(o.local, o.member);
   };
+  imported.changes = (name, member) => mayChange(path, name, member, files);
+  imported.changed = (name, member) => doesChange(path, name, member, files);
+  return imported;
 }

@@ -13,13 +13,10 @@
 //     (`track(API)` is as `createTable(API)`), `fetch`, which each visitor would call, or a list, an object or a
 //     secret, which would be sent. The build stops.
 //
-// A function that names what only the server has where a page never runs it (`function setup() { if (isServer)
-// db.on(…); else start(); }`, then `setup()`) is asked what the page runs of it: when that does something, and names
-// none of it, the build stops, as the page's part would go with the server's (#582).
-//
-// One that stays goes without its arm for the server (`if (isServer) db.on(…); else start(API)`). Such a part inside
-// the page's own, or in a function it calls, is not taken out, and Bun reads the imports it names before it drops it:
-// the build stops, unless `typeof window` is written there, which Bun answers first.
+// An arm for the server (`if (isServer) db.on(…); else start(API)`) is not the page's, and goes, in a function too:
+// `isServer` is read as the `typeof window` it stands for (see side.ts, #585), which Bun answers before it reads the
+// imports. One asked in a way that is read at the top of a file only (`if (!globalThis.window)`, in a function) stays
+// there: the build stops for what it names, and for a function with a part for the page too (#582).
 import { isBuiltin } from "node:module";
 import { askWindow, BROWSER, holdsSecret, named, reached } from "./kept";
 import type { sidesOf } from "./side";
@@ -42,7 +39,9 @@ function withoutDefaults(m: string): string {
 /** What the build writes the value of. */
 export const WRITTEN = /(?<![\w$\u0080-\uffff.])process\.env\.(?:NODE_ENV|PUBLIC_[\w$]*)(?![\w$\u0080-\uffff])/g;
 /** What only a server has. */
-const SERVER = ["process", "Bun", "Buffer", "global", "setImmediate", "clearImmediate", "HTMLRewriter", "BuildMessage", "ResolveMessage", "__dirname", "__filename"];
+export const SERVER = ["process", "Bun", "Buffer", "global", "setImmediate", "clearImmediate", "HTMLRewriter", "BuildMessage", "ResolveMessage", "__dirname", "__filename"];
+/** Whether a module is one only a server has. */
+export const ofServer = (spec: string) => /^bun(?::|$)/.test(spec) || isBuiltin(spec);
 /** What gives a module, or sends what it is given: either side may call it, whatever else the page's code calls it for. */
 const CALLS = ["require", "$fkimp", "fetch", "WebSocket", "EventSource", "Worker"];
 const NAME = /^[\w$\u0080-\uffff]+$/;
@@ -58,7 +57,7 @@ const WRITES = "push|unshift|splice|pop|shift|sort|reverse|fill|copyWithin|set|a
 /** A function or a class up to its end, by its own level: `function () { … }()` is what it gives. */
 const ENDS = /^(?:function\s*\*?\s*[\w$\u0080-\uffff]*\s*(?:<[^()]*>\s*)?\(\)(?:\s*:[^(=`]*)?|class(?![\w$\u0080-\uffff])[^(){}]*)\s*\{\}\s*(?:(?:as|satisfies)\s[^(]*)?;?\s*$/;
 /** What a page does as it runs: a call, a write. */
-const ACTS = /(?<![\w$\u0080-\uffff.])(?:new|delete|import|await|yield)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\+\+|--|(?<![=!<>])=(?![=>])/;
+export const ACTS = /(?<![\w$\u0080-\uffff.])(?:new|delete|import|await|yield)(?![\w$\u0080-\uffff])|[\w$\u0080-\uffff)\]]\s*(?:\?\.\s*)?\(|[\w$\u0080-\uffff)\]]\s*`|\+\+|--|(?<![=!<>])=(?![=>])/;
 /** What reads as one, and is not: an error, a new name's `=`, a method's or a function's own name, `if (`, a function called at once. */
 const NO_ACT = /(?<![\w$\u0080-\uffff.])(?:throw(?![\w$\u0080-\uffff])[^;]*;?|(?:const|let|var)\s+[\w$\u0080-\uffff]+\s*=(?!=)|(?:(?:async\s+)?function\s*\*?\s*[\w$\u0080-\uffff]*|if|for|while|switch|catch|return|typeof|void|async)\s*(?=\()|[\w$\u0080-\uffff]+\s*(?=\([^()]*\)\s*\{))|(?<=\})\s*\)\s*(?=\()/g;
 /** A call of a name, or of a member of it (or of what `new Name()` gives). */
@@ -238,6 +237,13 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
   /** only the server has it, when only its code uses it */
   const alone = (k: number) => changes(k) || !(items[k]!.pure || isValue(k) || isFunction(k)) || written(k);
 
+  /** whether a page does something in an item, by itself and in what it calls: `function setup() { if (isServer) db.on(…); }`, then `setup()`, does nothing there, and nor does one that only throws */
+  const does = (k: number, live: (k: number) => boolean) => {
+    const its = [k];
+    for (const i of its) for (const n of runOf(i).names) for (const j of declared.get(n) ?? []) if (!live(j) && !its.includes(j)) its.push(j);
+    return acts(its);
+  };
+
   /** the imports the page's code is known to name: what it uses only grows */
   const theirs = new Set<string>();
   const is = (k: number, { server, sure = server, live, load, used }: Known): Whose => {
@@ -256,7 +262,7 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     const nameOf = (j: number) => items[j]!.names[0]!;
     const onlyServer = ({ mine, others }: ReturnType<typeof reach>, of = server): string | undefined => {
       const j = mine.find((j) => of(j) && (load(j) || alone(j)));
-      return j !== undefined ? nameOf(j) : others.find((n) => (from.has(n) ? /^bun(?::|$)/.test(from.get(n)!) || isBuiltin(from.get(n)!) : SERVER.includes(n)));
+      return j !== undefined ? nameOf(j) : others.find((n) => (from.has(n) ? ofServer(from.get(n)!) : SERVER.includes(n)));
     };
     const [page, both] = [reach("page"), reach("both")];
     if (onlyServer(both) !== undefined || onlyServer(page) !== undefined) {
@@ -296,5 +302,5 @@ export function whoseOf(code: string, { m, items, declared, imports }: Pick<Scan
     const sent = both.mine.find((j) => !(isFunction(j) || isValue(j)) || holdsSecret(statementOf(code, items[j]!), nameOf(j)));
     return sent !== undefined ? { is: "either", name: nameOf(sent) } : { is: "page", name: "" };
   };
-  return { is, inPage: (k: number) => namesOf(k).page };
+  return { is, does, inPage: (k: number) => namesOf(k).page };
 }
