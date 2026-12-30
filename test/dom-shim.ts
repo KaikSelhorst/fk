@@ -530,7 +530,15 @@ class MElement extends MNode {
 
   // popover
   popoverShowing = false;
-  popoverTargetElement: MElement | null = null;
+  private target: MElement | null = null;
+  /** null while it is out of the button's tree, as one made only while it is open (#683) */
+  get popoverTargetElement(): MElement | null {
+    for (let r: any = this.getRootNode(); this.target !== null && r; r = r.host?.getRootNode()) if (this.target.getRootNode() === r) return this.target;
+    return null;
+  }
+  set popoverTargetElement(el: MElement | null) {
+    this.target = el;
+  }
   popoverTargetAction = "toggle";
   get popover(): string | null {
     const p = this.getAttribute("popover");

@@ -1587,6 +1587,65 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([shown("cm"), $("cm").style.inset, active()]).toEqual([true, "100px auto auto 200px", "rename"]);
   });
 
+  for (const how of ["always there", "made while it is open"])
+    test(`popover, listbox: one inside another, ${how}: closed by a choice, Esc or its closes button, the focus goes back to its own button (#683)`, async () => {
+      const [filters, picking, more] = [signal(false), signal(false), signal(false)];
+      const size = signal("Small");
+      const kept = how === "always there";
+      const list = () => (
+        <ul id="list" popover={picking} listbox={size} aria-label="Size">
+          <li id="small" option={size} value="Small">Small</li>
+          <li id="large" option={size} value="Large">Large</li>
+        </ul>
+      );
+      const box = () => (
+        <div id="box" popover={more} data-popover="manual">
+          <input id="name" />
+          <button id="done" closes={more}>Done</button>
+        </div>
+      );
+      const auto = () => (
+        <div id="box" popover={more}>
+          <input id="name" />
+        </div>
+      );
+      await page(() => (
+        <main>
+          <button id="f" opens={filters}>Filters</button>
+          <div id="panel" popover={filters}>
+            <button id="size" opens={picking}>{size.value}</button>
+            {(kept || picking.value) && list()}
+            <button id="more" opens={more}>More</button>
+            {kept ? auto() : more.value && box()}
+          </div>
+        </main>
+      ));
+      const press = async (id: string) => ($(id).focus(), await key("Enter"), await settle());
+      await press("f");
+      for (const [what, close] of [["Enter", () => key("Enter")], ["a click", () => tap($("large"))], ["Esc", () => key("Escape")]] as const) {
+        await press("size");
+        expect([what, picking.value, $("list").contains(document.activeElement as any)]).toEqual([what, true, true]);
+        await close();
+        await settle();
+        expect([what, picking.value, active()]).toEqual([what, false, "size"]);
+      }
+      await press("more");
+      $("name").focus();
+      if (kept) await key("Escape");
+      else await tap($("done"));
+      await settle();
+      expect([more.value, filters.value, active()]).toEqual([false, true, "more"]);
+      // the focus elsewhere by then: left there
+      await press("more");
+      $("size").focus();
+      more.value = false;
+      await settle();
+      expect(active()).toBe("size");
+      await key("Escape");
+      await settle();
+      expect([filters.value, active()]).toEqual([false, "f"]);
+    });
+
   test("popover: shown again for its exit from where it was shown (its anchor), the focus not taken by an autofocus in it", async () => {
     const open = signal(false);
     let done = () => {};
