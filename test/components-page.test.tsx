@@ -1771,6 +1771,59 @@ describe.skipIf(!compiled)("components in the page", () => {
     expect([shown("cm"), $("cm").style.inset, active()]).toEqual([true, "100px auto auto 200px", "rename"]);
   });
 
+  test("given to a component whose element has a `ref` of its own, or that gives its button a tip: tied all the same, once the element has its id and the rest (#698)", async () => {
+    const [bold, italic, more, tip, help, dialog] = [signal(false), signal(false), signal(false), signal(false), signal(false), signal(false)];
+    const view = signal("code");
+    const own: string[] = [];
+    const ref = (el: Element) => void own.push(el.id);
+    const Button = (p: any) => <button {...p} />;
+    const Chip = (p: any) => <button {...p} ref={ref} />;
+    const First = (p: any) => <button ref={ref} {...p} />;
+    const IconButton = ({ tip: text, ...p }: any) => (
+      <>
+        <Button {...p} shows={tip} />
+        <span id="tip" tooltip={tip}>{text}</span>
+      </>
+    );
+    const Panel = (p: any) => <div {...p} id={`panel-${p.value}`} />;
+    const Help = (p: any) => <div {...p} data-popover="manual" />;
+    const Box = (p: any) => <dialog {...p} ref={ref} />;
+    await page(() => (
+      <main>
+        <Chip id="bold" toggle={bold}>Bold</Chip>
+        <First id="italic" toggle={italic}>Italic</First>
+        <IconButton id="dots" tip="More actions" opens={more}>⋯</IconButton>
+        <div id="menu" menu={more}><button>Archive</button></div>
+        <div>
+          <Chip id="t" tab={view} value="code">Code</Chip>
+        </div>
+        <Panel tabpanel={view} value="code">…</Panel>
+        <button id="ask" opens={help}>?</button>
+        <Help id="help" popover={help}>…</Help>
+        <Box id="box" modal={dialog}>…</Box>
+        <p id="out">out</p>
+      </main>
+    ));
+    // (each where it is written: the one before the spread, with no id yet)
+    expect(own).toEqual(["bold", "", "t", "box"]);
+    await tap($("bold"));
+    await tap($("italic"));
+    expect([bold.value, $("bold").getAttribute("aria-pressed"), $("bold").getAttribute("type"), italic.value]).toEqual([true, "true", "button", true]);
+    await tap($("dots"));
+    await settle();
+    expect([more.value, shown("menu"), $("dots").getAttribute("aria-describedby")]).toEqual([true, true, "tip"]);
+    await key("Escape");
+    expect([$("t").getAttribute("aria-controls"), $("panel-code").getAttribute("role")]).toEqual(["panel-code", "tabpanel"]);
+    await tap($("ask"));
+    await settle();
+    await tap($("out"));
+    await settle();
+    expect([help.value, shown("help")]).toEqual([true, true]);
+    dialog.value = true;
+    await settle();
+    expect(($("box") as any).open).toBe(true);
+  });
+
   test("popover: shown again for its exit from where it was shown (its anchor), the focus not taken by an autofocus in it", async () => {
     const open = signal(false);
     let done = () => {};

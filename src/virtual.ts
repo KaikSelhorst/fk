@@ -102,7 +102,12 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
   $attr(outer, "style", () => (props.height !== undefined ? `height:${props.height}px;` : "") + "overflow-y:auto;" + (props.style ?? ""));
   // the other props: attributes (live when they are getters) and `on…` handlers
   for (const k of Object.keys(props)) {
-    if (OWN.has(k)) continue;
+    if (OWN.has(k) || k === "$tie") continue;
+    // (noted for `$tie`, as any element's: see setProp)
+    if (k === "enter" || k === "leave") {
+      (outer as unknown as Record<string, unknown>)["$$" + k] = true;
+      continue;
+    }
     if (k === "ref") {
       $ref(outer, props.ref);
       continue;
@@ -114,6 +119,7 @@ export function VirtualList<T>(props: VirtualListProps<T>): Element {
       if (typeof f === "function") outer.addEventListener(k.charCodeAt(2) === 58 /* on:name, as written */ ? k.slice(3) : k.slice(2).toLowerCase(), f as EventListener);
     } else $attr(outer, k, d.get !== undefined ? () => props[k] : d.value);
   }
+  $ref(outer, props.$tie);
   outer.addEventListener("scroll", () => (top.value = outer.scrollTop), { passive: true });
   $child(outer, new FkElement(Inner, {}), false);
 

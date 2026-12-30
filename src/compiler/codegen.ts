@@ -515,45 +515,44 @@ export class Codegen {
    */
   /**
    * A component given a component's attribute (`<Button tab={view} value="a">`), in the browser:
-   * a `ref` (the app's own called first) that ties it to the element the component spreads its props
-   * on, when its value is a signal; the prop itself kept for the component to read, not enumerable,
+   * a `$tie` that ties it to the element the component spreads its props on, when its value is a signal
+   * (a prop of its own, not a `ref`: the component's own `ref` there would win, #698); the prop itself kept for the component to read, not enumerable,
    * so a spread does not write it as an attribute (`<OptionCard option={o}>` is the component's own).
    * Its `enter` and `leave` (`<Card leave={fade}>`) stay props as any other, as they may be the component's
    * own (a class, an hour): tied only to an element that was given them, which setProp notes on it (#643).
-   * $spread knows nothing of them (0 B for an app without); the server's reads them as written.
+   * $spread knows nothing of them but to call it, last; the server's reads them as written.
    */
-  private uiRef(attrs: Attr[]): { attrs: Attr[]; hidden: string; ref: string } {
+  private uiTie(attrs: Attr[]): { attrs: Attr[]; hidden: string; tie: string } {
     const v = attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "value");
     const vc = v === undefined ? "" : `, ${v.kind === "expr" ? `(${v.code})` : v.kind === "string" ? JSON.stringify(v.value) : "true"}`;
-    // with a spread, which may bring a ref too: the one that wins, read from the props once merged (see component)
+    // with a spread, which may bring what this component was given itself: that first, read from the props once
+    // merged (see component)
     const spread = attrs.some((a) => a.kind === "spread");
-    const own = spread ? undefined : attrs.find((a): a is Exclude<Attr, { kind: "spread" }> => a.kind !== "spread" && a.name === "ref");
     const ui = attrs.filter(isUi);
     const calls = ui.map((a) => `{ const _s = (${codeOf(a)}); if (_s?.peek) _$${nameOf(a)}(_el, _s${vc}); }`);
     // `role="toolbar"`, `role="menubar"`: kept for the element, and its keys given to it
     for (const a of attrs) if (keyed(a)) calls.push(`${keyed(a)}(_el);`);
     for (const a of attrs) if (isMotion(a)) calls.push(`if (_el.$$${nameOf(a)}) _$${nameOf(a)}(_el, (${motionOf(a)}));`);
-    const first = spread ? "_p.ref?.(_el); " : own === undefined ? "" : `(${own.kind === "expr" ? own.code : "undefined"})?.(_el); `;
-    const ref = `(_el) => { ${first}${calls.join(" ")} }`;
+    const tie = `(_el) => { ${spread ? "_p.$tie?.(_el); " : ""}${calls.join(" ")} }`;
     // its value is the attribute's (a combobox's alone, the input's own): read by the component, not spread on its element
     const hide = v !== undefined && ui.some((a) => !LIST.has(nameOf(a))) ? v : undefined;
     return {
-      attrs: [...attrs.filter((a) => !isUi(a) && a !== own && a !== hide), ...(spread ? [] : [{ kind: "expr", name: "ref", code: ref, ws: " " } as Attr])],
-      ref: spread ? ref : "",
+      attrs: [...attrs.filter((a) => !isUi(a) && a !== hide), ...(spread ? [] : [{ kind: "expr", name: "$tie", code: tie, ws: " " } as Attr])],
+      tie: spread ? tie : "",
       hidden: [...ui.map((a) => `${JSON.stringify(nameOf(a))}: { get: () => (${codeOf(a)}) }`), ...(hide === undefined ? [] : [`"value": { get: () => ${vc.slice(2)} }`])].join(", "),
     };
   }
 
   private component(node: ElementNode, type = node.name): string {
     this.compiled = true;
-    // a component given a component's attribute, or `enter` or `leave`: see uiRef
+    // a component given a component's attribute, or `enter` or `leave`: see uiTie
     let hidden = "";
-    let ref = "";
+    let tie = "";
     if (!this.ssr && node.attrs.some((a) => isUi(a) || isMotion(a) || keyed(a) !== null)) {
-      const r = this.uiRef(node.attrs);
+      const r = this.uiTie(node.attrs);
       node = { ...node, attrs: r.attrs };
       hidden = r.hidden;
-      ref = r.ref;
+      tie = r.tie;
     }
     let kids = this.childValues(node.children);
     // an element beside a live expression: the expression a function of its own, so its change
@@ -576,7 +575,7 @@ export class Codegen {
     // with spreads, one object that keeps every source's getters (see $merge)
     let props = sources.length === 1 && !sources[0]!.spread ? sources[0]!.code : `_$merge(${sources.map((x) => x.code).join(", ")})`;
     // (merged again, not set on the props: a live spread's are read from what they were merged from)
-    if (ref !== "") props = `((_p) => _$merge(_p, { ref: ${ref} }))(${props})`;
+    if (tie !== "") props = `((_p) => _$merge(_p, { $tie: ${tie} }))(${props})`;
     if (hidden !== "") props = `Object.defineProperties(${props}, { ${hidden} })`;
     return `_$c(${type}, ${props})`;
   }

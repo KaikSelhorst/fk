@@ -2,6 +2,7 @@ import { document, fire } from "./dom-shim";
 import { describe, expect, test } from "bun:test";
 import { Dynamic, For, hydrate, render, signal } from "fk";
 import * as ssrPage from "./ssr/motion";
+import { VirtualList } from "fk/virtual";
 import { serverRender } from "./ssr-helpers";
 
 const html = (root: Element) => root.innerHTML.replace(/<!---->/g, "");
@@ -266,6 +267,28 @@ describe.skipIf(!compiled)("leave", () => {
       if (mode === "production") expect(said).toEqual([]);
       else expect(said[0]).toStartWith("fk: <p leave> does not animate: leave came in an object spread on it");
     });
+
+  test("given to a component whose element has a `ref` of its own: played, and that `ref` called, whichever comes first (#643)", async () => {
+    const calls: string[] = [];
+    const say = (what: string) => () => void calls.push(what);
+    const own = say("own");
+    const n = signal(0);
+    const After = (p: any) => <p {...p} ref={own} />;
+    const Before = (p: any) => <p ref={own} {...p} />;
+    const Live = (p: any) => <p {...(n.value > -1 ? p : {})} ref={own} />;
+    const Tag = (p: any) => <Dynamic component="p" {...p} ref={own} />;
+    const List = (p: any) => <VirtualList each={[1]} rowHeight={10} height={10} {...p} ref={own}>{(i: any) => <i>{i}</i>}</VirtualList>;
+    for (const [C, name] of [[After, "after"], [Before, "before"], [Live, "after a live spread"], [Tag, "Dynamic"], [List, "VirtualList"]] as const)
+      for (const given of [undefined, say("given")]) {
+        const show = signal(true);
+        mount(() => <div>{show.value && (given ? <C enter={say("enter")} leave={say("leave")} ref={given} /> : <C enter={say("enter")} leave={say("leave")} />)}</div>);
+        await tick();
+        show.value = false;
+        await tick();
+        // (of two refs on one element, the last wins, as any prop)
+        expect([name, given !== undefined, calls.splice(0)]).toEqual([name, given !== undefined, [C === Before && given ? "given" : "own", "enter", "leave"]]);
+      }
+  });
 
   test("a component that takes the `ref` out and gives it itself, before the spread or after: tied all the same (#643)", async () => {
     const calls: string[] = [];

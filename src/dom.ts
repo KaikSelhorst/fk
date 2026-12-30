@@ -1187,7 +1187,7 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   const el = existing ?? (svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag));
   let ref: ((el: Element) => void) | undefined;
   for (const key in props) {
-    if (key === "children") continue;
+    if (key === "children" || key === "$tie") continue;
     if (key === "ref") {
       ref = props.ref as (el: Element) => void;
       continue;
@@ -1203,12 +1203,13 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   selectPending(el);
   if (tag === "a" && "href" in props) $link(el, 1);
   if (ref !== undefined) ref(el);
+  $ref(el, props.$tie);
   return el;
 }
 
 function setProp(el: Element, key: string, value: unknown, svg: boolean) {
-  // enter and leave are the compiler's (see $enter, $leave), never attributes: noted, for the `ref` of a component
-  // that was given them, called last, to tie them to this element (see uiRef in codegen.ts, #643)
+  // enter and leave are the compiler's (see $enter, $leave), never attributes: noted, for the `$tie` of a component
+  // that was given them to tie them to this element (see uiTie in codegen.ts, #643)
   if (key === "enter" || key === "leave") {
     (el as unknown as Bag)["$$" + key] = true;
     // (not tied: they came in an object, or in JSX the compiler did not see)
@@ -2004,7 +2005,6 @@ function copyProps(out: Record<string, unknown>, s: Bag, skip?: string[]) {
 export function $spread(el: Element, props: Record<string, unknown> | null | undefined, svg: boolean, hasChildren: boolean) {
   if (props == null || spreadLive?.(el, props, svg, hasChildren)) return;
   const store = (props as Bag)[RAW] !== undefined;
-  let ref: unknown;
   for (const k of Object.keys(props)) {
     // markup as it is (innerHTML, srcdoc): only written in the JSX, never from data
     if (k === "key" || isMarkup(k)) {
@@ -2012,15 +2012,16 @@ export function $spread(el: Element, props: Record<string, unknown> | null | und
       continue;
     }
     const getter = store || Object.getOwnPropertyDescriptor(props, k)!.get !== undefined;
-    if (k === "ref") ref = props.ref;
+    if (k === "ref") $ref(el, props.ref);
     else if (k === "children") {
       // the element's own children, as createElement's (the server writes them with no region markers)
       // (in the element's namespace: while wiring a template, inSVG is not its)
       if (!hasChildren) children(el, getter ? () => props.children : props.children, svg && el.localName !== "foreignObject");
-    } else setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
+    } else if (k !== "$tie") setProp(el, k, getter && !((k.charCodeAt(0) | 32) === 111 && (k.charCodeAt(1) | 32) === 110) /* on, any case */ ? () => props[k] : props[k], svg);
   }
-  // last, as createElement's: the element has all the rest by then
-  $ref(el, ref);
+  // what a component was given, tied to its element once it has all the rest (its id, its data-popover); not a
+  // `ref`, as the component may have one of its own there (see uiTie in codegen.ts, #698)
+  $ref(el, props.$tie);
 }
 
 // ---------------------------------------------------------------------------
@@ -2140,7 +2141,7 @@ function setLive(el: Element, from: Bag, svg: boolean, hasChildren: boolean): tr
       const read = () => live.get(own, k);
       let d = Object.getOwnPropertyDescriptor(own, k);
       if (d === undefined || d.get !== undefined) {
-        d = { get: k === "ref" || k === "children" ? read : () => plain(k, read()), enumerable: true };
+        d = { get: k === "ref" || k === "$tie" || k === "children" ? read : () => plain(k, read()), enumerable: true };
         if (/^on/i.test(k)) {
           // (a string, never set: said once, by setProp)
           if (process.env.NODE_ENV !== "production" && typeof untrack(read) !== "function") setProp(el, k, untrack(read), svg);

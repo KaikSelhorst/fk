@@ -14,8 +14,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
   they are left out, on the server and in the browser; they do not animate there, and
   `fk dev` says so. (#643)
 - A `ref` that comes in a spread beside a component's attribute
-  (`<Base {...p} opens={open} />`) is called; it was dropped. A spread's `ref` is called
-  last, with the element's other props set, as the JSX runtime does. (#643)
+  (`<Base {...p} opens={open} />`) is called; it was dropped. (#643)
+- `toggle`, `opens`, `tab` and the others given to a component work when its element has a
+  `ref` of its own (`<button {...p} ref={own}>`), and when it adds one itself (`shows`, for a
+  tip): only the last of them was tied, and nothing said so. They are tied once the
+  element has its other props, as an `id` written after the spread. (#698)
 - `href()`, `redirect()`, `navigate()`, `<Navigate>` and `api`: a `[...rest]` that
   starts with `/` no longer goes to another site (`//evil.com`, from a request's
   `/%2Fevil.com`): its leading slashes are dropped. An empty `[param]`, which made
