@@ -605,6 +605,7 @@ class MElement extends MNode {
     this.localName = namespaceURI === null ? tag.toLowerCase() : tag;
     if (this.nodeName === "SELECT" || this.nodeName === "OPTION") formValue(this);
     if (this.nodeName === "INPUT") rangeValue(this);
+    formDefault(this);
     const props: Record<string, string> = {};
     this.style = new Proxy(props, {
       get: (t, k) =>
@@ -1484,6 +1485,29 @@ function parseSelector(sel: string): Test {
 
 export const container = () => document.createElement("div") as unknown as HTMLElement;
 
+/** What a form's reset gives back: a field's attribute (`value`, `checked`, `selected`), a <textarea>'s text. */
+function formDefault(el: MElement) {
+  const flag = (name: string, attr: string) =>
+    Object.defineProperty(el, name, { get: () => el.hasAttribute(attr), set: (v: unknown) => void (v ? el.setAttribute(attr, "") : el.removeAttribute(attr)) });
+  if (el.nodeName === "INPUT") {
+    Object.defineProperty(el, "defaultValue", { get: () => el.getAttribute("value") ?? "", set: (v: unknown) => el.setAttribute("value", String(v)) });
+    flag("defaultChecked", "checked");
+  } else if (el.nodeName === "TEXTAREA") Object.defineProperty(el, "defaultValue", { get: () => el.textContent, set: (v: string) => (el.textContent = String(v)) });
+  else if (el.nodeName === "OPTION") flag("defaultSelected", "selected");
+  else if (el.nodeName === "FORM")
+    (el as any).reset = () => {
+      const walk = (n: MNode) => {
+        for (const c of n.childNodes as any[]) {
+          if (c.nodeName === "INPUT") (c.value = c.defaultValue), (c.checked = c.defaultChecked);
+          else if (c.nodeName === "TEXTAREA") c.value = c.defaultValue;
+          else if (c.nodeName === "SELECT") c.selectedIndex = Math.max(0, c.options.findLastIndex((o: any) => o.defaultSelected));
+          else walk(c);
+        }
+      };
+      walk(el);
+    };
+}
+
 /**
  * `value` of an <input type="range">, as browsers behave (measured in Chrome and Firefox): held to the min, max and
  * step it has as it is set, and again when one of them changes; what it was before is not kept.
@@ -1517,6 +1541,20 @@ function formValue(el: MElement) {
       get: () => el.getAttribute("value") ?? el.textContent,
       set: (v: string) => el.setAttribute("value", String(v)),
     });
+    // (`picked`: chosen before it is in its <select>, which takes it as it goes in)
+    const select = () => {
+      let p = el.parentNode as any;
+      while (p !== null && p.nodeName !== "SELECT") p = p.parentNode;
+      return p;
+    };
+    Object.defineProperty(el, "selected", {
+      get: () => select()?.selectedOptions.includes(el) ?? (el as any).picked === true,
+      set: (v: unknown) => {
+        const s = select();
+        if (s === null) (el as any).picked = v === true;
+        else if (v === true) s.selectedIndex = s.options.indexOf(el);
+      },
+    });
     return;
   }
   // undefined: none chosen yet (the first option shows); null: chosen none
@@ -1540,10 +1578,14 @@ function formValue(el: MElement) {
       chosen = options().find((o) => (o as any).value === String(v)) ?? null;
     },
   });
+  Object.defineProperty(el, "options", { get: options });
+  Object.defineProperty(el, "selectedIndex", { get: () => options().indexOf((chosen === undefined ? options()[0] : chosen)!), set: (i: number) => (chosen = options()[i] ?? null) });
+  Object.defineProperty(el, "selectedOptions", { get: () => options().filter((o, i) => (chosen === undefined ? i === 0 : o === chosen)) });
   const insert = MNode.prototype.insertBefore;
   el.insertBefore = function (n: MNode, ref: MNode | null) {
     const r = insert.call(el, n, ref);
     if (chosen === null && n instanceof MElement) chosen = undefined; // options added: the first shows
+    for (const o of options() as any[]) if (o.picked) (chosen = o), (o.picked = false);
     return r;
   };
 }

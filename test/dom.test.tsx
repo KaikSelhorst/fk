@@ -49,6 +49,39 @@ describe("dom", () => {
     if (process.env.FK_COMPILE !== "0") expect(values()).toBe("350 -90 0.25 350 150 150 350");
     stop();
   });
+  test("a form's reset goes back to what its fields came with, made in the browser too (#624)", () => {
+    const name = signal("Ada"), city = signal("b"), options = signal<string[]>([]);
+    const props: Record<string, unknown> = { value: "spread" };
+    const root = container();
+    const stop = render(
+      <form>
+        <input value={name.value} />
+        <input value={name} />
+        <input type="checkbox" checked={name.peek() === "Ada"} />
+        <input type="checkbox" />
+        <input {...props} />
+        <input value="Ada" defaultValue="its own" />
+        <textarea value={name.value} />
+        <select value={city.value}><option value="a">A</option><option value="b">B</option></select>
+        <select><option value="a">A</option><option value="b" selected={city.peek() === "b"}>B</option></select>
+        <select value={city.value}>{() => options.value.map((o) => <option value={o}>{o}</option>)}</select>
+      </form>,
+      root,
+    );
+    const form = root.querySelector("form")! as HTMLFormElement;
+    const fields = () => [...form.querySelectorAll<HTMLInputElement>("input, textarea, select")];
+    const values = () => fields().map((el) => (el.getAttribute("type") === "checkbox" ? el.checked : el.value)).join(" ");
+    // (the last one's options come after it)
+    options.value = ["a", "b"];
+    expect(values()).toBe("Ada Ada true false spread Ada Ada b b b");
+    // changed by the app, then by the reader
+    name.value = "Bob";
+    city.value = "a";
+    for (const el of fields()) el.getAttribute("type") === "checkbox" ? (el.checked = !el.checked) : (el.value = el.nodeName === "SELECT" ? "a" : "typed");
+    form.reset();
+    expect(values()).toBe("Ada Ada true false spread its own Ada b b b");
+    stop();
+  });
   test("a server function given as a value is never called: a form's action is its URL (#490)", () => {
     let calls = 0;
     const fn = Object.assign(async () => void calls++, { url: "/__fk/fn/lib%2Ff.ts%23wipe" });

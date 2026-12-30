@@ -969,6 +969,7 @@ function updateChild(this: Binding<Element>, prev: unknown) {
   // returning undefined resets it afterwards
   this.val = v;
   untrackWith(replaceChildren, this);
+  selectPending(el);
   return undefined;
 }
 
@@ -1178,6 +1179,7 @@ function setProp(el: Element, key: string, value: unknown, svg: boolean) {
   value = urlOrValue(value);
   if (reactive(value)) bind(updateProp, el, value, key, svg);
   else assign(el, key, value, svg);
+  asDefault(el as unknown as Bag, key);
 }
 
 function setStyle(style: CSSStyleDeclaration, key: string, value: unknown) {
@@ -1489,6 +1491,7 @@ export function $attr(el: Element, name: string, value: unknown, deref?: number,
 /** DOM property such as `value` or `checked` (resolved by the compiler). */
 export function $property(el: Element, name: string, value: unknown, deref?: number, index?: number) {
   setOrBind(updateProperty, setProperty, el as unknown as Record<string, unknown>, name, value, deref, index);
+  asDefault(el as unknown as Bag, name);
 }
 
 /**
@@ -1611,6 +1614,23 @@ function setProperty(el: Record<string, unknown>, key: string, value: unknown) {
   }
 }
 
+/**
+ * What a form's reset goes back to: a field made here has the value it comes with as its default, which the server's
+ * HTML gives by an attribute (or a textarea's text). A default written with it stays.
+ */
+function asDefault(el: Bag, key: string) {
+  if (key === "value" && el.nodeName === "SELECT") {
+    const o = (el as unknown as HTMLSelectElement).selectedOptions[0];
+    // (none yet: its options come after, see selectPending)
+    el.$$due = o === undefined;
+    if (o !== undefined && hy === null) o.defaultSelected = true;
+  } else if (hy !== null) return;
+  else if (key === "checked" && el.checked) el.defaultChecked = true;
+  else if (key === "selected" && el.selected) el.defaultSelected = true;
+  // (an <output>'s default is its text)
+  else if (key === "value" && el.value && el.defaultValue === "" && el.nodeName !== "OUTPUT") el.defaultValue = el.value;
+}
+
 function picked(this: Bag) {
   this.$$value = this.value;
 }
@@ -1619,6 +1639,7 @@ function picked(this: Bag) {
 function selectPending(el: Node) {
   const v = (el as unknown as Bag).$$value;
   if (v !== undefined && (el as unknown as Bag).value !== String(v)) (el as unknown as Bag).value = v;
+  if ((el as unknown as Bag).$$due) asDefault(el as unknown as Bag, "value");
 }
 
 function setAttribute(el: Element, key: string, value: unknown) {
