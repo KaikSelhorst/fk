@@ -944,7 +944,10 @@ export function armsOf(m: string, from: number, to: number): { test: [number, nu
   from = past(from);
   if (m[from] === "{") {
     const close = closed(from);
-    return close !== -1 && past(close) === to ? armsOf(m, from + 1, close - 1) : null;
+    if (close === -1 || past(close) !== to) return null;
+    // (several statements are no value: `for (…) { … }`, then `a && b()`)
+    const inside = m.slice(from + 1, close - 1);
+    return statements(inside, inside, []).length > 1 ? null : armsOf(m, from + 1, close - 1);
   }
   // (`await (a ? b : c)`, `void (…)`)
   const open = past(from + (/^(?:await|void)(?![\w$\u0080-\uffff])/.exec(m.slice(from, from + 6))?.[0].length ?? 0));
@@ -962,6 +965,8 @@ export function armsOf(m: string, from: number, to: number): { test: [number, nu
     if (word(next) === "else") arms.push([past(next + 4), end(next + 4)]);
     return arms.at(-1)![1] === -1 || past(arms.at(-1)![1]) !== to ? null : { test: [open, test], arms, when: [true, false], values: false };
   }
+  // (nor is one of another kind: `for (…) a && b()`)
+  if (/^(?:for|while|do|switch|try|with|return|throw|const|let|var)$/.test(word(from) ?? "")) return null;
   // `a ? b : c`: the first `?` (no `?.`, `??`, nor a type's `b?: c`), and its `:`
   // (blank at its end: a comment)
   let last = to - 1;

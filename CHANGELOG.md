@@ -264,6 +264,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
   `export const pause = () => keys.pause()`, `keys.on("k", open)` was not in the
   browser's code, with nothing said, or stopped the build. A connection that only such
   an export and a statement name is sent then, as it is without the export (#587)
+- A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
+  && log.info("up")` as its last statement, no longer stops the build ("a statement of it
+  is not whole as fk reads it") (#585)
 - In code with no semicolons, a comment that starts on a statement's line and ends on
   another (`const db = connect(url) /* the pool:`, `one for all */`) no longer stops the
   build, below an `import` too (#580)
