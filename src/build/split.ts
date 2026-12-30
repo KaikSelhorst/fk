@@ -861,8 +861,9 @@ export function serverArms(m: string, part: Part, asks: Asks, page = false): Goe
   const of = arms.map((arm, i): Goes | null => (says !== undefined && x.when[i] !== says ? { cut: true, named: [] } : asks.names(arm, false) ? serverArms(m, arm, asks, page || says !== undefined) : null));
   if (says === undefined && !page && of.some((o) => o !== null && o.named.length > 0) && !of.some((o) => o !== null && o.cut !== true)) return { cut: true, named: [arms.flatMap((arm) => asked(m, arm, asks.answer))] };
   const named = of.flatMap((o) => o?.named ?? []);
-  // (`if (say() && isServer) db.on(…)`: a page says it)
-  const stays = says !== undefined && asks.does(...x.test) && !asks.names(test, true) && !arms.some((arm) => throws(m, ...arm.range));
+  // (`if (say() && isServer) db.on(…)`: a page says it; `if (say()) { if (isServer) db.on(…) }` too, where a question
+  // takes out all that is the server's (#596). In `if (say()) db.on(…)` nothing tells that a page would)
+  const stays = (says !== undefined || (named.length === 0 && of.some((o) => o?.cut === true))) && asks.does(...x.test) && !asks.names(test, true) && !arms.some((arm) => throws(m, ...arm.range));
   // (an `else` that says it is the server's module: the page has nothing of it to stop for)
   if (!stays && arms.every((arm, i) => of[i]?.cut === true || throws(m, ...arm.range))) return { cut: true, named };
   const cut = of.flatMap((o, i) => (o === null ? [] : o.cut === true ? [arms[i]!] : o.cut));

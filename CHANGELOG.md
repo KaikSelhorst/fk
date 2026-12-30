@@ -274,6 +274,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A module's `if (env.server) start(); else track()` no longer loses the arm that runs when
   the app's code changes that key: in a function given the object (`setup(env)`), by
   `Object.assign(env, { server: true })`, `env.set("server", true)` or a pattern (#591)
+- `if (track("open")) { if (isServer) log.info("up") }` calls `track` in the page again: with
+  nothing but the server's in its arms, the test went with them, and nothing said so (#596)
 - A block with a `for`, a `try` or a line with no `;`, then `typeof window === "undefined"
   && log.info("up")` as its last statement, no longer stops the build ("a statement of it
   is not whole as fk reads it") (#585)
