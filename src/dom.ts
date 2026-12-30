@@ -1102,13 +1102,15 @@ function createElement(tag: string, props: Record<string, unknown>, existing?: E
   const el = existing ?? (svg ? document.createElementNS(SVG_NS, tag) : document.createElement(tag));
   let ref: ((el: Element) => void) | undefined;
   for (const key in props) {
-    if (key === "children") continue;
+    if (key === "children" || key === "value") continue;
     if (key === "ref") {
       ref = props.ref as (el: Element) => void;
       continue;
     }
     setProp(el, key, props[key], svg);
   }
+  // after the others: an <input>'s is held to the type, min, max and step it has then
+  if ("value" in props) setProp(el, "value", props.value, svg);
   const c = props.children;
   if (c != null) {
     if (isText(c)) {
@@ -1791,7 +1793,10 @@ function copyProps(out: Record<string, unknown>, s: Bag, skip?: string[]) {
 export function $spread(el: Element, props: Record<string, unknown> | null | undefined, svg: boolean, hasChildren: boolean) {
   if (props == null || spreadLive?.(el, props, svg, hasChildren)) return;
   const store = (props as Bag)[RAW] !== undefined;
-  for (const k of Object.keys(props)) {
+  const keys = Object.keys(props);
+  // last, as compiled: the value (see createElement), and a ref, which has the element whole
+  for (const k of ["value", "ref"]) if (keys.includes(k)) keys.push(...keys.splice(keys.indexOf(k), 1));
+  for (const k of keys) {
     // markup as it is (innerHTML, srcdoc): only written in the JSX, never from data
     if (k === "key" || isMarkup(k)) {
       if (process.env.NODE_ENV !== "production" && k !== "key" && props[k] != null) console.warn(markupWarning(k));

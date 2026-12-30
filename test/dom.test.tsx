@@ -23,6 +23,32 @@ describe("dom", () => {
     expect(root.textContent).toBe("ab");
     stopList();
   });
+  test("an <input>'s value is set after its type, min, max and step, however they are written: a range is not cut to 100 (#623)", () => {
+    const at = signal({ value: 150, max: 200, min: -50, low: -20, half: 1.5, step: 0.5, type: "range" });
+    const given = { value: 150, max: 200, type: "range" };
+    const seen: string[] = [];
+    const Slider = (p: Record<string, unknown>) => <input type="range" {...p} />;
+    const root = container();
+    const stop = render(
+      <main>
+        <input type="range" value={at.value.value} max={at.value.max} ref={(el) => void seen.push(el.value)} />
+        <input type="range" value={at.value.low} min={at.value.min} />
+        <input type="range" value={at.value.half} step={at.value.step} />
+        <input value={at.value.value} max={at.value.max} type={at.value.type as "range"} />
+        <input type="range" value="150" max={at.value.max} />
+        <input ref={(el: HTMLInputElement) => void seen.push(el.value)} {...given} />
+        <Slider value={at.value.value} max={at.value.max} />
+      </main>,
+      root,
+    );
+    const values = () => [...root.querySelectorAll("input")].map((el) => el.value).join(" ");
+    expect(values()).toBe("150 -20 1.5 150 150 150 150");
+    expect(seen).toEqual(["150", "150"]);
+    // all of them changed at once: the value after the others too (with no compiler, `at.value.max` is read once)
+    at.value = { ...at.value, value: 350, max: 400, low: -90, min: -100, half: 0.25, step: 0.25 };
+    if (process.env.FK_COMPILE !== "0") expect(values()).toBe("350 -90 0.25 350 150 150 350");
+    stop();
+  });
   test("a server function given as a value is never called: a form's action is its URL (#490)", () => {
     let calls = 0;
     const fn = Object.assign(async () => void calls++, { url: "/__fk/fn/lib%2Ff.ts%23wipe" });

@@ -604,6 +604,7 @@ class MElement extends MNode {
     super(1, tag.toUpperCase());
     this.localName = namespaceURI === null ? tag.toLowerCase() : tag;
     if (this.nodeName === "SELECT" || this.nodeName === "OPTION") formValue(this);
+    if (this.nodeName === "INPUT") rangeValue(this);
     const props: Record<string, string> = {};
     this.style = new Proxy(props, {
       get: (t, k) =>
@@ -1482,6 +1483,27 @@ function parseSelector(sel: string): Test {
 }
 
 export const container = () => document.createElement("div") as unknown as HTMLElement;
+
+/**
+ * `value` of an <input type="range">, as browsers behave (measured in Chrome and Firefox): held to the min, max and
+ * step it has as it is set, and again when one of them changes; what it was before is not kept.
+ */
+function rangeValue(el: MElement) {
+  let value = "";
+  const hold = (v: string) => {
+    if (el.getAttribute("type") !== "range") return v;
+    const of = (k: string, none: number) => (el.getAttribute(k) === null ? none : Number(el.getAttribute(k)));
+    const min = of("min", 0), max = of("max", 100), step = of("step", 1);
+    const n = v === "" ? (min + max) / 2 : Number(v);
+    return String(Math.min(max, Math.max(min, min + Math.round((n - min) / step) * step)));
+  };
+  Object.defineProperty(el, "value", { get: () => value, set: (v: unknown) => (value = hold(String(v))) });
+  const changed = (el as any).attributeChanged;
+  (el as any).attributeChanged = (k: string, old: string | null) => {
+    changed.call(el, k, old);
+    if (/^(type|min|max|step)$/.test(k)) value = hold(value);
+  };
+}
 
 /**
  * `value` of <select> and <option>, as browsers behave (measured in Edge): an
