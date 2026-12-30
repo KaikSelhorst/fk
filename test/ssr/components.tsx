@@ -72,6 +72,31 @@ export function Buttons() {
   );
 }
 
+/** Two of them on one page, each a `renderToString` (#662). */
+export function Install(p: { name: string }) {
+  const tool = signal("bun");
+  return (
+    <section>
+      <button tab={tool} value="bun">{p.name} with Bun</button>
+      <button tab={tool} value="npm">{p.name} with npm</button>
+      <pre tabpanel={tool} value="bun">bun add {p.name}</pre>
+      <pre tabpanel={tool} value="npm">npm install {p.name}</pre>
+    </section>
+  );
+}
+
+/** Values cut in the middle of an emoji (#618). */
+export function Halves() {
+  const view = signal("\ud83c");
+  const values = ["\ud83c", "\udf89", "\ufffd", "\ufffdd83c", "🎉"];
+  return (
+    <section>
+      {values.map((v) => <button tab={view} value={v}>t</button>)}
+      {values.map((v) => <p tabpanel={view} value={v}>p</p>)}
+    </section>
+  );
+}
+
 export function Tabs() {
   const view = signal("code");
   const step = signal("one");
