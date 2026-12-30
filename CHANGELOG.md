@@ -312,6 +312,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `listbox`: a select closed by a click in a field no longer takes the focus back while its
   exit plays: what was typed then changed the choice, and was not in the field. Opened again
   while its exit plays, it has the focus. (#611)
+- Components: a dialog, a popover, a menu or an element with `leave` that has a spinner in
+  it (or a paused animation, or one that follows the scroll) closes: it waited for an end
+  that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
+  down waited 5 s. An exit now waits for the animations that start with it, and plays once
+  when the signal goes on to another dialog's value meanwhile. (#600)
 
 ### Changed
 
