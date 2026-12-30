@@ -1050,21 +1050,42 @@ window.innerHeight = (globalThis as any).innerHeight = 768;
  * not. Cancelable unless said; a click then does what its element does (see activate()).
  */
 export function fire(target: any, type: string, init: Record<string, any> = {}) {
+  const rootOf = (n: any): any => (n === window ? n : n.getRootNode());
+  /** whether `n` is in the tree of `root`, or in a shadow root in it */
+  const within = (n: any, root: any): boolean => {
+    for (let r = rootOf(n); ; r = rootOf(r.host)) if (r === root || r.host === undefined) return r === root;
+  };
+  /** the target, as `n` sees it: the host of a shadow root that `n` is not in */
+  const seenBy = (n: any) => {
+    let t = target;
+    while (rootOf(t).host !== undefined && !within(n, rootOf(t))) t = rootOf(t).host;
+    return t;
+  };
+  /** the slot that `n` shows in, its parent's shadow root having one for it */
+  const slotOf = (n: any) => {
+    if (n.nodeType !== 1 && n.nodeType !== 3) return null;
+    const name = (n.nodeType === 1 && n.getAttribute("slot")) || "";
+    return n.parentNode?.root?.querySelectorAll("slot").find((s: any) => (s.getAttribute("name") ?? "") === name) ?? null;
+  };
   // each node on the way and the target it sees
   const path: [any, any][] = [];
-  let t = target;
   let stopped = false;
+  const from = rootOf(target);
   for (let n = target; n; ) {
-    path.push([n, t]);
+    path.push([n, seenBy(n)]);
     if (n.host !== undefined) {
-      if (!init.composed) {
+      // not composed: it does not leave the shadow root it is sent in (one that it goes through by a slot, it does)
+      if (!init.composed && n === from) {
         stopped = true;
         break;
       }
-      n = t = n.host;
-    } else n = n.parentNode;
+      n = n.host;
+    } else n = slotOf(n) ?? n.parentNode;
   }
+  const t = path.at(-1)![1];
   const top = path.at(-1)![0];
+  // (another document, a popup window's: its events end there, in the browser at its own window)
+  if (top.nodeType === 9 && top !== document) stopped = true;
   if (!stopped && top !== document && top !== window) path.push([document, t]);
   if (!stopped && top !== window) path.push([window, t]);
   let at = -1;
@@ -1103,9 +1124,11 @@ export function fire(target: any, type: string, init: Record<string, any> = {}) 
     // seen from outside a closed shadow root, its nodes are not in the path (as in the browser)
     composedPath() {
       if (at < 0) return [];
-      let cut = 0;
-      path.forEach(([n], i) => n.host !== undefined && n.mode === "closed" && i < at && (cut = i + 1));
-      return path.slice(cut).map(([n]) => n);
+      const from = path[at]![0];
+      return path.map(([n]) => n).filter((n) => {
+        for (let r = rootOf(n); r.host !== undefined; r = rootOf(r.host)) if (r.mode === "closed" && !within(from, r)) return false;
+        return true;
+      });
     },
   });
   for (const k in init) if (k !== "original" && k !== "target" && k !== "later") e[k] = init[k];
