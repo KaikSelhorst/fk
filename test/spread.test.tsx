@@ -93,7 +93,7 @@ describe.skipIf(!compiled)("text-only tags", () => {
       root,
     );
     // a <title> goes to the document's head (see head.test.tsx)
-    expect(html(root)).toBe("<div><textarea></textarea></div>");
+    expect(html(root)).toBe("<div><textarea>a</textarea></div>");
     expect(document.title).toBe("App - home");
     page.value = "about";
     expect(document.title).toBe("App - about");

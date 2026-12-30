@@ -286,6 +286,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - A module's `if (env.server) start(); else track()` no longer loses the arm that runs when
   the app's code changes that key: in a function given the object (`setup(env)`), by
   `Object.assign(env, { server: true })`, `env.set("server", true)` or a pattern (#591)
+- `globalThis.window || db.a || db.b`, or `start(globalThis.window || db.a)`, no longer sends
+  `db`'s connection: a page has a window, and never reads it. The same in a call, an object, a
+  template, a function and an assignment, with `??`, and with a constant that says the side
+  (`NAME || db.a`) (#626)
 - `if (track("open")) { if (isServer) log.info("up") }` calls `track` in the page again: with
   nothing but the server's in its arms, the test went with them, and nothing said so (#596)
 - `import { close } from "./db.js"` left in a `.js` or `.jsx` module that nothing there
@@ -300,6 +304,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - In code with no semicolons, a line that starts with a regex (`;/beta/.test(version) && on()`)
   in a module that is split by export keeps its regex: the page's script stopped in the
   browser without it (#578)
+- A page with elements in a `<noscript>`, an `<iframe>` or a `<template>`, and a `void
+  track;` or a `namespace` beside its `load`, no longer stops in the browser with
+  `jsx_w77yafs4 is not defined` (#645)
 - A page that calls its own `load` or `paths` (`onClick={() => load()}`), or uses a name
   declared with it (`export const { load, title } = blog("news")`), stops the build, with
   the line and the way out: the page's script failed in the browser, `load is not defined`,
@@ -312,6 +319,30 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `listbox`: a select closed by a click in a field no longer takes the focus back while its
   exit plays: what was typed then changed the choice, and was not in the field. Opened again
   while its exit plays, it has the focus. (#611)
+- `<input type="range" value={150} max={200}>` made in the browser shows 150, as when the page
+  is loaded; it showed 100. So does one whose `max`, `min` or `step` changes after its value,
+  unless the reader has moved it (#623)
+- A form's reset goes back to the values its fields came with when the page was reached by a
+  link too; it emptied them. A field made in the browser has its first `value`, `checked` or
+  `selected` as its default (the attribute), as the server's HTML does (#624)
+- `<select value={city}>{() => options.value.map(…)}</select>` shows the option of its value
+  when the options change; it showed the first one (#624)
+- What the reader does before the page's script runs stays: a text typed, a box checked, an
+  option chosen, a `<details>` opened or closed. Hydration put back what the server wrote.
+  Once the page is hydrated the app's handlers get the `input` and the `change` they missed
+  (a `<details>`'s, `toggle`), so the signals follow (#625)
+- Components: a dialog, a popover, a menu or an element with `leave` that has a spinner in
+  it (or a paused animation, or one that follows the scroll) closes: it waited for an end
+  that never comes, a dialog's page out of reach meanwhile. One with a bar that counts 5 s
+  down waited 5 s. An exit now waits for the animations that start with it, and plays once
+  when the signal goes on to another dialog's value meanwhile. (#600)
+- `renderToString()` or `renderToStream()` in a route's `load`, before its first `await`: the
+  page answers when it is loaded, as by a link. It was a 500, `null is not an object
+  (evaluating 'data[k] = v')`. (#663)
+- Two pages streamed at the same time: one with a `<Suspense>` in an `<ErrorBoundary>` could
+  be left with the comments that mark it, which the end of its stream takes out. (#663)
+- `fk dev`: a page with a component that only its `load` renders hydrates again. It stopped
+  at `ReferenceError: Card is not defined`, and no button of it worked. (#663)
 
 ### Changed
 
@@ -444,6 +475,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
   of them, in any function, sent all of the file's, a `db` and its password too, with no
   warning. And a secret in a CommonJS file the browser's code imports is a warning, as
   in any other (#573)
+- A page or a layout written in a `.ts` or `.js` file (`export { default } from
+  "../lib/Posts"`): its `load`, and the connection and password only that uses, are no
+  longer sent to the browser, with nothing said. A `load` exported beside the pages, in
+  `routes/_data.tsx`, no longer stops the build (#635)
 - XSS: a `<style>`'s or a `<script>`'s text in an `<svg>` or a `<math>` is escaped in
   the server's HTML. The parser reads tags there, unlike outside, and a value from
   data (`.badge { fill: ${color} }`) could write an `<img onerror>` that ran (#617)

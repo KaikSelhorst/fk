@@ -661,7 +661,7 @@ describe.skipIf(!compiled)("components", () => {
     expect(html).toContain('<button class="tab" type="button" role="tab" aria-selected="false" tabindex="-1" id="fk-s1-spread-t" aria-controls="fk-s1-spread-p">Spread</button>');
     expect(html).toContain('<div role="menu" popover=""><button>Copy</button></div>');
     expect(html).toContain('<span role="tooltip" popover="hint">Saves</span>');
-    expect(html).toContain('<details open><summary>Shipping</summary></details>');
+    expect(html).toContain('<details open data-fk><summary>Shipping</summary></details>');
     // a listbox: its role and Tab stop written once (not the list role the options give too), its options' state
     expect(html).toContain('<ul popover="" role="listbox" tabindex="0"><li role="option" aria-selected="false">Apple</li><li role="option" aria-selected="true">Pear</li></ul>');
     expect(html).toContain('<div role="toolbar"><button>B</button></div>');
