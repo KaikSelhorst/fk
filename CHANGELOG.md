@@ -27,6 +27,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `menu`: of several buttons for one menu, the focus goes back to the one that opened it,
   not to the last one written, with the page scrolled to it. Opened by a right click or by
   your code, to what had the focus. (#605)
+- `menu`: a submenu that covers its item, as near the window's edge, stays closed after ←
+  or Esc with the pointer there: it opened again 150 ms later. (#684)
+- `menu`: a submenu stays open once the pointer is in it, whatever items it crossed on its
+  way: it closed under the pointer. (#685)
 - `modal`: a dialog opened from a submenu, a context menu, an item's `onClick` or a dialog
   that it takes the place of gives the focus back to what that was opened from; it was left
   on `<body>`. (#606)
