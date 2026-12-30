@@ -213,7 +213,7 @@ function browser(): RouterState {
     try {
       Object.assign(scrolled, JSON.parse(sessionStorage["fk:scroll"]));
     } catch {}
-    window.addEventListener("scroll", () => (scrolled[nav!.currentEntry.key] = scrollY));
+    window.addEventListener("scroll", () => keep(s));
     window.addEventListener("pagehide", () => {
       // a reload, a page from another site and back: the browser's own again, for the page it loads
       history.scrollRestoration = "auto";
@@ -233,10 +233,11 @@ function browser(): RouterState {
       setTimeout(() => (root.scrollBehavior = ""), 300);
     }
     // (none: an entry just made, an anchor's that the browser scrolled to, which Firefox fires popstate for)
-    const y = nav && scrolled[nav.currentEntry.key];
+    const loc = read(s);
+    const y = nav && scrolled[here(s)];
     later = y === undefined ? undefined : () => window.scrollTo({ top: y, behavior: "instant" });
     afterSwap = undefined;
-    s.loc.value = read(s);
+    s.loc.value = loc;
     // its page drawn already: now; else once it is (see Router)
     if (s.want?.peek() === s.match?.peek()) drawn();
   });
@@ -382,7 +383,7 @@ function go(s: RouterState, url: URL, options: NavigateOptions) {
   }
   later = undefined;
   // the router puts back each entry's scroll (see browser), this one's kept as it is left (never scrolled: 0)
-  if (nav) (history.scrollRestoration = "manual"), (scrolled[nav.currentEntry.key] = scrollY);
+  if (nav) (history.scrollRestoration = "manual"), keep(s);
   // the same URL again adds no entry
   const href = url.href;
   const replace = options.replace || href === s.url.href;
@@ -420,9 +421,14 @@ const drawn = () => {
   later?.();
   later = undefined;
 };
-/** The Navigation API, where the browser has it; each entry's scroll by its key. */
-let nav: { currentEntry: { key: string } } | undefined;
+/**
+ * The Navigation API, where the browser has it; each entry's scroll by its key. And by its address:
+ * at some that it comes back to Firefox has no entry any more, `null`, with the key it had (#709).
+ */
+let nav: { currentEntry: { key: string } | null } | undefined;
 const scrolled: Record<string, number> = {};
+const here = (s: RouterState) => nav!.currentEntry?.key ?? s.url.href;
+const keep = (s: RouterState) => (scrolled[here(s)] = scrolled[s.url.href] = scrollY);
 
 /** A page waits for its view transition: a navigation's scroll goes with it (see go). */
 let swapping: boolean | undefined;

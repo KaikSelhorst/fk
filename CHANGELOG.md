@@ -366,6 +366,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - `fk build`: a side asked through an object of names, `env.isServer` with `env = { isServer }`, is
   read as `{ isServer: isServer }` is: what only the server uses of it is not sent. So are a key
   written as a text, and an object in `Object.freeze()`, `as Env` or `satisfies Env`. (#675)
+- In Firefox, Back and Forward go to the page of the address at an entry the browser has lost
+  (`navigation.currentEntry` is `null`), scrolled as it was left. The address changed and the page
+  did not, and no link worked after it. (#709)
 
 ### Changed
 
